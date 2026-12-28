@@ -4033,7 +4033,7 @@ fn home_is_a_launch_masthead_settled_onto_the_composer() {
     let text: String = lines.iter().map(|line| line_text(line) + "\n").collect();
 
     assert!(text.contains("p e n g b y"), "{text}");
-    assert!(text.contains("durable harness for coding agents"), "{text}");
+    assert!(text.contains("open-source AI coding agent"), "{text}");
     assert!(text.contains("/ commands"), "{text}");
     assert!(!text.contains("ctrl+o tasks"), "{text}");
     assert!(text.contains("Ask anything"), "{text}");

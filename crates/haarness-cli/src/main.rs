@@ -641,7 +641,7 @@ enum Command {
         #[command(subcommand)]
         command: ScheduleCommand,
     },
-    /// List every harness-compatible model, using live provider discovery
+    /// List every model Pengby can use, using live provider discovery
     /// when credentials are available.
     Models {
         /// Restrict output to one provider id.

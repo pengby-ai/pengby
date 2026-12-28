@@ -42,7 +42,7 @@ pub fn masthead(app: &App, width: usize, identity_in_panel: bool) -> Vec<Line> {
     if home {
         lines.push(indented(
             single_line(
-                app.language.text("durable harness for coding agents"),
+                app.language.text("open-source AI coding agent"),
                 width.saturating_sub(INSET),
             ),
             theme.muted,
