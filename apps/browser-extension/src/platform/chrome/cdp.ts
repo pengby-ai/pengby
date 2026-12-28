@@ -20,7 +20,7 @@ import { within } from "./wait";
 
 type Listener = (params: unknown, sessionID?: string) => void;
 
-const LET_GO = "Haarness let go of this tab (it closed, or the debugger detached). Call browser_tabs_list and try again.";
+const LET_GO = "Pengby let go of this tab (it closed, or the debugger detached). Call browser_tabs_list and try again.";
 /** Calls that set up the tab's own debugging session until it detaches, besides each domain's `enable` (but Fetch's, which is per command). */
 const SETTINGS = new Set(["Target.setAutoAttach", "Network.setBypassServiceWorker", "Page.setPrerenderingAllowed"]);
 /** How long attaching again waits for those settings (a JavaScript dialog holds the page's own). */
@@ -141,7 +141,7 @@ export function protocolError(method: string, error: unknown) {
     : /context.*(?:destroyed|not found)|session.*not found|No target with given id/i.test(detail)
       ? "The document or frame changed. Call browser_frames and browser_snapshot; use current frame IDs and refs."
       : /wasn't found|method not found|not implemented|not allowed/i.test(detail)
-        ? "Chrome does not allow this operation for an extension. Use the Haarness browser in Desktop for it."
+        ? "Chrome does not allow this operation for an extension. Use the Pengby browser in Desktop for it."
         : "Inspect browser_tabs_list and the target tab before deciding to retry; a partially completed action is not automatically safe to repeat.";
   return new Error(`${recovery} Chrome command ${method} failed: ${detail}`, { cause: error });
 }

@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
+. "$(dirname "$0")/e2e_env.sh"
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-binary=${HAARNESS_BIN:-"$repo/target/debug/haarness"}
+binary=${HAARNESS_BIN:-"$repo/target/debug/pengby"}
 fixture="$repo/tests/fixtures/ecosystem-plugin"
 root_fixture="$repo/tests/fixtures/root-source-marketplace"
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/haarness-ecosystem-smoke.XXXXXX")

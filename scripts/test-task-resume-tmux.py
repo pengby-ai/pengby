@@ -32,7 +32,7 @@ def until(check, description, timeout=30):
     raise AssertionError(description)
 
 
-binary = str(Path(os.environ.get("HAARNESS_BIN", "target/debug/haarness")).resolve())
+binary = str(Path(os.environ.get("HAARNESS_BIN", "target/debug/pengby")).resolve())
 session = "task-resume"
 root = Path(tempfile.mkdtemp(prefix="haarness-task-resume-")).resolve()
 project = root / "project"
@@ -68,7 +68,7 @@ try:
     command = pane_command({**env, "HAARNESS_DEFAULT_PROVIDER": "echo", "HAARNESS_DEFAULT_MODEL": "echo-1"},
                            [binary, "--workspace", str(project), "--trust-project"])
     run(*tmux, "new-session", "-d", "-x", "190", "-y", "48", "-s", session, command, env=env)
-    until(lambda: "h a a r n e s s" in pane(), "TUI did not open")
+    until(lambda: "p e n g b y" in pane(), "TUI did not open")
     send('!tool task {"agent":"general","prompt":"initial resume fixture"}')
     child = until(lambda: next((thread for thread in api("/threads?archived=true") if thread.get("parentId")), None),
                   "initial child was not created")

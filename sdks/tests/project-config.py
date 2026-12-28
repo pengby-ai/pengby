@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix="haarness-python-project-config-") as di
     (workspace / ".haarness/commands/project-proof.md").write_text("Project command")
     (state / "config/commands/global-proof.md").write_text("Global command")
     common = {"workspace": str(workspace), "data_dir": str(state),
-              "executable": str(Path(os.environ.get("HAARNESS_BIN", "target/debug/haarness")).resolve())}
+              "executable": str(Path(os.environ.get("HAARNESS_BIN", "target/debug/pengby")).resolve())}
     cases = [("default", {}, True), ("opt-out", {"disable_project_config": True}, False),
              ("legacy false", {"trust_project": False}, False),
              ("legacy true", {"trust_project": True}, True),

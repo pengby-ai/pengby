@@ -119,11 +119,11 @@ static START_SLOTS: Semaphore = Semaphore::const_new(START_CONCURRENCY);
 /// Character budget for an MCP tool description. Descriptions reach the
 /// model with every request and some servers ship whole manuals in them.
 const DEFAULT_DESCRIPTION_LIMIT: usize = 2048;
-const DESCRIPTION_LIMIT_ENV: &str = "HAARNESS_MAX_MCP_DESCRIPTION_LENGTH";
+const DESCRIPTION_LIMIT_ENV: &str = "PENGBY_MAX_MCP_DESCRIPTION_LENGTH";
 const DESCRIPTION_SUFFIX: &str = "… [truncated]";
 /// MCP Apps (<https://modelcontextprotocol.io/extensions/apps>): a server may
 /// pair a tool with a `ui://` page that a host renders beside the tool's
-/// result. Haarness tells every server it connects to that it can render
+/// result. Pengby tells every server it connects to that it can render
 /// such pages; Desktop does, and other clients show the tool's text.
 const MCP_APPS_EXTENSION: &str = "io.modelcontextprotocol/ui";
 const MCP_APP_MIME_TYPE: &str = "text/html;profile=mcp-app";
@@ -133,8 +133,8 @@ const MCP_APP_RESULT_LIMIT: usize = 512 * 1024;
 /// The status of a stdio server stopped because one message passed
 /// [`process::MESSAGE_LIMIT`].
 const OVERSIZED_STATUS: &str =
-    "Its reply was larger than 64 MB, so Haarness stopped it. Reconnect it to use it again.";
-/// Tool-result metadata keys Haarness itself fills: `attachments` (media the
+    "Its reply was larger than 64 MB, so Pengby stopped it. Reconnect it to use it again.";
+/// Tool-result metadata keys Pengby itself fills: `attachments` (media the
 /// model is sent, local paths included), `diffs` (file changes clients draw)
 /// and `mcp_app` (the page Desktop renders).
 const RESERVED_METADATA: [&str; 3] = ["attachments", "diffs", "mcp_app"];
@@ -146,7 +146,7 @@ pub struct NativeMcpRegistry {
     /// The project folder: local servers start in it, and read a relative
     /// `cwd` from it (see [`launch_config`]).
     folder: Option<PathBuf>,
-    /// Cancelled when Haarness stops (see [`Self::close`]). A hot reload's
+    /// Cancelled when Pengby stops (see [`Self::close`]). A hot reload's
     /// candidate has a child of the live registry's.
     closed: CancellationToken,
     /// Told the name of each server whose start came to an answer (see
@@ -157,7 +157,7 @@ pub struct NativeMcpRegistry {
     sweeping: Arc<AtomicBool>,
     /// The servers a client turned off without naming an owner (a person,
     /// through the API), for as long as this registry lives: an owner asking
-    /// for one again after a restart of Haarness ([`McpOwner::rejoin`]) does
+    /// for one again after a restart of Pengby ([`McpOwner::rejoin`]) does
     /// not bring it back.
     turned_off: Arc<RwLock<std::collections::HashSet<String>>>,
 }
@@ -186,7 +186,7 @@ const RECONNECT_JOINS_FOR: Duration = Duration::from_millis(800);
 type Home = Arc<RwLock<std::sync::Weak<RwLock<BTreeMap<String, Entry>>>>>;
 /// The end of a server's start: what it came to, or `None` when it was
 /// stopped (the server disconnected, configured again or removed, or
-/// Haarness stopping) before it did.
+/// Pengby stopping) before it did.
 pub type StartEnd = futures::future::Shared<BoxFuture<'static, Option<CoreResult<McpServerInfo>>>>;
 /// A server's start in flight, which runs in a task of its own so a request
 /// that began it and gave up cannot stop it. The copies of its entry (a hot
@@ -194,7 +194,7 @@ pub type StartEnd = futures::future::Shared<BoxFuture<'static, Option<CoreResult
 /// gone (the server configured again or removed, its registry dropped), the
 /// start stops, and with it the process it began.
 struct Running {
-    /// Begun for a configuration (when Haarness started, on a reload or a
+    /// Begun for a configuration (when Pengby started, on a reload or a
     /// configure request), not to reconnect: turns wait for it.
     first: bool,
     began: std::time::Instant,
@@ -226,7 +226,7 @@ struct Entry {
     tools: Vec<ToolDefinition>,
     remembered: Vec<ToolDefinition>,
     /// The server's own name of each tool in `remembered`, by its name in
-    /// Haarness (`mcp__<server>__<tool>`), so a call reaches that tool
+    /// Pengby (`mcp__<server>__<tool>`), so a call reaches that tool
     /// without reading the server and tool back out of the name.
     names: HashMap<String, String>,
     identity: Option<[u8; 32]>,
@@ -255,7 +255,7 @@ struct Added {
     /// configured it, if any. A reload that finds other settings there, or
     /// none, lets the configuration's apply.
     shadowed: Option<McpConfigureRequest>,
-    /// The processes that use it (an editor's `haarness acp` each), when its
+    /// The processes that use it (an editor's `pengby acp` each), when its
     /// clients named them: it goes once none is left. `None` when a client
     /// configured it without one: it stays until it is configured off.
     owners: Option<Owners>,
@@ -283,7 +283,7 @@ impl Entry {
             .map(|running| running.ended.clone())
     }
     /// Offer `tools`, as the server `name` listed them, under their names
-    /// in Haarness.
+    /// in Pengby.
     fn set_catalog(&mut self, name: &str, tools: Vec<ToolDefinition>) {
         self.names.clear();
         self.tools = tools
@@ -416,7 +416,7 @@ struct CatalogClient {
     /// connected.
     resources: Arc<AtomicBool>,
     /// Whether the server's interactive apps are on (its `apps` setting).
-    /// Off, it is a plain MCP server to Haarness.
+    /// Off, it is a plain MCP server to Pengby.
     apps_on: bool,
     /// The tools the last listing left out because they are not valid MCP
     /// tools, by the names they gave, quoted (`None` for one with no name;
@@ -460,7 +460,7 @@ impl CatalogClient {
             stored: self.credential.as_ref().and_then(stored_at),
         }
     }
-    /// Whether the sign-in Haarness keeps for this server was stored after
+    /// Whether the sign-in Pengby keeps for this server was stored after
     /// the request `sent` went out: another process signed in, or rmcp or
     /// another process renewed the token they share, so the server may take
     /// the token it now holds. The store's file changed since then, or the
@@ -478,7 +478,7 @@ impl CatalogClient {
                 && (changed || stored.token_received_at.is_some_and(|at| at > sent.at))
         )
     }
-    /// What became of the sign-in Haarness keeps for this server, once the
+    /// What became of the sign-in Pengby keeps for this server, once the
     /// server refused a request for want of one. It cannot be used when
     /// there is none, it has no refresh token, or its access token has
     /// expired (or is within the 30 s before it, when rmcp renews it), which
@@ -1314,7 +1314,7 @@ impl NativeMcpRegistry {
         // the live registry retargets it (see `replace_from`).
         let home: Home = Arc::new(RwLock::new(Arc::downgrade(&self.servers)));
         entry.home = Some(home.clone());
-        // Haarness stopping stops it too.
+        // Pengby stopping stops it too.
         let stop = self.closed.child_token();
         let (done, ended) = oneshot::channel();
         let ended: StartEnd = ended.map(Result::ok).boxed().shared();
@@ -1353,7 +1353,7 @@ impl NativeMcpRegistry {
         })
     }
     /// What `ended` came to. A request that gives up on it leaves the start
-    /// running; the wait ends when Haarness stops.
+    /// running; the wait ends when Pengby stops.
     async fn finished(&self, name: &str, ended: StartEnd) -> CoreResult<McpServerInfo> {
         tokio::select! {
             biased;
@@ -1366,7 +1366,7 @@ impl NativeMcpRegistry {
         }
     }
     /// Wait while `name` is on a start, so a request sent just after
-    /// Haarness started it (or a client configured or reconnected it)
+    /// Pengby started it (or a client configured or reconnected it)
     /// reaches it as one sent later does.
     async fn started(&self, name: &str) {
         self.until_started(&[name.to_owned()], false).await;
@@ -1374,7 +1374,7 @@ impl NativeMcpRegistry {
     /// Wait while any of `names` is on a start (only its first one, for a
     /// turn), following a start that a Reconnect began again (see
     /// [`RECONNECT_JOINS_FOR`]), until each has connected or failed, is
-    /// disconnected, or Haarness stops.
+    /// disconnected, or Pengby stops.
     async fn until_started(&self, names: &[String], first: bool) {
         loop {
             let pending: Vec<StartEnd> = {
@@ -1403,7 +1403,7 @@ impl NativeMcpRegistry {
 
     /// Record `name` as [`McpRegistry::configure`] does, but leave an
     /// enabled server connecting while its start runs in the background (at
-    /// most [`START_CONCURRENCY`] at once), so Haarness answers at once.
+    /// most [`START_CONCURRENCY`] at once), so Pengby answers at once.
     /// Until the start ends, a turn and a request to the server wait for it.
     /// Returns the start's end, for a caller that waits for it.
     pub fn prepare(
@@ -1433,7 +1433,7 @@ impl NativeMcpRegistry {
         Ok((info, Some(ended)))
     }
 
-    /// Stop every start in flight and end the waits for them: Haarness is
+    /// Stop every start in flight and end the waits for them: Pengby is
     /// stopping, and a request still waiting would hold that up.
     pub fn close(&self) {
         let mut servers = self.servers.write();
@@ -1445,7 +1445,7 @@ impl NativeMcpRegistry {
 
     /// Tell `announce` the name of each server whose start comes to an
     /// answer (connected, failed or needing authorization), whoever began
-    /// it: Haarness tells clients, which read the server's status again.
+    /// it: Pengby tells clients, which read the server's status again.
     pub fn announce_starts(&self, announce: impl Fn(&str) + Send + Sync + 'static) {
         *self.announce.write() = Some(Arc::new(announce));
     }
@@ -1493,7 +1493,7 @@ impl NativeMcpRegistry {
     /// name is the one it stands in for, or the candidate has none and it
     /// stands in for none. Otherwise the candidate's entry applies, or the
     /// name goes: the configuration's entry was edited or removed, or the
-    /// configuration now has one (`haarness mcp add` saves the entry and
+    /// configuration now has one (`pengby mcp add` saves the entry and
     /// configures the server, in either order with a reload).
     pub fn replace_from(&self, candidate: &Self) {
         let_go_of(&self.servers, &ended_owners(&self.servers, false));
@@ -1684,7 +1684,7 @@ impl NativeMcpRegistry {
         let url = reachable_url(url).map_err(|problem| unreachable_server(name, &problem))?;
         let (manager, _) =
             authorization_manager(&url, manager_store(name, self.auth_dir.as_deref())).await?;
-        let mut request = AuthorizationRequest::new(redirect_uri).with_client_name("Haarness");
+        let mut request = AuthorizationRequest::new(redirect_uri).with_client_name("Pengby");
         if let Some(client_id) = config.oauth_client_id {
             request = request.with_preregistered_client(client_id);
         }
@@ -1754,7 +1754,7 @@ impl NativeMcpRegistry {
     }
 
     async fn call_once(&self, name: &str, tool: &str, arguments: Value) -> CoreResult<ToolOutput> {
-        // The tool by its name in Haarness, or by the server's own name (also
+        // The tool by its name in Pengby, or by the server's own name (also
         // as `mcp__<server>__<tool>`, as clients have sent it).
         let own = self
             .servers
@@ -1946,7 +1946,7 @@ struct McpStart {
     /// server that keeps crashing does not have clients read their catalogs
     /// again each time.
     recovery: bool,
-    /// Cancelled when the start is to stop (see [`Running`]), or Haarness
+    /// Cancelled when the start is to stop (see [`Running`]), or Pengby
     /// stops.
     stop: CancellationToken,
     /// Waits for a slot among [`START_CONCURRENCY`] first.
@@ -2238,7 +2238,7 @@ fn stop_oversized(name: &str, entry: &mut Entry, oversized: Option<Arc<AtomicBoo
 /// so the model tells the person instead of calling it again.
 fn oversized_error(name: &str) -> CoreError {
     CoreError::Tool(format!(
-        "MCP server \"{name}\" sent a reply larger than 64 MB, so Haarness stopped it. \
+        "MCP server \"{name}\" sent a reply larger than 64 MB, so Pengby stopped it. \
          Calling it again fails until the user reconnects it."
     ))
 }
@@ -2263,7 +2263,7 @@ fn settled<T>(limit: Option<&Limit>, result: CoreResult<T>) -> CoreResult<T> {
 
 /// The status detail of a server that needs authorization.
 fn authorization_required(name: &str) -> String {
-    format!("authorization required; run `haarness mcp auth {name}`")
+    format!("authorization required; run `pengby mcp auth {name}`")
 }
 
 fn credential_valid(credential: Option<&FileCredentialStore>) -> bool {
@@ -2342,7 +2342,7 @@ fn visible_to_model(tool: &rmcp::model::Tool) -> bool {
     named("model") || !named("app")
 }
 
-/// What Haarness tells a server when it connects: it renders MCP App pages,
+/// What Pengby tells a server when it connects: it renders MCP App pages,
 /// unless the server's interactive apps are turned off. A server may then
 /// pair its tools with pages, or register tools only for hosts that render
 /// them; the tools keep their text results for the model and for clients
@@ -2491,7 +2491,11 @@ fn app_output(
 }
 
 fn definitions(tools: &[rmcp::model::Tool]) -> Vec<ToolDefinition> {
-    let limit = description_limit(std::env::var(DESCRIPTION_LIMIT_ENV).ok().as_deref());
+    let limit = description_limit(
+        haarness_protocol::brand::env(DESCRIPTION_LIMIT_ENV)
+            .ok()
+            .as_deref(),
+    );
     tools
         .iter()
         .filter(|tool| visible_to_model(tool))
@@ -2521,7 +2525,7 @@ fn definitions(tools: &[rmcp::model::Tool]) -> Vec<ToolDefinition> {
         .collect()
 }
 
-/// The description budget from `HAARNESS_MAX_MCP_DESCRIPTION_LENGTH`: a
+/// The description budget from `PENGBY_MAX_MCP_DESCRIPTION_LENGTH`: a
 /// positive decimal character count, otherwise the default.
 fn description_limit(value: Option<&str>) -> usize {
     value
@@ -2573,7 +2577,7 @@ fn start_timeout(config: &McpConfigureRequest) -> Duration {
 
 /// `config` as its server starts in the project in `folder`: a relative
 /// `cwd` (`tools/mcp`) is read from that folder and no `cwd` means the folder
-/// itself, rather than whatever folder the Haarness process runs in (a server
+/// itself, rather than whatever folder the Pengby process runs in (a server
 /// started with `--workspace` from elsewhere). `~` names the home folder. An
 /// absolute `cwd` is kept, and without a folder nothing changes.
 fn launch_config(config: &McpConfigureRequest, folder: Option<&Path>) -> McpConfigureRequest {
@@ -2831,7 +2835,7 @@ fn spawn_worker(
 ) -> mpsc::Sender<WorkerCommand> {
     let connection = Connection {
         limit: limit.map(Arc::new),
-        // Only a connection that signs in with the sign-in Haarness keeps
+        // Only a connection that signs in with the sign-in Pengby keeps
         // for its server can lose it: a configured Authorization header or
         // a headers helper is the setting's to fix.
         sign_in: credential.is_some().then(|| client.service().clone()),
@@ -3099,7 +3103,7 @@ async fn answered<T>(
 
 /// What a connection's worker answers its requests with besides the
 /// server's answers: the message limit of a stdio server, and the sign-in
-/// of a server that signs in with the one Haarness keeps for it.
+/// of a server that signs in with the one Pengby keeps for it.
 #[derive(Clone)]
 struct Connection {
     limit: Option<Arc<Limit>>,
@@ -3138,7 +3142,7 @@ impl Connection {
     }
 
     /// `first`, the answer to a request that went out at `sent`. When the server refused it for want of a sign-in, on a
-    /// connection that signs in with the one Haarness keeps for the server,
+    /// connection that signs in with the one Pengby keeps for the server,
     /// the request goes once more through `again` if that sign-in was stored
     /// since (another process signed in, or renewed a token both share and
     /// the authorization server rotated), or is stored within
@@ -3330,10 +3334,10 @@ fn manager_store(name: &str, auth_dir: Option<&Path>) -> FileCredentialStore {
 }
 
 /// The failure as a person reads it, without the `tool error:` category.
-/// Why a start or a wait for one ended without an answer: Haarness is
+/// Why a start or a wait for one ended without an answer: Pengby is
 /// stopping.
 fn stopping() -> CoreError {
-    CoreError::Conflict("Haarness is stopping".into())
+    CoreError::Conflict("Pengby is stopping".into())
 }
 
 fn concise_error(error: &CoreError) -> String {
@@ -3771,9 +3775,9 @@ fn to_output(result: rmcp::model::CallToolResult, tool: &str) -> CoreResult<Tool
     } else {
         let mut metadata = result.structured_content.unwrap_or(Value::Null);
         // Structured content is the server's own data, but metadata keys
-        // carry meaning for Haarness (media the model is sent, diffs clients
+        // carry meaning for Pengby (media the model is sent, diffs clients
         // draw, the page Desktop renders). Content that uses one of those
-        // names moves beside them rather than speaking for Haarness.
+        // names moves beside them rather than speaking for Pengby.
         if metadata.as_object().is_some_and(|object| {
             RESERVED_METADATA
                 .iter()
@@ -3819,7 +3823,7 @@ fn resource_text(uri: &str, mime: Option<&str>, text: &str) -> String {
 /// out. An image goes as Read sends one (see [`mcp_image`]); other media
 /// are attached while the result's media (`total`) stay within
 /// [`haarness_core::mcp_content::MAX_ATTACHMENT_BYTES`], so one past that is
-/// named rather than failing the call and losing its text. A type Haarness
+/// named rather than failing the call and losing its text. A type Pengby
 /// does not carry to providers (`audio/webm`) is named too, and one of a
 /// text type (an SVG) is attached as before, which the model reads as its
 /// text. Base64 broken over lines is read without the breaks; base64 that
@@ -3868,7 +3872,7 @@ fn media_block(
             McpImage::Unknown(bytes) => (
                 None,
                 format!(
-                    "[{mime} {kind}, about {bytes} bytes, left out: Haarness does not attach this type]"
+                    "[{mime} {kind}, about {bytes} bytes, left out: Pengby does not attach this type]"
                 ),
             ),
         };
@@ -3878,7 +3882,7 @@ fn media_block(
         return (
             None,
             format!(
-                "[{mime} {kind}, about {bytes} bytes, left out: Haarness does not attach this type]"
+                "[{mime} {kind}, about {bytes} bytes, left out: Pengby does not attach this type]"
             ),
         );
     }
@@ -3913,7 +3917,7 @@ enum McpImage {
     },
     /// Left out, `bytes` long, for `reason`.
     LeftOut { bytes: usize, reason: String },
-    /// `bytes` long, and no image type Haarness knows.
+    /// `bytes` long, and no image type Pengby knows.
     Unknown(usize),
 }
 
@@ -3963,7 +3967,7 @@ fn mcp_image(data: &str, total: &mut usize) -> Result<McpImage, base64::DecodeEr
                         format!("it cannot be read as an image ({detail})")
                     }
                     images::Refusal::Unsupported("HEIC") => {
-                        "a HEIC image, which Haarness converts only on macOS".into()
+                        "a HEIC image, which Pengby converts only on macOS".into()
                     }
                     images::Refusal::Unsupported(kind) => {
                         format!("a {kind} image, which models do not read")
@@ -4082,7 +4086,7 @@ fn initialize_error(error: &(dyn std::error::Error + 'static), url: &str) -> Cor
     mcp_error(text)
 }
 
-/// An rmcp or transport error as Haarness passes it on. Clients, the
+/// An rmcp or transport error as Pengby passes it on. Clients, the
 /// model's `mcp_manage` and the CLI's stderr show it, and rmcp quotes the
 /// server's address in OAuth errors (`issuer mismatch: expected …`), so a URL
 /// in it keeps its host but not its credentials.
@@ -4349,7 +4353,7 @@ fn refreshable_helper_error(error: &CoreError) -> bool {
 }
 
 /// Resolve the `${VAR}` and `${VAR:-fallback}` forms used by Claude Code and
-/// Haarness MCP configuration. Keeping the reference in the config avoids
+/// Pengby MCP configuration. Keeping the reference in the config avoids
 /// copying bearer tokens into generated config files. One pass: a variable's
 /// value is spliced in and never read again, so a value that holds
 /// `${OTHER}` reaches the server as that text. A `${keychain:NAME}`
@@ -4419,7 +4423,7 @@ async fn resolve_references_with(
             Err(keychain::Error::Missing | keychain::Error::Unavailable(_)) if !required => {}
             Err(keychain::Error::Missing) => {
                 return Err(CoreError::Tool(format!(
-                    "${{keychain:{entry}}} is not in the {store}; store it with `haarness mcp secret set {entry}`"
+                    "${{keychain:{entry}}} is not in the {store}; store it with `pengby mcp secret set {entry}`"
                 )));
             }
             Err(keychain::Error::Unavailable(reason)) => {
@@ -4811,7 +4815,7 @@ mod tests {
 
     #[tokio::test]
     async fn oauth_logout_process() {
-        if let Some(root) = std::env::var_os("HAARNESS_LOGOUT_FIXTURE") {
+        if let Some(root) = haarness_protocol::brand::env_os("PENGBY_LOGOUT_FIXTURE") {
             manager_store("secure", Some(Path::new(&root)))
                 .clear()
                 .await
@@ -5477,7 +5481,7 @@ mod tests {
         assert_eq!(info.status, "needs_auth");
         assert_eq!(
             info.detail.as_deref(),
-            Some("authorization required; run `haarness mcp auth secure`")
+            Some("authorization required; run `pengby mcp auth secure`")
         );
         assert!(registry.tool_snapshot().is_empty());
         assert!(registry.tools("secure").await.unwrap().is_empty());
@@ -6496,7 +6500,7 @@ mod tests {
         let error = missing("${keychain:gone}").await;
         assert!(
             error.contains("${keychain:gone} is not in the")
-                && error.contains("store it with `haarness mcp secret set gone`"),
+                && error.contains("store it with `pengby mcp secret set gone`"),
             "{error}"
         );
         let error = missing("${keychain:locked}").await;
@@ -7128,7 +7132,7 @@ mod tests {
         );
     }
 
-    /// Media of a type Haarness does not carry was attached anyway, and every
+    /// Media of a type Pengby does not carry was attached anyway, and every
     /// later request of the chat failed to load it.
     #[test]
     fn mcp_media_of_a_type_haarness_does_not_carry_is_named_not_attached() {
@@ -7155,7 +7159,7 @@ mod tests {
         );
         assert_eq!(
             output.text,
-            "[audio/webm audio, about 6 bytes, left out: Haarness does not attach this type]\n\
+            "[audio/webm audio, about 6 bytes, left out: Pengby does not attach this type]\n\
              [audio/mpeg audio attachment]\n\
              [image/svg+xml image attachment]\n\
              [image/jpeg image attachment]"
@@ -7660,7 +7664,7 @@ mod recovery_tests {
         registry.disconnect("app").await.unwrap();
     }
 
-    /// With its apps off the fixture is a plain MCP server to Haarness: it
+    /// With its apps off the fixture is a plain MCP server to Pengby: it
     /// is not told pages render (so it pairs no tool with one), its results
     /// carry no page and its page is not served.
     #[tokio::test]
@@ -8185,7 +8189,7 @@ mod recovery_tests {
         root
     }
 
-    /// Haarness answers while its servers start: a server prepared is
+    /// Pengby answers while its servers start: a server prepared is
     /// connecting, a turn begun meanwhile has its start to wait for, and a
     /// request to it waits for that start instead of failing.
     #[tokio::test]
@@ -8343,14 +8347,14 @@ mod recovery_tests {
             .unwrap();
         ended.unwrap().await.unwrap().unwrap();
         assert_eq!(*told.lock(), ["configured", "configured", "added"]);
-        // Haarness stopping stops the candidate's starts too.
+        // Pengby stopping stops the candidate's starts too.
         let (_, ended) = candidate
             .prepare_reusing(&live, "slow", counted(&root, "5"))
             .unwrap();
         live.close();
         let end = tokio::time::timeout(Duration::from_secs(1), ended.unwrap())
             .await
-            .expect("the candidate's start ran on after Haarness stopped");
+            .expect("the candidate's start ran on after Pengby stopped");
         assert!(end.is_none());
         assert!(matches!(
             candidate.prepare("late", counted(&root, "0")),
@@ -8698,7 +8702,7 @@ mod recovery_tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// What `haarness mcp disable` and `remove` do (configure the server off,
+    /// What `pengby mcp disable` and `remove` do (configure the server off,
     /// and save the entry off or remove it, in either order with a reload)
     /// still holds: a server turned off over an entry that stays stays off,
     /// and one whose entry is removed is gone.
@@ -8739,7 +8743,7 @@ mod recovery_tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// `haarness mcp add` saves the entry and configures the server, and the
+    /// `pengby mcp add` saves the entry and configures the server, and the
     /// reload the save causes may come before or after: the server starts
     /// once for each, and is the configuration's from then on, so editing
     /// the entry away removes it.
@@ -8825,7 +8829,7 @@ mod recovery_tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// A system-folder server a client configures again (`haarness mcp
+    /// A system-folder server a client configures again (`pengby mcp
     /// auth` does, with its entry) is still shown as the system folder's,
     /// right away and after a reload.
     #[tokio::test]
@@ -9205,7 +9209,7 @@ mod recovery_tests {
             .to_string();
         assert!(started.elapsed() < Duration::from_secs(10));
         assert!(
-            error.contains("sent a reply larger than 64 MB, so Haarness stopped it")
+            error.contains("sent a reply larger than 64 MB, so Pengby stopped it")
                 && error.contains("Calling it again fails until the user reconnects it."),
             "{error}"
         );

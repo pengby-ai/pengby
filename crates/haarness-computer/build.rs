@@ -1,7 +1,7 @@
 //! Builds the macOS helper (`macos/`, Swift) for the target being compiled and hands its path and SHA-256 to the
 //! crate, which embeds it. Other targets embed nothing: computer use is macOS only.
 //!
-//! Set `HAARNESS_SKIP_MAC_HELPER=1` to build without the helper (computer use then reports that this build lacks
+//! Set `PENGBY_SKIP_MAC_HELPER=1` to build without the helper (computer use then reports that this build lacks
 //! it). A failed Swift build otherwise fails the build, so a release never ships without the helper by accident.
 use sha2::{Digest, Sha256};
 use std::{env, fs, path::PathBuf, process::Command};
@@ -10,10 +10,12 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     let target = out.join("haarness-mac");
     println!("cargo:rerun-if-changed=macos/Sources");
-    println!("cargo:rerun-if-env-changed=HAARNESS_SKIP_MAC_HELPER");
     let macos = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos");
-    let skip =
-        env::var("HAARNESS_SKIP_MAC_HELPER").is_ok_and(|value| !value.is_empty() && value != "0");
+    let skip = ["PENGBY_SKIP_MAC_HELPER", "HAARNESS_SKIP_MAC_HELPER"]
+        .into_iter()
+        .inspect(|name| println!("cargo:rerun-if-env-changed={name}"))
+        .filter_map(|name| env::var(name).ok())
+        .any(|value| !value.is_empty() && value != "0");
     if !macos || skip {
         fs::write(&target, b"").expect("write empty helper");
         export(&target, "");
@@ -29,7 +31,7 @@ fn main() {
     let sources = manifest.join("macos/Sources");
     let kit = out.join("mac-kit");
     fs::create_dir_all(&kit).expect("create mac-kit");
-    // The helper reports the Haarness version it was built with; the checked-in Build.swift says "dev".
+    // The helper reports the Pengby version it was built with; the checked-in Build.swift says "dev".
     let stamp = kit.join("Build.swift");
     fs::write(
         &stamp,
@@ -115,10 +117,10 @@ fn swift_files(dir: &std::path::Path) -> Vec<PathBuf> {
 fn run(command: &mut Command) {
     let output = command
         .output()
-        .unwrap_or_else(|error| panic!("computer use: cannot run {command:?}: {error}. Install Xcode or the Command Line Tools, or set HAARNESS_SKIP_MAC_HELPER=1."));
+        .unwrap_or_else(|error| panic!("computer use: cannot run {command:?}: {error}. Install Xcode or the Command Line Tools, or set PENGBY_SKIP_MAC_HELPER=1."));
     assert!(
         output.status.success(),
-        "computer use: building the macOS helper failed ({command:?}):\n{}\n{}\nSet HAARNESS_SKIP_MAC_HELPER=1 to build without it.",
+        "computer use: building the macOS helper failed ({command:?}):\n{}\n{}\nSet PENGBY_SKIP_MAC_HELPER=1 to build without it.",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );

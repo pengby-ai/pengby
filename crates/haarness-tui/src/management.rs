@@ -15,7 +15,7 @@ pub(crate) const PREFACE_LINES: usize = 4;
 const UNSAVED_SHORTCUTS: &str = "Shortcuts not saved · kept until you quit";
 
 /// What a shared link on a loopback address can and cannot do.
-pub(crate) const SHARE_ONLY_HERE: &str = "Links from this server only open on this computer, while Haarness runs here. To work on this chat with someone else, use /remote-control.";
+pub(crate) const SHARE_ONLY_HERE: &str = "Links from this server only open on this computer, while Pengby runs here. To work on this chat with someone else, use /remote-control.";
 
 #[derive(Clone, Default)]
 pub(crate) struct Management {
@@ -441,9 +441,9 @@ pub(crate) async fn resume_computer(app: &mut App, client: &ApiClient) -> Result
 /// `language`, with `%@` where the app's name goes.
 pub(crate) fn computer_bar_words(language: crate::locale::Language) -> Value {
     json!({
-        "usingApp": language.text("Haarness is working in {app}").replace("{app}", "%@"),
-        "usingMac": language.text("Haarness is working on this Mac"),
-        "paused": language.text("Haarness is waiting for you"),
+        "usingApp": language.text("Pengby is working in {app}").replace("{app}", "%@"),
+        "usingMac": language.text("Pengby is working on this Mac"),
+        "paused": language.text("Pengby is waiting for you"),
         "pause": language.text("Pause"),
         "resume": language.text("Resume"),
         "stop": language.text("Stop"),

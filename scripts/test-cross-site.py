@@ -10,7 +10,7 @@ Origin both name the attacker's site). The CLI attaches to both afterwards.
 import http.client, json, os, pathlib, subprocess, tempfile, time
 import e2e_scratch
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-cross-site-')).resolve()
 
 

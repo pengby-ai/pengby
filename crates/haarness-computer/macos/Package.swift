@@ -1,7 +1,7 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-// haarness-mac: the native half of computer use. The Haarness server starts it when an agent first looks at or acts
+// haarness-mac: the native half of computer use. The Pengby server starts it when an agent first looks at or acts
 // on this Mac and exchanges one JSON object per line with it over stdin and stdout. MacKit holds the logic that needs
 // no window server (geometry, key combinations, outline text) so it can be unit tested anywhere Swift runs.
 let package = Package(

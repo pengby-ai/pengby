@@ -1,9 +1,9 @@
-//! `haarness browser setup|status|remove`: register the bridge with Chromium
-//! browsers and keep a copy of Haarness for Chrome where people can load it.
+//! `pengby browser setup|status|remove`: register the bridge with Chromium
+//! browsers and keep a copy of Pengby for Chrome where people can load it.
 //!
 //! Layout under `<data>/browser/chrome/`: the wrapper Chrome runs
 //! (`haarness-browser-host`, `.bat` on Windows), `bin/` (a copy of the
-//! executable when its own path is not stable), `Haarness for Chrome/` (the
+//! executable when its own path is not stable), `Pengby for Chrome/` (the
 //! unpacked extension), `ai.haarness.browser.json` (the manifest the Windows
 //! registry names) and `removed` (people removed it; Desktop must not undo that).
 use super::{
@@ -42,7 +42,7 @@ impl ChromeFiles {
         self.dir.join("bin")
     }
     pub(crate) fn extension(&self) -> PathBuf {
-        self.dir.join(EXTENSION_FOLDER)
+        super::extension_folder(&self.dir)
     }
     fn windows_manifest(&self) -> PathBuf {
         self.dir.join(manifest::manifest_file_name())
@@ -115,9 +115,9 @@ pub(crate) struct Context<'a> {
     pub(crate) isolated: bool,
     pub(crate) extension_source: Option<ExtensionSource>,
     pub(crate) extra_ids: Vec<String>,
-    /// Haarness for Chrome's Web Store listing, offered before the unpacked copy.
+    /// Pengby for Chrome's Web Store listing, offered before the unpacked copy.
     pub(crate) web_store_url: Option<&'static str>,
-    /// `HAARNESS_BROWSER_MANIFEST_DIR`: folders that stand in for every
+    /// `PENGBY_BROWSER_MANIFEST_DIR`: folders that stand in for every
     /// browser's own, as `--manifest-dir` does, so a test run (or a Desktop
     /// started for one) never registers with the user's real Chrome.
     pub(crate) manifest_dirs: Vec<PathBuf>,
@@ -126,10 +126,14 @@ pub(crate) struct Context<'a> {
 
 impl Context<'static> {
     fn from_environment(data: &Path, data_dir: Option<&Path>) -> Result<Self> {
-        let exe = std::env::current_exe().context("cannot locate the Haarness executable")?;
+        let exe = std::env::current_exe().context("cannot locate the Pengby executable")?;
         let exe = discovery::canonical(&exe);
         let home = discovery::home_dir().context("home directory unavailable")?;
-        let var = |key: &str| std::env::var(key).ok().filter(|value| !value.is_empty());
+        let var = |key: &str| {
+            haarness_protocol::brand::env(key)
+                .ok()
+                .filter(|value| !value.is_empty())
+        };
         let absolute =
             |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         // A relative `--data-dir` would put a relative wrapper path in the
@@ -146,13 +150,15 @@ impl Context<'static> {
         );
         let forwarded = manifest::FORWARDED
             .iter()
-            .filter_map(|key| {
-                let value = if *key == "HAARNESS_DATA_DIR" {
+            .flat_map(|names| {
+                let value = if names[0] == "PENGBY_DATA_DIR" {
                     data_dir.as_ref().map(|root| root.display().to_string())
                 } else {
-                    var(key).filter(|value| Path::new(value).is_absolute())
+                    var(names[0]).filter(|value| Path::new(value).is_absolute())
                 };
-                value.map(|value| (*key, value))
+                value
+                    .into_iter()
+                    .flat_map(|value| names.iter().map(move |name| (*name, value.clone())))
             })
             .collect();
         Ok(Self {
@@ -166,16 +172,16 @@ impl Context<'static> {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             appimage: inside_appimage(&exe, var("APPDIR").map(PathBuf::from).as_deref()),
             forwarded,
-            isolated: data_dir.is_some() || var("HAARNESS_HOME").is_some(),
+            isolated: data_dir.is_some() || var("PENGBY_HOME").is_some(),
             extension_source: extension_source(
-                var("HAARNESS_BROWSER_EXTENSION_DIR").map(PathBuf::from),
+                var("PENGBY_BROWSER_EXTENSION_DIR").map(PathBuf::from),
                 &exe,
                 embedded::files(),
                 &desktops,
             ),
-            extra_ids: manifest::extension_ids(var("HAARNESS_BROWSER_EXTENSION_IDS").as_deref()),
+            extra_ids: manifest::extension_ids(var("PENGBY_BROWSER_EXTENSION_IDS").as_deref()),
             web_store_url: CHROME_WEB_STORE_URL,
-            manifest_dirs: std::env::var_os("HAARNESS_BROWSER_MANIFEST_DIR")
+            manifest_dirs: haarness_protocol::brand::env_os("PENGBY_BROWSER_MANIFEST_DIR")
                 .map(|value| {
                     std::env::split_paths(&value)
                         .filter(|folder| !folder.as_os_str().is_empty())
@@ -202,7 +208,7 @@ pub(crate) fn inside_appimage(exe: &Path, appdir: Option<&Path>) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum SourceKind {
-    /// `$HAARNESS_BROWSER_EXTENSION_DIR`.
+    /// `$PENGBY_BROWSER_EXTENSION_DIR`.
     Environment,
     /// Desktop's bundle, next to the running executable's `bin/`.
     Bundle,
@@ -210,7 +216,7 @@ pub(crate) enum SourceKind {
     Development,
     /// Built into this executable (release builds).
     Embedded,
-    /// An installed Haarness Desktop, for a CLI installed beside it.
+    /// An installed Pengby Desktop, for a CLI installed beside it.
     Desktop,
 }
 
@@ -247,9 +253,8 @@ impl ExtensionSource {
     /// Writes the files into `target`, a folder that does not exist yet.
     fn write(&self, target: &Path) -> Result<()> {
         match &self.files {
-            SourceFiles::Folder(folder) => copy_tree(folder, target).with_context(|| {
-                format!("cannot copy Haarness for Chrome to {}", target.display())
-            }),
+            SourceFiles::Folder(folder) => copy_tree(folder, target)
+                .with_context(|| format!("cannot copy Pengby for Chrome to {}", target.display())),
             SourceFiles::Embedded(table) => embedded::write(table, target),
         }
     }
@@ -269,7 +274,7 @@ impl ExtensionSource {
 /// Where the extension files to copy are, first found: an explicit folder,
 /// Desktop's bundle next to its `bin/`, a development build of this
 /// repository, the copy built into this executable (`embedded`), then an
-/// installed Haarness Desktop (`desktops`, see [`desktop_extensions`]).
+/// installed Pengby Desktop (`desktops`, see [`desktop_extensions`]).
 pub(crate) fn extension_source(
     explicit: Option<PathBuf>,
     exe: &Path,
@@ -315,7 +320,7 @@ pub(crate) fn extension_source(
         })
 }
 
-/// Haarness for Chrome inside an installed Haarness Desktop, where its
+/// Pengby for Chrome inside an installed Pengby Desktop, where its
 /// installers put the app.
 pub(crate) fn desktop_extensions(
     os: Os,
@@ -326,11 +331,9 @@ pub(crate) fn desktop_extensions(
     let resources: Vec<PathBuf> = match os {
         Os::Mac => [PathBuf::from("/Applications"), home.join("Applications")]
             .into_iter()
-            .map(|folder| {
-                folder
-                    .join("Haarness.app")
-                    .join("Contents")
-                    .join("Resources")
+            .flat_map(|folder| {
+                ["Pengby.app", "Haarness.app"]
+                    .map(|app| folder.join(app).join("Contents").join("Resources"))
             })
             .collect(),
         // Installed for this user, or for everyone.
@@ -340,10 +343,13 @@ pub(crate) fn desktop_extensions(
         ]
         .into_iter()
         .flatten()
-        .map(|folder| folder.join("Haarness").join("resources"))
+        .flat_map(|folder| ["Pengby", "Haarness"].map(|name| folder.join(name).join("resources")))
         .collect(),
         // The .deb; an AppImage has no lasting place.
-        Os::Linux => vec![PathBuf::from("/opt/Haarness/resources")],
+        Os::Linux => vec![
+            PathBuf::from("/opt/Pengby/resources"),
+            PathBuf::from("/opt/Haarness/resources"),
+        ],
     };
     resources
         .into_iter()
@@ -394,7 +400,7 @@ pub(crate) fn plan_executable(
     let text = exe.display().to_string();
     if os == Os::Mac && (text.contains("/AppTranslocation/") || text.starts_with("/Volumes/")) {
         bail!(
-            "Haarness is running from {text}, which Chrome cannot rely on. Move Haarness to Applications, then run setup again."
+            "Pengby is running from {text}, which Chrome cannot rely on. Move Pengby to Applications, then run setup again."
         );
     }
     let copy = match os {
@@ -424,7 +430,7 @@ fn copy_is_current(source: &Path, copy: &Path) -> bool {
 }
 
 /// For `--if-missing`: whether the wrapper must point somewhere new. A
-/// wrapper that runs another working, installed Haarness is left alone.
+/// wrapper that runs another working, installed Pengby is left alone.
 pub(crate) fn wrapper_needs_rewrite(
     existing: Option<&Path>,
     plan: &ExePlan,
@@ -486,7 +492,7 @@ pub(crate) struct BrowserEntry {
 /// The browsers to register with: the chosen ones, else Google Chrome and
 /// every other one installed here (all of them, for `remove`). Sandboxed
 /// Linux installs are listed as unsupported. Manifest folders (callers pass
-/// `--manifest-dir` or `HAARNESS_BROWSER_MANIFEST_DIR`) replace every browser.
+/// `--manifest-dir` or `PENGBY_BROWSER_MANIFEST_DIR`) replace every browser.
 fn targets(
     context: &Context,
     choices: &[BrowserChoice],
@@ -535,7 +541,7 @@ fn targets(
         }
         let note = (place == Place::Unsupported).then(|| {
             format!(
-                "Haarness for Chrome cannot register with {} on this computer yet.",
+                "Pengby for Chrome cannot register with {} on this computer yet.",
                 browser.name
             )
         });
@@ -623,7 +629,7 @@ pub(crate) struct Report {
     pub(crate) browsers: Vec<BrowserEntry>,
     pub(crate) extension: Option<ExtensionCopy>,
     /// What setup copies `extension` from; `null` when this installation has
-    /// no Haarness for Chrome of its own.
+    /// no Pengby for Chrome of its own.
     pub(crate) extension_source: Option<SourceReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) connections: Option<Vec<Value>>,
@@ -711,7 +717,7 @@ fn copy_executable(source: &Path, target: &Path) -> Result<()> {
     if !copy_is_current(source, target) {
         let temporary = target.with_extension(format!("tmp-{}", std::process::id()));
         fs::copy(source, &temporary)
-            .with_context(|| format!("cannot copy Haarness to {}", temporary.display()))?;
+            .with_context(|| format!("cannot copy Pengby to {}", temporary.display()))?;
         fs::rename(&temporary, target).with_context(|| {
             format!(
                 "cannot replace {}; close Chrome, then run setup again",
@@ -780,17 +786,17 @@ pub(crate) fn sync_extension(source: Option<&ExtensionSource>, target: &Path) ->
     Ok(())
 }
 
-/// Setup found no Haarness for Chrome to offer: a build from source without
-/// the extension, and no Haarness Desktop installed.
-const NOT_INCLUDED: &str = "This Haarness build does not include Haarness for Chrome. Install a Haarness release (https://haarness.ai/docs/start/install) or Haarness Desktop, which include it, then run `haarness browser setup` again. In a development checkout, run `npm run extension:build` first.";
+/// Setup found no Pengby for Chrome to offer: a build from source without
+/// the extension, and no Pengby Desktop installed.
+const NOT_INCLUDED: &str = "This Pengby build does not include Pengby for Chrome. Install a Pengby release (https://pengby.com/docs/start/install) or Pengby Desktop, which include it, then run `pengby browser setup` again. In a development checkout, run `npm run extension:build` first.";
 /// After `remove`, the extension may still be in Chrome; what is gone is
-/// Chrome's way to start Haarness.
-const REMOVED: &str = "Chrome cannot start Haarness: `haarness browser remove` turned that off. Run `haarness browser setup` to use Chrome again.";
+/// Chrome's way to start Pengby.
+const REMOVED: &str = "Chrome cannot start Pengby: `pengby browser remove` turned that off. Run `pengby browser setup` to use Chrome again.";
 
-/// The separate data folder people chose (`--data-dir`, `HAARNESS_DATA_DIR`
-/// or `HAARNESS_HOME`), as they named it.
+/// The separate data folder people chose (`--data-dir`, `PENGBY_DATA_DIR`
+/// or `PENGBY_HOME`), as they named it.
 fn isolated_folder(context: &Context) -> PathBuf {
-    ["HAARNESS_DATA_DIR", "HAARNESS_HOME"]
+    ["PENGBY_DATA_DIR", "PENGBY_HOME"]
         .iter()
         .find_map(|name| {
             context
@@ -805,7 +811,7 @@ fn isolated_folder(context: &Context) -> PathBuf {
 /// Why setup leaves the user's browsers alone for a separate data folder.
 fn isolated_refusal(folder: &Path) -> String {
     format!(
-        "Haarness is using a separate data folder ({}), so setup did not register it with your browsers: your own Chrome would start Haarness from that folder, and could no longer start it once the folder is deleted. For a test browser profile, pass --manifest-dir <profile>/NativeMessagingHosts (or set HAARNESS_BROWSER_MANIFEST_DIR). To use this folder with your own Chrome anyway, pass --use-isolated-data-for-chrome. To set up your usual Haarness, run setup without --data-dir, HAARNESS_DATA_DIR or HAARNESS_HOME.",
+        "Pengby is using a separate data folder ({}), so setup did not register it with your browsers: your own Chrome would start Pengby from that folder, and could no longer start it once the folder is deleted. For a test browser profile, pass --manifest-dir <profile>/NativeMessagingHosts (or set PENGBY_BROWSER_MANIFEST_DIR). To use this folder with your own Chrome anyway, pass --use-isolated-data-for-chrome. To set up your usual Pengby, run setup without --data-dir, PENGBY_DATA_DIR or PENGBY_HOME.",
         folder.display()
     )
 }
@@ -813,7 +819,7 @@ fn isolated_refusal(folder: &Path) -> String {
 /// What `--use-isolated-data-for-chrome` does to the user's own Chrome.
 fn isolated_warning(folder: &Path) -> String {
     format!(
-        "Your Chrome now starts Haarness from a separate data folder ({}). It still reaches the projects of your usual Haarness data folder too. If you delete this folder, Chrome cannot start Haarness until you run `haarness browser setup` again.",
+        "Your Chrome now starts Pengby from a separate data folder ({}). It still reaches the projects of your usual Pengby data folder too. If you delete this folder, Chrome cannot start Pengby until you run `pengby browser setup` again.",
         folder.display()
     )
 }
@@ -963,7 +969,7 @@ pub(crate) fn remove(context: &Context, all: bool) -> Result<Report> {
         .with_context(|| format!("cannot create {}", files.dir.display()))?;
     fs::write(
         files.removed(),
-        "Removed with `haarness browser remove`. Run `haarness browser setup` to use Chrome again.\n",
+        "Removed with `pengby browser remove`. Run `pengby browser setup` to use Chrome again.\n",
     )
     .with_context(|| format!("cannot write {}", files.removed().display()))?;
     let mut deleted = Vec::new();
@@ -1008,9 +1014,9 @@ pub(crate) fn remove(context: &Context, all: bool) -> Result<Report> {
         };
         match remove_folder(&folder, patience) {
             Ok(()) => deleted.push(folder.display().to_string()),
-            // Chrome cannot start Haarness any more; what is left is files.
+            // Chrome cannot start Pengby any more; what is left is files.
             Err(error) => warnings.push(format!(
-                "Could not remove {}: {error}. Close Chrome, then run `haarness browser remove{}` again.",
+                "Could not remove {}: {error}. Close Chrome, then run `pengby browser remove{}` again.",
                 folder.display(),
                 if all { " --all" } else { "" }
             )),
@@ -1039,7 +1045,7 @@ fn list(names: &[&str]) -> String {
 fn next_step(report: &Report, os: Os) -> String {
     if let Some(url) = report.web_store_url {
         return format!(
-            "Next, add Haarness for Chrome from the Chrome Web Store: {url}\nThen pin Haarness to the toolbar."
+            "Next, add Pengby for Chrome from the Chrome Web Store: {url}\nThen pin Pengby to the toolbar."
         );
     }
     let Some(extension) = &report.extension else {
@@ -1058,7 +1064,7 @@ fn next_step(report: &Report, os: Os) -> String {
         Os::Windows => "paste this into the folder box",
     };
     format!(
-        "Next, add Haarness for Chrome: open {page}, turn on Developer mode (keep it on), click Load unpacked, {paste}:\n  {}\nThen pin Haarness to the toolbar.",
+        "Next, add Pengby for Chrome: open {page}, turn on Developer mode (keep it on), click Load unpacked, {paste}:\n  {}\nThen pin Pengby to the toolbar.",
         extension.path
     )
 }
@@ -1102,9 +1108,9 @@ pub(crate) fn setup_command(data: &Path, data_dir: Option<&Path>, args: &SetupAr
         .map(|browser| browser.name.as_str())
         .collect();
     if registered.is_empty() {
-        println!("No browser could be set up to start Haarness.");
+        println!("No browser could be set up to start Pengby.");
     } else {
-        println!("Chrome can now start Haarness ({}).", list(&registered));
+        println!("Chrome can now start Pengby ({}).", list(&registered));
     }
     for browser in report.browsers.iter().filter(|browser| !browser.supported) {
         if let Some(note) = &browser.note {
@@ -1166,9 +1172,9 @@ pub(crate) async fn status_command(data: &Path, cache: &Path, json: bool) -> Res
         .map(|browser| browser.name.as_str())
         .collect();
     if registered.is_empty() {
-        println!("Chrome cannot start Haarness yet. Run `haarness browser setup`.");
+        println!("Chrome cannot start Pengby yet. Run `pengby browser setup`.");
     } else {
-        println!("Chrome can start Haarness ({}).", list(&registered));
+        println!("Chrome can start Pengby ({}).", list(&registered));
     }
     for browser in report.browsers.iter().filter(|browser| !browser.supported) {
         if let Some(note) = &browser.note {
@@ -1177,7 +1183,7 @@ pub(crate) async fn status_command(data: &Path, cache: &Path, json: bool) -> Res
     }
     match &report.extension {
         Some(extension) => println!(
-            "Haarness for Chrome {}: {}",
+            "Pengby for Chrome {}: {}",
             extension.version, extension.path
         ),
         None if report
@@ -1188,7 +1194,7 @@ pub(crate) async fn status_command(data: &Path, cache: &Path, json: bool) -> Res
             println!("{NOT_INCLUDED}");
         }
         None => {
-            println!("Haarness for Chrome is not copied here yet. Run `haarness browser setup`.")
+            println!("Pengby for Chrome is not copied here yet. Run `pengby browser setup`.")
         }
     }
     println!("{}", connected_summary(&connections));
@@ -1236,27 +1242,27 @@ pub(crate) fn remove_command(data: &Path, all: bool, json: bool) -> Result<()> {
     }
     let deleted = report.deleted.as_deref().unwrap_or_default();
     if deleted.is_empty() {
-        println!("Chrome was not set up to start Haarness here.");
+        println!("Chrome was not set up to start Pengby here.");
     } else {
-        println!("Chrome can no longer start Haarness. Removed:");
+        println!("Chrome can no longer start Pengby. Removed:");
         for path in deleted {
             println!("  {path}");
         }
     }
     if let Some(extension) = report.extension.as_ref().filter(|_| !all) {
         println!(
-            "Haarness for Chrome is still at {}; remove it in Chrome, or run `haarness browser remove --all`.",
+            "Pengby for Chrome is still at {}; remove it in Chrome, or run `pengby browser remove --all`.",
             extension.path
         );
     }
     Ok(())
 }
 
-/// `haarness doctor`'s line: local files only, never an error.
+/// `pengby doctor`'s line: local files only, never an error.
 pub(crate) fn doctor_summary(data: &Path) -> String {
     let files = ChromeFiles::new(data, Os::current());
     if files.removed().exists() {
-        return "chrome: removed (run `haarness browser setup` to use Chrome again)".into();
+        return "chrome: removed (run `pengby browser setup` to use Chrome again)".into();
     }
     let Ok(context) = Context::from_environment(data, None) else {
         return "chrome: unknown".into();
@@ -1269,13 +1275,13 @@ pub(crate) fn doctor_summary(data: &Path) -> String {
         .map(|browser| browser.name.as_str())
         .collect();
     if registered.is_empty() {
-        return "chrome: not set up (run `haarness browser setup`)".into();
+        return "chrome: not set up (run `pengby browser setup`)".into();
     }
     let extension = report.extension.map_or_else(String::new, |extension| {
-        format!("; Haarness for Chrome {}", extension.version)
+        format!("; Pengby for Chrome {}", extension.version)
     });
     format!(
-        "chrome: can start Haarness ({}){extension}",
+        "chrome: can start Pengby ({}){extension}",
         list(&registered)
     )
 }
@@ -1343,7 +1349,7 @@ mod tests {
                 exe,
                 version: "0.1.1".into(),
                 appimage: false,
-                forwarded: vec![("HAARNESS_DATA_DIR", self.root.display().to_string())],
+                forwarded: vec![("PENGBY_DATA_DIR", self.root.display().to_string())],
                 isolated: false,
                 extra_ids: Vec::new(),
                 web_store_url: None,
@@ -1425,7 +1431,7 @@ mod tests {
         ] {
             let error = plan(moving, Os::Mac, false).unwrap_err().to_string();
             assert!(
-                error.contains("Move Haarness to Applications, then run setup again"),
+                error.contains("Move Pengby to Applications, then run setup again"),
                 "{error}"
             );
         }
@@ -1505,7 +1511,7 @@ mod tests {
         let json = serde_json::to_value(&report).unwrap();
         let chrome_dir = under(&fixture.root, &["data", "browser", "chrome"]);
         let wrapper = chrome_dir.join("haarness-browser-host");
-        let extension = chrome_dir.join("Haarness for Chrome");
+        let extension = chrome_dir.join("Pengby for Chrome");
         assert_eq!(json["hostName"], "ai.haarness.browser");
         assert_eq!(json["extensionId"], "accdjhmcgljbadpeanajllmcembhkomn");
         assert_eq!(json["webStoreUrl"], Value::Null);
@@ -1573,7 +1579,7 @@ mod tests {
             script,
             manifest::shell_wrapper(
                 &context.exe,
-                &[("HAARNESS_DATA_DIR", fixture.root.display().to_string())]
+                &[("PENGBY_DATA_DIR", fixture.root.display().to_string())]
             )
         );
         #[cfg(unix)]
@@ -1656,8 +1662,8 @@ mod tests {
         assert_eq!(report.warnings.len(), 1);
         let warning = &report.warnings[0];
         assert!(
-            warning.contains("Your Chrome now starts Haarness from a separate data folder")
-                && warning.contains("usual Haarness data folder too")
+            warning.contains("Your Chrome now starts Pengby from a separate data folder")
+                && warning.contains("usual Pengby data folder too")
                 && warning.contains("If you delete this folder"),
             "{warning}"
         );
@@ -1666,7 +1672,7 @@ mod tests {
     #[test]
     fn the_test_manifest_folders_stand_in_for_every_browser_in_setup_status_and_remove() {
         // As the TUI's /chrome and Desktop's setup dialog run it: no
-        // --manifest-dir, only HAARNESS_BROWSER_MANIFEST_DIR.
+        // --manifest-dir, only PENGBY_BROWSER_MANIFEST_DIR.
         let fixture = Fixture::new("setup-env-manifest-dir");
         fs::create_dir_all(fixture.home("Library/Application Support/Google/Chrome")).unwrap();
         let mut context = fixture.context(Os::Mac);
@@ -1762,7 +1768,7 @@ mod tests {
     fn if_missing_repairs_registrations_but_keeps_a_working_wrapper() {
         let fixture = Fixture::new("if-missing");
         let context = fixture.context(Os::Linux);
-        // A wrapper for another installed Haarness stays.
+        // A wrapper for another installed Pengby stays.
         let other = fixture.root.join("other/haarness");
         fs::create_dir_all(other.parent().unwrap()).unwrap();
         fs::write(&other, b"x").unwrap();
@@ -1882,8 +1888,8 @@ mod tests {
         let report = setup(&context, &options(false)).unwrap();
         assert_eq!(report.warnings, [NOT_INCLUDED]);
         assert!(
-            NOT_INCLUDED.contains("Install a Haarness release")
-                && NOT_INCLUDED.contains("Haarness Desktop")
+            NOT_INCLUDED.contains("Install a Pengby release")
+                && NOT_INCLUDED.contains("Pengby Desktop")
         );
         assert!(report.extension.is_none() && report.extension_source.is_none());
         assert!(report.browsers.iter().all(|browser| !browser.registered));
@@ -2002,33 +2008,32 @@ mod tests {
         let resources = |base: PathBuf| base.join("browser-extension").join("chrome");
         assert_eq!(
             desktop_extensions(Os::Mac, home, None, None),
-            [
-                resources(
-                    Path::new("/Applications")
-                        .join("Haarness.app")
-                        .join("Contents")
-                        .join("Resources")
-                ),
-                resources(
-                    home.join("Applications")
-                        .join("Haarness.app")
-                        .join("Contents")
-                        .join("Resources")
-                ),
-            ]
+            ["Pengby.app", "Haarness.app"]
+                .map(|app| Path::new("/Applications").join(app))
+                .into_iter()
+                .chain(
+                    ["Pengby.app", "Haarness.app"].map(|app| home.join("Applications").join(app))
+                )
+                .map(|app| resources(app.join("Contents").join("Resources")))
+                .collect::<Vec<_>>()
         );
         let local = Path::new("C:\\Users\\a\\AppData\\Local");
         let program_files = Path::new("C:\\Program Files");
         assert_eq!(
             desktop_extensions(Os::Windows, home, Some(local), Some(program_files)),
             [
+                resources(local.join("Programs").join("Pengby").join("resources")),
                 resources(local.join("Programs").join("Haarness").join("resources")),
+                resources(program_files.join("Pengby").join("resources")),
                 resources(program_files.join("Haarness").join("resources")),
             ]
         );
         assert_eq!(
             desktop_extensions(Os::Linux, home, None, None),
-            [resources(PathBuf::from("/opt/Haarness/resources"))]
+            [
+                resources(PathBuf::from("/opt/Pengby/resources")),
+                resources(PathBuf::from("/opt/Haarness/resources"))
+            ]
         );
     }
 
@@ -2043,12 +2048,17 @@ mod tests {
             manifest::manifest(&wrapper, &[])["path"],
             wrapper.display().to_string()
         );
-        let forwarded = context
-            .forwarded
-            .iter()
-            .find(|(key, _)| *key == "HAARNESS_DATA_DIR")
-            .unwrap();
-        assert!(Path::new(&forwarded.1).is_absolute());
+        let forwarded = |name: &str| {
+            let (_, value) = context
+                .forwarded
+                .iter()
+                .find(|(key, _)| *key == name)
+                .unwrap();
+            value.clone()
+        };
+        assert!(Path::new(&forwarded("PENGBY_DATA_DIR")).is_absolute());
+        // A bridge of an earlier version finds the same folder.
+        assert_eq!(forwarded("HAARNESS_DATA_DIR"), forwarded("PENGBY_DATA_DIR"));
     }
 
     #[test]
@@ -2136,7 +2146,7 @@ mod tests {
         assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
         assert!(report.warnings[0].starts_with(&format!("Could not remove {}", bin.display())));
         assert!(
-            report.warnings[0].contains("Close Chrome, then run `haarness browser remove` again.")
+            report.warnings[0].contains("Close Chrome, then run `pengby browser remove` again.")
         );
         assert!(!report.deleted.unwrap().contains(&bin.display().to_string()));
         // Desktop's launch-time setup leaves the removal alone.
@@ -2170,7 +2180,7 @@ mod tests {
             "No Chrome is connected to a project right now."
         );
         // The extension outlives `remove`; only Chrome's way in is gone.
-        assert!(REMOVED.starts_with("Chrome cannot start Haarness"));
+        assert!(REMOVED.starts_with("Chrome cannot start Pengby"));
     }
 
     #[test]
@@ -2179,8 +2189,8 @@ mod tests {
         let context = fixture.context(Os::Mac);
         let report = setup(&context, &options(false)).unwrap();
         let step = next_step(&report, Os::Mac);
-        assert!(step.starts_with("Next, add Haarness for Chrome: open chrome://extensions, turn on Developer mode (keep it on), click Load unpacked, press ⌘⇧G and paste:\n  "));
-        assert!(step.contains("Haarness for Chrome\nThen pin Haarness to the toolbar."));
+        assert!(step.starts_with("Next, add Pengby for Chrome: open chrome://extensions, turn on Developer mode (keep it on), click Load unpacked, press ⌘⇧G and paste:\n  "));
+        assert!(step.contains("Pengby for Chrome\nThen pin Pengby to the toolbar."));
         assert!(next_step(&report, Os::Linux).contains("press Ctrl+L and paste"));
     }
 
@@ -2197,7 +2207,7 @@ mod tests {
         );
         assert_eq!(
             next_step(&report, Os::Mac),
-            "Next, add Haarness for Chrome from the Chrome Web Store: https://chromewebstore.google.com/detail/haarness/coiilnhkjenilclbmdkmommknamllbde\nThen pin Haarness to the toolbar."
+            "Next, add Pengby for Chrome from the Chrome Web Store: https://chromewebstore.google.com/detail/haarness/coiilnhkjenilclbmdkmommknamllbde\nThen pin Pengby to the toolbar."
         );
         // The store copy can start the host as well as the unpacked one.
         let chrome = json["browsers"][0]["manifest"].as_str().unwrap();

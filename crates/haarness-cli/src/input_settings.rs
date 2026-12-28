@@ -1,7 +1,7 @@
 //! Shared, non-executable client preferences. Read at submission time so edits
 //! take effect during active work, independently of runtime asset reloads.
 use anyhow::{Context, Result, bail, ensure};
-use haarness_protocol::{InputDelivery, ManagementEntry, ManagementField, ManagementView};
+use haarness_protocol::{InputDelivery, ManagementEntry, ManagementField, ManagementView, brand};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -10,12 +10,20 @@ use std::{
 };
 
 pub(super) fn files(root: &Path) -> Vec<PathBuf> {
-    vec![root.join("haarness.jsonc"), root.join("haarness.json")]
+    brand::SETTINGS_FILES
+        .iter()
+        .map(|name| root.join(name))
+        .collect()
 }
 pub(super) fn project_files(workspace: &Path) -> Vec<PathBuf> {
-    std::iter::once(workspace.join(".haarness/cloud/haarness.json"))
+    brand::cloud_settings(workspace)
+        .into_iter()
         .chain(files(workspace))
-        .chain(files(&workspace.join(".haarness")))
+        .chain(
+            brand::PROJECT_FOLDERS
+                .iter()
+                .flat_map(|folder| files(&workspace.join(folder))),
+        )
         .collect()
 }
 pub(super) fn layers(global: &Path, workspace: &Path) -> Vec<PathBuf> {
@@ -51,16 +59,16 @@ fn delivery(path: &Path) -> Result<Option<InputDelivery>> {
         .transpose()
 }
 pub(super) fn target(global: &Path, workspace: &Path, scope: &str) -> PathBuf {
-    let root = if scope == "global" {
-        global.to_path_buf()
-    } else {
-        workspace.join(".haarness")
-    };
-    files(&root)
-        .into_iter()
+    if scope == "global" {
+        return brand::settings_file(global);
+    }
+    // The file that decides, in whichever of the project's folders it is.
+    brand::PROJECT_FOLDERS
+        .iter()
+        .flat_map(|folder| files(&workspace.join(folder)))
         .rev()
-        .find(|p| p.exists())
-        .unwrap_or_else(|| root.join("haarness.json"))
+        .find(|path| path.symlink_metadata().is_ok())
+        .unwrap_or_else(|| brand::project_folder(workspace).join("pengby.json"))
 }
 fn snapshot(project_config: bool, global: &Path, workspace: &Path, scope: &str) -> Result<Value> {
     let owned = if scope == "global" {
@@ -391,7 +399,7 @@ mod tests {
             .is_err()
         );
         fs::write(
-            f.project.join(".haarness/haarness.jsonc"),
+            f.project.join(".pengby/pengby.jsonc"),
             r#"{"input":{"delivery":"queue"}}"#,
         )
         .unwrap();

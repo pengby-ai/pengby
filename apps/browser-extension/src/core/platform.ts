@@ -39,7 +39,7 @@ export interface PlatformEvents {
   debuggerDetached(tabId: number, reason: string): void;
   /** A download an agent started finished (`complete`) or failed. */
   downloadFinished(download: { thread: string; server: string; command: string; path: string; url: string }): void;
-  /** The user pressed the "Stop Haarness in this browser" shortcut. */
+  /** The user pressed the "Stop Pengby in this browser" shortcut. */
   stopAll(): void;
   /** A wake-up alarm fired (reconnect). */
   alarm(name: string): void;

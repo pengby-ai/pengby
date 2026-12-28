@@ -13,7 +13,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 
 // Opt in with a local Cloud stack whose OIDC issuer is the checked-in test fixture.
 const api = process.env.HAARNESS_ACCOUNT_E2E_URL;
-test("Haarness account signs in through a browser, discovers Cloud models, and signs out", async () => {
+test("Pengby account signs in through a browser, discovers Cloud models, and signs out", async () => {
   test.skip(
     !api,
     "Set HAARNESS_ACCOUNT_E2E_URL to the local fixture Cloud API",
@@ -30,7 +30,7 @@ test("Haarness account signs in through a browser, discovers Cloud models, and s
       ),
     ),
     HAARNESS_BIN: resolve(
-      process.env.HAARNESS_BIN ?? "../../target/debug/haarness",
+      process.env.HAARNESS_BIN ?? "../../target/debug/pengby",
     ),
     HAARNESS_DATA_DIR: join(root, "data"),
     HAARNESS_CLOUD_CONFIG_DIR: join(root, "account"),
@@ -46,10 +46,10 @@ test("Haarness account signs in through a browser, discovers Cloud models, and s
   const browserPage = await browser.newPage();
   try {
     await page
-      .getByRole("button", { name: "Sign in to Haarness", exact: true })
+      .getByRole("button", { name: "Sign in to Pengby", exact: true })
       .click();
     const dialog = page.getByRole("dialog", {
-      name: "Haarness account",
+      name: "Pengby account",
       exact: true,
     });
     await expect(dialog).toBeVisible();
@@ -64,7 +64,7 @@ test("Haarness account signs in through a browser, discovers Cloud models, and s
       });
     });
     await dialog
-      .getByRole("button", { name: "Sign in to Haarness", exact: true })
+      .getByRole("button", { name: "Sign in to Pengby", exact: true })
       .click();
     await expect
       .poll(() => page.evaluate(() => (window as any).accountSignInUrl))
@@ -157,7 +157,7 @@ test("Haarness account signs in through a browser, discovers Cloud models, and s
         await choose(process.env.HAARNESS_ACCOUNT_E2E_EXPENSIVE ?? "openai/gpt-6.3-astra");
         await window.getByRole("textbox", { name: "Message", exact: true }).fill("Without tools, reply with exactly CREDITS_REFUSED");
         await window.getByRole("button", { name: "Send message", exact: true }).click();
-        const refusal = window.locator(".transcript").getByText(/needs more Haarness Cloud credits than the \$\d+\.\d\d left for this request/).first();
+        const refusal = window.locator(".transcript").getByText(/needs more Pengby Cloud credits than the \$\d+\.\d\d left for this request/).first();
         await expect(refusal).toBeVisible({ timeout: 120000 });
         await expect(window.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 120000 });
         const words = (await refusal.textContent()) ?? "";
@@ -201,7 +201,7 @@ test("Haarness account signs in through a browser, discovers Cloud models, and s
       await page.getByRole("button", { name: "Send message", exact: true }).click();
       await expect(page.locator(".message.assistant").filter({ hasText: "DESKTOP_BILLING_OK" })).toBeVisible({ timeout: 120000 });
       await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 120000 });
-      await page.getByRole("button", { name: view.user?.displayName || "Haarness account", exact: true }).click();
+      await page.getByRole("button", { name: view.user?.displayName || "Pengby account", exact: true }).click();
       await expect(dialog.getByRole("heading", {name:"Plan and credits"})).toBeVisible();
       await expect(dialog.getByRole("button", { name:"Add credits", exact:true })).toBeVisible();
       await expect.poll(async () => {
@@ -276,7 +276,7 @@ test("Haarness account signs in through a browser, discovers Cloud models, and s
       expect(cloud.models.filter((m: any) => /nano-banana|-image/.test(m.id))).toEqual([]);
     }
     await page.getByRole("button", {
-      name: view.user?.displayName || "Haarness account", exact: true,
+      name: view.user?.displayName || "Pengby account", exact: true,
     }).click();
     await expect(dialog.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
     const spaces = await page.evaluate(() =>
@@ -310,7 +310,7 @@ test("Haarness account signs in through a browser, discovers Cloud models, and s
     expect(JSON.stringify(view)).not.toContain(saved.refreshToken);
     await dialog.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(
-      dialog.getByRole("button", { name: "Sign in to Haarness", exact: true }),
+      dialog.getByRole("button", { name: "Sign in to Pengby", exact: true }),
     ).toBeVisible();
     expect(
       (await page.evaluate(() => window.haarness.account({ action: "status" })))
@@ -323,24 +323,24 @@ test("Haarness account signs in through a browser, discovers Cloud models, and s
     await dialog.getByRole("button", { name: "Close dialog" }).click();
     // Reopening and canceling a login must leave the account signed out.
     await page
-      .getByRole("button", { name: "Sign in to Haarness", exact: true })
+      .getByRole("button", { name: "Sign in to Pengby", exact: true })
       .click();
     await dialog
-      .getByRole("button", { name: "Sign in to Haarness", exact: true })
+      .getByRole("button", { name: "Sign in to Pengby", exact: true })
       .click();
     await expect(
       dialog.getByRole("button", { name: "Cancel", exact: true }),
     ).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(
-      dialog.getByRole("button", { name: "Sign in to Haarness", exact: true }),
+      dialog.getByRole("button", { name: "Sign in to Pengby", exact: true }),
     ).toBeEnabled();
     // Outside dismissal uses the same cancellation path during browser login.
-    await dialog.getByRole("button", { name: "Sign in to Haarness", exact: true }).click();
+    await dialog.getByRole("button", { name: "Sign in to Pengby", exact: true }).click();
     await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
     await outside();
-    await page.getByRole("button", { name: "Sign in to Haarness", exact: true }).click();
-    await expect(dialog.getByRole("button", { name: "Sign in to Haarness", exact: true })).toBeEnabled();
+    await page.getByRole("button", { name: "Sign in to Pengby", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Sign in to Pengby", exact: true })).toBeEnabled();
     expect((await page.evaluate(() => window.haarness.account({ action: "status" }))).loggedIn).toBe(false);
   } finally {
     await browser.close();
@@ -364,7 +364,7 @@ test("unified API key connects Desktop with its actual capabilities", async () =
   const root=await mkdtemp(join(tmpdir(),"haarness-key-desktop-"));
   const workspace=join(root,"project");await mkdir(workspace);
   execFileSync("git",["init","-q",workspace]);
-  const env: Record<string,string>={...Object.fromEntries(Object.entries(process.env).filter((entry):entry is [string,string]=>entry[1]!==undefined)),HAARNESS_BIN:resolve(process.env.HAARNESS_BIN??"../../target/debug/haarness"),HAARNESS_DATA_DIR:join(root,"data"),HAARNESS_CLOUD_CONFIG_DIR:join(root,"account"),HAARNESS_DESKTOP_DATA:join(root,"desktop"),HAARNESS_CLOUD_API_URL:api!,HAARNESS_DESKTOP_TEST:"1"};
+  const env: Record<string,string>={...Object.fromEntries(Object.entries(process.env).filter((entry):entry is [string,string]=>entry[1]!==undefined)),HAARNESS_BIN:resolve(process.env.HAARNESS_BIN??"../../target/debug/pengby"),HAARNESS_DATA_DIR:join(root,"data"),HAARNESS_CLOUD_CONFIG_DIR:join(root,"account"),HAARNESS_DESKTOP_DATA:join(root,"desktop"),HAARNESS_CLOUD_API_URL:api!,HAARNESS_DESKTOP_TEST:"1"};
   delete env.ELECTRON_RUN_AS_NODE;
   const app=await electron.launch({args:["."],env});
   try {
@@ -372,7 +372,7 @@ test("unified API key connects Desktop with its actual capabilities", async () =
     const status=await page.evaluate(()=>window.haarness.account({action:"status"}));
     expect(status.authKind).toBe("api_key");
     await page.getByRole("button",{name:status.user.displayName,exact:true}).click();
-    const dialog=page.getByRole("dialog",{name:"Haarness account",exact:true});
+    const dialog=page.getByRole("dialog",{name:"Pengby account",exact:true});
     await expect(dialog.getByText(/Connected with HAARNESS_API_KEY/)).toBeVisible();
     await expect(dialog.getByRole("button",{name:"Sign out",exact:true})).toHaveCount(0);
     const canRead=status.scopes.includes("workspaces:read"),canBill=status.scopes.includes("billing:read");

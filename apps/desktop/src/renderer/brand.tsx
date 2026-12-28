@@ -1,20 +1,31 @@
 /*
- * Brand artwork: the Haarness mark and wordmark.
+ * Brand artwork: the Pengby mark, a penguin chick, and its wordmark, drawn as
+ * in `brand/`. Both inherit `currentColor`, so a surface sets the colour by
+ * setting its own; the collar can take another, for a mark that shows status.
  *
- * Both are the "Harness" drawings from `brand/` — two posts joined by a strap
- * that overhangs them. The mark is the H on its own; the wordmark is the same
- * H redrawn at the interface face's own cap height, stem weight and side
- * bearings so it stands in for the word's first letter instead of sitting
- * beside a letter it would only repeat.
- *
- * Both inherit `currentColor`, so a surface sets the colour by setting its own.
  * Functional icons live in icons.tsx; this file is the brand, and nothing else
  * belongs in it.
  */
-import { Show } from "solid-js";
+import { createUniqueId } from "solid-js";
 
-/** The square mark. `period` adds the full stop, which the brand omits. */
-export function Mark(props: { class?: string; period?: boolean; label?: string }) {
+const MONO_UPPER =
+  "M 18.2 43.2 C 14.7 39.4, 13.0 34.2, 13.2 28.4 C 13.5 17.6, 21.4 10.6, 32.0 10.6 C 42.6 10.6, 50.5 17.6, 50.8 28.4 C 51.0 34.2, 49.3 39.4, 45.8 43.2 C 39.6 46.4, 24.4 46.4, 18.2 43.2 Z";
+
+const HEART_MASK =
+  "M 32.0 25.0 C 30.0 20.6, 23.6 19.6, 19.8 23.4 C 16.2 27.0, 16.6 34.2, 20.4 38.4 C 23.6 41.8, 27.8 43.0, 32.0 43.0 C 36.2 43.0, 40.4 41.8, 43.6 38.4 C 47.4 34.2, 47.8 27.0, 44.2 23.4 C 40.4 19.6, 34.0 20.6, 32.0 25.0 Z";
+
+const BEAK =
+  "M 28.1 33.4 C 28.9 31.6, 30.5 30.9, 32.0 30.9 C 33.5 30.9, 35.1 31.6, 35.9 33.4 C 36.2 34.1, 35.7 35.0, 34.8 35.5 C 33.9 36.1, 32.9 36.4, 32.0 36.4 C 31.1 36.4, 30.1 36.1, 29.2 35.5 C 28.3 35.0, 27.8 34.1, 28.1 33.4 Z";
+
+const COLLAR =
+  "M 16.8 43.2 C 23.6 47.4, 40.4 47.4, 47.2 43.2 C 48.4 42.4, 49.7 43.4, 49.5 44.8 C 49.3 45.9, 48.6 46.8, 47.6 47.4 C 40.2 51.9, 23.8 51.9, 16.4 47.4 C 15.4 46.8, 14.7 45.9, 14.5 44.8 C 14.3 43.4, 15.6 42.4, 16.8 43.2 Z";
+
+const MONO_LOWER =
+  "M 14.4 48.2 C 21.8 52.6, 42.2 52.6, 49.6 48.2 C 51.4 50.8, 52.4 54.0, 52.6 56.6 C 52.7 57.6, 51.8 58.4, 50.7 58.4 L 45.8 58.4 C 44.8 53.6, 40.4 51.2, 32.0 51.2 C 23.6 51.2, 19.2 53.6, 18.2 58.4 L 13.3 58.4 C 12.2 58.4, 11.3 57.6, 11.4 56.6 C 11.6 54.0, 12.6 50.8, 14.4 48.2 Z";
+
+/** The square Pengby mark inheriting `currentColor`. */
+export function Mark(props: { class?: string; collarColor?: string; label?: string }) {
+  const maskId = "mark-" + createUniqueId();
   return (
     <svg
       class={"brand-mark" + (props.class ? " " + props.class : "")}
@@ -24,47 +35,67 @@ export function Mark(props: { class?: string; period?: boolean; label?: string }
       aria-label={props.label}
       aria-hidden={props.label ? undefined : "true"}
     >
-      <rect x="17" y="14" width="8" height="36" rx="2" />
-      <rect x="39" y="14" width="8" height="36" rx="2" />
-      <rect x="13.5" y="27" width="37" height="8" rx="4" />
-      <Show when={props.period}>
-        <circle cx="55" cy="46" r="4" />
-      </Show>
+      <defs>
+        <mask id={maskId}>
+          <rect width="64" height="64" fill="#fff" />
+          <path d={HEART_MASK} fill="#000" />
+          <circle cx="24.8" cy="30.6" r="2.7" fill="#fff" />
+          <circle cx="23.8" cy="29.5" r="0.85" fill="#000" />
+          <circle cx="39.2" cy="30.6" r="2.7" fill="#fff" />
+          <circle cx="38.2" cy="29.5" r="0.85" fill="#000" />
+          <path d={BEAK} fill="#fff" stroke="#fff" stroke-width="1.0" stroke-linejoin="round" />
+          <path d="M 29.6 33.4 C 30.7 34.3, 33.3 34.3, 34.4 33.4" stroke="#000" stroke-width="1.2" stroke-linecap="round" fill="none" />
+        </mask>
+      </defs>
+      <path d={MONO_UPPER} mask={`url(#${maskId})`} />
+      <path d={MONO_LOWER} />
+      <path d={COLLAR} fill={props.collarColor ?? "currentColor"} />
     </svg>
   );
 }
 
-/*
- * The wordmark. Its box is measured in the same units as the type: the cap is
- * 70.459 tall at font-size 100, so the drawing scales off the element's own
- * font-size and lines up with text set beside it. The H keeps the square
- * mark's own stem and overhang rather than the typeface's, so it reads as the
- * logo instead of as a slightly heavy letter.
- */
 const STACK =
-  '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
+  '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Text", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
 
-export function Wordmark(props: { class?: string }) {
+/** The mark beside the name, which is live text in the interface face: the
+ * system fonts it uses are not redistributable as outlines. The box is 96 tall
+ * around type set at 76, so the drawing scales off the element's own
+ * font-size. */
+export function Wordmark(props: { class?: string; accentCollar?: boolean }) {
+  const maskId = "wordmark-" + createUniqueId();
   return (
     <svg
       class={"brand-wordmark" + (props.class ? " " + props.class : "")}
-      viewBox="-6.665 -6 436.758 83.5"
+      viewBox="0 0 398 96"
       fill="currentColor"
       role="img"
-      aria-label="Haarness"
+      aria-label="Pengby"
     >
-      <rect x="6.185" y="0" width="15.6576" height="70.459" rx="3.9144" />
-      <rect x="50.0974" y="0" width="15.6576" height="70.459" rx="3.9144" />
-      <rect x="-0.6652" y="25.5218" width="73.2704" height="15.6576" rx="7.8288" />
+      <defs>
+        <mask id={maskId}>
+          <rect width="64" height="64" fill="#fff" />
+          <path d={HEART_MASK} fill="#000" />
+          <circle cx="24.8" cy="30.6" r="2.7" fill="#fff" />
+          <circle cx="23.8" cy="29.5" r="0.85" fill="#000" />
+          <circle cx="39.2" cy="30.6" r="2.7" fill="#fff" />
+          <circle cx="38.2" cy="29.5" r="0.85" fill="#000" />
+          <path d={BEAK} fill="#fff" stroke="#fff" stroke-width="1.0" stroke-linejoin="round" />
+        </mask>
+      </defs>
+      <g transform="translate(2 2) scale(1.44)">
+        <path d={MONO_UPPER} mask={`url(#${maskId})`} />
+        <path d={MONO_LOWER} />
+        <path d={COLLAR} fill={props.accentCollar ? "#DF7336" : "currentColor"} />
+      </g>
       <text
-        x="75.774"
-        y="70.459"
+        x="104"
+        y="72"
         font-family={STACK}
-        font-size="100"
+        font-size="76"
         font-weight="600"
-        letter-spacing="-3"
+        letter-spacing="-2.4"
       >
-        aarness.
+        Pengby
       </text>
     </svg>
   );

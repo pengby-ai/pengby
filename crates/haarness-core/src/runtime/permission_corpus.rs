@@ -4,10 +4,10 @@
 //! reading of them can be compared with another's
 //! (`scripts/permission-corpus.py` runs it and compares two runs).
 //!
-//! It runs on demand only: `HAARNESS_PERMISSION_CORPUS` names a JSON list of
-//! command lines, `HAARNESS_PERMISSION_CORPUS_PROJECT` the project folder
-//! they run in and `HAARNESS_PERMISSION_CORPUS_OUT` the file that gets one
-//! JSON object per line. `HAARNESS_PERMISSION_CORPUS_TEMP`, when set, names
+//! It runs on demand only: `PENGBY_PERMISSION_CORPUS` names a JSON list of
+//! command lines, `PENGBY_PERMISSION_CORPUS_PROJECT` the project folder
+//! they run in and `PENGBY_PERMISSION_CORPUS_OUT` the file that gets one
+//! JSON object per line. `PENGBY_PERMISSION_CORPUS_TEMP`, when set, names
 //! the folder the lines are read with as their chat's own temp folder (see
 //! [`crate::chat_temp`]); Auto's column reads them without one.
 use super::*;
@@ -20,7 +20,7 @@ fn rule(pattern: &str, decision: PermissionDecision) -> PermissionRule {
     }
 }
 
-/// The configurations every line is decided under: Haarness's defaults, a
+/// The configurations every line is decided under: Pengby's defaults, a
 /// person who allows a short list of commands and asks about the rest, and
 /// one who denies `rm`.
 fn configurations() -> Vec<(&'static str, Vec<PermissionRule>)> {
@@ -185,18 +185,18 @@ fn reading(command: &str, workspace: &Path) -> serde_json::Value {
 #[ignore = "a corpus run on demand: see the module comment"]
 fn permission_corpus() {
     let (Ok(corpus), Ok(project), Ok(out)) = (
-        std::env::var("HAARNESS_PERMISSION_CORPUS"),
-        std::env::var("HAARNESS_PERMISSION_CORPUS_PROJECT"),
-        std::env::var("HAARNESS_PERMISSION_CORPUS_OUT"),
+        haarness_protocol::brand::env("PENGBY_PERMISSION_CORPUS"),
+        haarness_protocol::brand::env("PENGBY_PERMISSION_CORPUS_PROJECT"),
+        haarness_protocol::brand::env("PENGBY_PERMISSION_CORPUS_OUT"),
     ) else {
         panic!(
-            "set HAARNESS_PERMISSION_CORPUS, HAARNESS_PERMISSION_CORPUS_PROJECT and HAARNESS_PERMISSION_CORPUS_OUT"
+            "set PENGBY_PERMISSION_CORPUS, PENGBY_PERMISSION_CORPUS_PROJECT and PENGBY_PERMISSION_CORPUS_OUT"
         );
     };
     let lines: Vec<String> =
         serde_json::from_str(&std::fs::read_to_string(corpus).expect("corpus")).expect("a list");
     let project = PathBuf::from(project);
-    let temp = std::env::var_os("HAARNESS_PERMISSION_CORPUS_TEMP").map(PathBuf::from);
+    let temp = haarness_protocol::brand::env_os("PENGBY_PERMISSION_CORPUS_TEMP").map(PathBuf::from);
     let mut output = String::new();
     for line in &lines {
         let mut decisions = serde_json::Map::new();

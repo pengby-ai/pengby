@@ -9,7 +9,7 @@ test("shared account lists templates and opens a live Cloud workspace", async ()
   test.skip(!workspace, "Set HAARNESS_WORKSPACE_E2E_ID to a running disposable Cloud workspace");
   const root = await mkdtemp(join(tmpdir(), "haarness-workspace-desktop-"));
   const env: Record<string,string> = { ...Object.fromEntries(Object.entries(process.env).filter((e):e is [string,string] => e[1] !== undefined)),
-    HAARNESS_BIN: resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness"), HAARNESS_DESKTOP_DATA: join(root,"desktop"), HAARNESS_DATA_DIR: join(root,"data"), HAARNESS_DESKTOP_TEST:"1" };
+    HAARNESS_BIN: resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby"), HAARNESS_DESKTOP_DATA: join(root,"desktop"), HAARNESS_DATA_DIR: join(root,"data"), HAARNESS_DESKTOP_TEST:"1" };
   delete env.ELECTRON_RUN_AS_NODE;
   const app = await electron.launch({args:["."],env});
   try {
@@ -17,7 +17,7 @@ test("shared account lists templates and opens a live Cloud workspace", async ()
     const account = await page.evaluate(() => window.haarness.account({action:"status"}));
     expect(account.loggedIn).toBe(true);
     await page.getByRole("button", {name:account.user.displayName,exact:true}).click();
-    const dialog = page.getByRole("dialog",{name:"Haarness account",exact:true});
+    const dialog = page.getByRole("dialog",{name:"Pengby account",exact:true});
     await expect(dialog.getByRole("heading",{name:"Cloud workspaces",exact:true})).toBeVisible();
     await dialog.getByRole("button",{name:"New workspace",exact:true}).click();
     await expect(dialog.getByRole("combobox",{name:"Use Cloud agent (optional)",exact:true})).toBeVisible();

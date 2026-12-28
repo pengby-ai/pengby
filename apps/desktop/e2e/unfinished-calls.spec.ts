@@ -6,14 +6,14 @@ import { join, resolve } from "node:path";
 import { stopChatHome } from "./fixtures/chat-home";
 import { isolatedEnv } from "./fixtures/isolated-env";
 
-// A call Haarness stopped before it finished: the server crashed while the
+// A call Pengby stopped before it finished: the server crashed while the
 // call waited, and the next server gave it a result written for the model.
 // Its row says in two words that it did not finish, and keeps the model's
 // sentence out of its body. Pictures are kept in HAARNESS_SCREENSHOTS when it
 // is set.
 let app: ElectronApplication, page: Page, root: string, project: string;
 let env: Record<string, string>;
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const shots = process.env.HAARNESS_SCREENSHOTS;
 const errors: string[] = [];
 const MODEL_TEXT = "so there is no result";
@@ -137,7 +137,7 @@ test("a call a crash cut off says quietly that it did not finish", async () => {
   await expect(row.locator(".tool-empty")).toHaveCount(0);
   await expect(row).not.toContainText("No output");
   // The restart's own notice follows, once.
-  await expect(page.getByText("Haarness restarted while this turn was running", { exact: false })).toHaveCount(1);
+  await expect(page.getByText("Pengby restarted while this turn was running", { exact: false })).toHaveCount(1);
   await pictures("unfinished-call", page.locator(".transcript, .conversation").first());
   try {
     await page.evaluate(() => (window as any).haarness.preferences({ language: "ja" }));

@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from "@playwright/test";
-import { Haarness, type Item } from "@haarness/sdk";
+import { Pengby, type Item } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -12,7 +12,7 @@ test("transcript measurements release detached rows across scrolling and session
   const workspace = join(temporary, "workspace");
   await mkdir(join(workspace, ".haarness"), { recursive: true });
   await writeFile(join(workspace, ".haarness/config.toml"), '[defaults]\nprovider="echo"\nmodel="echo-1"\n');
-  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   const env: Record<string, string> = { ...process.env, HAARNESS_BIN: binary, HAARNESS_HOME: join(temporary, "home"), HAARNESS_DATA_DIR: join(temporary, "data"), HAARNESS_DESKTOP_DATA: join(temporary, "desktop"), HAARNESS_TEST_PROVIDER: "1", HAARNESS_DESKTOP_TEST: "1" };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_RENDERER_URL;
@@ -20,7 +20,7 @@ test("transcript measurements release detached rows across scrolling and session
   const page = await app.firstWindow();
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  let client: Haarness | undefined;
+  let client: Pengby | undefined;
   try {
     await page.context().addInitScript(() => {
       const observers = new Set<Set<Element>>();
@@ -41,7 +41,7 @@ test("transcript measurements release detached rows across scrolling and session
     await page.getByRole("button", { name: "Open another project", exact: true }).click();
     await expect(page.locator(".application")).toHaveAttribute("data-project-ready", "true", { timeout: 60000 });
     const connection = JSON.parse(execFileSync(binary, ["--workspace", workspace, "--trust-project", "desktop"], { env, input: '{"action":"connect"}', encoding: "utf8", timeout: 60000 }));
-    client = new Haarness({ baseUrl: connection.url, token: connection.token });
+    client = new Pengby({ baseUrl: connection.url, token: connection.token });
     const long = await client.createThread({ title: "Long cleanup fixture", provider: "echo", model: "echo-1" });
     const short = await client.createThread({ title: "Other cleanup fixture", provider: "echo", model: "echo-1" });
     const archive = await client.exportSessionArchive(long.id);

@@ -9,7 +9,7 @@ import tempfile
 import time
 import urllib.request
 import urllib.error
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 
 def run(args, **kwargs):
@@ -26,7 +26,7 @@ def until(check, label):
     raise AssertionError(label)
 
 
-binary = str(Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve())
+binary = str(Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve())
 evidence = Path(os.environ.get('HAARNESS_FIXES_EVIDENCE', '/tmp/haarness-recent-fixes-tmux.txt'))
 session = 'haarness-recent-fixes-' + str(os.getpid())
 with tempfile.TemporaryDirectory(prefix='haarness-recent-fixes-') as directory:

@@ -2890,7 +2890,7 @@ export function Session() {
             {active()
               ? pending()
                 ? t("Waiting for your response")
-                : t("Haarness is working")
+                : t("Pengby is working")
               : ""}
           </span>
           {/* One dock at a time: a waiting decision takes the plan's place and
@@ -3286,7 +3286,7 @@ export function Session() {
                     <button
                       class="pill-select remote-pill"
                       aria-label={t("Remote control")}
-                      title={t("Live in Haarness Cloud")}
+                      title={t("Live in Pengby Cloud")}
                       onClick={() => app.openRemoteControl("view")}
                     >
                       <span class="remote-dot" aria-hidden="true" />
@@ -3422,7 +3422,7 @@ export function Session() {
  * Assistant prose carries no author heading: the reader already knows who is
  * answering, and a repeated name turns a conversation into a log. Identity is
  * carried by position and shape instead — the user speaks in a bubble on the
- * right, Haarness answers in the reading column, and everything the engine
+ * right, Pengby answers in the reading column, and everything the engine
  * *did* sits on a single quiet rail beneath the answer.
  */
 /** The new-chat heading with the project's name in it. The word or mark
@@ -3861,7 +3861,7 @@ function Message(props: {
  */
 /** A compact unified diff for one edit inside a transcript step. */
 
-/** Model runtimes Haarness finds on this computer without being told. */
+/** Model runtimes Pengby finds on this computer without being told. */
 const localRuntimes: Record<string, string> = {
   ollama: "Ollama",
   lmstudio: "LM Studio",
@@ -4003,7 +4003,7 @@ function Permission(props: {
     if (typeof path !== "string" || !["read", "edit"].includes(category())) return [];
     return (props.permission.patterns ?? []).filter((pattern) => pattern !== path);
   };
-  // A command Haarness could not read all of asks because a rule might be
+  // A command Pengby could not read all of asks because a rule might be
   // about the part it did not read; the server names that rule, or none when
   // the whole line was too large to read.
   const readLimit = () => {
@@ -4262,11 +4262,11 @@ function Permission(props: {
           <p class="approval-target">
             <Show
               when={readLimit()}
-              fallback={t("Haarness could not read all of this command.")}
+              fallback={t("Pengby could not read all of this command.")}
             >
               {(rule) =>
                 splitAround(
-                  t("Haarness could not read all of this command; a rule for {rule} may apply."),
+                  t("Pengby could not read all of this command; a rule for {rule} may apply."),
                   () => <bdi><code><SpelledOut text={rule()} /></code></bdi>,
                   "{rule}",
                 )
@@ -4341,7 +4341,7 @@ function Permission(props: {
               class="primary"
               disabled={answered()}
               onClick={() => decide("always")}
-              title={t("Lasts for this chat until its Haarness server stops.")}
+              title={t("Lasts for this chat until its Pengby server stops.")}
             >
               {computer() ? computerCard()!.inChat : t("Allow in this chat")}
             </button>

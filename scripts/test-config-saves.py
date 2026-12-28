@@ -16,7 +16,7 @@
 5. A team's checkout that is also the system folder saves its own project file when opened as a project, and a
    global file that links into it is still refused.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-config-saves.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-config-saves.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import hashlib
@@ -34,7 +34,7 @@ import e2e_scratch
 from e2e_env import clean_env
 
 repo = Path(__file__).resolve().parents[1]
-binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/haarness")).resolve()
+binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/pengby")).resolve()
 root = Path(tempfile.mkdtemp(prefix="haarness-config-saves-", dir=os.environ.get("HAARNESS_E2E_DIR"))).resolve()
 checks = []
 servers = []

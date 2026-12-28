@@ -49,7 +49,7 @@ try:
     def text(value): run('tmux','send-keys','-l','-t',session,value)
     def keys(*values): run('tmux','send-keys','-t',session,*values)
     def send(value): text(value if value.startswith('/') else ' '+value); keys('Enter')
-    until(lambda:'h a a r n e s s' in pane(), 'TUI did not open')
+    until(lambda:'p e n g b y' in pane(), 'TUI did not open')
     send('/input-mode')
     until(lambda:setting()['delivery']=='steer', 'project toggle did not override inherited queue')
     assert global_file.read_bytes() == before

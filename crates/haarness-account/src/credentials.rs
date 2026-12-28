@@ -1,7 +1,7 @@
 //! The credentials file: `<config_dir>/credentials.json`, mode 0600 (DESIGN.md §6.3).
 //!
 //! Format (exactly four keys, `camelCase`): `{"apiUrl","accessToken","accessExpiresAt","refreshToken"}`.
-//! Writes follow the convention the Haarness runtime already uses for `auth.json`
+//! Writes follow the convention the Pengby runtime already uses for `auth.json`
 //! (`docs/reference/understanding/clients-and-sdk.md` §5.1): a private temp file in the same directory,
 //! `sync_all`, then an atomic `rename` over the target. **No keychain.**
 

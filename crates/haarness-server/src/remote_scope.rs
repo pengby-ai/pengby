@@ -15,18 +15,66 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use uuid::Uuid;
 
-pub const HEADER: &str = "x-haarness-remote-thread";
-fn denied() -> Response {
+/// The header that names the published chat, under both its names. A client
+/// sends both, so a server of either version confines the request; this one
+/// goes by either.
+pub const HEADERS: [&str; 2] = haarness_protocol::brand::headers::REMOTE_THREAD;
+
+/// What a request's headers confine it to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// Nothing: it has neither header.
+    Whole,
+    /// The conversation tree of this chat.
+    Chat(ThreadId),
+    /// It says it is confined, but not to one chat that can be told: a header
+    /// that is no chat id, or headers that name different chats. Never to be
+    /// taken for [`Scope::Whole`].
+    Untold,
+}
+
+/// What `headers` confine a request to: every value under either name must
+/// name the same chat.
+#[must_use]
+pub fn scope(headers: &axum::http::HeaderMap) -> Scope {
+    let mut found = Scope::Whole;
+    for value in HEADERS.iter().flat_map(|name| headers.get_all(*name)) {
+        let named = value
+            .to_str()
+            .ok()
+            .and_then(|value| value.parse::<Uuid>().ok())
+            .map(ThreadId);
+        found = match (found, named) {
+            (Scope::Whole, Some(chat)) => Scope::Chat(chat),
+            (Scope::Chat(known), Some(chat)) if known == chat => found,
+            _ => return Scope::Untold,
+        };
+    }
+    found
+}
+
+/// Gives `headers` both names of whatever confines the request, before it is
+/// passed on to a server that may know only one of them.
+pub fn name_both(headers: &mut axum::http::HeaderMap) {
+    for (name, other) in [(HEADERS[0], HEADERS[1]), (HEADERS[1], HEADERS[0])] {
+        if !headers.contains_key(other)
+            && let Some(value) = headers.get(name).cloned()
+        {
+            headers.insert(axum::http::HeaderName::from_static(other), value);
+        }
+    }
+}
+
+pub(crate) fn denied() -> Response {
     (StatusCode::FORBIDDEN,Json(json!({"error":{"code":"remote_scope","message":"This operation is outside the published chat","retryable":false}}))).into_response()
 }
+/// The published chat a request is confined to. Read behind [`enforce`], which
+/// refuses a request whose chat cannot be told ([`Scope::Untold`]).
 pub fn root(headers: &axum::http::HeaderMap) -> Option<ThreadId> {
-    headers
-        .get(HEADER)?
-        .to_str()
-        .ok()?
-        .parse::<Uuid>()
-        .ok()
-        .map(ThreadId)
+    match scope(headers) {
+        Scope::Chat(root) => Some(root),
+        Scope::Whole | Scope::Untold => None,
+    }
 }
 /// Which events one stream of a published chat may see: those of the chat's
 /// conversation tree. The tree is read once and again only for a chat the
@@ -104,11 +152,10 @@ impl EventScope {
     }
 }
 pub async fn enforce(State(state): State<ServerState>, request: Request, next: Next) -> Response {
-    if !request.headers().contains_key(HEADER) {
-        return next.run(request).await;
-    }
-    let Some(root) = root(request.headers()) else {
-        return denied();
+    let root = match scope(request.headers()) {
+        Scope::Whole => return next.run(request).await,
+        Scope::Untold => return denied(),
+        Scope::Chat(root) => root,
     };
     let Ok(allowed) = state.runtime.thread_tree_ids(root).await else {
         return denied();
@@ -221,6 +268,61 @@ mod tests {
     use haarness_core::{EventBus, StaticProviderRegistry};
     use haarness_protocol::CreateThreadRequest;
     use std::sync::Arc;
+
+    /// The header that confines a request counts under either name, so a
+    /// client and a server of different versions never lose it between them.
+    #[test]
+    fn either_name_of_the_header_confines_a_request() {
+        use axum::http::{HeaderMap, HeaderName, HeaderValue};
+        let (chat, other) = (Uuid::now_v7(), Uuid::now_v7());
+        let headers = |pairs: &[(&'static str, String)]| {
+            let mut headers = HeaderMap::new();
+            for (name, value) in pairs {
+                headers.append(
+                    HeaderName::from_static(name),
+                    HeaderValue::from_str(value).unwrap(),
+                );
+            }
+            headers
+        };
+        let (new, former) = ("x-pengby-remote-thread", "x-haarness-remote-thread");
+        assert_eq!(HEADERS, [new, former]);
+        let named = Scope::Chat(ThreadId(chat));
+        for (pairs, expected) in [
+            (vec![], Scope::Whole),
+            (vec![(new, chat.to_string())], named),
+            (vec![(former, chat.to_string())], named),
+            (
+                vec![(new, chat.to_string()), (former, chat.to_string())],
+                named,
+            ),
+            // Whatever cannot be told is refused, not taken for no scope.
+            (vec![(new, String::new())], Scope::Untold),
+            (vec![(former, "everything".into())], Scope::Untold),
+            (
+                vec![(new, chat.to_string()), (former, other.to_string())],
+                Scope::Untold,
+            ),
+            (
+                vec![(new, "nonsense".into()), (former, chat.to_string())],
+                Scope::Untold,
+            ),
+            (
+                vec![(former, chat.to_string()), (former, other.to_string())],
+                Scope::Untold,
+            ),
+        ] {
+            let mut headers = headers(&pairs);
+            assert_eq!(scope(&headers), expected, "{pairs:?}");
+            assert_eq!(root(&headers).is_some(), expected == named, "{pairs:?}");
+            // Passed on, a server that knows one name still sees it.
+            name_both(&mut headers);
+            assert_eq!(scope(&headers), expected, "{pairs:?}");
+            for name in HEADERS {
+                assert_eq!(headers.contains_key(name), !pairs.is_empty(), "{pairs:?}");
+            }
+        }
+    }
 
     #[tokio::test]
     async fn a_published_chats_stream_reads_its_tree_once_per_chat_it_meets() {

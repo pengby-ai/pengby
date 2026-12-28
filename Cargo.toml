@@ -31,7 +31,7 @@ version = "0.1.29"
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0"
-repository = "https://github.com/haarness/haarness"
+repository = "https://github.com/pengby-ai/pengby"
 
 [workspace.dependencies]
 agent-client-protocol = "2.0.0"

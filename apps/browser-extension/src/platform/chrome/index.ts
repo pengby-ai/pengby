@@ -29,7 +29,7 @@ export function toLive(tab: chrome.tabs.Tab): LiveTab {
 const tabs: TabsPort = {
   get: (tabId) => chrome.tabs.get(tabId).then(toLive, () => undefined),
   async create({ url, active }) {
-    // The window the user used last; Haarness never brings one forward.
+    // The window the user used last; Pengby never brings one forward.
     const last = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => undefined);
     let windowId = last && !last.incognito && last.type === "normal" ? last.id : undefined;
     if (windowId === undefined) {
@@ -203,7 +203,7 @@ export function createChromePlatform() {
           title: tab.title ?? tabCache.title,
           loading: tab.status === "loading",
         });
-      // A tab Haarness let go of while idle starts loading a new document.
+      // A tab Pengby let go of while idle starts loading a new document.
       if (change.status === "loading") debuggers.navigated(tabId);
       if (change.url === undefined && change.groupId === undefined && change.title === undefined && change.status === undefined)
         return;

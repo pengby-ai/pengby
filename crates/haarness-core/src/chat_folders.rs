@@ -14,7 +14,7 @@ use crate::{CoreError, CoreResult};
 /// `..` part and no `\`, `:` or NUL (a name that means something else on
 /// another system). The name has no control character, no space at either
 /// end, does not start with `-` (an option to a command) or `.` (`.git`,
-/// `.haarness`, a hidden folder), and is at most 255 bytes.
+/// `.pengby`, a hidden folder), and is at most 255 bytes.
 pub fn client_parts(requested: &str) -> CoreResult<[&str; 2]> {
     if requested.is_empty() {
         return Err(CoreError::Invalid("A chat folder needs a name.".into()));

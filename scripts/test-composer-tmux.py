@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_tmux import pane_command  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 EVIDENCE = Path(os.environ.get("COMPOSER_TMUX_EVIDENCE", tempfile.gettempdir() + "/haarness-composer-tmux"))
 EVIDENCE.mkdir(parents=True, exist_ok=True)
 # `light` or `dark` draws the pane in that variant of the editorial theme.

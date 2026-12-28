@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -35,7 +35,7 @@ test("agent switch discloses model and scope; filtered responses stay visible", 
   await writeFile(join(workspace, ".haarness/config.toml"), '[defaults]\nprovider="echo"\nmodel="echo-1"\napproval_mode="review"\n[lsp]\nenabled=false\n');
   await writeFile(join(workspace, ".haarness/agents/reviewer.md"), '---\ndescription: Fixture reviewer\nmode: primary\nmodel: openai/gpt-5.4-mini\n---\nReply briefly.\n');
   execFileSync("git", ["init", "-q", workspace]);
-  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   const env: Record<string, string> = {
     ...process.env, HAARNESS_BIN: binary, HAARNESS_HOME: join(root, "home"), HAARNESS_DATA_DIR: join(root, "data"),
     HAARNESS_DESKTOP_DATA: join(root, "desktop"), HAARNESS_TEST_PROVIDER: "1", HAARNESS_DESKTOP_TEST: "1",
@@ -53,7 +53,7 @@ test("agent switch discloses model and scope; filtered responses stay visible", 
     await page.getByRole("button", { name: "Open another project", exact: true }).click();
     await expect(page.locator(".application")).toHaveAttribute("data-project-ready", "true", { timeout: 60000 });
     const connection = JSON.parse(execFileSync(binary, ["--workspace", workspace, "--trust-project", "desktop"], { env, input: '{"action":"connect"}', encoding: "utf8", timeout: 60000 }));
-    const client = new Haarness({ baseUrl: connection.url, token: connection.token });
+    const client = new Pengby({ baseUrl: connection.url, token: connection.token });
     const thread = await client.createThread({ title: "Switch consent proof", provider: "echo", model: "echo-1" });
     await page.locator(".sessions").getByRole("button", { name: thread.title, exact: true }).click();
     const box = page.getByRole("textbox", { name: "Message", exact: true });
@@ -132,7 +132,7 @@ test("a pasted image the provider refuses is left out with a notice and the chat
   await mkdir(join(workspace, ".haarness"), { recursive: true });
   await writeFile(join(workspace, ".haarness/config.toml"), '[defaults]\nprovider="anthropic"\nmodel="claude-sonnet-4-6"\n[lsp]\nenabled=false\n');
   execFileSync("git", ["init", "-q", workspace]);
-  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   const env: Record<string, string> = {
     ...process.env, HAARNESS_BIN: binary, HAARNESS_HOME: join(root, "home"), HAARNESS_DATA_DIR: join(root, "data"),
     HAARNESS_DESKTOP_DATA: join(root, "desktop"), HAARNESS_DESKTOP_TEST: "1",
@@ -150,7 +150,7 @@ test("a pasted image the provider refuses is left out with a notice and the chat
     await page.getByRole("button", { name: "Open another project", exact: true }).click();
     await expect(page.locator(".application")).toHaveAttribute("data-project-ready", "true", { timeout: 60000 });
     const connection = JSON.parse(execFileSync(binary, ["--workspace", workspace, "--trust-project", "desktop"], { env, input: '{"action":"connect"}', encoding: "utf8", timeout: 60000 }));
-    const client = new Haarness({ baseUrl: connection.url, token: connection.token });
+    const client = new Pengby({ baseUrl: connection.url, token: connection.token });
     const thread = await client.createThread({ title: "Refused image proof", provider: "anthropic", model: "claude-sonnet-4-6" });
     await page.locator(".sessions").getByRole("button", { name: thread.title, exact: true }).click();
     const box = page.getByRole("textbox", { name: "Message", exact: true });
@@ -237,7 +237,7 @@ test("a provider that takes fewer images gets the newest, and the notice names t
   await mkdir(join(workspace, ".haarness"), { recursive: true });
   await writeFile(join(workspace, ".haarness/config.toml"), '[defaults]\nprovider="anthropic"\nmodel="claude-sonnet-4-6"\n[lsp]\nenabled=false\n');
   execFileSync("git", ["init", "-q", workspace]);
-  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   const env: Record<string, string> = {
     ...process.env, HAARNESS_BIN: binary, HAARNESS_HOME: join(root, "home"), HAARNESS_DATA_DIR: join(root, "data"),
     HAARNESS_DESKTOP_DATA: join(root, "desktop"), HAARNESS_DESKTOP_TEST: "1",
@@ -260,7 +260,7 @@ test("a provider that takes fewer images gets the newest, and the notice names t
     await page.getByRole("button", { name: "Open another project", exact: true }).click();
     await expect(page.locator(".application")).toHaveAttribute("data-project-ready", "true", { timeout: 60000 });
     const connection = JSON.parse(execFileSync(binary, ["--workspace", workspace, "--trust-project", "desktop"], { env, input: '{"action":"connect"}', encoding: "utf8", timeout: 60000 }));
-    const client = new Haarness({ baseUrl: connection.url, token: connection.token });
+    const client = new Pengby({ baseUrl: connection.url, token: connection.token });
     const thread = await client.createThread({ title: "Oldest image proof", provider: "anthropic", model: "claude-sonnet-4-6" });
     await page.locator(".sessions").getByRole("button", { name: thread.title, exact: true }).click();
     // Two 1x1 PNGs: the provider takes the first alone, then refuses both.

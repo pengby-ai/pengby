@@ -12,7 +12,7 @@ function nodeError(Type: ErrorConstructor, code: string, message: string, frames
   return error;
 }
 const message = 'The value of "err" is out of range. It must be a negative integer. Received 216';
-/** As Haarness Desktop's dialog showed it, from Electron 44 (Node 24.20). */
+/** As Pengby Desktop's dialog showed it, from Electron 44 (Node 24.20). */
 const reported = nodeError(RangeError, "ERR_OUT_OF_RANGE", message, [
   "Object.getSystemErrorName (node:util:455:11)",
   "new ErrnoException (node:internal/errors:734:23)",

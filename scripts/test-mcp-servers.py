@@ -11,7 +11,7 @@
   later request to that server, a tool call included) and the server is told to stop getting the prompt.
 - `${keychain:NAME}` resolves when a server starts, from `haarness mcp secret set` or Desktop's request; a missing
   entry fails that server naming the reference; the setting stays as written and no log holds the secret.
-- An MCP tool keeps its own name in Haarness (`mcp__Docs Server__files.read`): rules written for those names
+- An MCP tool keeps its own name in Pengby (`mcp__Docs Server__files.read`): rules written for those names
   (`mcp__*.internal__*`, `mcp__*__files.read`, `mcp__notes__*.delete`), `tool_availability`, hook matchers and workflows
   apply exactly to the tools they name. Only requests to a model provider carry names in the characters providers
   accept: through local stand-ins for the Anthropic and OpenAI APIs, which refuse a request over one tool name outside
@@ -22,7 +22,7 @@
   tools of the very same name (`a`'s `b__c` and `a__b`'s `c`) the first server's by name is offered.
 - A server started with `--workspace` from another folder starts its local MCP servers in the project folder, and a
   relative `cwd` is read from it.
-- A local server that takes 12 s to answer `initialize` (as a first `npx -y` download does) no longer keeps Haarness
+- A local server that takes 12 s to answer `initialize` (as a first `npx -y` download does) no longer keeps Pengby
   from starting: Desktop's connect and a first `haarness run` succeed at once, the server reads `connecting` and then
   `connected`, and the first turn waits for it and calls its tool.
 - A remote server whose url holds an unset `${VAR}` is not started: the API, `haarness mcp ls` and the TUI's server
@@ -42,7 +42,7 @@
 The keychain is a test file (HAARNESS_TEST_KEYCHAIN_FILE, honoured by debug builds only), so the script never
 touches the system's keychain, and it fails if a secret reaches anything else.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-mcp-servers.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-mcp-servers.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import http.server, json, os, pathlib, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid
@@ -50,7 +50,7 @@ import e2e_scratch, e2e_tmux
 from e2e_env import clean_env
 
 repo = pathlib.Path(__file__).resolve().parents[1]
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 fixtures = repo/'crates/haarness-mcp/tests/fixtures'
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-mcp-servers-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 workspace = root/'project'; (workspace/'.haarness').mkdir(parents=True); (workspace/'tools/mcp').mkdir(parents=True)
@@ -380,7 +380,7 @@ try:
         assert not result['is_error'] and (answer['server'], answer['tool']) == (own_server, own_tool), (tool, result)
     check('a tool reaches the server that lists it, `a__b`\'s included, and is listed under it; of two of the very same name the first server\'s is offered')
 
-    # --- tools keep their own names in Haarness
+    # --- tools keep their own names in Pengby
     catalog = {tool['id']: tool['source'] for tool in api(f'/tools?threadId={thread}')['tools']}
     for name, source in [('mcp__Docs Server__files.read', 'mcp:Docs Server'), ('mcp__Docs Server__what?', 'mcp:Docs Server'),
                          ('mcp__Docs_Server__plain', 'mcp:Docs_Server'), ('mcp__api.internal__charge', 'mcp:api.internal')]:
@@ -433,7 +433,7 @@ try:
     assert '"server": "notes"' not in masked and 'disabled' in masked, masked
     check('a name the model writes as providers were sent it reaches that tool in a batch step, Code Mode and a workflow (not another whose name differs in letter case), and turns it off in a workflow agent\'s tools')
 
-    check('MCP tools keep their own names in Haarness: rules written for them (`mcp__*.internal__*`, `mcp__*__files.read`, `mcp__notes__*.delete`), tool_availability, a hook matcher and a workflow apply to exactly the tools they name')
+    check('MCP tools keep their own names in Pengby: rules written for them (`mcp__*.internal__*`, `mcp__*__files.read`, `mcp__notes__*.delete`), tool_availability, a hook matcher and a workflow apply to exactly the tools they name')
 
     # --- interactive apps switch
     app = servers()['app']
@@ -526,10 +526,10 @@ try:
     flood = call(thread, 'mcp__flood__flood', {})
     elapsed = time.monotonic() - started
     peak = rss_kb(daemon)
-    assert flood['is_error'] and 'sent a reply larger than 64 MB, so Haarness stopped it' in flood['output'], flood
+    assert flood['is_error'] and 'sent a reply larger than 64 MB, so Pengby stopped it' in flood['output'], flood
     assert 'Calling it again fails until the user reconnects it.' in flood['output'], flood
     status = until(lambda: servers()['flood'] if servers()['flood']['status'] == 'failed' else None, 'flood stayed connected')
-    assert status['detail'] == 'Its reply was larger than 64 MB, so Haarness stopped it. Reconnect it to use it again.', status
+    assert status['detail'] == 'Its reply was larger than 64 MB, so Pengby stopped it. Reconnect it to use it again.', status
     pids = [int(pid) for pid in (root/'flood-pids').read_text().split()]
     until(lambda: not any(alive(pid) for pid in pids), 'the flooding server kept running', 10)
     # A 400 MiB flood without the limit would hold all of it, copied as it grows.
@@ -603,7 +603,7 @@ try:
     # --- TUI rows
     command = e2e_tmux.pane_command(env, [binary, '--workspace', workspace, '--trust-project'])
     subprocess.run(['tmux', 'new-session', '-d', '-x', '160', '-y', '45', '-s', session, command], check=True)
-    until(lambda: 'h a a r n e s s' in pane(), 'TUI did not open')
+    until(lambda: 'p e n g b y' in pane(), 'TUI did not open')
     for text in ['!tool mcp_resource_read {"server":"docs","uri":"docs://setup"}', '!tool mcp_resource_list {"server":"docs"}']:
         subprocess.run(['tmux', 'send-keys', '-l', '-t', session, ' ' + text], check=True)
         subprocess.run(['tmux', 'send-keys', '-t', session, 'Enter'], check=True)

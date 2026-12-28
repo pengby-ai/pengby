@@ -30,7 +30,7 @@ const WAITING_REFRESH = 2000;
 type StepState = "done" | "busy" | "current" | "failed" | "pending";
 
 /**
- * "Use Chrome with Haarness": register the native host that Chrome starts,
+ * "Use Chrome with Pengby": register the native host that Chrome starts,
  * walk through loading the extension, and wait for it to connect to this
  * project's server. Every step reads live state, so reopening it later shows
  * where things stand.
@@ -147,7 +147,7 @@ export function ChromeSetupDialog(props: { close: () => void }) {
     <dialog
       ref={dialog}
       class="dialog editor-dialog chrome-dialog"
-      aria-label={t("Use Chrome with Haarness")}
+      aria-label={t("Use Chrome with Pengby")}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -156,7 +156,7 @@ export function ChromeSetupDialog(props: { close: () => void }) {
     >
       <header>
         <div>
-          <h2>{t("Use Chrome with Haarness")}</h2>
+          <h2>{t("Use Chrome with Pengby")}</h2>
           <p class="muted">
             {t("Agents work in your own Chrome, with your sign-ins. Each new site asks you first.")}
           </p>
@@ -167,7 +167,7 @@ export function ChromeSetupDialog(props: { close: () => void }) {
         <li class="chrome-step" data-state={first()}>
           <StepMark state={first()} index={1} />
           <div class="chrome-step-body">
-            <strong>{t("Chrome can start Haarness")}</strong>
+            <strong>{t("Chrome can start Pengby")}</strong>
             <Switch>
               <Match when={running()}>
                 <p class="muted">{t("Setting up…")}</p>
@@ -187,11 +187,11 @@ export function ChromeSetupDialog(props: { close: () => void }) {
                   when={browsers().ready.length}
                   fallback={
                     <p class="form-error" role="alert">
-                      {t("Haarness couldn’t find a browser to set up. Install Google Chrome, then try again.")}
+                      {t("Pengby couldn’t find a browser to set up. Install Google Chrome, then try again.")}
                     </p>
                   }
                 >
-                  <p class="muted">{t("Haarness is registered with:")}</p>
+                  <p class="muted">{t("Pengby is registered with:")}</p>
                 </Show>
                 <ul class="chrome-browsers">
                   <For each={browsers().ready}>
@@ -233,10 +233,10 @@ export function ChromeSetupDialog(props: { close: () => void }) {
         <li class="chrome-step" data-state={second()}>
           <StepMark state={second()} index={2} />
           <div class="chrome-step-body">
-            <strong>{t("Add Haarness for Chrome")}</strong>
+            <strong>{t("Add Pengby for Chrome")}</strong>
             <Switch>
               <Match when={linked()}>
-                <p class="muted">{t("Haarness for Chrome is installed.")}</p>
+                <p class="muted">{t("Pengby for Chrome is installed.")}</p>
               </Match>
               <Match when={second() === "current" && setup()}>
                 {(info) => (
@@ -247,7 +247,7 @@ export function ChromeSetupDialog(props: { close: () => void }) {
                         when={info().extension}
                         fallback={
                           <p class="form-error" role="alert">
-                            {t("This Haarness installation doesn’t include Haarness for Chrome.")}
+                            {t("This Pengby installation doesn’t include Pengby for Chrome.")}
                           </p>
                         }
                       >
@@ -301,7 +301,7 @@ export function ChromeSetupDialog(props: { close: () => void }) {
                               </span>
                             </li>
                             <li>
-                              <span>{t("Pin Haarness to the toolbar.")}</span>
+                              <span>{t("Pin Pengby to the toolbar.")}</span>
                             </li>
                           </ol>
                         )}
@@ -311,7 +311,7 @@ export function ChromeSetupDialog(props: { close: () => void }) {
                     {(url) => (
                       <>
                         <p class="muted">
-                          {t("Add Haarness for Chrome from the Chrome Web Store, then pin it to the toolbar.")}
+                          {t("Add Pengby for Chrome from the Chrome Web Store, then pin it to the toolbar.")}
                         </p>
                         <div class="chrome-actions">
                           <button
@@ -350,7 +350,7 @@ export function ChromeSetupDialog(props: { close: () => void }) {
             </Show>
             <Show when={third() === "busy"}>
               <p class="muted">
-                {t("Haarness connects as soon as Chrome loads the extension.")}
+                {t("Pengby connects as soon as Chrome loads the extension.")}
               </p>
             </Show>
           </div>

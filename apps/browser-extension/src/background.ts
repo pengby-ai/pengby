@@ -1,5 +1,5 @@
 /**
- * The service worker: the only part of the extension that talks to Haarness.
+ * The service worker: the only part of the extension that talks to Pengby.
  * Every listener is registered synchronously below, before anything awaits.
  */
 import { createHost } from "./core/host";
@@ -33,7 +33,7 @@ chrome.runtime.onConnect.addListener((port) => {
       }
     };
     void host.request(message.request).then(reply, (error: unknown) =>
-      reply(failure(key("Haarness could not do that: {reason}"), { reason: error instanceof Error ? error.message : String(error) })),
+      reply(failure(key("Pengby could not do that: {reason}"), { reason: error instanceof Error ? error.message : String(error) })),
     );
   });
   port.onDisconnect.addListener(stop);

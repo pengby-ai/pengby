@@ -2,14 +2,14 @@
 """Real CLI and server, no network: Bedrock Claude models are listed by name whatever their region prefix
 and version tag, and a Claude id the name table does not know reads by its words like its siblings.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-model-labels.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-model-labels.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import json, os, pathlib, subprocess, tempfile, urllib.request
 import e2e_scratch
 from e2e_env import clean_env
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-model-labels-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 workspace = root/'project'; workspace.mkdir()
 state = root/'state'; (state/'config').mkdir(parents=True); (state/'data').mkdir()

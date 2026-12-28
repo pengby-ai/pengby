@@ -7,7 +7,7 @@ import { serverKey } from "../servers";
  * Where a banner says a chat runs: its project, joined by the computer's name
  * when the project is on another computer, as the phones' alerts name it
  * ("api · Studio"). That name is the one the server list gives it (renamed
- * there, it follows). Projects on this computer and Haarness Cloud workspaces
+ * there, it follows). Projects on this computer and Pengby Cloud workspaces
  * name the project alone.
  */
 export function notificationPlace(
@@ -178,7 +178,7 @@ export function createNotifications(input: {
           ? say("Fork of untitled chat")
           : conversation.title;
     const notification = input.create({
-      title: `Haarness — ${say(title)}`,
+      title: `Pengby — ${say(title)}`,
       body: `${name} · ${label}`,
     });
     const target = { connection, thread: root };

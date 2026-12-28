@@ -77,12 +77,12 @@ pub fn guide(provider: &str) -> ConnectGuide {
                 method(
                     "browser",
                     MethodKind::Oauth,
-                    "Sign in to Haarness",
+                    "Sign in to Pengby",
                     // Another Cloud service may give new accounts nothing.
                     if haarness_account::Config::from_env().is_ok_and(|config| config.official()) {
                         "Free credits for new accounts · no API key needed"
                     } else {
-                        "Cloud models on your Haarness plan · no API key needed"
+                        "Cloud models on your Pengby plan · no API key needed"
                     },
                 ),
                 method(
@@ -196,7 +196,7 @@ pub fn guide(provider: &str) -> ConnectGuide {
             key_url: Some("https://portal.azure.com"),
             env: vec!["AZURE_OPENAI_API_KEY", "AZURE_API_KEY"],
             note: Some(
-                "Also set AZURE_RESOURCE_NAME or AZURE_OPENAI_BASE_URL so Haarness knows which deployment to call.",
+                "Also set AZURE_RESOURCE_NAME or AZURE_OPENAI_BASE_URL so Pengby knows which deployment to call.",
             ),
             popular: None,
         },

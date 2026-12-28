@@ -117,7 +117,7 @@ export function commandStatus(
       return { key: "Stopping…", tone: "live" };
     case "exited":
       if (view.exitCode === 0) return { key: "Completed", tone: "done" };
-      // Ended by a signal it was not sent by Haarness, there is no code to give.
+      // Ended by a signal it was not sent by Pengby, there is no code to give.
       return view.exitCode === undefined || view.exitCode === null
         ? { key: "Failed", tone: "failed" }
         : { key: "exit {code}", values: { code: String(view.exitCode) }, tone: "failed" };
@@ -324,7 +324,7 @@ export interface FollowView {
   settled: boolean;
   state?: ShellCommandState;
   exitCode?: number;
-  /** The server no longer has the command (it ended long ago, or Haarness
+  /** The server no longer has the command (it ended long ago, or Pengby
    * restarted): what the chat's checkpoint kept is all there is. */
   gone: boolean;
 }

@@ -66,7 +66,7 @@ test("a command's state reads in the shared words, and only running and stopping
     values: { code: "2" },
     tone: "failed",
   });
-  // Killed by a signal nobody in Haarness sent: no code to give.
+  // Killed by a signal nobody in Pengby sent: no code to give.
   assert.deepEqual(word({ state: "exited", signal: "SIGSEGV" }), { key: "Failed", tone: "failed" });
   assert.equal(word({ state: "stopped", exitCode: 130 })?.key, "Stopped");
   assert.equal(word({ state: "timed_out" })?.key, "Ran out of time");

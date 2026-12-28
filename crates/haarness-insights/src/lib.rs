@@ -211,7 +211,7 @@ struct RecordedTurn {
     failure: Option<FailureKind>,
     /// The words a failed turn stored, read only for the daily usage.
     error: Option<String>,
-    /// The Haarness version that ran the turn, when the history recorded it.
+    /// The Pengby version that ran the turn, when the history recorded it.
     version: Option<String>,
     created: DateTime<Utc>,
     /// When the turn last changed: when it ended, for one that did.
@@ -360,7 +360,7 @@ pub fn collect_at(
 }
 
 /// One UTC day of activity across every workspace: the source of the usage
-/// statistics Haarness shares unless they are turned off
+/// statistics Pengby shares unless they are turned off
 /// (docs/USAGE-STATISTICS.md). Counts, model names and the failures of the
 /// day; no titles, projects or file names. A failure's words are kept as the
 /// history stored them: usage statistics scrub them before they leave.
@@ -381,7 +381,7 @@ pub struct DailyUsage {
     pub failures: Vec<FailedTurn>,
     /// Every tool call of the day that answered with an error, oldest first.
     pub tool_errors: Vec<ToolError>,
-    /// The day's turns by the Haarness version that ran them.
+    /// The day's turns by the Pengby version that ran them.
     pub versions: Vec<VersionUsage>,
 }
 
@@ -403,7 +403,7 @@ pub struct FailedTurn {
     pub kind: FailureKind,
     pub provider: String,
     pub model: String,
-    /// The Haarness version that ran it; `None` for turns recorded before
+    /// The Pengby version that ran it; `None` for turns recorded before
     /// versions were.
     pub version: Option<String>,
     /// The words the turn stored, as the transcript shows them.
@@ -432,7 +432,7 @@ pub struct ToolError {
     pub output: String,
 }
 
-/// The turns one Haarness version ran on a day, counted as the day's totals
+/// The turns one Pengby version ran on a day, counted as the day's totals
 /// count them. `version` is `None` for turns recorded before versions were.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

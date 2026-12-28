@@ -1,11 +1,11 @@
-# Haarness TypeScript SDK
+# Pengby TypeScript SDK
 
-Unpublished, typed Node.js 22+ client for every Haarness server and Cloud HTTP operation, SSE
+Unpublished, typed Node.js 22+ client for every Pengby server and Cloud HTTP operation, SSE
 events, PTY WebSockets, attachments and explicitly owned local servers. This README is for
 TypeScript developers using the package; the repository's `sdks/README.md` has the
 full guide and how the SDKs are generated and tested.
 
-> **User guide:** [TypeScript and Python SDKs](https://haarness.ai/docs/server/sdks).
+> **User guide:** [TypeScript and Python SDKs](https://pengby.com/docs/server/sdks).
 
 ```sh
 npm ci
@@ -17,11 +17,11 @@ Install this directory or its packed tarball into a consuming project. Publishin
 is disabled with `private: true` and a prepublish guard.
 
 ```ts
-import { Haarness, LocalServer, ApiError, attachments } from "@haarness/sdk";
+import { Pengby, LocalServer, ApiError, attachments } from "@haarness/sdk";
 
-const client = new Haarness({
+const client = new Pengby({
   baseUrl: "http://127.0.0.1:4096",
-  token: process.env.HAARNESS_SERVER_TOKEN,
+  token: process.env.PENGBY_SERVER_TOKEN,
 });
 try {
   const thread = await client.createThread({ title: "Review" });
@@ -78,11 +78,11 @@ real-server E2E gate (`scripts/test-sdks.sh`).
 ## Optional server authentication
 
 ```ts
-const open = new Haarness({ baseUrl: "http://localhost:4096", auth: { type: "none" } });
-const protectedServer = new Haarness({
-  baseUrl: "https://haarness.example.com",
+const open = new Pengby({ baseUrl: "http://localhost:4096", auth: { type: "none" } });
+const protectedServer = new Pengby({
+  baseUrl: "https://pengby.example.com",
   username: "haarness", // default when omitted
-  password: process.env.HAARNESS_SERVER_PASSWORD,
+  password: process.env.PENGBY_SERVER_PASSWORD,
 });
 ```
 
@@ -92,10 +92,10 @@ The existing `token` option remains supported.
 
 ## Cloud
 
-`HaarnessCloud` connects to the Cloud account API with a scoped API key
-(`HAARNESS_API_KEY`, which wins) or an account token (`HAARNESS_CLOUD_TOKEN`),
-separately from runtime tokens. With no `baseUrl` it uses `HAARNESS_CLOUD_API_URL`,
-else `https://haarness.ai`, as the CLI does. Select `workspace(workspaceId)`, or
+`PengbyCloud` connects to the Cloud account API with a scoped API key
+(`PENGBY_API_KEY`, which wins) or an account token (`PENGBY_CLOUD_TOKEN`),
+separately from runtime tokens. With no `baseUrl` it uses `PENGBY_CLOUD_API_URL`,
+else `https://pengby.com`, as the CLI does. Select `workspace(workspaceId)`, or
 `newWorkspace({title, initialPrompt})`, whose handle keeps the response in `created`;
 then `workspace.chats` for root chat handles with independent history and shared files.
 Connect the workspace to access the complete native API; it uses the client's own
@@ -113,8 +113,8 @@ and `CLOUD-OPERATIONS.md` inventories every Cloud method.
 ### API key capabilities and lifecycle
 
 Use the same `hck_` API key as the Cloud SDK `token` and an OpenAI-compatible model client's
-`api_key`, with the returned `routerUrl` as its base URL. Cloud SDKs also read `HAARNESS_API_KEY`
-(before the legacy `HAARNESS_CLOUD_TOKEN`); explicit `token` takes precedence. Keys cannot
+`api_key`, with the returned `routerUrl` as its base URL. Cloud SDKs also read `PENGBY_API_KEY`
+(before the legacy `PENGBY_CLOUD_TOKEN`); explicit `token` takes precedence. Keys cannot
 manage other keys: creation, update, rotation and revocation require an owner/admin sign-in.
 The generated API includes key list/create/update/rotate/revoke and self-context methods.
 Grant `models:read` for discovery, `models:invoke` for inference, and appropriate `workspaces`,

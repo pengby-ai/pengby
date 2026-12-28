@@ -42,7 +42,7 @@ pub struct ExecutionSettings {
     pub shell_env: std::collections::BTreeMap<String, String>,
     /// The shell command is a person's own (the TUI's `!`), so the shell
     /// tool does not mark it as an agent's (`AI_AGENT`, `AGENT`, `HAARNESS`,
-    /// `HAARNESS_SESSION_ID`). Set per call by the runtime, never configured.
+    /// `PENGBY_SESSION_ID`). Set per call by the runtime, never configured.
     #[serde(skip)]
     pub person_shell: bool,
     /// The chat home, when this runtime is it ([`crate::AgentRuntime::as_chat_home`]):

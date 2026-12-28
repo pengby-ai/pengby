@@ -10,7 +10,11 @@ use crate::{
 };
 
 pub const SESSION_ARCHIVE_CAPABILITY: &str = "session-archive.v1";
+/// The name an archive's format has. It is written under the product's former
+/// name, so every version can read an archive this one exports; an archive
+/// named after Pengby is read too.
 pub const SESSION_ARCHIVE_FORMAT: &str = "haarness.session-archive";
+const PENGBY_ARCHIVE_FORMAT: &str = "pengby.session-archive";
 pub const SESSION_ARCHIVE_SCHEMA_VERSION: u32 = 1;
 
 /// A portable conversation tree. Workspace snapshots, credentials,
@@ -65,7 +69,7 @@ impl SessionArchive {
     /// a transaction. The archive is intentionally strict so unknown future
     /// versions never get partially interpreted as version 1.
     pub fn validate(&self) -> Result<(), String> {
-        if self.format != SESSION_ARCHIVE_FORMAT {
+        if ![SESSION_ARCHIVE_FORMAT, PENGBY_ARCHIVE_FORMAT].contains(&self.format.as_str()) {
             return Err(format!(
                 "unsupported session archive format: {}",
                 self.format

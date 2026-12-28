@@ -1,6 +1,6 @@
-# Haarness: warm charcoal and paper, shared with Desktop's brand palette.
+# Pengby: warm charcoal and paper, shared with Desktop's brand palette.
 # Ivory/ink focus, quiet amber activity, and distinct syntax and diff colors.
-name = "haarness"
+name = "pengby"
 
 [dark]
 bg = "#151413"

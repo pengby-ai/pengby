@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Opt-in real-model CLI/TUI chat checks; mutations stay in a disposable project.
 
-Uses OPENAI_API_KEY or the local Haarness API credential in memory. Set
+Uses OPENAI_API_KEY or the local Pengby API credential in memory. Set
 HAARNESS_UX_PROVIDER (and HAARNESS_UX_MODEL) to run it on another provider
 whose credential the environment carries, such as github-copilot with
 GITHUB_COPILOT_TOKEN. Retains synthetic transcripts and mock files for
@@ -24,7 +24,7 @@ from e2e_env import clean_env
 
 
 repo = Path(__file__).resolve().parents[1]
-binary = str(Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/haarness")).resolve())
+binary = str(Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/pengby")).resolve())
 provider = os.environ.get("HAARNESS_UX_PROVIDER", "openai")
 model = os.environ.get("HAARNESS_UX_MODEL", "gpt-5.4-mini")
 root = Path(tempfile.mkdtemp(prefix="haarness-chat-ux-"))
@@ -44,7 +44,7 @@ if provider == "openai" and not env.get("OPENAI_API_KEY"):
     if auth.get("type") == "api":
         env["OPENAI_API_KEY"] = auth["key"]
 if provider == "openai" and not env.get("OPENAI_API_KEY"):
-    raise SystemExit("Set OPENAI_API_KEY or sign in with a Haarness OpenAI API credential")
+    raise SystemExit("Set OPENAI_API_KEY or sign in with a Pengby OpenAI API credential")
 args = [binary, "--workspace", str(project), "--trust-project"]
 session = f"haarness-chat-ux-{os.getpid()}"
 checks = []
@@ -173,7 +173,7 @@ try:
     # pane gets the isolated state path and never a key in its command line.
     command = e2e_tmux.pane_command(env, [*args, "--thread", t])
     run(["tmux", "new-session", "-d", "-x", "160", "-y", "48", "-s", session, command])
-    until(lambda: "h a a r n e s s" in pane(), "TUI did not open")
+    until(lambda: "p e n g b y" in pane(), "TUI did not open")
     data = tui_chat(t, "Read fixtures/ledger.txt. Reply with its marker, then a Markdown table of the two fruit counts. Do not change files.", "tui-read-markdown")
     text = "\n".join(i["data"].get("text", "") for i in data if i["data"]["type"] == "assistant_message")
     assert "harbor-528" in text and "|" in text and calls(t)

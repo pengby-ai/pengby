@@ -1,26 +1,26 @@
-//! Whether a process runs inside Haarness, and whether it runs for an agent. A process runs inside Haarness when a
-//! Haarness program (a server, or the terminal UI hosting one) started it, directly or further down: an agent's shell
+//! Whether a process runs inside Pengby, and whether it runs for an agent. A process runs inside Pengby when a
+//! Pengby program (a server, or the terminal UI hosting one) started it, directly or further down: an agent's shell
 //! command, a hook, an MCP server, a language server, a terminal. It runs for an agent when it is inside other than in
-//! a terminal a person opened in Haarness. Computer use refuses more reach to anything inside; a chat's approvals, a
+//! a terminal a person opened in Pengby. Computer use refuses more reach to anything inside; a chat's approvals, a
 //! turn that approves its own requests, an answer to an agent and a terminal are refused only to what runs for an agent.
 //!
-//! A Haarness program is known by the name of the file the system ran for it, which neither a link nor the name it was
-//! started under changes: `haarness`, a copy kept under a longer name (`haarness-test`, `haarness-0.1.19`), or the
+//! A Pengby program is known by the name of the file the system ran for it, which neither a link nor the name it was
+//! started under changes: `pengby`, a copy kept under a longer name (`haarness-test`, `haarness-0.1.19`), or the
 //! program asking, whatever its file is called. So a server checking a request knows every program below itself, and
-//! `haarness mac` run from the same copy as the server above it knows that server. Not known: a server run from a file
-//! named otherwise, to a `haarness mac` run from yet another copy. Desktop is the person's app, not a Haarness program,
-//! on Linux too, where its file is `haarness-desktop`. Of the Haarness programs a person runs, a server is one whose
+//! `pengby mac` run from the same copy as the server above it knows that server. Not known: a server run from a file
+//! named otherwise, to a `pengby mac` run from yet another copy. Desktop is the person's app, not a Pengby program,
+//! on Linux too, where its file is `haarness-desktop`. Of the Pengby programs a person runs, a server is one whose
 //! runtime record names it and the port it listens on ([`note_server_records`]).
 //!
-//! Three marks tell inside: the process's ancestry; the process group Haarness starts each command, hook and language
-//! server in; and a process group a Haarness program leads. A program that left the tree (put in the background with
+//! Three marks tell inside: the process's ancestry; the process group Pengby starts each command, hook and language
+//! server in; and a process group a Pengby program leads. A program that left the tree (put in the background with
 //! `nohup` or `( … & )`, or left by a process that exited) still runs in its group. What escapes them is a program
 //! that moves to a group or session of its own once the process that started it is gone, one launchd or another app
 //! starts for it, and what a relay a person runs (a proxy, a port forward, a tunnel) carries, which reaches a server as
 //! the relay's own: this guards the routes an agent would take, not a determined program.
 //!
 //! A terminal a person opened is one this process noted when it started its shell ([`mark_terminal`]), or, started by
-//! another Haarness program that runs for a person, a shell leading a session with a terminal of its own.
+//! another Pengby program that runs for a person, a shell leading a session with a terminal of its own.
 //!
 //! This reads the process table (`/bin/ps`), and finds the processes holding a local connection with `lsof`, whose
 //! process ids are exact: a program's name never enters it. Unix only: elsewhere no process reads as inside, and where
@@ -34,25 +34,33 @@ use std::net::{IpAddr, SocketAddr};
 #[cfg(unix)]
 use std::path::Path;
 
-/// The name of Haarness's command-line program, which runs every server.
+/// The names of Pengby's command-line program, which runs every server: its own, and the one it had as Haarness, which
+/// an install not upgraded yet, or a server started before the upgrade, still runs under.
 #[cfg(unix)]
-const PROGRAM: &str = "haarness";
+const PROGRAMS: [&str; 2] = [
+    haarness_protocol::brand::COMMAND,
+    haarness_protocol::brand::FORMER_COMMAND,
+];
 
-/// The file Desktop runs from on Linux: the person's app, as Desktop is elsewhere (`Haarness`).
+/// The files Desktop runs from on Linux: the person's app, as Desktop is elsewhere (`Pengby`, `Haarness`).
 #[cfg(unix)]
-const DESKTOP: &str = "haarness-desktop";
+const DESKTOPS: [&str; 2] = ["pengby-desktop", "haarness-desktop"];
 
-/// Whether `program`, the name of the file the system ran for a process, is a Haarness program: `haarness`, a copy of
-/// it under a longer name (`haarness-test`, `haarness_old`, `haarness.new`), or `own`, the program of the process
-/// asking, which is Haarness whatever its file is called. Desktop's file is not one, nor the 15 bytes of it Linux
-/// gives (`haarness-deskto`).
+/// Whether `program`, the name of the file the system ran for a process, is a Pengby program: `pengby` or `haarness`,
+/// a copy of it under a longer name (`pengby-test`, `haarness_old`, `pengby.new`), or `own`, the program of the
+/// process asking, which is Pengby whatever its file is called. Desktop's file is not one, nor the 15 bytes of it
+/// Linux gives (`haarness-deskto`).
 #[cfg(unix)]
 fn is_haarness(program: &str, own: Option<&str>) -> bool {
-    let desktop = program.len() >= 15 && DESKTOP.starts_with(program);
+    let desktop = DESKTOPS
+        .iter()
+        .any(|file| *file == program || program.len() >= 15 && file.starts_with(program));
     (!desktop
-        && program
-            .strip_prefix(PROGRAM)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '_', '.'])))
+        && PROGRAMS.iter().any(|name| {
+            program
+                .strip_prefix(name)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '_', '.']))
+        }))
         || own.is_some_and(|own| own == program)
 }
 
@@ -80,10 +88,10 @@ pub enum Peer {
     Unknown,
     /// This very process, sending on behalf of someone it heard from (a request it forwards).
     Itself,
-    /// Another Haarness server on this computer, running for a person, that its runtime record names: what it sends,
+    /// Another Pengby server on this computer, running for a person, that its runtime record names: what it sends,
     /// it sends for someone it heard from (a request it forwards).
     Server,
-    /// A program on this computer: whether it runs inside Haarness, and whether for an agent.
+    /// A program on this computer: whether it runs inside Pengby, and whether for an agent.
     Program { inside: bool, agent: bool },
 }
 
@@ -114,8 +122,8 @@ pub fn peer(address: SocketAddr) -> Peer {
     }
 }
 
-/// Whether the local programs `pids`, which hold the other end of a connection, run inside Haarness and for an agent,
-/// judged by the strictest of them. A helper this process started speaks for others ([`mark_helper`]), and a Haarness
+/// Whether the local programs `pids`, which hold the other end of a connection, run inside Pengby and for an agent,
+/// judged by the strictest of them. A helper this process started speaks for others ([`mark_helper`]), and a Pengby
 /// program another started for itself is judged by that launcher.
 #[cfg(unix)]
 fn judge(pids: &[u32]) -> Peer {
@@ -147,13 +155,13 @@ fn judge(pids: &[u32]) -> Peer {
     Peer::Program { inside, agent }
 }
 
-/// Where the servers of this process's Haarness leave their runtime records (see [`note_server_records`]).
+/// Where the servers of this process's Pengby leave their runtime records (see [`note_server_records`]).
 #[cfg(unix)]
 static RECORDS: std::sync::LazyLock<Mutex<Option<std::path::PathBuf>>> =
     std::sync::LazyLock::new(Default::default);
 
-/// Notes `cache`, the folder where each server of this process's Haarness leaves its runtime record (`runtime.json`,
-/// there or in a project's folder in `workspaces`), which names the server's process and address. A Haarness program
+/// Notes `cache`, the folder where each server of this process's Pengby leaves its runtime record (`runtime.json`,
+/// there or in a project's folder in `workspaces`), which names the server's process and address. A Pengby program
 /// of a person's is taken for a server ([`Peer::Server`]) only when a record names it and the port it listens on.
 pub fn note_server_records(cache: &std::path::Path) {
     #[cfg(unix)]
@@ -246,8 +254,8 @@ fn listening_ports(listing: &str) -> Vec<u16> {
         .collect()
 }
 
-/// Whether a Haarness program, this process included, listens on `address`'s port when `address` is one of this
-/// computer's own: a connection there reaches a Haarness server. Also so when the listeners cannot be told.
+/// Whether a Pengby program, this process included, listens on `address`'s port when `address` is one of this
+/// computer's own: a connection there reaches a Pengby server. Also so when the listeners cannot be told.
 #[must_use]
 pub fn haarness_listens(address: SocketAddr) -> bool {
     let address = SocketAddr::new(address.ip().to_canonical(), address.port());
@@ -291,7 +299,7 @@ pub fn haarness_listens(address: SocketAddr) -> bool {
     }
 }
 
-/// Whether `pid` runs inside Haarness. An unreadable process table reads as no, and so does every process off Unix.
+/// Whether `pid` runs inside Pengby. An unreadable process table reads as no, and so does every process off Unix.
 #[must_use]
 pub fn inside_haarness(pid: u32) -> bool {
     #[cfg(unix)]
@@ -305,7 +313,7 @@ pub fn inside_haarness(pid: u32) -> bool {
     }
 }
 
-/// Whether this very process runs inside Haarness: started for an agent's command, which names its chat, or as
+/// Whether this very process runs inside Pengby: started for an agent's command, which names its chat, or as
 /// [`inside_haarness`] tells. A process table that cannot be read counts as inside.
 #[must_use]
 pub fn this_process_inside() -> bool {
@@ -323,7 +331,7 @@ pub fn this_process_inside() -> bool {
 }
 
 /// Whether this very process runs for an agent: started for an agent's command, which names its chat, or inside
-/// Haarness other than in a terminal a person opened. A process table that cannot be read counts as an agent's.
+/// Pengby other than in a terminal a person opened. A process table that cannot be read counts as an agent's.
 #[must_use]
 pub fn this_process_for_agent() -> bool {
     if names_a_chat() {
@@ -339,9 +347,9 @@ pub fn this_process_for_agent() -> bool {
     }
 }
 
-/// For a process a Haarness program started for itself, such as the server a launcher leaves running: whether the one
+/// For a process a Pengby program started for itself, such as the server a launcher leaves running: whether the one
 /// that started it runs for an agent, as [`this_process_for_agent`] would tell there. A process whose parent is no
-/// Haarness program was not started that way, and counts as an agent's, as does an unreadable process table.
+/// Pengby program was not started that way, and counts as an agent's, as does an unreadable process table.
 #[must_use]
 pub fn parent_for_agent() -> bool {
     if names_a_chat() {
@@ -359,8 +367,8 @@ pub fn parent_for_agent() -> bool {
 }
 
 /// Whether this process (or its parent, when `from_parent` is true) runs below
-/// a Haarness server whose runtime record lives in `cache`. Used to distinguish
-/// an agent command targeting the live Haarness data folder from one running
+/// a Pengby server whose runtime record lives in `cache`. Used to distinguish
+/// an agent command targeting the live Pengby data folder from one running
 /// against a fresh isolated `--data-dir`. An unreadable process table counts as
 /// below (fail closed).
 #[must_use]
@@ -433,7 +441,9 @@ fn below_pids(rows: &[Process], start: u32, include_start: bool, targets: &BTree
 
 /// Whether an agent's command runs here: the shell tool names the chat it runs for.
 fn names_a_chat() -> bool {
-    std::env::var_os(crate::SESSION_ID_ENV).is_some_and(|value| !value.is_empty())
+    [crate::SESSION_ID_ENV, crate::FORMER_SESSION_ID_ENV]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }
 
 /// Whether `ip` is one of this computer's own addresses.
@@ -471,7 +481,7 @@ static HELPERS: std::sync::LazyLock<Mutex<BTreeSet<u32>>> =
     std::sync::LazyLock::new(Default::default);
 
 /// Notes that this process just started `pid` to carry requests for people elsewhere, such as the connector that
-/// brings requests from phones and Haarness Cloud, or a scheduled run it was asked to start: what it sends counts as
+/// brings requests from phones and Pengby Cloud, or a scheduled run it was asked to start: what it sends counts as
 /// theirs. [`forget_helper`] once it has ended, before its id can come back.
 pub fn mark_helper(pid: u32) {
     #[cfg(unix)]
@@ -510,7 +520,7 @@ pub fn forget_terminal(pid: u32) {
     let _ = pid;
 }
 
-/// How many Haarness programs deep a terminal is judged: one opened in a server a person started in a terminal of
+/// How many Pengby programs deep a terminal is judged: one opened in a server a person started in a terminal of
 /// another, and so on.
 #[cfg(unix)]
 const TERMINAL_DEPTH: usize = 8;
@@ -550,22 +560,22 @@ impl<'a> View<'a> {
         is_haarness(&process.program, self.own.as_deref())
     }
 
-    /// Whether `pid` runs inside Haarness: a Haarness program is among its ancestors (`pid` itself does not count),
-    /// or it or one of its ancestors runs in a process group Haarness started or a Haarness program leads.
+    /// Whether `pid` runs inside Pengby: a Pengby program is among its ancestors (`pid` itself does not count),
+    /// or it or one of its ancestors runs in a process group Pengby started or a Pengby program leads.
     fn inside(&self, pid: u32) -> bool {
         below_program(self.rows, pid, self.own.as_deref())
             || in_haarness_group(self.rows, pid, &self.started, self.own.as_deref())
     }
 
-    /// Whether `pid` runs inside Haarness other than in a terminal a person opened.
+    /// Whether `pid` runs inside Pengby other than in a terminal a person opened.
     fn for_agent(&self, pid: u32, depth: usize) -> bool {
         self.inside(pid) && !self.in_person_terminal(pid, depth)
     }
 
-    /// Whether `pid` runs in a terminal a person opened in Haarness. The nearest process at or above it that a
-    /// Haarness program started is that terminal's shell: one this process noted ([`mark_terminal`]), or, for another
-    /// Haarness program that runs for a person, one leading a session with a terminal of its own. Whatever else a
-    /// Haarness program starts (an agent's command, a hook, an MCP or language server, a helper) is no terminal.
+    /// Whether `pid` runs in a terminal a person opened in Pengby. The nearest process at or above it that a
+    /// Pengby program started is that terminal's shell: one this process noted ([`mark_terminal`]), or, for another
+    /// Pengby program that runs for a person, one leading a session with a terminal of its own. Whatever else a
+    /// Pengby program starts (an agent's command, a hook, an MCP or language server, a helper) is no terminal.
     fn in_person_terminal(&self, pid: u32, depth: usize) -> bool {
         let mut current = self.row(pid);
         // A table read while processes come and go could hold a loop.
@@ -591,14 +601,14 @@ impl<'a> View<'a> {
         false
     }
 
-    /// Whether `parent`, which started a process for itself, is no Haarness program or runs for an agent.
+    /// Whether `parent`, which started a process for itself, is no Pengby program or runs for an agent.
     fn launcher_for_agent(&self, parent: u32) -> bool {
         let launcher = parent > 1 && self.row(parent).is_some_and(|row| self.haarness(row));
         !launcher || self.for_agent(parent, 0)
     }
 
-    /// The Haarness program, other than this process, that started the Haarness program `pid` for itself, in its own
-    /// process group: `haarness schedule run` and the run it starts. Such a program is judged by its launcher.
+    /// The Pengby program, other than this process, that started the Pengby program `pid` for itself, in its own
+    /// process group: `pengby schedule run` and the run it starts. Such a program is judged by its launcher.
     fn launcher(&self, pid: u32) -> Option<u32> {
         let process = self.row(pid)?;
         let parent = self
@@ -651,8 +661,8 @@ fn group_runs(group: i32) -> bool {
     )
 }
 
-/// Whether `pid`, or a process above it, runs in a process group Haarness started (`own` as in [`is_haarness`]): one
-/// whose leader is a Haarness program other than `pid` or runs below one, or one of `started` (this process's own)
+/// Whether `pid`, or a process above it, runs in a process group Pengby started (`own` as in [`is_haarness`]): one
+/// whose leader is a Pengby program other than `pid` or runs below one, or one of `started` (this process's own)
 /// whose leader has ended. A leader that runs elsewhere leads a later group that happens to have the same id: an id is
 /// free again only once its group is gone.
 #[cfg(unix)]
@@ -777,7 +787,7 @@ fn holders_in_listing(listing: &str, address: SocketAddr) -> Vec<u32> {
     holders
 }
 
-/// Whether a Haarness program (`own` as in [`is_haarness`]) is among the ancestors of `pid`.
+/// Whether a Pengby program (`own` as in [`is_haarness`]) is among the ancestors of `pid`.
 #[cfg(unix)]
 fn below_program(rows: &[Process], pid: u32, own: Option<&str>) -> bool {
     let row = |pid: u32| rows.iter().find(|row| row.pid == pid);
@@ -922,12 +932,12 @@ mod tests {
     const TABLE: &str = "    1     0     1 Ss   ??       launchd
   500     1   500 S    ??       Terminal
   501   500   501 Ss   ttys000  zsh
-  502   501   502 S+   ttys000  haarness
+  502   501   502 S+   ttys000  pengby
   503   502   503 S    ttys000  zsh
   504   503   503 S    ttys000  curl
-  600     1   600 S    ??       Haarness
-  601   600   600 S    ??       Haarness Helper
-  602     1   602 Ss   ??       haarness
+  600     1   600 S    ??       Pengby
+  601   600   600 S    ??       Pengby Helper
+  602     1   602 Ss   ??       pengby
   603   602   603 S    ??       sh
   604   603   603 S    ??       python3
   610     1   603 S    ??       curl
@@ -935,17 +945,17 @@ mod tests {
   612     1   602 S    ??       python3
   620     1   620 S    ??       curl
   640   602   640 Ss   ttys003  zsh
-  641   640   641 S+   ttys003  haarness
+  641   640   641 S+   ttys003  pengby
   642   640   642 S+   ttys003  curl
   650   602   650 S    ??       sh
 ";
 
-    /// [`TABLE`] with each `haarness` program run from a file called `program` instead.
+    /// [`TABLE`] with each `pengby` program run from a file called `program` instead.
     fn renamed(program: &str) -> Vec<Process> {
         parse_table(TABLE)
             .into_iter()
             .map(|mut row| {
-                if row.program == PROGRAM {
+                if row.program == "pengby" {
                     program.clone_into(&mut row.program);
                 }
                 row
@@ -989,19 +999,19 @@ mod tests {
     fn the_table_reads_names_sessions_and_terminals() {
         let rows = parse_table(TABLE);
         assert_eq!(rows.len(), 19);
-        assert_eq!(rows[3].program, "haarness");
-        assert_eq!(rows[6].program, "Haarness");
-        assert_eq!(rows[7].program, "Haarness Helper");
+        assert_eq!(rows[3].program, "pengby");
+        assert_eq!(rows[6].program, "Pengby");
+        assert_eq!(rows[7].program, "Pengby Helper");
         assert_eq!(rows[11].group, 603);
         assert!(rows[0].session_leader && !rows[1].session_leader);
         assert!(rows[2].tty && !rows[1].tty);
         // Padding is not part of a name, and a path, as `comm` gives on macOS, names its file. Linux writes `?` for
         // no terminal.
         let padded = parse_table(
-            "  602   600   602 S    ??       haarness        \n  601   600   600 S    pts/1    Haarness Helper \n  9 1 9 S ? x\n",
+            "  602   600   602 S    ??       pengby        \n  601   600   600 S    pts/1    Pengby Helper \n  9 1 9 S ? x\n",
         );
-        assert_eq!(padded[0].program, "haarness");
-        assert_eq!(padded[1].program, "Haarness Helper");
+        assert_eq!(padded[0].program, "pengby");
+        assert_eq!(padded[1].program, "Pengby Helper");
         assert!(!padded[0].tty && padded[1].tty && !padded[2].tty);
         let path = parse_table(
             "  602   600   602 S    ??       /Applications/Haarness.app/Contents/Resources/bin/haarness\n",
@@ -1022,7 +1032,7 @@ mod tests {
             assert!(!below_program(&rows, 601, own));
             // A process the table does not know.
             assert!(!below_program(&rows, 999, own));
-            // A program that left the tree is not below Haarness any more.
+            // A program that left the tree is not below Pengby any more.
             assert!(!below_program(&rows, 610, own));
         }
     }
@@ -1032,6 +1042,11 @@ mod tests {
         let none = BTreeSet::new();
         // A copy kept under a longer name, whoever asks.
         for program in [
+            "haarness",
+            "pengby-test",
+            "pengby-0.2.0",
+            "pengby_old",
+            "pengby.new",
             "haarness-test",
             "haarness-0.1.19",
             "haarness_old",
@@ -1044,7 +1059,7 @@ mod tests {
             assert!(!below_program(&rows, 501, None), "{program}");
             assert!(!in_haarness_group(&rows, 620, &none, None), "{program}");
         }
-        // Any other name, when the program asking runs from a file of that name: `haarness mac` run by a command of
+        // Any other name, when the program asking runs from a file of that name: `pengby mac` run by a command of
         // a server both started from the same copy, or that server about a request.
         let rows = renamed("hn");
         assert!(!below_program(&rows, 604, None));
@@ -1061,9 +1076,14 @@ mod tests {
         for pid in [501, 502, 600, 601, 620] {
             assert!(!in_haarness_group(&rows, pid, &none, Some("hn")), "{pid}");
         }
-        // Names that only start like Haarness's, or differ in case, are other programs, and so is Desktop's file on
+        // Names that only start like Pengby's, or differ in case, are other programs, and so is Desktop's file on
         // Linux, whole or cut to 15 bytes.
         for program in [
+            "pengbyd",
+            "Pengby",
+            "pengb",
+            "xpengby",
+            "pengby-desktop",
             "haarnessd",
             "Haarness",
             "haarnes",
@@ -1093,7 +1113,7 @@ mod tests {
         for pid in [501, 502, 600, 601, 602, 620] {
             assert!(!in_haarness_group(&rows, pid, &none, None), "{pid}");
         }
-        // A group of the same id led by a program outside Haarness is a later one.
+        // A group of the same id led by a program outside Pengby is a later one.
         assert!(!in_haarness_group(&rows, 620, &BTreeSet::from([620]), None));
     }
 
@@ -1129,7 +1149,7 @@ mod tests {
             assert!(!server.in_person_terminal(pid, 0), "{pid}");
             assert!(server.for_agent(pid, 0), "{pid}");
         }
-        // The person's own programs outside Haarness are not inside to begin with.
+        // The person's own programs outside Pengby are not inside to begin with.
         for pid in [501, 502, 600, 620] {
             assert!(!server.for_agent(pid, 0), "{pid}");
         }
@@ -1145,7 +1165,7 @@ mod tests {
         let other = view(&rows, 999, &[], &[]);
         assert!(other.for_agent(652, 0));
         assert!(other.for_agent(654, 0));
-        // A terminal of a server the person started in Desktop's terminal panel is theirs; one the Haarness an agent's
+        // A terminal of a server the person started in Desktop's terminal panel is theirs; one the Pengby an agent's
         // command runs opened is not.
         let rows = parse_table(&format!(
             "{TABLE}  670   640   670 S+   ttys003  haarness\n  671   670   671 Ss   ttys005  zsh\n  672   671   672 S    ttys005  curl\n  680   603   603 S    ??       haarness\n  681   680   681 Ss   ttys006  zsh\n  682   681   682 S    ttys006  curl\n"
@@ -1164,11 +1184,11 @@ mod tests {
         for parent in [502, 602, 641] {
             assert!(!server.launcher_for_agent(parent), "{parent}");
         }
-        // A command's shell or program is no Haarness program; neither is a process that is gone.
+        // A command's shell or program is no Pengby program; neither is a process that is gone.
         for parent in [503, 603, 604, 999, 1] {
             assert!(server.launcher_for_agent(parent), "{parent}");
         }
-        // A Haarness program an agent's command runs is the agent's.
+        // A Pengby program an agent's command runs is the agent's.
         let rows = parse_table(&format!(
             "{TABLE}  605   603   603 S    ??       haarness\n"
         ));
@@ -1177,7 +1197,7 @@ mod tests {
 
     #[test]
     fn a_haarness_program_another_started_for_itself_is_judged_by_it() {
-        // `haarness schedule run` in Terminal (659) and the run it started (660), in its group; the server's own run
+        // `pengby schedule run` in Terminal (659) and the run it started (660), in its group; the server's own run
         // (661); and a run below an agent's command (662, 663).
         let rows = parse_table(&format!(
             "{TABLE}  659   501   659 S+   ttys000  haarness\n  660   659   659 S+   ttys000  haarness\n  661   602   602 S    ??       haarness\n  662   603   603 S    ??       haarness\n  663   662   603 S    ??       haarness\n"
@@ -1290,7 +1310,7 @@ mod tests {
     /// The real thing: a command in a group of its own starts a program in the background and ends. Until its group is
     /// stopped the program runs under launchd (or init), outside this process's tree and with no leader, and is still
     /// known by its group; a program left the same way by a group this process did not note is not. A program this
-    /// process started itself is inside whatever this test program's file is called: the process asking is Haarness.
+    /// process started itself is inside whatever this test program's file is called: the process asking is Pengby.
     #[test]
     fn a_program_a_command_left_running_is_still_inside() {
         use std::os::unix::process::CommandExt as _;
@@ -1340,7 +1360,7 @@ mod tests {
         assert_eq!(checked, (true, false, true));
     }
 
-    /// The real thing: of programs this process (a Haarness program, running for a person) started, a helper it noted
+    /// The real thing: of programs this process (a Pengby program, running for a person) started, a helper it noted
     /// speaks for others and a terminal's shell it noted is the person's, until forgotten; others are an agent's,
     /// one that made itself lead a session included.
     #[test]
@@ -1435,7 +1455,7 @@ mod tests {
         assert_eq!(placed, (program, program));
         assert_eq!(itself, Peer::Itself);
         assert_eq!(peer("192.0.2.1:50123".parse().unwrap()), Peer::Elsewhere);
-        // A Haarness program (this test) listens there; nothing listens on a port just let go.
+        // A Pengby program (this test) listens there; nothing listens on a port just let go.
         assert!(haarness_listens(listener.local_addr().unwrap()));
         let free = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
@@ -1450,7 +1470,7 @@ mod tests {
     #[test]
     #[ignore = "run by another test"]
     fn connect_and_hand_down() {
-        let Ok(port) = std::env::var("HAARNESS_TEST_CONNECT_PORT") else {
+        let Ok(port) = haarness_protocol::brand::env("PENGBY_TEST_CONNECT_PORT") else {
             return;
         };
         let stream =
@@ -1473,8 +1493,8 @@ mod tests {
     #[ignore = "run by another test"]
     fn listen_and_connect() {
         let (Ok(port), Ok(report)) = (
-            std::env::var("HAARNESS_TEST_CONNECT_PORT"),
-            std::env::var("HAARNESS_TEST_REPORT"),
+            haarness_protocol::brand::env("PENGBY_TEST_CONNECT_PORT"),
+            haarness_protocol::brand::env("PENGBY_TEST_REPORT"),
         ) else {
             return;
         };
@@ -1490,8 +1510,8 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_secs(30));
     }
 
-    /// The real thing: a person's program outside Haarness that listens is a person's, Desktop's file on Linux
-    /// included, until a runtime record names it and its port, and then only if it is a Haarness program.
+    /// The real thing: a person's program outside Pengby that listens is a person's, Desktop's file on Linux
+    /// included, until a runtime record names it and its port, and then only if it is a Pengby program.
     #[test]
     fn a_person_program_is_taken_for_a_server_only_by_its_record() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1673,7 +1693,7 @@ mod tests {
 
     #[test]
     fn parse_proc_stat_reads_linux_fields_and_comm_with_parens() {
-        let plain = parse_proc_stat("7 (haarness) R 1 7 1 0 -1 4194304").unwrap();
+        let plain = parse_proc_stat("7 (pengby) R 1 7 1 0 -1 4194304").unwrap();
         assert_eq!(
             plain,
             Process {
@@ -1682,7 +1702,7 @@ mod tests {
                 group: 7,
                 session_leader: false,
                 tty: false,
-                program: "haarness".into(),
+                program: "pengby".into(),
             }
         );
 

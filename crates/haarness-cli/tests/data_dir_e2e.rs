@@ -9,7 +9,7 @@ fn haarness(root: &Path, args: &[&str]) -> std::process::Output {
 
 fn haarness_with(root: &Path, args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
     let home = root.join("home");
-    Command::new(env!("CARGO_BIN_EXE_haarness"))
+    Command::new(env!("CARGO_BIN_EXE_pengby"))
         .args([
             "--data-dir",
             root.join("data").to_str().unwrap(),
@@ -18,7 +18,9 @@ fn haarness_with(root: &Path, args: &[&str], env: &[(&str, &str)]) -> std::proce
         ])
         .args(args)
         .current_dir(root.join("workspace"))
+        .env_remove("PENGBY_DATA_DIR")
         .env_remove("HAARNESS_DATA_DIR")
+        .env_remove("PENGBY_HOME")
         .env_remove("HAARNESS_HOME")
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
@@ -78,13 +80,13 @@ fn a_run_with_a_data_dir_saves_long_tool_output_inside_it() {
 }
 
 /// `--data-dir ~` makes the person's own `~/data` the data folder: a run
-/// leaves it open as it was until Haarness's files are kept there.
+/// leaves it open as it was until Pengby's files are kept there.
 #[cfg(unix)]
 #[test]
 fn a_folder_of_the_person_s_named_as_the_data_folder_is_left_as_it_is() {
     use std::os::unix::fs::PermissionsExt as _;
     let root = std::env::temp_dir().join(format!("haarness-theirs-{}", uuid::Uuid::now_v7()));
-    // `haarness` names `<root>/data` as the root, so its data folder is
+    // `pengby` names `<root>/data` as the root, so its data folder is
     // `<root>/data/data`.
     let theirs = root.join("data/data");
     for folder in [root.join("home"), root.join("workspace"), theirs.clone()] {
@@ -100,8 +102,8 @@ fn a_folder_of_the_person_s_named_as_the_data_folder_is_left_as_it_is() {
 
 /// Without `--data-dir`, a Mac's server keeps saved output and previews in
 /// the app's Application Support folder, which need not be the data folder
-/// (`~/.local/share/haarness`): one an older build left open, with
-/// Haarness's files in it, is narrowed at every start as the data folder is.
+/// (`~/.local/share/pengby`): one an older build left open, with
+/// Pengby's files in it, is narrowed at every start as the data folder is.
 #[cfg(target_os = "macos")]
 #[test]
 fn the_server_s_own_folder_is_narrowed_at_start_too() {
@@ -113,10 +115,12 @@ fn the_server_s_own_folder_is_narrowed_at_start_too() {
     fs::set_permissions(&server, fs::Permissions::from_mode(0o755)).unwrap();
     // A data folder of its own, so the server's is not taken over as it.
     fs::create_dir_all(home.join(".local/share/haarness")).unwrap();
-    let _ = Command::new(env!("CARGO_BIN_EXE_haarness"))
+    let _ = Command::new(env!("CARGO_BIN_EXE_pengby"))
         .arg("logs")
         .current_dir(&root)
+        .env_remove("PENGBY_DATA_DIR")
         .env_remove("HAARNESS_DATA_DIR")
+        .env_remove("PENGBY_HOME")
         .env_remove("HAARNESS_HOME")
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
@@ -134,7 +138,7 @@ fn the_server_s_own_folder_is_narrowed_at_start_too() {
 }
 
 /// A schedule that is written but not registered
-/// (`HAARNESS_SCHEDULE_SKIP_INSTALL`) stays in the data root, and the run it
+/// (`PENGBY_SCHEDULE_SKIP_INSTALL`) stays in the data root, and the run it
 /// defines carries the variable too: started natively by a test, it
 /// registers nothing either.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -145,6 +149,7 @@ fn the_run_of_an_unregistered_schedule_registers_nothing_either() {
         fs::create_dir_all(root.join(folder)).unwrap();
     }
     let root = dunce::canonicalize(&root).unwrap();
+    let cloud = root.join("cloud");
     // Set at all, even empty, the variable skips registering.
     for (name, skip) in [("fixture", "1"), ("empty", "")] {
         let output = haarness_with(
@@ -161,7 +166,10 @@ fn the_run_of_an_unregistered_schedule_registers_nothing_either() {
                 "--every",
                 "1h",
             ],
-            &[("HAARNESS_SCHEDULE_SKIP_INSTALL", skip)],
+            &[
+                ("HAARNESS_SCHEDULE_SKIP_INSTALL", skip),
+                ("HAARNESS_CLOUD_CONFIG_DIR", cloud.to_str().unwrap()),
+            ],
         );
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
@@ -172,10 +180,15 @@ fn the_run_of_an_unregistered_schedule_registers_nothing_either() {
             format!("data/config/scheduler/systemd/haarness-schedule-{id}.service")
         };
         let definition = fs::read_to_string(root.join(definition)).unwrap();
-        assert!(
-            definition.contains("HAARNESS_SCHEDULE_SKIP_INSTALL"),
-            "{name}: {definition}"
-        );
+        // Under both names: the program the schedule starts may know one only.
+        for variable in [
+            "PENGBY_SCHEDULE_SKIP_INSTALL",
+            "HAARNESS_SCHEDULE_SKIP_INSTALL",
+            "PENGBY_CLOUD_CONFIG_DIR",
+            "HAARNESS_CLOUD_CONFIG_DIR",
+        ] {
+            assert!(definition.contains(variable), "{name}: {definition}");
+        }
     }
     for folder in ["home/Library/LaunchAgents", "home/.config/systemd"] {
         assert!(!root.join(folder).exists(), "{folder}");

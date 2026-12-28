@@ -1,9 +1,9 @@
 import Foundation
 
 /// The words on the bar the helper shows while an agent uses the screen. The server sends them in the person's
-/// Haarness language with each request; English is the fallback until it does.
+/// Pengby language with each request; English is the fallback until it does.
 public struct BarText: Equatable {
-    /// "Haarness is working in %@", with the app's name in place of %@.
+    /// "Pengby is working in %@", with the app's name in place of %@.
     public var usingApp: String
     /// Shown before the agent has picked an app.
     public var usingMac: String
@@ -15,9 +15,9 @@ public struct BarText: Equatable {
     public var stopHint: String
 
     public static let english = BarText(
-        usingApp: "Haarness is working in %@",
-        usingMac: "Haarness is working on this Mac",
-        paused: "Haarness is waiting for you",
+        usingApp: "Pengby is working in %@",
+        usingMac: "Pengby is working on this Mac",
+        paused: "Pengby is waiting for you",
         pause: "Pause",
         resume: "Resume",
         stop: "Stop",

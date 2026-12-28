@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,7 +11,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 // reaches the system's file opener, and no link trusts a folder by itself.
 test.describe.configure({ mode: "serial" });
 
-let app: ElectronApplication, page: Page, client: Haarness;
+let app: ElectronApplication, page: Page, client: Pengby;
 let temporary: string, workspace: string, other: string;
 let binary: string, env: Record<string, string>;
 const errors: string[] = [];
@@ -46,7 +46,7 @@ test.beforeAll(async () => {
   // A link in the project to a file outside it, as a cloned repository can hold.
   await writeFile(join(temporary, "outside.txt"), "OUTSIDE_SECRET\n");
   await symlink(join(temporary, "outside.txt"), join(workspace, "outside-link"));
-  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   env = {
     ...(process.env as Record<string, string>),
     HAARNESS_BIN: binary,
@@ -88,7 +88,7 @@ test.beforeAll(async () => {
       timeout: 120000,
     }),
   );
-  client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  client = new Pengby({ baseUrl: connection.url, token: connection.token });
 });
 
 test.afterAll(async () => {
@@ -170,7 +170,7 @@ test("file links in a reply open project files in the Files panel; others say wh
     ["share", "Links to network locations do not open."],
     ["unc", "Links to network locations do not open."],
     ["smb", "Links to network locations do not open."],
-    ["script url", "This kind of link does not open in Haarness."],
+    ["script url", "This kind of link does not open in Pengby."],
     ["missing", "src/missing.ts was not found in this project."],
   ] as const) {
     await link(name).click();
@@ -506,7 +506,7 @@ test("a haarness:// link opens a saved folder directly and confirms any other, w
 
   // A network folder is refused before anything looks at it.
   await deepLink("haarness://open?workspace=" + encodeURIComponent("//server/share"));
-  await expect(toast()).toHaveText("This Haarness link could not be opened.");
+  await expect(toast()).toHaveText("This Pengby link could not be opened.");
   expect((await calls()).boxes.length).toBe(2);
   expect(errors).toEqual([]);
 });
@@ -546,7 +546,7 @@ test("a toast rises over the message box only while the box runs under it, clear
   const terminal = page.getByRole("button", { name: "Toggle terminal", exact: true });
 
   await notice();
-  await expect(toast()).toHaveText("This kind of link does not open in Haarness.");
+  await expect(toast()).toHaveText("This kind of link does not open in Pengby.");
   // The message box runs under the toast column: the toast clears its Send button.
   await expect.poll(async () => (await place())?.aboveBox).toBe(16);
   expect((await place())?.edge).toBe(16);

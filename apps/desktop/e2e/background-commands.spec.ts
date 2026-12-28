@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Locator, type Page } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, realpath } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -15,8 +15,8 @@ import { isolatedEnv } from "./fixtures/isolated-env";
 // real. Pictures are kept in HAARNESS_SCREENSHOTS when it is set.
 let app: ElectronApplication, page: Page, root: string, project: string;
 let env: Record<string, string>;
-let client: Haarness;
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+let client: Pengby;
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 // A server from before commands could go to the background.
 const older = process.env.HAARNESS_OLDER_BIN ? resolve(process.env.HAARNESS_OLDER_BIN) : undefined;
 const shots = process.env.HAARNESS_SCREENSHOTS;
@@ -110,7 +110,7 @@ async function launch(bin: string) {
 }
 async function close(bin: string) {
   client?.close();
-  client = undefined as unknown as Haarness;
+  client = undefined as unknown as Pengby;
   if (app) {
     await app.evaluate(({ BrowserWindow }) => {
       for (const window of BrowserWindow.getAllWindows()) window.destroy();
@@ -147,7 +147,7 @@ test.describe("a server with commands in the background", () => {
         timeout: 120000,
       }),
     );
-    client = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+    client = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   });
   test.afterAll(async () => close(binary));
 

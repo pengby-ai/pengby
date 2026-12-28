@@ -255,7 +255,7 @@ async fn router_transport(client: &Client, grant: &Grant) -> CoreResult<OpenAiCo
         .map_err(error)?;
     Ok(OpenAiCompatibleProvider::new(CompatibleInstance {
         id: "haarness".into(),
-        name: "Haarness Cloud".into(),
+        name: "Pengby Cloud".into(),
         base_url: g.router_url.clone(),
         api_key: Some(g.token.clone()),
         models: Vec::new(),
@@ -304,7 +304,7 @@ fn error(e: impl std::fmt::Display) -> CoreError {
 }
 
 /// Where the person reading a billing refusal finds Billing: the account's
-/// page on the web, which every surface can open (Desktop and `haarness run`
+/// page on the web, which every surface can open (Desktop and `pengby run`
 /// have no `/billing`, and Desktop makes the address a link), or the TUI's
 /// command when no page can be named.
 fn billing_place(client: &Client) -> String {
@@ -339,7 +339,7 @@ pub(crate) fn readable_router(error: CoreError) -> CoreError {
 /// read in a browser or on a phone as often as in a terminal, knowing the
 /// model refused and the models listed.
 pub(crate) fn readable_router_for(error: CoreError, refused: Refused<'_>) -> CoreError {
-    readable_with(error, " in Haarness Cloud", refused)
+    readable_with(error, " in Pengby Cloud", refused)
 }
 
 /// The request a refusal answered: its model, and the provider's models, whose
@@ -351,7 +351,7 @@ pub(crate) struct Refused<'a> {
 }
 
 impl Refused<'_> {
-    /// `id`'s name as the model list gives it, else as Haarness knows it.
+    /// `id`'s name as the model list gives it, else as Pengby knows it.
     fn name(&self, id: &str) -> String {
         haarness_protocol::model_display_name(
             id,
@@ -440,9 +440,9 @@ fn credit_advice(lead: &str, fits: &[String], next: &str) -> String {
 /// what is left is too little for this request.
 fn uncovered(run_out: bool) -> String {
     if run_out {
-        "Your Haarness Cloud credits have run out".to_owned()
+        "Your Pengby Cloud credits have run out".to_owned()
     } else {
-        "Your Haarness Cloud credits can't cover this request".to_owned()
+        "Your Pengby Cloud credits can't cover this request".to_owned()
     }
 }
 
@@ -473,18 +473,18 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
             .as_ref()
             .map(|(_, models)| models.iter().map(|id| refused.name(id)).collect())
             .unwrap_or_default();
-        // "GPT-6.3 Astra needs more Haarness Cloud credits than the $0.35
+        // "GPT-6.3 Astra needs more Pengby Cloud credits than the $0.35
         // left for this request", when something is left.
         let short = left
             .as_ref()
             .and_then(|(nanos, _)| dollars(*nanos))
             .map(|usd| match refused.model {
                 Some(model) => format!(
-                    "{} needs more Haarness Cloud credits than the {usd} left for this request",
+                    "{} needs more Pengby Cloud credits than the {usd} left for this request",
                     refused.name(model)
                 ),
                 None => {
-                    format!("This request needs more Haarness Cloud credits than the {usd} left")
+                    format!("This request needs more Pengby Cloud credits than the {usd} left")
                 }
             });
         // Under a cent, with no model it covers, is nothing left. "Can't
@@ -497,7 +497,7 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
             // Nothing ran out: a new account starts with nothing, and
             // neither "included credits" nor "overage" means anything yet.
             format!(
-                "This account has no Haarness Cloud credits yet. Start the free trial or \
+                "This account has no Pengby Cloud credits yet. Start the free trial or \
                  choose a plan under Billing{place}."
             )
         } else if message.contains(WITHOUT_PLAN) {
@@ -517,9 +517,9 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
             // names the purchased balance as what is available, and what is
             // left is the plan's own.
             let lead = if crumbs {
-                "Your included Haarness Cloud credits have run out"
+                "Your included Pengby Cloud credits have run out"
             } else {
-                "Your included Haarness Cloud credits can't cover this request"
+                "Your included Pengby Cloud credits can't cover this request"
             };
             if credits_left(&message) {
                 credit_advice(
@@ -538,7 +538,7 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
             }
         } else if message.contains("frozen") {
             format!(
-                "Your purchased Haarness Cloud credits are on hold. Open Billing{place} for \
+                "Your purchased Pengby Cloud credits are on hold. Open Billing{place} for \
                  details."
             )
         } else {
@@ -554,7 +554,7 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
         // person can top up. (With their own key, a 402, the router's words
         // already say to add credit there.) The code stays, so the turn
         // neither waits for it nor words it again.
-        "HTTP 503: [provider_out_of_credit] Haarness Cloud's account with this model's provider has \
+        "HTTP 503: [provider_out_of_credit] Pengby Cloud's account with this model's provider has \
          run out of credit, so the model can't answer right now. Choose a model from another \
          provider."
             .to_owned()
@@ -565,9 +565,9 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
         // the retry lands after the hold instead of into it.
         match advised_seconds(&message) {
             Some(seconds) => format!(
-                "This model's provider is temporarily unavailable: it failed several requests in a row, so Haarness Cloud is holding requests to it for a moment. Please retry in {seconds}s, or choose another model."
+                "This model's provider is temporarily unavailable: it failed several requests in a row, so Pengby Cloud is holding requests to it for a moment. Please retry in {seconds}s, or choose another model."
             ),
-            None => "This model's provider is temporarily unavailable through Haarness Cloud. Try again in a moment, or choose another model."
+            None => "This model's provider is temporarily unavailable through Pengby Cloud. Try again in a moment, or choose another model."
                 .to_owned(),
         }
     } else if message.contains("[upstream_404]") {
@@ -606,7 +606,7 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
         // The router refuses your own provider keys without a plan or trial; nothing is
         // charged for those requests, but the account needs one to route them.
         format!(
-            "Routing your own provider keys through Haarness Cloud needs a plan or the free \
+            "Routing your own provider keys through Pengby Cloud needs a plan or the free \
              trial. Start the trial or choose a plan under Billing{place}."
         )
     } else if message.contains("[budget_exceeded]") {
@@ -615,9 +615,9 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
         // Account and project budgets live in Billing, not on a key.
         let limit =
             if message.contains("the account budget") || message.contains("the project budget") {
-                "raise the budget under Billing in Haarness Cloud"
+                "raise the budget under Billing in Pengby Cloud"
             } else {
-                "raise the limit on the API key in Haarness Cloud"
+                "raise the limit on the API key in Pengby Cloud"
             };
         format!(
             "This request could cost more than a spending limit allows. Compact or shorten the \
@@ -629,15 +629,15 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
         // foretells, so the turn backs off from 2 to 16 seconds on "Try again
         // in a moment" whatever wait the router names: that tries sooner and
         // waits longer than a fixed one. "rate limit" makes it a usage limit.
-        "Haarness Cloud is already running as many of your requests at once as its rate limit \
+        "Pengby Cloud is already running as many of your requests at once as its rate limit \
          allows. Try again in a moment, or once another chat or agent finishes."
             .to_owned()
     } else if message.contains("[credits_in_flight]") {
         // What is left of the account's credits is held by its other
         // requests, and comes back as each finishes: the turn backs off on
         // "Try again in a moment" as for a busy key, and the runtime reads
-        // "Haarness Cloud credits right now" as a usage limit that passes.
-        "Your other requests are using the rest of your Haarness Cloud credits right now. Try \
+        // "Pengby Cloud credits right now" as a usage limit that passes.
+        "Your other requests are using the rest of your Pengby Cloud credits right now. Try \
          again in a moment, or once another chat or agent finishes."
             .to_owned()
     } else if message.contains("[router_overloaded]") {
@@ -647,7 +647,7 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
             || "Try again in a moment.".to_owned(),
             |seconds| format!("Please retry in {seconds}s."),
         );
-        format!("Haarness Cloud's router is at its rate limit for requests at once. {next}")
+        format!("Pengby Cloud's router is at its rate limit for requests at once. {next}")
     } else if message.contains("[rate_limited]") {
         // Requests a minute: the router says when the minute turns ("Please
         // retry in 12s."), and that wait is kept.
@@ -664,18 +664,18 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
             || "Try again in a moment.".to_owned(),
             |seconds| format!("Please retry in {seconds}s."),
         );
-        format!("You've reached Haarness Cloud's rate limit{limit} requests a minute. {next}")
+        format!("You've reached Pengby Cloud's rate limit{limit} requests a minute. {next}")
     } else if message.contains("[exposure_cap]") {
         // The router's words name only the cap, not whether this request
         // alone could cost more than it, and Cloud before Retry-After sent
         // none on any of these: the advice covers both. "usage limit" lets the
         // words read on their own, and nothing in them asks the turn to retry.
-        "Too many requests are still settling on this Haarness Cloud account, past its usage \
+        "Too many requests are still settling on this Pengby Cloud account, past its usage \
          limit for requests in flight. Wait a moment, then try again; if nothing else is running, \
          lower the output limit or shorten the conversation."
             .to_owned()
     } else if message.contains("[account_suspended]") {
-        format!("This Haarness Cloud account is suspended. Open Billing{place} for details.")
+        format!("This Pengby Cloud account is suspended. Open Billing{place} for details.")
     } else {
         return CoreError::Provider(message);
     };
@@ -742,7 +742,7 @@ impl ModelProvider for HaarnessCloudProvider {
         let signed_in = self.client.config.signed_in();
         ProviderInfo {
             id: self.id().into(),
-            name: "Haarness Cloud".into(),
+            name: "Pengby Cloud".into(),
             authenticated: signed_in,
             models: self
                 .catalog()
@@ -884,7 +884,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Where a signed-in client points a billing refusal ([`billing_place`]).
-    const PLACE: &str = " at https://haarness.ai/app/billing";
+    const PLACE: &str = " at https://pengby.com/app/billing";
 
     /// [`super::readable`] as a signed-in client words a refusal.
     fn readable(error: CoreError) -> CoreError {
@@ -1143,7 +1143,7 @@ mod tests {
             panic!("still a provider error");
         };
         assert!(
-            message.starts_with("Your included Haarness Cloud credits can't cover this request."),
+            message.starts_with("Your included Pengby Cloud credits can't cover this request."),
             "{message}"
         );
         assert!(
@@ -1158,7 +1158,7 @@ mod tests {
                 .into(),
         );
         assert!(
-            matches!(readable(waiting), CoreError::Provider(m) if m.contains("Turn on overage under Billing at https://haarness.ai/app/billing so your purchased credits pay") && !m.contains("Add credits"))
+            matches!(readable(waiting), CoreError::Provider(m) if m.contains("Turn on overage under Billing at https://pengby.com/app/billing so your purchased credits pay") && !m.contains("Add credits"))
         );
         let spent = CoreError::Provider(
             "HTTP 402: [insufficient_credits] insufficient credits: unit Nanos requested 1, \
@@ -1166,7 +1166,7 @@ mod tests {
                 .into(),
         );
         assert!(
-            matches!(readable(spent), CoreError::Provider(m) if m.starts_with("Your Haarness Cloud credits have run out. Add credits"))
+            matches!(readable(spent), CoreError::Provider(m) if m.starts_with("Your Pengby Cloud credits have run out. Add credits"))
         );
         let other = CoreError::Provider("HTTP 500: boom".into());
         assert!(matches!(readable(other), CoreError::Provider(m) if m == "HTTP 500: boom"));
@@ -1196,7 +1196,7 @@ mod tests {
             panic!("still a provider error");
         };
         assert!(
-            message.ends_with("turn on overage under Billing in Haarness Cloud, or choose a plan."),
+            message.ends_with("turn on overage under Billing in Pengby Cloud, or choose a plan."),
             "{message}"
         );
         let CoreError::Provider(message) = readable_router(CoreError::Provider(
@@ -1206,7 +1206,7 @@ mod tests {
             panic!("still a provider error");
         };
         assert!(
-            message.ends_with("raise the budget under Billing in Haarness Cloud."),
+            message.ends_with("raise the budget under Billing in Pengby Cloud."),
             "{message}"
         );
 
@@ -1221,7 +1221,7 @@ mod tests {
             };
             assert_eq!(
                 message,
-                "HTTP 503: [provider_out_of_credit] Haarness Cloud's account with this model's \
+                "HTTP 503: [provider_out_of_credit] Pengby Cloud's account with this model's \
                  provider has run out of credit, so the model can't answer right now. Choose a \
                  model from another provider."
             );
@@ -1273,7 +1273,7 @@ mod tests {
         assert_eq!(advised_seconds("try again in a moment"), None);
 
         let byok = CoreError::Provider(
-            "HTTP 402: [payment_required] routing your own provider keys needs a Haarness Cloud \
+            "HTTP 402: [payment_required] routing your own provider keys needs a Pengby Cloud \
              plan or the trial"
                 .into(),
         );
@@ -1285,7 +1285,7 @@ mod tests {
             "{message}"
         );
         assert!(
-            message.ends_with("under Billing at https://haarness.ai/app/billing."),
+            message.ends_with("under Billing at https://pengby.com/app/billing."),
             "{message}"
         );
     }
@@ -1304,16 +1304,16 @@ mod tests {
         };
         assert_eq!(
             message,
-            "This account has no Haarness Cloud credits yet. Start the free trial or choose a \
-             plan under Billing at https://haarness.ai/app/billing."
+            "This account has no Pengby Cloud credits yet. Start the free trial or choose a \
+             plan under Billing at https://pengby.com/app/billing."
         );
         let CoreError::Provider(message) = readable_router(CoreError::Provider(raw.into())) else {
             panic!("still a provider error");
         };
         assert_eq!(
             message,
-            "This account has no Haarness Cloud credits yet. Start the free trial or choose a \
-             plan under Billing in Haarness Cloud."
+            "This account has no Pengby Cloud credits yet. Start the free trial or choose a \
+             plan under Billing in Pengby Cloud."
         );
         let older = "HTTP 402: [insufficient_credits] insufficient credits: unit Nanos requested \
                      32500, available 0, overage opt-in false";
@@ -1321,7 +1321,7 @@ mod tests {
             panic!("still a provider error");
         };
         assert!(
-            message.starts_with("Your included Haarness Cloud credits can't cover this request."),
+            message.starts_with("Your included Pengby Cloud credits can't cover this request."),
             "{message}"
         );
     }
@@ -1340,22 +1340,22 @@ mod tests {
         for (tail, words) in [
             (
                 "available 0; the account is not on a plan; its free trial is still open",
-                "Your Haarness Cloud credits have run out. Start the free trial, add credits or \
+                "Your Pengby Cloud credits have run out. Start the free trial, add credits or \
                  choose a plan under Billing",
             ),
             (
                 "available 0; the account is not on a plan",
-                "Your Haarness Cloud credits have run out. Add credits or choose a plan under \
+                "Your Pengby Cloud credits have run out. Add credits or choose a plan under \
                  Billing",
             ),
             (
                 "available 12000; the account is not on a plan; its free trial is still open",
-                "Your Haarness Cloud credits can't cover this request. Start the free trial, add \
+                "Your Pengby Cloud credits can't cover this request. Start the free trial, add \
                  credits or choose a plan under Billing",
             ),
             (
                 "available 12000; the account is not on a plan",
-                "Your Haarness Cloud credits can't cover this request. Add credits or choose a \
+                "Your Pengby Cloud credits can't cover this request. Add credits or choose a \
                  plan under Billing",
             ),
         ] {
@@ -1364,13 +1364,13 @@ mod tests {
             };
             assert_eq!(
                 message,
-                format!("{words} at https://haarness.ai/app/billing."),
+                format!("{words} at https://pengby.com/app/billing."),
                 "{tail}"
             );
             let CoreError::Provider(message) = readable_router(refusal(tail)) else {
                 panic!("still a provider error");
             };
-            assert_eq!(message, format!("{words} in Haarness Cloud."), "{tail}");
+            assert_eq!(message, format!("{words} in Pengby Cloud."), "{tail}");
             assert!(!message.contains("overage"), "{message}");
         }
         // A plan's refusal keeps its overage advice.
@@ -1428,10 +1428,10 @@ mod tests {
                 "available 350000000; the account is not on a plan; its free trial is still \
                  open; 350000000 nanos left, enough for anthropic/claude-sonnet-5.5"
             ),
-            "GPT-6.3 Astra needs more Haarness Cloud credits than the $0.35 left for this \
+            "GPT-6.3 Astra needs more Pengby Cloud credits than the $0.35 left for this \
              request; Claude Sonnet 5.5 fits what's left. Choose it for this chat, or start the \
              free trial, add credits or choose a plan under Billing at \
-             https://haarness.ai/app/billing."
+             https://pengby.com/app/billing."
         );
         assert_eq!(
             word(
@@ -1439,28 +1439,28 @@ mod tests {
                  enough for anthropic/claude-sonnet-5.5, openai/gpt-6-luna, \
                  anthropic/claude-haiku-5.5"
             ),
-            "GPT-6.3 Astra needs more Haarness Cloud credits than the $0.26 left for this \
+            "GPT-6.3 Astra needs more Pengby Cloud credits than the $0.26 left for this \
              request; Claude Sonnet 5.5, GPT-6 Luna and Claude Haiku 5.5 fit what's left. \
              Choose one for this chat, or add credits or choose a plan under Billing at \
-             https://haarness.ai/app/billing."
+             https://pengby.com/app/billing."
         );
         // Left, but too little for any model: what is left, then what helps.
         assert_eq!(
             word("available 20000000; the account is not on a plan; 20000000 nanos left"),
-            "GPT-6.3 Astra needs more Haarness Cloud credits than the $0.02 left for this \
+            "GPT-6.3 Astra needs more Pengby Cloud credits than the $0.02 left for this \
              request. Add credits or choose a plan under Billing at \
-             https://haarness.ai/app/billing."
+             https://pengby.com/app/billing."
         );
         // Under a cent is nothing left, and another model won't help.
         assert_eq!(
             word("available 5900000; the account is not on a plan; 5900000 nanos left"),
-            "Your Haarness Cloud credits have run out. Add credits or choose a plan under \
-             Billing at https://haarness.ai/app/billing."
+            "Your Pengby Cloud credits have run out. Add credits or choose a plan under \
+             Billing at https://pengby.com/app/billing."
         );
         assert_eq!(
             word("available 5900000, overage opt-in true; 5900000 nanos left"),
-            "Your Haarness Cloud credits have run out. Add credits or choose a plan under \
-             Billing at https://haarness.ai/app/billing."
+            "Your Pengby Cloud credits have run out. Add credits or choose a plan under \
+             Billing at https://pengby.com/app/billing."
         );
         // Unless one is cheap enough even for that.
         assert_eq!(
@@ -1468,21 +1468,21 @@ mod tests {
                 "available 5900000; the account is not on a plan; 5900000 nanos left, enough \
                  for openai/gpt-6-luna"
             ),
-            "Your Haarness Cloud credits can't cover this request; GPT-6 Luna fits what's left. \
+            "Your Pengby Cloud credits can't cover this request; GPT-6 Luna fits what's left. \
              Choose it for this chat, or add credits or choose a plan under Billing at \
-             https://haarness.ai/app/billing."
+             https://pengby.com/app/billing."
         );
         // On a plan with overage off and its own credits spent, purchased
         // ones only wait for overage.
         assert_eq!(
             word("available 5000000000, overage opt-in false; 5900000 nanos left"),
-            "Your included Haarness Cloud credits have run out. Turn on overage under Billing at \
-             https://haarness.ai/app/billing so your purchased credits pay."
+            "Your included Pengby Cloud credits have run out. Turn on overage under Billing at \
+             https://pengby.com/app/billing so your purchased credits pay."
         );
         assert_eq!(
             word("available 0, overage opt-in false; 40000000 nanos left"),
-            "Your included Haarness Cloud credits can't cover this request. Add credits and turn \
-             on overage under Billing at https://haarness.ai/app/billing, or choose a plan."
+            "Your included Pengby Cloud credits can't cover this request. Add credits and turn \
+             on overage under Billing at https://pengby.com/app/billing, or choose a plan."
         );
         // On a plan with overage off, what is left is the plan's: the
         // models it covers, then overage for the purchased credits.
@@ -1491,9 +1491,9 @@ mod tests {
                 "available 5000000000, overage opt-in false; 40000000 nanos left, enough for \
                  openai/gpt-6-luna"
             ),
-            "Your included Haarness Cloud credits can't cover this request; GPT-6 Luna fits \
+            "Your included Pengby Cloud credits can't cover this request; GPT-6 Luna fits \
              what's left. Choose it for this chat, or turn on overage under Billing at \
-             https://haarness.ai/app/billing so your purchased credits pay."
+             https://pengby.com/app/billing so your purchased credits pay."
         );
         // On a plan with overage on, everything left pays.
         assert_eq!(
@@ -1501,9 +1501,9 @@ mod tests {
                 "available 30000000, overage opt-in true; 30000000 nanos left, enough for \
                  openai/gpt-6-luna"
             ),
-            "GPT-6.3 Astra needs more Haarness Cloud credits than the $0.03 left for this \
+            "GPT-6.3 Astra needs more Pengby Cloud credits than the $0.03 left for this \
              request; GPT-6 Luna fits what's left. Choose it for this chat, or add credits or \
-             choose a plan under Billing at https://haarness.ai/app/billing."
+             choose a plan under Billing at https://pengby.com/app/billing."
         );
         // A workspace's router chat, and a model the list does not name.
         let CoreError::Provider(message) = readable_router_for(
@@ -1520,9 +1520,9 @@ mod tests {
         };
         assert_eq!(
             message,
-            "GPT-6.3 Astra needs more Haarness Cloud credits than the $0.35 left for this \
+            "GPT-6.3 Astra needs more Pengby Cloud credits than the $0.35 left for this \
              request; Claude Sonnet 6 fits what's left. Choose it for this chat, or add credits \
-             or choose a plan under Billing in Haarness Cloud."
+             or choose a plan under Billing in Pengby Cloud."
         );
         // Every form still reads as Cloud's billing advice, not a provider's
         // failure, and never as accounting.
@@ -1530,12 +1530,12 @@ mod tests {
             word("available 350000000; the account is not on a plan; 350000000 nanos left"),
             message,
         ] {
-            assert!(message.contains("Haarness Cloud credits"), "{message}");
+            assert!(message.contains("Pengby Cloud credits"), "{message}");
             assert!(!message.contains("nanos"), "{message}");
         }
     }
 
-    /// Billing's place is its page on the web: Desktop links it and `haarness
+    /// Billing's place is its page on the web: Desktop links it and `pengby
     /// run` prints it, where no `/billing` command exists.
     #[test]
     fn a_billing_refusal_names_the_billing_page() {
@@ -1565,7 +1565,7 @@ mod tests {
                 };
                 assert_eq!(
                     message,
-                    "Too many requests are still settling on this Haarness Cloud account, past its \
+                    "Too many requests are still settling on this Pengby Cloud account, past its \
                      usage limit for requests in flight. Wait a moment, then try again; if nothing \
                      else is running, lower the output limit or shorten the conversation.",
                     "{raw}"
@@ -1622,7 +1622,7 @@ mod tests {
         };
         assert_eq!(
             message,
-            "This model's provider is temporarily unavailable through Haarness Cloud. Try again in a moment, or choose another model."
+            "This model's provider is temporarily unavailable through Pengby Cloud. Try again in a moment, or choose another model."
         );
     }
 
@@ -1632,10 +1632,10 @@ mod tests {
     /// and the words are what the person reads once the retries run out.
     #[test]
     fn a_busy_key_or_router_is_waited_out() {
-        let concurrency = "Haarness Cloud is already running as many of your requests at once as \
+        let concurrency = "Pengby Cloud is already running as many of your requests at once as \
                            its rate limit allows. Try again in a moment, or once another chat or \
                            agent finishes.";
-        let per_minute = "You've reached Haarness Cloud's rate limit of 300 requests a minute.";
+        let per_minute = "You've reached Pengby Cloud's rate limit of 300 requests a minute.";
         for (raw, expected) in [
             (
                 "HTTP 429 Too Many Requests: [concurrency_limited] per-key concurrency limit reached",
@@ -1650,7 +1650,7 @@ mod tests {
             ),
             (
                 "HTTP 429 Too Many Requests: [router_overloaded] router concurrency limit reached",
-                "Haarness Cloud's router is at its rate limit for requests at once. Try again in \
+                "Pengby Cloud's router is at its rate limit for requests at once. Try again in \
                  a moment."
                     .to_owned(),
             ),
@@ -1658,7 +1658,7 @@ mod tests {
             (
                 "HTTP 429 Too Many Requests: [router_overloaded] router concurrency limit reached \
                  Please retry in 17s.",
-                "Haarness Cloud's router is at its rate limit for requests at once. Please retry \
+                "Pengby Cloud's router is at its rate limit for requests at once. Please retry \
                  in 17s."
                     .to_owned(),
             ),
@@ -1675,7 +1675,7 @@ mod tests {
             ),
             (
                 "HTTP 429 Too Many Requests: [rate_limited] slow down",
-                "You've reached Haarness Cloud's rate limit for requests a minute. Try again in \
+                "You've reached Pengby Cloud's rate limit for requests a minute. Try again in \
                  a moment."
                     .to_owned(),
             ),
@@ -1711,7 +1711,7 @@ mod tests {
             };
             assert_eq!(
                 message,
-                "Your other requests are using the rest of your Haarness Cloud credits right \
+                "Your other requests are using the rest of your Pengby Cloud credits right \
                  now. Try again in a moment, or once another chat or agent finishes."
             );
         }
@@ -1876,7 +1876,7 @@ mod tests {
             Ok(mut stream) => stream.next().await.and_then(Result::err),
         };
         assert!(
-            matches!(&refused, Some(CoreError::Provider(message)) if message.starts_with("Your included Haarness Cloud credits")),
+            matches!(&refused, Some(CoreError::Provider(message)) if message.starts_with("Your included Pengby Cloud credits")),
             "{refused:?}"
         );
         assert!(!provider.can_pay());
@@ -2052,7 +2052,7 @@ mod tests {
         let error = events.into_iter().find_map(Result::err).unwrap();
         assert_eq!(
             error.to_string(),
-            "provider error: Haarness Cloud is already running as many of your requests at once \
+            "provider error: Pengby Cloud is already running as many of your requests at once \
              as its rate limit allows. Try again in a moment, or once another chat or agent \
              finishes."
         );

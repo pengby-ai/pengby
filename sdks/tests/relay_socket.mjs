@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {HaarnessCloud} from '../typescript/dist/index.js';
-const c=new HaarnessCloud({baseUrl:process.env.SDK_CLOUD_URL,token:process.env.SDK_CLOUD_TOKEN});
+import {PengbyCloud} from '../typescript/dist/index.js';
+const c=new PengbyCloud({baseUrl:process.env.SDK_CLOUD_URL,token:process.env.SDK_CLOUD_TOKEN});
 const host=await c.registerRemoteHost({id:randomUUID(),name:'SDK relay proof',mode:'host',metadata:{}});
 let socket;
 try {

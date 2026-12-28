@@ -203,7 +203,7 @@ pub fn system_prompt_for(agent: &str) -> String {
         }
     };
     format!(
-        "You are Haarness, a local agentic coding harness. {role} This permission system is not an OS sandbox."
+        "You are Pengby, a local agentic coding harness. {role} This permission system is not an OS sandbox."
     )
 }
 
@@ -231,7 +231,7 @@ pub(crate) fn custom_system_prompt_with_context(
     context: &SystemPromptContext<'_>,
 ) -> String {
     format!(
-        "You are Haarness, a local agentic coding harness. This permission system is not an OS sandbox.\n\n{}\n\n{}",
+        "You are Pengby, a local agentic coding harness. This permission system is not an OS sandbox.\n\n{}\n\n{}",
         prompt.trim(),
         runtime_context_prompt(context),
     )

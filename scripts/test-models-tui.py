@@ -3,7 +3,7 @@
 import http.server,json,os,pathlib,shlex,subprocess,tempfile,threading,time
 import e2e_scratch
 import e2e_tmux
-binary=pathlib.Path(os.environ.get('HAARNESS_BIN','target/release/haarness')).resolve()
+binary=pathlib.Path(os.environ.get('HAARNESS_BIN','target/release/pengby')).resolve()
 root=pathlib.Path(tempfile.mkdtemp(prefix='haarness-models-tui-')).resolve()
 workspace=root/'workspace'
 (workspace/'.haarness').mkdir(parents=True)
@@ -86,7 +86,7 @@ try:
     (root/'two-terminals.txt').write_text(capture())
     keys('Escape')
     models.clear();keys('Escape');time.sleep(1.1);command('/models')
-    until(lambda:'Welcome to Haarness' in capture() and 'Haarness needs an AI model' in capture(),'Empty catalog did not offer provider setup')
+    until(lambda:'Welcome to Pengby' in capture() and 'Pengby needs an AI model' in capture(),'Empty catalog did not offer provider setup')
     (root/'empty.txt').write_text(capture())
     print('PASS real TUI: friendly name, connected-only picker, refresh keeping a retired chat model in view, selection, two terminals keep both favorites and recents, empty catalog.',flush=True)
 finally:

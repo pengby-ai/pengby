@@ -22,7 +22,7 @@ async function launch(
     await mkdir(join(temporary, "desktop"), { recursive: true });
     await writeFile(join(temporary, "desktop/desktop.json"), JSON.stringify({ preferences }));
   }
-  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   const env: Record<string, string> = {
     ...process.env,
     HAARNESS_BIN: binary,
@@ -264,7 +264,7 @@ test("a paste-only prompt is named by its paste, a big paste says its size, and 
     await paste(page, big);
     await expect(chips).toHaveCount(1);
     await expect(chips).toContainText(/Pasted text · 30,000 lines · \d(\.\d)? MB/);
-    await expect(page.locator(".toast")).toHaveText("This paste is sent with your message, but it is too large to keep if Haarness reloads.");
+    await expect(page.locator(".toast")).toHaveText("This paste is sent with your message, but it is too large to keep if Pengby reloads.");
     await expect(page.locator(".error-banner")).toHaveCount(0);
     for (const value of ["light", "dark"] as const) {
       await theme(page, value);
@@ -1437,10 +1437,10 @@ test("a right-click offers what fits where it lands, nothing on the sidebar, and
   });
   try {
     const input = page.getByRole("textbox", { name: "Message", exact: true });
-    await input.fill("[Haarness docs](https://haarness.ai/docs) then words to select");
+    await input.fill("[Pengby docs](https://pengby.com/docs) then words to select");
     await input.press("Enter");
     const reply = page.locator(".message.assistant").last();
-    const link = reply.getByRole("link", { name: "Haarness docs", exact: true });
+    const link = reply.getByRole("link", { name: "Pengby docs", exact: true });
     await expect(link).toBeVisible();
     await contextMenus(app);
     /** Right-clicks `target`, whose menu must not offer Paste, then the
@@ -1498,7 +1498,7 @@ test("a right-click offers what fits where it lands, nothing on the sidebar, and
             return clipboard.readText();
           }),
         )
-        .toBe("https://haarness.ai/docs");
+        .toBe("https://pengby.com/docs");
     } finally {
       await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), before);
     }

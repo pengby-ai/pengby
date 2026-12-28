@@ -175,7 +175,7 @@ async fn a_call_a_shutdown_outlived_ends_with_a_result() {
         .forget();
 
     runtime
-        .interrupt_active_turns("Haarness stopped")
+        .interrupt_active_turns("Pengby stopped")
         .await
         .unwrap();
     assert_eq!(
@@ -638,7 +638,7 @@ async fn reads_a_shutdown_outlived_count_as_begun() {
     }
 
     runtime
-        .interrupt_active_turns("Haarness stopped")
+        .interrupt_active_turns("Pengby stopped")
         .await
         .unwrap();
     assert_eq!(
@@ -740,7 +740,7 @@ async fn a_call_made_again_under_its_id_has_not_begun() {
         .forget();
 
     runtime
-        .interrupt_active_turns("Haarness stopped")
+        .interrupt_active_turns("Pengby stopped")
         .await
         .unwrap();
     assert_eq!(
@@ -828,7 +828,7 @@ async fn steering_a_turn_the_shutdown_outlived_never_read_is_settled_with_it() {
     let mut events = runtime.events().subscribe(None);
 
     runtime
-        .interrupt_active_turns("Haarness stopped")
+        .interrupt_active_turns("Pengby stopped")
         .await
         .unwrap();
     assert_eq!(
@@ -851,7 +851,7 @@ async fn steering_a_turn_the_shutdown_outlived_never_read_is_settled_with_it() {
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(
         notices[0].starts_with(&format!(
-            "Haarness stopped {}. Work already recorded is preserved. Tools are not replayed automatically.",
+            "Pengby stopped {}. Work already recorded is preserved. Tools are not replayed automatically.",
             haarness_core::UNREAD_WHILE_WORKING
         )),
         "{notices:?}"
@@ -1384,7 +1384,7 @@ async fn a_shutdown_alone_ends_a_turn_whose_tool_never_stops() {
         .unwrap()
         .forget();
     runtime
-        .interrupt_active_turns("Haarness stopped")
+        .interrupt_active_turns("Pengby stopped")
         .await
         .unwrap();
     // Past the time a stopped tool is given, with the tool still at work.
@@ -1430,7 +1430,7 @@ async fn a_shutdown_soon_after_stop_alone_ends_the_turn() {
     runtime.interrupt(turn.id).await.unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
     runtime
-        .interrupt_active_turns("Haarness stopped")
+        .interrupt_active_turns("Pengby stopped")
         .await
         .unwrap();
     // Past the time a stopped tool is given, counted from the Stop.
@@ -1520,7 +1520,7 @@ impl Tool for Gate {
 }
 
 /// The delegation tool as this registry offers it: the runtime runs the
-/// agent itself, and several run side by side, as Haarness offers it.
+/// agent itself, and several run side by side, as Pengby offers it.
 struct Delegate;
 
 #[async_trait]
@@ -1833,7 +1833,7 @@ async fn a_background_agent_a_shutdown_stops_says_the_shutdown_stopped_it() {
         .expect("the delegation's link");
 
     runtime
-        .interrupt_active_turns("Haarness stopped")
+        .interrupt_active_turns("Pengby stopped")
         .await
         .unwrap();
     free(&runtime, child, Duration::from_secs(10)).await;
@@ -1848,5 +1848,5 @@ async fn a_background_agent_a_shutdown_stops_says_the_shutdown_stopped_it() {
         })
         .collect::<Vec<_>>();
     assert_eq!(notices.len(), 1, "{notices:?}");
-    assert!(notices[0].starts_with("Haarness stopped."), "{notices:?}");
+    assert!(notices[0].starts_with("Pengby stopped."), "{notices:?}");
 }

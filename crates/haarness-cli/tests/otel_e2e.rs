@@ -81,7 +81,7 @@ async fn wait_until_listening(address: SocketAddr) {
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    panic!("Haarness did not listen on {address} within five seconds");
+    panic!("Pengby did not listen on {address} within five seconds");
 }
 
 fn attribute<'a>(attributes: &'a [KeyValue], key: &str) -> Option<&'a AnyValue> {
@@ -106,7 +106,7 @@ fn int_attribute(attributes: &[KeyValue], key: &str) -> Option<i64> {
 }
 
 fn command_for_test(workspace: &Path, data: &Path, server: SocketAddr) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
     command
         .arg("--workspace")
         .arg(workspace)
@@ -174,7 +174,7 @@ async fn exports_otlp_protobuf_and_continues_inbound_trace_context() {
         .env("OTEL_BSP_SCHEDULE_DELAY", "25")
         .env("OTEL_TRACES_SAMPLER", "always_on")
         .env("RUST_LOG", "warn");
-    let child = command.spawn().expect("launch Haarness server");
+    let child = command.spawn().expect("launch Pengby server");
     wait_until_listening(server_address).await;
 
     let client = reqwest::Client::new();
@@ -199,11 +199,11 @@ async fn exports_otlp_protobuf_and_continues_inbound_trace_context() {
 
     let output = timeout(Duration::from_secs(30), child.wait_with_output())
         .await
-        .expect("Haarness did not shut down within 30 seconds")
-        .expect("wait for Haarness process");
+        .expect("Pengby did not shut down within 30 seconds")
+        .expect("wait for Pengby process");
     assert!(
         output.status.success(),
-        "Haarness failed:\nstdout:\n{}\nstderr:\n{}",
+        "Pengby failed:\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
     );
@@ -278,10 +278,10 @@ async fn exports_otlp_protobuf_and_continues_inbound_trace_context() {
     );
 }
 
-/// An isolated `haarness` invocation: its own HOME and data dir, no OTEL
+/// An isolated `pengby` invocation: its own HOME and data dir, no OTEL
 /// settings from the developer's shell, and the scripted echo provider.
 fn isolated(directory: &Path, workspace: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
     command
         .arg("--workspace")
         .arg(workspace)
@@ -366,7 +366,7 @@ async fn one_run_is_one_trace_with_errors_usage_and_no_content() {
             .output(),
     )
     .await
-    .expect("haarness run finished within a minute")
+    .expect("pengby run finished within a minute")
     .expect("run haarness");
     // The run's daemon flushes its spans when it stops.
     let _ = timeout(
@@ -387,11 +387,13 @@ async fn one_run_is_one_trace_with_errors_usage_and_no_content() {
     // Commands the agent runs never see the collector key or the server's credentials.
     let environment = std::fs::read_to_string(workspace.join("env.txt")).expect("read env.txt");
     assert!(!environment.contains("OTEL_"), "{environment}");
-    assert!(!environment.contains("HAARNESS_SERVER_"), "{environment}");
+    for ours in ["PENGBY_SERVER_", "HAARNESS_SERVER_"] {
+        assert!(!environment.contains(ours), "{environment}");
+    }
 
     let spans = exported_spans(&state);
     let named = |name: &'static str| spans.iter().filter(move |span| span.name == name);
-    let command = named("haarness run").next().expect("command span");
+    let command = named("pengby run").next().expect("command span");
     let in_run = |span: &&Span| span.trace_id == command.trace_id;
     let parent_of = |span: &Span| {
         spans
@@ -466,7 +468,7 @@ async fn settings_haarness_cannot_use_never_fail_a_command() {
             .arg("agents")
             .output()
             .await
-            .expect("run haarness agents");
+            .expect("run pengby agents");
         assert!(
             output.status.success(),
             "{name}={value} failed the command:\n{}",

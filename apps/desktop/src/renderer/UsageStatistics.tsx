@@ -28,7 +28,7 @@ interface UsageStatus {
 const CAPABILITY = "usage-statistics.v1";
 const TITLE = "Share usage statistics";
 const DESCRIPTION =
-  "Daily counts of chats, turns, tokens, models and tool calls, with the error messages of failed turns and tools, linked to your Haarness account when you're signed in. Never prompts or code; file names, paths and keys are taken out of error messages.";
+  "Daily counts of chats, turns, tokens, models and tool calls, with the error messages of failed turns and tools, linked to your Pengby account when you're signed in. Never prompts or code; file names, paths and keys are taken out of error messages.";
 
 async function request(connection: string, input: Record<string, unknown>) {
   const result = await window.haarness.api<{ data: UsageStatus }>(
@@ -59,9 +59,9 @@ export function UsageStatisticsSetting() {
   const decidedBy = () => {
     const setting = status()?.setting;
     if (setting?.source === "doNotTrack")
-      return t("Off because DO_NOT_TRACK is set where Haarness started.");
+      return t("Off because DO_NOT_TRACK is set where Pengby started.");
     if (setting?.source === "environment")
-      return t("Set by {variable} where Haarness started.", {
+      return t("Set by {variable} where Pengby started.", {
         variable: status()!.environmentVariable,
       });
     return "";
@@ -129,7 +129,7 @@ function UsagePreview(props: { close: () => void }) {
     <dialog
       ref={dialog}
       class="dialog editor-dialog usage-preview-dialog"
-      aria-label={t("What Haarness shares")}
+      aria-label={t("What Pengby shares")}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -138,7 +138,7 @@ function UsagePreview(props: { close: () => void }) {
     >
       <header>
         <div>
-          <h2>{t("What Haarness shares")}</h2>
+          <h2>{t("What Pengby shares")}</h2>
           <p class="muted">
             {t("The report exactly as it would be sent now: one snapshot per day for the last 7 days. Each replaces the one sent before for the same day.")}
           </p>

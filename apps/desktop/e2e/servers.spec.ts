@@ -6,7 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { attachFiles } from "./fixtures/composer";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import {
   mkdtemp,
   mkdir,
@@ -28,7 +28,7 @@ import {
 import { stopChatHome } from "./fixtures/chat-home";
 
 const binary = resolve(
-  process.env.HAARNESS_BIN ?? "../../target/debug/haarness",
+  process.env.HAARNESS_BIN ?? "../../target/debug/pengby",
 );
 let app: ElectronApplication;
 let page: Page;
@@ -110,7 +110,7 @@ process.exit(result.status ?? 1);
       res.end(
         JSON.stringify({
           error: {
-            message: "Haarness server did not become ready within 20 seconds",
+            message: "Pengby server did not become ready within 20 seconds",
           },
         }),
       );
@@ -389,7 +389,7 @@ test("a project whose event stream is refused waits longer each time instead of 
   test.setTimeout(120000);
   const remote = await endpoint("refused-stream");
   const proxy = await relay(remote.url);
-  const client = new Haarness({ baseUrl: remote.url, token: remote.token });
+  const client = new Pengby({ baseUrl: remote.url, token: remote.token });
   try {
     await launch();
     await addServer("Refusing server", proxy.url, remote.token);
@@ -562,7 +562,7 @@ test("a wake leaves a connected project connected: it subscribes again from its 
   test.setTimeout(120000);
   const remote = await endpoint("quiet-wake");
   const proxy = await relay(remote.url);
-  const client = new Haarness({ baseUrl: remote.url, token: remote.token });
+  const client = new Pengby({ baseUrl: remote.url, token: remote.token });
   try {
     await launch();
     await addServer("Wake server", proxy.url, remote.token);
@@ -884,7 +884,7 @@ test("server switching scopes projects and chats, restores selection, and preser
   const local = await endpoint("local-project");
   const one = await endpoint("remote-one");
   const two = await endpoint("remote-two");
-  const client = new Haarness({ baseUrl: one.url, token: one.token });
+  const client = new Pengby({ baseUrl: one.url, token: one.token });
   const thread = await client.createThread({
     title: "Only on server one",
     provider: "echo",
@@ -926,7 +926,7 @@ test("server switching scopes projects and chats, restores selection, and preser
   await expect(composer).toHaveValue("");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await page
-    .getByRole("combobox", { name: "Search Haarness", exact: true })
+    .getByRole("combobox", { name: "Search Pengby", exact: true })
     .fill("Only on server one");
   await expect(
     page.getByRole("option", { name: "Only on server one", exact: true }),
@@ -1092,7 +1092,7 @@ test("legacy remote connections migrate independently and empty local selection 
   expect(saved.servers).toEqual([]);
   // This computer's chat home is all that is left.
   expect(saved.recent.filter((item) => !item.chatHome)).toEqual([]);
-  const client = new Haarness({ baseUrl: remote.url, token: remote.token });
+  const client = new Pengby({ baseUrl: remote.url, token: remote.token });
   expect((await client.info()).workspace).toBe(remote.path);
   client.close();
 });
@@ -1180,7 +1180,7 @@ test("switching to a server without a remembered project shows its project home"
 
 test("opening a chat shows the centered loading mark without home flashes and ignores late history", async () => {
   const remote = await endpoint("conversation-loading");
-  const client = new Haarness({ baseUrl: remote.url, token: remote.token });
+  const client = new Pengby({ baseUrl: remote.url, token: remote.token });
   const first = await client.createThread({
     title: "Delayed conversation",
     provider: "echo",
@@ -1396,7 +1396,7 @@ test("explicit server shares real chat and file execution with Desktop and tui -
     ),
   );
   const url = runtime.url as string;
-  const client = new Haarness({ baseUrl: url, token });
+  const client = new Pengby({ baseUrl: url, token });
   const tmuxName = "haarness-desktop-attach-" + crypto.randomUUID();
   const tmux = (...args: string[]) =>
     execFileSync("tmux", args, {
@@ -1613,7 +1613,7 @@ for (const password of ["", "日本:desktop-password"]) {
     const auth = password
       ? { type: "basic" as const, username: "haarness", password }
       : { type: "none" as const };
-    const client = new Haarness({ baseUrl: runtime.url, auth });
+    const client = new Pengby({ baseUrl: runtime.url, auth });
     try {
       expect((await fetch(runtime.url + "/v1/info")).status).toBe(
         password ? 401 : 200,
@@ -1981,7 +1981,7 @@ test("remote tools use standard permissions without an operating system sandbox"
     }),
   );
   const remote = await endpoint("permission-host");
-  const client = new Haarness({ baseUrl: remote.url, token: remote.token });
+  const client = new Pengby({ baseUrl: remote.url, token: remote.token });
   const web = createServer((_, response) =>
     response.end("network permission proof"),
   );
@@ -2152,7 +2152,7 @@ for (const connectionMode of ["local", "remote"] as const) {
       ["--workspace", remote.path, "--trust-project", "desktop"], {
         input: JSON.stringify({ action: "connect" }), env, encoding: "utf8", timeout: 30000,
       })) : remote;
-    const client = new Haarness({ baseUrl: current.url, token: current.token });
+    const client = new Pengby({ baseUrl: current.url, token: current.token });
     try {
       for (const internal of ["title", "compaction"]) {
         expect((await client.agents()).find(agent => agent.id === internal)?.hidden).toBe(true);

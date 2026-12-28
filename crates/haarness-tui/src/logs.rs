@@ -1,8 +1,8 @@
-//! `/logs`: this computer's Haarness logs from the terminal. `/logs export
+//! `/logs`: this computer's Pengby logs from the terminal. `/logs export
 //! [path]` packs them into a zip with known secret shapes removed and says
-//! where it wrote it; `/logs detail [on|off]` has every Haarness process here
+//! where it wrote it; `/logs detail [on|off]` has every Pengby process here
 //! log in detail (debug) for 30 minutes, after which they go back by
-//! themselves. Both run the `haarness logs` command the CLI owns, with the
+//! themselves. Both run the `pengby logs` command the CLI owns, with the
 //! same data folder, as Desktop's Diagnostics rows do, so the three agree.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -46,7 +46,7 @@ pub(crate) fn parse(arguments: &str) -> Option<Request> {
     }
 }
 
-/// The raised level, as `haarness logs level --json` reports it.
+/// The raised level, as `pengby logs level --json` reports it.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Raised {
@@ -56,7 +56,7 @@ pub(crate) struct Raised {
     pub until_stopped: bool,
 }
 
-/// What `haarness logs export --json` wrote.
+/// What `pengby logs export --json` wrote.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub(crate) struct Exported {
     pub path: PathBuf,
@@ -76,7 +76,7 @@ pub(crate) struct Logs {
         bool,
         tokio::sync::oneshot::Receiver<Result<Outcome, String>>,
     )>,
-    /// The `haarness` executable to run; the running one unless a test says otherwise.
+    /// The `pengby` executable to run; the running one unless a test says otherwise.
     pub program: Option<PathBuf>,
 }
 
@@ -85,7 +85,7 @@ impl Logs {
         if self.program.is_some() {
             return self.program.clone();
         }
-        // A test binary is not `haarness`: running it would run the tests.
+        // A test binary is not `pengby`: running it would run the tests.
         if cfg!(test) {
             return None;
         }
@@ -140,7 +140,7 @@ pub(crate) fn export_path(
     now: DateTime<Local>,
     home: Option<&Path>,
 ) -> PathBuf {
-    let name = format!("haarness-logs-{}.zip", now.format("%Y-%m-%d-%H%M%S"));
+    let name = format!("pengby-logs-{}.zip", now.format("%Y-%m-%d-%H%M%S"));
     let typed = typed.map(unquote).filter(|typed| !typed.is_empty());
     let Some(typed) = typed else {
         return downloads().join(name);
@@ -181,7 +181,7 @@ pub(crate) fn replaces_other_file(path: &Path) -> bool {
     file.read_exact(&mut magic).is_err() || magic != *b"PK\x03\x04"
 }
 
-/// Runs `haarness logs <args> --json` and returns what it printed.
+/// Runs `pengby logs <args> --json` and returns what it printed.
 async fn run(program: PathBuf, args: Vec<String>) -> Result<String, String> {
     let mut command = tokio::process::Command::new(&program);
     command
@@ -194,7 +194,7 @@ async fn run(program: PathBuf, args: Vec<String>) -> Result<String, String> {
         .kill_on_drop(true);
     let output = tokio::time::timeout(TIMEOUT, command.output())
         .await
-        .map_err(|_| "Haarness took too long to answer".to_owned())?
+        .map_err(|_| "Pengby took too long to answer".to_owned())?
         .map_err(|error| error.to_string())?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
@@ -276,7 +276,7 @@ impl App {
         let Some(program) = self.logs.program() else {
             self.notice = self
                 .language
-                .text("Haarness could not find its own program to read its logs")
+                .text("Pengby could not find its own program to read its logs")
                 .into();
             return;
         };
@@ -407,7 +407,7 @@ mod tests {
     #[test]
     fn an_export_goes_where_it_was_typed_or_to_downloads() {
         let now = Local::now();
-        let name = format!("haarness-logs-{}.zip", now.format("%Y-%m-%d-%H%M%S"));
+        let name = format!("pengby-logs-{}.zip", now.format("%Y-%m-%d-%H%M%S"));
         let home =
             std::env::temp_dir().join(format!("haarness-logs-home-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(home.join("Desktop")).unwrap();

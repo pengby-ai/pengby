@@ -1,3 +1,4 @@
+import { setting } from "./environment.js";
 import { HttpTransport, type ClientOptions, type RequestOptions, TransportError } from "./transport.js";
 import type { JsonValue } from "./types.js";
 export type RouterObject = Record<string, JsonValue>;
@@ -12,12 +13,12 @@ export interface RouterCompletion {
 /** Forward-compatible OpenAI wire request, including tools, response_format and provider options. */
 export type RouterChatRequest = RouterObject & {model: string; messages: JsonValue[]};
 /** Inference client. baseUrl is the default or named router URL ending in /v1. */
-export class HaarnessRouter extends HttpTransport {
+export class PengbyRouter extends HttpTransport {
   constructor(options: ClientOptions) {
     const url = new URL(options.baseUrl);
     if (url.username || url.password || url.search || url.hash) throw new TypeError("Router URL cannot contain credentials, query or fragment");
     if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost","127.0.0.1","[::1]"].includes(url.hostname))) throw new TypeError("Router requires HTTPS or loopback HTTP");
-    super({...options, token: options.token ?? process.env.HAARNESS_API_KEY ?? ""});
+    super({...options, token: options.token ?? setting("PENGBY_API_KEY") ?? ""});
   }
   models(options: RequestOptions = {}): Promise<RouterModels> {return this.request("GET", "/models", options);}
   chatCompletions(body: RouterChatRequest, options: RequestOptions = {}): Promise<RouterCompletion> {return this.request("POST", "/chat/completions", {...options, body:{...body, stream:false}});}
@@ -53,3 +54,5 @@ export class HaarnessRouter extends HttpTransport {
     } finally {await reader.cancel();reader.releaseLock();}
   }
 }
+/** The former name of `PengbyRouter`, for code written with it. */
+export { PengbyRouter as HaarnessRouter };

@@ -1,4 +1,4 @@
-//! Agent Client Protocol adapter backed by the canonical Haarness REST/SSE server.
+//! Agent Client Protocol adapter backed by the canonical Pengby REST/SSE server.
 //!
 //! Keeping ACP as a client of the workspace server preserves the single runtime
 //! owner invariant: editor sessions, the TUI, and the CLI all observe the same
@@ -45,7 +45,7 @@ use haarness_tui::api::{ApiClient, SubscriptionEvent};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-/// An MCP server of a session: Haarness's name for it, and the editor's.
+/// An MCP server of a session: Pengby's name for it, and the editor's.
 type SessionServer = (String, String);
 
 /// An MCP server an editor passed: the sessions it came with (chats made
@@ -65,7 +65,7 @@ struct SessionMcp {
     turn: Arc<tokio::sync::Mutex<()>>,
 }
 
-/// How long `haarness acp` waits, as it exits, for the server to take back
+/// How long `pengby acp` waits, as it exits, for the server to take back
 /// its sessions' MCP servers.
 const MCP_RELEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -105,12 +105,12 @@ struct Service {
     /// go, the same chat open in a second window's included, and sees one
     /// an editor killed (SIGKILL says nothing) gone.
     owner: McpOwner,
-    /// The MCP servers the sessions' editors passed, by Haarness's name for
+    /// The MCP servers the sessions' editors passed, by Pengby's name for
     /// them, so a prompt can configure again one the server no longer has
     /// (see `Service::restore_mcp`).
     mcp: Arc<Mutex<HashMap<String, SessionMcp>>>,
     /// Each session's MCP servers still starting when it was set up, by
-    /// session: Haarness's name and the editor's. Its next prompt waits for
+    /// session: Pengby's name and the editor's. Its next prompt waits for
     /// them (see `Service::await_mcp`).
     starting: Arc<Mutex<HashMap<String, Vec<SessionServer>>>>,
     /// A prompt's wait for its session's servers, which Cancel ends.
@@ -132,10 +132,10 @@ struct Service {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct SessionSettings {
     /// Added to the end of the system prompt of every turn the session's
-    /// prompts start. Haarness keeps its own prompt: `systemPrompt` given as
+    /// prompts start. Pengby keeps its own prompt: `systemPrompt` given as
     /// a string is added the same way as `{"append": …}`.
     instructions: Option<String>,
-    /// Tools turned on or off for the session's turns, by Haarness's names
+    /// Tools turned on or off for the session's turns, by Pengby's names
     /// (`bash`, `write`, `mcp__server__tool`); `false` takes a tool away.
     tools: HashMap<String, bool>,
     /// The reasoning level chosen with the `effort` option; none, the
@@ -164,25 +164,29 @@ impl SessionSettings {
             }
         }
         .filter(|text| !text.trim().is_empty());
-        let tools = match meta
-            .get("haarness")
-            .and_then(|haarness| haarness.get("tools"))
-        {
-            None | Some(Value::Null) => HashMap::new(),
-            Some(Value::Object(tools)) => tools
-                .iter()
-                .map(|(name, on)| {
-                    on.as_bool().map(|on| (name.clone(), on)).ok_or_else(|| {
-                        invalid(format!("_meta.haarness.tools.{name} must be true or false"))
-                    })
-                })
-                .collect::<AcpResult<_>>()?,
-            Some(_) => {
-                return Err(invalid(
-                    "_meta.haarness.tools must map tool names to true or false",
-                ));
+        let mut tools: HashMap<String, bool> = HashMap::new();
+        for key in META_KEYS {
+            match meta.get(key).and_then(|own| own.get("tools")) {
+                None | Some(Value::Null) => {}
+                Some(Value::Object(named)) => {
+                    for (name, on) in named {
+                        let on = on.as_bool().ok_or_else(|| {
+                            invalid(format!("_meta.{key}.tools.{name} must be true or false"))
+                        })?;
+                        // A tool turned off under either name stays off.
+                        tools
+                            .entry(name.clone())
+                            .and_modify(|known| *known &= on)
+                            .or_insert(on);
+                    }
+                }
+                Some(_) => {
+                    return Err(invalid(format!(
+                        "_meta.{key}.tools must map tool names to true or false"
+                    )));
+                }
             }
-        };
+        }
         Ok(Self {
             instructions,
             tools,
@@ -365,12 +369,12 @@ impl std::fmt::Display for TurnedOff {
 impl std::error::Error for TurnedOff {}
 
 /// Debug builds under the test providers wait
-/// `HAARNESS_TEST_ACP_RESTORE_DELAY_MS` before configuring a session's server
+/// `PENGBY_TEST_ACP_RESTORE_DELAY_MS` before configuring a session's server
 /// again, so a test can have a session sharing it read the listing first.
 async fn restore_delay() {
     if cfg!(debug_assertions)
-        && std::env::var_os("HAARNESS_TEST_PROVIDER").is_some()
-        && let Some(delay) = std::env::var("HAARNESS_TEST_ACP_RESTORE_DELAY_MS")
+        && haarness_protocol::brand::env_os("PENGBY_TEST_PROVIDER").is_some()
+        && let Some(delay) = haarness_protocol::brand::env("PENGBY_TEST_ACP_RESTORE_DELAY_MS")
             .ok()
             .and_then(|delay| delay.parse().ok())
     {
@@ -378,7 +382,7 @@ async fn restore_delay() {
     }
 }
 
-/// A signal that asks `haarness acp` to stop.
+/// A signal that asks `pengby acp` to stop.
 async fn stopped() {
     #[cfg(unix)]
     {
@@ -423,9 +427,7 @@ impl Service {
                         SessionCapabilities::new().close(SessionCloseCapabilities::new()),
                     ),
             )
-            .agent_info(
-                Implementation::new("haarness", env!("CARGO_PKG_VERSION")).title("Haarness"),
-            )
+            .agent_info(Implementation::new("haarness", env!("CARGO_PKG_VERSION")).title("Pengby"))
     }
 
     async fn create(&self, request: NewSessionRequest) -> AcpResult<NewSessionResponse> {
@@ -767,7 +769,7 @@ impl Service {
                     Step::Event(event) => event,
                 };
                 let Some(event) = event else {
-                    break Err(internal("Haarness event stream closed during an ACP turn"));
+                    break Err(internal("Pengby event stream closed during an ACP turn"));
                 };
                 match event {
                     // A request from the session's own chat, its subagents or
@@ -935,14 +937,14 @@ impl Service {
         }
         if !additional.is_empty() {
             return Err(invalid(
-                "Haarness ACP does not yet support additionalDirectories",
+                "Pengby ACP does not yet support additionalDirectories",
             ));
         }
         let actual = dunce::canonicalize(cwd)
             .map_err(|error| invalid(format!("cannot resolve ACP cwd: {error}")))?;
         if actual != self.workspace {
             return Err(invalid(format!(
-                "ACP cwd {} does not match the Haarness workspace {}",
+                "ACP cwd {} does not match the Pengby workspace {}",
                 actual.display(),
                 self.workspace.display()
             )));
@@ -992,9 +994,10 @@ impl Service {
             // themselves read.
             if let Ok(chat) = chat {
                 let mut meta = serde_json::Map::new();
-                haarness_meta(&mut meta).insert(
-                    "model".into(),
-                    json!(format!("{}/{}", chat.provider, chat.model)),
+                note(
+                    &mut meta,
+                    "model",
+                    &json!(format!("{}/{}", chat.provider, chat.model)),
                 );
                 update = update.meta(meta);
             }
@@ -1152,7 +1155,7 @@ impl Service {
         Ok(CloseSessionResponse::new())
     }
 
-    /// Let every session's MCP servers go, as `haarness acp` exits, waiting
+    /// Let every session's MCP servers go, as `pengby acp` exits, waiting
     /// [`MCP_RELEASE_WAIT`] at most.
     async fn release_all(&self) {
         let servers: Vec<(String, SessionMcp)> = self
@@ -1270,7 +1273,7 @@ impl Service {
                 }
             };
             if let Some(config) = config {
-                tracing::info!(server = %name, "configuring an editor's MCP server on a new Haarness server");
+                tracing::info!(server = %name, "configuring an editor's MCP server on a new Pengby server");
                 restore_delay().await;
                 let started = self.start_mcp(&name, &config, true).await;
                 if started.as_ref().is_err_and(anyhow::Error::is::<TurnedOff>) {
@@ -1302,7 +1305,7 @@ impl Service {
     }
 
     /// Before a prompt, wait for the session's MCP servers still starting
-    /// when it was set up, as a turn waits for the servers Haarness starts
+    /// when it was set up, as a turn waits for the servers Pengby starts
     /// itself: a start an editor asked for holds up no other chat. Cancel
     /// (`stop`) ends the wait (`true`) and the next prompt waits again. A
     /// server that did not start is told to the editor, logged and let go
@@ -1481,7 +1484,7 @@ impl Service {
         // `external_directory`), for clients that answer by rule.
         let mut meta = child.map(Child::meta).unwrap_or_default();
         if let Some(permission) = payload["permission"].as_str() {
-            haarness_meta(&mut meta).insert("permission".into(), json!(permission));
+            note(&mut meta, "permission", &json!(permission));
         }
         let request = RequestPermissionRequest::new(
             session.clone(),
@@ -1932,7 +1935,7 @@ fn permission_options(payload: &Value) -> Vec<PermissionOption> {
             if payload["explicit"] == true {
                 "Allow in this chat"
             } else {
-                "Allow while Haarness is running"
+                "Allow while Pengby is running"
             },
             PermissionOptionKind::AllowAlways,
         ));
@@ -2017,7 +2020,7 @@ impl Approvals {
     }
 }
 
-/// A chat Haarness started under the client's session: a subagent or a
+/// A chat Pengby started under the client's session: a subagent or a
 /// workflow agent. Its requests and tool calls reach the client on the
 /// session, titled with its name and tagged with its id in `_meta`.
 #[derive(Clone)]
@@ -2057,10 +2060,8 @@ impl Child {
 
     fn meta(&self) -> serde_json::Map<String, Value> {
         let mut meta = serde_json::Map::new();
-        meta.insert(
-            "haarness".into(),
-            json!({"childSessionId": self.id.to_string(), "childTitle": self.title}),
-        );
+        note(&mut meta, "childSessionId", &json!(self.id.to_string()));
+        note(&mut meta, "childTitle", &json!(self.title));
         meta
     }
 }
@@ -2098,7 +2099,7 @@ fn notify(
 fn thread_id(session: &SessionId) -> AcpResult<ThreadId> {
     Uuid::parse_str(&session.to_string())
         .map(ThreadId)
-        .map_err(|_| invalid(format!("invalid Haarness ACP session id: {session}")))
+        .map_err(|_| invalid(format!("invalid Pengby ACP session id: {session}")))
 }
 
 fn finish(turn: Turn) -> AcpResult<PromptResponse> {
@@ -2106,7 +2107,7 @@ fn finish(turn: Turn) -> AcpResult<PromptResponse> {
         TurnStatus::Completed => Ok(PromptResponse::new(StopReason::EndTurn)),
         TurnStatus::Interrupted => Ok(PromptResponse::new(StopReason::Cancelled)),
         TurnStatus::Failed => {
-            let error = turn.error.unwrap_or_else(|| "Haarness turn failed".into());
+            let error = turn.error.unwrap_or_else(|| "Pengby turn failed".into());
             // A hook's block refuses the prompt, as the server refuses one
             // before a turn starts (see `refused`).
             match haarness_core::prompt_blocked(&error) {
@@ -2115,7 +2116,7 @@ fn finish(turn: Turn) -> AcpResult<PromptResponse> {
             }
         }
         TurnStatus::Queued | TurnStatus::Running => Err(internal(
-            "Haarness emitted turn.finished for a non-terminal turn",
+            "Pengby emitted turn.finished for a non-terminal turn",
         )),
     }
 }
@@ -2130,7 +2131,7 @@ fn prompt_content(blocks: Vec<ContentBlock>) -> AcpResult<(String, Vec<String>)>
                 // An image sent only by its address. One written as a data
                 // URL is the image itself; any other address (a web page's,
                 // a file's) reaches the model the way a resource link does,
-                // and Haarness never fetches it.
+                // and Pengby never fetches it.
                 let uri = content
                     .uri
                     .as_deref()
@@ -2404,7 +2405,7 @@ fn result_update(
 /// carry (`DIFF_TEXT_LIMIT` in all).
 struct Files {
     folder: PathBuf,
-    /// The workspace as Haarness names it and as the editor opened it: a
+    /// The workspace as Pengby names it and as the editor opened it: a
     /// path in it is given the editor's spelling, so the editor finds it in
     /// its own project.
     spelling: Option<(PathBuf, PathBuf)>,
@@ -2601,7 +2602,7 @@ fn fold(path: &Path) -> PathBuf {
 }
 
 /// The chat's usage as the editor's meter shows it: the context number
-/// every Haarness client shows, out of the model's window, and what the
+/// every Pengby client shows, out of the model's window, and what the
 /// chat and the subagents under it have cost (the priced part, when some
 /// turns have no price). None when the model states no window, as the
 /// apps show no meter then either.
@@ -2641,27 +2642,36 @@ fn failed(error: &str) -> agent_client_protocol::Error {
     failure.data(json!({"error": error, "kind": haarness_core::FailureKind::of(error)}))
 }
 
-/// The `haarness` object of `meta`, made when it has none.
-fn haarness_meta(meta: &mut serde_json::Map<String, Value>) -> &mut serde_json::Map<String, Value> {
-    let entry = meta
-        .entry("haarness")
-        .or_insert_with(|| Value::Object(serde_json::Map::new()));
-    if !entry.is_object() {
-        *entry = Value::Object(serde_json::Map::new());
+/// The objects of a `_meta` that are ours: an editor may have been written for
+/// either name, so what it says is read from both and what it is told goes in
+/// both.
+const META_KEYS: [&str; 2] = [
+    haarness_protocol::brand::COMMAND,
+    haarness_protocol::brand::FORMER_COMMAND,
+];
+
+/// Sets `name` in each of `meta`'s [`META_KEYS`] objects, made when missing.
+fn note(meta: &mut serde_json::Map<String, Value>, name: &str, value: &Value) {
+    for key in META_KEYS {
+        let entry = meta
+            .entry(key)
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        if !entry.is_object() {
+            *entry = Value::Object(serde_json::Map::new());
+        }
+        entry[name] = value.clone();
     }
-    entry.as_object_mut().expect("an object")
 }
 
-/// A tool call's `_meta`: the tool's name as Haarness calls it, and for an
+/// A tool call's `_meta`: the tool's name as Pengby calls it, and for an
 /// MCP tool its server and its own name, the server as the editor named it
 /// when the session passed it; a subagent's call also names the subagent.
 fn call_meta(name: &str, child: Option<&Child>) -> serde_json::Map<String, Value> {
     let mut meta = child.map(Child::meta).unwrap_or_default();
-    let haarness = haarness_meta(&mut meta);
-    haarness.insert("toolName".into(), json!(name));
+    note(&mut meta, "toolName", &json!(name));
     if let Some((server, tool)) = mcp_tool(name) {
-        haarness.insert("mcpServer".into(), json!(server));
-        haarness.insert("mcpTool".into(), json!(tool));
+        note(&mut meta, "mcpServer", &json!(server));
+        note(&mut meta, "mcpTool", &json!(tool));
     }
     meta
 }
@@ -2965,7 +2975,24 @@ mod tests {
                 ("mcp__fullsea__DeployApp".into(), true)
             ])
         );
-        // A string adds to Haarness's prompt too; blank adds nothing.
+        // Under the new name too; a tool either name turns off is off.
+        let settings = SessionSettings::from_meta(
+            meta(json!({
+                "pengby": {"tools": {"bash": true, "read": true}},
+                "haarness": {"tools": {"bash": false, "edit": false}}
+            }))
+            .as_ref(),
+        )
+        .unwrap();
+        assert_eq!(
+            settings.tools,
+            HashMap::from([
+                ("bash".into(), false),
+                ("read".into(), true),
+                ("edit".into(), false)
+            ])
+        );
+        // A string adds to Pengby's prompt too; blank adds nothing.
         let settings =
             SessionSettings::from_meta(meta(json!({"systemPrompt": "Be brief."})).as_ref())
                 .unwrap();
@@ -2979,6 +3006,8 @@ mod tests {
             json!({"systemPrompt": {"append": ["a"]}}),
             json!({"haarness": {"tools": ["bash"]}}),
             json!({"haarness": {"tools": {"bash": "no"}}}),
+            json!({"pengby": {"tools": ["bash"]}}),
+            json!({"pengby": {"tools": {"bash": true}}, "haarness": {"tools": {"bash": 1}}}),
         ] {
             assert!(
                 SessionSettings::from_meta(meta(refused.clone()).as_ref()).is_err(),
@@ -3099,10 +3128,8 @@ mod tests {
     fn tool_calls_name_their_tool_and_an_mcp_tool_its_server_as_the_editor_named_it() {
         let meta =
             serde_json::to_value(call_meta("mcp__acp-1a2b3c4d-fullsea__DeployApp", None)).unwrap();
-        assert_eq!(
-            meta,
-            json!({"haarness": {"toolName": "mcp__acp-1a2b3c4d-fullsea__DeployApp", "mcpServer": "fullsea", "mcpTool": "DeployApp"}})
-        );
+        let named = json!({"toolName": "mcp__acp-1a2b3c4d-fullsea__DeployApp", "mcpServer": "fullsea", "mcpTool": "DeployApp"});
+        assert_eq!(meta, json!({"pengby": named, "haarness": named}));
         assert_eq!(
             mcp_tool("mcp__github__create_issue"),
             Some(("github", "create_issue"))
@@ -3114,9 +3141,11 @@ mod tests {
         assert_eq!(mcp_tool("bash"), None);
         let child = Child::new(ThreadId::new(), "Check the tests");
         let meta = serde_json::to_value(call_meta("bash", Some(&child))).unwrap();
-        assert_eq!(meta["haarness"]["toolName"], "bash");
-        assert_eq!(meta["haarness"]["childTitle"], "Check the tests");
-        assert!(meta["haarness"].get("mcpServer").is_none());
+        for key in ["pengby", "haarness"] {
+            assert_eq!(meta[key]["toolName"], "bash");
+            assert_eq!(meta[key]["childTitle"], "Check the tests");
+            assert!(meta[key].get("mcpServer").is_none());
+        }
     }
 
     #[test]
@@ -3146,11 +3175,11 @@ mod tests {
     fn an_unreachable_server_tells_the_editor_why() {
         let error = unreachable(
             anyhow::anyhow!("the data folder is read-only")
-                .context("Haarness could not start the project's server again"),
+                .context("Pengby could not start the project's server again"),
         );
         assert_eq!(
             error.message,
-            "Haarness could not start the project's server again: the data folder is read-only"
+            "Pengby could not start the project's server again: the data folder is read-only"
         );
     }
 

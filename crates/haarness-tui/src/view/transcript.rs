@@ -347,7 +347,7 @@ fn batch_failures(name: &str, result: Option<&Item>, steps: &[BatchStep]) -> usi
 }
 
 /// The line under a delegation row: `↳` what the child is doing while it
-/// runs, `└` what it did once it stopped (`cut_off`: Haarness stopped its
+/// runs, `└` what it did once it stopped (`cut_off`: Pengby stopped its
 /// call before it finished). The status line already says how to open child
 /// views, so the row does not repeat it.
 fn delegation_detail_line(
@@ -1786,7 +1786,7 @@ fn gutter_rows(
 
 /// Older runtimes persisted every tool call as it streamed but buffered the
 /// same-round assistant prose until the response ended. Put that introduction
-/// before its activity for every tool kind, matching Haarness's streamed-part
+/// before its activity for every tool kind, matching Pengby's streamed-part
 /// ordering. Never carry calls across their first result or later activity:
 /// doing so would move completed work below the parent's final answer.
 fn presentation_order(items: &[Item]) -> Vec<&Item> {
@@ -2418,7 +2418,7 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                     {
                         Some("stopped")
                     }
-                    // Haarness stopped before the call finished: quiet, as
+                    // Pengby stopped before the call finished: quiet, as
                     // the turn's own notice below says why.
                     ItemData::ToolResult {
                         is_error: true,
@@ -2466,8 +2466,8 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                     match state {
                         "done" => Some("done"),
                         "failed" => Some("failed"),
-                        // Haarness stopped the call before it finished: the
-                        // row says so as any call's does. Only Haarness
+                        // Pengby stopped the call before it finished: the
+                        // row says so as any call's does. Only Pengby
                         // leaves a child interrupted (a restart, say), one in
                         // the background too.
                         "cancelled" if result_status == Some("unfinished") => Some("unfinished"),
@@ -2843,7 +2843,7 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                 // renders in Desktop, so the row says where to find it.
                 if result.is_some_and(|item| has_mcp_app(&item.data, &app.mcp_status)) {
                     let notice = app.language.text(
-                        "This tool comes with an app; open the chat in Haarness Desktop to use it.",
+                        "This tool comes with an app; open the chat in Pengby Desktop to use it.",
                     );
                     block.extend(wrap_spans(
                         &[Span::new(notice, theme.muted)],

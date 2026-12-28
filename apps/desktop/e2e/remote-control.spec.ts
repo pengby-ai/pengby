@@ -7,14 +7,14 @@ import { stopChatHome } from "./fixtures/chat-home";
 
 /**
  * `/remote-control` from the composer. The signed-out case needs nothing but
- * the app. The live case shares a chat through a local Haarness Cloud:
+ * the app. The live case shares a chat through a local Pengby Cloud:
  *
  *   HAARNESS_REMOTE_CONTROL_API=http://127.0.0.1:29080 \
  *   HAARNESS_REMOTE_CONTROL_WEB=http://127.0.0.1:29173 \
  *   HAARNESS_REMOTE_CONTROL_ACCOUNT=<signed-in HAARNESS_CLOUD_CONFIG_DIR> \
  *   npx playwright test e2e/remote-control.spec.ts
  */
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const api = process.env.HAARNESS_REMOTE_CONTROL_API;
 const web = process.env.HAARNESS_REMOTE_CONTROL_WEB;
 const account = process.env.HAARNESS_REMOTE_CONTROL_ACCOUNT;
@@ -96,7 +96,7 @@ test("remote control asks a signed-out user to sign in, and the short form works
     await message.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Remote control" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Sign in to Haarness Cloud" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Sign in to Pengby Cloud" })).toBeVisible();
     await expect(message).toHaveValue("");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
@@ -108,7 +108,7 @@ test("remote control asks a signed-out user to sign in, and the short form works
   }
 });
 
-test("remote control shares a chat through Haarness Cloud and stops sharing it", async () => {
+test("remote control shares a chat through Pengby Cloud and stops sharing it", async () => {
   test.skip(!api || !web || !account, "Set HAARNESS_REMOTE_CONTROL_API, _WEB and _ACCOUNT to run against a local Cloud");
   test.setTimeout(180000);
   const { app, page, env, project, close } = await launch({
@@ -122,7 +122,7 @@ test("remote control shares a chat through Haarness Cloud and stops sharing it",
     await chat(page, "hello from desktop");
     await command(page, "/rc");
     const dialog = page.getByRole("dialog", { name: "Remote control" });
-    await expect(dialog.getByText("Live in Haarness Cloud")).toBeVisible({ timeout: 60000 });
+    await expect(dialog.getByText("Live in Pengby Cloud")).toBeVisible({ timeout: 60000 });
     const link = (await dialog.locator(".remote-link code").textContent())!;
     expect(link).toMatch(new RegExp("^" + web!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/app/remote/sessions/[0-9a-f-]{36}$"));
     const id = link.split("/").pop()!;

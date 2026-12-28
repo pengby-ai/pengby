@@ -161,7 +161,7 @@ export function parseLogin(view: ManagementView | undefined): LoginData | null {
 export interface KeyWarning {
   /** The server's sentence, shown as it is when it has an unknown shape. */
   text: string;
-  /** Why the check could not run, in the server's words ("Haarness could
+  /** Why the check could not run, in the server's words ("Pengby could
    * not reach Acme"), when the sentence has its usual shape; else "". */
   reason: string;
 }

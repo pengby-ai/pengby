@@ -26,7 +26,7 @@ test("provider identity uses explicit aliases without misbranding compatible gat
     assert.equal(providerBrand(value), undefined);
 });
 
-test("a connected Haarness Router is told apart from Haarness Cloud and other providers", () => {
+test("a connected Pengby Router is told apart from Pengby Cloud and other providers", () => {
   for (const id of ["router", "router_2", "router_12", " Router "])
     assert.equal(isRouterConnection(id), true, id);
   for (const id of [

@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from e2e_tmux import pane_command  # noqa: E402
 
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 EVIDENCE = Path(os.environ.get("TUI_KEEPS_EVIDENCE", "/tmp/haarness-tui-keeps"))
 EVIDENCE.mkdir(parents=True, exist_ok=True)
 SOCKET = f"haarness-keeps-{os.getpid()}"
@@ -59,7 +59,7 @@ def agent_file(name):
 
 
 def listed_first(scratch, name):
-    """Whether the folder listing (the order Haarness reads agent files in) gives `name.md` before
+    """Whether the folder listing (the order Pengby reads agent files in) gives `name.md` before
     `charlie.md`: then the added agent takes the place in the list the chosen one had."""
     scratch.mkdir()
     files = [scratch / "charlie.md", scratch / f"{name}.md"]

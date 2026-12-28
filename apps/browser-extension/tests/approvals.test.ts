@@ -25,7 +25,7 @@ test("the badge shows waiting approvals first, else working chats", () => {
 });
 
 test("group titles and colours follow the chat", () => {
-  assert.equal(groupTitle(""), "Haarness");
+  assert.equal(groupTitle(""), "Pengby");
   assert.equal(groupTitle("  Plan   the trip "), "Plan the trip");
   const long = groupTitle("Compare hosting plans for the new marketing site and the docs");
   assert.ok(long.length <= 40 && long.endsWith("…"), long);
@@ -79,5 +79,5 @@ test("a page that fails to load is a navigation failure, with the network error 
   assert.equal(outcome.code, "navigation_failed");
   assert.match(outcome.message, /ERR_NAME_NOT_RESOLVED/);
   assert.equal(failure({ type: "click" }, new Error("ERR_FAILED somewhere")).code, "operation_failed");
-  assert.deepEqual(failure({ type: "click" }, new HostError("paused")), { type: "failure", code: "paused", message: "The user paused Haarness in Chrome." });
+  assert.deepEqual(failure({ type: "click" }, new HostError("paused")), { type: "failure", code: "paused", message: "The user paused Pengby in Chrome." });
 });

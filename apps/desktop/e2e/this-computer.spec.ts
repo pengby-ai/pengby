@@ -1,4 +1,4 @@
-import { Haarness, type Thread } from "@haarness/sdk";
+import { Pengby, type Thread } from "@haarness/sdk";
 import {
   test,
   expect,
@@ -16,13 +16,13 @@ import { chatHomeFolder, stopChatHome } from "./fixtures/chat-home";
 // each such chat works in a folder of its own under one chat home, and one
 // daemon serves them all. Real Electron, IPC, daemons and the echo provider.
 
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 let app: ElectronApplication | undefined;
 let page: Page;
 let temporary: string;
 let env: Record<string, string>;
 let project: string;
-let client: Haarness | undefined;
+let client: Pengby | undefined;
 
 test.beforeEach(async () => {
   test.setTimeout(300000);
@@ -95,7 +95,7 @@ function homeClient() {
       timeout: 240000,
     }),
   );
-  return new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  return new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
 }
 
 /** The project's own server. */
@@ -108,7 +108,7 @@ function projectClient() {
       timeout: 240000,
     }),
   );
-  return new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  return new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
 }
 
 /** An image pasted into the message box, as Cmd+V gives one. */
@@ -333,7 +333,7 @@ test("chats without a project: a ready first launch, a folder of their own on on
   await page.getByRole("textbox", { name: "Find files" }).fill("");
   await page.getByRole("button", { name: "Hide side panel", exact: true }).click();
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("match-mine");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("match-mine");
   await expect(page.getByRole("option").filter({ hasText: "match-mine.txt" })).toHaveCount(1);
   await page.keyboard.press("Escape");
   await rows().filter({ hasText: "pwd" }).click();
@@ -440,7 +440,7 @@ test("chats without a project: a ready first launch, a folder of their own on on
 
   // Search finds these chats, labelled This computer and their folder.
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Lisbon");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Lisbon");
   const found = page.getByRole("option").filter({ hasText: "second-chat-about-lisbon" });
   await expect(found).toContainText("This computer");
   await found.click();
@@ -513,7 +513,7 @@ test("an updated Desktop keeps This computer on the earlier build's daemon while
       timeout: 240000,
     }),
   );
-  const prior = new Haarness({ baseUrl: earlier.url, token: earlier.token });
+  const prior = new Pengby({ baseUrl: earlier.url, token: earlier.token });
   try {
     const original = await prior.info();
     const terminal = await prior.createPty({ title: "zsh", command: "/bin/sh" });
@@ -698,7 +698,7 @@ test("This computer is followed from launch when work may be going on there: its
   };
   await launch();
   await ready();
-  // A chat that goes on working after Haarness quits, with a project the
+  // A chat that goes on working after Pengby quits, with a project the
   // place left open.
   await send("!linger 30000 Still going");
   await expect(rows()).toHaveCount(1, { timeout: 60000 });
@@ -736,7 +736,7 @@ test("This computer is followed from launch when work may be going on there: its
   await win.evaluate((win) => win.show());
   await expect(running()).toHaveCount(0);
 
-  // A chat busy when Haarness quits, whose daemon is gone by the next
+  // A chat busy when Pengby quits, whose daemon is gone by the next
   // launch (a restart of the computer): This computer starts with it.
   await section().getByRole("button", { name: "New chat in This computer", exact: true }).click();
   await ready();
@@ -772,7 +772,7 @@ test("a chat of This computer busy at the last quit has it tried at the next lau
   const flags = await wrappedBinary();
   await mkdir(chatHomeFolder(join(temporary, "desktop")));
   const home = await realpath(chatHomeFolder(join(temporary, "desktop")));
-  // Last time a chat of This computer was busy as Haarness quit, and a
+  // Last time a chat of This computer was busy as Pengby quit, and a
   // project was the place left open.
   await writeFile(
     join(temporary, "desktop", "desktop.json"),
@@ -862,7 +862,7 @@ test("with the terminal open, opening another chat by pointer or keyboard leaves
   await app!.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].webContents.send("haarness:event", { kind: "menu", data: "palette" }),
   );
-  const search = page.getByRole("combobox", { name: "Search Haarness", exact: true });
+  const search = page.getByRole("combobox", { name: "Search Pengby", exact: true });
   await search.fill("First chat about the shell");
   await expect(page.getByRole("option").first()).toContainText("First chat about the shell");
   await search.press("Enter");

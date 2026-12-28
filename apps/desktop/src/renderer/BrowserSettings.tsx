@@ -277,7 +277,7 @@ export function BrowserSettings() {
       </Show>
       <Row
         title="Agent browser control"
-        description="Allow Haarness to inspect and control this project’s browser from Desktop or an attached TUI. Manual browsing remains available."
+        description="Allow Pengby to inspect and control this project’s browser from Desktop or an attached TUI. Manual browsing remains available."
       >
         <input
           type="checkbox"
@@ -303,7 +303,7 @@ export function BrowserSettings() {
           value={app.state.preferences.browserWebLinks}
           options={[
             { value: "external", label: t("System browser") },
-            { value: "browser", label: "Haarness" },
+            { value: "browser", label: "Pengby" },
           ]}
           onChange={(value) =>
             app.run(() =>
@@ -316,14 +316,14 @@ export function BrowserSettings() {
       </Row>
       <Row
         title="Local URL destination"
-        description="Where localhost and loopback links open. Haarness uses the connected server’s network."
+        description="Where localhost and loopback links open. Pengby uses the connected server’s network."
       >
         <Select
           aria-label={t("Local URL destination")}
           value={app.state.preferences.browserLocalLinks}
           options={[
             { value: "external", label: t("System browser") },
-            { value: "browser", label: "Haarness" },
+            { value: "browser", label: "Pengby" },
           ]}
           onChange={(value) =>
             app.run(() =>
@@ -352,7 +352,7 @@ export function BrowserSettings() {
       </Row>
       <Row
         title="Show the agent’s cursor"
-        description="See where Haarness points, clicks and types while it controls the browser. Turning it off makes browser actions a little faster."
+        description="See where Pengby points, clicks and types while it controls the browser. Turning it off makes browser actions a little faster."
       >
         <input
           type="checkbox"

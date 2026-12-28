@@ -115,7 +115,7 @@ pub fn blob(uri: &str, mime: Option<&str>, blob: &str, attached: &mut usize) -> 
     let estimate = blob.trim_end_matches('=').len() / 4 * 3;
     if text && estimate > MAX_TEXT_BYTES {
         return Blob::Note(format!(
-            "[{uri}: {mime}, about {estimate} bytes, left out: Haarness reads at most 10 MiB of one resource as text]"
+            "[{uri}: {mime}, about {estimate} bytes, left out: Pengby reads at most 10 MiB of one resource as text]"
         ));
     }
     if (image || ATTACHABLE.contains(&mime.as_str()))
@@ -198,7 +198,7 @@ mod tests {
             ),
             Blob::Text("hello".into())
         );
-        // An image type whose bytes are no image Haarness attaches is named.
+        // An image type whose bytes are no image Pengby attaches is named.
         assert_eq!(
             blob(
                 "ui://raw",
@@ -283,7 +283,7 @@ mod tests {
             "{note}"
         );
         assert!(
-            note.ends_with("left out: Haarness reads at most 10 MiB of one resource as text]"),
+            note.ends_with("left out: Pengby reads at most 10 MiB of one resource as text]"),
             "{note}"
         );
         assert_eq!(attached, 0);

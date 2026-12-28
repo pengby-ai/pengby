@@ -45,7 +45,7 @@ fn registered_setup() -> Setup {
             SetupBrowser {
                 name: "Chromium".into(),
                 supported: false,
-                note: Some("Snap profiles cannot start Haarness".into()),
+                note: Some("Snap profiles cannot start Pengby".into()),
                 ..SetupBrowser::default()
             },
         ],
@@ -246,15 +246,12 @@ fn chrome_dialog_walks_from_setup_to_connected_at_80_and_120_columns() {
             ..Setup::default()
         });
         let rendered = chrome_text(&app, size);
-        assert!(
-            !rendered.contains("has no Haarness for Chrome"),
-            "{rendered}"
-        );
+        assert!(!rendered.contains("has no Pengby for Chrome"), "{rendered}");
         for expected in [
             "Chrome",
             "Not set up",
             "Agents can use your own Chrome",
-            "Press Enter to let Chrome start Haarness",
+            "Press Enter to let Chrome start Pengby",
             "Let agents use Chrome",
             "Browser for new agent tabs",
             "Automatic",
@@ -270,13 +267,13 @@ fn chrome_dialog_walks_from_setup_to_connected_at_80_and_120_columns() {
         let rendered = chrome_text(&app, size);
         for expected in [
             "Waiting for Chrome…",
-            "Chrome can start Haarness. Now add Haarness for Chrome:",
+            "Chrome can start Pengby. Now add Pengby for Chrome:",
             "1  Open chrome://extensions in Google Chrome",
             "or edge://extensions in Microsoft Edge",
             "2  Turn on Developer mode (keep it on)",
             "3  Click Load unpacked, press",
-            "4  Pin Haarness to the toolbar",
-            "Chromium · Snap profiles cannot start Haarness",
+            "4  Pin Pengby to the toolbar",
+            "Chromium · Snap profiles cannot start Pengby",
             "c copy path",
             "enter check again",
         ] {
@@ -313,7 +310,7 @@ fn chrome_dialog_walks_from_setup_to_connected_at_80_and_120_columns() {
         let rendered = chrome_text(&app, size);
         for expected in [
             "● Connected · Google Chrome (Work)",
-            "Haarness for Chrome 0.1.1",
+            "Pengby for Chrome 0.1.1",
             "This chat has 2 tabs in Chrome.",
             "enter refresh",
         ] {
@@ -334,7 +331,7 @@ fn chrome_dialog_walks_from_setup_to_connected_at_80_and_120_columns() {
         let rendered = chrome_text(&app, size);
         assert!(rendered.contains("◐ Paused in Chrome"), "{rendered}");
         assert!(
-            rendered.contains("Resume it from the Haarness button"),
+            rendered.contains("Resume it from the Pengby button"),
             "{rendered}"
         );
 
@@ -351,7 +348,7 @@ fn chrome_dialog_walks_from_setup_to_connected_at_80_and_120_columns() {
         let rendered = chrome_text(&app, size);
         assert!(rendered.contains("2 browsers connected"), "{rendered}");
         assert!(
-            rendered.contains("Brave · Haarness for Chrome 0.1.1 · stopped"),
+            rendered.contains("Brave · Pengby for Chrome 0.1.1 · stopped"),
             "{rendered}"
         );
         assert!(
@@ -405,7 +402,7 @@ fn chrome_dialog_is_honest_about_remote_terminals_and_older_servers() {
         for expected in [
             "○ Not connected",
             "Chrome works with projects on the computer where Chrome runs.",
-            "haarness browser setup",
+            "pengby browser setup",
             "c copy command",
         ] {
             assert!(
@@ -428,7 +425,7 @@ fn chrome_dialog_is_honest_about_remote_terminals_and_older_servers() {
         rendered.contains("This server cannot use Chrome"),
         "{rendered}"
     );
-    assert!(rendered.contains("Update Haarness"), "{rendered}");
+    assert!(rendered.contains("Update Pengby"), "{rendered}");
 }
 
 /// `e` and `d` write the whole global Chrome setting, starting from what the
@@ -502,7 +499,7 @@ async fn chrome_switches_write_the_complete_global_setting() {
     assert_eq!(saved[1]["revision"], "r2");
     assert_eq!(saved[1]["chrome"]["defaultBrowser"], "haarness");
     assert_eq!(saved[1]["chrome"]["enabled"], false);
-    assert!(chrome_text(&app, (100, 44)).contains("Haarness browser"));
+    assert!(chrome_text(&app, (100, 44)).contains("Pengby browser"));
 }
 
 /// The local half: `browser status --json` when the dialog opens, then Enter
@@ -559,7 +556,7 @@ async fn chrome_setup_runs_the_local_command_and_shows_the_extension_steps() {
     settle_chrome(&mut app, &client).await;
     let rendered = chrome_text(&app, (100, 40));
     assert!(rendered.contains("Load unpacked"), "{rendered}");
-    assert!(rendered.contains("Haarness for Chrome"), "{rendered}");
+    assert!(rendered.contains("Pengby for Chrome"), "{rendered}");
     // The server could not be reached for the refresh that followed; the
     // dialog keeps what it knew rather than flipping to an error.
     assert!(
@@ -572,7 +569,7 @@ async fn chrome_setup_runs_the_local_command_and_shows_the_extension_steps() {
     // A failing command explains itself and Enter tries it again.
     std::fs::write(
         directory.join("haarness"),
-        "#!/bin/sh\necho 'error: Move Haarness to Applications, then run setup again' >&2\nexit 1\n",
+        "#!/bin/sh\necho 'error: Move Pengby to Applications, then run setup again' >&2\nexit 1\n",
     )
     .unwrap();
     app.request_chrome_local(LocalAction::Setup);
@@ -580,14 +577,14 @@ async fn chrome_setup_runs_the_local_command_and_shows_the_extension_steps() {
     let rendered = chrome_text(&app, (100, 40));
     assert!(rendered.contains("Could not set up Chrome"), "{rendered}");
     assert!(
-        rendered.contains("Move Haarness to Applications, then run setup again"),
+        rendered.contains("Move Pengby to Applications, then run setup again"),
         "{rendered}"
     );
     assert!(rendered.contains("enter try again"), "{rendered}");
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-/// A CLI-only install has no Haarness for Chrome to add: the dialog says so
+/// A CLI-only install has no Pengby for Chrome to add: the dialog says so
 /// instead of spinning on "Waiting for Chrome…", and Enter looks again for a
 /// copy Desktop may have made since.
 #[tokio::test]
@@ -605,7 +602,7 @@ async fn without_an_extension_to_add_the_dialog_does_not_wait_for_chrome() {
         let rendered = chrome_text(&app, (width, 44));
         assert!(rendered.contains("○ Not set up"), "{width}\n{rendered}");
         assert!(
-            flat(&rendered).contains("This Haarness installation doesn't include Haarness for Chrome. Set it up from Haarness Desktop (Settings → Browser → Chrome), then press Enter here."),
+            flat(&rendered).contains("This Pengby installation doesn't include Pengby for Chrome. Set it up from Pengby Desktop (Settings → Browser → Chrome), then press Enter here."),
             "{width}\n{rendered}"
         );
         assert!(!rendered.contains("Waiting for Chrome"), "{rendered}");
@@ -626,7 +623,7 @@ fn a_build_without_the_extension_says_what_to_install() {
     app.chrome.here = true;
     app.chrome.hosts = Some(Ok(Hosts::default()));
     app.chrome.local = Some(Setup {
-        warnings: vec!["Install a Haarness release or Haarness Desktop.".into()],
+        warnings: vec!["Install a Pengby release or Pengby Desktop.".into()],
         ..Setup::default()
     });
     for width in [80, 120] {
@@ -634,12 +631,12 @@ fn a_build_without_the_extension_says_what_to_install() {
         assert!(rendered.contains("○ Not set up"), "{width}\n{rendered}");
         let text = flat(&rendered);
         assert!(
-            text.contains("This build of Haarness has no Haarness for Chrome extension to load.")
-                && text.contains("Install a Haarness release or Haarness Desktop."),
+            text.contains("This build of Pengby has no Pengby for Chrome extension to load.")
+                && text.contains("Install a Pengby release or Pengby Desktop."),
             "{width}\n{rendered}"
         );
         assert!(
-            !text.contains("Press Enter to let Chrome start Haarness"),
+            !text.contains("Press Enter to let Chrome start Pengby"),
             "{rendered}"
         );
     }
@@ -995,7 +992,7 @@ fn an_mcp_tool_with_an_app_says_its_app_opens_in_desktop() {
     let mut app = App::new(thread.clone(), vec![thread.clone()], items, vec![], vec![]);
     let frame = frame_text(&app, (120, 30));
     // The notice wraps to the transcript's width.
-    let notice = "↳ This tool comes with an app; open the chat in Haarness Desktop";
+    let notice = "↳ This tool comes with an app; open the chat in Pengby Desktop";
     assert_eq!(frame.matches(notice).count(), 1, "{frame}");
     let rows: Vec<_> = frame.lines().collect();
     let show = rows
@@ -1094,14 +1091,14 @@ async fn chrome_says_what_keeps_it_off_when_the_switch_is_on() {
             false,
             serde_json::json!([]),
             "○ Agent browser control is off",
-            "Turn on Agent browser control in Haarness Desktop (Settings → Browser), or set browser.policy.enabled to true",
+            "Turn on Agent browser control in Pengby Desktop (Settings → Browser), or set browser.policy.enabled to true",
         ),
         (
             "project",
             false,
             serde_json::json!([{"kind": "off"}]),
             "○ This project's settings turn Chrome off",
-            "remove browser.chrome.enabled: false from this project's Haarness config",
+            "remove browser.chrome.enabled: false from this project's Pengby config",
         ),
         // A server from before `blockedBy` says only that Chrome is off;
         // the project's restrictions tell the two causes apart.
@@ -1342,14 +1339,14 @@ fn nothing_to_add_is_said_once() {
     app.chrome.local = Some(Setup {
         extension: None,
         warnings: vec![
-            "Haarness for Chrome is not included in this installation. Set it up from Haarness Desktop (Settings → Browser → Chrome).".into(),
-            "A separate Haarness data folder is in use (/tmp/x), so Chrome will work with that folder's projects only.".into(),
+            "Pengby for Chrome is not included in this installation. Set it up from Pengby Desktop (Settings → Browser → Chrome).".into(),
+            "A separate Pengby data folder is in use (/tmp/x), so Chrome will work with that folder's projects only.".into(),
         ],
         ..registered_setup()
     });
     let rendered = flat(&chrome_text(&app, (120, 60)));
     assert!(
-        rendered.contains("This Haarness installation doesn't include Haarness for Chrome."),
+        rendered.contains("This Pengby installation doesn't include Pengby for Chrome."),
         "{rendered}"
     );
     assert!(
@@ -1357,13 +1354,13 @@ fn nothing_to_add_is_said_once() {
         "{rendered}"
     );
     assert!(
-        rendered.contains("A separate Haarness data folder is in use"),
+        rendered.contains("A separate Pengby data folder is in use"),
         "{rendered}"
     );
     app.language = crate::locale::Language::German;
     let rendered = flat(&chrome_text(&app, (120, 60)));
     assert!(
-        rendered.contains("Diese Haarness-Installation enthält Haarness for Chrome nicht."),
+        rendered.contains("Diese Pengby-Installation enthält Pengby for Chrome nicht."),
         "{rendered}"
     );
     assert!(!rendered.contains("is not included"), "{rendered}");

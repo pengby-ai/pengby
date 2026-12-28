@@ -426,7 +426,7 @@ async fn a_person_in_a_scheduled_chat_or_its_fork_is_asked() {
 
 #[tokio::test]
 async fn a_workflow_follows_the_turn_that_approves_its_own_requests() {
-    // `haarness run --yolo`, ACP or a `--yolo` terminal UI: the chat's turn
+    // `pengby run --yolo`, ACP or a `--yolo` terminal UI: the chat's turn
     // approves its own requests, and so does a workflow it starts, also
     // after the turn ends.
     let fixture = unattended();

@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { stopChatHome } from "./fixtures/chat-home";
 
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const evidence = process.env.HAARNESS_USAGE_EVIDENCE;
 let app: ElectronApplication;
 let page: Page;
@@ -97,7 +97,7 @@ test("the setting is on by default and can be found from Settings", async () => 
 
 test("the preview shows the exact report", async () => {
   await page.getByRole("button", { name: "See what's shared" }).click();
-  const dialog = page.getByRole("dialog", { name: "What Haarness shares" });
+  const dialog = page.getByRole("dialog", { name: "What Pengby shares" });
   await expect(dialog).toBeVisible();
   await expect(dialog.locator(".usage-preview")).toContainText('"schemaVersion": 1');
   await expect(dialog.locator(".usage-preview")).toContainText('"installId"');
@@ -114,7 +114,7 @@ test("the switch writes the global setting, which a relaunch keeps", async () =>
   await expect
     .poll(async () => {
       try {
-        return JSON.parse(await readFile(join(temporary, "state/config/haarness.json"), "utf8"))
+        return JSON.parse(await readFile(join(temporary, "state/config/pengby.json"), "utf8"))
           .telemetry?.usage;
       } catch {
         return undefined;

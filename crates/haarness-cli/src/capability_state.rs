@@ -14,7 +14,10 @@ pub fn sources(paths: &Paths, workspace: &Path, trust: bool) -> Vec<PathBuf> {
         files.extend(
             crate::layout::project_directories(workspace)
                 .into_iter()
-                .map(|p| p.join(".haarness/capabilities.json")),
+                .flat_map(|project| {
+                    haarness_protocol::brand::PROJECT_FOLDERS
+                        .map(|folder| project.join(folder).join("capabilities.json"))
+                }),
         );
     }
     files
@@ -69,7 +72,7 @@ pub fn set(
     );
     ensure!(!local || trust, "Project configuration is turned off");
     let path = if local {
-        workspace.join(".haarness/capabilities.json")
+        haarness_protocol::brand::project_file(workspace, "capabilities.json")
     } else {
         paths.config_dir().join("capabilities.json")
     };

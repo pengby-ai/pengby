@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_tmux import drop_socket, pane_command, socket_path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 EVIDENCE = Path(os.environ.get("OPEN_FILE_EVIDENCE", tempfile.gettempdir() + "/haarness-open-file"))
 EVIDENCE.mkdir(parents=True, exist_ok=True)
 PROMPT = (
@@ -316,14 +316,14 @@ with tempfile.TemporaryDirectory(prefix="haarness-open-file-", dir=os.environ.ge
         after = root / "after-tui.txt"
         launch(f"{helpers}/dying", after=after)
         title = lambda: tmux("display-message", "-p", "-t", session, "#{pane_title}").strip()
-        until(lambda: title().startswith("haarness"), f"no title: {title()!r}", timeout=10)
+        until(lambda: title().startswith("pengby"), f"no title: {title()!r}", timeout=10)
         keys("M-e")
         until(lambda: len(recorded()) == 1, "Alt+E did not start the editor", timeout=10)
         until(lambda: "▸ Echo: Open" in pane(), f"the TUI did not come back:\n{pane()}", timeout=15)
         click(find("src/app.rs:42"))
         until(lambda: len(recorded()) == 2, "the click did not start the editor", timeout=10)
         until(lambda: "▸ Echo: Open" in pane(), f"the TUI did not come back:\n{pane()}", timeout=15)
-        until(lambda: title().startswith("haarness"), f"the title stayed {title()!r}", timeout=10)
+        until(lambda: title().startswith("pengby"), f"the title stayed {title()!r}", timeout=10)
         assert recorded()[1] == ["dying", f"{real}/src/app.rs"], recorded()
         keys("C-c")
         time.sleep(0.3)

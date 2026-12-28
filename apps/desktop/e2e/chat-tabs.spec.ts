@@ -1,4 +1,4 @@
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,16 +9,16 @@ import { stopChatHome } from "./fixtures/chat-home";
 
 // Real Electron, IPC, disk preferences and a project daemon on the echo
 // provider. Only the native folder picker is given a deterministic answer.
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 let app: ElectronApplication;
 let page: Page;
 let temporary: string;
 let workspace: string;
 let env: Record<string, string>;
-let client: Haarness;
+let client: Pengby;
 let errors: string[] = [];
 /** Projects opened after the first, whose daemons the file stops. */
-const others: { directory: string; client: Haarness }[] = [];
+const others: { directory: string; client: Pengby }[] = [];
 
 const sidebar = () => page.getByRole("region", { name: "Project workspace", exact: true });
 const tabs = () => page.locator(".workspace-tabs [role=tab]");
@@ -50,7 +50,7 @@ test.beforeAll(async () => {
   const connection = JSON.parse(execFileSync(binary, ["--workspace", workspace, "--trust-project", "desktop"], {
     env, input: JSON.stringify({ action: "connect" }), encoding: "utf8", timeout: 60000,
   }));
-  client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  client = new Pengby({ baseUrl: connection.url, token: connection.token });
 });
 
 test.afterAll(async () => {
@@ -214,7 +214,7 @@ test("each project keeps its own tabs across a switch to another project and bac
   const connection = JSON.parse(execFileSync(binary, ["--workspace", directory, "--trust-project", "desktop"], {
     env, input: JSON.stringify({ action: "connect" }), encoding: "utf8", timeout: 60000,
   }));
-  const other = new Haarness({ baseUrl: connection.url, token: connection.token });
+  const other = new Pengby({ baseUrl: connection.url, token: connection.token });
   others.push({ directory, client: other });
   // A project opened for the first time has no tabs of its own yet.
   await expect(tabs()).toHaveCount(0);
@@ -308,12 +308,12 @@ test("a plain click opens a preview tab that the next one replaces, until the ch
   // A Search pick previews; with Command (Control elsewhere) held it keeps a tab.
   const mod = process.platform === "darwin" ? "Meta" : "Control";
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Preview four");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Preview four");
   await page.keyboard.press("Enter");
   await expect(preview).toHaveText("Preview four");
   await expect(composer).toBeFocused();
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Reload two");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Reload two");
   await page.keyboard.press(`${mod}+Enter`);
   await expect(tab("Reload two")).toHaveAttribute("aria-selected", "true");
   await expect(preview).toHaveText("Preview four");
@@ -406,7 +406,7 @@ test("the active chat tab stays in view in a strip that scrolls, and a working c
   await expect(page.getByRole("tab", { name: "Strip 1", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect.poll(() => inStrip("Strip 1")).toBe(true);
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Strip 12");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Strip 12");
   await page.keyboard.press("Enter");
   await expect.poll(() => inStrip("Strip 12")).toBe(true);
   // A chat at work marks its tab with a 6px dot beside the title.

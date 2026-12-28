@@ -124,87 +124,104 @@ pub const UNREAD_WHILE_WORKING: &str =
     "before the agent read what you sent while it worked; send that again";
 
 /// Why a chat refuses a new turn while one is running: read by people, from
-/// `haarness run --session` or an editor over ACP sending to a chat busy
+/// `pengby run --session` or an editor over ACP sending to a chat busy
 /// elsewhere.
 pub const CHAT_BUSY: &str = "This chat already has a turn running, started in another window or run. It takes a new message once that turn finishes or is stopped.";
 
 /// Why a server that has begun to shut down refuses a new turn (with
 /// [`haarness_protocol::RefusalReason::ServerStopping`]), as the notice of a
 /// background result it keeps names it.
-pub const SERVER_STOPPING: &str = "Haarness is shutting down";
+pub const SERVER_STOPPING: &str = "Pengby is shutting down";
 
 /// What a request the shutdown refused answers: why, and what to do.
-pub const SERVER_STOPPING_RETRY: &str = "Haarness is shutting down. Send it again in a moment.";
+pub const SERVER_STOPPING_RETRY: &str = "Pengby is shutting down. Send it again in a moment.";
 
 /// Why the server refuses to let a chat's agents do more without asking when
 /// the change comes from a program that runs for an agent (an agent's
 /// command, a hook; see [`process_tree::request_from_agent`]).
-pub const APPROVALS_RAISE_REFUSAL: &str = "Only you can let agents do more without asking. This change came from a program Haarness started, such as an agent's command or a hook, so the chat's approvals did not change. Switch them in the chat, or run haarness --approvals yourself.";
+pub const APPROVALS_RAISE_REFUSAL: &str = "Only you can let agents do more without asking. This change came from a program Pengby started, such as an agent's command or a hook, so the chat's approvals did not change. Switch them in the chat, or run pengby --approvals yourself.";
 
 /// Why the server refuses a turn that approves its own requests from a
 /// program that runs for an agent. A scheduled run's own runner may start one.
-pub const AUTO_APPROVE_REFUSAL: &str = "Only you can start a turn that approves its own requests. This request came from a program Haarness started, such as an agent's command or a hook, so no turn started. Run haarness --yolo yourself.";
+pub const AUTO_APPROVE_REFUSAL: &str = "Only you can start a turn that approves its own requests. This request came from a program Pengby started, such as an agent's command or a hook, so no turn started. Run pengby --yolo yourself.";
 
 /// Why the server refuses an answer that allows what an agent asked for when
 /// it comes from a program that runs for an agent. A no is never refused.
-pub const PERMISSION_ANSWER_REFUSAL: &str = "Only you can allow what an agent asks for. This answer came from a program Haarness started, such as an agent's command or a hook, so the request is still waiting for you.";
+pub const PERMISSION_ANSWER_REFUSAL: &str = "Only you can allow what an agent asks for. This answer came from a program Pengby started, such as an agent's command or a hook, so the request is still waiting for you.";
 
 /// Why the server refuses an answer to an agent's question from a program
 /// that runs for an agent.
-pub const QUESTION_ANSWER_REFUSAL: &str = "Only you can answer an agent's question. This answer came from a program Haarness started, such as an agent's command or a hook, so the question is still waiting for you.";
+pub const QUESTION_ANSWER_REFUSAL: &str = "Only you can answer an agent's question. This answer came from a program Pengby started, such as an agent's command or a hook, so the question is still waiting for you.";
 
 /// Why the server refuses to set up, change, switch on or start a schedule for
 /// a program that runs for an agent: a schedule's runs approve their own
 /// requests.
-pub const SCHEDULE_REFUSAL: &str = "Only you can set up or start a schedule: its runs approve their own requests. This request came from a program Haarness started, such as an agent's command or a hook, so nothing changed.";
+pub const SCHEDULE_REFUSAL: &str = "Only you can set up or start a schedule: its runs approve their own requests. This request came from a program Pengby started, such as an agent's command or a hook, so nothing changed.";
 
 /// Why the server refuses a request that would let agents do more when the
 /// program on this computer that sent it cannot be found. A client may try
 /// again.
-pub const UNKNOWN_SENDER: &str = "Haarness could not tell which program on this computer sent this request, so nothing changed. Try again.";
+pub const UNKNOWN_SENDER: &str = "Pengby could not tell which program on this computer sent this request, so nothing changed. Try again.";
 
 /// Why the server refuses its forwarding key to a program that runs for an
 /// agent: with it, a request could say whom it was forwarded for.
-pub const FORWARDING_REFUSAL: &str = "Only a program you run may forward requests to this server for others. This request came from a program Haarness started, such as an agent's command or a hook.";
+pub const FORWARDING_REFUSAL: &str = "Only a program you run may forward requests to this server for others. This request came from a program Pengby started, such as an agent's command or a hook.";
 
 /// Why the server refuses to act as a browser for a program that runs for an
 /// agent: a browser host's traffic, and what it opens, count as a person's.
-pub const BROWSER_HOST_REFUSAL: &str = "Only you can connect a browser to Haarness. This request came from a program Haarness started, such as an agent's command or a hook.";
+pub const BROWSER_HOST_REFUSAL: &str = "Only you can connect a browser to Pengby. This request came from a program Pengby started, such as an agent's command or a hook.";
 
-/// Why a browser tunnel will not reach a Haarness server on this computer:
+/// Why a browser tunnel will not reach a Pengby server on this computer:
 /// what arrives through it would come from the server itself.
-pub const TUNNEL_REFUSAL: &str = "A browser here cannot open Haarness's own server.";
+pub const TUNNEL_REFUSAL: &str = "A browser here cannot open Pengby's own server.";
 
 /// Why the server refuses to open or connect a terminal for a program that
 /// runs for an agent: what runs in a terminal counts as a person's.
-pub const TERMINAL_REFUSAL: &str = "Only you can open or use a terminal here. This request came from a program Haarness started, such as an agent's command or a hook.";
+pub const TERMINAL_REFUSAL: &str = "Only you can open or use a terminal here. This request came from a program Pengby started, such as an agent's command or a hook.";
 
 /// Why the host gateway refuses to open or close a project for a program that
 /// runs for an agent: opening registers the folder as a project and starts its
 /// server, and closing removes it from remote access.
-pub const HOST_PROJECT_REFUSAL: &str = "Only you can open or close a project on this computer. This request came from a program Haarness started, such as an agent's command or a hook, so nothing changed.";
+pub const HOST_PROJECT_REFUSAL: &str = "Only you can open or close a project on this computer. This request came from a program Pengby started, such as an agent's command or a hook, so nothing changed.";
 
 /// The variable that names the chat an agent's shell command runs for. The
 /// shell tool sets it for each command the agent runs (see
 /// [`ExecutionSettings::person_shell`]); the other processes the server
 /// starts leave it out (see [`private_env_names`]).
-pub const SESSION_ID_ENV: &str = "HAARNESS_SESSION_ID";
+pub const SESSION_ID_ENV: &str = "PENGBY_SESSION_ID";
+
+/// The former name of [`SESSION_ID_ENV`], set and taken out along with it:
+/// scripts, hooks and earlier versions know only this one.
+pub const FORMER_SESSION_ID_ENV: &str = "HAARNESS_SESSION_ID";
 
 /// The `AI_AGENT` the shell tool gives a command the agent runs, unless an
 /// outer agent already set its own.
-pub const AI_AGENT_VALUE: &str = "haarness";
+pub const AI_AGENT_VALUE: &str = "pengby";
 
-/// The variables of Haarness's own agent markers, as an agent's shell command
+/// Whether an `AI_AGENT` of `value` is our own marker, whatever version set
+/// it, rather than an outer agent's.
+#[must_use]
+pub fn is_own_ai_agent(value: &std::ffi::OsStr) -> bool {
+    value == AI_AGENT_VALUE || value == haarness_protocol::brand::FORMER_COMMAND
+}
+
+/// The variables of Pengby's own agent markers, as an agent's shell command
 /// gets them, in an environment whose `AI_AGENT` is `ai_agent`: `AGENT`,
-/// `HAARNESS`, [`SESSION_ID_ENV`], and `AI_AGENT` when it is
-/// [`AI_AGENT_VALUE`]. A server started from such a command leaves them out:
+/// `PENGBY`, [`SESSION_ID_ENV`], the former names of those two, and `AI_AGENT`
+/// when it is ours ([`is_own_ai_agent`]). A server started from such a command leaves them out:
 /// it outlives that command and serves a person's own `!` commands and
 /// terminals too, and its own agent commands are marked again. An outer
 /// agent's `AI_AGENT` (any other value) is kept.
 #[must_use]
 pub fn own_agent_markers(ai_agent: Option<&std::ffi::OsStr>) -> Vec<&'static str> {
-    let mut names = vec!["AGENT", "HAARNESS", SESSION_ID_ENV];
-    if ai_agent.is_some_and(|value| value == AI_AGENT_VALUE) {
+    let mut names = vec![
+        "AGENT",
+        "PENGBY",
+        "HAARNESS",
+        SESSION_ID_ENV,
+        FORMER_SESSION_ID_ENV,
+    ];
+    if ai_agent.is_some_and(is_own_ai_agent) {
         names.push("AI_AGENT");
     }
     names
@@ -231,8 +248,9 @@ pub fn private_env_names() -> Vec<std::ffi::OsString> {
 }
 
 /// Whether `name` is one of [`private_env_names`]. Windows finds a variable
-/// whatever the case of its name, so the server reads `haarness_server_token`
-/// as its token there, and that spelling is private too (`any_case`).
+/// whatever the case of its name, so the server reads `pengby_server_token`
+/// as its token there, and that spelling is private too (`any_case`). Each is
+/// private under its former name as well, which the server still reads.
 fn is_private_env_name(name: &str, any_case: bool) -> bool {
     let same = |left: &str, right: &str| {
         if any_case {
@@ -243,10 +261,14 @@ fn is_private_env_name(name: &str, any_case: bool) -> bool {
     };
     name.get(..5).is_some_and(|start| same(start, "OTEL_"))
         || [
+            "PENGBY_SERVER_TOKEN",
+            "PENGBY_SERVER_PASSWORD",
+            "PENGBY_SERVER_USERNAME",
+            SESSION_ID_ENV,
             "HAARNESS_SERVER_TOKEN",
             "HAARNESS_SERVER_PASSWORD",
             "HAARNESS_SERVER_USERNAME",
-            SESSION_ID_ENV,
+            FORMER_SESSION_ID_ENV,
         ]
         .iter()
         .any(|private| same(name, private))
@@ -258,19 +280,32 @@ mod private_env_tests {
 
     #[test]
     fn a_server_leaves_out_haarness_s_own_markers_and_keeps_an_outer_agent_s() {
-        let own = ["AGENT", "HAARNESS", "HAARNESS_SESSION_ID"];
+        let own = [
+            "AGENT",
+            "PENGBY",
+            "HAARNESS",
+            "PENGBY_SESSION_ID",
+            "HAARNESS_SESSION_ID",
+        ];
         assert_eq!(own_agent_markers(None), own);
         assert_eq!(own_agent_markers(Some("outer-agent".as_ref())), own);
         assert_eq!(own_agent_markers(Some("".as_ref())), own);
-        assert_eq!(
-            own_agent_markers(Some("haarness".as_ref())),
-            ["AGENT", "HAARNESS", "HAARNESS_SESSION_ID", "AI_AGENT"]
-        );
+        // This version's marker, and an earlier one's.
+        for ours in ["pengby", "haarness"] {
+            assert_eq!(
+                own_agent_markers(Some(ours.as_ref())),
+                [&own[..], &["AI_AGENT"]].concat()
+            );
+        }
     }
 
     #[test]
     fn the_server_s_credentials_are_private_in_any_case_where_names_ignore_case() {
         for name in [
+            "PENGBY_SERVER_TOKEN",
+            "PENGBY_SERVER_PASSWORD",
+            "PENGBY_SERVER_USERNAME",
+            "PENGBY_SESSION_ID",
             "HAARNESS_SERVER_TOKEN",
             "HAARNESS_SERVER_PASSWORD",
             "HAARNESS_SERVER_USERNAME",
@@ -281,6 +316,8 @@ mod private_env_tests {
             assert!(is_private_env_name(name, true), "{name}");
         }
         for name in [
+            "pengby_server_token",
+            "Pengby_Server_Password",
             "haarness_server_token",
             "Haarness_Server_Password",
             "otel_exporter_otlp_headers",
@@ -292,6 +329,9 @@ mod private_env_tests {
         for name in [
             "PATH",
             "OTEL",
+            "PENGBY_SERVER",
+            "PENGBY_SERVER_TOKENS",
+            "PENGBY",
             "HAARNESS_SERVER",
             "HAARNESS_SERVER_TOKENS",
             "HAARNESS_SESSION",

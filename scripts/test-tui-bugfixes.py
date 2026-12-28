@@ -15,7 +15,7 @@ import e2e_scratch
 import e2e_tmux
 
 repo = Path(__file__).resolve().parents[1]
-binary = str(Path(os.environ.get('HAARNESS_BIN', repo / 'target/debug/haarness')).resolve())
+binary = str(Path(os.environ.get('HAARNESS_BIN', repo / 'target/debug/pengby')).resolve())
 root = Path(tempfile.mkdtemp(prefix='haarness-tui-regressions-')).resolve()
 project = root / 'project'
 project.mkdir()
@@ -118,7 +118,7 @@ def launch(thread):
     subprocess.run(['tmux', '-L', socket, 'kill-session', '-t', session], capture_output=True)
     command = shlex.join(['env', 'HAARNESS_DATA_DIR=' + str(data), 'HAARNESS_TEST_PROVIDER=1', *args, '--thread', thread])
     tmux('new-session', '-d', '-x', '120', '-y', '36', '-s', session, command)
-    until(lambda: 'h a a r n e s s' in pane(), 'TUI did not launch')
+    until(lambda: 'p e n g b y' in pane(), 'TUI did not launch')
 
 
 def new(title):
@@ -191,7 +191,7 @@ try:
     subprocess.run(['tmux', '-L', socket, 'kill-session', '-t', session], capture_output=True)
     keypad = ['sh', '-c', 'printf "\\033="; exec "$@"', 'sh', *args, '--thread', thread]
     tmux('new-session', '-d', '-x', '120', '-y', '36', '-s', session, e2e_tmux.pane_command(env, keypad))
-    until(lambda: 'h a a r n e s s' in pane(), 'TUI did not launch')
+    until(lambda: 'p e n g b y' in pane(), 'TUI did not launch')
     keys('KP1', 'KP2')
     check('keypad-digits-type', tmux('display', '-p', '-t', session, '#{keypad_flag}').strip() == '0'
           and any(line.strip() == '12' for line in pane().splitlines()[-6:]))
@@ -250,7 +250,7 @@ try:
     pane_env = {**env, 'COLORTERM': 'truecolor', 'PATH': f"{clipboard}:{os.environ['PATH']}"}
     tmux('new-session', '-d', '-x', '120', '-y', '48', '-s', session,
          e2e_tmux.pane_command(pane_env, [*args, '--thread', thread]))
-    until(lambda: 'h a a r n e s s' in pane(), 'TUI did not launch')
+    until(lambda: 'p e n g b y' in pane(), 'TUI did not launch')
 
     def drag(row, start, end, last_row=None):
         """What a mouse drag from `start` on `row` to `end` on `last_row` copies."""

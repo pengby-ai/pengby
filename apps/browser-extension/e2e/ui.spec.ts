@@ -11,7 +11,7 @@ const SECOND = "0192a5f0-7c1e-7d3a-9b1e-4f2a9c3d5e63";
 
 async function busy(bridge: FakeBridge, site: Site) {
   await bridge.wait((message) => message.type === "hello");
-  bridge.start({ extension: { path: "/Users/you/Library/Application Support/haarness/browser/chrome/Haarness for Chrome", version: VERSION } });
+  bridge.start({ extension: { path: "/Users/you/Library/Application Support/haarness/browser/chrome/Pengby for Chrome", version: VERSION } });
   bridge.attach();
   for (const path of ["/", "/pricing"]) {
     const url = site.origin + path;
@@ -58,14 +58,14 @@ for (const dark of [false, true]) {
     await expect(popup.getByText("2 tabs")).toBeVisible();
     await expect(popup.getByRole("button", { name: "Show tabs" })).toHaveCount(2);
     await expect(popup.getByRole("button", { name: "Stop", exact: true })).toHaveCount(1);
-    await expect(popup.getByRole("switch", { name: "Let Haarness use this browser" })).toBeChecked();
+    await expect(popup.getByRole("switch", { name: "Let Pengby use this browser" })).toBeChecked();
     // Keyboard users reach the approval first.
     await popup.keyboard.press("Tab");
     await expect(popup.getByRole("button", { name: "Allow in this chat" })).toBeFocused();
     await shoot(popup, `popup-busy-${theme}`);
   });
 
-  test(`popup with an approval only Haarness can answer (${theme})`, async ({ bridge, site, openExtensionPage }) => {
+  test(`popup with an approval only Pengby can answer (${theme})`, async ({ bridge, site, openExtensionPage }) => {
     await busy(bridge, site);
     // An upload of a file outside the project: the Chrome site and the file wait in one prompt.
     bridge.send({
@@ -84,7 +84,7 @@ for (const dark of [false, true]) {
     });
     const popup = await openExtensionPage("popup.html", { dark });
     await expect(popup.getByText("Waiting for you", { exact: true })).toBeVisible();
-    await expect(popup.getByText("This request also needs an approval outside Chrome. Answer it in Haarness.")).toBeVisible();
+    await expect(popup.getByText("This request also needs an approval outside Chrome. Answer it in Pengby.")).toBeVisible();
     await expect(popup.getByRole("button", { name: "Allow in this chat" })).toHaveCount(0);
     await expect(popup.getByRole("button", { name: "Deny" })).toHaveCount(0);
     await shoot(popup, `popup-answer-in-haarness-${theme}`);
@@ -98,15 +98,15 @@ for (const dark of [false, true]) {
     await expect(popup.getByRole("heading", { name: "No chats are using Chrome yet" })).toBeVisible();
     await shoot(popup, `popup-empty-${theme}`);
     await worker.evaluate(() => (globalThis as unknown as { haarness: { events: { stopAll(): void } } }).haarness.events.stopAll());
-    await expect(popup.getByRole("heading", { name: "You stopped Haarness" })).toBeVisible();
+    await expect(popup.getByRole("heading", { name: "You stopped Pengby" })).toBeVisible();
     await shoot(popup, `popup-stopped-${theme}`);
   });
 
   test(`welcome page (${theme})`, async ({ bridge, site, openExtensionPage }) => {
     await busy(bridge, site);
     const welcome = await openExtensionPage("welcome.html", { dark, width: 1200, height: 900 });
-    await expect(welcome.getByRole("heading", { name: "Use Chrome with Haarness" })).toBeVisible();
-    await expect(welcome.getByRole("heading", { name: "Haarness is installed" })).toContainText("Done");
+    await expect(welcome.getByRole("heading", { name: "Use Chrome with Pengby" })).toBeVisible();
+    await expect(welcome.getByRole("heading", { name: "Pengby is installed" })).toContainText("Done");
     await expect(welcome.getByRole("heading", { name: "A project is open" })).toContainText("Done");
     await expect(welcome.getByLabel("Language")).toHaveValue("en");
     await shoot(welcome, `welcome-${theme}`);
@@ -146,7 +146,7 @@ test("popup and welcome errors show in the chosen language, and follow a change 
   await popup.getByRole("button", { name: "Stop", exact: true }).click();
   // The bridge cannot reach the chat's server any more.
   const stop = await bridge.wait((message) => message.type === "stop");
-  bridge.send({ type: "stopped", server: SERVER, thread: stop.message.thread, ok: false, error: "This Haarness server is not connected." });
+  bridge.send({ type: "stopped", server: SERVER, thread: stop.message.thread, ok: false, error: "This Pengby server is not connected." });
   await expect(popup.getByRole("alert")).toHaveText("This project is not connected.");
   await worker.evaluate(() =>
     (globalThis as unknown as { haarness: { request(message: unknown): Promise<unknown> } }).haarness.request({ type: "settings", settings: { language: "ja" } }),
@@ -157,9 +157,9 @@ test("popup and welcome errors show in the chosen language, and follow a change 
   // A project the bridge cannot reach says why, in the same language.
   bridge.send({
     type: "servers",
-    servers: [{ id: SERVER, workspace: WORKSPACE, name: "acme", version: VERSION, state: "error", error: "restart this project's Haarness server" }],
+    servers: [{ id: SERVER, workspace: WORKSPACE, name: "acme", version: VERSION, state: "error", error: "restart this project's Pengby server" }],
   });
   const welcome = await openExtensionPage("welcome.html", { width: 1200, height: 900 });
-  await expect(welcome.locator(".project-error")).toHaveText("このプロジェクトの Haarness サーバーを再起動してください。");
+  await expect(welcome.locator(".project-error")).toHaveText("このプロジェクトの Pengby サーバーを再起動してください。");
   await shoot(welcome, "welcome-project-error-ja");
 });

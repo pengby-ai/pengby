@@ -59,7 +59,7 @@ final class Presence {
     }
 
     /// Installs the monitor on the main thread. A global monitor receives key events only while the app running
-    /// Haarness has Accessibility, which actions require anyway.
+    /// Pengby has Accessibility, which actions require anyway.
     func start(onEscape: @escaping () -> Void) {
         let mask: NSEvent.EventTypeMask = [
             .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .mouseMoved, .leftMouseDragged,

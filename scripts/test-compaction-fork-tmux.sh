@@ -1,9 +1,10 @@
 #!/bin/sh
 set -eu
+. "$(dirname "$0")/e2e_env.sh"
 
 session="haarness-compact-fork-$$"
 test_root="$(mktemp -d "${TMPDIR:-/tmp}/haarness-compact-fork.XXXXXX")"
-binary="${HAARNESS_BIN:-$PWD/target/debug/haarness}"
+binary="${HAARNESS_BIN:-$PWD/target/debug/pengby}"
 
 cleanup() {
   tmux kill-session -t "$session" 2>/dev/null || true
@@ -35,9 +36,9 @@ fi
 mkdir -p "$test_root/ws"
 
 # A running tmux server starts the pane with its own environment: the pane
-# clears every HAARNESS_* setting it has from there before setting its own.
+# clears every PENGBY_* and HAARNESS_* setting it has from there before setting its own.
 tmux new-session -d -x 110 -y 30 -s "$session" \
-  "sh -c 'for name in \$(env | sed -n \"s/^\\(HAARNESS_[A-Za-z0-9_]*\\)=.*/\\1/p\"); do unset \"\$name\"; done; exec \"\$@\"' sh env HAARNESS_TELEMETRY=0 HAARNESS_DATA_DIR='$test_root' HAARNESS_TEST_PROVIDER=1 HAARNESS_DEFAULT_PROVIDER=echo HAARNESS_DEFAULT_MODEL=echo-1 '$binary' --workspace '$test_root/ws'"
+  "sh -c 'for name in \$(env | sed -n -e \"s/^\\(PENGBY_[A-Za-z0-9_]*\\)=.*/\\1/p\" -e \"s/^\\(HAARNESS_[A-Za-z0-9_]*\\)=.*/\\1/p\"); do unset \"\$name\"; done; exec \"\$@\"' sh env HAARNESS_TELEMETRY=0 HAARNESS_DATA_DIR='$test_root' HAARNESS_TEST_PROVIDER=1 HAARNESS_DEFAULT_PROVIDER=echo HAARNESS_DEFAULT_MODEL=echo-1 '$binary' --workspace '$test_root/ws'"
 
 # A debug build on a busy machine can take a while to start its server.
 attempt=0

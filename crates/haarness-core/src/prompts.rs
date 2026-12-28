@@ -30,7 +30,7 @@ pub enum PromptName {
     ComputerUse,
 }
 
-/// How Haarness sends a prompt: the whole system prompt of a request (a
+/// How Pengby sends a prompt: the whole system prompt of a request (a
 /// replaced one keeps the [`SAFETY_BASELINE`]), a section added to the system
 /// prompt, or a message in the conversation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,7 +130,7 @@ impl PromptName {
         }
     }
 
-    /// The text Haarness sends when no prompt file changes it.
+    /// The text Pengby sends when no prompt file changes it.
     #[must_use]
     pub fn builtin(self) -> String {
         match self {
@@ -237,7 +237,7 @@ pub fn prompt_hash(text: &str) -> String {
     format!("sha256:{}", &hex::encode(digest)[..12])
 }
 
-/// The prompts as Haarness sends them: each built-in text, changed by the
+/// The prompts as Pengby sends them: each built-in text, changed by the
 /// prompt files in effect.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prompts {
@@ -265,7 +265,7 @@ impl Prompts {
         &self.files
     }
 
-    /// The text of `name` as Haarness sends it.
+    /// The text of `name` as Pengby sends it.
     #[must_use]
     pub fn text(&self, name: PromptName) -> String {
         self.resolved
@@ -372,22 +372,22 @@ mod tests {
     }
 
     /// The built-in prompts, pinned: a change to one shows here first, and the
-    /// files written against it become stale. These are the texts Haarness
+    /// files written against it become stale. These are the texts Pengby
     /// sent before prompt files existed.
     #[test]
     fn golden_builtin_prompt_hashes() {
         let golden = [
-            (PromptName::System, "sha256:f7f1a705c58d"),
-            (PromptName::Plan, "sha256:c3aa5abd1ee1"),
-            (PromptName::Review, "sha256:7a2bfb4e6ff2"),
-            (PromptName::Explore, "sha256:15b7ca572b04"),
-            (PromptName::Compaction, "sha256:f227ba9ee3f5"),
-            (PromptName::Title, "sha256:9c79eae3446c"),
+            (PromptName::System, "sha256:18b8d59e2682"),
+            (PromptName::Plan, "sha256:01fd51bce193"),
+            (PromptName::Review, "sha256:eb07557919b9"),
+            (PromptName::Explore, "sha256:37da7764abad"),
+            (PromptName::Compaction, "sha256:b42517613644"),
+            (PromptName::Title, "sha256:e315e08e716e"),
             (PromptName::Preview, "sha256:3cce9295117c"),
             (PromptName::Ultracode, "sha256:64098e16d1cf"),
             (PromptName::MaxSteps, "sha256:79561ada1787"),
             (PromptName::Goal, "sha256:e345ec53c17e"),
-            (PromptName::AutoReview, "sha256:a526c48477be"),
+            (PromptName::AutoReview, "sha256:e8e30a158206"),
         ];
         let actual: Vec<(PromptName, String)> = golden
             .iter()

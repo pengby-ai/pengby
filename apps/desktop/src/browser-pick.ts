@@ -1,4 +1,4 @@
-/** An element the person picked in the Haarness browser, as its page describes it. */
+/** An element the person picked in the Pengby browser, as its page describes it. */
 export interface PickedElement {
   /** The page's address when it was picked. */
   url: string;

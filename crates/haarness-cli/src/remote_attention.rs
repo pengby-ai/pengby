@@ -1,4 +1,4 @@
-//! Tells Haarness Cloud what waits on the person on this computer, so a phone
+//! Tells Pengby Cloud what waits on the person on this computer, so a phone
 //! can be told without an open stream: the approvals and questions that are
 //! pending, and the chats whose last turn just finished. Only ids, categories
 //! and chat titles leave this computer. Commands, paths, prompts and question
@@ -26,7 +26,7 @@ use super::{
     Paths,
     browser::discovery::{self, Discovery, Server},
     reconnect::{Backoff, Link},
-    remote_cloud::{AbortTask, Frame, REMOTE_THREAD_HEADER},
+    remote_cloud::{AbortTask, Frame, REMOTE_THREAD_HEADERS},
     rendezvous::{RuntimeDiscovery, comparable_workspace},
 };
 use anyhow::Result;
@@ -1053,7 +1053,9 @@ impl Daemon {
             .get(self.base.join(&format!("v1/{path}"))?)
             .bearer_auth(&self.token);
         if let Some(chat) = self.scope {
-            request = request.header(REMOTE_THREAD_HEADER, chat.to_string());
+            for name in REMOTE_THREAD_HEADERS {
+                request = request.header(name, chat.to_string());
+            }
         }
         Ok(request)
     }

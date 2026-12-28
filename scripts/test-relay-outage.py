@@ -6,7 +6,7 @@ itself: the sign-in (`/api/v1/me`, `/oauth/token`), host registration and
 publication, the session status and the relay WebSocket, which routes one
 request into the shared chat so each connection proves itself at once.
 
-  scripts/test-relay-outage.py [state-folder]   (HAARNESS_BIN picks the binary, default target/debug/haarness)
+  scripts/test-relay-outage.py [state-folder]   (HAARNESS_BIN picks the binary, default target/debug/pengby)
 
 1. Start a project server (echo provider) and a chat, share it with
    `remote run --chat`, and wait until Cloud routed a request through it.
@@ -183,7 +183,7 @@ def main() -> None:
         serve(int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5])
         return
     root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="haarness-relay-outage-")).resolve()
-    binary = str(pathlib.Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve())
+    binary = str(pathlib.Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve())
     shutil.rmtree(root, ignore_errors=True)
     workspace, data, account, home = (root / name for name in ("workspace", "data", "account", "home"))
     for folder in (workspace, data, account, home):
@@ -253,7 +253,7 @@ def main() -> None:
         time.sleep(1)
         during = connector_log.read_text()[marker:]
         lines = [line for line in during.splitlines() if line.strip()]
-        unreachable = [line for line in lines if line.startswith("Could not reach Haarness Cloud")]
+        unreachable = [line for line in lines if line.startswith("Could not reach Pengby Cloud")]
         reconnected = [line for line in lines if line.startswith("Remote host reconnected after")]
         after = [e for e in events(event_log) if e["at"] > restarted]
         renewals = [e for e in after if e["event"] == "renewal"]
@@ -327,7 +327,7 @@ def main() -> None:
         cloud.wait()
         cloud = start_cloud()
         wait_for(lambda: connector.poll() is not None, 120, "the refused connector to stop")
-        reason = "Haarness Cloud refused this computer's connection: Only the registered publisher can connect this host"
+        reason = "Pengby Cloud refused this computer's connection: Only the registered publisher can connect this host"
         refused_lines = [line for line in connector_log.read_text()[marker:].splitlines() if line.strip()]
         listed = json.loads(subprocess.run(base + ["remote", "status", "--json"], capture_output=True, text=True, env=env, timeout=30).stdout)
         result.update(refused_lines=refused_lines, refused_status=[item.get("error") for item in listed["items"]])

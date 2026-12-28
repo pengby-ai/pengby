@@ -1,7 +1,8 @@
-import { ApiError, type Haarness } from "@haarness/sdk";
+import { setting } from "../environment";
+import { ApiError, type Pengby } from "@haarness/sdk";
 
 /**
- * Moving a project off a server of an earlier Haarness build.
+ * Moving a project off a server of an earlier Pengby build.
  *
  * An updated Desktop (by itself, or by install.sh) finds the servers its
  * earlier copy started still running that copy's build: they work on their
@@ -18,8 +19,8 @@ export const UPGRADE_CHECK_MS = 15_000;
 
 /** {@link UPGRADE_CHECK_MS}; end-to-end tests may shorten it. */
 export function upgradeCheckMs(env: NodeJS.ProcessEnv = process.env) {
-  if (env.HAARNESS_DESKTOP_TEST === "1") {
-    const value = Number(env.HAARNESS_DESKTOP_UPGRADE_CHECK_MS);
+  if (setting("PENGBY_DESKTOP_TEST", env) === "1") {
+    const value = Number(setting("PENGBY_DESKTOP_UPGRADE_CHECK_MS", env));
     if (Number.isFinite(value) && value > 0) return value;
   }
   return UPGRADE_CHECK_MS;
@@ -27,7 +28,7 @@ export function upgradeCheckMs(env: NodeJS.ProcessEnv = process.env) {
 
 /** What a server's own lists say about its work. */
 export type ActivityClient = Pick<
-  Haarness,
+  Pengby,
   "activeTurns" | "listPtys" | "listPermissions" | "listQuestions" | "listWorkflowRuns"
 >;
 
@@ -97,7 +98,7 @@ export function upgradeWatcher<Client>(options: {
       try {
         await options.replace(id);
       } catch (error) {
-        options.log?.(`Haarness: moving ${id} to this build failed: ${error instanceof Error ? error.message : String(error)}`);
+        options.log?.(`Pengby: moving ${id} to this build failed: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
     if (options.pending(id) !== undefined && !timers.has(id)) later(id);

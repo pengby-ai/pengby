@@ -4,8 +4,9 @@
 # against a fixture issuer; `/connect anthropic` stores a pasted key; `@` lists
 # agents next to files. Runs the real binary, daemon and TUI under tmux.
 set -eu
+. "$(dirname "$0")/e2e_env.sh"
 
-binary=${HAARNESS_BIN:-"$PWD/target/debug/haarness"}
+binary=${HAARNESS_BIN:-"$PWD/target/debug/pengby"}
 session="haarness-connect-$$"
 test_root="$(mktemp -d)"
 issuer_pid=''
@@ -101,13 +102,13 @@ tmux new-session -d -x 110 -y 34 -s "$session" "$launch"
 
 # 1. First run: the picker is the welcome screen, says why, shelves the
 #    popular providers first, and the home hint names it.
-wait_for "The connect picker did not open on first run" "Welcome to Haarness" "Haarness needs an AI model" "Popular" "More providers" "OpenAI" "Anthropic"
+wait_for "The connect picker did not open on first run" "Welcome to Pengby" "Pengby needs an AI model" "Popular" "More providers" "OpenAI" "Anthropic"
 tmux send-keys -t "$session":0.0 Escape
 wait_for "Home did not explain how to connect" "no provider connected" "/connect" "files · agents"
 # Sending anyway reopens the picker, keeps the draft and blames no provider.
 tmux send-keys -l -t "$session":0.0 "hello there"
 tmux send-keys -t "$session":0.0 Enter
-wait_for "Sending with nothing connected did not reopen the picker" "Welcome to Haarness" "Connect a provider to send your message" "hello there"
+wait_for "Sending with nothing connected did not reopen the picker" "Welcome to Pengby" "Connect a provider to send your message" "hello there"
 pane="$(tmux capture-pane -p -t "$session":0.0)"
 if echo "$pane" | grep -Fq "OpenAI is not connected"; then
   echo "$pane" >&2

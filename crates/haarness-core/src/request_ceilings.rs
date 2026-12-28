@@ -5,13 +5,13 @@
 //! limit that names it while asking for a wait.
 //!
 //! Such a ceiling is far below the model's context window, and no wait lets
-//! a larger request through. Haarness's optional tools then wait behind
+//! a larger request through. Pengby's optional tools then wait behind
 //! `load_tool`, as they do in a small context window (about half of every
 //! request), and a reply is asked for no more output than the minute allows,
 //! so the turn goes on instead of failing, and more requests fit a minute.
 //!
 //! The same goes for a model's context window where its metadata states none
-//! (a server a person set up, whose window Haarness otherwise takes as 128K)
+//! (a server a person set up, whose window Pengby otherwise takes as 128K)
 //! or a larger one than the server runs it with: a refusal of a request as
 //! longer than the model takes shows it (see [`shown_window`]).
 
@@ -95,8 +95,8 @@ pub(crate) fn per_minute_refusal(message: &str) -> Option<PerMinuteRefusal> {
 const LEAST_WINDOW: u64 = 4_096;
 
 /// The context window a provider's refusal of a request as too long shows,
-/// given the size of the refused request as Haarness measured it
-/// (`refused`): the window the refusal names, or, where Haarness counts
+/// given the size of the refused request as Pengby measured it
+/// (`refused`): the window the refusal names, or, where Pengby counts
 /// fewer tokens than the server does, no more than the refused request held,
 /// so the next request is measured against what the server took. A named
 /// window far above the refused request is about the room left for the reply
@@ -193,9 +193,9 @@ pub(crate) fn named_prompt_limit(message: &str) -> Option<PromptLimit> {
     (limit >= LEAST_WINDOW).then_some(PromptLimit { limit, counted })
 }
 
-/// The most prompt tokens, by Haarness's count, to send where `limit` was
-/// named for a prompt Haarness counted as `refused` tokens: the limit in
-/// Haarness's measure where the provider counted more than Haarness did,
+/// The most prompt tokens, by Pengby's count, to send where `limit` was
+/// named for a prompt Pengby counted as `refused` tokens: the limit in
+/// Pengby's measure where the provider counted more than Pengby did,
 /// less a twentieth for the two counts parting as a chat goes on.
 pub(crate) fn prompt_ceiling(limit: PromptLimit, refused: u64) -> u64 {
     let measured = if refused > 0 && refused < limit.counted {
@@ -217,7 +217,7 @@ pub(crate) struct Ceiling {
     pub output: Option<u64>,
     /// The context window a refusal of a request as too long showed.
     pub window: Option<u64>,
-    /// The most prompt tokens, by Haarness's count, the provider takes for
+    /// The most prompt tokens, by Pengby's count, the provider takes for
     /// the model where it holds the prompt below the window (see
     /// [`named_prompt_limit`]): a chat compacts before it gets there.
     pub prompt: Option<u64>,
@@ -249,7 +249,7 @@ impl Ceiling {
     }
 }
 
-/// Ceilings learned on this computer since Haarness started, per provider
+/// Ceilings learned on this computer since Pengby started, per provider
 /// and model, shared by every chat: a new chat on the same account starts
 /// within them. A plan upgraded meanwhile only costs tools loaded on demand
 /// until the next start.
@@ -290,7 +290,7 @@ impl RequestCeilings {
     }
 
     /// Learns what a refusal of a request as too long (`message`) shows of
-    /// `model` on `provider`, given the refused request's size as Haarness
+    /// `model` on `provider`, given the refused request's size as Pengby
     /// measured it (`refused`): a limit on the prompt alone where it names
     /// one ([`named_prompt_limit`]), else the window ([`shown_window`]).
     /// True when that is less than it knew.
@@ -377,11 +377,11 @@ mod tests {
         ] {
             assert_eq!(named_prompt_limit(other), None, "{other}");
         }
-        // Haarness counted at least as much as Copilot: the limit, less a
+        // Pengby counted at least as much as Copilot: the limit, less a
         // twentieth.
         assert_eq!(prompt_ceiling(named, 75_000), 60_800);
         assert_eq!(prompt_ceiling(named, 72_010), 60_800);
-        // Haarness counted less than Copilot: the limit in Haarness's measure.
+        // Pengby counted less than Copilot: the limit in Pengby's measure.
         assert_eq!(prompt_ceiling(named, 70_000), 59_103);
         let ceilings = RequestCeilings::default();
         assert!(ceilings.learn_from_refusal("github-copilot", "gpt-4o", COPILOT, 75_000));
@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn a_refusal_as_too_long_shows_the_window_the_server_runs() {
-        // Each server's words, against a refused request Haarness measured
+        // Each server's words, against a refused request Pengby measured
         // close to what the server counted.
         for (message, window) in [
             (
@@ -620,7 +620,7 @@ mod tests {
                 "HTTP 400: The input (34000 tokens) is longer than the model's max input length (32768 tokens).",
                 32_768,
             ),
-            // A Haarness router's words, naming the provider's window.
+            // A Pengby router's words, naming the provider's window.
             (
                 "HTTP 400 Bad Request: [upstream_400] The conversation is longer than this model's maximum context length, so the provider refused it (its maximum context length is 32768 tokens). Compact the conversation, or choose a model with a larger context window.",
                 32_768,
@@ -640,7 +640,7 @@ mod tests {
             ),
             Some(20_000)
         );
-        // Haarness counted fewer tokens than the server: the next request is
+        // Pengby counted fewer tokens than the server: the next request is
         // measured against what the server took.
         assert_eq!(
             shown_window(

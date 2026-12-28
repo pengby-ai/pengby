@@ -2,7 +2,7 @@
 """Connector identities of computers that share a configuration folder, or run several releases, against a fake Cloud.
 
   scripts/test-remote-identity.py [state-folder]
-  HAARNESS_BIN picks the binary (default target/debug/haarness); HAARNESS_BASE_BIN,
+  HAARNESS_BIN picks the binary (default target/debug/pengby); HAARNESS_BASE_BIN,
   the release before it, adds the upgrade, downgrade and mixed-release cases, and
   HAARNESS_IDENTITY_RELEASES_ONLY=1 runs only those.
 
@@ -91,7 +91,7 @@ import uuid
 import e2e_scratch
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-BIN = str(pathlib.Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve())
+BIN = str(pathlib.Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve())
 ACCOUNT = "00000000-0000-4000-8000-00000000c001"
 CONFIG = '[defaults]\nprovider="echo"\nmodel="echo-1"\n[lsp]\nenabled=false\n'
 COPIED = "This identity was copied from another computer"

@@ -21,7 +21,7 @@ test("Copilot models answer with tools from the Desktop picker", async ({}, info
   await writeFile(join(workspace, ".haarness/config.toml"), `[defaults]\nprovider="github-copilot"\nmodel="${models[0]}"\n[permissions]\nread="allow"\n[lsp]\nenabled=false\n`);
   await writeFile(join(workspace, "notes.txt"), "code word: lantern-417\n");
   execFileSync("git", ["init", "-q", workspace]);
-  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>), HAARNESS_BIN: binary, HAARNESS_HOME: join(root, "home"),
     HAARNESS_DATA_DIR: join(root, "data"), HAARNESS_DESKTOP_DATA: join(root, "desktop"), HAARNESS_DESKTOP_TEST: "1",

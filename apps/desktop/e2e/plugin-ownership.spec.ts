@@ -1,14 +1,14 @@
 import { test, expect, _electron as electron } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { stopChatHome } from "./fixtures/chat-home";
 
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 
-test("Claude Code sources stay absent while Haarness plugins work", async () => {
+test("Claude Code sources stay absent while Pengby plugins work", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "haarness-plugin-ownership-")));
   const home = join(root, "home");
   const workspace = join(root, "project");
@@ -28,7 +28,7 @@ test("Claude Code sources stay absent while Haarness plugins work", async () => 
   };
   delete env.ELECTRON_RUN_AS_NODE;
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
-  let client: Haarness | undefined;
+  let client: Pengby | undefined;
   try {
     await mkdir(join(external, ".claude-plugin"), { recursive: true });
     await mkdir(join(managed, ".claude-plugin"), { recursive: true });
@@ -54,14 +54,14 @@ test("Claude Code sources stay absent while Haarness plugins work", async () => 
     await writeFile(join(workspace, ".claude/agents/claude-agent.md"), "---\ndescription: Claude fixture\n---\nCLAUDE_AGENT");
     await writeFile(join(workspace, "CLAUDE.md"), "CLAUDE_INSTRUCTIONS");
     await writeFile(join(workspace, ".mcp.json"), '{"mcpServers":{"claude-fixture":{"command":"false"}}}');
-    await writeFile(join(managed, ".claude-plugin/plugin.json"), '{"name":"haarness-fixture","description":"Haarness fixture"}');
+    await writeFile(join(managed, ".claude-plugin/plugin.json"), '{"name":"haarness-fixture","description":"Pengby fixture"}');
     await writeFile(join(projectPlugin, ".claude-plugin/plugin.json"), '{"name":"local-source","description":"Project fixture"}');
     await writeFile(join(root, "desktop/desktop.json"), JSON.stringify({ preferences: {}, recent: [], values: {}, credentials: {} }));
     execFileSync(binary, ["--workspace", workspace, "plugin", "install", managed], { env, stdio: "pipe" });
     const endpoint = JSON.parse(execFileSync(binary, ["--workspace", workspace, "desktop"], {
       env, input: '{"action":"connect"}', encoding: "utf8", timeout: 120_000,
     }));
-    client = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+    client = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
     const catalog = await client.plugins();
     expect(catalog.find((plugin) => plugin.name === "clangd-lsp")).toBeUndefined();
     expect(catalog.find((plugin) => plugin.name === "haarness-fixture")).toMatchObject({ source: "haarness", managed: true });

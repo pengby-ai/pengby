@@ -9,7 +9,7 @@ final class KeepAwake {
     static let shared = KeepAwake()
 
     /// The name `pmset -g assertions` shows.
-    static let name = "Haarness is working on the screen"
+    static let name = "Pengby is working on the screen"
     static let idle: TimeInterval = 5 * 60
 
     private let lock = NSLock()

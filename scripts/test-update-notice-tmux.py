@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The TUI's home screen says when a newer Haarness is out, and `haarness --update` installs it.
+"""The TUI's home screen says when a newer Pengby is out, and `haarness --update` installs it.
 
 A stand-in release service on this computer answers as haarness.ai does. Checked in a real tmux
 pane: the notice shows under the tagline with the command; a service that fails says nothing and
 the TUI starts as usual; the answer is kept, so the next launch shows it with the service down;
 HAARNESS_NO_UPDATE_CHECK=1 asks nothing; a release with no file for this computer is not offered.
 Then `haarness --update` installs the stand-in release through install.sh, checksum and version
-checked, and refuses to replace a copy that came with Haarness Desktop.
+checked, and refuses to replace a copy that came with Pengby Desktop.
 """
 import hashlib
 import http.server
@@ -104,7 +104,7 @@ def launch(**extra):
            "HAARNESS_SERVER_TOKEN": server.token, "HAARNESS_RELEASE_URL": release_url, **extra}
     subprocess.run(["tmux", "new-session", "-d", "-x", "120", "-y", "36", "-s", session,
                     pane_command(env, [BINARY, "attach", server.url])], check=True)
-    until(lambda: "h a a r n e s s" in pane(), "the TUI did not start")
+    until(lambda: "p e n g b y" in pane(), "the TUI did not start")
 
 
 def close():
@@ -119,7 +119,7 @@ def state():
 
 try:
     server.start()
-    notice = f"Haarness {NEW} is available."
+    notice = f"Pengby {NEW} is available."
 
     # A service that fails: nothing said, the TUI as usual, nothing kept.
     Service.mode = "down"
@@ -183,7 +183,7 @@ try:
     bundled.mkdir(parents=True)
     shutil.copy2(BINARY, bundled / "haarness")
     refused = subprocess.run([bundled / "haarness", "--update"], env=env, capture_output=True, text=True, timeout=60)
-    assert refused.returncode != 0 and "Haarness Desktop" in refused.stderr, refused.stderr
+    assert refused.returncode != 0 and "Pengby Desktop" in refused.stderr, refused.stderr
     assert subprocess.run([bundled / "haarness", "--version"], capture_output=True, text=True).stdout.strip() != f"haarness {NEW}"
     Path(tempfile.gettempdir(), "haarness-update-notice-tmux.txt").write_text("\n\n".join(evidence))
     print("PASS: home-screen notice with `haarness --update`, quiet on failure and on other platforms, kept between "

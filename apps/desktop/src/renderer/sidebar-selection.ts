@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 /**
  * Select chats: a mode of one sidebar list (a project, or the flat list) in
  * which clicking a chat row picks it instead of opening it, so several can be
- * archived at once, and worktree headings can be picked for removal. Haarness
+ * archived at once, and worktree headings can be picked for removal. Pengby
  * has no permanent chat deletion; archiving is the reversible way out.
  */
 export interface Selection {

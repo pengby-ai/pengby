@@ -6,7 +6,7 @@ import { splitPath } from "./settings-lists";
  * push its own control out of sight, so the text clamps until asked. */
 const CLAMP_OVER = 220;
 /** The quiet tag on an item that comes from the system configuration folder
- * (`HAARNESS_SYSTEM_CONFIG_DIR`), which Haarness lists but never changes: an
+ * (`PENGBY_SYSTEM_CONFIG_DIR`), which Pengby lists but never changes: an
  * edit saves the person's own version, so such an item has no Remove. */
 export function SystemTag() {
   return (

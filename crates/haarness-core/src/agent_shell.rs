@@ -9,7 +9,7 @@
 //! is never used: `C:\Windows\System32\bash.exe` and the `WindowsApps` launchers
 //! start WSL, which runs in Linux, not in the project's folder.
 //!
-//! `HAARNESS_WINDOWS_SHELL` (environment) or `execution.windows_shell` (the
+//! `PENGBY_WINDOWS_SHELL` (environment) or `execution.windows_shell` (the
 //! global configuration; a project's is ignored) chooses: `cmd`, `auto`, or
 //! the path of a `bash.exe` to run.
 
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, OnceLock};
 
 /// The variable that chooses the agent shell on Windows.
-pub const ENV: &str = "HAARNESS_WINDOWS_SHELL";
+pub const ENV: &str = "PENGBY_WINDOWS_SHELL";
 
 /// What runs an agent's command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,7 +56,7 @@ pub fn current() -> AgentShell {
     if !cfg!(windows) {
         return AgentShell::Posix;
     }
-    let env = std::env::var(ENV).ok();
+    let env = haarness_protocol::brand::env(ENV).ok();
     let configured = CONFIGURED.read().clone();
     choose(env.as_deref(), configured.as_deref(), detected)
 }
@@ -85,7 +85,7 @@ fn choose(env: Option<&str>, configured: Option<&str>, detect: fn() -> AgentShel
                         source,
                         path = %path.display(),
                         reason = reason.unwrap_or("no such file"),
-                        "the shell named for agent commands cannot be used; Haarness chooses one itself"
+                        "the shell named for agent commands cannot be used; Pengby chooses one itself"
                     );
                 });
             }
@@ -94,7 +94,7 @@ fn choose(env: Option<&str>, configured: Option<&str>, detect: fn() -> AgentShel
     detect()
 }
 
-/// Why `path` is not a bash Haarness runs: WSL's launchers, in the Windows
+/// Why `path` is not a bash Pengby runs: WSL's launchers, in the Windows
 /// folder or `WindowsApps`, start Linux in another file system.
 fn refused(path: &Path) -> Option<&'static str> {
     let text = path.to_string_lossy().replace('/', "\\").to_lowercase();

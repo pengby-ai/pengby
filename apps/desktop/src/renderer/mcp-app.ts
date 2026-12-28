@@ -1,5 +1,5 @@
 // MCP Apps (https://modelcontextprotocol.io/extensions/apps): an MCP server may pair a tool with a
-// `ui://` page. Haarness Desktop renders that page under the tool's row, in a sandboxed frame,
+// `ui://` page. Pengby Desktop renders that page under the tool's row, in a sandboxed frame,
 // and answers the page over postMessage (JSON-RPC 2.0). This module holds the parts with no
 // component in them: the payload the server attaches to the result, the page's Content Security
 // Policy and document, the host's theme variables, and the bridge that decides what a page may do.
@@ -34,7 +34,7 @@ export type Result = {
   isError?: boolean;
 };
 
-/** `mcp_app` in a tool result's metadata, as the Haarness server attaches it. */
+/** `mcp_app` in a tool result's metadata, as the Pengby server attaches it. */
 export type Payload = {
   server: string;
   uri: string;
@@ -305,7 +305,7 @@ export function document(html: string, meta: Meta | undefined, token: string) {
 }
 
 /**
- * The spec's theme variables, each from a Haarness token. `color` tokens must be resolved by the
+ * The spec's theme variables, each from a Pengby token. `color` tokens must be resolved by the
  * caller (several are `color-mix()` of other tokens, which mean nothing inside the page).
  */
 export const STYLE_VARIABLES: Record<string, { token: string; color?: boolean } | { value: string }> = {
@@ -363,7 +363,7 @@ export const STYLE_VARIABLES: Record<string, { token: string; color?: boolean } 
   "--shadow-lg": { token: "--shadow-2" },
 };
 
-/** Every Haarness token the theme variables come from: when none of them changed, neither did the theme. */
+/** Every Pengby token the theme variables come from: when none of them changed, neither did the theme. */
 export function themeTokens() {
   return [
     ...new Set(Object.values(STYLE_VARIABLES).flatMap((source) => ("token" in source ? [source.token] : []))),
@@ -408,7 +408,7 @@ export function webLink(url: unknown): string | undefined {
   }
 }
 
-/** The text of a page's `ui/message`; Haarness takes only a user message made of text. */
+/** The text of a page's `ui/message`; Pengby takes only a user message made of text. */
 export function messageText(params: unknown): string | undefined {
   const value = record(params);
   if (!value || (value.role !== undefined && value.role !== "user")) return undefined;
@@ -470,12 +470,12 @@ export function linkScheme(url: string): string | undefined {
 }
 
 export const REFUSED = {
-  tools: "Haarness does not let apps call tools yet. Ask in the chat instead.",
-  context: "Haarness does not take context updates from apps yet.",
-  download: "Haarness does not download files for apps yet.",
+  tools: "Pengby does not let apps call tools yet. Ask in the chat instead.",
+  context: "Pengby does not take context updates from apps yet.",
+  download: "Pengby does not download files for apps yet.",
   read: "An app may read only ui:// resources of its own server.",
-  link: "Haarness opens only http, https and mailto links from an app.",
-  message: "Haarness takes only a text message from an app.",
+  link: "Pengby opens only http, https and mailto links from an app.",
+  message: "Pengby takes only a text message from an app.",
 };
 
 type Rpc = {

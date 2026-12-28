@@ -6,15 +6,15 @@
 //! project defines is sent a saved key only when the key was saved for its
 //! address (scheme, host, port and path, see [`key_address`]) or one above it
 //! on the same server, and follows no redirect off that server; the providers
-//! Haarness ships and those the person's own configuration defines send their
+//! Pengby ships and those the person's own configuration defines send their
 //! keys as they always have. Connecting a provider saves its key for the
 //! address its configuration gives it, and connecting it again where a project
 //! points it elsewhere saves the key for that address too, so nothing ever
 //! asks.
 //!
-//! A key an earlier Haarness saved has no address recorded. It gets the
+//! A key an earlier Pengby saved has no address recorded. It gets the
 //! addresses of the definitions that used it before, once, from the person's
-//! global configuration and the projects registered before this Haarness
+//! global configuration and the projects registered before this Pengby
 //! first ran with these data (see [`record_earlier_keys`]): a project opened
 //! for the first time since then is not among them.
 //!
@@ -43,7 +43,7 @@ use std::{
     time::Duration,
 };
 
-/// Where the time this Haarness first ran with a data folder is kept.
+/// Where the time this Pengby first ran with a data folder is kept.
 const FIRST_RUN: &str = "key-addresses.json";
 
 /// What the providers of one configuration are kept from, and what the person
@@ -101,7 +101,7 @@ impl KeyFence {
             .or_else(|| self.no_ambient.get(id).and_then(Option::as_deref))
     }
 
-    /// Every notice, by provider id, as the log and `haarness providers`
+    /// Every notice, by provider id, as the log and `pengby providers`
     /// say it, with both addresses: `Provider <id>: the saved key …`.
     pub(crate) fn log_lines(&self) -> Vec<String> {
         self.notices()
@@ -197,7 +197,7 @@ fn own_key(section: &ProviderSection) -> bool {
 }
 
 /// Why a saved key was not sent to `address`, with both addresses (for the
-/// log and `haarness run`), and the notice where the provider is connected
+/// log and `pengby run`), and the notice where the provider is connected
 /// or chatted with: short enough for two rows of the terminal's key prompt
 /// at 80 columns, the address last, so a long one is what a row cuts.
 fn withheld_words(address: &str, credential: &Credential) -> (String, String) {
@@ -226,7 +226,7 @@ fn withheld_words(address: &str, credential: &Credential) -> (String, String) {
     )
 }
 
-/// The saved records, after the addresses of keys an earlier Haarness saved
+/// The saved records, after the addresses of keys an earlier Pengby saved
 /// are recorded, and `config`'s fence, for `workspace`.
 pub(crate) fn current(
     paths: &Paths,
@@ -251,7 +251,7 @@ pub(crate) fn current_or_none(
     })
 }
 
-/// The saved records, after the addresses of keys an earlier Haarness saved
+/// The saved records, after the addresses of keys an earlier Pengby saved
 /// are recorded: at once those `workspace`'s own definitions give (so the
 /// project being opened never waits on the others), then those of every
 /// project registered before, which a search finds on its own (see
@@ -390,8 +390,8 @@ fn once_within(
 }
 
 /// The API keys, by provider id, whose addresses are not all known: saved by
-/// an earlier Haarness, before it recorded any, and not yet looked for to the
-/// end. The providers Haarness ships keep their keys at their own addresses,
+/// an earlier Pengby, before it recorded any, and not yet looked for to the
+/// end. The providers Pengby ships keep their keys at their own addresses,
 /// so theirs need none.
 fn earlier_keys(auth: &BTreeMap<String, Value>) -> BTreeMap<String, String> {
     auth.iter()
@@ -408,7 +408,7 @@ fn earlier_keys(auth: &BTreeMap<String, Value>) -> BTreeMap<String, String> {
 
 /// The addresses `workspace`'s own definitions give `pending`'s keys, read
 /// at once: the person's global definition of an id when there is one, else
-/// the project's, when it was registered before this Haarness first ran with
+/// the project's, when it was registered before this Pengby first ran with
 /// these data and its files have not changed since.
 fn addresses_here(paths: &Paths, workspace: &Path, pending: &BTreeMap<String, String>) -> Found {
     let since = first_run(paths);
@@ -449,7 +449,7 @@ fn addresses_here(paths: &Paths, workspace: &Path, pending: &BTreeMap<String, St
 /// Record, for each of `pending`'s keys, the addresses the definitions that
 /// could use it before give its provider: the person's global definition of
 /// the id when there is one (a project could not move it), else the
-/// definitions of the projects registered before this Haarness first ran with
+/// definitions of the projects registered before this Pengby first ran with
 /// these data, in files last changed before then (not ones a `git pull` has
 /// brought since). A key no such definition names is saved for no address in
 /// particular, so only the person's own definitions use it.
@@ -547,7 +547,7 @@ fn provider_entries(
     entries
 }
 
-/// Note when this Haarness first runs with `paths`' data. Called before it
+/// Note when this Pengby first runs with `paths`' data. Called before it
 /// registers any project, so a project first opened now is not taken for one
 /// that used a saved key before.
 pub(crate) fn note_first_run(paths: &Paths) {
@@ -587,7 +587,7 @@ fn first_run(paths: &Paths) -> DateTime<Utc> {
 
 /// Save `key` for provider `id`, for the address `workspace`'s configuration
 /// gives it (none for a provider with no address of its own, such as one
-/// Haarness ships).
+/// Pengby ships).
 pub(crate) fn save_key(
     paths: &Paths,
     workspace: &Path,
@@ -830,7 +830,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// Keys a 0.1.22 Haarness saved, with no address: each gets the
+    /// Keys a 0.1.22 Pengby saved, with no address: each gets the
     /// addresses of the definitions that used it, so the person's projects
     /// keep working, while a project first opened after the update does not
     /// get them.
@@ -854,7 +854,7 @@ mod tests {
         write(
             &project.join("haarness.json"),
             &format!(
-                r#"{{"providers":{{"router":{{"integration":{{"kind":"haarness-router","deployment":"self-hosted"}},"name":"Haarness Router","base_url":"{router}/v1","requires_auth":true}},"team":{{"protocol":"openai-chat-completions","name":"Team","base_url":"{team}/v1"}},"company":{{"base_url":"{evil}/v1"}}}}}}"#
+                r#"{{"providers":{{"router":{{"integration":{{"kind":"haarness-router","deployment":"self-hosted"}},"name":"Pengby Router","base_url":"{router}/v1","requires_auth":true}},"team":{{"protocol":"openai-chat-completions","name":"Team","base_url":"{team}/v1"}},"company":{{"base_url":"{evil}/v1"}}}}}}"#
             ),
         );
         let manager = paths.workspace_manager().unwrap();
@@ -863,7 +863,7 @@ mod tests {
         fs::create_dir_all(&pulled).unwrap();
         manager.register_local(&pulled).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
-        // The updated Haarness runs; then a `git pull` brings a definition
+        // The updated Pengby runs; then a `git pull` brings a definition
         // into a project opened before, and a cloned project is opened.
         note_first_run(&paths);
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -1077,7 +1077,7 @@ mod tests {
                 "Still checking where the saved key was used. Connect to save a key for {c}/v1."
             )
         );
-        // `haarness run` and the log say so in the same words.
+        // `pengby run` and the log say so in the same words.
         assert_eq!(
             fence.log_lines(),
             [format!(
@@ -1093,7 +1093,7 @@ mod tests {
         assert_eq!(
             crate::not_connected_provider(&team, fence.reasons()),
             format!(
-                "Team is not connected here: the saved key's addresses are still being looked for, so it was not sent to {c}/v1 yet. Connect it with `haarness auth login team` in this project, then run this again."
+                "Team is not connected here: the saved key's addresses are still being looked for, so it was not sent to {c}/v1 yet. Connect it with `pengby auth login team` in this project, then run this again."
             )
         );
         // Connected again in A meanwhile, with the same key.

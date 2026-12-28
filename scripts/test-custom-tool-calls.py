@@ -22,7 +22,7 @@ template does. Each case is one `haarness run`. Checked:
 - `session_manage search` finds a phrase from an earlier chat as a short excerpt, says it searched every chat, and
   leaves out its own call.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-custom-tool-calls.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-custom-tool-calls.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import http.server
@@ -39,7 +39,7 @@ import threading
 import e2e_scratch
 from e2e_env import clean_env
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-custom-calls-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 workspace = root / 'shop'
 (workspace / 'src').mkdir(parents=True)

@@ -24,7 +24,7 @@ pub(crate) struct RuntimeDiscovery {
     /// checks alone can otherwise attach a new client to stale server code.
     #[serde(default)]
     pub(crate) executable_fingerprint: Option<String>,
-    /// The release build the daemon is (`HAARNESS_BUILD_ID`), whichever copy
+    /// The release build the daemon is (`PENGBY_BUILD_ID`), whichever copy
     /// of it the daemon was started from; none for any other build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) release_build: Option<String>,
@@ -35,7 +35,7 @@ pub(crate) struct RuntimeDiscovery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) trace_endpoint: Option<String>,
     /// The system configuration folder the daemon reads, if any. A client started
-    /// with another `HAARNESS_SYSTEM_CONFIG_DIR` is told it is not applied.
+    /// with another `PENGBY_SYSTEM_CONFIG_DIR` is told it is not applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) system_config_dir: Option<String>,
     /// When the daemon's process started, as
@@ -137,7 +137,7 @@ impl RuntimeDiscovery {
     /// not a program given its pid after the daemon ended (a crash, a
     /// restart). A record that says when the daemon started is matched on
     /// that. One from before records said so (0.1.23 and older) is matched on
-    /// the name of the executable it records (`haarness` when it records
+    /// the name of the executable it records (`pengby` when it records
     /// none), and on the process having started no later than the record was
     /// written: whatever was given the pid afterwards started later. One of
     /// that name that seems to have started later cannot be told: a clock
@@ -195,7 +195,8 @@ impl RuntimeDiscovery {
             .and_then(|fingerprint| fingerprint.rsplitn(5, ':').nth(4))
             .and_then(|path| Path::new(path).file_name())
             .map_or_else(
-                || "haarness".to_owned(),
+                // A record without one is of a version before the rename.
+                || haarness_protocol::brand::FORMER_COMMAND.to_owned(),
                 |name| name.to_string_lossy().into_owned(),
             )
     }
@@ -306,12 +307,12 @@ pub(crate) fn comparable_workspace(workspace: &Path) -> PathBuf {
 pub(crate) fn executable_fingerprint(path: &Path) -> Result<String> {
     let path = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let metadata = fs::metadata(&path)
-        .with_context(|| format!("cannot inspect Haarness executable {}", path.display()))?;
+        .with_context(|| format!("cannot inspect Pengby executable {}", path.display()))?;
     let modified = metadata
         .modified()
-        .context("Haarness executable modification time is unavailable")?
+        .context("Pengby executable modification time is unavailable")?
         .duration_since(UNIX_EPOCH)
-        .context("Haarness executable modification time predates the Unix epoch")?
+        .context("Pengby executable modification time predates the Unix epoch")?
         .as_nanos();
     #[cfg(unix)]
     {
@@ -394,7 +395,7 @@ mod tests {
             named(Some("/opt/tools/haarness-dev:1:2:3:4")),
             "haarness-dev"
         );
-        // No fingerprint, or one that is not a path: the name Haarness ships as.
+        // No fingerprint, or one that is not a path: the name Pengby ships as.
         assert_eq!(named(None), "haarness");
         assert_eq!(named(Some("other-build")), "haarness");
     }
@@ -428,7 +429,7 @@ mod tests {
         );
         let elsewhen = Some("Sun Jun  3 08:15:00 2012".to_owned());
         assert_eq!(record(pid, elsewhen, None).recorded_process(now), Other);
-        // An older record: this test binary is not named `haarness`.
+        // An older record: this test binary is not named `pengby`.
         assert_eq!(record(pid, None, None).recorded_process(now), Other);
         let this = current_executable_name();
         let fingerprint = format!("/somewhere/{this}:1:2:3:4");

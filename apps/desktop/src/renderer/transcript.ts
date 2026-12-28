@@ -57,7 +57,7 @@ const verbs = (verb: string, doing: string, attempt: string): Verbs => ({
   attempt,
 });
 /**
- * Haarness's own tools are named, so they get the exact verb a reader expects.
+ * Pengby's own tools are named, so they get the exact verb a reader expects.
  * Anything else — an MCP server, an extension — falls back to a family guess,
  * and if even that fails the tool's own name is the honest label.
  */
@@ -79,7 +79,7 @@ const namedTools: Record<string, { icon: IconName } & Verbs> = {
   todowrite: { icon: "todo", ...verbs("Updated the plan", "Updating the plan", "Tried to update the plan") },
   todoread: { icon: "todo", ...verbs("Checked the plan", "Checking the plan", "Tried to check the plan") },
   batch: { icon: "layers", ...verbs("Ran a batch", "Running a batch", "Tried to run a batch") },
-  // The rest of Haarness's own tools. Their names would otherwise be shown
+  // The rest of Pengby's own tools. Their names would otherwise be shown
   // as they are (`mcp_manage`) or read as the wrong family (`agent_manage`
   // as a delegation, `command_manage` as a shell command).
   websearch: { icon: "web", ...verbs("Searched the web", "Searching the web", "Tried to search the web") },
@@ -104,12 +104,12 @@ const namedTools: Record<string, { icon: IconName } & Verbs> = {
   mcp_resource_read: { icon: "file-text", ...verbs("Read an MCP resource", "Reading an MCP resource", "Tried to read an MCP resource") },
   agent_manage: { icon: "agents", ...verbs("Managed agents", "Managing agents", "Tried to manage agents") },
   command_manage: { icon: "compose", ...verbs("Managed commands", "Managing commands", "Tried to manage commands") },
-  cloud_agent_manage: { icon: "cloud", ...verbs("Used Haarness Cloud", "Using Haarness Cloud", "Tried to use Haarness Cloud") },
-  cloud_workspace: { icon: "cloud", ...verbs("Used Haarness Cloud", "Using Haarness Cloud", "Tried to use Haarness Cloud") },
+  cloud_agent_manage: { icon: "cloud", ...verbs("Used Pengby Cloud", "Using Pengby Cloud", "Tried to use Pengby Cloud") },
+  cloud_workspace: { icon: "cloud", ...verbs("Used Pengby Cloud", "Using Pengby Cloud", "Tried to use Pengby Cloud") },
   // `cloud_workspace`'s name in chats from before Cloud sessions became workspaces.
-  cloud_agent_session: { icon: "cloud", ...verbs("Used Haarness Cloud", "Using Haarness Cloud", "Tried to use Haarness Cloud") },
-  cloud_chat: { icon: "cloud", ...verbs("Used Haarness Cloud", "Using Haarness Cloud", "Tried to use Haarness Cloud") },
-  cloud_schedule: { icon: "cloud", ...verbs("Used Haarness Cloud", "Using Haarness Cloud", "Tried to use Haarness Cloud") },
+  cloud_agent_session: { icon: "cloud", ...verbs("Used Pengby Cloud", "Using Pengby Cloud", "Tried to use Pengby Cloud") },
+  cloud_chat: { icon: "cloud", ...verbs("Used Pengby Cloud", "Using Pengby Cloud", "Tried to use Pengby Cloud") },
+  cloud_schedule: { icon: "cloud", ...verbs("Used Pengby Cloud", "Using Pengby Cloud", "Tried to use Pengby Cloud") },
   memory_list: { icon: "book", ...verbs("Looked through memories", "Looking through memories", "Tried to look through memories") },
   memory_search: { icon: "book", ...verbs("Looked through memories", "Looking through memories", "Tried to look through memories") },
   memory_read: { icon: "book", ...verbs("Read a memory", "Reading a memory", "Tried to read a memory") },
@@ -139,7 +139,7 @@ const opaqueId = (value: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ||
   /^[0-9A-HJKMNP-TV-Z]{26}$/.test(value) ||
   /^[0-9a-f]{16,}$/i.test(value);
-/** The arguments a row of Haarness's other tools may name, in the order a
+/** The arguments a row of Pengby's other tools may name, in the order a
     reader recognises them: what it is called before where it is. Its
     `action` (`add`, `rename`) is left out: the verb already says what was
     done, and an English word in another language's row would only jar. */
@@ -154,7 +154,7 @@ function humanTarget(record: Record<string, unknown> | undefined) {
   return "";
 }
 type ToolKind = "run" | "edit" | "read" | "search" | "web" | "agent" | "other";
-/** The family of each of Haarness's own family tools, whose names are not
+/** The family of each of Pengby's own family tools, whose names are not
     always words of it (`multiedit`, `webfetch`). */
 const ownFamily: Record<string, ToolKind> = {
   bash: "run",
@@ -476,7 +476,7 @@ export function toolInput(name: string, args: unknown) {
       context: typeof directory === "string" ? directory : "",
     };
   }
-  // What Haarness added to a call to resolve it (`__mac`, `__browser`) is
+  // What Pengby added to a call to resolve it (`__mac`, `__browser`) is
   // plumbing, not what the agent asked for.
   const shown =
     record && Object.keys(record).some((key) => key.startsWith("__"))
@@ -537,7 +537,7 @@ export function resultText(name: string, result: ToolResult) {
     text = text.replace(/^exit: -?\d+\n/, "");
   return withoutEscapes(toolOutput(name, text));
 }
-/** Haarness stopped before the call finished (a restart or a shutdown cut it
+/** Pengby stopped before the call finished (a restart or a shutdown cut it
  * off): its result is written for the model, and the row says so in a few
  * words instead. */
 export function unfinishedCall(result?: ToolResult) {
@@ -553,7 +553,7 @@ export function exitStatus(name: string, result?: ToolResult) {
  * the browser in the result; until a result arrives, or when the step failed
  * before reaching a browser, a tab opened with `browser: "chrome"` says where
  * it was going. A success without the report came from a server that has
- * only the Haarness browser.
+ * only the Pengby browser.
  */
 export function ranInChrome(name: string, args: unknown, result?: ToolResult) {
   if (!toolName(name).startsWith("browser_")) return false;
@@ -568,7 +568,7 @@ export function answeredByHook(name: string, result?: ToolResult) {
   return toolName(name) === "question" && object(result?.metadata)?.answeredBy === "hook";
 }
 /** The reason Auto's reviewer gave for blocking the call (`metadata.review`
- * of status `blocked`), in the person's language when Haarness wrote it;
+ * of status `blocked`), in the person's language when Pengby wrote it;
  * empty when it gave none, undefined when it did not block it. */
 export function reviewBlock(result?: ToolResult): string | undefined {
   if (!result?.is_error) return undefined;
@@ -684,7 +684,7 @@ const batchGroup = (tool: string) => {
   const name = toolName(tool);
   if (name === "list") return "list";
   if (["todo", "todowrite", "todoread"].includes(name)) return "plan";
-  // A tool of Haarness's own outside the families is not guessed into one.
+  // A tool of Pengby's own outside the families is not guessed into one.
   if (namedTools[name] && !familyTools.has(name)) return "other";
   return toolKind(name);
 };

@@ -29,7 +29,7 @@ use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
-const RECOVERED_TURN_MESSAGE: &str = "Haarness restarted while this turn was running. Work already recorded in this session is preserved. In-flight tool calls were not replayed automatically; retry or continue when ready.";
+const RECOVERED_TURN_MESSAGE: &str = "Pengby restarted while this turn was running. Work already recorded in this session is preserved. In-flight tool calls were not replayed automatically; retry or continue when ready.";
 
 /// The notice of a turn a restart stopped; with `unread`, it also asks for
 /// what the person sent while the turn worked, which the model never read.
@@ -38,7 +38,7 @@ fn recovered_turn_message(unread: bool) -> String {
         return RECOVERED_TURN_MESSAGE.into();
     }
     format!(
-        "Haarness restarted while this turn was running, {}. Work already recorded in this session is preserved. In-flight tool calls were not replayed automatically.",
+        "Pengby restarted while this turn was running, {}. Work already recorded in this session is preserved. In-flight tool calls were not replayed automatically.",
         haarness_core::UNREAD_WHILE_WORKING
     )
 }
@@ -158,7 +158,7 @@ impl SqliteStore {
 
     /// The queued messages (steering) turn `turn` took that no model request
     /// received: no `QueueConsumed` marker names them. True with them when
-    /// one is the person's, not one Haarness steered in (a background
+    /// one is the person's, not one Pengby steered in (a background
     /// result, a stop's continuation).
     fn unconsumed_turn_input(
         tx: &rusqlite::Transaction<'_>,
@@ -786,7 +786,7 @@ impl SqliteStore {
                 .execute_batch("ALTER TABLE threads ADD COLUMN revert_unrestored_json TEXT;")
                 .map_err(storage)?;
         }
-        // The Haarness version that ran a turn, so a failure counts against
+        // The Pengby version that ran a turn, so a failure counts against
         // the build that had it rather than whichever build reports it later
         // (docs/USAGE-STATISTICS.md). Checked like the columns above: an
         // older server ignores it and leaves its own turns without one.

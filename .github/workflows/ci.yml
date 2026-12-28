@@ -2,9 +2,9 @@ name: ci
 on:
   push:
   pull_request:
-# Every Haarness a job runs is a test, never a person's install: it reports no usage statistics.
+# Every Pengby a job runs is a test, never a person's install: it reports no usage statistics.
 env:
-  HAARNESS_TELEMETRY: "0"
+  PENGBY_TELEMETRY: "0"
 jobs:
   test:
     strategy:
@@ -31,13 +31,13 @@ jobs:
         if: runner.os != 'Windows'
       - run: sh ./scripts/check-commercial-boundary.sh
         if: runner.os != 'Windows'
-      # The end-to-end scripts keep a run away from the person's home and from Haarness Cloud.
+      # The end-to-end scripts keep a run away from the person's home and from Pengby Cloud.
       - run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
         if: runner.os != 'Windows'
       - run: cargo fmt --all -- --check
       - run: cargo run -p xtask -- architecture
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      # Haarness asks lsof which program holds a local connection, and its
+      # Pengby asks lsof which program holds a local connection, and its
       # tests check the answer; the runner image does not promise to have it.
       - name: Install what tells whose a connection is
         if: runner.os == 'Linux'
@@ -50,7 +50,7 @@ jobs:
         run: swift test --package-path crates/haarness-computer/macos
       - name: Bundled ripgrep integrity and offline CLI/server searches
         env:
-          HAARNESS_BIN: ./target/release/haarness${{ runner.os == 'Windows' && '.exe' || '' }}
+          HAARNESS_BIN: ./target/release/pengby${{ runner.os == 'Windows' && '.exe' || '' }}
         run: |
           python vendor/ripgrep/verify.py
           python scripts/test-ripgrep.py
@@ -60,7 +60,7 @@ jobs:
       - name: Extension CLI, provider, and terminal integration
         if: runner.os == 'Linux'
         env:
-          HAARNESS_BIN: ./target/release/haarness
+          HAARNESS_BIN: ./target/release/pengby
         run: python3 scripts/test-extensions.py
       - uses: actions/setup-node@v4
         if: runner.os == 'Linux'
@@ -71,20 +71,20 @@ jobs:
       - name: SDK generation, typing, artifacts, and complete server coverage
         if: runner.os == 'Linux'
         env:
-          HAARNESS_BIN: ./target/release/haarness
+          HAARNESS_BIN: ./target/release/pengby
         run: ./scripts/test-sdks.sh
       - name: Native cursor visibility across TUI screens
         if: runner.os == 'Linux'
         env:
-          HAARNESS_BIN: ./target/release/haarness
+          HAARNESS_BIN: ./target/release/pengby
         run: python3 scripts/test-tui-cursor.py
       - name: PowerShell installer
         env:
-          HAARNESS_BIN: ./target/release/haarness${{ runner.os == 'Windows' && '.exe' || '' }}
+          HAARNESS_BIN: ./target/release/pengby${{ runner.os == 'Windows' && '.exe' || '' }}
         run: python scripts/test-release-install-ps1.py
-      - run: ./target/release/haarness doctor
+      - run: ./target/release/pengby doctor
         if: runner.os != 'Windows'
-      - run: .\target\release\haarness.exe doctor
+      - run: .\target\release\pengby.exe doctor
         if: runner.os == 'Windows'
   desktop:
     strategy:
@@ -127,7 +127,7 @@ jobs:
         # The full-stack project drives the release binary's daemon and bridge.
         if: runner.os != 'Windows'
         env:
-          HAARNESS_BIN: ${{ github.workspace }}/target/release/haarness
+          HAARNESS_BIN: ${{ github.workspace }}/target/release/pengby
         run: |
           cd apps/browser-extension
           npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
@@ -138,12 +138,12 @@ jobs:
       - name: Electron end-to-end tests
         if: runner.os == 'macOS'
         env:
-          HAARNESS_BIN: ${{ github.workspace }}/target/release/haarness
+          HAARNESS_BIN: ${{ github.workspace }}/target/release/pengby
         run: npm --prefix apps/desktop run test:e2e
       - name: Electron end-to-end tests in a Linux desktop session
         if: runner.os == 'Linux'
         env:
-          HAARNESS_BIN: ${{ github.workspace }}/target/release/haarness
+          HAARNESS_BIN: ${{ github.workspace }}/target/release/pengby
         run: |
           sudo apt-get install -y gnome-keyring
           scripts/linux-desktop-session.sh npm --prefix apps/desktop run test:e2e
@@ -154,14 +154,14 @@ jobs:
       - name: Verify packaged macOS application
         if: runner.os == 'macOS'
         env:
-          HAARNESS_BIN: ${{ github.workspace }}/apps/desktop/release/mac-arm64/Haarness.app/Contents/Resources/bin/haarness
-          HAARNESS_DESKTOP_EXECUTABLE: ${{ github.workspace }}/apps/desktop/release/mac-arm64/Haarness.app/Contents/MacOS/Haarness
+          HAARNESS_BIN: ${{ github.workspace }}/apps/desktop/release/mac-arm64/Pengby.app/Contents/Resources/bin/pengby
+          HAARNESS_DESKTOP_EXECUTABLE: ${{ github.workspace }}/apps/desktop/release/mac-arm64/Pengby.app/Contents/MacOS/Pengby
         run: npm --prefix apps/desktop run test:e2e
       - name: Verify packaged Linux application
         if: runner.os == 'Linux'
         env:
-          HAARNESS_BIN: ${{ github.workspace }}/apps/desktop/release/linux-unpacked/resources/bin/haarness
-          HAARNESS_DESKTOP_EXECUTABLE: ${{ github.workspace }}/apps/desktop/release/linux-unpacked/haarness-desktop
+          HAARNESS_BIN: ${{ github.workspace }}/apps/desktop/release/linux-unpacked/resources/bin/pengby
+          HAARNESS_DESKTOP_EXECUTABLE: ${{ github.workspace }}/apps/desktop/release/linux-unpacked/pengby-desktop
         run: scripts/linux-desktop-session.sh npm --prefix apps/desktop run test:e2e -- e2e/project-required.spec.ts e2e/desktop.spec.ts --grep "project home|real workspace"
       - uses: actions/upload-artifact@v4
         if: always()

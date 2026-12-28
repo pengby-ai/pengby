@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,7 +13,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 // after the same delay as before.
 test.describe.configure({ mode: "serial" });
 
-let app: ElectronApplication, page: Page, client: Haarness;
+let app: ElectronApplication, page: Page, client: Pengby;
 let temporary: string, workspace: string, binary: string, env: Record<string, string>;
 const errors: string[] = [];
 const shots = process.env.HAARNESS_SCREENSHOTS;
@@ -25,7 +25,7 @@ test.beforeAll(async () => {
   workspace = join(temporary, "workspace");
   await mkdir(join(workspace, ".haarness"), { recursive: true });
   await writeFile(join(workspace, ".haarness/config.toml"), '[defaults]\nprovider="echo"\nmodel="echo-1"\n');
-  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   env = {
     ...(process.env as Record<string, string>),
     HAARNESS_BIN: binary,
@@ -68,7 +68,7 @@ test.beforeAll(async () => {
       timeout: 120000,
     }),
   );
-  client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  client = new Pengby({ baseUrl: connection.url, token: connection.token });
   for (const title of ["Switch one", "Switch two"]) {
     const thread = await client.createThread({ title, provider: "echo", model: "echo-1" });
     ids[title] = thread.id;

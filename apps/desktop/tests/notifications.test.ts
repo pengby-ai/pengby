@@ -318,7 +318,7 @@ test("a stop or failure inside the grace drops the held completion; failure show
   await held;
   assert.deepEqual(
     f.shown.map((notification) => notification.title),
-    ["Haarness — Task failed"],
+    ["Pengby — Task failed"],
   );
   const stopped = f.deliver(event({ eventId: 3 }));
   await f.receive(event({ eventId: 4, payload: { status: "interrupted" } }));
@@ -341,7 +341,7 @@ test("a turn that background work outlives is neither finished nor failed; the t
   await f.receive(event({ eventId: 5, payload: { status: "completed" } }));
   assert.deepEqual(
     f.shown.map((notification) => notification.title),
-    ["Haarness — Task finished"],
+    ["Pengby — Task finished"],
   );
   // A count of zero, as an older server never sends, is no different.
   await f.receive(event({ eventId: 6, payload: { status: "failed", background: 0 } }));
@@ -398,7 +398,7 @@ test("titles and stand-in chat names speak the interface language", async () => 
   await tick();
   await untitled;
   assert.deepEqual(shown[0], {
-    title: "Haarness — «Task finished»",
+    title: "Pengby — «Task finished»",
     body: "«Untitled chat» · Renamed project",
   });
   const missing = center.receive("a", "Renamed project", 1, event({ eventId: 2 }), async () => {
@@ -416,8 +416,8 @@ test("a banner names the computer a project runs on, as the server list names it
   ];
   const local = { id: "local:/Users/sam/api", remote: false };
   assert.equal(notificationPlace("api", local, servers), "api");
-  // Another of your computers, through Haarness Cloud.
-  const host = { id: "host:7d0c:/Users/sam/api", remote: true, remoteHost: "7d0c", cloudApiUrl: "https://haarness.ai" };
+  // Another of your computers, through Pengby Cloud.
+  const host = { id: "host:7d0c:/Users/sam/api", remote: true, remoteHost: "7d0c", cloudApiUrl: "https://pengby.com" };
   assert.equal(notificationPlace("api", host, servers), "api · Studio");
   // Renamed in Settings → Servers: the next banner says so.
   assert.equal(notificationPlace("api", host, [{ ...servers[0], label: "Mac mini" }]), "api · Mac mini");
@@ -431,14 +431,14 @@ test("a banner names the computer a project runs on, as the server list names it
   // One the list no longer holds goes by its host name; a computer with no name, by none.
   assert.equal(notificationPlace("web", added, []), "web · build.example.test");
   assert.equal(notificationPlace("api", host, []), "api");
-  // A Haarness Cloud workspace is not a computer of yours.
+  // A Pengby Cloud workspace is not a computer of yours.
   const cloud = {
     id: "cloud:w2",
     remote: true,
     url: "https://gateway.example.test",
     cloudWorkspace: "w2",
     cloudAccount: "a1",
-    cloudApiUrl: "https://haarness.ai",
+    cloudApiUrl: "https://pengby.com",
   };
   assert.equal(notificationPlace("Research", cloud, servers), "Research");
   // Another computer's saved location names its host as a workspace too.

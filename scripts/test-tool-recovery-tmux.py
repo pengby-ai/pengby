@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 import urllib.request
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 
 def run(*args, **kwargs):
@@ -25,7 +25,7 @@ def until(check, description):
     raise AssertionError(description)
 
 
-binary = str(Path(os.environ.get("HAARNESS_BIN", "target/release/haarness")).resolve())
+binary = str(Path(os.environ.get("HAARNESS_BIN", "target/release/pengby")).resolve())
 session = f"haarness-recovery-{os.getpid()}"
 with tempfile.TemporaryDirectory(prefix="haarness-recovery-tmux-") as directory:
     root = Path(directory)
@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix="haarness-recovery-tmux-") as directory:
             run("tmux", "send-keys", "-t", session, "Enter")
 
         run("tmux", "new-session", "-d", "-x", "180", "-y", "45", "-s", session, command)
-        until(lambda: "h a a r n e s s" in pane(), "TUI did not open")
+        until(lambda: "p e n g b y" in pane(), "TUI did not open")
         send('!tool Write {"path":"invalid.txt","content":17}')
         until(lambda: "content: expected string" in pane(), "Validation feedback was not rendered")
         until(lambda: not api("/turns/active"), "Invalid call left the turn active")

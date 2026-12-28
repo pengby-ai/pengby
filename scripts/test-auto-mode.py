@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real Haarness server + real OpenTUI in tmux: Auto/Review/Yolo permission
+"""Real Pengby server + real OpenTUI in tmux: Auto/Review/Yolo permission
 lifecycle, the approval card at several terminal sizes, the --auto, --approvals and
 --yolo flags, the mode a chat with no setting of its own starts in (Review when
 the person's configuration says so, whatever the project says; Auto when no file
@@ -10,7 +10,7 @@ by default they land beside the other evidence."""
 import json, os, pathlib, re, shlex, subprocess, tempfile, time, urllib.request, uuid
 import e2e_scratch, e2e_tmux
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/release/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/release/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-auto-e2e-')).resolve()
 workspace = root / 'workspace'
 workspace.mkdir()

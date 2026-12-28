@@ -16,7 +16,7 @@ export function remoteProjectError(error: unknown): string {
       message,
     )
   )
-    return "Update Haarness on the server, then try opening this project again.";
+    return "Update Pengby on the server, then try opening this project again.";
   if (
     /timeout|timed out|did not become ready|aborted due to timeout/i.test(
       message,
@@ -28,7 +28,7 @@ export function remoteProjectError(error: unknown): string {
       message,
     )
   )
-    return "Haarness doesn’t have access to this folder. Check its permissions on the server.";
+    return "Pengby doesn’t have access to this folder. Check its permissions on the server.";
   if (
     /not a directory|no such file|directory is missing|folder is unavailable|directory does not exist|path does not exist/i.test(
       message,

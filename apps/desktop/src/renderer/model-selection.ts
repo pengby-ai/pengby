@@ -31,7 +31,7 @@ export function readModelRecents(value: unknown): ModelKey[] {
  * Every choice must belong to a connected provider's current catalog. Only
  * models the person picked count from before (`recent`), not the models
  * earlier chats were given when nothing chose: a new chat then starts on the
- * model the provider lists first, as Haarness Cloud's recommended one. */
+ * model the provider lists first, as Pengby Cloud's recommended one. */
 export function selectModel(input: {
   providers: ProviderInfo[];
   explicit?: Partial<ModelKey>;
@@ -39,7 +39,7 @@ export function selectModel(input: {
   defaultProvider?: string | null;
   defaultModel?: string | null;
   recent: ModelKey[];
-  /** Providers whose account cannot pay (a Haarness Cloud account with no
+  /** Providers whose account cannot pay (a Pengby Cloud account with no
    * credit that can): every request to them is refused, so an automatic
    * choice skips them while another connected provider can answer. A model
    * chosen, configured or picked before is kept. */

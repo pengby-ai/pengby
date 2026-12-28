@@ -9,7 +9,7 @@ import sys
 import time
 from datetime import datetime, timezone, timedelta
 from uuid import uuid4
-from haarness_sdk import HaarnessCloud, AsyncHaarnessCloud, ApiError
+from haarness_sdk import PengbyCloud, AsyncPengbyCloud, ApiError
 from cloud_fixture import authorize, fund
 
 BASE = os.environ.get("HAARNESS_SDK_CLOUD_URL", "http://127.0.0.1:28080")
@@ -34,9 +34,9 @@ async def poll(fn, check, budget=90):
 async def scenario(asynchronous):
     label = "async" if asynchronous else "sync"
     tokens = authorize(BASE, "sdk-" + label + "-" + uuid4().hex)
-    with HaarnessCloud(BASE, token=tokens["access_token"]) as admin:
+    with PengbyCloud(BASE, token=tokens["access_token"]) as admin:
         fund(admin)
-    cloud = (AsyncHaarnessCloud if asynchronous else HaarnessCloud)(
+    cloud = (AsyncPengbyCloud if asynchronous else PengbyCloud)(
         BASE, token=tokens["access_token"]
     )
     workspace = None

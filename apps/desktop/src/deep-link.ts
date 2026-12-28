@@ -1,6 +1,14 @@
+/** The schemes of Desktop's links: its own, and the one from when it was
+ * Haarness, which links already shared still have. */
+export const LINK_SCHEMES = ["pengby", "haarness"] as const;
+
+/** Whether a program argument is such a link. */
+export const isDeepLink = (argument: string) =>
+  LINK_SCHEMES.some((scheme) => argument.toLowerCase().startsWith(scheme + "://"));
+
 /**
- * A `haarness://` link as the system hands it to Desktop:
- * `haarness://open?workspace=<absolute folder>&session=<chat id>`. Values are
+ * A `pengby://` link as the system hands it to Desktop:
+ * `pengby://open?workspace=<absolute folder>&session=<chat id>`. Values are
  * trimmed. A folder that is not an absolute local path makes the whole link
  * invalid, so a link can never make Desktop resolve a network share. Opening
  * the folder is the main process's decision: a folder already in the sidebar
@@ -18,7 +26,7 @@ export function parseDeepLink(input: string): DeepLink | undefined {
   } catch {
     return undefined;
   }
-  if (url.protocol !== "haarness:") return undefined;
+  if (!LINK_SCHEMES.some((scheme) => url.protocol === scheme + ":")) return undefined;
   const value = (name: string) => url.searchParams.get(name)?.trim() || undefined;
   const workspace = value("workspace");
   const session = value("session");

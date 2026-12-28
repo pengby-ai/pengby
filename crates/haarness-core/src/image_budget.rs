@@ -51,7 +51,7 @@ pub(crate) struct Origin {
     /// The turn its item belongs to.
     pub turn: Option<TurnId>,
     /// Written by the person (a steer they queued included), not made by
-    /// Haarness for them.
+    /// Pengby for them.
     pub person: bool,
 }
 

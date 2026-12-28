@@ -141,6 +141,7 @@ pub fn entrypoint(path: &Path) -> Result<PathBuf> {
     if manifest.is_file() {
         let value: Value = serde_json::from_slice(&std::fs::read(manifest)?)?;
         for candidate in [
+            value.pointer("/pengby/extension"),
             value.pointer("/haarness/extension"),
             value.get("module"),
             value.get("main"),
@@ -160,13 +161,13 @@ pub fn entrypoint(path: &Path) -> Result<PathBuf> {
             return entrypoint(&path.join(name));
         }
     }
-    bail!("extension package needs haarness.extension in package.json or index.ts/index.js")
+    bail!("extension package needs pengby.extension in package.json or index.ts/index.js")
 }
 
 pub fn bun() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("HAARNESS_BUN") {
+    if let Some(path) = haarness_protocol::brand::env_os("PENGBY_BUN") {
         return dunce::canonicalize(PathBuf::from(path))
-            .context("HAARNESS_BUN must name an existing Bun executable");
+            .context("PENGBY_BUN must name an existing Bun executable");
     }
     for root in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
         let path = root.join(if cfg!(windows) { "bun.exe" } else { "bun" });
@@ -175,7 +176,7 @@ pub fn bun() -> Result<PathBuf> {
         }
     }
     bail!(
-        "TypeScript extensions require Bun on PATH (or HAARNESS_BUN); ordinary Haarness use does not require Bun"
+        "TypeScript extensions require Bun on PATH (or PENGBY_BUN); ordinary Pengby use does not require Bun"
     )
 }
 

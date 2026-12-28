@@ -274,11 +274,11 @@ test("Chrome off under an on switch is explained only once the server has seen t
 test("the CLI's not-included note is recognised among its others", () => {
   assert.equal(
     notIncludedWarning(
-      "Haarness for Chrome is not included in this installation. Set it up from Haarness Desktop (Settings → Browser → Chrome).",
+      "Pengby for Chrome is not included in this installation. Set it up from Pengby Desktop (Settings → Browser → Chrome).",
     ),
     true,
   );
-  assert.equal(notIncludedWarning("A separate Haarness data folder is in use (/tmp/x)."), false);
+  assert.equal(notIncludedWarning("A separate Pengby data folder is in use (/tmp/x)."), false);
 });
 
 test("launch setup leaves isolated and test runs alone", () => {
@@ -288,6 +288,6 @@ test("launch setup leaves isolated and test runs alone", () => {
     assert.equal(chromeLaunchSetupAllowed(true, { [name]: "/tmp/isolated" }), false, name);
   // An empty variable is unset, as the CLI reads it.
   assert.equal(chromeLaunchSetupAllowed(true, { HAARNESS_HOME: "" }), true);
-  // Ordinary XDG folders are not an isolated Haarness.
+  // Ordinary XDG folders are not an isolated Pengby.
   assert.equal(chromeLaunchSetupAllowed(true, { XDG_CONFIG_HOME: "/home/a/.config" }), true);
 });

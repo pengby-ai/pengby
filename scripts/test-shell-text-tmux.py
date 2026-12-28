@@ -6,13 +6,13 @@ the folder in double quotes, in single quotes and inside a nested `$(basename "â
 the name as written each time and nothing runs. `/editor` with a temporary folder named the same way hands `$EDITOR` the
 composer file as one word.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-shell-text-tmux.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-shell-text-tmux.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import json, os, pathlib, shlex, subprocess, tempfile, time, urllib.request, uuid
 import e2e_scratch
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-shell-text-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 project = root/'odd $(touch project-ran) folder'
 temporary = root/'tmp a $(touch editor-ran) b'

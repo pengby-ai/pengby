@@ -377,7 +377,7 @@ fn breath(tick: u64) -> f64 {
 
 /// The instrument band: who is answering and on what, then whatever the
 /// session is doing right now. One raised strip on the terminal's last row is
-/// the whole of Haarness's persistent chrome.
+/// the whole of Pengby's persistent chrome.
 fn status_band(app: &App, width: usize) -> Line {
     let theme = &app.theme;
     let identity = left_variants(app);
@@ -718,9 +718,7 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
         return detail(vec![
             plain(
                 app.language
-                    .text(
-                        "not following the server · trying again in a minute, or restart Haarness",
-                    )
+                    .text("not following the server · trying again in a minute, or restart Pengby")
                     .to_owned(),
                 theme.danger,
             ),
@@ -1068,7 +1066,7 @@ fn child_lifecycle(app: &App, compact: bool) -> (String, Color) {
         "done" => (app.language.text("completed").into(), app.theme.success()),
         "failed" => (app.language.text("failed").into(), app.theme.danger),
         "cancelled" => (app.language.text("cancelled").into(), app.theme.muted),
-        // Haarness stopped it before it finished, as its delegation's row says.
+        // Pengby stopped it before it finished, as its delegation's row says.
         "interrupted" => (app.language.text("didn't finish").into(), app.theme.muted),
         state => (state.to_owned(), app.theme.muted),
     }

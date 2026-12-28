@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {HaarnessCloud,ApiError} from '../typescript/dist/index.js';
-const cloud=new HaarnessCloud({baseUrl:process.env.HAARNESS_CLOUD_API_URL});
+import {PengbyCloud,ApiError} from '../typescript/dist/index.js';
+const cloud=new PengbyCloud({baseUrl:process.env.HAARNESS_CLOUD_API_URL});
 try {
   const context=await cloud.apiKeyContext();assert.ok(context.key.scopes.includes('workspaces:agent'));
   await cloud.listWorkspaces();await cloud.getWallet();

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real server against a Haarness Cloud stand-in: a busy key or router is waited out.
+"""Real server against a Pengby Cloud stand-in: a busy key or router is waited out.
 
 Cloud refuses a request with its own 429 when the sign-in already runs as many requests at once as
 its key allows (`concurrency_limited`, eight by default, which a fan-out of agents can pass), when
@@ -11,7 +11,7 @@ lists, exactly as the router words them, then with an answer.
 Each refusal carries its own `x-request-id`, as the router's do, and the daemon log names it next
 to the retry, so a failure can be found in Cloud's logs; the chat never shows it.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-cloud-busy-retry.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-cloud-busy-retry.py
 """
 import datetime
 import http.server
@@ -29,7 +29,7 @@ import e2e_scratch
 from e2e_env import clean_env
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 MODEL = 'fixture/chat'
 MESSAGES = {
     'concurrency_limited': 'per-key concurrency limit reached',
@@ -162,7 +162,7 @@ try:
     print(f'PASS a key already running all its requests at once is waited out (gaps {gaps[0]:.1f} s, {gaps[1]:.1f} s)', flush=True)
     passed += 1
 
-    # Cloud now says 5 s for a busy key, for clients that only follow Retry-After; Haarness backs off on its own
+    # Cloud now says 5 s for a busy key, for clients that only follow Retry-After; Pengby backs off on its own
     # schedule, which tries sooner and lasts longer.
     turn, thread, gaps = scenario('busy_key_retry_after', [('concurrency_limited', 5)])
     answered(turn, thread)
@@ -187,7 +187,7 @@ try:
     turn, thread, gaps = scenario('still_busy', [('concurrency_limited', None)] * 6, timeout=90)
     errors = [item['message'] for item in items(thread, 'error')]
     assert turn['status'] == 'failed' and len(gaps) == 4, (turn, gaps, errors)
-    assert errors[-1] == ('Haarness Cloud is already running as many of your requests at once as its rate limit allows. '
+    assert errors[-1] == ('Pengby Cloud is already running as many of your requests at once as its rate limit allows. '
                           'Try again in a moment, or once another chat or agent finishes.'), errors
     print(f'PASS a key that stays busy ends the turn after {sum(gaps):.0f} s in plain words: {errors[-1]}', flush=True)
     passed += 1
@@ -196,7 +196,7 @@ try:
     turn, thread, gaps = scenario('in_flight_cap', [('exposure_cap', None)])
     errors = [item['message'] for item in items(thread, 'error')]
     assert turn['status'] == 'failed' and gaps == [], (turn, gaps, errors)
-    assert errors[-1] == ("Too many requests are still settling on this Haarness Cloud account, past its usage limit for "
+    assert errors[-1] == ("Too many requests are still settling on this Pengby Cloud account, past its usage limit for "
                           "requests in flight. Wait a moment, then try again; if nothing else is running, lower the output "
                           "limit or shorten the conversation."), errors
     print('PASS the cap on requests in flight ends the turn at once in plain words', flush=True)
@@ -230,7 +230,7 @@ try:
     assert not any(request_id in shown for request_id in refused_ids), 'a request id reached a chat'
     print(f'PASS each of the {len(refused_ids)} refusals is named in the daemon log by its request id, next to its retry, and no chat shows one', flush=True)
     passed += 1
-    print(f'PASS {passed} Haarness Cloud busy scenarios.', flush=True)
+    print(f'PASS {passed} Pengby Cloud busy scenarios.', flush=True)
 finally:
     if connection:
         subprocess.run(args + ['serve', '--stop'], env=env, capture_output=True, timeout=35)

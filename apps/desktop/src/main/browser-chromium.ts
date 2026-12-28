@@ -1,5 +1,5 @@
 // Includes MIT-licensed code; see browser/THIRD-PARTY-NOTICES.md.
-// The Haarness browser's Electron side of a tab: its WebContentsView, session,
+// The Pengby browser's Electron side of a tab: its WebContentsView, session,
 // network, popups, downloads and corners. Everything a tool does through the
 // DevTools Protocol runs in the shared driver (@haarness/browser-driver/page).
 import { Browser } from "@haarness/browser-driver/rpc";

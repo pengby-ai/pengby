@@ -1,4 +1,4 @@
-//! Verified, offline ripgrep for every Haarness executable, agent shell and PTY.
+//! Verified, offline ripgrep for every Pengby executable, agent shell and PTY.
 use fs2::FileExt;
 use sha2::{Digest, Sha256};
 use std::{
@@ -23,7 +23,7 @@ const LICENSE: &str = concat!(
     include_str!("../../../vendor/ripgrep/UNLICENSE")
 );
 
-/// Extract only to Haarness's private cache, never the workspace or global PATH.
+/// Extract only to Pengby's private cache, never the workspace or global PATH.
 /// Hash-check existing files too: a deleted or damaged cache repairs itself.
 pub fn binary_path() -> io::Result<PathBuf> {
     extract(&cache_root()?)
@@ -31,24 +31,26 @@ pub fn binary_path() -> io::Result<PathBuf> {
 
 fn cache_root() -> io::Result<PathBuf> {
     // An isolated `--data-dir` root keeps its cache too, as the CLI does.
-    if let Some(root) = env::var_os("HAARNESS_DATA_DIR").filter(|root| !root.is_empty()) {
+    if let Some(root) =
+        haarness_protocol::brand::env_os("PENGBY_DATA_DIR").filter(|root| !root.is_empty())
+    {
         return Ok(PathBuf::from(root).join("cache"));
     }
-    if let Some(root) = env::var_os("HAARNESS_HOME") {
+    if let Some(root) = haarness_protocol::brand::env_os("PENGBY_HOME") {
         let root = PathBuf::from(root);
         if !root.is_absolute() {
-            return Err(io::Error::other("HAARNESS_HOME must be an absolute path"));
+            return Err(io::Error::other("PENGBY_HOME must be an absolute path"));
         }
         return Ok(root.join("cache"));
     }
     if let Some(root) = env::var_os("XDG_CACHE_HOME").map(PathBuf::from)
         && root.is_absolute()
     {
-        return Ok(root.join("haarness"));
+        return Ok(haarness_protocol::brand::app_folder(&root));
     }
     directories::BaseDirs::new()
-        .map(|dirs| dirs.home_dir().join(".cache/haarness"))
-        .ok_or_else(|| io::Error::other("cannot locate the Haarness cache"))
+        .map(|dirs| haarness_protocol::brand::app_folder(&dirs.home_dir().join(".cache")))
+        .ok_or_else(|| io::Error::other("cannot locate the Pengby cache"))
 }
 
 fn extract(cache: &Path) -> io::Result<PathBuf> {
@@ -181,12 +183,12 @@ fn path_with_binary(binary: &Path, existing: Option<&OsStr>) -> io::Result<OsStr
 /// `PATH`'s form. An app opened from the Dock or the Finder has none of them on
 /// `PATH`, and the login shell commands run in reads `~/.profile` but never a
 /// zsh or bash profile, where they are usually added.
-pub const TOOL_PATH: &str = "HAARNESS_TOOL_PATH";
+pub const TOOL_PATH: &str = "PENGBY_TOOL_PATH";
 
-/// The folders `HAARNESS_TOOL_PATH` names: only absolute ones that a `PATH`
+/// The folders `PENGBY_TOOL_PATH` names: only absolute ones that a `PATH`
 /// can hold.
 pub fn tool_folders() -> Vec<PathBuf> {
-    folders_from(env::var_os(TOOL_PATH).as_deref())
+    folders_from(haarness_protocol::brand::env_os(TOOL_PATH).as_deref())
 }
 
 fn folders_from(value: Option<&OsStr>) -> Vec<PathBuf> {

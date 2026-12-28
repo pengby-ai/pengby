@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
-import { Haarness, type Thread } from "@haarness/sdk";
+import { Pengby, type Thread } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,17 +8,17 @@ import { createServer, type Server } from "node:http";
 import { stopChatHome } from "./fixtures/chat-home";
 
 // The person's keyboard and screen stay theirs while an agent drives the
-// Haarness browser: pages the agent loads, clicks or types in cannot take the
+// Pengby browser: pages the agent loads, clicks or types in cannot take the
 // keyboard from the message box, a page put away while it has the keyboard
 // gives it back to the app, and a file chooser a page opens during the
 // agent's action never appears over the window.
 test.describe.configure({ mode: "serial" });
 
-let app: ElectronApplication, page: Page, client: Haarness, thread: Thread, site: Server;
+let app: ElectronApplication, page: Page, client: Pengby, thread: Thread, site: Server;
 let temporary: string, workspace: string, siteURL: string, env: Record<string, string>;
 let endpoint: { url: string; token: string };
 const errors: string[] = [];
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 
 const focusPage = `<!doctype html><html lang="en"><head><title>Focus fixture</title></head><body>
 <label>Field <input id="field" autofocus></label>
@@ -32,7 +32,7 @@ const focusPage = `<!doctype html><html lang="en"><head><title>Focus fixture</ti
 </body></html>`;
 
 async function tool(name: string, args: object = {}) {
-  const sdk = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  const sdk = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   const result = await sdk.callBrowserTool(thread.id, { name: "browser_" + name, arguments: args as any }, { timeoutMs: 90_000 });
   sdk.close();
   if (result.isError) throw new Error(result.output);
@@ -92,7 +92,7 @@ test.beforeAll(async () => {
       timeout: 60_000,
     }),
   );
-  client = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  client = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   thread = await client.createThread({ title: "Browser focus", provider: "echo", model: "echo-1" });
   await page.locator(".sessions").getByRole("button", { name: "Browser focus", exact: true }).click();
   await expect
@@ -353,7 +353,7 @@ test("a file chooser a page opens during or just after the agent's click never a
   const tabID = (await tool("tabs_open", { url: siteURL + "/focus?files" })).id;
   let snapshot = (await tool("snapshot", { tabID })).content;
   const clicked = await tool("click", { tabID, ref: ref(snapshot, "Choose file") });
-  expect(clicked.fileChooser).toMatch(/^The page opened a file chooser, which Haarness kept from appearing.*browser\.files\.upload/);
+  expect(clicked.fileChooser).toMatch(/^The page opened a file chooser, which Pengby kept from appearing.*browser\.files\.upload/);
   await expect.poll(picked).toBe("cancelled");
   // A widget that opens its chooser a moment after the click (once a request
   // returns, say) is held too, and the agent's next result says so.

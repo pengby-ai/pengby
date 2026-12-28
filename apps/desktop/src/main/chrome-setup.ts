@@ -1,3 +1,4 @@
+import { setting } from "../environment";
 import { app, shell } from "electron";
 import { spawn } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { chromeLaunchSetupAllowed, type ChromeSetupInfo } from "../chrome";
 import { environment, executable } from "./runtime";
 
 /**
- * `haarness browser setup|status --json`, run with the same binary Desktop
+ * `pengby browser setup|status --json`, run with the same binary Desktop
  * starts its projects with. Setup registers the native host that Chrome
  * starts and copies the unpacked extension; status only reads.
  */
@@ -75,7 +76,7 @@ function run(args: string[]) {
           else
             reject(
               new Error(
-                errors.trim() || "Haarness could not set up Chrome. Please retry.",
+                errors.trim() || "Pengby could not set up Chrome. Please retry.",
               ),
             );
         });
@@ -88,21 +89,21 @@ export async function chromeSetup(
   options: string[] = [],
 ): Promise<ChromeSetupInfo> {
   // A test run registers only with a test profile's folder
-  // (HAARNESS_BROWSER_MANIFEST_DIR), never with the user's own Chrome.
+  // (PENGBY_BROWSER_MANIFEST_DIR), never with the user's own Chrome.
   if (
     action === "setup" &&
-    process.env.HAARNESS_DESKTOP_TEST &&
-    !process.env.HAARNESS_BROWSER_MANIFEST_DIR
+    setting("PENGBY_DESKTOP_TEST") &&
+    !setting("PENGBY_BROWSER_MANIFEST_DIR")
   )
     throw new Error(
-      "Test runs set HAARNESS_BROWSER_MANIFEST_DIR before setting up Chrome.",
+      "Test runs set PENGBY_BROWSER_MANIFEST_DIR before setting up Chrome.",
     );
   const output = await run([action, "--json", ...options]);
   let parsed: unknown;
   try {
     parsed = JSON.parse(output);
   } catch {
-    throw new Error("Haarness returned an unreadable Chrome setup report.");
+    throw new Error("Pengby returned an unreadable Chrome setup report.");
   }
   const value = report.parse(parsed) as ChromeSetupInfo;
   const path = value.extension?.path;
@@ -120,7 +121,7 @@ export async function revealChromeExtension() {
     !(await stat(folder)).isDirectory() ||
     !(await stat(join(folder, "manifest.json")).catch(() => undefined))
   )
-    throw new Error("The Haarness for Chrome folder is missing. Set up Chrome again.");
+    throw new Error("The Pengby for Chrome folder is missing. Set up Chrome again.");
   shell.showItemInFolder(folder);
 }
 

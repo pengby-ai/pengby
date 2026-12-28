@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,7 +11,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 // connection is being made again.
 test.describe.configure({ mode: "serial" });
 
-let app: ElectronApplication, page: Page, client: Haarness;
+let app: ElectronApplication, page: Page, client: Pengby;
 let temporary: string, workspace: string, binary: string;
 let env: Record<string, string>;
 const errors: string[] = [];
@@ -40,7 +40,7 @@ exec /bin/bash --noprofile --norc -i
 `,
     { mode: 0o755 },
   );
-  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   env = {
     ...(process.env as Record<string, string>),
     HAARNESS_BIN: binary,
@@ -71,7 +71,7 @@ exec /bin/bash --noprofile --norc -i
       timeout: 120000,
     }),
   );
-  client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  client = new Pengby({ baseUrl: connection.url, token: connection.token });
 });
 
 test.afterAll(async () => {
@@ -202,7 +202,7 @@ test("a terminal cut off from its server says so, offers Retry and New terminal,
   const alert = page.getByRole("alert").filter({ hasText: "Terminal disconnected" });
   await outage(true);
   await expect(reconnecting).toBeVisible();
-  await expect(alert).toContainText("Haarness can't reach this terminal. Its shell may still be running.", {
+  await expect(alert).toContainText("Pengby can't reach this terminal. Its shell may still be running.", {
     timeout: 30_000,
   });
   await expect(alert.getByRole("button", { name: "New terminal", exact: true })).toBeVisible();
@@ -634,7 +634,7 @@ test("after the server is replaced, the terminal it no longer has gives way to o
       timeout: 120000,
     }),
   );
-  client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  client = new Pengby({ baseUrl: connection.url, token: connection.token });
   await expect.poll(() => client.listPtys().then((items) => items.length), { timeout: 60_000 }).toBe(1);
   // Both windows looked for a terminal at once; neither opened a second one.
   await expect

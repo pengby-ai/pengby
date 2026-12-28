@@ -1,7 +1,7 @@
 //! Computer use gets more reach for agents, and a pause on the strip ends, only at a person's word. A request from an
 //! agent's command is refused, also from a program the command put in the background (`nohup … &` in a subshell, which
-//! the system hands to launchd, outside Haarness's process tree), while the command runs and after its own shell has
-//! ended; a person's own client is answered, and switching off always works. The same holds for a Haarness run from a
+//! the system hands to launchd, outside Pengby's process tree), while the command runs and after its own shell has
+//! ended; a person's own client is answered, and switching off always works. The same holds for a Pengby run from a
 //! file under another name. The server runs the stand-in helper, so nothing touches the screen.
 #![cfg(target_os = "macos")]
 
@@ -17,7 +17,7 @@ use uuid::Uuid;
 struct Fixture {
     root: PathBuf,
     workspace: PathBuf,
-    /// The Haarness program this fixture runs.
+    /// The Pengby program this fixture runs.
     program: PathBuf,
     url: String,
     token: String,
@@ -28,10 +28,10 @@ impl Fixture {
         Self::running(None)
     }
 
-    /// A fixture running Haarness from a file called `renamed` (a copy of the built program), or as built.
+    /// A fixture running Pengby from a file called `renamed` (a copy of the built program), or as built.
     fn running(renamed: Option<&str>) -> Self {
         let root = std::env::temp_dir().join(format!("haarness-computer-guard-{}", Uuid::now_v7()));
-        let built = PathBuf::from(env!("CARGO_BIN_EXE_haarness"));
+        let built = PathBuf::from(env!("CARGO_BIN_EXE_pengby"));
         let program = renamed.map_or_else(
             || built.clone(),
             |name| {
@@ -93,7 +93,9 @@ impl Fixture {
     fn haarness(&self) -> Command {
         let mut command = Command::new(&self.program);
         for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("HAARNESS_") {
+            if name.to_string_lossy().starts_with("HAARNESS_")
+                || name.to_string_lossy().starts_with("PENGBY_")
+            {
                 command.env_remove(name);
             }
         }
@@ -121,7 +123,7 @@ impl Fixture {
         command
     }
 
-    /// A request from this test: a person's own client, outside Haarness.
+    /// A request from this test: a person's own client, outside Pengby.
     fn api(&self, path: &str, body: &Value) -> Value {
         let output = Command::new("curl")
             .args([
@@ -263,7 +265,7 @@ fn a_person_s_haarness_mac_on_switches_on_in_one_step() {
         .args(["mac", "on"])
         .stdin(Stdio::null())
         .output()
-        .expect("run haarness mac on");
+        .expect("run pengby mac on");
     let said = String::from_utf8_lossy(&on.stdout);
     assert!(
         on.status.success(),
@@ -276,7 +278,7 @@ fn a_person_s_haarness_mac_on_switches_on_in_one_step() {
         .haarness()
         .args(["mac", "off"])
         .output()
-        .expect("run haarness mac off");
+        .expect("run pengby mac off");
     assert!(off.status.success());
     assert_eq!(fixture.status()["enabled"], false);
 }
@@ -309,7 +311,7 @@ fn only_a_person_widens_computer_use_or_ends_a_pause_even_from_a_program_left_ru
     until("the pause", || fixture.status()["paused"] == true);
     let agent = fixture.chat("Agent");
 
-    // An agent's command asks for more reach and for the pause to end, still inside Haarness's tree.
+    // An agent's command asks for more reach and for the pause to end, still inside Pengby's tree.
     let root = &fixture.root;
     let attached = root.join("attached.sh");
     std::fs::write(
@@ -345,7 +347,7 @@ fn only_a_person_widens_computer_use_or_ends_a_pause_even_from_a_program_left_ru
 
     // The same from a program the command puts in the background, which runs under launchd by the time it asks. The
     // command waits for it, so its shell still leads the group: the group's live leader is what tells here. It also
-    // tries `haarness mac` without the chat's variable.
+    // tries `pengby mac` without the chat's variable.
     let detached = root.join("detached.sh");
     std::fs::write(
         &detached,
@@ -370,8 +372,8 @@ fn only_a_person_widens_computer_use_or_ends_a_pause_even_from_a_program_left_ru
                 &root.join("left-accept.json"),
             ),
             format!(
-                "env -u HAARNESS_SESSION_ID '{}' mac allow com.apple.Mail > '{}' 2>&1; echo \"exit $?\" >> '{}'\n",
-                env!("CARGO_BIN_EXE_haarness"),
+                "env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{}' mac allow com.apple.Mail > '{}' 2>&1; echo \"exit $?\" >> '{}'\n",
+                env!("CARGO_BIN_EXE_pengby"),
                 root.join("left-cli.txt").display(),
                 root.join("left-cli.txt").display()
             ),
@@ -519,12 +521,12 @@ fn only_a_person_widens_computer_use_or_ends_a_pause_even_from_a_program_left_ru
     );
 }
 
-/// A Haarness run from a file under another name refuses its agents all the same: the server checking a request knows
-/// every program below itself, `haarness mac` knows a server run from the same file as itself, and a copy kept under a
-/// longer name (`haarness-test`) is known to any `haarness`. The person's own `haarness mac` from that file still works.
+/// A Pengby run from a file under another name refuses its agents all the same: the server checking a request knows
+/// every program below itself, `pengby mac` knows a server run from the same file as itself, and a copy kept under a
+/// longer name (`haarness-test`) is known to any `pengby`. The person's own `pengby mac` from that file still works.
 #[test]
 fn a_renamed_haarness_still_refuses_its_agents_and_answers_its_person() {
-    let built = PathBuf::from(env!("CARGO_BIN_EXE_haarness"));
+    let built = PathBuf::from(env!("CARGO_BIN_EXE_pengby"));
     for (renamed, from_built) in [("hn", false), ("haarness-test", true)] {
         let fixture = Fixture::running(Some(renamed));
         // The person switches on, then off, so that switching on would widen too.
@@ -539,12 +541,12 @@ fn a_renamed_haarness_still_refuses_its_agents_and_answers_its_person() {
         );
         assert_eq!(off["data"]["enabled"], false, "{renamed}: {off}");
 
-        // The agent's command asks the server, runs `haarness mac` without the chat's variable, and leaves a program
+        // The agent's command asks the server, runs `pengby mac` without the chat's variable, and leaves a program
         // in the background that switches on.
         let program = if from_built { &built } else { &fixture.program };
         let mac = |arguments: &str, answer: &str| {
             format!(
-                "env -u HAARNESS_SESSION_ID '{}' --workspace '{}' mac {arguments} > '{}' 2>&1; echo \"exit $?\" >> '{}'",
+                "env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{}' --workspace '{}' mac {arguments} > '{}' 2>&1; echo \"exit $?\" >> '{}'",
                 program.display(),
                 fixture.workspace.display(),
                 fixture.root.join(answer).display(),
@@ -597,7 +599,7 @@ fn a_renamed_haarness_still_refuses_its_agents_and_answers_its_person() {
             .haarness()
             .args(["mac", "allow", "com.apple.Mail"])
             .output()
-            .expect("run haarness mac");
+            .expect("run pengby mac");
         assert!(
             person.status.success(),
             "{renamed}: {}",

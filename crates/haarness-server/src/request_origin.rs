@@ -1,14 +1,14 @@
-//! Who sent a request: a person, or a program Haarness started on this computer for an agent (its command, a hook).
+//! Who sent a request: a person, or a program Pengby started on this computer for an agent (its command, a hook).
 //! Only a person lets agents do more without asking, so the server asks this for the few requests that would: raising
 //! a chat's approvals, a turn that approves its own requests, an answer to an agent's request or question, a terminal
 //! (what runs there counts as a person's), setting up or starting a schedule, more reach for computer use. Requests
-//! from another computer, those the connector brings from phones and Haarness Cloud, and what a person runs in a
-//! terminal Haarness hosts come from people; computer use also refuses those terminals.
+//! from another computer, those the connector brings from phones and Pengby Cloud, and what a person runs in a
+//! terminal Pengby hosts come from people; computer use also refuses those terminals.
 //!
 //! The program at the other end of a connection is found on the first guarded request on it ([`Client`]), and every
-//! later one is judged by that. A request another Haarness program forwards (the host gateway, a front) carries the
-//! forwarder's judgement of its own sender in [`SENDER_HEADER`], vouched for by this server's key in
-//! [`FORWARDER_HEADER`]; the key is only ever in memory, here and in the forwarders a person runs, which ask for it
+//! later one is judged by that. A request another Pengby program forwards (the host gateway, a front) carries the
+//! forwarder's judgement of its own sender in [`SENDER_HEADERS`], vouched for by this server's key in
+//! [`FORWARDER_HEADERS`]; the key is only ever in memory, here and in the forwarders a person runs, which ask for it
 //! ([`forwarding_key_of`]). A sender's word without the key counts for nothing but an unknown sender.
 use axum::http::{HeaderMap, HeaderValue};
 use haarness_core::{
@@ -23,15 +23,16 @@ use std::{
     time::Duration,
 };
 
-/// The header a forwarding Haarness program sets on what it forwards: [`Sender`]'s word for whoever sent it the
-/// request, in place of whatever the sender wrote.
-pub const SENDER_HEADER: &str = "x-haarness-sender";
+/// The header a forwarding Pengby program sets on what it forwards: [`Sender`]'s word for whoever sent it the
+/// request, in place of whatever the sender wrote. This header and the next two have a new and a former name: both are
+/// sent, since the other end may be of a version that knows one of them, and what comes under either counts.
+pub const SENDER_HEADERS: [&str; 2] = haarness_protocol::brand::headers::SENDER;
 
-/// The header that vouches for [`SENDER_HEADER`]: the key of the server the request is forwarded to.
-pub const FORWARDER_HEADER: &str = "x-haarness-forwarder";
+/// The header that vouches for [`SENDER_HEADERS`]: the key of the server the request is forwarded to.
+pub const FORWARDER_HEADERS: [&str; 2] = haarness_protocol::brand::headers::FORWARDER;
 
 /// The header on an answer refusing a request whose sender could not be found, so a forwarder asks for the key again.
-pub const UNKNOWN_SENDER_HEADER: &str = "x-haarness-unknown-sender";
+pub const UNKNOWN_SENDER_HEADERS: [&str; 2] = haarness_protocol::brand::headers::UNKNOWN_SENDER;
 
 /// This server's key, made when it starts and never written anywhere.
 static KEY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -127,7 +128,9 @@ pub fn forget_forwarding_key(base: &str, token: &str) {
 /// forwarder asks for the server's key again ([`forget_forwarding_key`]) and sends the request once more.
 #[must_use]
 pub fn unknown_sender(headers: &HeaderMap) -> bool {
-    headers.contains_key(UNKNOWN_SENDER_HEADER)
+    UNKNOWN_SENDER_HEADERS
+        .iter()
+        .any(|name| headers.contains_key(*name))
 }
 
 /// The headers a forwarder sets on a request it forwards, in place of any the sender set: that `sender` sent it,
@@ -135,9 +138,13 @@ pub fn unknown_sender(headers: &HeaderMap) -> bool {
 #[must_use]
 pub fn forwarded_headers(sender: Sender, key: Option<&str>) -> HeaderMap {
     let mut headers = HeaderMap::new();
-    headers.insert(SENDER_HEADER, sender.header());
+    for name in SENDER_HEADERS {
+        headers.insert(name, sender.header());
+    }
     if let Some(key) = key.and_then(|key| HeaderValue::from_str(key).ok()) {
-        headers.insert(FORWARDER_HEADER, key);
+        for name in FORWARDER_HEADERS {
+            headers.insert(name, key.clone());
+        }
     }
     headers
 }
@@ -148,13 +155,13 @@ const ATTRIBUTION_WAIT: Duration = Duration::from_secs(10);
 /// Who sent a request, from least to most guarded against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Sender {
-    /// A person: a client outside Haarness, another computer, or a computer where this cannot be told.
+    /// A person: a client outside Pengby, another computer, or a computer where this cannot be told.
     Person,
-    /// A program a person runs in a terminal Haarness opened, such as Desktop's terminal panel.
+    /// A program a person runs in a terminal Pengby opened, such as Desktop's terminal panel.
     Terminal,
     /// A program on this computer that could not be found.
     Unknown,
-    /// A program Haarness started for an agent: its command and what that runs or leaves running, a hook.
+    /// A program Pengby started for an agent: its command and what that runs or leaves running, a hook.
     Agent,
 }
 
@@ -183,7 +190,7 @@ impl Sender {
         HeaderValue::from_static(self.word())
     }
 
-    /// Whether Haarness started the sender, a person's terminal included.
+    /// Whether Pengby started the sender, a person's terminal included.
     #[must_use]
     pub fn inside(self) -> bool {
         self >= Self::Terminal
@@ -306,17 +313,32 @@ pub fn hear_this_process_as_a_person() {
 /// The connection a request came on, when it came over the network.
 pub type Connection = Option<axum::Extension<axum::extract::ConnectInfo<Client>>>;
 
+/// The word a request's forwarder passed on, `None` where it has none: [`Sender::Unknown`] unless this server's key
+/// vouches for it. A forwarder that knows one name of the headers leaves the other as its own sender wrote it, so
+/// where they disagree the strictest word counts, and every key must be this server's.
+fn vouched_word(headers: &HeaderMap) -> Option<Sender> {
+    let word = SENDER_HEADERS
+        .iter()
+        .flat_map(|name| headers.get_all(*name))
+        .map(|word| Sender::from_word(word.as_bytes()))
+        .max()?;
+    let mut keys = FORWARDER_HEADERS
+        .iter()
+        .flat_map(|name| headers.get_all(*name))
+        .peekable();
+    let vouched =
+        keys.peek().is_some() && keys.all(|key| same(key.as_bytes(), forwarding_key().as_bytes()));
+    Some(if vouched { word } else { Sender::Unknown })
+}
+
 /// Who sent a request that came on `connection` with `headers`. A forwarded request is judged by the word its
 /// forwarder vouched for with this server's key, and never more leniently than the forwarder itself; a word without
 /// the key makes the sender unknown. A request with no connection was made inside this server.
 pub async fn sender(connection: &Connection, headers: &HeaderMap) -> Sender {
-    let forwarded = match (headers.get(SENDER_HEADER), headers.get(FORWARDER_HEADER)) {
-        (None, _) => None,
-        (Some(word), Some(key)) if same(key.as_bytes(), forwarding_key().as_bytes()) => {
-            Some(Sender::from_word(word.as_bytes()))
-        }
-        (Some(_), _) => return Sender::Unknown,
-    };
+    let forwarded = vouched_word(headers);
+    if forwarded == Some(Sender::Unknown) {
+        return Sender::Unknown;
+    }
     let Some(axum::Extension(axum::extract::ConnectInfo(client))) = connection else {
         return forwarded.unwrap_or(Sender::Person);
     };
@@ -334,16 +356,18 @@ pub async fn sender(connection: &Connection, headers: &HeaderMap) -> Sender {
         }
         Peer::Program { agent: true, .. } => Sender::Agent,
         Peer::Program { inside: true, .. } => Sender::Terminal,
-        // Another computer, one where the program cannot be told, or a program outside Haarness.
+        // Another computer, one where the program cannot be told, or a program outside Pengby.
         Peer::Elsewhere | Peer::Untold | Peer::Program { .. } => Sender::Person,
     };
     forwarded.map_or(own, |forwarded| forwarded.max(own))
 }
 
 /// Who asks for this server's key ([`forwarding_key`]), on `connection` with `headers`: as [`sender`], except that
-/// another Haarness server of the person's, asking for itself (with no forwarded word), may have it to vouch with.
+/// another Pengby server of the person's, asking for itself (with no forwarded word), may have it to vouch with.
 pub async fn key_asker(connection: &Connection, headers: &HeaderMap) -> Sender {
-    if headers.get(SENDER_HEADER).is_none()
+    if !SENDER_HEADERS
+        .iter()
+        .any(|name| headers.contains_key(*name))
         && let Some(axum::Extension(axum::extract::ConnectInfo(client))) = connection
         && client.peer().await == Peer::Server
     {
@@ -466,10 +490,10 @@ mod tests {
             async move {
                 let mut headers = HeaderMap::new();
                 if let Some(word) = word {
-                    headers.insert(SENDER_HEADER, HeaderValue::from_static(word));
+                    headers.insert(SENDER_HEADERS[1], HeaderValue::from_static(word));
                 }
                 if let Some(key) = key {
-                    headers.insert(FORWARDER_HEADER, HeaderValue::from_str(&key).unwrap());
+                    headers.insert(FORWARDER_HEADERS[1], HeaderValue::from_str(&key).unwrap());
                 }
                 let connection = Some(axum::Extension(axum::extract::ConnectInfo(Client::known(
                     address, peer,
@@ -514,6 +538,69 @@ mod tests {
         // Made inside this server, with no connection.
         assert_eq!(sender(&None, &HeaderMap::new()).await, Sender::Person);
         assert!(Sender::Terminal.inside() && !Sender::Person.inside());
+    }
+
+    /// A forwarder of another version sets one name of the headers and passes
+    /// the other on as its own sender wrote it.
+    #[tokio::test]
+    async fn what_a_sender_writes_under_the_name_a_forwarder_does_not_know_never_helps_it() {
+        let key = forwarding_key();
+        let judge = |pairs: &'static [(&'static str, &'static str)]| async move {
+            let mut headers = HeaderMap::new();
+            for (name, value) in pairs {
+                let value = if *value == "KEY" { key } else { value };
+                headers.append(*name, HeaderValue::from_str(value).unwrap());
+            }
+            let connection = Some(axum::Extension(axum::extract::ConnectInfo(Client::known(
+                "127.0.0.1:50125".parse().unwrap(),
+                Peer::Server,
+            ))));
+            sender(&connection, &headers).await
+        };
+        for (pairs, expected) in [
+            // Either name alone, vouched for under either.
+            (
+                &[("x-pengby-sender", "person"), ("x-pengby-forwarder", "KEY")][..],
+                Sender::Person,
+            ),
+            (
+                &[
+                    ("x-haarness-sender", "person"),
+                    ("x-haarness-forwarder", "KEY"),
+                ],
+                Sender::Person,
+            ),
+            // The agent called itself a person under the other name.
+            (
+                &[
+                    ("x-pengby-sender", "person"),
+                    ("x-haarness-sender", "agent"),
+                    ("x-haarness-forwarder", "KEY"),
+                ],
+                Sender::Agent,
+            ),
+            (
+                &[
+                    ("x-haarness-sender", "person"),
+                    ("x-pengby-sender", "agent"),
+                    ("x-pengby-forwarder", "KEY"),
+                ],
+                Sender::Agent,
+            ),
+            // With a key that is a guess, no word counts.
+            (
+                &[
+                    ("x-pengby-sender", "person"),
+                    ("x-pengby-forwarder", "guess"),
+                    ("x-haarness-sender", "person"),
+                    ("x-haarness-forwarder", "KEY"),
+                ],
+                Sender::Unknown,
+            ),
+            (&[("x-pengby-sender", "person")], Sender::Unknown),
+        ] {
+            assert_eq!(judge(pairs).await, expected, "{pairs:?}");
+        }
     }
 
     static LOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -579,11 +666,16 @@ mod tests {
         assert_eq!((refused, unreachable), (None, None));
         // The headers carry the sender's word, and the key only when there is one.
         let keyed = forwarded_headers(Sender::Agent, Some("k"));
-        assert_eq!(keyed.get(SENDER_HEADER).unwrap(), "agent");
-        assert_eq!(keyed.get(FORWARDER_HEADER).unwrap(), "k");
         let bare = forwarded_headers(Sender::Person, None);
-        assert_eq!(bare.get(SENDER_HEADER).unwrap(), "person");
-        assert!(bare.get(FORWARDER_HEADER).is_none());
+        for (sender, forwarder) in [
+            ("x-pengby-sender", "x-pengby-forwarder"),
+            ("x-haarness-sender", "x-haarness-forwarder"),
+        ] {
+            assert_eq!(keyed.get(sender).unwrap(), "agent");
+            assert_eq!(keyed.get(forwarder).unwrap(), "k");
+            assert_eq!(bare.get(sender).unwrap(), "person");
+            assert!(bare.get(forwarder).is_none());
+        }
     }
 
     #[test]

@@ -298,7 +298,7 @@ export function isolate(text: unknown): string {
   return "\u2068" + String(text ?? "") + "\u2069";
 }
 
-/** Haarness's own words for a note it wrote itself, by its code, in the
+/** Pengby's own words for a note it wrote itself, by its code, in the
  * person's language; undefined for the reviewer's own words or a code this
  * window does not know (its English `rationale` is shown then). */
 export function reviewReasonText(
@@ -322,13 +322,13 @@ export function reviewReasonText(
     case "unnamed_deletion":
       return t("This deletes {path}, outside the project, and your messages do not name it.", { path: isolate(reason.path) });
     case "unplaced_deletion":
-      return t("This deletes {path}, a path Haarness can't place, and your messages do not name it.", { path: isolate(reason.path) });
+      return t("This deletes {path}, a path Pengby can't place, and your messages do not name it.", { path: isolate(reason.path) });
     case "unnamed_overwrite":
       return t("This overwrites {path}, outside the project, and your messages do not name it.", { path: isolate(reason.path) });
     case "unplaced_overwrite":
-      return t("This overwrites {path}, a path Haarness can't place, and your messages do not name it.", { path: isolate(reason.path) });
+      return t("This overwrites {path}, a path Pengby can't place, and your messages do not name it.", { path: isolate(reason.path) });
     case "unread_script":
-      return t("This runs a here-document Haarness could not read with {program}, and your messages do not ask for it.", { program: isolate(reason.program) });
+      return t("This runs a here-document Pengby could not read with {program}, and your messages do not ask for it.", { program: isolate(reason.program) });
     case "inline_code":
       return t("This runs {program} code that deletes files or reaches outside the project, and your messages do not ask for it.", { program: isolate(reason.program) });
     case "rated":
@@ -373,7 +373,7 @@ export function reviewNoteParts(
   return { lead, rule: reviewRule(review, t), reason: reviewReason(review, t) || undefined };
 }
 
-/** The reviewer's rule as a note shows it: Haarness's own ("Destructive
+/** The reviewer's rule as a note shows it: Pengby's own ("Destructive
  * action", on a note it wrote itself) in the person's language, the
  * reviewer's as it wrote it. */
 export function reviewRule(
@@ -385,7 +385,7 @@ export function reviewRule(
   return review.reason ? t(rule) : rule;
 }
 
-/** The reason in a note, in the person's language when Haarness wrote it;
+/** The reason in a note, in the person's language when Pengby wrote it;
  * empty when there is none. */
 export function reviewReason(
   review: PermissionReview,

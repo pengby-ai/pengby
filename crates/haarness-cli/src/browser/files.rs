@@ -3,7 +3,7 @@
 //! port takes at most 1 MB a message. Downloads go the other way: the
 //! extension names the file Chrome saved and the bridge reads it, but only a
 //! file the extension announced for a command the bridge relayed, and never
-//! one under Haarness's own folders or a dot folder in the home folder, where
+//! one under Pengby's own folders or a dot folder in the home folder, where
 //! tokens and keys live.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Map, Value, json};
@@ -227,7 +227,7 @@ impl Uploads {
 
 /// Folders a download may never come from.
 pub(crate) struct Guard {
-    /// Every Haarness data, config, cache and state folder (canonical).
+    /// Every Pengby data, config, cache and state folder (canonical).
     pub(crate) forbidden: Vec<PathBuf>,
     /// The home folder (canonical); its dot folders are off limits.
     pub(crate) home: Option<PathBuf>,
@@ -252,7 +252,7 @@ pub(crate) fn read_download(
         .iter()
         .any(|root| resolved.starts_with(root))
     {
-        return Err("it is inside Haarness's own folders".into());
+        return Err("it is inside Pengby's own folders".into());
     }
     if let Some(home) = &guard.home
         && let Ok(inside) = resolved.strip_prefix(home)
@@ -605,9 +605,7 @@ mod tests {
 
         fs::write(root.join("haarness-data/runtime.json"), b"{}").unwrap();
         let refused = |path: &Path, since| read_download(path, since, &guard).unwrap_err();
-        assert!(
-            refused(&root.join("haarness-data/runtime.json"), before).contains("Haarness's own")
-        );
+        assert!(refused(&root.join("haarness-data/runtime.json"), before).contains("Pengby's own"));
         fs::write(root.join("home/.ssh/id_ed25519"), b"key").unwrap();
         assert!(refused(&root.join("home/.ssh/id_ed25519"), before).contains("hidden"));
         fs::write(root.join("home/.netrc"), b"x").unwrap();
@@ -635,7 +633,7 @@ mod tests {
             assert!(refused(&link, before).contains("symbolic"));
             let folder = root.join("home/Downloads/folder");
             std::os::unix::fs::symlink(root.join("haarness-data"), &folder).unwrap();
-            assert!(refused(&folder.join("runtime.json"), before).contains("Haarness's own"));
+            assert!(refused(&folder.join("runtime.json"), before).contains("Pengby's own"));
             // A second name for the same file.
             let hard = root.join("home/Downloads/hard.pdf");
             fs::hard_link(&file, &hard).unwrap();

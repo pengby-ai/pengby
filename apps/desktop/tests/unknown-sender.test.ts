@@ -4,7 +4,7 @@ import { ApiError } from "@haarness/sdk";
 import { onceMoreForUnknownSender } from "../src/main/unknown-sender";
 
 const unknown = () =>
-  new ApiError(409, "unknown_sender", "Haarness could not tell which program on this computer sent this request, so nothing changed. Try again.", true, {});
+  new ApiError(409, "unknown_sender", "Pengby could not tell which program on this computer sent this request, so nothing changed. Try again.", true, {});
 
 test("a request whose sender the server could not find is sent once more", async () => {
   let calls = 0;

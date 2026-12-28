@@ -5,7 +5,7 @@ import { remoteProjectError } from "../src/renderer/remote-project-error";
 test("remote project failures give relevant next steps without exposing server diagnostics", () => {
   assert.match(
     remoteProjectError(
-      new Error("Haarness server did not become ready within 20 seconds"),
+      new Error("Pengby server did not become ready within 20 seconds"),
     ),
     /server took too long/i,
   );
@@ -26,7 +26,7 @@ test("remote project failures give relevant next steps without exposing server d
   assert.match(
     remoteProjectError(
       new Error(
-        "Haarness server 4242 needs an upgrade (server executable differs from this client build) but still has 1 active turn; finish or close them",
+        "Pengby server 4242 needs an upgrade (server executable differs from this client build) but still has 1 active turn; finish or close them",
       ),
     ),
     /server is busy/,
@@ -35,7 +35,7 @@ test("remote project failures give relevant next steps without exposing server d
   assert.match(
     remoteProjectError(
       new Error(
-        "Haarness server 4242 needs an upgrade (server executable differs from this client build) but still has 1 open terminal (npm run dev); finish or close them",
+        "Pengby server 4242 needs an upgrade (server executable differs from this client build) but still has 1 open terminal (npm run dev); finish or close them",
       ),
     ),
     /server is busy/,
@@ -44,7 +44,7 @@ test("remote project failures give relevant next steps without exposing server d
   assert.match(
     remoteProjectError(
       new Error(
-        "This project is busy on a different version of Haarness. Open it on the computer, or wait until its work finishes.",
+        "This project is busy on a different version of Pengby. Open it on the computer, or wait until its work finishes.",
       ),
     ),
     /server is busy/,
@@ -61,7 +61,7 @@ test("remote project failures give relevant next steps without exposing server d
   assert.match(
     remoteProjectError(
       new Error(
-        "cannot safely replace Haarness server 4242 (server executable differs from this client build) because it did not say in time whether it still works",
+        "cannot safely replace Pengby server 4242 (server executable differs from this client build) because it did not say in time whether it still works",
       ),
     ),
     /server is busy/,
@@ -70,7 +70,7 @@ test("remote project failures give relevant next steps without exposing server d
     remoteProjectError(
       new Error("This server does not support remote project browsing yet"),
     ),
-    /Update Haarness/,
+    /Update Pengby/,
   );
   const unknown = remoteProjectError(
     new Error("Internal failure at /private/internal: SECRET"),
@@ -79,8 +79,8 @@ test("remote project failures give relevant next steps without exposing server d
   assert.doesNotMatch(unknown, /private|SECRET|Check the path/);
   // A computer or server that is not answering says so, as everywhere.
   assert.equal(
-    remoteProjectError(new Error("Your computer isn't reachable. Open Haarness on it, then try again.")),
-    "Your computer isn't reachable. Open Haarness on it, then try again.",
+    remoteProjectError(new Error("Your computer isn't reachable. Open Pengby on it, then try again.")),
+    "Your computer isn't reachable. Open Pengby on it, then try again.",
   );
-  assert.equal(remoteProjectError(new Error("HTTP 503")), "Haarness isn't answering. Try again in a moment.");
+  assert.equal(remoteProjectError(new Error("HTTP 503")), "Pengby isn't answering. Try again in a moment.");
 });

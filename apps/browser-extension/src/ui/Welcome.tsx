@@ -1,5 +1,5 @@
 /*
- * The welcome and options page: live setup steps, what Haarness may do in
+ * The welcome and options page: live setup steps, what Pengby may do in
  * Chrome, this browser's settings, and help for when it does not connect.
  */
 import { createSignal, For, onCleanup, Show, type JSX } from "solid-js";
@@ -28,16 +28,16 @@ export function Welcome() {
       <header class="top">
         <div class="top-inner">
           <Tile size={26} />
-          <span class="brand">Haarness for Chrome</span>
+          <span class="brand">Pengby for Chrome</span>
           <span class="grow" />
           <Show when={snapshot()}>{(current) => <StatusPill pill={current().pill} />}</Show>
         </div>
       </header>
       <main class="page">
         <section class="hero">
-          <h1>{t("Use Chrome with Haarness")}</h1>
+          <h1>{t("Use Chrome with Pengby")}</h1>
           <p class="lead">
-            {t("Let Haarness agents work in your own Chrome — with your sign-ins, in tab groups you can see, and only on sites you allow.")}
+            {t("Let Pengby agents work in your own Chrome — with your sign-ins, in tab groups you can see, and only on sites you allow.")}
           </p>
         </section>
         <Show when={snapshot()} fallback={<div class="loading"><Spinner /></div>}>
@@ -78,21 +78,21 @@ function Steps(props: { snapshot: UiSnapshot; pinned: boolean | undefined }) {
         </Show>
       </div>
       <ol class="step-list">
-        <Step number={1} done={installed()} title={t("Haarness is installed")}>
+        <Step number={1} done={installed()} title={t("Pengby is installed")}>
           <Show
             when={installed()}
             fallback={
               <>
                 <p>{t("Run this once in a terminal, then come back:")}</p>
                 <CopyField value={SETUP_COMMAND} label={t("Copy command")} />
-                <p class="muted">{t("In Haarness Desktop: Settings → Browser → Chrome")}</p>
+                <p class="muted">{t("In Pengby Desktop: Settings → Browser → Chrome")}</p>
                 <Show when={s().failures >= 3}>
                   <p class="muted">{t("Still not connected after setup? Your organization may block this; check chrome://policy.")}</p>
                 </Show>
               </>
             }
           >
-            <p>{t("Chrome is connected to Haarness on this computer.")}</p>
+            <p>{t("Chrome is connected to Pengby on this computer.")}</p>
           </Show>
         </Step>
         <Step number={2} done={projects() > 0} title={t("A project is open")}>
@@ -101,14 +101,14 @@ function Steps(props: { snapshot: UiSnapshot; pinned: boolean | undefined }) {
               ? projects() === 1
                 ? t("{count} project is open.", { count: 1 })
                 : t("{count} projects are open.", { count: projects() })
-              : t("Open a project in Haarness Desktop, the TUI or the CLI.")}
+              : t("Open a project in Pengby Desktop, the TUI or the CLI.")}
           </p>
         </Step>
-        <Step number={3} done={props.pinned === true} title={t("Pin Haarness to the toolbar")}>
+        <Step number={3} done={props.pinned === true} title={t("Pin Pengby to the toolbar")}>
           <p>
             {props.pinned
-              ? t("Haarness is on the toolbar.")
-              : t("Click the puzzle piece in Chrome's toolbar, then the pin next to Haarness. The button shows when agents are working and when they need you.")}
+              ? t("Pengby is on the toolbar.")
+              : t("Click the puzzle piece in Chrome's toolbar, then the pin next to Pengby. The button shows when agents are working and when they need you.")}
           </p>
         </Step>
         <Step number={4} done={tried()} title={t("Try it")}>
@@ -148,12 +148,12 @@ function Capabilities() {
     {
       icon: "safe",
       title: key("Asks first, per chat"),
-      text: key("Agents ask before each new site and before running scripts on a page. You answer per chat, and the answer lasts until Haarness restarts."),
+      text: key("Agents ask before each new site and before running scripts on a page. You answer per chat, and the answer lasts until Pengby restarts."),
     },
     {
       icon: "pause",
       title: key("You stay in control"),
-      text: key("Chrome shows a “started debugging this browser” bar while Haarness works. Cancel on that bar stops Haarness in this browser until you resume. You can also pause it, or stop a chat, from the toolbar button."),
+      text: key("Chrome shows a “started debugging this browser” bar while Pengby works. Cancel on that bar stops Pengby in this browser until you resume. You can also pause it, or stop a chat, from the toolbar button."),
     },
     {
       icon: "hidden",
@@ -163,7 +163,7 @@ function Capabilities() {
   ];
   return (
     <section class="section" aria-labelledby="can-title">
-      <h2 id="can-title">{t("What Haarness can do in Chrome")}</h2>
+      <h2 id="can-title">{t("What Pengby can do in Chrome")}</h2>
       <ul class="features">
         <For each={items}>
           {(item) => (
@@ -191,11 +191,11 @@ function Troubleshooting() {
         <dt>{t("Keep Developer mode on")}</dt>
         <dd>{t("Chrome turns off unpacked extensions when Developer mode is off. Keep it on in chrome://extensions.")}</dd>
         <dt>{t("Managed Chrome")}</dt>
-        <dd>{t("If your organization manages Chrome, it may block Haarness or Developer mode. Check chrome://policy.")}</dd>
+        <dd>{t("If your organization manages Chrome, it may block Pengby or Developer mode. Check chrome://policy.")}</dd>
         <dt>{t("Still stuck?")}</dt>
         <dd class="help-command">
-          <span>{t("This shows what Chrome and Haarness can find:")}</span>
-          <CopyField value="haarness browser status" label={t("Copy command")} />
+          <span>{t("This shows what Chrome and Pengby can find:")}</span>
+          <CopyField value="pengby browser status" label={t("Copy command")} />
         </dd>
       </dl>
     </section>
@@ -224,13 +224,13 @@ function Settings(props: { snapshot: UiSnapshot }) {
           value={settings().label}
           onChange={(event) => save({ label: event.currentTarget.value.trim() })}
         />
-        <p class="field-help">{t("Shown in Haarness when more than one Chrome profile is connected.")}</p>
+        <p class="field-help">{t("Shown in Pengby when more than one Chrome profile is connected.")}</p>
       </div>
       <div class="field toggle">
         <div>
           <label for="cursor">{t("Show the agent’s cursor")}</label>
           <p class="field-help">
-            {t("See where Haarness points, clicks and types while it controls the browser. Turning it off makes browser actions a little faster.")}
+            {t("See where Pengby points, clicks and types while it controls the browser. Turning it off makes browser actions a little faster.")}
           </p>
         </div>
         <Switch
@@ -250,7 +250,7 @@ function Projects(props: { snapshot: UiSnapshot }) {
       <h2 id="projects-title">{t("Connected projects")}</h2>
       <Show
         when={props.snapshot.projects.length}
-        fallback={<p class="muted small">{props.snapshot.connection === "connected" ? t("No projects are open.") : t("Connect Haarness first.")}</p>}
+        fallback={<p class="muted small">{props.snapshot.connection === "connected" ? t("No projects are open.") : t("Connect Pengby first.")}</p>}
       >
         <ul class="projects">
           <For each={props.snapshot.projects}>
@@ -285,9 +285,9 @@ function Versions(props: { snapshot: UiSnapshot }) {
     <section class="card" aria-labelledby="versions-title">
       <h2 id="versions-title">{t("Versions")}</h2>
       <dl class="versions">
-        <dt>Haarness for Chrome</dt>
+        <dt>Pengby for Chrome</dt>
         <dd class="ltr">{v().extension}</dd>
-        <dt>Haarness</dt>
+        <dt>Pengby</dt>
         <dd class="ltr">{v().haarness ?? "—"}</dd>
         <dt>{props.snapshot.browserName}</dt>
         <dd class="ltr">{v().browser || "—"}</dd>

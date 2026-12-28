@@ -70,7 +70,7 @@ async fn a_window_listed_as_zero_neither_compacts_every_round_nor_fills_the_mete
 }
 
 /// A person's first message can come before the model list has loaded. The
-/// window Haarness then assumes is a guess, and a model that takes a million
+/// window Pengby then assumes is a guess, and a model that takes a million
 /// tokens was never asked: a new user's only turn failed so.
 #[tokio::test]
 async fn a_message_longer_than_an_assumed_window_goes_to_the_model() {

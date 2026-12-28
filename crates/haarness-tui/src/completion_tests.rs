@@ -63,7 +63,7 @@ async fn a_queue_of_prompts_announces_finished_once_after_its_last_turn() {
         .unwrap();
     assert_eq!(app.pending_notification, None);
     app.release_completions(Instant::now() + COMPLETION_GRACE);
-    let message = format!("Haarness finished: {}", thread.title);
+    let message = format!("Pengby finished: {}", thread.title);
     assert_eq!(app.pending_notification.take().as_deref(), Some(&*message));
     assert_eq!(toast(&app), Some(&*message));
     app.release_completions(Instant::now() + COMPLETION_GRACE * 4);
@@ -91,7 +91,7 @@ async fn a_stop_says_nothing_and_a_failure_says_it_failed() {
     app.reduce(finished(thread.id, "failed"), &client)
         .await
         .unwrap();
-    let message = format!("Haarness failed: {}", thread.title);
+    let message = format!("Pengby failed: {}", thread.title);
     // Failures are never taken back, so they do not wait, whatever their length.
     assert_eq!(app.pending_notification.take().as_deref(), Some(&*message));
     assert_eq!(toast(&app), Some(&*message));
@@ -159,7 +159,7 @@ async fn a_turn_background_work_outlives_is_no_end_and_the_turn_its_result_start
         .await
         .unwrap();
     app.release_completions(Instant::now() + COMPLETION_GRACE);
-    let message = format!("Haarness finished: {}", thread.title);
+    let message = format!("Pengby finished: {}", thread.title);
     assert_eq!(app.pending_notification.take().as_deref(), Some(&*message));
     assert_eq!(toast(&app), Some(&*message));
     assert_eq!(
@@ -238,7 +238,7 @@ async fn a_delivered_result_carries_the_waiting_run_on() {
         .unwrap();
     assert!(!app.completions.owes(thread.id));
     app.release_completions(Instant::now() + COMPLETION_GRACE);
-    let message = format!("Haarness finished: {}", thread.title);
+    let message = format!("Pengby finished: {}", thread.title);
     assert_eq!(app.pending_notification.take().as_deref(), Some(&*message));
 }
 
@@ -286,5 +286,5 @@ async fn a_background_conversation_resuming_drops_its_banner() {
         .unwrap();
     app.release_completions(Instant::now() + COMPLETION_GRACE);
     // Work in another conversation earns a card even for a focused reader.
-    assert_eq!(toast(&app), Some("Haarness finished: Background"));
+    assert_eq!(toast(&app), Some("Pengby finished: Background"));
 }

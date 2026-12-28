@@ -1,20 +1,20 @@
 # @haarness/browser-driver
 
-The Chromium page driver behind Haarness's `browser_*` tools, shared by its two
+The Chromium page driver behind Pengby's `browser_*` tools, shared by its two
 browser hosts. This README is for contributors changing a browser tool or
 either host; how agents use the browsers is in
 [docs/BROWSER.md](../../docs/BROWSER.md), and the user guides are
-[Preview pages and use the browser](https://haarness.ai/docs/desktop/previews-and-browser)
-and [Use your Chrome](https://haarness.ai/docs/desktop/use-your-chrome).
+[Preview pages and use the browser](https://pengby.com/docs/desktop/previews-and-browser)
+and [Use your Chrome](https://pengby.com/docs/desktop/use-your-chrome).
 
 The two hosts:
 
-- **Haarness Desktop** (`apps/desktop`) drives its isolated Haarness browser:
+- **Pengby Desktop** (`apps/desktop`) drives its isolated Pengby browser:
   Electron `WebContentsView`s whose traffic goes through the connected server.
-- **Haarness for Chrome** (`apps/browser-extension`) drives tabs in the user's
+- **Pengby for Chrome** (`apps/browser-extension`) drives tabs in the user's
   own Chrome through `chrome.debugger`.
 
-Both speak the same tool contract to the Haarness server and run the same code
+Both speak the same tool contract to the Pengby server and run the same code
 for everything a tool does through the Chrome DevTools Protocol (CDP). Each host
 only adapts its browser to two small interfaces.
 
@@ -32,7 +32,7 @@ dependencies, pinned to the exact versions Desktop uses.
 | `types` | The host boundary: `CdpTransport`, `PageSurface`, `FileStore`, `FileInput`, `PageOptions`, `Page`. |
 | `page` | `createPage(surface, cdp, options)`: snapshots and element refs, input, frames, dialogs, evaluation, waits, screenshots, uploads, diagnostics and the permission targets of every page tool. While an action runs and for 5 s after, it holds back file choosers the page opens (`Page.setInterceptFileChooserDialog` with `cancel`, in every frame session) and adds a `fileChooser` note pointing the agent to `browser_files_upload`; `personActed()` ends the hold when the person presses a key or a mouse button in the page. `lastRef()` reads the ref counter. |
 | `cdp` | `createCdpEvents` (the event fan-out and iframe-session filter both transports use), `abortError`, `waitFor`. |
-| `errors` | `protocolError` (CDP failures with a recovery hint), `browserFailure` (an error as a tool outcome) and `BrowserCodeError` (a failure with a host code such as `unsupported`). Hints default to the Haarness browser's wording; pass `"chrome"` for Chrome's. |
+| `errors` | `protocolError` (CDP failures with a recovery hint), `browserFailure` (an error as a tool outcome) and `BrowserCodeError` (a failure with a host code such as `unsupported`). Hints default to the Pengby browser's wording; pass `"chrome"` for Chrome's. |
 | `policy` | `normalizeURL`, `destinationOrigin`, `browserSiteAccess` (site rules), `wwwTwin` and `navigationResources` (the permission target of loading a URL, for a host's `tabs.open`). |
 | `diagnostics` | Console and network capture for `browser_console` and `browser_network_*`, with optional request-body omission and extra header redaction (`isSensitiveHeader`). |
 | `analysis` | Trace, CPU profile and heap snapshot analysis (Desktop's profiling tools). |

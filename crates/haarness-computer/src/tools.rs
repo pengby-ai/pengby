@@ -3,7 +3,7 @@
 //! inside a running turn. A screen lease ([`Lease`]) keeps a second chat out while one is working.
 //!
 //! An action resolves its target first. [`prepare_arguments`] has the helper report what sits under the ref or
-//! pixel, turns away the app groups nothing can open (password managers, Haarness and its host app, keyboard input to
+//! pixel, turns away the app groups nothing can open (password managers, Pengby and its host app, keyboard input to
 //! terminals and script runners) and apps set to Never, and stores what the approval card needs under `__mac`. The
 //! runtime then raises a `computer` approval, which a person answers, or in a chat in Auto Auto's reviewer: allowing
 //! one app in a chat covers later actions there, and an app set to "act without asking" needs none. Just before each
@@ -981,7 +981,7 @@ fn delivery(reply: &Value, app: &str, pointer: bool) -> Vec<String> {
                     "this Mac cannot send input to an app behind other windows",
                 "drag" => "drags use the real pointer",
                 "hover" => "hovering uses the real pointer",
-                "forced" => "HAARNESS_MAC_FOREGROUND is set",
+                "forced" => "PENGBY_MAC_FOREGROUND is set",
                 other => other,
             }
         ));
@@ -1077,7 +1077,7 @@ fn check_keys(keys: &str) -> CoreResult<()> {
 }
 
 /// Turns away a click, drag, typing or key press in a terminal or code editor while any approval waits for the person:
-/// such a window can show Haarness's terminal UI, whose approval card takes keys and clicks, and the agent's input
+/// such a window can show Pengby's terminal UI, whose approval card takes keys and clicks, and the agent's input
 /// would answer it.
 fn quiet_terminal(prepared: &Value, context: &ToolContext) -> CoreResult<()> {
     let waiting = context
@@ -1322,11 +1322,11 @@ impl MacTool {
                 outline.to_owned()
             });
         } else {
-            lines.push("Accessibility access is missing for the app running Haarness, so no elements can be read and actions will not work. Ask the person to grant it under System Settings → Privacy & Security → Accessibility, or from Settings → Computer use in Haarness Desktop.".into());
+            lines.push("Accessibility access is missing for the app running Pengby, so no elements can be read and actions will not work. Ask the person to grant it under System Settings → Privacy & Security → Accessibility, or from Settings → Computer use in Pengby Desktop.".into());
         }
         if data["screenRecording"].as_bool() == Some(false) {
             lines.push(String::new());
-            lines.push("Screen Recording access is missing for the app running Haarness, so no screenshot was taken; rely on the element list.".into());
+            lines.push("Screen Recording access is missing for the app running Pengby, so no screenshot was taken; rely on the element list.".into());
         }
         lines.push(String::new());
         lines.push(UNTRUSTED.into());

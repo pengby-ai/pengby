@@ -12,7 +12,7 @@ provider as not connected and says why where it is connected, and connecting it 
 for that address too, after which a run gets its answer. A project C whose provider's server answers
 every request with a redirect to another port: that port is sent nothing, `haarness run` and the TUI
 say where the redirect pointed (without its user name, password or query) and the base URL that would
-reach the same API there, and the daemon log names the model list's redirect. With HAARNESS_UPGRADE_FROM naming an older Haarness binary, a key that
+reach the same API there, and the daemon log names the model list's redirect. With HAARNESS_UPGRADE_FROM naming an older Pengby binary, a key that
 binary saved for a project's provider keeps working in that project after the update, and is not sent
 to a project opened after it.
 Runs the real binary, daemon and TUI under tmux with an isolated profile.
@@ -99,7 +99,7 @@ class Redirecting(BaseHTTPRequestHandler):
 
 
 def main():
-    binary = pathlib.Path(os.environ.get("HAARNESS_BIN", "target/debug/haarness")).resolve()
+    binary = pathlib.Path(os.environ.get("HAARNESS_BIN", "target/debug/pengby")).resolve()
     root = pathlib.Path(tempfile.mkdtemp(prefix="haarness-custom-endpoint-"))
     workspace = root / "ws"
     (root / "config").mkdir(parents=True)
@@ -148,7 +148,7 @@ def main():
     command = pane_command(env, [binary, "--workspace", workspace])
     subprocess.run(["tmux", "new-session", "-d", "-x", "120", "-y", "40", "-s", session, command], check=True)
     try:
-        wait_for("The welcome picker did not open", "Welcome to Haarness")
+        wait_for("The welcome picker did not open", "Welcome to Pengby")
         keys("Escape")
         keys("/providers", literal=True)
         keys("Enter")
@@ -285,7 +285,7 @@ def main():
                     "moved-gateway": {
                         "name": "Moved gateway", "base_url": f"http://127.0.0.1:{port_r}/openai/v1",
                         "models": ["gateway-coder"], "requires_auth": False},
-                    # Names no models, so Haarness asks the server for its list.
+                    # Names no models, so Pengby asks the server for its list.
                     "moved-list": {
                         "name": "Moved list", "base_url": f"http://127.0.0.1:{port_r}/listed/v1", "requires_auth": False}}}))
             pointed = f"redirected this request to http://127.0.0.1:{port_l}/openai/v1/chat/completions."
@@ -329,7 +329,7 @@ def main():
 
         upgrade_from = os.environ.get("HAARNESS_UPGRADE_FROM")
         if upgrade_from:
-            # A profile the older Haarness made, before this one ever ran with it: a provider it added to
+            # A profile the older Pengby made, before this one ever ran with it: a provider it added to
             # project C, with a key it saved with no address.
             old = pathlib.Path(upgrade_from).resolve()
             profile = root / "upgrade"
@@ -364,7 +364,7 @@ def main():
             assert "legacy-gateway\tlegacy-gateway\t0 models\tnot authenticated" in done.stdout, done.stdout
             assert f"was not sent to http://127.0.0.1:{port_b}" in done.stderr, done.stderr
             assert not any(elsewhere.keys), elsewhere.keys
-            print("Upgrade from an older Haarness: ok")
+            print("Upgrade from an older Pengby: ok")
     finally:
         subprocess.run(["tmux", "kill-session", "-t", session], capture_output=True)
         server.shutdown()

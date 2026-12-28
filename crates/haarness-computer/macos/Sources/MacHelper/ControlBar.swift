@@ -66,7 +66,7 @@ final class ControlBar {
         }
     }
 
-    /// Resume pressed in a Haarness window: the bar shows the agent at work again, as its own Resume would, without
+    /// Resume pressed in a Pengby window: the bar shows the agent at work again, as its own Resume would, without
     /// reporting it back to the server that asked.
     func resume() {
         lock.lock()

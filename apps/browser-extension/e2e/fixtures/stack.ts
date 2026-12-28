@@ -1,6 +1,6 @@
 /**
- * The whole Haarness for Chrome stack, for real: a haarness daemon in a
- * throwaway git project, `haarness browser setup` registering the bridge in a
+ * The whole Pengby for Chrome stack, for real: a pengby daemon in a
+ * throwaway git project, `pengby browser setup` registering the bridge in a
  * throwaway Chromium profile, the built extension in that Chromium, and the
  * TypeScript SDK playing the client (tool calls, approvals, turns).
  *
@@ -12,7 +12,7 @@
  * the file it runs changes), else target/debug or target/release.
  */
 import { test as base, chromium, type BrowserContext, type Page, type Worker } from "@playwright/test";
-import { ApiError, Haarness, type BrowserToolResponse, type JsonValue, type PendingPermissionInfo, type PermissionReplyDecision, type Thread } from "@haarness/sdk";
+import { ApiError, Pengby, type BrowserToolResponse, type JsonValue, type PendingPermissionInfo, type PermissionReplyDecision, type Thread } from "@haarness/sdk";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -47,10 +47,10 @@ function output(bin: string, args: string[], env: Record<string, string>, input:
   });
 }
 
-/** The haarness binary under test, or undefined when none was built. */
+/** The pengby binary under test, or undefined when none was built. */
 export function haarnessBinary(): string | undefined {
   if (process.env.HAARNESS_BIN) return resolve(process.env.HAARNESS_BIN);
-  const built = ["target/debug/haarness", "target/release/haarness"]
+  const built = ["target/debug/pengby", "target/release/pengby"]
     .map((path) => join(repository, path))
     .filter((path) => existsSync(path))
     .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
@@ -115,7 +115,7 @@ async function launchChromium(options: {
     await browser.send("Extensions.loadUnpacked" as never, { path: extension } as never);
     await browser.detach();
   }
-  // Leave the page's JavaScript dialogs to Haarness; Playwright would dismiss them.
+  // Leave the page's JavaScript dialogs to Pengby; Playwright would dismiss them.
   context.on("dialog", () => {});
   const worker =
     context.serviceWorkers().find((candidate) => candidate.url().startsWith(`chrome-extension://${EXTENSION_ID}/`)) ??
@@ -141,7 +141,7 @@ export interface Stack {
   profile: string;
   downloads: string;
   site: TestSite;
-  api: Haarness;
+  api: Pengby;
   context: BrowserContext;
   worker: Worker;
   /** A new chat in the project. */
@@ -166,7 +166,7 @@ export interface Stack {
   connected(): Promise<void>;
   /** The extension's host, as `globalThis.haarness` in the service worker. */
   host<T>(fn: (host: any, arg: any) => T | Promise<T>, arg?: unknown): Promise<T>;
-  /** A Playwright handle on the Chrome tab behind a Haarness tab id. */
+  /** A Playwright handle on the Chrome tab behind a Pengby tab id. */
   page(tabID: string): Promise<Page>;
 }
 
@@ -187,7 +187,7 @@ export const test = base.extend<StackOptions & { stack: Stack }>({
   install: ["command-line", { option: true }],
   stack: async ({ projectConfig, install }, use, info) => {
     const bin = haarnessBinary();
-    test.skip(!bin, "Build haarness (cargo build -p haarness-cli) or set HAARNESS_BIN to run the full-stack tests.");
+    test.skip(!bin, "Build pengby (cargo build -p haarness-cli) or set HAARNESS_BIN to run the full-stack tests.");
     if (!existsSync(join(EXTENSION, "manifest.json")))
       throw new Error("Build the extension first: npm --prefix apps/browser-extension run build");
     const root = realpathSync(mkdtempSync(join(tmpdir(), "haarness-chrome-stack-")));
@@ -224,13 +224,13 @@ export const test = base.extend<StackOptions & { stack: Stack }>({
       }),
     );
     if (!setup.browsers?.some((entry: { registered: boolean }) => entry.registered))
-      throw new Error(`haarness browser setup did not register the host: ${JSON.stringify(setup)}`);
+      throw new Error(`pengby browser setup did not register the host: ${JSON.stringify(setup)}`);
     const extension: string = setup.extension?.path;
     if (!extension || !existsSync(join(extension, "manifest.json")))
-      throw new Error(`haarness browser setup did not copy the extension: ${JSON.stringify(setup)}`);
+      throw new Error(`pengby browser setup did not copy the extension: ${JSON.stringify(setup)}`);
 
     const site = await startSite();
-    let api: Haarness | undefined;
+    let api: Pengby | undefined;
     let context: BrowserContext | undefined;
     let worker: Worker | undefined;
     let daemon = false;
@@ -304,7 +304,7 @@ export const test = base.extend<StackOptions & { stack: Stack }>({
         const endpoint = JSON.parse(
           await output(bin!, ["--workspace", project, "--trust-project", "desktop"], env, '{"action":"connect"}'),
         ) as { url: string; token: string };
-        api = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+        api = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
         daemon = true;
       },
       stopDaemon() {

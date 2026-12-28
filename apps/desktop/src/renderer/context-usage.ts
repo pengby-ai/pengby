@@ -13,7 +13,7 @@ export const contextKinds = [
 const LEFT_OUT_NOTE = "<left-out-turn>\n";
 
 /** Whether a message with no turn of its own (a fork's copy) opened one: the
- * person's, or one Haarness sent to start a turn, not a reminder, a note, a
+ * person's, or one Pengby sent to start a turn, not a reminder, a note, a
  * Stop hook's feedback or steering. As the runtime groups them. */
 function opensTurn(data: ItemData) {
   if (data.type !== "user_message" || data.queued) return false;

@@ -2,7 +2,7 @@
 //!
 //! A call is stored when the model makes it and its result when it ends, so a
 //! call can be left without one: copied into a fork while it waited or ran,
-//! or cut off when Haarness stopped mid-call. Providers refuse a request that
+//! or cut off when Pengby stopped mid-call. Providers refuse a request that
 //! holds such a call, every request after it, so the store and the request
 //! builder both find them here.
 
@@ -31,7 +31,7 @@ pub fn not_run(metadata: &serde_json::Value) -> bool {
     metadata.get("notRun").and_then(serde_json::Value::as_bool) == Some(true)
 }
 
-/// The stored result of a call Haarness stopped before it finished (startup
+/// The stored result of a call Pengby stopped before it finished (startup
 /// recovery after a crash, or a shutdown the call outlived). `unfinished` in
 /// its metadata lets clients say so in a few words of their own; the model
 /// reads [`UNFINISHED_CALL_RESULT`]. A call that had not `started` is marked

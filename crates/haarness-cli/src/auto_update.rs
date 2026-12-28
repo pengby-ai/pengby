@@ -20,9 +20,9 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 /// `0`, `false`, `off` or `no` turns the background rounds off.
-pub(crate) const SWITCH: &str = "HAARNESS_AUTO_UPDATE";
+pub(crate) const SWITCH: &str = "PENGBY_AUTO_UPDATE";
 /// Seconds between rounds (default 1800, at least 60).
-pub(crate) const INTERVAL: &str = "HAARNESS_AUTO_UPDATE_INTERVAL_SECS";
+pub(crate) const INTERVAL: &str = "PENGBY_AUTO_UPDATE_INTERVAL_SECS";
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const MIN_INTERVAL: Duration = Duration::from_secs(60);
 /// After start, the first round waits this long (or the interval when it is
@@ -45,16 +45,21 @@ pub(crate) fn project_stamp(data: &Path, workspace: &Path) -> std::path::PathBuf
 }
 
 pub(crate) fn enabled() -> bool {
-    !std::env::var(SWITCH).is_ok_and(|value| {
-        matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "0" | "false" | "off" | "no"
-        )
-    })
+    // Off under either of the variable's names is off.
+    !haarness_protocol::brand::env_names(SWITCH)
+        .iter()
+        .any(|name| {
+            std::env::var(name).is_ok_and(|value| {
+                matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "0" | "false" | "off" | "no"
+                )
+            })
+        })
 }
 
 pub(crate) fn interval() -> Duration {
-    interval_from(std::env::var(INTERVAL).ok().as_deref())
+    interval_from(haarness_protocol::brand::env(INTERVAL).ok().as_deref())
 }
 
 fn interval_from(value: Option<&str>) -> Duration {
@@ -88,7 +93,7 @@ pub(crate) fn spawn(management: Arc<ManagementService>, shutdown: CancellationTo
 }
 
 /// Claims the round `stamp` stands for: `true`, with the stamp rewritten,
-/// when no Haarness process on this computer did that round within `every`.
+/// when no Pengby process on this computer did that round within `every`.
 pub(crate) fn claim(data: &Path, stamp: &Path, every: Duration, now: SystemTime) -> Result<bool> {
     fs::create_dir_all(data)?;
     let _lock = crate::desktop::editor_lock(data, "auto-update")?;

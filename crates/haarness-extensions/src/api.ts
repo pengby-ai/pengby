@@ -1,4 +1,4 @@
-/** Haarness extension API v1. Type-only: no SDK install or runtime import required. */
+/** Pengby extension API v1. Type-only: no SDK install or runtime import required. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Schema = { [key: string]: Json };
 export interface Context {

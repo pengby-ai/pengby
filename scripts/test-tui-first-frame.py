@@ -8,7 +8,7 @@ whose model lists are slow to come:
   provider point at a port that accepts connections and never answers. The
   server used to fetch the built-in providers' lists, then the configured
   ones', before it listened, each round costing its whole timeout (with
-  Haarness Cloud signed in, a third), so the TUI drew nothing for 6 s or more,
+  Pengby Cloud signed in, a third), so the TUI drew nothing for 6 s or more,
   or its launcher gave up after 8 s. Now one round of at most 3 s runs while
   the server starts, and a turn runs on the echo provider.
 - late: the only provider is a configured Anthropic-format one with no
@@ -43,7 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import e2e_scratch
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 
 
 def tmux(*args):

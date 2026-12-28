@@ -130,7 +130,7 @@ final class Dictation: VoiceSession {
                 guard status == .authorized else {
                     self.fail(status == .restricted
                       ? "Speech recognition is restricted on this Mac."
-                      : "Allow Haarness in System Settings → Privacy & Security → Speech Recognition, then try again.")
+                      : "Allow Pengby in System Settings → Privacy & Security → Speech Recognition, then try again.")
                     return
                 }
                 if argument("--file") != nil { self.recognize(); return }
@@ -138,7 +138,7 @@ final class Dictation: VoiceSession {
                     DispatchQueue.main.async {
                         guard !self.finished && !self.ending else { return }
                         if allowed { self.recognize() }
-                        else { self.fail("Allow Haarness in System Settings → Privacy & Security → Microphone, then try again.") }
+                        else { self.fail("Allow Pengby in System Settings → Privacy & Security → Microphone, then try again.") }
                     }
                 }
             }
@@ -294,7 +294,7 @@ final class AnalyzerDictation: VoiceSession {
             last = try await analyzer.analyzeSequence(from: file)
         } else {
             guard await AVCaptureDevice.requestAccess(for: .audio) else {
-                fail("Allow Haarness in System Settings → Privacy & Security → Microphone, then try again.")
+                fail("Allow Pengby in System Settings → Privacy & Security → Microphone, then try again.")
                 return
             }
             guard !ending && !finished else { return }

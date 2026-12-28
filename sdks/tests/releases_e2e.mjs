@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
-import {HaarnessCloud} from '../typescript/dist/index.js';
-const client=new HaarnessCloud({baseUrl:process.env.RELEASE_TEST_URL,token:''});
+import {PengbyCloud} from '../typescript/dist/index.js';
+const client=new PengbyCloud({baseUrl:process.env.RELEASE_TEST_URL,token:''});
 const options={headers:{'x-haarness-internal-token':process.env.HAARNESS_RELEASE_TOKEN}};
 const old=(await client.releaseHistory({channel:'preview'})).find(r=>r.current);
 let published;

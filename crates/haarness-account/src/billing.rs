@@ -122,7 +122,7 @@ impl Summary {
 }
 
 impl State {
-    /// Whether Haarness Cloud models can be paid for, as far as this snapshot says: `false` only for a
+    /// Whether Pengby Cloud models can be paid for, as far as this snapshot says: `false` only for a
     /// signed-in account whose summary says no credit can pay ([`Summary::can_pay`]). Signed out, or with
     /// billing still loading or unreadable, nothing is known and Cloud keeps its usual place.
     #[must_use]
@@ -249,7 +249,7 @@ pub fn display_credits(value: &str) -> String {
 impl State {
     pub fn lines(&self) -> Vec<String> {
         if !self.logged_in {
-            return vec!["Sign in with `haarness login` to see your plan and credits.".into()];
+            return vec!["Sign in with `pengby login` to see your plan and credits.".into()];
         }
         let mut lines = Vec::new();
         if let Some(error) = &self.error {
@@ -754,8 +754,8 @@ mod tests {
                 "accountId": "a", "accountName": "Sam", "plan": "No plan", "subscriptionStatus": null,
                 "accountStatus": "active", "includedCredits": "0.000000", "purchasedCredits": "0.000000",
                 "heldCredits": "0", "cloudUnits": "0.00", "cloudUnitsHeld": "0.00", "cancelAtPeriodEnd": false,
-                "overageOptIn": false, "billingUrl": "https://haarness.ai/app/billing",
-                "usageUrl": "https://haarness.ai/app/billing/usage", "trialAvailable": true,
+                "overageOptIn": false, "billingUrl": "https://pengby.com/app/billing",
+                "usageUrl": "https://pengby.com/app/billing/usage", "trialAvailable": true,
             });
             for (key, value) in fields.as_object().unwrap() {
                 base[key] = value.clone();
@@ -781,8 +781,8 @@ mod tests {
                 "accountId": "a", "accountName": "Sam", "plan": "No plan", "subscriptionStatus": null,
                 "accountStatus": "active", "includedCredits": "0.000000", "purchasedCredits": "0.000000",
                 "heldCredits": "0", "cloudUnits": "0.00", "cloudUnitsHeld": "0.00", "cancelAtPeriodEnd": false,
-                "overageOptIn": false, "billingUrl": "https://haarness.ai/app/billing",
-                "usageUrl": "https://haarness.ai/app/billing/usage",
+                "overageOptIn": false, "billingUrl": "https://pengby.com/app/billing",
+                "usageUrl": "https://pengby.com/app/billing/usage",
             });
             for (key, value) in fields.as_object().unwrap() {
                 base[key] = value.clone();
@@ -869,8 +869,8 @@ mod tests {
                 "accountId": "a", "accountName": "Sam", "plan": "No plan", "subscriptionStatus": null,
                 "accountStatus": "active", "includedCredits": "0.000000", "purchasedCredits": "1000.000000",
                 "heldCredits": "0", "cloudUnits": "0.00", "cloudUnitsHeld": "0.00", "cancelAtPeriodEnd": false,
-                "overageOptIn": false, "billingUrl": "https://haarness.ai/app/billing",
-                "usageUrl": "https://haarness.ai/app/billing/usage", "trialAvailable": true,
+                "overageOptIn": false, "billingUrl": "https://pengby.com/app/billing",
+                "usageUrl": "https://pengby.com/app/billing/usage", "trialAvailable": true,
                 "purchasedPays": true, "purchasedIsStarter": true,
             });
             for (key, value) in fields.as_object().unwrap() {

@@ -1,6 +1,6 @@
 /*
  * The icons a server view names for its title and rows, such as a
- * marketplace resource's. The server keeps only https addresses on Haarness
+ * marketplace resource's. The server keeps only https addresses on Pengby
  * Cloud itself, and the page's CSP loads images from nowhere else. An icon
  * that is missing or does not load leaves no box behind, and one that failed
  * is not asked for again while the app runs.

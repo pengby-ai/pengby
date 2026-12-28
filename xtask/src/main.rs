@@ -23,7 +23,7 @@ fn architecture() -> Result<()> {
     // Plain `cargo metadata` JSON: the cargo_metadata crate turns on extra
     // serde_json and semver features, which feature unification would apply
     // to the whole workspace, so `cargo test --workspace` would rebuild and
-    // relink haarness with JSON parsing the shipped binary does not have.
+    // relink pengby with JSON parsing the shipped binary does not have.
     let output =
         std::process::Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
             .args(["metadata", "--format-version", "1", "--no-deps"])

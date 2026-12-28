@@ -11,7 +11,7 @@ import uuid
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 OUT = Path(os.environ.get('HAARNESS_LIVE_EVIDENCE', REPO / 'target/runtime-reliability/live'))
 OUT.mkdir(parents=True, exist_ok=True)
 key = os.environ.get('OPENAI_API_KEY')

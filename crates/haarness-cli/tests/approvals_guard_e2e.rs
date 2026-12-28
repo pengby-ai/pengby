@@ -4,7 +4,7 @@
 //! Nor can it, or a program it leaves running, allow a waiting request, answer a question or open a terminal. The
 //! person's own client and terminal do all of that as before, and so do programs the person runs in a terminal the
 //! server opened, as in Desktop's terminal panel; a scheduled run's turn still approves its own requests, also when
-//! `haarness schedule run` starts it.
+//! `pengby schedule run` starts it.
 #![cfg(target_os = "macos")]
 
 use serde_json::{Value, json};
@@ -95,16 +95,18 @@ impl Fixture {
         )
     }
 
-    /// The Haarness command line, as the person runs it in a terminal of their own.
+    /// The Pengby command line, as the person runs it in a terminal of their own.
     fn haarness(&self) -> Command {
         self.haarness_in(&self.workspace)
     }
 
     /// [`Self::haarness`] for the project in `workspace`.
     fn haarness_in(&self, workspace: &std::path::Path) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
         for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("HAARNESS_") {
+            if name.to_string_lossy().starts_with("HAARNESS_")
+                || name.to_string_lossy().starts_with("PENGBY_")
+            {
                 command.env_remove(name);
             }
         }
@@ -138,8 +140,8 @@ impl Fixture {
     /// The same command line inside an agent's command, without the chat's variable.
     fn agent_line(&self, arguments: &str, answer: &str) -> String {
         format!(
-            "env -u HAARNESS_SESSION_ID '{}' {} {arguments} > out/{answer} 2>&1; echo \"exit $?\" >> out/{answer}\n",
-            env!("CARGO_BIN_EXE_haarness"),
+            "env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{}' {} {arguments} > out/{answer} 2>&1; echo \"exit $?\" >> out/{answer}\n",
+            env!("CARGO_BIN_EXE_pengby"),
             self.program_args()
                 .iter()
                 .map(|argument| format!("'{argument}'"))
@@ -156,7 +158,7 @@ impl Fixture {
         )
     }
 
-    /// A request from this test: a person's own client, outside Haarness.
+    /// A request from this test: a person's own client, outside Pengby.
     fn api(&self, method: &str, path: &str, body: Option<&Value>) -> Value {
         let mut command = Command::new("curl");
         command
@@ -303,8 +305,8 @@ fn only_a_person_raises_approvals_and_a_scheduled_run_still_approves_its_own() {
         fixture.agent_line(&format!("--auto -s {other} run 'hello'"), "auto.txt"),
         // A server that approves everything: refused at once, else stopped after five seconds.
         format!(
-            "( env -u HAARNESS_SESSION_ID '{}' {} --yolo serve --background-child --port 0 > out/serve.txt 2>&1 & server=$!; for _ in $(seq 50); do kill -0 $server 2>/dev/null || break; sleep 0.1; done; kill $server 2>/dev/null; wait $server; echo \"exit $?\" >> out/serve.txt )\n",
-            env!("CARGO_BIN_EXE_haarness"),
+            "( env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{}' {} --yolo serve --background-child --port 0 > out/serve.txt 2>&1 & server=$!; for _ in $(seq 50); do kill -0 $server 2>/dev/null || break; sleep 0.1; done; kill $server 2>/dev/null; wait $server; echo \"exit $?\" >> out/serve.txt )\n",
+            env!("CARGO_BIN_EXE_pengby"),
             fixture.program_args().join(" ")
         ),
         fixture.curl_line(
@@ -371,7 +373,7 @@ fn only_a_person_raises_approvals_and_a_scheduled_run_still_approves_its_own() {
     );
     assert_eq!(fixture.mode(&other), "yolo");
 
-    // A scheduled run started from the person's terminal: its runner is a program Haarness started, and its turn
+    // A scheduled run started from the person's terminal: its runner is a program Pengby started, and its turn
     // approves its own requests all the same.
     let added = fixture
         .haarness()
@@ -767,7 +769,7 @@ fn only_a_person_connects_a_browser_and_its_connections_never_reach_haarness() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let draft = Uuid::now_v7();
     let port: u16 = fixture.url.rsplit(':').next().unwrap().parse().unwrap();
-    // A listener of this test's, which is no Haarness program.
+    // A listener of this test's, which is no Pengby program.
     let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let other_port = other.local_addr().unwrap().port();
     // The tunnel's answer as it came: an id, or a refusal in plain text.
@@ -877,7 +879,7 @@ fn a_front_and_another_projects_gateway_say_who_sent_what_they_forward() {
     )
     .unwrap();
     let (second_url, second_token) = fixture.connect(&second);
-    // A front the person starts for this project: a Haarness program that listens, with no record of its own.
+    // A front the person starts for this project: a Pengby program that listens, with no record of its own.
     let mut front = fixture
         .haarness()
         .args(["serve", "--port", "0"])

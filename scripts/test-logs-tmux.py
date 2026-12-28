@@ -142,7 +142,7 @@ try:
     send("/logs export")
     until(lambda: "Logs saved to " in pane(), "/logs export did not say where it wrote")
     keep("logs-export")
-    zips = sorted(downloads.glob("haarness-logs-*.zip"))
+    zips = sorted(downloads.glob("pengby-logs-*.zip"))
     assert len(zips) == 1, zips
     with zipfile.ZipFile(zips[0]) as archive:
         text = "".join(archive.read(name).decode(errors="replace") for name in archive.namelist())
@@ -156,8 +156,8 @@ try:
     assert f"Logs saved to ~/Downloads/{zips[0].name} · path copied" in pane(), pane()
 
     send("/logs export ~/bug report/")
-    until(lambda: list((server.home / "bug report").glob("haarness-logs-*.zip")), "a typed folder was not made and used")
-    until(lambda: "Logs saved to ~/bug report/haarness-logs-" in pane(), "the typed folder's export did not finish")
+    until(lambda: list((server.home / "bug report").glob("pengby-logs-*.zip")), "a typed folder was not made and used")
+    until(lambda: "Logs saved to ~/bug report/pengby-logs-" in pane(), "the typed folder's export did not finish")
     send("/logs export picked.zip")
     until(lambda: (started_in / "picked.zip").exists(), "a relative path did not start where the TUI started")
 

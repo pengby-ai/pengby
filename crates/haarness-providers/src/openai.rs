@@ -22,7 +22,7 @@ use crate::sse::json_stream;
 
 /// The ChatGPT catalog hides models newer than the calling Codex client. A
 /// version far ahead of any release keeps the whole account catalog visible
-/// without a Haarness release per Codex build.
+/// without a Pengby release per Codex build.
 const CHATGPT_CATALOG_CLIENT_VERSION: &str = "99.0.0";
 
 pub struct OpenAiProvider {
@@ -165,7 +165,7 @@ impl OpenAiProvider {
     /// A ChatGPT subscription publishes its own catalog: the models this
     /// account may run today, the reasoning tiers each accepts, internal
     /// models kept out of pickers, and retirement notices. That list, not a
-    /// static table, decides what Haarness offers; a failed read keeps the
+    /// static table, decides what Pengby offers; a failed read keeps the
     /// last good catalog.
     async fn fetch_chatgpt_models(&self) -> Option<Vec<ModelInfo>> {
         let RequestAuth::OAuth {
@@ -298,7 +298,7 @@ impl OpenAiProvider {
             {
                 if current.refresh.is_empty() {
                     return Err(CoreError::Provider(
-                        "OpenAI login has no refresh token; run haarness auth login openai".into(),
+                        "OpenAI login has no refresh token; run pengby auth login openai".into(),
                     ));
                 }
                 // OpenAI spends a refresh token the moment it answers. A
@@ -437,7 +437,7 @@ fn effort_rank(level: &str) -> usize {
 /// automatic task delegation": `max`, with Codex handing parts of the task to
 /// agents of its own. Sent as an effort it fails every request ("Invalid
 /// value: 'ultra'"), so a person who chose the strongest level offered had
-/// every turn fail. Haarness's `max` is the same reasoning, and ultracode its
+/// every turn fail. Pengby's `max` is the same reasoning, and ultracode its
 /// own way to hand work out. `persistent`, listed for GPT-6.3 Astra, is
 /// OpenAI's persistent reasoning, which a request asks for by leaving the
 /// effort out: as an effort the transport refuses it (probed 2026-12-13), so
@@ -693,7 +693,7 @@ impl OpenAiProvider {
                 "type": "function", "name": tool.name, "description": tool.description, "parameters": tool.input_schema,
             });
             // Responses otherwise normalizes optional arguments into required fields.
-            // Preserve native/MCP schemas; Haarness validates calls before permissions.
+            // Preserve native/MCP schemas; Pengby validates calls before permissions.
             if tool.name != STRUCTURED_OUTPUT_TOOL_NAME { value["strict"] = json!(false); }
             value
         }).collect();
@@ -986,7 +986,7 @@ impl OpenAiProvider {
 }
 
 /// The version an OpenAI id names, read from its shape rather than a list so
-/// a release Haarness has not seen still lands in the right place.
+/// a release Pengby has not seen still lands in the right place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OpenAiVersion {
     /// `gpt-<major>[.<minor>]`: `gpt-6.1-sol` is 6.1, `gpt-5-1` is 5.1 and
@@ -1151,7 +1151,7 @@ pub(crate) fn preferred_models() -> Vec<ModelInfo> {
 fn supports_responses(id: &str) -> bool {
     // The OpenAI model resource exposes no capability flags. Exclude known
     // non-text families and keep everything else so new conversational model
-    // families, aliases, and user fine-tunes appear without a Haarness release.
+    // families, aliases, and user fine-tunes appear without a Pengby release.
     let unsupported = [
         "audio",
         "realtime",
@@ -1227,7 +1227,7 @@ fn chatgpt_plan_refusal(
         );
     if says("usage_not_included") {
         return Some(CoreError::ProviderUnavailable(format!(
-            "{your_plan} doesn't include Codex, which Haarness uses when you sign in with ChatGPT. Upgrade the plan at chatgpt.com/pricing, or connect OpenAI with an API key instead."
+            "{your_plan} doesn't include Codex, which Pengby uses when you sign in with ChatGPT. Upgrade the plan at chatgpt.com/pricing, or connect OpenAI with an API key instead."
         )));
     }
     if !says("usage_limit_reached") {
@@ -1369,8 +1369,7 @@ fn fitted_effort(body: &str, asked: &str) -> Option<String> {
 /// Like the other providers' errors, this one says how to connect.
 fn not_authenticated() -> CoreError {
     CoreError::Provider(
-        "OpenAI is not authenticated; run `haarness auth login openai`, or set OPENAI_API_KEY"
-            .into(),
+        "OpenAI is not authenticated; run `pengby auth login openai`, or set OPENAI_API_KEY".into(),
     )
 }
 
@@ -2681,7 +2680,7 @@ mod tests {
         ) {
             Some(haarness_core::CoreError::ProviderUnavailable(words)) => assert_eq!(
                 words,
-                "Your ChatGPT Free plan doesn't include Codex, which Haarness uses when you sign in with ChatGPT. Upgrade the plan at chatgpt.com/pricing, or connect OpenAI with an API key instead."
+                "Your ChatGPT Free plan doesn't include Codex, which Pengby uses when you sign in with ChatGPT. Upgrade the plan at chatgpt.com/pricing, or connect OpenAI with an API key instead."
             ),
             other => panic!("{other:?}"),
         }

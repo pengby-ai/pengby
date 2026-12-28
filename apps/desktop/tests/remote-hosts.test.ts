@@ -38,13 +38,13 @@ const json = (response: ServerResponse, status: number, body: unknown) => {
 };
 
 test("Cloud addresses are HTTPS, or HTTP on this computer, and a host's gateway sits under its runtime path", () => {
-  assert.equal(cloudOrigin("https://haarness.ai/"), "https://haarness.ai");
+  assert.equal(cloudOrigin("https://pengby.com/"), "https://pengby.com");
   assert.equal(cloudOrigin("http://127.0.0.1:18080/"), "http://127.0.0.1:18080");
   for (const bad of ["http://cloud.example", "https://user:pw@cloud.example", "https://cloud.example/?a=1", "ftp://cloud.example"])
     assert.throws(() => cloudOrigin(bad), /HTTPS/, bad);
   assert.equal(
-    hostRuntime("https://haarness.ai/", host),
-    `https://haarness.ai/api/v1/remote-hosts/${host}/runtime`,
+    hostRuntime("https://pengby.com/", host),
+    `https://pengby.com/api/v1/remote-hosts/${host}/runtime`,
   );
   assert.equal(hostLocationId(host, "w/1"), `host:${host}/workspaces/w%2F1`);
 });
@@ -67,7 +67,7 @@ test("one sign-in serves every request, a refused one is renewed once, and a sig
   assert.equal((await relay.credential()).token, "token-3");
   await assert.rejects(
     createRelay(async () => ({ token: "", apiUrl: "http://127.0.0.1:1" })).credential(),
-    /Sign in to Haarness/,
+    /Sign in to Pengby/,
   );
 });
 
@@ -193,30 +193,30 @@ test("a computer's projects, folders and one of its projects open through Cloud'
       assert.deepEqual(requests.slice(before), [`GET /api/v1/remote-hosts/${host}/runtime/v1/host/workspaces/w1/v1/info`]);
       // Cloud's own sentence reaches the window, which says it as everywhere.
       await assert.rejects(hostCatalog(relay, "offline", say), (error: Error) => {
-        assert.equal(errorTextLine(errorText(error)), "Your computer isn't reachable. Open Haarness on it, then try again.");
+        assert.equal(errorTextLine(errorText(error)), "Your computer isn't reachable. Open Pengby on it, then try again.");
         return true;
       });
-      await assert.rejects(hostCatalog(relay, "gone", say), /not shared with your Haarness account anymore/);
+      await assert.rejects(hostCatalog(relay, "gone", say), /not shared with your Pengby account anymore/);
       await assert.rejects(
         connectHost(relay, { host, workspace: "w1", apiUrl: "https://other.example" }, say),
-        /Sign in to the Haarness Cloud this computer was opened from/,
+        /Sign in to the Pengby Cloud this computer was opened from/,
       );
     },
   );
 });
 
 test("Cloud's refusals read as plain next steps; anything else keeps its own words", () => {
-  assert.match(hostError(new ApiError(401, "unauthorized", "no", false, null), say).message, /Sign in to Haarness/);
-  assert.match(hostError(new Error("Error: Sign in to Haarness to continue. Run `haarness login`."), say).message, /open your other computers/);
+  assert.match(hostError(new ApiError(401, "unauthorized", "no", false, null), say).message, /Sign in to Pengby/);
+  assert.match(hostError(new Error("Error: Sign in to Pengby to continue. Run `pengby login`."), say).message, /open your other computers/);
   assert.equal(hostError(new Error("Project folder is unavailable"), say).message, "Project folder is unavailable");
   // A computer that answered the relay with nothing to say could not answer;
   // what it said stays as the cause, for the log.
   const bare = new ApiError(502, "http_error", "HTTP 502", false, "");
   const failed = hostError(bare, say);
-  assert.equal(failed.message, "Your computer couldn't answer. Check that Haarness is open and up to date on it, then try again.");
+  assert.equal(failed.message, "Your computer couldn't answer. Check that Pengby is open and up to date on it, then try again.");
   assert.equal(failed.cause, bare);
   assert.equal(
-    hostError(new ApiError(502, "project_server_unavailable", "This project's Haarness server is not reachable", true, null), say).message,
-    "Your computer couldn't answer. Check that Haarness is open and up to date on it, then try again.",
+    hostError(new ApiError(502, "project_server_unavailable", "This project's Pengby server is not reachable", true, null), say).message,
+    "Your computer couldn't answer. Check that Pengby is open and up to date on it, then try again.",
   );
 });

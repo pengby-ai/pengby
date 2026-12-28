@@ -1,11 +1,11 @@
-# Haarness developer SDKs
+# Pengby developer SDKs
 
-Unpublished TypeScript and Python clients for the complete Haarness server and Cloud APIs.
-This page is for developers scripting Haarness or building on it, and for contributors who
+Unpublished TypeScript and Python clients for the complete Pengby server and Cloud APIs.
+This page is for developers scripting Pengby or building on it, and for contributors who
 change the server's routes and regenerate the clients: installation, connection, streaming,
 approvals, local servers, Cloud, and how the SDKs are generated and tested.
 
-> **User guides:** [TypeScript and Python SDKs](https://haarness.ai/docs/server/sdks), [Automate with the CLI and SDKs](https://haarness.ai/docs/cloud/cli-and-sdk).
+> **User guides:** [TypeScript and Python SDKs](https://pengby.com/docs/server/sdks), [Automate with the CLI and SDKs](https://pengby.com/docs/cloud/cli-and-sdk).
 
 The TypeScript package is private and has a publish guard. Python wheels carry
 `Private :: Do Not Upload`, which public PyPI rejects. No publishing workflow is
@@ -13,8 +13,8 @@ included. Both packages can be built, packed and installed locally.
 
 - **TypeScript:** Node.js 22+, promises, generated request/response types, fetch,
   AbortSignal cancellation, SSE async iterators, authenticated PTY WebSockets.
-- **Python:** Python 3.10+, synchronous `Haarness` and asynchronous
-  `AsyncHaarness`, generated TypedDicts/unions, HTTPX, SSE iterators, PTYs.
+- **Python:** Python 3.10+, synchronous `Pengby` and asynchronous
+  `AsyncPengby`, generated TypedDicts/unions, HTTPX, SSE iterators, PTYs.
 - **Every registered native operation:** chats/turns, steering and the queue,
   side questions, commands, goals, loops, background work, permissions/questions,
   MCP, plugins, skills, workspaces, Git review, project files and previews, PTYs,
@@ -33,28 +33,28 @@ npm ci
 npm run build
 npm pack
 # From a consuming project:
-npm install /absolute/path/to/haarness/sdks/typescript
+npm install /absolute/path/to/pengby/sdks/typescript
 ```
 
 ```sh
-python -m pip install /absolute/path/to/haarness/sdks/python
+python -m pip install /absolute/path/to/pengby/sdks/python
 # Or install an editable copy during development:
-python -m pip install -e /absolute/path/to/haarness/sdks/python
+python -m pip install -e /absolute/path/to/pengby/sdks/python
 ```
 
 The package names are `@haarness/sdk` and `haarness-sdk`; the Python import is
 `haarness_sdk`. Credentials are supplied explicitly or through
-`HAARNESS_SERVER_TOKEN`. Clients connect to a server you specify; constructing
+`PENGBY_SERVER_TOKEN`. Clients connect to a server you specify; constructing
 a client never starts or replaces a daemon.
 
 ## Connect and chat
 
-Start a server with `haarness serve` (it listens on `http://127.0.0.1:4096`).
+Start a server with `pengby serve` (it listens on `http://127.0.0.1:4096`).
 On loopback it accepts requests without credentials unless you start it with a
-token (`--token` or `HAARNESS_SERVER_TOKEN`, then sent as a bearer token) or a
-password (`--password` or `HAARNESS_SERVER_PASSWORD`). The clients send
-`HAARNESS_SERVER_TOKEN` from the environment when no token is given; for a
-password server pass `password` (and `username`, default `haarness`), and to
+token (`--token` or `PENGBY_SERVER_TOKEN`, then sent as a bearer token) or a
+password (`--password` or `PENGBY_SERVER_PASSWORD`). The clients send
+`PENGBY_SERVER_TOKEN` from the environment when no token is given; for a
+password server pass `password` (and `username`, default `pengby`), and to
 ignore an ambient token pass `auth: {type: "none"}` in TypeScript or
 `password=""` in Python. The URL is
 the server root, not `/v1`. A reverse-proxy base path is supported. Network
@@ -62,11 +62,11 @@ servers should use a password on a private network or an HTTPS tunnel; see
 [the server API](../docs/API.md) for the authentication rules.
 
 ```ts
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 
-const client = new Haarness({
+const client = new Pengby({
   baseUrl: "http://127.0.0.1:4096",
-  token: process.env.HAARNESS_SERVER_TOKEN,
+  token: process.env.PENGBY_SERVER_TOKEN,
 });
 try {
   const thread = await client.createThread({ title: "Review" });
@@ -78,9 +78,9 @@ try {
 ```
 
 ```python
-from haarness_sdk import Haarness
+from haarness_sdk import Pengby
 
-with Haarness("http://127.0.0.1:4096") as client:
+with Pengby("http://127.0.0.1:4096") as client:
     thread = client.create_thread({"title": "Review"})
     result = client.chat(thread["id"], "Inspect this repository")
     print(result["turn"]["status"], result["text"])
@@ -88,10 +88,10 @@ with Haarness("http://127.0.0.1:4096") as client:
 
 ```python
 import asyncio
-from haarness_sdk import AsyncHaarness
+from haarness_sdk import AsyncPengby
 
 async def main():
-    async with AsyncHaarness("http://127.0.0.1:4096") as client:
+    async with AsyncPengby("http://127.0.0.1:4096") as client:
         thread = await client.create_thread({"title": "Review"})
         result = await client.chat(thread["id"], "Inspect this repository")
         print(result["text"])
@@ -182,7 +182,7 @@ for approvals, and `listQuestions`/`list_questions` and
 `reject` (a person's no, which also rejects the other requests waiting in the
 conversation) or `refuse`, which is for unattended runners only: it ends that
 one request, leaves the others waiting, and the agent reads `feedback` as
-Haarness's reason rather than a person's answer; an older server rejects
+Pengby's reason rather than a person's answer; an older server rejects
 `refuse`, so fall back to `reject`. No request is automatically
 retried, including a retryable error. For a deliberate turn retry, reuse the
 same `requestId`; generating a new one requests a new turn.
@@ -272,7 +272,7 @@ happened.
 ```ts
 import { LocalServer } from "@haarness/sdk";
 const server = await LocalServer.start({
-  workspace: "/path/to/project", executable: "/path/to/haarness",
+  workspace: "/path/to/project", executable: "/path/to/pengby",
 });
 try { console.log(await server.client.info()); }
 finally { await server.close(); }
@@ -280,7 +280,7 @@ finally { await server.close(); }
 
 ```python
 from haarness_sdk import LocalServer, AsyncLocalServer
-with LocalServer.start("/path/to/project", executable="/path/to/haarness") as server:
+with LocalServer.start("/path/to/project", executable="/path/to/pengby") as server:
     print(server.client.info())
 # Async: async with await AsyncLocalServer.start(...) as server:
 ```
@@ -293,7 +293,7 @@ same chats at its own address, and closing it stops only the front; the folder's
 server is never replaced. `dataDir`/`data_dir` selects an isolated
 installation. Project configuration loads by default. Set `disableProjectConfig: true`
 (TypeScript) or `disable_project_config=True` (Python) to load only global
-configuration. The environment opt-out `HAARNESS_DISABLE_PROJECT_CONFIG=1`
+configuration. The environment opt-out `PENGBY_DISABLE_PROJECT_CONFIG=1`
 also applies. Legacy `trustProject: false` / `trust_project=False` remain
 explicit opt-outs; omitted values use the new default. The legacy server
 info field `projectTrusted` reports whether project configuration is enabled.
@@ -309,7 +309,7 @@ URLs, HTTP redirects are not followed, and PTY authentication uses headers.
 
 ## Cloud accounts, workspaces and chats
 
-`HaarnessCloud` (TypeScript/Python) and `AsyncHaarnessCloud` (Python) expose every
+`PengbyCloud` (TypeScript/Python) and `AsyncPengbyCloud` (Python) expose every
 documented Cloud operation, including account events, host relay sockets, and scoped runtime adapters.
 This includes identity/OAuth, plans and wallets, billing, API keys and model usage,
 marketplace, devices, reusable agents, workspace lifecycle and schedules.
@@ -317,7 +317,7 @@ See [Cloud methods](CLOUD-OPERATIONS.md) and [Cloud schema](cloud-openapi.json).
 Access remains governed by the server's role and scope checks; administrative
 methods in the inventory do not grant administrative privileges.
 
-Cloud marketplace resources are public or private to a Haarness account. Members
+Cloud marketplace resources are public or private to a Pengby account. Members
 can read private resources; builder, admin and owner roles can submit them. The
 Cloud SDK supports ZIP upload, Git/npm/MCP submissions, validation status, catalog
 search, versions, install manifests and authenticated binary artifact downloads.
@@ -346,10 +346,10 @@ start it. Start compute explicitly, then wait for its `observedState` to be
 `running` before connecting.
 
 ```ts
-import { HaarnessCloud } from "@haarness/sdk";
-const cloud = new HaarnessCloud({
-  baseUrl: process.env.HAARNESS_CLOUD_API_URL!,
-  token: process.env.HAARNESS_API_KEY,
+import { PengbyCloud } from "@haarness/sdk";
+const cloud = new PengbyCloud({
+  baseUrl: process.env.PENGBY_CLOUD_API_URL!,
+  token: process.env.PENGBY_API_KEY,
 });
 const workspace = cloud.workspace(workspaceId); // an existing running workspace
 try {
@@ -365,8 +365,8 @@ try {
 ```
 
 ```python
-from haarness_sdk import HaarnessCloud
-with HaarnessCloud(api_url, token=account_access_token) as cloud:
+from haarness_sdk import PengbyCloud
+with PengbyCloud(api_url, token=account_access_token) as cloud:
     workspace = cloud.workspace(workspace_id)  # already running
     try:
         chat = workspace.chats.create({"title": "Investigate"})
@@ -377,7 +377,7 @@ with HaarnessCloud(api_url, token=account_access_token) as cloud:
         workspace.close()
 ```
 
-Python async uses `AsyncHaarnessCloud`, `async with`, and awaits the same
+Python async uses `AsyncPengbyCloud`, `async with`, and awaits the same
 operations. `workspace.chats.list()` returns root chats, with native pagination
 options; `get(chatId)` selects one explicitly. Chat handles provide metadata,
 rename, archive/restore (of the chat; Cloud workspaces themselves have no archive),
@@ -393,16 +393,16 @@ keeps the create response in `created` (Python `created`), and
 `created.workspace.launch.chatId` is that chat, which `get()` reports on as
 `launch.status`. The generated `createWorkspace`/`create_workspace` makes the
 same request and returns the raw `{workspace, operation}` instead of a handle. To use a template, list/get Cloud agents and include its
-`cloudAgentId`. `HaarnessCloud()` with no address uses `HAARNESS_CLOUD_API_URL`,
-else `https://haarness.ai`, as the CLI does. Account credentials authenticate only the account
+`cloudAgentId`. `PengbyCloud()` with no address uses `PENGBY_CLOUD_API_URL`,
+else `https://pengby.com`, as the CLI does. Account credentials authenticate only the account
 API; runtime requests use short-lived attach tickets. Tickets renew before
 expiry and once after an authentication failure or a stale generation read.
 An event stream encountering a new runtime generation returns `resync_required`;
 reload snapshots before subscribing again.
 
-Supply a scoped API key through `HAARNESS_API_KEY` (which wins), or an OAuth
-account access token explicitly or through `HAARNESS_CLOUD_TOKEN`.
-`HAARNESS_SERVER_TOKEN` authenticates the local runtime. Cloud API keys can authorize both Cloud operations and inference, depending on their capabilities. OAuth code/PKCE,
+Supply a scoped API key through `PENGBY_API_KEY` (which wins), or an OAuth
+account access token explicitly or through `PENGBY_CLOUD_TOKEN`.
+`PENGBY_SERVER_TOKEN` authenticates the local runtime. Cloud API keys can authorize both Cloud operations and inference, depending on their capabilities. OAuth code/PKCE,
 refresh and device endpoints are generated methods; SDK construction does not
 log in, store secrets, or refresh an OAuth grant automatically. For long-lived
 clients, supply TypeScript `resolveAuth: async () => ({type: "bearer", token})`
@@ -445,7 +445,7 @@ router = await cloud.setRouterCredential(router.id, "openai", {
   revision: router.revision, apiKey: providerApiKey,
 });
 // Use router.routerUrl as an OpenAI-compatible client's base URL,
-// with your Haarness API key as that client's api_key.
+// with your Pengby API key as that client's api_key.
 ```
 
 ```python
@@ -471,7 +471,7 @@ The returned `routerUrl` includes `/routers/{id}/v1`; append `/models` or
 An explicit `x-haarness-router-id` header also selects a router; conflicting URL
 and header IDs fail. Usage records include `routerId` and `credentialMode`, and
 BYOK catalog prices represent zero Cloud cost. Account WebSocket events use
-`entity: "router"`. Native users can select with `haarness account --router UUID`,
+`entity: "router"`. Native users can select with `pengby account --router UUID`,
 TUI `/router`, or Desktop's Cloud router selector.
 
 ## Cloud schedules
@@ -537,7 +537,7 @@ python3 sdks/tests/server.py
 python3 sdks/generate.py
 
 # Full reproducible gate: installs locked SDK development dependencies locally
-# (needs Node.js 22+ and uv). Set HAARNESS_BIN to test an existing build.
+# (needs Node.js 22+ and uv). Set PENGBY_BIN to test an existing build.
 ./scripts/test-sdks.sh
 ```
 
@@ -559,15 +559,15 @@ stdio tools/resources/prompts, PTY IO/replay, binary profile round-trips,
 archives, commands and shutdown. Further tests cover owned server startup and
 cleanup, live event streaming, cancellation, timeout, SSE parsing/reconnect,
 URL encoding, errors, redirects and the unpublished package artifacts.
-The provider is Haarness's deterministic echo adapter and MCP uses a stdio
+The provider is Pengby's deterministic echo adapter and MCP uses a stdio
 fixture; these tests do not contact paid model services.
 
 Cloud generation imports the versioned sibling `haarness-cloud/docs/openapi.json`
-(or `$HAARNESS_CLOUD_REPO/docs/openapi.json`) and includes every operation
+(or `$PENGBY_CLOUD_REPO/docs/openapi.json`) and includes every operation
 without a route allowlist. Copy the updated document to `sdks/cloud-openapi.json`
 before regeneration; `generate.py` refuses to run while the two differ. To check
 the native SDK alone against a sibling that has moved on, point
-`HAARNESS_CLOUD_REPO` at a folder without one.
+`PENGBY_CLOUD_REPO` at a folder without one.
 Contract tests cover every Cloud HTTP operation in TypeScript and Python sync/async,
 including form encoding, manual redirects and binary responses. Live fixture
 journeys in `sdks/tests/cloud_e2e.py` (sync/async) and `cloud_ts_e2e.mjs` exercise
@@ -579,8 +579,8 @@ The paid-provider/tmux scenario is opt-in: `scripts/test-cloud-tools-live.py`.
 ### API key capabilities and lifecycle
 
 Use the same `hck_` API key as the Cloud SDK `token` and an OpenAI-compatible model client's
-`api_key`, with the returned `routerUrl` as its base URL. Cloud SDKs also read `HAARNESS_API_KEY`
-(before the legacy `HAARNESS_CLOUD_TOKEN`); explicit `token` takes precedence. Keys cannot
+`api_key`, with the returned `routerUrl` as its base URL. Cloud SDKs also read `PENGBY_API_KEY`
+(before the legacy `PENGBY_CLOUD_TOKEN`); explicit `token` takes precedence. Keys cannot
 manage other keys: creation, update, rotation and revocation require an owner/admin sign-in.
 The generated API includes key list/create/update/rotate/revoke and self-context methods.
 Grant `models:read` for discovery, `models:invoke` for inference, and appropriate `workspaces`,
@@ -591,14 +591,14 @@ Expired or revoked keys fail; SDKs never implicitly replace them with OAuth cred
 
 ### Releases and inference
 
-`HaarnessCloud` includes current/product manifests, release history, artifact and
+`PengbyCloud` includes current/product manifests, release history, artifact and
 platform downloads, and the installer scripts. Download methods return bytes; verify
 SHA-256 against the manifest before running them. Operator-only upload, publish,
 promote and withdraw methods require `x-haarness-internal-token` in request options.
 Uploads require `x-content-sha256` and `content-length`; ordinary API keys cannot publish.
 
-Use `HaarnessRouter({baseUrl, token})` in TypeScript, or
-`HaarnessRouter(base_url, token=...)` / `AsyncHaarnessRouter` in Python. Pass the
+Use `PengbyRouter({baseUrl, token})` in TypeScript, or
+`PengbyRouter(base_url, token=...)` / `AsyncPengbyRouter` in Python. Pass the
 Cloud router URL ending in `/v1`, including `/routers/{id}/v1` for a named router.
 `models`, `chatCompletions` / `chat_completions`, and `streamChatCompletions` /
 `stream_chat_completions` cover model discovery and JSON/SSE inference. Provider

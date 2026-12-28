@@ -3,12 +3,12 @@ import { cancelled } from "./error-text";
 import { errorLine, t } from "./i18n";
 
 /**
- * Remote access: whether this whole computer can be reached from Haarness
- * Cloud, so the Haarness app on a phone and any browser signed in to the
+ * Remote access: whether this whole computer can be reached from Pengby
+ * Cloud, so the Pengby app on a phone and any browser signed in to the
  * same account open its projects, chats, files and terminal. The title bar's
  * control turns it on and off. It belongs to the account, so there is no
  * code or link to pass on; `/remote-control` shares a single chat instead.
- * Haarness runs the connector; this module reads and changes its state.
+ * Pengby runs the connector; this module reads and changes its state.
  */
 export type AccessState = "signed_out" | "off" | "connecting" | "on";
 export interface Access {
@@ -143,7 +143,7 @@ async function change(to: "on" | "off", notify: Notify) {
   if (access.error) return void notify(access.error, "blocked");
   if (to === "off") return void notify(t("Remote access is off"));
   notify(
-    t("Remote access is on. Open {computer} from Haarness on your phone or any browser.", {
+    t("Remote access is on. Open {computer} from Pengby on your phone or any browser.", {
       computer: access.computer ?? t("This computer"),
     }),
   );

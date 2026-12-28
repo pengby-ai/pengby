@@ -16,7 +16,7 @@ export class BrowserCodeError extends Error {
 }
 
 // Hints that name where a page's traffic goes and what the user can see. The
-// Haarness browser loads sites through the connected server inside the
+// Pengby browser loads sites through the connected server inside the
 // Desktop window; Chrome loads them on the user's own computer and network.
 const hints = {
   haarness: {
@@ -26,7 +26,7 @@ const hints = {
       "The connected server could not resolve the hostname. Check the URL spelling and the server's DNS/network connection.",
     tls: "The desktop rejected the site's TLS connection. Ask the user to fix the certificate or trust configuration; do not bypass certificate checks.",
     network:
-      "The site failed to load through the connected server. Check its URL/network and the Haarness connection before retrying; inspect the current tab first.",
+      "The site failed to load through the connected server. Check its URL/network and the Pengby connection before retrying; inspect the current tab first.",
     capture:
       "Chromium could not capture a rendered frame. Call browser.tabs.focus({tabID}) and keep the desktop window visible. If it is already visible, report the capture failure instead of repeating it unchanged.",
     unsupported:
@@ -43,7 +43,7 @@ const hints = {
     capture:
       "Chrome could not capture a rendered frame. Call browser.tabs.focus({tabID}) first. If the tab is already showing, report the capture failure instead of repeating it unchanged.",
     unsupported:
-      "Chrome does not support or allow this operation for Haarness. Report it; do not retry unchanged or disable browser security.",
+      "Chrome does not support or allow this operation for Pengby. Report it; do not retry unchanged or disable browser security.",
   },
 } satisfies Record<Browser.BrowserName, Record<string, string>>;
 

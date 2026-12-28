@@ -1,5 +1,5 @@
 /**
- * Interface text. English strings are the keys, exactly as in Haarness Desktop
+ * Interface text. English strings are the keys, exactly as in Pengby Desktop
  * and the TUI (`locales/*.json` at the repository root); the build writes the
  * subset this extension uses to `locales/<code>.json` inside the extension.
  * The extension starts in English and never guesses the language from the

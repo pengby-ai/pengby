@@ -18,7 +18,7 @@ import time
 import e2e_scratch
 import e2e_tmux
 
-binary = pathlib.Path(os.environ.get("HAARNESS_BIN", "target/debug/haarness")).resolve()
+binary = pathlib.Path(os.environ.get("HAARNESS_BIN", "target/debug/pengby")).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix="haarness-reasoning-default-")).resolve()
 workspace = root / "workspace"
 (workspace / ".haarness").mkdir(parents=True)

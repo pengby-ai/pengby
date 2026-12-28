@@ -123,7 +123,7 @@ test("a picked page element is a chip that reads as page data and survives stora
     assert.deepEqual(readContext([broken]), []);
   const prompt = promptWithContext("Make this bigger", items);
   assert.ok(prompt.startsWith("Make this bigger\n\n<details>\n<summary>Page element: button#save.primary “Save &lt;changes&gt;” (snapshot)</summary>\n\n"));
-  assert.match(prompt, /in the Haarness browser \(tab tab_0{8}-/);
+  assert.match(prompt, /in the Pengby browser \(tab tab_0{8}-/);
   assert.match(prompt, /- Page: http:\/\/localhost:3000\/settings\n- Selector: "#save"\n- Size: 120×32 px\n- Name: "Save <changes>"\n/);
   // The HTML is fenced longer than any backticks inside it.
   assert.match(prompt, /````html\n<button id="save">Save ```changes```<\/button>\n````\n\n<\/details>$/);

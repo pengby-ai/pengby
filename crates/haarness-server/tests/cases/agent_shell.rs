@@ -1,7 +1,7 @@
 //! A command the agent runs says it is an agent's and names the chat it runs
 //! for; a person's own `!` command does not. These run in this test process,
 //! whose environment is the server's: an `AI_AGENT` set there (the test run's
-//! own agent) is an outer marker and is kept. A stale `HAARNESS_SESSION_ID`
+//! own agent) is an outer marker and is kept. A stale `PENGBY_SESSION_ID`
 //! there is covered by the shell module's tests, in a process of their own.
 use super::*;
 use haarness_core::{HookCall, HookDecision, HookPort, PermissionDecision, PermissionRule};
@@ -32,7 +32,10 @@ fn marked(thread: ThreadId) -> String {
     let outer = std::env::var("AI_AGENT")
         .ok()
         .filter(|value| !value.is_empty());
-    format!("1|1|{}|{thread}", outer.as_deref().unwrap_or("haarness"))
+    format!(
+        "1|1|{}|{thread}",
+        outer.as_deref().unwrap_or(haarness_core::AI_AGENT_VALUE)
+    )
 }
 
 /// What a person's own command shows with [`SHOW`]: this process's own

@@ -36,7 +36,7 @@ import e2e_scratch
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve()
 
 root = Path(tempfile.mkdtemp(prefix="haarness-background-commands-")).resolve()
 home, workspace = root / "home", root / "workspace"
@@ -241,7 +241,7 @@ try:
     detached = subprocess.run(args + ["run", tool("bash", {"command": "sleep 30", "run_in_background": True})],
                               env=env, capture_output=True, text=True, timeout=120)
     assert detached.returncode == 0, detached.stderr
-    assert "1 background command keeps running on the Haarness server." in detached.stderr, detached.stderr
+    assert "1 background command keeps running on the Pengby server." in detached.stderr, detached.stderr
     ok("haarness run --wait-background waits for the command and prints what follows")
 
     # run limits

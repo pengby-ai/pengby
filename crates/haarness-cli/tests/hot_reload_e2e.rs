@@ -72,7 +72,7 @@ async fn capability_management_disables_execution_and_survives_restart() {
     );
     assert!(
         workspace
-            .join(".haarness/skills/live-proof/SKILL.md")
+            .join(".pengby/skills/live-proof/SKILL.md")
             .exists()
     );
     let catalog: Value = manage(json!({"action":"list"}))
@@ -147,11 +147,11 @@ async fn wait_until_listening(address: SocketAddr) {
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    panic!("Haarness did not listen on {address}");
+    panic!("Pengby did not listen on {address}");
 }
 
 fn server_command(workspace: &Path, data: &Path, home: &Path, address: SocketAddr) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
     command
         .arg("--workspace")
         .arg(workspace)
@@ -314,7 +314,7 @@ async fn reloads_runtime_assets_atomically_and_defers_while_a_turn_is_active() {
     let address = unused_address().await;
     let child = server_command(&workspace, &data, &home, address)
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     wait_until_listening(address).await;
     let client = Client::new();
 
@@ -701,7 +701,7 @@ async fn unchanged_sources_neither_reload_nor_respawn_mcp_servers() {
     let address = unused_address().await;
     let mut process = server_command(&workspace, &data, &home, address)
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     wait_until_listening(address).await;
     let client = Client::new();
     wait_for_mcp_status(&client, address, "counter", "connected").await;
@@ -771,7 +771,7 @@ async fn open_terminals_survive_configuration_reloads() {
     let address = unused_address().await;
     let mut process = server_command(&workspace, &data, &home, address)
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     wait_until_listening(address).await;
     let client = Client::new();
     let created: Value = client
@@ -857,7 +857,7 @@ async fn a_reload_does_not_wait_for_a_provider_slow_to_list_its_models() {
     let mut process = server_command(&workspace, &data, &home, address)
         .env("SLOWLIST_KEY", "fixture-key")
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     wait_until_listening(address).await;
     // It listens before it starts, which waits a few seconds for the lists:
     // an answer means it has started, and its reloads are watched.
@@ -882,7 +882,7 @@ async fn a_reload_does_not_wait_for_a_provider_slow_to_list_its_models() {
 }
 
 /// A reload once replaced every provider, its loaded model list with it: a
-/// provider with no built-in list (Haarness Cloud) had none until it was
+/// provider with no built-in list (Pengby Cloud) had none until it was
 /// fetched again, and a read meanwhile waited for that. A provider defined
 /// as before keeps the list it has.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -945,7 +945,7 @@ async fn a_reload_keeps_the_model_list_of_a_provider_defined_as_before() {
     let mut process = server_command(&workspace, &data, &home, address)
         .env("LISTED_KEY", "fixture-key")
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     wait_until_listening(address).await;
     let client = Client::new();
     let listed = |providers: &Value| {
@@ -1010,7 +1010,7 @@ async fn a_reload_keeps_the_mcp_servers_a_client_configured() {
     let address = unused_address().await;
     let mut process = server_command(&workspace, &data, &home, address)
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     wait_until_listening(address).await;
     let client = Client::new();
     let post = |path: String, body: Value| {

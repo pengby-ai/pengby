@@ -235,7 +235,7 @@ fn syntax_set() -> &'static syntect::parsing::SyntaxSet {
     SET.get_or_init(syntect::parsing::SyntaxSet::load_defaults_newlines)
 }
 
-/// Build a syntect theme whose scope colors are the five haarness roles.
+/// Build a syntect theme whose scope colors are the five pengby roles.
 fn role_theme(theme: &Theme) -> syntect::highlighting::Theme {
     use syntect::highlighting::{
         ScopeSelectors, StyleModifier, Theme as SyntectTheme, ThemeItem, ThemeSettings,

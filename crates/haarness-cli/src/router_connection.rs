@@ -79,7 +79,7 @@ async fn probe(url: &str, key: &str) -> Result<Option<usize>> {
     if !key.is_empty() {
         request = request.bearer_auth(key);
     }
-    let mut response = request.send().await.map_err(|_| anyhow::anyhow!("Router unreachable from this Haarness server. Check the address and that the router is running."))?;
+    let mut response = request.send().await.map_err(|_| anyhow::anyhow!("Router unreachable from this Pengby server. Check the address and that the router is running."))?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         if key.is_empty() {
             return Ok(None);
@@ -163,7 +163,7 @@ pub(crate) async fn connect(
         suffix += 1;
     };
     let name = if request.name.trim().is_empty() {
-        "Haarness Router"
+        "Pengby Router"
     } else {
         request.name.trim()
     }

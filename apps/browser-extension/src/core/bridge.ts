@@ -1,5 +1,5 @@
 /**
- * The native port to `haarness browser native-host`. The service worker is the
+ * The native port to `pengby browser native-host`. The service worker is the
  * only place that opens it (a second port would start a second bridge that
  * replaces the first on every server). An open port keeps the worker alive;
  * when it closes the worker retries on a timer, and a one-minute alarm wakes a

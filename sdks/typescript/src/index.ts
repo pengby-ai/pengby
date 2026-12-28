@@ -21,7 +21,7 @@ export interface ChatResult {
   items: Item[];
   text: string;
 }
-export class Haarness extends Api {
+export class Pengby extends Api {
   /** Server-owned management forms; raw domain operations use manageResource or the dedicated helpers. */
   managementView(resource: string, body: import("./types.js").JsonValue, options: RequestOptions = {}): Promise<import("./types.js").ManagementView> {
     return this.request("POST", `/v1/manage/${this.segment(resource)}`, { body, timeoutMs: 180_000, ...options });
@@ -37,9 +37,9 @@ export class Haarness extends Api {
   }
 
   /** Bind every runtime endpoint to a workspace returned by hostOpen/hostProjects. */
-  workspace(id: string): Haarness {
+  workspace(id: string): Pengby {
     const headers = () => this.headers();
-    return new class extends Haarness {
+    return new class extends Pengby {
       protected override headers() { return headers(); }
     }({baseUrl:this.url(`/v1/host/workspaces/${this.segment(id)}`), fetch:this.fetcher, timeoutMs:this.timeoutMs});
   }
@@ -145,7 +145,7 @@ export class Haarness extends Api {
   async connectBrowserHost(id: string, query: {version?: 1 | 2} = {version: 2}, options: RequestOptions = {}): Promise<JsonSocket> {
     return JsonSocket.connect(this.url(`/v1/threads/${this.segment(id)}/browser/host`, query).replace(/^http/, "ws"), {...await this.headers(), ...options.headers}, this.signal(options.signal), options.timeoutMs ?? this.timeoutMs);
   }
-  /** Haarness for Chrome's bridge: one Chrome profile serving every chat on this server. Send `hello` first. */
+  /** Pengby for Chrome's bridge: one Chrome profile serving every chat on this server. Send `hello` first. */
   async connectBrowserExtensionHost(query: {version?: 1} = {version: 1}, options: RequestOptions = {}): Promise<JsonSocket> {
     return JsonSocket.connect(this.url("/v1/browser/extension/host", {version: 1, ...query}).replace(/^http/, "ws"), {...await this.headers(), ...options.headers}, this.signal(options.signal), options.timeoutMs ?? this.timeoutMs);
   }
@@ -229,3 +229,5 @@ export async function attachments(paths: string[]): Promise<string[]> {
 export * from "./cloud.js";
 
 export * from "./router.js";
+/** The former name of `Pengby`, for code written with it. */
+export { Pengby as Haarness };

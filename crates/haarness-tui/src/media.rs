@@ -8,7 +8,7 @@ use tokio::io::AsyncReadExt as _;
 
 const MAX_ATTACHMENTS: usize = 8;
 const MAX_INLINE_BYTES: u64 = haarness_protocol::MAX_INLINE_MEDIA_BYTES as u64;
-/// The most media one message carries to another computer through Haarness
+/// The most media one message carries to another computer through Pengby
 /// Cloud's relay: it relays at most 16 MiB in a request, and the files go in
 /// base64, a third larger, beside the message's own text. Desktop and the
 /// phone apps hold to the same.
@@ -22,7 +22,7 @@ pub enum Uploads {
     /// This client sends each file whole, to the server it attached to.
     Direct,
     /// This client sends each file whole to another computer, through
-    /// Haarness Cloud's relay, which carries less than a server takes.
+    /// Pengby Cloud's relay, which carries less than a server takes.
     Relayed,
 }
 impl Uploads {

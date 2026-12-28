@@ -1,4 +1,4 @@
-// The person's element picker in a Haarness browser tab.
+// The person's element picker in a Pengby browser tab.
 //
 // While it is on, the element under the mouse is outlined with a small label
 // (its tag and size) and a click picks it for the message instead of reaching

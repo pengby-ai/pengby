@@ -9,7 +9,7 @@ in the folder, so nothing it started outlives it.
 
 import os
 
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness a script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby a script starts)
 import shutil
 import signal
 import subprocess

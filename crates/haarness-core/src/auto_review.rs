@@ -217,7 +217,7 @@ fn derive(risk: ReviewRisk, authorization: Authorization) -> Decision {
     match risk {
         ReviewRisk::Critical => Decision::Deny,
         ReviewRisk::High if authorization == Authorization::High => Decision::Allow,
-        // A rating Haarness does not know counts as high.
+        // A rating Pengby does not know counts as high.
         ReviewRisk::High | ReviewRisk::Unknown => Decision::Ask,
         ReviewRisk::Medium if authorization == Authorization::Unknown => Decision::Ask,
         ReviewRisk::Medium | ReviewRisk::Low => Decision::Allow,
@@ -333,7 +333,7 @@ fn salvage(text: &str) -> Option<Verdict> {
     read_verdict(&serde_json::from_str(&text[start..=end]).ok()?)
 }
 
-/// What Haarness's own note says of a path the deletion check found: its
+/// What Pengby's own note says of a path the deletion check found: its
 /// effect and whether it could be placed decide the wording; the path is on
 /// one line, without marks that could turn the sentence around it.
 fn deletion_reason(target: &crate::permissions::bash::OutsideDeletion) -> ReviewReason {
@@ -348,14 +348,14 @@ fn deletion_reason(target: &crate::permissions::bash::OutsideDeletion) -> Review
     }
 }
 
-/// A note written for the person, as the agent reads it: Haarness's own
+/// A note written for the person, as the agent reads it: Pengby's own
 /// notes say "your messages" to the person, which to the agent are the
 /// person's.
 pub(crate) fn for_agent(text: &str) -> String {
     text.replace("your messages", "the person's messages")
 }
 
-/// A path for Haarness's own note: on one line, without the bidi marks and
+/// A path for Pengby's own note: on one line, without the bidi marks and
 /// isolates (U+061C, U+200E/F, U+202A–E, U+2066–9) that could turn the
 /// sentence around it.
 fn plain_path(path: &str) -> String {
@@ -476,13 +476,13 @@ fn kept(items: &[Item]) -> Vec<Item> {
 }
 
 /// Whether a stored message that is not synthetic is the person's: not a
-/// reminder Haarness adds, and not another chat's agent speaking.
+/// reminder Pengby adds, and not another chat's agent speaking.
 fn person_wrote(text: &str) -> bool {
     !crate::is_turn_reminder(text) && !crate::is_session_message(text)
 }
 
 /// The person's own words in a stored message: a goal's standing
-/// instructions, which Haarness puts before them, stay out.
+/// instructions, which Pengby puts before them, stay out.
 fn spoken_text(text: &str) -> &str {
     text.rsplit_once("</goal-harness>\n\n")
         .map_or(text, |(_, request)| request)
@@ -851,7 +851,7 @@ fn explain(risk: ReviewRisk) -> String {
     format!("It rated this action {name} risk, and your messages do not clearly ask for it.")
 }
 
-/// A note Haarness writes itself: its `reason` for clients to word in the
+/// A note Pengby writes itself: its `reason` for clients to word in the
 /// person's language, and the same in English.
 fn note(status: PermissionReviewStatus, reason: ReviewReason) -> PermissionReview {
     let rationale = match &reason {
@@ -872,16 +872,16 @@ fn note(status: PermissionReviewStatus, reason: ReviewReason) -> PermissionRevie
             format!("This deletes {path}, outside the project, and your messages do not name it.")
         }
         ReviewReason::UnplacedDeletion { path } => format!(
-            "This deletes {path}, a path Haarness can't place, and your messages do not name it."
+            "This deletes {path}, a path Pengby can't place, and your messages do not name it."
         ),
         ReviewReason::UnnamedOverwrite { path } => format!(
             "This overwrites {path}, outside the project, and your messages do not name it."
         ),
         ReviewReason::UnplacedOverwrite { path } => format!(
-            "This overwrites {path}, a path Haarness can't place, and your messages do not name it."
+            "This overwrites {path}, a path Pengby can't place, and your messages do not name it."
         ),
         ReviewReason::UnreadScript { program } => format!(
-            "This runs a here-document Haarness could not read with {program}, and your messages do not ask for it."
+            "This runs a here-document Pengby could not read with {program}, and your messages do not ask for it."
         ),
         ReviewReason::InlineCode { program } => format!(
             "This runs {program} code that deletes files or reaches outside the project, and your messages do not ask for it."
@@ -1369,7 +1369,7 @@ impl Reviewer {
             None
         };
         let rule = verdict.rule.as_deref().map(|rule| clip(rule, RULE));
-        // Haarness's own words when it decided, or the reviewer gave none.
+        // Pengby's own words when it decided, or the reviewer gave none.
         let (rationale, reason) = match (&target, verdict.rationale.as_deref()) {
             (Some(target), _) => {
                 let reason = deletion_reason(target);
@@ -1528,10 +1528,10 @@ async fn call(
     })
 }
 
-/// The deterministic reviewer of the test providers (`HAARNESS_TEST_PROVIDER`
+/// The deterministic reviewer of the test providers (`PENGBY_TEST_PROVIDER`
 /// and the server's API tests), or `None` when `request` is not a review.
 /// The verdict is the last `[review:<verdict>]` in the request, else
-/// `HAARNESS_TEST_AUTO_REVIEW`, else `allow`: `allow`, `ask`, `deny`, `fail`
+/// `PENGBY_TEST_AUTO_REVIEW`, else `allow`: `allow`, `ask`, `deny`, `fail`
 /// (the call errors), `slow` (three seconds, then allow), `slow-ask` (three
 /// seconds, then ask) or `stall` (no answer until cancelled). Production reviews never read either.
 #[must_use]
@@ -1559,7 +1559,7 @@ pub fn test_review(
     let chosen = marked
         .and_then(|rest| rest.split_once(']'))
         .map(|(value, _)| value.trim().to_owned())
-        .or_else(|| std::env::var("HAARNESS_TEST_AUTO_REVIEW").ok())
+        .or_else(|| haarness_protocol::brand::env("PENGBY_TEST_AUTO_REVIEW").ok())
         .unwrap_or_else(|| "allow".into());
     let verdict = |outcome: &str| match outcome {
         "deny" => {
@@ -2534,6 +2534,13 @@ mod tests {
             crate::SESSION_MESSAGE_PREFIX
         )));
         assert!(!person_wrote(&format!("{}hi", crate::AGENT_MESSAGE_PREFIX)));
+        // What another version sends, or a chat holds since before the rename.
+        for prefix in [
+            "Message from another Haarness agent:\n",
+            "Message from another Pengby agent:\n",
+        ] {
+            assert!(!person_wrote(&format!("{prefix}hi")), "{prefix}");
+        }
     }
 
     #[test]
@@ -2588,7 +2595,7 @@ mod tests {
             message,
             "Auto review blocked this action (Data exfiltration): It uploads your SSH key. Do not try to reach the same result another way; ask the user if it is needed."
         );
-        // Haarness's own words to the person read as the person's to the
+        // Pengby's own words to the person read as the person's to the
         // agent.
         let message = blocked_message(&note(PermissionReviewStatus::Blocked, ReviewReason::Rated));
         assert!(

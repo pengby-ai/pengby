@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Computer use for Haarness agents on macOS: the native helper, its settings and the mac_* tools"
+description = "Computer use for Pengby agents on macOS: the native helper, its settings and the mac_* tools"
 
 [dependencies]
 async-trait.workspace = true

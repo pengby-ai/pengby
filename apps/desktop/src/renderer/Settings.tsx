@@ -236,7 +236,7 @@ export function Settings() {
               </For>
             </nav>
           </Show>
-          <span class="small muted">Haarness {app.state.version}</span>
+          <span class="small muted">Pengby {app.state.version}</span>
         </aside>
         <div class="settings-main">
           <header>
@@ -285,7 +285,7 @@ export function Settings() {
                 fallback={
                   <Empty
                     title={t("Open project first.")}
-                    detail={t("Runtime settings belong to the selected Haarness installation.")}
+                    detail={t("Runtime settings belong to the selected Pengby installation.")}
                   />
                 }
               >
@@ -655,7 +655,7 @@ function recordChord(event: KeyboardEvent, platform: string) {
     key,
   ].filter(Boolean).join("+");
 }
-/** Show and hide Haarness from any app: a switch, off by default, and the
+/** Show and hide Pengby from any app: a switch, off by default, and the
  * combination, recorded like the other shortcuts. */
 function GlobalShortcutRows() {
   const app = useApp();
@@ -681,13 +681,13 @@ function GlobalShortcutRows() {
   return (
     <>
       <Row
-        title="Show and hide Haarness from any app"
-        description="Brings Haarness to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination."
+        title="Show and hide Pengby from any app"
+        description="Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination."
       >
         <input
           type="checkbox"
           role="switch"
-          aria-label={t("Show and hide Haarness from any app")}
+          aria-label={t("Show and hide Pengby from any app")}
           checked={value().enabled}
           onChange={(event) => {
             const enabled = event.currentTarget.checked;
@@ -808,7 +808,7 @@ function Servers() {
             description={
               item.url ??
               (item.cloud
-                ? "Cloud workspaces in your Haarness account"
+                ? "Cloud workspaces in your Pengby account"
                 : "Local projects on this computer")
             }
           >
@@ -886,7 +886,7 @@ function Computers() {
       when={computers.status !== "signed-out"}
       fallback={
         <div class="settings-computers-note settings-computers-signed-out" data-setting="Your computers">
-          <p>{t("Sign in to Haarness to open your other computers here.")}</p>
+          <p>{t("Sign in to Pengby to open your other computers here.")}</p>
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent("haarness:account"))}
@@ -902,8 +902,8 @@ function Computers() {
           <h3>{t("Your computers")}</h3>
           <p>
             {splitAround(
-              t("Open a computer you share with {command}, through Haarness Cloud. Its prompts, tools and terminals run there."),
-              () => <code>haarness remote enable</code>,
+              t("Open a computer you share with {command}, through Pengby Cloud. Its prompts, tools and terminals run there."),
+              () => <code>pengby remote enable</code>,
               "{command}",
             )}
           </p>
@@ -933,7 +933,7 @@ function Computers() {
           <p class="settings-computers-note">
             {splitAround(
               t("No other computers yet. Run {command} on one to open it here."),
-              () => <code>haarness remote enable</code>,
+              () => <code>pengby remote enable</code>,
               "{command}",
             )}
           </p>
@@ -1112,7 +1112,7 @@ function Providers() {
             <p class="muted">
               {connected().length
                 ? app.state.connection?.remote
-                  ? t("Sign in to another provider or add a key. Keys stay on this Haarness server.")
+                  ? t("Sign in to another provider or add a key. Keys stay on this Pengby server.")
                   : t("Sign in to another provider or add a key. Keys stay on this computer.")
                 : t("Sign in with a ChatGPT subscription, or paste an API key from OpenAI, Anthropic, Google and more.")}
             </p>
@@ -1131,7 +1131,7 @@ function Providers() {
           <Show when={local()}>
             <button onClick={() => setAdding(true)}>{t("Add custom provider")}</button>
             <button onClick={() => setAddingRouter(true)}>
-              {t("Connect Haarness Router")}
+              {t("Connect Pengby Router")}
             </button>
           </Show>
         </div>
@@ -1175,14 +1175,14 @@ function Providers() {
                   </p>
                 </div>
                 <div class="toolbar">
-                  {/* Haarness Cloud is the Haarness account, not a stored key:
+                  {/* Pengby Cloud is the Pengby account, not a stored key:
                       "Disconnect" removed nothing and "Reconnect" opened a
                       picker that leaves Cloud out, so both go to the account. */}
                   <Show
                     when={provider.id !== "haarness"}
                     fallback={
                       <button data-search-focus onClick={() => window.dispatchEvent(new Event("haarness:account"))}>
-                        {provider.authenticated ? t("Haarness account") : t("Sign in to Haarness")}
+                        {provider.authenticated ? t("Pengby account") : t("Sign in to Pengby")}
                       </button>
                     }
                   >
@@ -1364,7 +1364,7 @@ const assetCopy = {
     about: "Skills are instructions and files an agent loads when a task calls for them.",
     create: "Create skill",
     empty: "No skills yet",
-    emptyDetail: "Teach Haarness a workflow once, and it will use it whenever it fits.",
+    emptyDetail: "Teach Pengby a workflow once, and it will use it whenever it fits.",
     removeProject: "Remove this custom skill from this project?",
     removeAll: "Remove this custom skill from all projects?",
   },
@@ -1752,7 +1752,7 @@ function Mcp(props: { cli: Cli }) {
         servers.map((server) => server.name),
       ).catch(() => undefined);
   }
-  // A server of the system folder, which Haarness lists but never changes.
+  // A server of the system folder, which Pengby lists but never changes.
   const fromSystem = (server: T.McpServerInfo) => server.scope === "system";
   createEffect(() => {
     app.state.catalogVersion;
@@ -1902,7 +1902,7 @@ function Mcp(props: { cli: Cli }) {
       <Show when={!rows().length}>
         <Empty
           title={t("Connect your tools.")}
-          detail={t("MCP servers bring external tools, resources and prompts into Haarness.")}
+          detail={t("MCP servers bring external tools, resources and prompts into Pengby.")}
         />
       </Show>
     </>
@@ -1912,7 +1912,7 @@ function Mcp(props: { cli: Cli }) {
 interface PluginMarketplace {
   name: string;
   path: string;
-  /** A Git clone Haarness fetches, or a folder it reads as it is. Servers
+  /** A Git clone Pengby fetches, or a folder it reads as it is. Servers
    * before this field list neither, and get no controls. */
   type?: "git" | "folder";
   /** A Git one's address ends in `#<ref>` when it follows that branch or tag. */
@@ -2422,7 +2422,7 @@ function Profiles(props: { cli: Cli }) {
                       : []),
                   ],
                   {
-                    description: t("Profiles are shared through the catalog of a Haarness server you run. Enter its address; Haarness signs in with the token in HAARNESS_PROFILE_TOKEN."),
+                    description: t("Profiles are shared through the catalog of a Pengby server you run. Enter its address; Pengby signs in with the token in PENGBY_PROFILE_TOKEN."),
                     submit: t(item.label),
                     danger: item.command === "delete",
                   },
@@ -2453,7 +2453,7 @@ function About() {
   return (
     <>
       <Wordmark class="about-mark" />
-      <p>Haarness {app.state.version}</p>
+      <p>Pengby {app.state.version}</p>
       <p class="muted">{t("A place for your projects and chats.")}</p>
       <UpdateSettings />
       <Show when={app.state.connection && !app.state.connection.remote}>

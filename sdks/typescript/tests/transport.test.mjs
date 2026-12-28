@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Haarness, ApiError, TransportError, attachments } from "../dist/index.js";
+import { Pengby, ApiError, TransportError, attachments } from "../dist/index.js";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,7 +22,7 @@ test("media accepts larger files and enforces the twenty MiB aggregate boundary"
 
 test("path/query encoding, null resets, binary transport and typed errors", async () => {
   let calls = [];
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: "http://localhost:8080",
     token: "fixture-token",
     fetch: async (url, init) => {
@@ -68,7 +68,7 @@ test("path/query encoding, null resets, binary transport and typed errors", asyn
 test("SSE handles UTF-8/CRLF chunk boundaries, multiline data, replay deduplication, reconnect cursor and resync", async () => {
   let calls = 0,
     received = [];
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: "http://localhost:8080",
     fetch: async (url, init) => {
       received.push(init.headers["Last-Event-ID"]);
@@ -120,7 +120,7 @@ test("SSE handles UTF-8/CRLF chunk boundaries, multiline data, replay deduplicat
 
 test("request cancellation, timeout, invalid response, close, and no mutation retries", async () => {
   let calls = 0;
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: "http://localhost:8080",
     timeoutMs: 15,
     fetch: async (url, init) => {
@@ -149,7 +149,7 @@ test("request cancellation, timeout, invalid response, close, and no mutation re
   );
   client.close();
   await assert.rejects(client.info(), (e) => e.name === "AbortError");
-  const malformed = new Haarness({
+  const malformed = new Pengby({
     baseUrl: "http://localhost",
     fetch: async () => new Response("not json"),
   });
@@ -161,11 +161,11 @@ test("request cancellation, timeout, invalid response, close, and no mutation re
     "http://localhost/#fragment",
     "http://localhost/?token=secret",
   ])
-    assert.throws(() => new Haarness({ baseUrl: url }));
+    assert.throws(() => new Pengby({ baseUrl: url }));
 });
 
 test("SSE accepts CR-only frame delimiters at EOF", async () => {
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: "http://localhost",
     fetch: async () => new Response('data: {"type":"resync_required"}\r\r'),
   });
@@ -196,7 +196,7 @@ function openStream(init) {
 test("an event stream silent past idleTimeoutMs is lost, and keepalives keep it open", async () => {
   // Silent after it opened: the stream ends with a TransportError.
   let silent;
-  const lost = new Haarness({
+  const lost = new Pengby({
     baseUrl: "http://localhost:8080",
     fetch: async (_url, init) => {
       silent = openStream(init);
@@ -215,7 +215,7 @@ test("an event stream silent past idleTimeoutMs is lost, and keepalives keep it 
 
   // Keepalive comments every 50 ms keep a 150 ms limit from firing.
   let alive;
-  const kept = new Haarness({
+  const kept = new Pengby({
     baseUrl: "http://localhost:8080",
     fetch: async (_url, init) => {
       alive = openStream(init);
@@ -239,7 +239,7 @@ test("an event stream silent past idleTimeoutMs is lost, and keepalives keep it 
 
 test("with reconnect, a silent event stream connects again from its cursor", async () => {
   const cursors = [];
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: "http://localhost:8080",
     fetch: async (_url, init) => {
       cursors.push(init.headers["Last-Event-ID"]);
@@ -261,7 +261,7 @@ test("with reconnect, a silent event stream connects again from its cursor", asy
 
 test("a silence limit that fires late, behind a blocked event loop, gives the stream one more window", async () => {
   let fetches = 0;
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: "http://localhost:8080",
     fetch: async (_url, init) => {
       fetches++;
@@ -293,7 +293,7 @@ test("a terminal socket's ping says whether its server still answers, and closes
     const server = new WebSocketServer({ port: 0, autoPong });
     await new Promise((resolve) => server.once("listening", resolve));
     server.on("connection", (socket) => socket.send(JSON.stringify({ type: "cursor", start: 0, end: 0, truncated: false })));
-    const client = new Haarness({ baseUrl: `http://127.0.0.1:${server.address().port}` });
+    const client = new Pengby({ baseUrl: `http://127.0.0.1:${server.address().port}` });
     const pty = await client.connectPty("fixture");
     let cursor;
     const arrived = new Promise((resolve) => (cursor = resolve));
@@ -321,7 +321,7 @@ test("a terminal socket's ping says whether its server still answers, and closes
 });
 
 test("the time a consumer spends with an event is not the server's silence", async () => {
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: "http://localhost:8080",
     fetch: async (_url, init) => {
       const stream = openStream(init);
@@ -352,7 +352,7 @@ test("a terminal ping counts anything the server sends, fails a socket gone mid-
     const server = new WebSocketServer({ port: 0, autoPong: false });
     await new Promise((resolve) => server.once("listening", resolve));
     server.on("connection", onConnection);
-    const client = new Haarness({ baseUrl: `http://127.0.0.1:${server.address().port}` });
+    const client = new Pengby({ baseUrl: `http://127.0.0.1:${server.address().port}` });
     const pty = await client.connectPty("fixture");
     const reading = (async () => {
       for await (const _message of pty);
@@ -428,7 +428,7 @@ test("a streamed side question yields its events across chunk boundaries and sto
     'data: {"type":"done","answer":"An answer","inputTokens":7,"outputTokens":3}\n\n',
     'data: {"type":"delta","text":"never read"}\n\n',
   ];
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: "http://localhost:8080",
     token: "fixture-token",
     fetch: async (url, init) => {
@@ -456,7 +456,7 @@ test("a streamed side question yields its events across chunk boundaries and sto
 });
 
 test("a streamed side question that ends early, is refused, or goes quiet fails", async () => {
-  const respond = (body, status = 200) => new Haarness({
+  const respond = (body, status = 200) => new Pengby({
     baseUrl: "http://localhost:8080",
     fetch: async () => typeof body === "string"
       ? new Response(body, { status, headers: { "content-type": status === 200 ? "text/event-stream" : "application/json" } })
@@ -473,7 +473,7 @@ test("a streamed side question that ends early, is refused, or goes quiet fails"
 
 test("a method that later took a query still takes its options first", async () => {
   const calls = [];
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: "http://localhost:8080",
     token: "fixture-token",
     fetch: async (url, init) => {

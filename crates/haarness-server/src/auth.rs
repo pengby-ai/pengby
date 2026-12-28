@@ -10,6 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use haarness_protocol::brand;
 use sha2::{Digest, Sha256};
 
 /// Sent by browsers on every request: `none` for the user's own navigation,
@@ -49,15 +50,17 @@ pub struct AnonymousAccess;
 /// Sent by a front ([`crate::front`]) on a request it admitted without
 /// credentials: the server behind it, which sees the front's token, treats
 /// the request as anonymous all the same. It can only take access away, so
-/// any client may send it.
-pub const ANONYMOUS_HEADER: &str = "x-haarness-anonymous";
+/// any client may send it. Sent under both its names, and either one counts:
+/// the front and the server may be of different versions.
+pub const ANONYMOUS_HEADERS: [&str; 2] = haarness_protocol::brand::headers::ANONYMOUS;
 
 #[derive(Clone)]
 pub struct AuthState {
     token_digest: [u8; 32],
     loopback_only: bool,
     anonymous: bool,
-    password_digest: Option<[u8; 32]>,
+    /// Of each accepted `username:password`; empty without a password.
+    password_digests: Vec<[u8; 32]>,
     rejections: Arc<RejectionLog>,
 }
 
@@ -71,12 +74,25 @@ impl AuthState {
     pub fn with_access(token: &str, loopback_only: bool, access: &ServerAccess) -> Self {
         Self {
             anonymous: matches!(access, ServerAccess::Open),
-            password_digest: match access {
-                ServerAccess::Password { username, password } => Some(
-                    Sha256::digest(STANDARD.encode(format!("{username}:{password}")).as_bytes())
-                        .into(),
-                ),
-                _ => None,
+            password_digests: match access {
+                ServerAccess::Password { username, password } => {
+                    // The default username had the product's former name: a
+                    // client that gives none sends either.
+                    let defaults = [brand::COMMAND, brand::FORMER_COMMAND];
+                    let usernames = if defaults.contains(&username.as_str()) {
+                        defaults.to_vec()
+                    } else {
+                        vec![username.as_str()]
+                    };
+                    usernames
+                        .iter()
+                        .map(|username| {
+                            let pair = STANDARD.encode(format!("{username}:{password}"));
+                            Sha256::digest(pair.as_bytes()).into()
+                        })
+                        .collect()
+                }
+                _ => Vec::new(),
             },
             token_digest: Sha256::digest(token.as_bytes()).into(),
             loopback_only,
@@ -94,9 +110,14 @@ impl AuthState {
                 .then_some(())
                 .ok_or(Rejection::BadCredential);
         }
-        match (value.strip_prefix("Basic "), self.password_digest.as_ref()) {
-            (Some(value), Some(expected)) => {
-                constant_time_equal(&Sha256::digest(value.as_bytes()), expected)
+        match value.strip_prefix("Basic ") {
+            Some(value) if !self.password_digests.is_empty() => {
+                let provided = Sha256::digest(value.as_bytes());
+                self.password_digests
+                    .iter()
+                    .fold(false, |matched, expected| {
+                        matched | constant_time_equal(&provided, expected)
+                    })
                     .then_some(())
                     .ok_or(Rejection::BadCredential)
             }
@@ -253,17 +274,21 @@ pub async fn require_auth(
     if let Err(reason) = verdict {
         auth.log_rejection(&request, reason);
         let mut response = (StatusCode::UNAUTHORIZED, "Authentication required").into_response();
-        if auth.password_digest.is_some() {
+        if !auth.password_digests.is_empty() {
             response.headers_mut().insert(
                 header::WWW_AUTHENTICATE,
-                "Basic realm=\"Haarness\", charset=\"UTF-8\""
+                "Basic realm=\"Pengby\", charset=\"UTF-8\""
                     .parse()
                     .expect("static challenge"),
             );
         }
         return response;
     }
-    if auth.anonymous || request.headers().contains_key(ANONYMOUS_HEADER) {
+    if auth.anonymous
+        || ANONYMOUS_HEADERS
+            .iter()
+            .any(|name| request.headers().contains_key(*name))
+    {
         request.extensions_mut().insert(AnonymousAccess);
     }
     next.run(request).await
@@ -571,22 +596,48 @@ mod access_tests {
                 AuthState::with_access("internal", true, &ServerAccess::Private),
                 require_auth,
             ));
-        let call = |marked: bool| {
+        let call = |marked: Option<&str>| {
             let mut request = Request::builder()
                 .uri("/")
                 .header("host", "127.0.0.1:4096")
                 .header("authorization", "Bearer internal");
-            if marked {
-                request = request.header(ANONYMOUS_HEADER, "1");
+            if let Some(name) = marked {
+                request = request.header(name, "1");
             }
             router.clone().oneshot(request.body(Body::empty()).unwrap())
         };
-        for (marked, expected) in [(false, "named"), (true, "anonymous")] {
+        // Either name of the mark counts, from a front of either version.
+        for (marked, expected) in [
+            (None, "named"),
+            (Some("x-pengby-anonymous"), "anonymous"),
+            (Some("x-haarness-anonymous"), "anonymous"),
+        ] {
             let body = axum::body::to_bytes(call(marked).await.unwrap().into_body(), 64)
                 .await
                 .unwrap();
             assert_eq!(body, expected);
         }
+    }
+    /// A person who set only a password gets in with the username of either
+    /// version's client, and with no other.
+    #[test]
+    fn the_default_username_counts_under_both_names_and_a_chosen_one_as_it_is() {
+        let accepts = |set: &str, given: &str, password: &str| {
+            let access = ServerAccess::Password {
+                username: set.into(),
+                password: "secret".into(),
+            };
+            let value = format!("Basic {}", STANDARD.encode(format!("{given}:{password}")));
+            AuthState::with_access("token", false, &access)
+                .verify(Some(&HeaderValue::from_str(&value).unwrap()))
+                .is_ok()
+        };
+        for set in ["pengby", "haarness"] {
+            assert!(accepts(set, "pengby", "secret") && accepts(set, "haarness", "secret"));
+            assert!(!accepts(set, "pengby", "wrong") && !accepts(set, "sam", "secret"));
+        }
+        assert!(accepts("sam", "sam", "secret"));
+        assert!(!accepts("sam", "pengby", "secret") && !accepts("sam", "haarness", "secret"));
     }
     #[tokio::test]
     async fn open_access_still_rejects_cross_origin_requests() {
@@ -597,7 +648,7 @@ mod access_tests {
         );
     }
     /// A page on another local port (`http://localhost:3000`) is another web
-    /// site: on a plain open `haarness serve` it could otherwise POST
+    /// site: on a plain open `pengby serve` it could otherwise POST
     /// `/v1/shutdown` with `mode: "no-cors"`.
     #[tokio::test]
     async fn loopback_server_refuses_an_origin_on_another_local_port() {

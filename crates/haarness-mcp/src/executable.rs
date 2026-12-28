@@ -30,7 +30,7 @@ pub(super) fn resolve(program: &str, config: &McpConfigureRequest) -> Option<(Pa
             .map(|value| OsString::from(super::expand_env_reference(value)))
             .or_else(|| std::env::var_os(name))
     };
-    let extra = setting("HAARNESS_MCP_PATH");
+    let extra = setting("PENGBY_MCP_PATH").or_else(|| setting("HAARNESS_MCP_PATH"));
     let nvm = home.as_deref().map(|home| {
         nvm_root(
             Path::new(home),
@@ -79,7 +79,7 @@ fn system_directories() -> Vec<PathBuf> {
     directories
 }
 
-/// `tools` are the tool folders Desktop named (`HAARNESS_TOOL_PATH`), which
+/// `tools` are the tool folders Desktop named (`PENGBY_TOOL_PATH`), which
 /// come after every folder above.
 #[allow(clippy::too_many_arguments)]
 fn fallback_path(
@@ -116,7 +116,7 @@ fn fallback_path(
     directories.extend(system.iter().cloned());
     // The version managers' folders come last: they help only where nothing
     // above has the launcher, so a server started without a terminal's PATH
-    // (a launchd agent, `ssh host haarness serve`) keeps the Homebrew npx it
+    // (a launchd agent, `ssh host pengby serve`) keeps the Homebrew npx it
     // found before over a stale nvm version or a shim with no node chosen.
     if let Some(home) = home {
         let nvm = nvm

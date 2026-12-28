@@ -1,4 +1,4 @@
-/* The toolbar popup: what Haarness is doing in this browser, and the controls to stop it. */
+/* The toolbar popup: what Pengby is doing in this browser, and the controls to stop it. */
 import { For, Match, Show, Switch as Choose, type JSX } from "solid-js";
 import { approvalLineKeys, type ApprovalLine } from "../core/approvals";
 import type { UiApproval, UiChat, UiSnapshot } from "../core/ui";
@@ -8,14 +8,14 @@ import { CopyField, ErrorLine, Spinner, StatusPill, Switch, useAction, useAction
 import { around, t } from "./i18n";
 import { Icon } from "./icons";
 
-export const SETUP_COMMAND = "haarness browser setup";
+export const SETUP_COMMAND = "pengby browser setup";
 
 export function Popup() {
   return (
     <div class="popup">
       <header class="bar">
         <Tile size={22} />
-        <span class="brand">Haarness</span>
+        <span class="brand">Pengby</span>
         <span class="grow" />
         <Show when={snapshot()}>{(current) => <StatusPill pill={current().pill} />}</Show>
       </header>
@@ -40,7 +40,7 @@ function Body(props: { snapshot: UiSnapshot }) {
             <section class="state">
               <span class="state-icon danger"><Icon name="alert" size="lg" /></span>
               <h2>{t("Update needed")}</h2>
-              <p>{t("Haarness and this extension are different versions. Update Haarness, then run setup again.")}</p>
+              <p>{t("Pengby and this extension are different versions. Update Pengby, then run setup again.")}</p>
               <CopyField value={SETUP_COMMAND} label={t("Copy command")} />
             </section>
           </Match>
@@ -54,7 +54,7 @@ function Body(props: { snapshot: UiSnapshot }) {
             <Show when={s().update}>
               <div class="banner">
                 <Icon name="refresh" size="sm" />
-                <span class="grow">{t("A new version of Haarness for Chrome is ready.")}</span>
+                <span class="grow">{t("A new version of Pengby for Chrome is ready.")}</span>
                 <button type="button" class="small" onClick={() => void request({ type: "reload" })}>
                   {t("Reload")}
                 </button>
@@ -85,9 +85,9 @@ function Setup(props: { failures: number }) {
     <section class="state setup" aria-labelledby="setup-title">
       <span class="state-icon"><Icon name="terminal" size="lg" /></span>
       <h2 id="setup-title">{t("Finish setup")}</h2>
-      <p>{t("Chrome can't reach Haarness yet. Run this once in a terminal:")}</p>
+      <p>{t("Chrome can't reach Pengby yet. Run this once in a terminal:")}</p>
       <CopyField value={SETUP_COMMAND} label={t("Copy command")} />
-      <p class="muted small">{t("In Haarness Desktop: Settings → Browser → Chrome")}</p>
+      <p class="muted small">{t("In Pengby Desktop: Settings → Browser → Chrome")}</p>
       <div class="actions">
         <button type="button" onClick={openWelcome}>
           {t("Open setup guide")}
@@ -108,8 +108,8 @@ function Connecting(props: { exited: boolean }) {
   return (
     <section class="state" aria-live="polite">
       <span class="state-icon"><Spinner /></span>
-      <h2>{t("Connecting to Haarness…")}</h2>
-      <p>{props.exited ? t("Haarness closed the connection. Trying again…") : t("This takes a moment after Chrome starts.")}</p>
+      <h2>{t("Connecting to Pengby…")}</h2>
+      <p>{props.exited ? t("Pengby closed the connection. Trying again…") : t("This takes a moment after Chrome starts.")}</p>
       <div class="actions">
         <button type="button" class="quiet" onClick={() => void request({ type: "retry" })}>
           <Icon name="refresh" size="sm" />
@@ -125,7 +125,7 @@ function Stopped() {
   return (
     <section class="state stopped" aria-labelledby="stopped-title">
       <span class="state-icon danger"><Icon name="pause" size="lg" /></span>
-      <h2 id="stopped-title">{t("You stopped Haarness")}</h2>
+      <h2 id="stopped-title">{t("You stopped Pengby")}</h2>
       <p>{t("Agents can't use this browser until you resume. Their tabs stay open.")}</p>
       <div class="actions">
         <button type="button" class="primary" disabled={action.busy()} onClick={() => void action.run(() => request({ type: "resume" }))}>
@@ -173,7 +173,7 @@ function Approval(props: { approval: UiApproval; action: Action }) {
       </ul>
       <Show
         when={props.approval.answerable}
-        fallback={<p class="hint">{t("This request also needs an approval outside Chrome. Answer it in Haarness.")}</p>}
+        fallback={<p class="hint">{t("This request also needs an approval outside Chrome. Answer it in Pengby.")}</p>}
       >
         <div class="actions">
           <button type="button" class="primary" disabled={action.busy()} onClick={() => answer("always")}>
@@ -183,7 +183,7 @@ function Approval(props: { approval: UiApproval; action: Action }) {
             {t("Deny")}
           </button>
         </div>
-        <p class="hint">{t("or answer in Haarness")}</p>
+        <p class="hint">{t("or answer in Pengby")}</p>
       </Show>
       <Show when={action.error()}>{(message) => <ErrorLine>{message()}</ErrorLine>}</Show>
     </section>
@@ -241,7 +241,7 @@ function Chat(props: { chat: UiChat; action: Action }) {
           <p class="note">
             {refused() === "full"
               ? t("This chat already has 32 tabs, so the tab you added stays yours.")
-              : t("Haarness can't use browser or extension pages, so the tab you added stays yours.")}
+              : t("Pengby can't use browser or extension pages, so the tab you added stays yours.")}
           </p>
         )}
       </Show>
@@ -290,7 +290,7 @@ function Empty(props: { projects: number }) {
       <h2>{t("No chats are using Chrome yet")}</h2>
       <p>{t("Ask an agent to open a website in Chrome.")}</p>
       <Show when={!props.projects}>
-        <p class="muted small">{t("Open a project in Haarness to get started.")}</p>
+        <p class="muted small">{t("Open a project in Pengby to get started.")}</p>
       </Show>
     </section>
   );
@@ -302,9 +302,9 @@ function Footer(props: { snapshot: UiSnapshot }) {
     <footer class="foot">
       <Show when={s().connection !== "not-set-up" && s().connection !== "mismatch" && !s().stopped}>
         <label class="switch-row">
-          <span>{t("Let Haarness use this browser")}</span>
+          <span>{t("Let Pengby use this browser")}</span>
           <Switch
-            label={t("Let Haarness use this browser")}
+            label={t("Let Pengby use this browser")}
             checked={!s().paused}
             onChange={(on) => void request({ type: "pause", paused: !on })}
           />

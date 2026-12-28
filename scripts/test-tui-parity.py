@@ -5,7 +5,7 @@ All changes are confined to a fresh data root; provider traffic uses local fixtu
 import http.server,json,os,pathlib,shlex,subprocess,tempfile,threading,time,urllib.request,urllib.error,uuid
 import e2e_scratch
 import e2e_tmux
-binary=pathlib.Path(os.environ.get('HAARNESS_BIN','target/debug/haarness')).resolve()
+binary=pathlib.Path(os.environ.get('HAARNESS_BIN','target/debug/pengby')).resolve()
 root=pathlib.Path(tempfile.mkdtemp(prefix='haarness-tui-parity-')).resolve()
 workspace=root/'workspace'; workspace.mkdir()
 config=root/'config';config.mkdir()

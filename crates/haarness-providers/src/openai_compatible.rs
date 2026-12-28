@@ -63,7 +63,7 @@ pub struct OpenAiCompatibleProvider {
     /// The models whose thinking came here without signatures (see
     /// [`crate::notes::NoteHold::remembering`]).
     unsigned_routes: crate::notes::UnsignedRoutes,
-    /// Haarness Cloud's router, whose address nobody sets: a redirect it
+    /// Pengby Cloud's router, whose address nobody sets: a redirect it
     /// answers with suggests no `base_url`.
     fixed_address: bool,
     /// This endpoint's Responses API, for models that answer only there
@@ -73,7 +73,7 @@ pub struct OpenAiCompatibleProvider {
 }
 
 /// Whether each listed model takes audio, by the input modalities its
-/// catalog entry lists. Shared with the Haarness Cloud provider, which makes
+/// catalog entry lists. Shared with the Pengby Cloud provider, which makes
 /// a new transport for every request.
 pub(crate) type ListedAudio = Arc<std::sync::RwLock<HashMap<String, bool>>>;
 
@@ -152,7 +152,7 @@ enum ReasoningReplay {
 
 impl OpenAiCompatibleProvider {
     fn reasoning_replay(&self, model: &str) -> ReasoningReplay {
-        // A Haarness Router passes `reasoning_content` through, and DeepSeek
+        // A Pengby Router passes `reasoning_content` through, and DeepSeek
         // behind it refuses a tool call's next request without it.
         let routed_deepseek = self.id.starts_with("router") && model.starts_with("deepseek/");
         if matches!(self.id.as_str(), "deepseek" | "moonshotai" | "zai") || routed_deepseek {
@@ -229,7 +229,7 @@ impl OpenAiCompatibleProvider {
 
     /// Whether this endpoint may serve a model on the Responses API only:
     /// a gateway or server a person set up, or a provider that serves
-    /// OpenAI's models, but not one whose own API Haarness knows has none.
+    /// OpenAI's models, but not one whose own API Pengby knows has none.
     fn may_serve_responses_only(&self) -> bool {
         !self.server_output_limit
             && !matches!(
@@ -321,7 +321,7 @@ impl OpenAiCompatibleProvider {
         self
     }
 
-    /// A Haarness router passes `cache_control` markers on to Anthropic
+    /// A Pengby router passes `cache_control` markers on to Anthropic
     /// models; other upstreams would reject them (see `mark_prompt_cache`).
     pub(crate) fn marks_prompt_cache(&self, model: &str) -> bool {
         self.server_output_limit && model.starts_with("anthropic/")
@@ -516,7 +516,7 @@ impl OpenAiCompatibleProvider {
                 // on this computer, one that can do the work.
                 models.sort_by_key(|model| local_rank(model, &weak));
             }
-            // Haarness Cloud names the model a new chat should start on
+            // Pengby Cloud names the model a new chat should start on
             // (`haarness_recommended`), one its credits suit: first in the
             // list, it is what every client's automatic choice takes.
             if let Some(recommended) = recommended_model(&body) {
@@ -836,7 +836,7 @@ impl OpenAiCompatibleProvider {
             {
                 if oauth.refresh.is_empty() {
                     return Err(CoreError::Provider(format!(
-                        "{} login has no refresh token; run haarness auth login {}",
+                        "{} login has no refresh token; run pengby auth login {}",
                         self.name, self.id
                     )));
                 }
@@ -1227,13 +1227,14 @@ fn apply_known_compatible_metadata(provider: &str, info: &mut ModelInfo) {
     }
 }
 
-/// The model a listing marks `"haarness_recommended": true`, as Haarness
+/// The model a listing marks `"haarness_recommended": true`, as Pengby
 /// Cloud's routers do for the model a new chat should start on.
 fn recommended_model(body: &Value) -> Option<&str> {
-    body["data"]
-        .as_array()?
-        .iter()
-        .find(|entry| entry["haarness_recommended"].as_bool() == Some(true))?["id"]
+    body["data"].as_array()?.iter().find(|entry| {
+        ["pengby_recommended", "haarness_recommended"]
+            .iter()
+            .any(|mark| entry[*mark].as_bool() == Some(true))
+    })?["id"]
         .as_str()
 }
 
@@ -1331,7 +1332,7 @@ fn discovered_model_info(
     }
     // Groq lists what each model takes as `supported_features` ("tools",
     // "json_mode", "reasoning"). ALLaM 2 7B takes no tools and refuses every
-    // request that carries them, as a chat with Haarness's tools does.
+    // request that carries them, as a chat with Pengby's tools does.
     if provider == "groq"
         && let Some(features) = entry.get("supported_features").and_then(Value::as_array)
     {
@@ -1407,7 +1408,7 @@ fn discovered_model_info(
             .any(|tag| matches!(tag.as_str(), Some("reasoning" | "reasoning_effort")));
     }
 
-    // OpenRouter and Haarness Cloud publish per-token prices as strings. Convert only this
+    // OpenRouter and Pengby Cloud publish per-token prices as strings. Convert only this
     // documented shape; other compatible APIs use different units. OpenRouter's
     // routers, which pick a model per request, list `-1`: their price is unknown.
     if matches!(provider, "openrouter" | "haarness" | "router")
@@ -1477,7 +1478,7 @@ fn discovered_model_info(
         // A model that reasons at a fixed depth says so in its id only.
         info.reasoning |= id.ends_with("-reasoning") && !id.ends_with("-non-reasoning");
     }
-    // DeepSeek behind a self-hosted Haarness Router comes without prices: its
+    // DeepSeek behind a self-hosted Pengby Router comes without prices: its
     // own rates, at peak (see `deepseek_charge` for what a request cost).
     if provider.starts_with("router")
         && info.pricing.is_none()
@@ -1494,7 +1495,7 @@ fn discovered_model_info(
         });
     }
     // DeepInfra's compatible model list reports USD-per-million values under
-    // nested metadata. These are already in Haarness' pricing unit.
+    // nested metadata. These are already in Pengby' pricing unit.
     if provider == "deepinfra"
         && let (Some(input), Some(output)) = (
             entry
@@ -1676,7 +1677,7 @@ fn local_rank(model: &ModelInfo, weak: &HashSet<String>) -> (bool, bool, bool, b
 /// Models a runtime lists as calling tools that mostly write their calls into
 /// the reply as text instead, and then go on as if the call had run, making up
 /// its result (Qwen2.5 Coder, measured on Ollama 2026-11-09: it read files it
-/// never opened and once wrote invented code over a real one). Haarness runs
+/// never opened and once wrote invented code over a real one). Pengby runs
 /// a reply that is nothing but such a call, but one inside prose can't be told
 /// from an example, so these are never a new chat's first choice.
 fn writes_calls_as_text(id: &str) -> bool {
@@ -1707,7 +1708,7 @@ fn billions_of_parameters(text: &str) -> Option<f64> {
     }
 }
 
-/// The context Haarness loads an LM Studio model with: room for the
+/// The context Pengby loads an LM Studio model with: room for the
 /// instructions, tools and a long chat, without the memory of a model's
 /// full window (often 256K).
 const LMSTUDIO_CONTEXT: u64 = 65_536;
@@ -1715,8 +1716,8 @@ const LMSTUDIO_CONTEXT: u64 = 65_536;
 /// tools alone.
 const LMSTUDIO_MIN_CONTEXT: u64 = 32_768;
 
-/// The context an LM Studio model runs with in Haarness: what it is loaded
-/// with, else what Haarness loads it with.
+/// The context an LM Studio model runs with in Pengby: what it is loaded
+/// with, else what Pengby loads it with.
 fn lmstudio_context(entry: &Value) -> u64 {
     let longest = entry["max_context_length"]
         .as_u64()
@@ -1731,7 +1732,7 @@ fn lmstudio_context(entry: &Value) -> u64 {
         .unwrap_or_else(|| LMSTUDIO_CONTEXT.min(longest))
 }
 
-/// One model's entry in LM Studio's own list, into what Haarness offers.
+/// One model's entry in LM Studio's own list, into what Pengby offers.
 fn apply_lmstudio_details(model: &mut ModelInfo, entry: &Value) {
     if let Some(name) = entry["display_name"]
         .as_str()
@@ -1776,7 +1777,7 @@ fn local_model_missing(error: CoreError, model: &str) -> CoreError {
     }
 }
 
-/// One model's `/api/show` answer from Ollama, into what Haarness offers.
+/// One model's `/api/show` answer from Ollama, into what Pengby offers.
 fn apply_ollama_details(model: &mut ModelInfo, details: &Value) {
     apply_ollama_details_chosen(model, details, ollama::chosen_context());
 }
@@ -2284,14 +2285,14 @@ fn input_modalities(entry: &Value) -> Option<&Vec<Value>> {
     entry
         .pointer("/architecture/input_modalities")
         .or_else(|| entry.pointer("/modalities/input"))
-        // DeepSeek's own listing, also through a Haarness router.
+        // DeepSeek's own listing, also through a Pengby router.
         .or_else(|| entry.get("input_modalities"))
         .and_then(Value::as_array)
 }
 
 /// Whether `model` takes `input_audio`. Its catalog entry decides when it
 /// lists input modalities. Otherwise only a family known to listen does:
-/// Gemini, OpenAI's audio models, Voxtral and the omni models. On Haarness
+/// Gemini, OpenAI's audio models, Voxtral and the omni models. On Pengby
 /// Cloud only `google/` and `openai/` models can: its router sends every
 /// other vendor through a route that takes no audio, whatever the model
 /// does. A model that takes no audio refuses the whole request, and again on
@@ -2345,7 +2346,7 @@ fn apply_model_defaults(mut info: ModelInfo, defaults: CompatibleModelDefaults) 
 
 // One model response can request several tools. Chat Completions requires those
 // calls in one assistant message, followed by all corresponding tool results.
-/// Anthropic models behind a Haarness router: mark the stable prefix and the newest turns for prompt caching,
+/// Anthropic models behind a Pengby router: mark the stable prefix and the newest turns for prompt caching,
 /// as the native Anthropic provider does. The system breakpoint also covers the tools (Anthropic caches tools,
 /// then system, then messages), and the last two user or tool messages let a multi-round agent loop reuse the
 /// cache. The router forwards message-level `cache_control` to Anthropic; other upstreams would reject it.
@@ -2526,7 +2527,7 @@ fn one_call_per_message(body: &mut Value) -> bool {
                 split.push(results.remove(at));
             }
         }
-        // A result whose call is not there (never in a request Haarness
+        // A result whose call is not there (never in a request Pengby
         // writes) still goes, after the others.
         split.extend(results);
     }
@@ -2663,7 +2664,7 @@ impl ModelProvider for OpenAiCompatibleProvider {
             .filter(|_| self.model_defaults.max_output_tokens != Some(0))
             .or(self.model_defaults.max_output_tokens)
             .filter(|limit| *limit > 0);
-        // Ollama runs the model with the window Haarness compacts against.
+        // Ollama runs the model with the window Pengby compacts against.
         let ollama_context = selected
             .and_then(|model| model.context_window)
             .filter(|window| *window > 0)
@@ -2701,7 +2702,7 @@ impl ModelProvider for OpenAiCompatibleProvider {
             &model,
         );
         let pdf_key = format!("{}\u{0}{model}", self.endpoint);
-        // A Haarness router reads each model's PDFs as that model can (and
+        // A Pengby router reads each model's PDFs as that model can (and
         // its refusals are said as they are), so it always gets them.
         let mut pdfs = Pdfs {
             stand_in: !self.server_output_limit
@@ -2882,11 +2883,11 @@ impl ModelProvider for OpenAiCompatibleProvider {
             mark_prompt_cache(&mut messages);
         }
         let mut requested_tools = request.tools;
-        // Haarness routers pass a Claude request's parameters to Anthropic as its input schema.
+        // Pengby routers pass a Claude request's parameters to Anthropic as its input schema.
         if self.server_output_limit {
             crate::tool_schema::retain_claude_compatible(&model, &mut requested_tools);
         }
-        // Opus 5.5, Sonnet 5.5 and Fable 5.1 refuse a forced tool choice. Haarness
+        // Opus 5.5, Sonnet 5.5 and Fable 5.1 refuse a forced tool choice. Pengby
         // routers turn `response_format` into Claude's native JSON output, which
         // the Anthropic adapter uses for these models too.
         // A schema that output cannot say is asked for as a tool call.
@@ -3181,14 +3182,14 @@ impl ModelProvider for OpenAiCompatibleProvider {
                         &text,
                     ))
                 }
-            // A server Haarness doesn't know may take no PDF as a `file`
+            // A server Pengby doesn't know may take no PDF as a `file`
             // part, and then refuses every later request of the chat that
             // carries one. When it refuses that kind of part, ask once more
             // with the words that stand in for each: when that is answered,
             // the refusal was the PDFs', and every later request to this
             // model sends those words. One in the person's newest message is
             // refused in words then, as for a server known to take none. A
-            // provider known to read PDFs, and a Haarness router (which
+            // provider known to read PDFs, and a Pengby router (which
             // sends each model's PDFs as that model takes them), are never
             // asked so; nor is Ollama's own API, which gets PDFs as text. A
             // refusal of the usage option is answered below instead.
@@ -3302,7 +3303,7 @@ impl ModelProvider for OpenAiCompatibleProvider {
             }
             Err(error) => Box::pin(futures::stream::once(std::future::ready(Err(error)))),
         };
-        // A Cloud workspace's own router (the Haarness Cloud provider translates its errors itself).
+        // A Cloud workspace's own router (the Pengby Cloud provider translates its errors itself).
         if self.server_output_limit && self.id != "haarness" {
             let (refused, listed) = (model.clone(), self.live_models.get(&self.models));
             events = Box::pin(futures::StreamExt::map(events, move |event| {
@@ -3389,12 +3390,12 @@ impl ModelProvider for OpenAiCompatibleProvider {
                         count(&["/completion_tokens"]),
                         // DeepSeek and Z.ai name cache hits their own way.
                         count(&["/prompt_tokens_details/cached_tokens", "/prompt_cache_hit_tokens", "/cached_tokens"]),
-                        // Haarness routers report Anthropic cache writes as
+                        // Pengby routers report Anthropic cache writes as
                         // `cache_creation_input_tokens`; OpenRouter as `cache_write_tokens`.
                         count(&["/prompt_tokens_details/cache_creation_input_tokens", "/prompt_tokens_details/cache_write_tokens"]),
                     ));
                 }
-                // An error reported inside the stream (OpenRouter, Haarness
+                // An error reported inside the stream (OpenRouter, Pengby
                 // routers) ends the request; it is not an incomplete reply.
                 if let Some(error) = event.get("error").filter(|error| !error.is_null()) {
                     if let Some((input_tokens, output_tokens, cache_read_tokens, cache_write_tokens)) = usage.take() {
@@ -3473,7 +3474,7 @@ impl ModelProvider for OpenAiCompatibleProvider {
                         !text.is_empty() && text == previous_direct
                     });
                     for detail in details.as_array().into_iter().flatten() {
-                        // A Haarness router sends a Claude block's whole text
+                        // A Pengby router sends a Claude block's whole text
                         // again with its signature: kept for replay only.
                         let signed = block_signature(detail).is_some();
                         if direct_reasoning.is_none()
@@ -3821,7 +3822,7 @@ fn openai_compatible_media_message(
             && let Unreadable::Refuse(model) = place
         {
             return Err(CoreError::Provider(format!(
-                "Haarness can send {model} audio only as MP3 or WAV. Send the message without the recording, or with it as MP3 or WAV."
+                "Pengby can send {model} audio only as MP3 or WAV. Send the message without the recording, or with it as MP3 or WAV."
             )));
         } else {
             blocks.push(json!({"type":"text","text":place.stand_in(&item)?}));
@@ -4631,7 +4632,7 @@ mod tests {
 
     #[test]
     fn cloud_catalog_prices_override_builtin_estimates() {
-        // The Haarness Cloud provider and a Cloud workspace's own router read the same price list.
+        // The Pengby Cloud provider and a Cloud workspace's own router read the same price list.
         for provider in ["haarness", "router"] {
             let model = discovered_model_info(provider, &serde_json::json!({
                 "id":"openai/gpt-4.1-nano",
@@ -4964,7 +4965,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("Haarness can't send agenda.pdf to DeepSeek V4.1 Flash."),
+                .contains("Pengby can't send agenda.pdf to DeepSeek V4.1 Flash."),
             "{error}"
         );
         assert!(stand_in.sent.is_empty());
@@ -4999,7 +5000,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("Haarness can't send audio to Claude Sonnet 5.5."),
+                .contains("Pengby can't send audio to Claude Sonnet 5.5."),
             "{error}"
         );
 
@@ -5016,7 +5017,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("Haarness can't send video to Fixture 7B."),
+                .contains("Pengby can't send video to Fixture 7B."),
             "{error}"
         );
     }
@@ -5215,12 +5216,12 @@ mod tests {
         assert_eq!(
             model.context_window,
             Some(65_536),
-            "what Haarness loads it with"
+            "what Pengby loads it with"
         );
         // Loaded roomier by the person: that is what it has.
         apply_lmstudio_details(&mut model, &entry(Some(131_072)));
         assert_eq!(model.context_window, Some(131_072));
-        // Loaded too small: Haarness loads it again before a request.
+        // Loaded too small: Pengby loads it again before a request.
         apply_lmstudio_details(&mut model, &entry(Some(8_192)));
         assert_eq!(model.context_window, Some(65_536));
         // Its reasoning levels, as LM Studio names them.
@@ -5336,7 +5337,7 @@ mod tests {
     async fn ollama_runs_a_model_with_the_window_its_chat_compacts_against() {
         // Ollama's OpenAI-style endpoint runs a model with the server's
         // default context, 4K on a small GPU, and cuts the front of a longer
-        // prompt: Haarness's instructions and tools. Its own API is asked
+        // prompt: Pengby's instructions and tools. Its own API is asked
         // for the window instead, and to refuse a prompt that won't fit.
         #[derive(Clone, Default)]
         struct Calls(Arc<Mutex<Vec<Value>>>);
@@ -5398,7 +5399,7 @@ mod tests {
         provider.id = "ollama".into();
         let mut request = ProviderRequest {
             model: "qwen2.5-coder:7b".into(),
-            system: "You are Haarness.".into(),
+            system: "You are Pengby.".into(),
             messages: vec![ProviderMessage::Text {
                 role: "user".into(),
                 content: "Read calc.py".into(),
@@ -5448,7 +5449,7 @@ mod tests {
         assert!(events.iter().any(
             |event| matches!(event, ProviderEvent::Finished { reason } if reason == "tool_calls")
         ));
-        // A model Haarness knows nothing of still gets room.
+        // A model Pengby knows nothing of still gets room.
         request.model = "unlisted:latest".into();
         let _: Vec<_> = provider
             .stream(request.clone(), CancellationToken::new())
@@ -5514,7 +5515,7 @@ mod tests {
         provider.id = "ollama".into();
         let request = ProviderRequest {
             model: "gpt-oss:20b".into(),
-            system: "You are Haarness.".into(),
+            system: "You are Pengby.".into(),
             messages: vec![ProviderMessage::Text {
                 role: "user".into(),
                 content: "Write snake.py".into(),
@@ -5619,7 +5620,7 @@ mod tests {
             .collect()
             .await;
         assert!(events.iter().all(Result::is_ok), "{events:?}");
-        // Its 40K is refused; 32K, the least Haarness's instructions and
+        // Its 40K is refused; 32K, the least Pengby's instructions and
         // tools leave room with, loads.
         assert_eq!(*calls.0.lock(), ["load 40960", "load 32768", "chat"]);
     }
@@ -5704,7 +5705,7 @@ mod tests {
         );
         assert!(qwen.images && qwen.tools && qwen.reasoning);
         assert_eq!(qwen.reasoning_efforts, ["none", "low", "medium", "high"]);
-        // The window Haarness runs it with, not the 256K it could take:
+        // The window Pengby runs it with, not the 256K it could take:
         // what it asks Ollama for, and what the chat compacts against.
         assert_eq!(qwen.context_window, Some(32_768));
         // More when the person chose more for Ollama, up to the model's own.
@@ -6627,7 +6628,7 @@ mod tests {
         );
     }
 
-    /// A Haarness router hands a Claude request's tool parameters to Anthropic
+    /// A Pengby router hands a Claude request's tool parameters to Anthropic
     /// as `input_schema`, so it fails on the same root schemas.
     #[tokio::test]
     async fn routed_claude_requests_omit_tools_whose_root_schema_claude_rejects() {
@@ -6698,7 +6699,7 @@ mod tests {
         assert_eq!(count(&requests[0]), 1);
         assert_eq!(requests[0]["tools"][0]["function"]["name"], "plain");
         assert_eq!(count(&requests[1]), 2);
-        assert_eq!(count(&requests[2]), 2, "only Haarness routers are filtered");
+        assert_eq!(count(&requests[2]), 2, "only Pengby routers are filtered");
     }
 
     #[tokio::test]
@@ -6781,7 +6782,7 @@ mod tests {
         );
     }
 
-    /// Haarness Cloud lists Claude, GPT and DeepSeek without input
+    /// Pengby Cloud lists Claude, GPT and DeepSeek without input
     /// modalities, and its router refuses `input_audio` for them ("… doesn't
     /// take audio"), a refusal every later turn would meet again. A tool's
     /// recording goes as audio only to a model whose listing says it takes
@@ -6810,7 +6811,7 @@ mod tests {
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let instance = || CompatibleInstance {
             id: "haarness".into(),
-            name: "Haarness Cloud".into(),
+            name: "Pengby Cloud".into(),
             base_url: format!("http://{address}"),
             api_key: Some("fixture".into()),
             models: Vec::new(),
@@ -6821,7 +6822,7 @@ mod tests {
             assume_authenticated: false,
             headers: crate::ProviderHeaders::default(),
         };
-        // As Haarness Cloud does: one transport lists the models, and a new
+        // As Pengby Cloud does: one transport lists the models, and a new
         // one sends each request, sharing what the listing said.
         let listed = ListedAudio::default();
         let models = OpenAiCompatibleProvider::new(instance())
@@ -8974,7 +8975,7 @@ mod tests {
             .unwrap()
     }
 
-    /// A Haarness router streams Claude's thinking as text and sends each
+    /// A Pengby router streams Claude's thinking as text and sends each
     /// block's whole text again with its signature at the block's end. The
     /// note block becomes a note, the thinking shows once, and both blocks go
     /// back with the call.
@@ -9266,7 +9267,7 @@ mod tests {
     }
 
     /// A redirect the client does not follow names the base_url that would
-    /// reach the same API there, except on Haarness Cloud's router, whose
+    /// reach the same API there, except on Pengby Cloud's router, whose
     /// address nobody sets.
     #[tokio::test]
     async fn a_redirect_suggests_a_base_url_only_where_one_can_be_set() {
@@ -9319,7 +9320,7 @@ mod tests {
         let said = refusal(OpenAiCompatibleProvider::new(instance).with_fixed_address()).await;
         assert!(
             said.ends_with(
-                "redirected this request to https://other.example/team/v1/chat/completions, which Haarness didn't follow, so nothing was sent there."
+                "redirected this request to https://other.example/team/v1/chat/completions, which Pengby didn't follow, so nothing was sent there."
             ),
             "{said}"
         );
@@ -9483,7 +9484,7 @@ mod tests {
         )
     }
 
-    /// A server Haarness doesn't know that refuses a PDF as a file part gets
+    /// A server Pengby doesn't know that refuses a PDF as a file part gets
     /// the request again with notes, and every later request to the model
     /// carries notes at once. A PDF in the person's newest message is then
     /// refused in words.
@@ -9531,7 +9532,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("Haarness can't send report.pdf to acme-2."),
+                .contains("Pengby can't send report.pdf to acme-2."),
             "{error}"
         );
         assert_eq!(state.0.lock().len(), 5);
@@ -9705,7 +9706,7 @@ mod tests {
         );
     }
 
-    /// OpenRouter and Z.ai read PDFs, and a Haarness router sends each
+    /// OpenRouter and Z.ai read PDFs, and a Pengby router sends each
     /// model's PDFs as it takes them: a refusal there stands as said, and the
     /// next request still sends the PDF.
     #[tokio::test]

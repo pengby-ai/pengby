@@ -5,6 +5,7 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Datelike as _, Local, SecondsFormat, Timelike as _, Utc};
 use directories::{BaseDirs, ProjectDirs};
+use haarness_protocol::brand;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -224,11 +225,11 @@ pub struct Scheduler {
     backend: Backend,
     install: bool,
     /// Storage variables a native runner must see; see `storage_environment`.
-    environment: Vec<(&'static str, String)>,
+    environment: Vec<(String, String)>,
 }
 
 /// Where launchd and systemd definitions are written. Ones that are never
-/// registered (`HAARNESS_SCHEDULE_SKIP_INSTALL`) stay in Haarness's own
+/// registered (`PENGBY_SCHEDULE_SKIP_INSTALL`) stay in Pengby's own
 /// configuration folder: launchd and systemd read their own folders by
 /// themselves, at the next login or reload.
 fn native_folders(
@@ -251,23 +252,28 @@ fn native_folders(
 
 impl Scheduler {
     pub fn discover(executable: PathBuf, data_root: Option<PathBuf>) -> Result<Self> {
-        let project = ProjectDirs::from("dev", "haarness", "haarness")
+        let project = ProjectDirs::from("ai", "pengby", "pengby")
+            .context("OS data directories are unavailable")?;
+        let former = ProjectDirs::from("dev", "haarness", "haarness")
             .context("OS data directories are unavailable")?;
         let base = BaseDirs::new().context("OS home directory is unavailable")?;
-        // HAARNESS_HOME keeps everything under one folder, schedules too, so
+        // PENGBY_HOME keeps everything under one folder, schedules too, so
         // an isolated install never shares the person's schedule list.
-        let home = std::env::var_os("HAARNESS_HOME")
+        let home = haarness_protocol::brand::env_os("PENGBY_HOME")
             .map(PathBuf::from)
             .filter(|root| root.is_absolute());
         let (config, state) = match (&data_root, home) {
             (Some(root), _) => (root.join("config"), root.join("data")),
             (None, Some(home)) => (home.join("config"), home.join("state")),
             (None, None) => (
-                project.config_dir().to_path_buf(),
-                project.data_local_dir().to_path_buf(),
+                brand::adopted(project.config_dir().into(), former.config_dir().into()),
+                brand::adopted(
+                    project.data_local_dir().into(),
+                    former.data_local_dir().into(),
+                ),
             ),
         };
-        let install = std::env::var_os("HAARNESS_SCHEDULE_SKIP_INSTALL").is_none();
+        let install = haarness_protocol::brand::env_os("PENGBY_SCHEDULE_SKIP_INSTALL").is_none();
         let (launchd, systemd) = native_folders(
             install,
             &config,
@@ -571,7 +577,7 @@ impl Scheduler {
             .expect("one of them is free"))
     }
 
-    /// Names double as references (`haarness schedule run <name>`), so two
+    /// Names double as references (`pengby schedule run <name>`), so two
     /// schedules may not share one.
     fn ensure_unique_name(&self, schedule: &Schedule) -> Result<()> {
         if self
@@ -797,23 +803,21 @@ impl Scheduler {
             ),
         };
         let mut environment = BTreeMap::new();
-        for key in ["HOME", "PATH", "SHELL", "HAARNESS_TEST_PROVIDER"] {
-            if let Some(value) = std::env::var_os(key).and_then(|value| value.into_string().ok()) {
-                environment.insert(key, value);
+        for key in ["HOME", "PATH", "SHELL", "PENGBY_TEST_PROVIDER"] {
+            if let Some(value) =
+                haarness_protocol::brand::env_os(key).and_then(|value| value.into_string().ok())
+            {
+                environment.extend(haarness_protocol::brand::env_pairs(key, value));
             }
         }
-        environment.extend(
-            self.environment
-                .iter()
-                .map(|(key, value)| (*key, value.clone())),
-        );
+        environment.extend(self.environment.iter().cloned());
         let env = environment
             .into_iter()
             .map(|(key, value)| {
                 format!(
                     "    <key>{}</key><string>{}</string>",
-                    xml_escape(key),
-                    xml_escape(value)
+                    xml_escape(&key),
+                    xml_escape(&value)
                 )
             })
             .collect::<Vec<_>>()
@@ -878,7 +882,7 @@ impl Scheduler {
             );
         }
         let service = format!(
-            "[Unit]\nDescription=Haarness scheduled run {}\n\n[Service]\nType=oneshot\n{environment}WorkingDirectory={}\nExecStart={}\nStandardOutput=append:{}\nStandardError=append:{}\n",
+            "[Unit]\nDescription=Pengby scheduled run {}\n\n[Service]\nType=oneshot\n{environment}WorkingDirectory={}\nExecStart={}\nStandardOutput=append:{}\nStandardError=append:{}\n",
             systemd_escape(&schedule.name),
             systemd_path(&schedule.workspace),
             args.iter()
@@ -889,7 +893,7 @@ impl Scheduler {
             systemd_path(&self.log_path(schedule.id))
         );
         let timer = format!(
-            "[Unit]\nDescription=Haarness schedule timer {}\n\n[Timer]\n{}\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
+            "[Unit]\nDescription=Pengby schedule timer {}\n\n[Timer]\n{}\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
             systemd_escape(&schedule.name),
             timer_body
         );
@@ -936,7 +940,7 @@ impl Scheduler {
             command = "cmd.exe".into();
         }
         Ok(format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Task version=\"1.4\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n  <RegistrationInfo><Description>Haarness scheduled run {}</Description></RegistrationInfo>\n  <Triggers>\n{}\n  </Triggers>\n  <Principals><Principal id=\"Author\"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Enabled>true</Enabled></Settings>\n  <Actions Context=\"Author\"><Exec><Command>{}</Command><Arguments>{}</Arguments><WorkingDirectory>{}</WorkingDirectory></Exec></Actions>\n</Task>\n",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Task version=\"1.4\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n  <RegistrationInfo><Description>Pengby scheduled run {}</Description></RegistrationInfo>\n  <Triggers>\n{}\n  </Triggers>\n  <Principals><Principal id=\"Author\"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Enabled>true</Enabled></Settings>\n  <Actions Context=\"Author\"><Exec><Command>{}</Command><Arguments>{}</Arguments><WorkingDirectory>{}</WorkingDirectory></Exec></Actions>\n</Task>\n",
             xml_escape(&schedule.name),
             triggers,
             xml_escape(command),
@@ -1692,17 +1696,20 @@ fn canonical_directory(path: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Where Haarness keeps its files, as this process sees it. A scheduled run is
+/// Where Pengby keeps its files, as this process sees it. A scheduled run is
 /// started by launchd, systemd or Task Scheduler with none of the creating
 /// shell's environment, so it gets these to use the same install: the same
 /// schedules, chats, credentials and Cloud sign-in. A run of a schedule
-/// that was not registered (`HAARNESS_SCHEDULE_SKIP_INSTALL`, which a test
-/// may still start natively) registers nothing either.
-fn storage_environment() -> Vec<(&'static str, String)> {
+/// that was not registered (`PENGBY_SCHEDULE_SKIP_INSTALL`, which a test
+/// may still start natively) registers nothing either. Each variable of
+/// Pengby's own is given under its former name too: the schedule may outlive
+/// this version, and the program it starts must not fall back to another
+/// install's files.
+fn storage_environment() -> Vec<(String, String)> {
     let storage = [
-        "HAARNESS_HOME",
-        "HAARNESS_DATA_DIR",
-        "HAARNESS_CLOUD_CONFIG_DIR",
+        "PENGBY_HOME",
+        "PENGBY_DATA_DIR",
+        "PENGBY_CLOUD_CONFIG_DIR",
         "XDG_CONFIG_HOME",
         "XDG_DATA_HOME",
         "XDG_CACHE_HOME",
@@ -1710,14 +1717,17 @@ fn storage_environment() -> Vec<(&'static str, String)> {
     ]
     .into_iter()
     .filter_map(|key| {
-        let value = std::env::var_os(key)?.into_string().ok()?;
+        let value = haarness_protocol::brand::env_os(key)?.into_string().ok()?;
         (!value.is_empty()).then_some((key, value))
     });
     // Set at all, even empty, it skips (see `discover`); `1` survives every
     // backend, where Task Scheduler's `set` would drop an empty value.
-    let skip = std::env::var_os("HAARNESS_SCHEDULE_SKIP_INSTALL")
-        .map(|_| ("HAARNESS_SCHEDULE_SKIP_INSTALL", "1".to_owned()));
-    storage.chain(skip).collect()
+    let skip = haarness_protocol::brand::env_os("PENGBY_SCHEDULE_SKIP_INSTALL")
+        .map(|_| ("PENGBY_SCHEDULE_SKIP_INSTALL", "1".to_owned()));
+    storage
+        .chain(skip)
+        .flat_map(|(key, value)| haarness_protocol::brand::env_pairs(key, value))
+        .collect()
 }
 
 fn describe_trigger(trigger: &Trigger) -> String {
@@ -2194,8 +2204,8 @@ mod tests {
             let (root, mut scheduler) = fixture(backend);
             let schedule = create(&scheduler, &root, Trigger::Interval { seconds: 3600 });
             scheduler.environment = vec![
-                ("HAARNESS_HOME", "/isolated home".into()),
-                ("XDG_CACHE_HOME", "/xdg/cache".into()),
+                ("HAARNESS_HOME".into(), "/isolated home".into()),
+                ("XDG_CACHE_HOME".into(), "/xdg/cache".into()),
             ];
             match backend {
                 Backend::Launchd => {

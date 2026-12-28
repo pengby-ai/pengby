@@ -6,7 +6,7 @@ every round of a long turn (each round gets its own retries), one that cuts
 off every other response (the turn ends once its rounds together spent four
 rounds of recoveries, less one for every eight responses that finished), a Z.ai-style "Prompt exceeds max length" (the chat
 compacts, its summary request reading the tool calls as text, and the answer
-comes), a long turn on a server set up here whose window Haarness does not
+comes), a long turn on a server set up here whose window Pengby does not
 know (it refuses past it in vLLM's words: the turn learns the window from the
 refusal and compacts as often as it grows, its summary asked again after a bad
 gateway), a gateway that refuses inside its stream in DeepInfra's words naming
@@ -37,7 +37,7 @@ import uuid
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve()
 EVIDENCE = Path(os.environ.get("HAARNESS_FIXES_EVIDENCE", REPO / "target/runtime-reliability/e2e"))
 EVIDENCE.mkdir(parents=True, exist_ok=True)
 REQUESTS = []

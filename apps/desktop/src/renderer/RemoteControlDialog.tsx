@@ -26,7 +26,7 @@ const CONNECTING_REFRESH = 2000;
 const LIVE_REFRESH = 10000;
 
 /**
- * `/remote-control`: share this chat through Haarness Cloud and show the link
+ * `/remote-control`: share this chat through Pengby Cloud and show the link
  * and a QR code to continue it on a phone. The chat keeps running on this
  * computer; the server runs the connector.
  */
@@ -156,7 +156,7 @@ export function RemoteControlDialog(props: {
         <Match when={busy() === "start" && !live()}>
           <p class="remote-waiting muted" aria-live="polite">
             <span class="connect-spinner" aria-hidden="true" />
-            {t("Sharing this chat with Haarness Cloud…")}
+            {t("Sharing this chat with Pengby Cloud…")}
           </p>
         </Match>
         <Match when={live() && share()}>
@@ -183,8 +183,8 @@ export function RemoteControlDialog(props: {
                   >
                     <span class="remote-dot" aria-hidden="true" />
                     {current().state === "on"
-                      ? t("Live in Haarness Cloud")
-                      : t("Connecting to Haarness Cloud…")}
+                      ? t("Live in Pengby Cloud")
+                      : t("Connecting to Pengby Cloud…")}
                   </p>
                   <Show when={current().chat}>
                     <p class="remote-chat">
@@ -199,7 +199,7 @@ export function RemoteControlDialog(props: {
                     </p>
                   </Show>
                   <p>
-                    {t("Scan the code with your phone, or open the link in any browser signed in to Haarness Cloud.")}
+                    {t("Scan the code with your phone, or open the link in any browser signed in to Pengby Cloud.")}
                   </p>
                   <Show when={current().url}>
                     {(url) => (
@@ -247,7 +247,7 @@ export function RemoteControlDialog(props: {
         </Match>
         <Match when={share()?.state === "signed_out"}>
           <p class="remote-lead">
-            {t("Sign in to Haarness Cloud to continue this chat from your phone or any browser.")}
+            {t("Sign in to Pengby Cloud to continue this chat from your phone or any browser.")}
           </p>
           <footer>
             <button type="button" onClick={close}>
@@ -258,7 +258,7 @@ export function RemoteControlDialog(props: {
               class="primary"
               onClick={() => window.dispatchEvent(new CustomEvent("haarness:account"))}
             >
-              {t("Sign in to Haarness Cloud")}
+              {t("Sign in to Pengby Cloud")}
             </button>
           </footer>
         </Match>
@@ -267,7 +267,7 @@ export function RemoteControlDialog(props: {
             <>
               <p class="remote-lead">
                 {current().state === "stopped"
-                  ? t("Sharing was stopped from Haarness Cloud. Share again for a new link.")
+                  ? t("Sharing was stopped from Pengby Cloud. Share again for a new link.")
                   : t("Share it to get a link and a QR code. It keeps running on this computer, with its files and model keys.")}
               </p>
               <Show when={current().error}>

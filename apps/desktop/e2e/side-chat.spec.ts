@@ -1,4 +1,4 @@
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,14 +11,14 @@ import { stopChatHome } from "./fixtures/chat-home";
 // the side chat's question before it, so follow-ups prove they carried their
 // thread. Only the native folder picker is given a deterministic answer.
 // HAARNESS_SIDE_CHAT_SCREENSHOTS=<folder> keeps the light and dark shots there.
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const shots = process.env.HAARNESS_SIDE_CHAT_SCREENSHOTS;
 let app: ElectronApplication;
 let page: Page;
 let temporary: string;
 let workspace: string;
 let env: Record<string, string>;
-let client: Haarness;
+let client: Pengby;
 let errors: string[] = [];
 
 const panel = () => page.locator(".side-chat-panel");
@@ -71,7 +71,7 @@ test.beforeAll(async () => {
   const connection = JSON.parse(execFileSync(binary, ["--workspace", workspace, "--trust-project", "desktop"], {
     env, input: JSON.stringify({ action: "connect" }), encoding: "utf8", timeout: 60000,
   }));
-  client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  client = new Pengby({ baseUrl: connection.url, token: connection.token });
 });
 
 test.afterAll(async () => {
@@ -321,7 +321,7 @@ test("side chats keep their threads per chat, across a reload, and come and go f
   await page.getByRole("region", { name: "Project workspace", exact: true }).getByRole("button", { name: /Plan the release notes/ }).first().click();
   await expect(page.locator(".transcript")).toContainText("Echo: Plan the release notes");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  const search = page.getByRole("combobox", { name: "Search Haarness", exact: true });
+  const search = page.getByRole("combobox", { name: "Search Pengby", exact: true });
   await search.fill("New side chat");
   await expect(page.getByRole("option", { name: /New side chat/ })).toBeVisible();
   await search.press("Enter");

@@ -786,7 +786,7 @@ export function Review(props: { compact?: boolean } = {}) {
                   fallback={
                     <Empty
                       title={t("A clean slate.")}
-                      detail={t("No changes in this view. Changes made by you or Haarness will appear here.")}
+                      detail={t("No changes in this view. Changes made by you or Pengby will appear here.")}
                     />
                   }
                 >

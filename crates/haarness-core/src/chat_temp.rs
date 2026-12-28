@@ -43,8 +43,8 @@ pub const IDLE_LIMIT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// Names the folder a test run's chats' folders go in (`<it>/chats`), in
 /// place of `/tmp/haarness-<uid>`, so a run never leaves folders in the one
 /// a person's servers share. Read only by a debug build or under the test
-/// providers (`HAARNESS_TEST_PROVIDER`), never by a person's release build.
-pub const TEST_FOLDER_ENV: &str = "HAARNESS_TEST_CHAT_TEMP";
+/// providers (`PENGBY_TEST_PROVIDER`), never by a person's release build.
+pub const TEST_FOLDER_ENV: &str = "PENGBY_TEST_CHAT_TEMP";
 
 /// How a record's file name ends.
 const RECORD: &str = ".chat";
@@ -425,10 +425,11 @@ fn chats_folder(make: bool) -> Option<PathBuf> {
 
 /// The folder [`TEST_FOLDER_ENV`] names, when this build reads it.
 fn named_test_folder() -> Option<PathBuf> {
-    if !cfg!(debug_assertions) && std::env::var_os("HAARNESS_TEST_PROVIDER").is_none() {
+    if !cfg!(debug_assertions) && haarness_protocol::brand::env_os("PENGBY_TEST_PROVIDER").is_none()
+    {
         return None;
     }
-    std::env::var_os(TEST_FOLDER_ENV).map(PathBuf::from)
+    haarness_protocol::brand::env_os(TEST_FOLDER_ENV).map(PathBuf::from)
 }
 
 /// Whether `folder` is this user's alone, made so when `make` and missing.
@@ -474,7 +475,7 @@ fn shared_base(make: bool) -> Option<PathBuf> {
     names.into_iter().find(|folder| private(folder, true))
 }
 
-/// `haarness` in the user's own temp folder, `%LOCALAPPDATA%\\Temp`, whatever
+/// `pengby` in the user's own temp folder, `%LOCALAPPDATA%\\Temp`, whatever
 /// `TMP` or `TEMP` says: a folder another account can write to (a shared
 /// `C:\\Temp`) is never used.
 #[cfg(not(unix))]

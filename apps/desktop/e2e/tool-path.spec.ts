@@ -16,7 +16,7 @@ let app: ElectronApplication | undefined;
 let page: Page;
 let root: string, project: string;
 let env: Record<string, string>;
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 
 async function api(method: string, ...args: unknown[]): Promise<any> {
   return page.evaluate(
@@ -56,7 +56,7 @@ test.beforeAll(async () => {
     'case ":$PATH:" in\n  *":$HOME/.cargo/bin:"*) ;;\n  *) PATH="$HOME/.cargo/bin:$PATH"; export PATH ;;\nesac\n',
   );
   await writeFile(join(home, ".profile"), '. "$HOME/.cargo/setup.sh"\n');
-  // A folder anyone may write to is never added, even one Haarness knows.
+  // A folder anyone may write to is never added, even one Pengby knows.
   await tool(join(home, "go/bin"), "haarness-probe-open", "found-in-open-folder", 0o777);
   // nvm with two versions; its default reaches 18 through the LTS aliases.
   await tool(join(home, ".nvm/versions/node/v18.20.4/bin"), "haarness-probe-node", "found-nvm-default-18");

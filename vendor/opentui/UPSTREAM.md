@@ -5,7 +5,7 @@
 - Commit: `df2fc1594bb7a1274fc490155305e3d9f61f1b01`
 - Zig: `0.16.0`
 
-Haarness vendors the upstream `packages/native` tree, plus the core media test
+Pengby vendors the upstream `packages/native` tree, plus the core media test
 fixtures referenced by the native suite, and embeds libraries built from that
 source. This keeps normal Cargo builds offline and preserves the one-binary
 distribution: Zig is needed only when regenerating the native archives.
@@ -14,7 +14,7 @@ distribution: Zig is needed only when regenerating the native archives.
 
 Apple Terminal does not implement 24-bit SGR colors, even when the environment
 contains `COLORTERM=truecolor`. OpenTUI v0.5.9 already contains a palette-aware
-ANSI-256 renderer, so the Haarness patch only
+ANSI-256 renderer, so the Pengby patch only
 adds the missing terminal capability override in `native/src/terminal.zig`.
 
 The native tests prove the complete behavior: Apple Terminal is detected as

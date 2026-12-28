@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -19,7 +19,7 @@ test("removing a worktree whose link to its repository broke forgets it and keep
   await writeFile(join(workspace, "tracked.txt"), "base\n");
   for (const args of [["init", "-b", "main"], ["add", "."], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-m", "Initial fixture"]])
     execFileSync("git", args, { cwd: workspace, stdio: "ignore" });
-  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   const env: Record<string, string> = { ...process.env, HAARNESS_BIN: binary, HAARNESS_HOME: join(temporary, "home"), HAARNESS_DATA_DIR: join(temporary, "data"), HAARNESS_DESKTOP_DATA: join(temporary, "desktop"), HAARNESS_TEST_PROVIDER: "1", HAARNESS_DESKTOP_TEST: "1" };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_RENDERER_URL;
@@ -53,7 +53,7 @@ test("removing a worktree whose link to its repository broke forgets it and keep
       return tree;
     };
     const connection = JSON.parse(execFileSync(binary, ["--workspace", workspace, "--trust-project", "desktop"], { env, input: '{"action":"connect"}', encoding: "utf8", timeout: 60000 }));
-    const client = new Haarness({ baseUrl: connection.url, token: connection.token });
+    const client = new Pengby({ baseUrl: connection.url, token: connection.token });
     const registry = () => client.workspacesList();
     const shots = [
       ["light", "Unlinked light", "en"],

@@ -83,7 +83,7 @@ test("older servers explain the upgrade and upstream redirects are never followe
     async (url) => {
       await assert.rejects(
         browseRemote(url, "private", "/missing"),
-        /Update Haarness.*current project remains available/,
+        /Update Pengby.*current project remains available/,
       );
       await assert.rejects(browseRemote(url, "private"));
       assert.equal(redirected, false);

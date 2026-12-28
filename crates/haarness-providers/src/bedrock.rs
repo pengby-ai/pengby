@@ -258,7 +258,7 @@ impl BedrockProvider {
             )));
         }
         Err(CoreError::Provider(
-            "Amazon Bedrock is not authenticated; set AWS_BEARER_TOKEN_BEDROCK, AWS credentials, or run `haarness auth login amazon-bedrock`".into(),
+            "Amazon Bedrock is not authenticated; set AWS_BEARER_TOKEN_BEDROCK, AWS credentials, or run `pengby auth login amazon-bedrock`".into(),
         ))
     }
 
@@ -874,7 +874,7 @@ fn converse_stream(
 /// the same answer: how many of its reasoning blocks came before them.
 const REASONING_BEFORE_WORDS: &str = "bedrock_reasoning_before_words";
 
-/// ConverseStream's events turned into Haarness's, holding back what is
+/// ConverseStream's events turned into Pengby's, holding back what is
 /// only whole at its block's end: a tool call's arguments and a reasoning
 /// block with its signature, which goes back to the model with the call.
 /// The signature also says whether the block is a note for the person.
@@ -1564,7 +1564,7 @@ fn bedrock_request(
     // says and binds each thinking block to everything before it: a block
     // whose prompt changed (tools offered, a compaction, a moved block) is
     // refused with "The block is bound to a different conversation" unless
-    // the request asks Bedrock to drop such a block instead, as Haarness asks
+    // the request asks Bedrock to drop such a block instead, as Pengby asks
     // Anthropic's API.
     if claude
         && crate::anthropic::binds_thinking(&request.model)
@@ -1890,14 +1890,14 @@ fn account_reason(detail: &str) -> Option<String> {
         ));
     }
     // A model that takes no tools at all (DeepSeek-R1, Llama 3, Mistral 7B,
-    // Mixtral): Haarness works through its tools.
+    // Mixtral): Pengby works through its tools.
     let lower = detail.to_ascii_lowercase();
     if (lower.starts_with("this model doesn't support tool use")
         || lower.starts_with("this model does not support tool use"))
         && !lower.contains("streaming")
     {
         return Some(
-            "This model can't use tools, which Haarness needs to read and change your files. Pick a model that can, such as Claude, Nova or gpt-oss.".to_owned(),
+            "This model can't use tools, which Pengby needs to read and change your files. Pick a model that can, such as Claude, Nova or gpt-oss.".to_owned(),
         );
     }
     detail.starts_with("Too many tokens per day").then(|| {
@@ -3313,7 +3313,7 @@ mod tests {
             ["reasoning s1", "call a", "reasoning s2", "call b"]
         );
 
-        // A call saved before Haarness kept the place has its reasoning first.
+        // A call saved before Pengby kept the place has its reasoning first.
         let old = ProviderMessage::ToolCall {
             call_id: "a".into(),
             name: "read".into(),
@@ -3432,7 +3432,7 @@ mod tests {
                 r#"{"message":"This model doesn't support tool use."}"#
             )
             .to_string(),
-            "provider error: HTTP 400 Bad Request: [ValidationException] This model can't use tools, which Haarness needs to read and change your files. Pick a model that can, such as Claude, Nova or gpt-oss."
+            "provider error: HTTP 400 Bad Request: [ValidationException] This model can't use tools, which Pengby needs to read and change your files. Pick a model that can, such as Claude, Nova or gpt-oss."
         );
     }
 
@@ -3774,7 +3774,7 @@ mod tests {
         assert_eq!(
             listed(chat(newest(audio()))).unwrap_err().to_string(),
             format!(
-                "provider error: Haarness can't send audio to {name}. Send the message without the recording, or switch to a model that takes audio."
+                "provider error: Pengby can't send audio to {name}. Send the message without the recording, or switch to a model that takes audio."
             )
         );
         assert_eq!(

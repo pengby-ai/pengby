@@ -349,7 +349,7 @@ async fn both_sign_in_flows_name_this_computer_in_their_token_request() {
     finished.await.unwrap().unwrap();
 
     let label = haarness_account::device_label(false, &haarness_account::computer_name());
-    assert!(label.starts_with("Haarness CLI on "), "{label}");
+    assert!(label.starts_with("Pengby CLI on "), "{label}");
     let forms = forms.lock().unwrap().clone();
     let fields = |form: &str| -> std::collections::HashMap<String, String> {
         url::form_urlencoded::parse(form.as_bytes())

@@ -1,20 +1,20 @@
-//! Whether a newer Haarness is out: the home screen says so on one line under
-//! the tagline, with the command that installs it (`haarness --update`).
+//! Whether a newer Pengby is out: the home screen says so on one line under
+//! the tagline, with the command that installs it (`pengby --update`).
 //!
 //! It asks the release service `install.sh` installs from (and
-//! `HAARNESS_RELEASE_URL` names, as for `haarness upgrade`) at most every
+//! `PENGBY_RELEASE_URL` names, as for `pengby upgrade`) at most every
 //! few hours, off the input loop: startup never waits for it, and a check
 //! that fails says nothing. The answer is kept in `tui-state.toml`, so the
-//! next launch shows it at once. A copy that came with Haarness Desktop is
-//! Desktop's to update, and `HAARNESS_NO_UPDATE_CHECK=1` turns the check off.
+//! next launch shows it at once. A copy that came with Pengby Desktop is
+//! Desktop's to update, and `PENGBY_NO_UPDATE_CHECK=1` turns the check off.
 
 use std::time::Duration;
 
 /// How long an answer stands before the release service is asked again.
 const CHECK_EVERY_SECS: i64 = 6 * 60 * 60;
-const DEFAULT_RELEASE_URL: &str = "https://haarness.ai";
+const DEFAULT_RELEASE_URL: &str = "https://pengby.com";
 
-/// This build's version, the one `haarness --version` prints.
+/// This build's version, the one `pengby --version` prints.
 fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -31,7 +31,7 @@ pub fn channel() -> &'static str {
 
 /// Whether this copy checks at all.
 pub fn enabled() -> bool {
-    if std::env::var("HAARNESS_NO_UPDATE_CHECK")
+    if haarness_protocol::brand::env("PENGBY_NO_UPDATE_CHECK")
         .is_ok_and(|value| !matches!(value.trim(), "" | "0" | "false" | "no"))
     {
         return false;
@@ -43,7 +43,7 @@ pub fn enabled() -> bool {
     !bundled_with_desktop()
 }
 
-/// A `haarness` inside Desktop (`…/Resources/bin/haarness` in the macOS app,
+/// A `pengby` inside Desktop (`…/Resources/bin/haarness` in the macOS app,
 /// `resources/bin` beside the Linux and Windows app) updates with Desktop.
 fn bundled_with_desktop() -> bool {
     let Ok(executable) = std::env::current_exe() else {
@@ -59,7 +59,7 @@ fn bundled_with_desktop() -> bool {
 }
 
 fn release_url_setting() -> Option<String> {
-    std::env::var("HAARNESS_RELEASE_URL")
+    haarness_protocol::brand::env("PENGBY_RELEASE_URL")
         .ok()
         .map(|value| value.trim().trim_end_matches('/').to_owned())
         .filter(|value| !value.is_empty())
@@ -113,7 +113,7 @@ pub async fn check() -> Option<String> {
 }
 
 /// The newest CLI release with a file for this computer, from the channel
-/// `haarness --update` installs from: stable, or preview for a prerelease
+/// `pengby --update` installs from: stable, or preview for a prerelease
 /// build, so the line never offers what the command would not install.
 async fn latest_release() -> Option<String> {
     let base = release_url()?;

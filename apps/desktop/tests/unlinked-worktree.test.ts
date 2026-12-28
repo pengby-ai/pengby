@@ -9,7 +9,7 @@ const unlinked = new Error(
 test("only a worktree whose link broke is removed without its server", () => {
   assert.equal(removalSurvivesFailedStart("removeWorkspace", unlinked), true);
   for (const reason of [
-    "Haarness server did not answer within 30 seconds",
+    "Pengby server did not answer within 30 seconds",
     "The project's server is busy: 1 open terminal (npm run dev)",
     "the worktree's repository is on a disk that is not connected (/Volumes/SSD/app); connect it to use the worktree, which is kept until then",
   ])

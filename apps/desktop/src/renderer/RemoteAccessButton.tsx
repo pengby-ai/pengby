@@ -7,7 +7,7 @@ import "./remote-control.css";
 
 /**
  * The title bar's remote access control: one press makes this whole
- * computer reachable from the Haarness app on a phone and from any browser
+ * computer reachable from the Pengby app on a phone and from any browser
  * signed in to the same account, another press ends that. The dot says it
  * is on (green), on its way (pulsing) or stopped with a problem (red).
  */
@@ -25,13 +25,13 @@ export function RemoteAccessButton() {
     const access = remoteAccess.access;
     switch (state()) {
       case "connecting":
-        return t("Connecting to Haarness Cloud…");
+        return t("Connecting to Pengby Cloud…");
       case "stopping":
         return t("Stopping…");
       case "error":
         return access?.error;
       case "on": {
-        const on = t("On. Your phone and any browser signed in to Haarness can open {computer}.", {
+        const on = t("On. Your phone and any browser signed in to Pengby can open {computer}.", {
           computer: access?.computer ?? t("This computer"),
         });
         return access?.organization

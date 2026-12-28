@@ -83,7 +83,7 @@ export function agentTaskError(task: AgentTask) {
     : "";
 }
 
-/** The delegation's call ended in a stop, not a failure: Haarness stopped
+/** The delegation's call ended in a stop, not a failure: Pengby stopped
  * before it finished (a restart, a shutdown, a turn that broke off), with
  * words written for the parent model, or a person's Stop reached it before
  * it began. */

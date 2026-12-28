@@ -231,7 +231,7 @@ pub struct GoalUpdatedEvent {
     pub completion: Option<GoalCompletion>,
 }
 
-/// Observable boundary for one provider-facing goal iteration. Haarness may
+/// Observable boundary for one provider-facing goal iteration. Pengby may
 /// execute several logical goal turns inside one durable user turn; this event
 /// preserves the lifecycle distinction without manufacturing transcript
 /// messages or nested durable turns.

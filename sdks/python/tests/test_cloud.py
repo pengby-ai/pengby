@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import httpx
 import pytest
-from haarness_sdk import HaarnessCloud, AsyncHaarnessCloud
+from haarness_sdk import PengbyCloud, AsyncPengbyCloud
 from haarness_sdk.cloud_transport import NoRedirectConnect
 
 OPERATIONS = json.loads(
@@ -61,7 +61,7 @@ def test_every_cloud_http_operation(asynchronous):
     calls = []
 
     async def run():
-        async with AsyncHaarnessCloud(
+        async with AsyncPengbyCloud(
             "http://localhost:12345", token="account-fixture"
         ) as client:
             await client._http.aclose()
@@ -82,7 +82,7 @@ def test_every_cloud_http_operation(asynchronous):
     if asynchronous:
         asyncio.run(run())
     else:
-        with HaarnessCloud("http://localhost:12345", token="account-fixture") as client:
+        with PengbyCloud("http://localhost:12345", token="account-fixture") as client:
             client._http.close()
             for op in OPERATIONS:
                 if op.get("stream"):
@@ -108,7 +108,7 @@ def test_websocket_redirects_cannot_forward_credentials():
 def test_cloud_does_not_use_runtime_token(monkeypatch):
     monkeypatch.setenv("HAARNESS_SERVER_TOKEN", "runtime-secret")
     monkeypatch.delenv("HAARNESS_CLOUD_TOKEN", raising=False)
-    with HaarnessCloud("http://localhost") as cloud:
+    with PengbyCloud("http://localhost") as cloud:
         assert cloud._headers() == {}
 
 
@@ -149,7 +149,7 @@ def test_cloud_websocket_reconnect_refreshes_credentials(asynchronous):
             if asynchronous:
 
                 async def run():
-                    async with AsyncHaarnessCloud(url, resolve_token=resolver) as cloud:
+                    async with AsyncPengbyCloud(url, resolve_token=resolver) as cloud:
                         stream = cloud.events(reconnect=True, retry_seconds=0.001)
                         try:
                             async for event in stream:
@@ -161,7 +161,7 @@ def test_cloud_websocket_reconnect_refreshes_credentials(asynchronous):
 
                 asyncio.run(run())
             else:
-                with HaarnessCloud(url, resolve_token=resolver) as cloud:
+                with PengbyCloud(url, resolve_token=resolver) as cloud:
                     stream = cloud.events(reconnect=True, retry_seconds=0.001)
                     try:
                         for event in stream:
@@ -224,7 +224,7 @@ def test_runtime_stream_renews_once_and_preserves_cursor(asynchronous, failure):
         )
 
     async def run():
-        async with AsyncHaarnessCloud(
+        async with AsyncPengbyCloud(
             "http://localhost", token="account-secret"
         ) as cloud:
 
@@ -251,7 +251,7 @@ def test_runtime_stream_renews_once_and_preserves_cursor(asynchronous, failure):
                 await workspace.close()
 
     def run_sync():
-        with HaarnessCloud("http://localhost", token="account-secret") as cloud:
+        with PengbyCloud("http://localhost", token="account-secret") as cloud:
             cloud.attach_workspace = attach
             workspace = cloud.workspace("workspace")
             runtime = workspace.connect()
@@ -297,7 +297,7 @@ def test_concurrent_chat_connections_share_one_runtime_client(asynchronous):
     }
 
     async def run():
-        async with AsyncHaarnessCloud("http://localhost", token="account") as cloud:
+        async with AsyncPengbyCloud("http://localhost", token="account") as cloud:
 
             async def attach(id):
                 calls.append(id)
@@ -315,7 +315,7 @@ def test_concurrent_chat_connections_share_one_runtime_client(asynchronous):
     if asynchronous:
         asyncio.run(run())
     else:
-        with HaarnessCloud("http://localhost", token="account") as cloud:
+        with PengbyCloud("http://localhost", token="account") as cloud:
 
             def attach(id):
                 calls.append(id)
@@ -343,12 +343,12 @@ def test_unified_key_env_precedence_and_explicit_override(monkeypatch, asynchron
                 assert request.headers["Authorization"] == "Bearer " + (explicit or "hck_unified")
                 return httpx.Response(200,json={})
             if asynchronous:
-                async with AsyncHaarnessCloud("http://localhost:12345",token=explicit) as client:
+                async with AsyncPengbyCloud("http://localhost:12345",token=explicit) as client:
                     await client._http.aclose()
                     client._http=httpx.AsyncClient(transport=httpx.MockTransport(handler))
                     await client.api_key_context()
             else:
-                with HaarnessCloud("http://localhost:12345",token=explicit) as client:
+                with PengbyCloud("http://localhost:12345",token=explicit) as client:
                     client._http.close()
                     client._http=httpx.Client(transport=httpx.MockTransport(handler))
                     client.api_key_context()
@@ -358,7 +358,7 @@ def test_unified_key_env_precedence_and_explicit_override(monkeypatch, asynchron
 def test_remote_project_auth_refresh_and_close(asynchronous, monkeypatch):
     monkeypatch.setenv("HAARNESS_SERVER_TOKEN", "must-never-leak")
     token=["first"]
-    cloud=(AsyncHaarnessCloud if asynchronous else HaarnessCloud)("http://localhost:12345",resolve_token=lambda:token[0])
+    cloud=(AsyncPengbyCloud if asynchronous else PengbyCloud)("http://localhost:12345",resolve_token=lambda:token[0])
     host=cloud.remote_host("machine")
     project=host.workspace("project")
     shared=cloud.remote_session("published")
@@ -387,7 +387,7 @@ def test_a_workspace_runtime_keeps_the_cloud_clients_timeout(asynchronous):
     }
 
     async def run():
-        async with AsyncHaarnessCloud("http://localhost", token="account", timeout=77) as cloud:
+        async with AsyncPengbyCloud("http://localhost", token="account", timeout=77) as cloud:
 
             async def attach(id):
                 return ticket
@@ -402,7 +402,7 @@ def test_a_workspace_runtime_keeps_the_cloud_clients_timeout(asynchronous):
     if asynchronous:
         asyncio.run(run())
     else:
-        with HaarnessCloud("http://localhost", token="account", timeout=77) as cloud:
+        with PengbyCloud("http://localhost", token="account", timeout=77) as cloud:
             cloud.attach_workspace = lambda id: ticket
             workspace = cloud.workspace("workspace")
             try:
@@ -413,12 +413,12 @@ def test_a_workspace_runtime_keeps_the_cloud_clients_timeout(asynchronous):
 
 @pytest.mark.parametrize("asynchronous", [False, True])
 def test_the_cloud_address_defaults_like_the_cli_and_new_workspace_keeps_the_launch(monkeypatch, asynchronous):
-    kind = AsyncHaarnessCloud if asynchronous else HaarnessCloud
+    kind = AsyncPengbyCloud if asynchronous else PengbyCloud
     monkeypatch.delenv("HAARNESS_CLOUD_API_URL", raising=False)
-    assert kind(token="account").base_url == "https://haarness.ai"
+    assert kind(token="account").base_url == "https://pengby.com"
     monkeypatch.setenv("HAARNESS_CLOUD_API_URL", "http://127.0.0.1:18080")
     assert kind(token="account").base_url == "http://127.0.0.1:18080"
-    assert kind("https://staging.haarness.ai", token="account").base_url == "https://staging.haarness.ai"
+    assert kind("https://staging.pengby.com", token="account").base_url == "https://staging.pengby.com"
 
     created = {"operation": {"id": "op"}, "workspace": {"id": "workspace", "launch": {"chatId": "chat-1"}}}
     cloud = kind("http://localhost", token="account")

@@ -2,11 +2,11 @@
 """install.ps1 against a deliberately faulty loopback release service, under
 PowerShell 7 (`pwsh`, on any OS) or Windows PowerShell 5.1 (`powershell`).
 
-Every fault leaves an existing haarness.exe and the folder untouched. On
+Every fault leaves an existing pengby.exe and the folder untouched. On
 Windows with HAARNESS_BIN set, the real release binary installs, replaces a
 running-style previous copy and reports its version.
 
-Haarness Router goes through the same checks with HAARNESS_PRODUCT=router and
+Pengby Router goes through the same checks with PENGBY_PRODUCT=router and
 through install-router.ps1, the same script with router as its default product
 (the Cloud's one-line substitution, made here as the Cloud makes it). On Windows
 with HAARNESS_ROUTER_BIN set, the real router build installs and runs.
@@ -14,7 +14,7 @@ with HAARNESS_ROUTER_BIN set, the real router build installs and runs.
 import hashlib, http.server, os, shutil, subprocess, sys, tempfile, threading
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = os.environ.get('HAARNESS_POWERSHELL') or shutil.which('pwsh') or shutil.which('powershell')
@@ -32,7 +32,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         self.send_response(200)
         self.send_header('x-content-sha256', hashlib.sha256(state['payload']).hexdigest())
-        self.send_header('x-haarness-version', state['version'])
+        self.send_header('x-pengby-version', state['version'])
         self.send_header('content-location', state['edge'].format(port=self.server.server_port))
         self.send_header('content-length', str(len(state['payload'])))
         self.end_headers()
@@ -60,7 +60,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if state['mode'] != 'missing':
             expected = hashlib.sha256(b'expected release' if state['mode'] == 'corrupt' else content).hexdigest()
             self.send_header('x-content-sha256', expected)
-        self.send_header('x-haarness-version', state['version'])
+        self.send_header('x-pengby-version', state['version'])
         self.send_header('content-length', str(len(content)))
         self.end_headers()
         self.wfile.write(content)
@@ -86,12 +86,12 @@ def main():
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        with tempfile.TemporaryDirectory(prefix='haarness-install-ps1-') as folder:
+        with tempfile.TemporaryDirectory(prefix='pengby-install-ps1-') as folder:
             folder = Path(folder)
-            installed = folder / 'haarness.exe'
+            installed = folder / 'pengby.exe'
             installed.write_bytes(b'existing binary')
-            env = {**os.environ, 'HAARNESS_INSTALL_DIR': str(folder), 'HAARNESS_CHANNEL': 'preview', 'HAARNESS_PRODUCT': 'cli',
-                   'HAARNESS_RELEASE_URL': f'http://127.0.0.1:{server.server_port}', 'HAARNESS_NO_MODIFY_PATH': '1'}
+            env = {**os.environ, 'PENGBY_INSTALL_DIR': str(folder), 'PENGBY_CHANNEL': 'preview', 'PENGBY_PRODUCT': 'cli',
+                   'PENGBY_RELEASE_URL': f'http://127.0.0.1:{server.server_port}', 'PENGBY_NO_MODIFY_PATH': '1'}
             # Off Windows there is no registry: the architecture comes from the environment.
             env.setdefault('PROCESSOR_ARCHITECTURE', 'AMD64')
             for mode in ('corrupt', 'missing', 'absent'):
@@ -99,15 +99,21 @@ def main():
                 result = install(env)
                 assert result.returncode != 0, (mode, result.stdout, result.stderr)
                 assert installed.read_bytes() == b'existing binary', mode
-                assert sorted(p.name for p in folder.iterdir()) == ['haarness.exe'], mode
+                assert sorted(p.name for p in folder.iterdir()) == ['pengby.exe'], mode
             # A platform without a release says so instead of a bare HTTP error.
-            assert 'No preview release of Haarness cli for windows x64 yet' in result.stdout + result.stderr, result
+            assert 'No preview release of Pengby cli for windows x64 yet' in result.stdout + result.stderr, result
             assert state['queries'][-1] == {'os': ['windows'], 'arch': ['x64'], 'kind': ['binary']}, state['queries'][-1]
             print('PASS: corrupt/missing checksum and an unpublished platform rejected; previous binary and clean folder preserved')
-            for name, value in (('HAARNESS_RELEASE_URL', 'http://example.com'), ('HAARNESS_CHANNEL', 'nightly')):
+            for name, value in (('PENGBY_RELEASE_URL', 'http://example.com'), ('PENGBY_CHANNEL', 'nightly')):
                 result = install({**env, name: value})
                 assert result.returncode != 0 and installed.read_bytes() == b'existing binary', (name, result.stdout)
-            print('PASS: plain-HTTP origins and unknown channels refused')
+            # The settings' former names count where the new ones are unset.
+            former = {k.replace('PENGBY_', 'HAARNESS_'): v for k, v in env.items() if k.startswith('PENGBY_')}
+            state['mode'], state['queries'] = 'absent', []
+            result = install({**{k: v for k, v in env.items() if not k.startswith('PENGBY_')}, **former})
+            assert 'No preview release of Pengby cli for windows x64 yet' in result.stdout + result.stderr, result
+            assert installed.read_bytes() == b'existing binary' and len(state['queries']) == 1
+            print('PASS: plain-HTTP origins and unknown channels refused; settings read under their former names')
             state['mode'], state['payload'], state['version'] = 'ok', b'MZ not a program', '1.2.3'
             result = install(env)
             assert result.returncode != 0 and 'does not run on this computer' in result.stdout + result.stderr, result.stdout + result.stderr
@@ -131,34 +137,37 @@ def main():
             state.update(edge=None, edge_status=200, edge_corrupt=False)
             print('PASS: files come from the release domain the service names and match its checksum, or from the service')
             # The default installs the CLI, then Desktop; a CLI that fails stops before Desktop is downloaded.
-            default = {k: v for k, v in env.items() if k != 'HAARNESS_PRODUCT'}
+            default = {k: v for k, v in env.items() if k != 'PENGBY_PRODUCT'}
             state['mode'], state['queries'] = 'corrupt', []
             result = install(default)
             assert result.returncode != 0 and installed.read_bytes() == b'existing binary', result.stdout + result.stderr
             assert all(q.get('kind') == ['binary'] for q in state['queries']), state['queries']
             print('PASS: by default a failed CLI install stops before Desktop')
+            if os.name != 'nt': names(env)
             binary = os.environ.get('HAARNESS_BIN')
             if os.name == 'nt' and binary:
                 state['mode'] = 'ok'
                 state['payload'] = Path(binary).read_bytes()
                 state['version'] = subprocess.check_output([binary, '--version'], text=True).split()[-1]
-                env['HAARNESS_VERSION'] = state['version']
+                env['PENGBY_VERSION'] = state['version']
                 result = install(env)
                 assert result.returncode == 0, result.stdout + result.stderr
                 reported = subprocess.check_output([str(installed), '--version'], text=True).strip()
-                assert reported == f"haarness {state['version']}", reported
-                assert not (folder / 'haarness.previous.exe').exists()
+                assert reported == f"pengby {state['version']}", reported
+                assert sorted(p.name for p in folder.iterdir()) == ['haarness.exe', 'pengby.exe']
+                former = subprocess.check_output([str(folder / 'haarness.exe'), '--version'], text=True).strip()
+                assert former == f"haarness {state['version']}", former
                 print('PASS: the release binary installs over a previous copy and runs')
                 # By default Desktop follows; without a Desktop release the CLI stays installed and a warning says so.
                 state['no_desktop_release'], state['queries'] = True, []
-                result = install({**default, 'HAARNESS_VERSION': state['version']})
+                result = install({**default, 'PENGBY_VERSION': state['version']})
                 state['no_desktop_release'] = False
                 assert result.returncode == 0, result.stdout + result.stderr
-                assert 'Haarness Desktop was not installed (the CLI is)' in result.stdout + result.stderr, result.stdout + result.stderr
+                assert 'Pengby Desktop was not installed (the CLI is)' in result.stdout + result.stderr, result.stdout + result.stderr
                 assert [q.get('kind') for q in state['queries']] == [['binary'], ['exe']], state['queries']
-                assert subprocess.check_output([str(installed), '--version'], text=True).strip() == f"haarness {state['version']}"
+                assert subprocess.check_output([str(installed), '--version'], text=True).strip() == f"pengby {state['version']}"
                 print('PASS: the default install reports a missing Desktop and keeps the CLI')
-        with tempfile.TemporaryDirectory(prefix='haarness-install-router-ps1-') as folder:
+        with tempfile.TemporaryDirectory(prefix='pengby-install-router-ps1-') as folder:
             folder = Path(folder)
             variant = folder.parent / f'{folder.name}-install-router.ps1'
             variant.write_text(router_variant((ROOT / 'install.ps1').read_text()))
@@ -170,33 +179,71 @@ def main():
         server.shutdown()
         server.server_close()
 
+def names(env):
+    """Which files an install leaves, with stand-in programs: off Windows the script runs with the one line that
+    clears a download's mark, which has no meaning there, making it executable instead."""
+    text = (ROOT / 'install.ps1').read_text()
+    line = 'if ($IsWindows -ne $false) { Unblock-File -LiteralPath $Binary }'
+    assert text.count(line) == 1
+    program = lambda name, version: f'#!/bin/sh\necho "{name} {version}"\n'.encode()
+    with tempfile.TemporaryDirectory(prefix='haarness-install-names-') as folder:
+        folder = Path(folder)
+        script, local = folder / 'install.ps1', folder / 'local'
+        script.write_text(text.replace(line, 'chmod +x $Binary'))
+        # An install of the former name, in the folder it is in by default.
+        former = local / 'Haarness\\bin'
+        env = {**{k: v for k, v in env.items() if k != 'PENGBY_INSTALL_DIR'}, 'LOCALAPPDATA': str(local)}
+        def step(name, version, folder):
+            state.update(mode='ok', payload=program(name, version), version=version)
+            result = install(env, script)
+            assert result.returncode == 0, result.stdout + result.stderr
+            files = {p.name: subprocess.check_output([str(p)], text=True).strip() for p in folder.iterdir()}
+            assert not [p for p in files if 'previous' in p or 'install' in p], files
+            return files
+        # Off Windows Join-Path keeps the backslash or not, by version: ask where it goes.
+        former = Path(subprocess.check_output([SHELL, '-NoProfile', '-Command', "Join-Path $env:LOCALAPPDATA 'Haarness\\bin'"],
+                                              env=env, text=True).strip())
+        current = Path(str(former).replace('Haarness', 'Pengby'))
+        former.mkdir(parents=True)
+        (former / 'haarness.exe').write_bytes(program('haarness', '1.9.0'))
+        assert step('pengby', '2.0.0', former) == {'haarness.exe': 'pengby 2.0.0', 'pengby.exe': 'pengby 2.0.0'}
+        assert (former / 'haarness.exe').stat().st_ino == (former / 'pengby.exe').stat().st_ino and not current.exists()
+        # A release of the former name has no other command, and leaves none that runs another version.
+        assert step('haarness', '1.9.1', former) == {'haarness.exe': 'haarness 1.9.1'}
+        assert step('pengby', '2.0.1', former) == {'haarness.exe': 'pengby 2.0.1', 'pengby.exe': 'pengby 2.0.1'}
+        shutil.rmtree(former)
+        assert step('pengby', '2.0.1', current) == {'haarness.exe': 'pengby 2.0.1', 'pengby.exe': 'pengby 2.0.1'}
+        assert not former.exists()
+    print('PASS: over an install of the former name both commands run the new program, in the folder it has; '
+          'a first install has a folder of the new name')
+
 def router_cases(server, folder, variant):
-    installed = folder / 'haarness-router.exe'
+    installed = folder / 'pengby-router.exe'
     installed.write_bytes(b'existing router')
-    env = {**os.environ, 'HAARNESS_INSTALL_DIR': str(folder), 'HAARNESS_CHANNEL': 'preview',
-           'HAARNESS_RELEASE_URL': f'http://127.0.0.1:{server.server_port}', 'HAARNESS_NO_MODIFY_PATH': '1'}
-    env.pop('HAARNESS_PRODUCT', None)
+    env = {**os.environ, 'PENGBY_INSTALL_DIR': str(folder), 'PENGBY_CHANNEL': 'preview',
+           'PENGBY_RELEASE_URL': f'http://127.0.0.1:{server.server_port}', 'PENGBY_NO_MODIFY_PATH': '1'}
+    env.pop('PENGBY_PRODUCT', None)
     env.setdefault('PROCESSOR_ARCHITECTURE', 'AMD64')
     service = '/api/v1/releases/preview/router/download'
     state.update(edge=None, edge_status=200, edge_corrupt=False, no_desktop_release=False)
-    # Through HAARNESS_PRODUCT=router and through the router variant's own default.
-    for script, extra in ((ROOT / 'install.ps1', {'HAARNESS_PRODUCT': 'router'}), (variant, {})):
+    # Through PENGBY_PRODUCT=router and through the router variant's own default.
+    for script, extra in ((ROOT / 'install.ps1', {'PENGBY_PRODUCT': 'router'}), (variant, {})):
         for mode, message in (('corrupt', 'Checksum mismatch'), ('missing', 'Checksum mismatch'),
-                              ('absent', 'No preview release of Haarness router for windows x64 yet')):
+                              ('absent', 'No preview release of Pengby router for windows x64 yet')):
             state.update(mode=mode, version='0.1.0', paths=[], queries=[])
             result = install({**env, **extra}, script)
             output = result.stdout + result.stderr
             assert result.returncode != 0 and message in output, (script.name, mode, output)
             assert state['paths'] == [service] and state['queries'] == [{'os': ['windows'], 'arch': ['x64'], 'kind': ['binary']}], state
-            assert installed.read_bytes() == b'existing router' and sorted(p.name for p in folder.iterdir()) == ['haarness-router.exe'], mode
+            assert installed.read_bytes() == b'existing router' and sorted(p.name for p in folder.iterdir()) == ['pengby-router.exe'], mode
         state.update(mode='ok', payload=b'MZ not a program', version='1.2.3', paths=[])
         result = install({**env, **extra}, script)
-        assert result.returncode != 0 and 'The downloaded Haarness Router does not run on this computer' in result.stdout + result.stderr, result
+        assert result.returncode != 0 and 'The downloaded Pengby Router does not run on this computer' in result.stdout + result.stderr, result
         assert installed.read_bytes() == b'existing router' and state['paths'] == [service]
-    print('PASS: HAARNESS_PRODUCT=router and install-router.ps1 fetch the router binary; corrupt, unchecked, unpublished '
-          'and broken downloads leave the previous haarness-router.exe and a clean folder')
+    print('PASS: PENGBY_PRODUCT=router and install-router.ps1 fetch the router binary; corrupt, unchecked, unpublished '
+          'and broken downloads leave the previous pengby-router.exe and a clean folder')
     state['paths'] = []
-    result = install({**env, 'HAARNESS_PRODUCT': 'routers'}, variant)
+    result = install({**env, 'PENGBY_PRODUCT': 'routers'}, variant)
     assert result.returncode != 0 and 'Invalid release selection' in result.stdout + result.stderr and not state['paths'], result
     print('PASS: an unknown product is refused before any request')
     binary = os.environ.get('HAARNESS_ROUTER_BIN')
@@ -205,8 +252,8 @@ def router_cases(server, folder, variant):
         state['version'] = subprocess.check_output([binary, '--version'], text=True).split()[-1]
         result = install(env, variant)
         assert result.returncode == 0, result.stdout + result.stderr
-        assert subprocess.check_output([str(installed), '--version'], text=True).strip() == f"haarness-router {state['version']}"
-        assert not (folder / 'haarness-router.previous.exe').exists()
+        assert subprocess.check_output([str(installed), '--version'], text=True).strip() == f"pengby-router {state['version']}"
+        assert sorted(p.name for p in folder.iterdir()) == ['haarness-router.exe', 'pengby-router.exe']
         assert f'Run {installed} to start it' in result.stdout and 'http://127.0.0.1:8080/ui' in result.stdout, result.stdout
         print('PASS: the router build installs over a previous copy, runs, and says how to start it')
 

@@ -13,14 +13,14 @@ import subprocess
 import tempfile
 import time
 import urllib.request
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 if os.environ.get("HAARNESS_BILLING_LIVE") != "1":
     raise SystemExit("Opt in with HAARNESS_BILLING_LIVE=1; this test consumes model credits.")
 for key in ["HAARNESS_CLOUD_API_URL", "HAARNESS_CLOUD_CONFIG_DIR"]:
     if not os.environ.get(key):
         raise SystemExit(f"{key} is required")
-binary = str(Path(os.environ.get("HAARNESS_BIN", "target/debug/haarness")).resolve())
+binary = str(Path(os.environ.get("HAARNESS_BIN", "target/debug/pengby")).resolve())
 model = os.environ.get("HAARNESS_BILLING_MODEL", "openai/gpt-4.1-nano")
 evidence = Path(os.environ.get("HAARNESS_BILLING_EVIDENCE", "target/billing-tmux"))
 evidence.mkdir(parents=True, exist_ok=True)

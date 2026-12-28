@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Haarness Cloud API",
-    "description": "Public and account API of Haarness Cloud (DESIGN.md §5). Errors use the `ErrorEnvelope` shape.",
+    "title": "Pengby Cloud API",
+    "description": "Public and account API of Pengby Cloud (DESIGN.md §5). Errors use the `ErrorEnvelope` shape.",
     "version": "v1"
   },
   "paths": {
@@ -11,7 +11,7 @@
         "tags": [
           "meta"
         ],
-        "summary": "The Universal Links file Apple fetches for Haarness for iOS: which of this Cloud's web pages the app opens.",
+        "summary": "The Universal Links file Apple fetches for Pengby for iOS: which of this Cloud's web pages the app opens.",
         "description": "Auth: public. Built from `HAARNESS_CLOUD_APPLE_APP_IDS`; always JSON (never the web app, never a redirect),\n`Cache-Control: public, max-age=3600`.",
         "operationId": "apple_app_site_association",
         "responses": {
@@ -43,7 +43,7 @@
         "tags": [
           "meta"
         ],
-        "summary": "The Digital Asset Links file Android fetches for Haarness for Android: which of this Cloud's web pages the app\nopens (App Links).",
+        "summary": "The Digital Asset Links file Android fetches for Pengby for Android: which of this Cloud's web pages the app\nopens (App Links).",
         "description": "Auth: public. Built from `HAARNESS_CLOUD_ANDROID_APP_LINKS`: one statement per package, `handle_all_urls` with its\nsigning certificates' SHA-256 fingerprints, and the same paths as the iOS file as Android 15+ dynamic app link\ncomponents. Always JSON (never the web app, never a redirect), `Cache-Control: public, max-age=3600`.",
         "operationId": "android_asset_links",
         "responses": {
@@ -4926,7 +4926,7 @@
         "tags": [
           "identity"
         ],
-        "summary": "Remove a Google or Apple identity or a passkey from the caller's account. Google, Apple or email must remain, since\npasskeys alone cannot recover an account. Removing Apple also revokes Haarness's Apple token. Answers the remaining\nmethods.",
+        "summary": "Remove a Google or Apple identity or a passkey from the caller's account. Google, Apple or email must remain, since\npasskeys alone cannot recover an account. Removing Apple also revokes Pengby's Apple token. Answers the remaining\nmethods.",
         "description": "Auth: `cookie+csrf` (browser sessions only), plus a current two-factor code when `mfaRequired`.",
         "operationId": "remove_sign_in_method",
         "parameters": [
@@ -6562,7 +6562,7 @@
         "tags": [
           "releases"
         ],
-        "summary": "The update manifest for Haarness for Chrome installed by policy (`ExtensionInstallForcelist`).",
+        "summary": "The update manifest for Pengby for Chrome installed by policy (`ExtensionInstallForcelist`).",
         "description": "Chrome reads it to find the channel's current signed package (CRX) and its version.",
         "operationId": "chrome_extension_updates",
         "parameters": [
@@ -6587,7 +6587,7 @@
             }
           },
           "404": {
-            "description": "No Haarness for Chrome on this channel",
+            "description": "No Pengby for Chrome on this channel",
             "content": {
               "application/json": {
                 "schema": {
@@ -7113,7 +7113,7 @@
         "tags": [
           "remote"
         ],
-        "summary": "Proxies the computer's native /v1 operations, including HTTP writes, SSE and terminal `WebSockets`.\nAppend /v1/host/projects to discover projects, then /v1/host/workspaces/{project}/v1/...\nThe connector serves only v1/info, the v1/host routes it declares and each project's own /v1 API.\nUse HaarnessCloud.remoteHost(id).workspace(project) in SDKs; remote:control is required.",
+        "summary": "Proxies the computer's native /v1 operations, including HTTP writes, SSE and terminal `WebSockets`.\nAppend /v1/host/projects to discover projects, then /v1/host/workspaces/{project}/v1/...\nThe connector serves only v1/info, the v1/host routes it declares and each project's own /v1 API.\nUse PengbyCloud.remoteHost(id).workspace(project) in SDKs; remote:control is required.",
         "operationId": "remote_host",
         "parameters": [
           {
@@ -7464,7 +7464,7 @@
         "tags": [
           "remote"
         ],
-        "summary": "Proxies native /v1 operations within the published conversation tree and shared files, for its publisher only.\nSupports HTTP writes and SSE. Host management, PTYs and unrelated chats are denied.\nUse HaarnessCloud.remoteSession(id) in SDKs; remote:control is required.",
+        "summary": "Proxies native /v1 operations within the published conversation tree and shared files, for its publisher only.\nSupports HTTP writes and SSE. Host management, PTYs and unrelated chats are denied.\nUse PengbyCloud.remoteSession(id) in SDKs; remote:control is required.",
         "operationId": "remote_session",
         "parameters": [
           {
@@ -7557,7 +7557,7 @@
         "tags": [
           "reports"
         ],
-        "summary": "Report an agent's reply: why (a fixed reason and an optional note), where it appeared and its text. Google Play\nasks chat apps to let people report offensive AI output without leaving the app; the Haarness apps send it here.",
+        "summary": "Report an agent's reply: why (a fixed reason and an optional note), where it appeared and its text. Google Play\nasks chat apps to let people report offensive AI output without leaving the app; the Pengby apps send it here.",
         "description": "Auth: `cookie+csrf|bearer` (scope `workspaces`; a member of the chat's account, viewer or above). An API key needs\n`remote:read` for a computer's chat and `workspaces:read` for a Cloud workspace's. `Idempotency-Key` supported. At\nmost 20 reports per person per hour.",
         "operationId": "report_ai_output",
         "requestBody": {
@@ -10627,7 +10627,7 @@
           "identity"
         ],
         "summary": "Forget the waiting identity.",
-        "description": "Auth: public (the `hc_link` cookie), from the Haarness sign-in page (exact `Origin`).",
+        "description": "Auth: public (the `hc_link` cookie), from the Pengby sign-in page (exact `Origin`).",
         "operationId": "pending_sign_in_cancel",
         "responses": {
           "204": {
@@ -10652,7 +10652,7 @@
           "identity"
         ],
         "summary": "Use the waiting identity for a new, separate account instead, and sign in to it.",
-        "description": "Auth: public (the `hc_link` cookie), from the Haarness sign-in page (exact `Origin`).",
+        "description": "Auth: public (the `hc_link` cookie), from the Pengby sign-in page (exact `Origin`).",
         "operationId": "pending_sign_in_separate",
         "responses": {
           "200": {
@@ -10797,7 +10797,7 @@
         "tags": [
           "identity"
         ],
-        "summary": "Sign in with a verified Haarness email credential; sets `HttpOnly` session and CSRF cookies.",
+        "summary": "Sign in with a verified Pengby email credential; sets `HttpOnly` session and CSRF cookies.",
         "operationId": "email_login",
         "requestBody": {
           "content": {
@@ -11138,7 +11138,7 @@
           "identity"
         ],
         "summary": "Finish a sign-in with a passkey: verifies the browser's answer and creates the session (`hc_session` + `hc_csrf`).\nA passkey is a second factor on its own, so two-factor authentication asks for no code here. A Google or Apple\nsign-in waiting in this browser for this account joins it, as at every sign-in (ADR-0016).",
-        "description": "Auth: public, from the Haarness sign-in page (exact `Origin`).",
+        "description": "Auth: public, from the Pengby sign-in page (exact `Origin`).",
         "operationId": "passkey_sign_in",
         "requestBody": {
           "content": {
@@ -11210,7 +11210,7 @@
           "identity"
         ],
         "summary": "Start a sign-in with a passkey (ADR-0017): a fresh challenge for `navigator.credentials.get()`, valid 10 minutes.\nNo address is asked for: the browser lists this site's passkeys, and the sign-in page also offers them in the\nemail field's autofill.",
-        "description": "Auth: public, from the Haarness sign-in page (exact `Origin`).",
+        "description": "Auth: public, from the Pengby sign-in page (exact `Origin`).",
         "operationId": "passkey_sign_in_options",
         "responses": {
           "200": {
@@ -11312,7 +11312,7 @@
         "tags": [
           "releases"
         ],
-        "summary": "Windows Haarness Router installer: `/install.ps1` with the router as its default product.",
+        "summary": "Windows Pengby Router installer: `/install.ps1` with the router as its default product.",
         "operationId": "release_install_router_ps1",
         "responses": {
           "200": {
@@ -11333,7 +11333,7 @@
         "tags": [
           "releases"
         ],
-        "summary": "POSIX Haarness Router installer: `/install.sh` with the router as its default product.",
+        "summary": "POSIX Pengby Router installer: `/install.sh` with the router as its default product.",
         "operationId": "release_install_router_sh",
         "responses": {
           "200": {
@@ -12598,7 +12598,7 @@
           "identity"
         ],
         "summary": "The native PKCE consent page.",
-        "description": "Auth: `cookie` (no session → redirect to the Haarness sign-in page, which returns here).",
+        "description": "Auth: `cookie` (no session → redirect to the Pengby sign-in page, which returns here).",
         "operationId": "oauth_authorize_get",
         "parameters": [
           {
@@ -13906,7 +13906,7 @@
       },
       "AttachResponse": {
         "type": "object",
-        "description": "`{\"gatewayUrl\":\"http://127.0.0.1:18081/ws/0192…\",\"ticket\":\"hct_…\",\"expiresAt\":\"…\",\"cliCommand\":\"haarness attach http://127.0.0.1:18081/ws/0192… --token hct_…\",\"desktopUrl\":\"http://127.0.0.1:18081\",\"generationId\":\"…\"}`\n\n`cliCommand` carries the ticket in argv for copy-paste convenience (tickets are short-lived and revocable;\n`haarness attach` also reads `HAARNESS_SERVER_TOKEN`, which docs/API.md recommends for scripts). A ticket is\nbound to `generationId`: after a restart the gateway answers `400 remote_project \"workspace restarted; re-attach\"`\nand the client calls attach again (tickets are NOT revoked at stop).",
+        "description": "`{\"gatewayUrl\":\"http://127.0.0.1:18081/ws/0192…\",\"ticket\":\"hct_…\",\"expiresAt\":\"…\",\"cliCommand\":\"pengby attach http://127.0.0.1:18081/ws/0192… --token hct_…\",\"desktopUrl\":\"http://127.0.0.1:18081\",\"generationId\":\"…\"}`\n\n`cliCommand` carries the ticket in argv for copy-paste convenience (tickets are short-lived and revocable;\n`pengby attach` also reads `HAARNESS_SERVER_TOKEN`, which docs/API.md recommends for scripts). A ticket is\nbound to `generationId`: after a restart the gateway answers `400 remote_project \"workspace restarted; re-attach\"`\nand the client calls attach again (tickets are NOT revoked at stop).",
         "required": [
           "gatewayUrl",
           "ticket",
@@ -16368,7 +16368,7 @@
               "string",
               "null"
             ],
-            "description": "\"Haarness Cloud\""
+            "description": "\"Pengby Cloud\""
           }
         }
       },
@@ -16652,7 +16652,7 @@
       },
       "InstallLinkRequest": {
         "type": "object",
-        "description": "`POST /api/v1/install-link`: an address to send the install link to, from a phone on haarness.ai.",
+        "description": "`POST /api/v1/install-link`: an address to send the install link to, from a phone on pengby.com.",
         "required": [
           "email"
         ],
@@ -19017,11 +19017,11 @@
               "string",
               "null"
             ],
-            "description": "For `haarness` rates, the day they were checked against the provider's page (`YYYY-MM-DD`)."
+            "description": "For `pengby` rates, the day they were checked against the provider's page (`YYYY-MM-DD`)."
           },
           "priceSource": {
             "type": "string",
-            "description": "Where these rates come from: `haarness` (reviewed against the provider's price page), `openrouter`\n(models the reviewed table does not list), or `fixture` in tests."
+            "description": "Where these rates come from: `pengby` (reviewed against the provider's price page), `openrouter`\n(models the reviewed table does not list), or `fixture` in tests."
           },
           "provider": {
             "type": "string"
@@ -25630,7 +25630,7 @@
     },
     {
       "name": "reports",
-      "description": "Reports of an agent's reply, sent from the Haarness apps"
+      "description": "Reports of an agent's reply, sent from the Pengby apps"
     },
     {
       "name": "internal",

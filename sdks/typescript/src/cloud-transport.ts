@@ -1,3 +1,4 @@
+import { setting } from "./environment.js";
 import WebSocket from "ws";
 import {
   HttpTransport,
@@ -8,11 +9,11 @@ import {
 import type { CloudEntityEvent } from "./cloud-types.js";
 export type { RequestOptions } from "./transport.js";
 export interface CloudOptions extends Omit<ClientOptions, "baseUrl"> {
-  /** Default: `HAARNESS_CLOUD_API_URL`, else Haarness Cloud (`https://haarness.ai`), as the CLI does. */
+  /** Default: `PENGBY_CLOUD_API_URL`, else Pengby Cloud (`https://pengby.com`), as the CLI does. */
   baseUrl?: string;
   accountId?: string;
 }
-export const DEFAULT_CLOUD_URL = "https://haarness.ai";
+export const DEFAULT_CLOUD_URL = "https://pengby.com";
 export interface CloudEventOptions
   extends Omit<EventOptions, "after" | "idleTimeoutMs"> {
   accountId?: string;
@@ -23,8 +24,8 @@ export class Transport extends HttpTransport {
   constructor(options: CloudOptions = {}) {
     super({
       ...options,
-      baseUrl: options.baseUrl ?? process.env.HAARNESS_CLOUD_API_URL ?? DEFAULT_CLOUD_URL,
-      token: options.token ?? process.env.HAARNESS_API_KEY ?? process.env.HAARNESS_CLOUD_TOKEN ?? "",
+      baseUrl: options.baseUrl ?? setting("PENGBY_CLOUD_API_URL") ?? DEFAULT_CLOUD_URL,
+      token: options.token ?? setting("PENGBY_API_KEY") ?? setting("PENGBY_CLOUD_TOKEN") ?? "",
     });
     this.accountId = options.accountId;
   }

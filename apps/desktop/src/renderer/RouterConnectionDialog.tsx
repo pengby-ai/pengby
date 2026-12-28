@@ -16,13 +16,13 @@ export function RouterConnectionDialog(props: { close: () => void }) {
     props.close();
   };
   return (
-    <dialog ref={dialog} class="dialog editor-dialog router-connection-dialog" aria-label={t("Connect Haarness Router")}
+    <dialog ref={dialog} class="dialog editor-dialog router-connection-dialog" aria-label={t("Connect Pengby Router")}
       onCancel={(event) => { event.preventDefault(); close(); }}
       {...dismissOnBackdrop(close)}>
       <header>
         <div>
-          <h2>{t("Haarness Router")}</h2>
-          <p class="muted">{t("Connect your self-hosted router to this Haarness server.")}</p>
+          <h2>{t("Pengby Router")}</h2>
+          <p class="muted">{t("Connect your self-hosted router to this Pengby server.")}</p>
         </div>
         <Button icon="close" label={t("Close dialog")} onClick={close} />
       </header>

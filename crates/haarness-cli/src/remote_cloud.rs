@@ -23,7 +23,10 @@ const WINDOW: usize = 8;
 const MAX_BODY: usize = 16 * 1024 * 1024;
 /// Scopes a request to one published chat tree (`haarness-server`'s
 /// `remote_scope`): the server answers only for that chat and its children.
-pub(crate) const REMOTE_THREAD_HEADER: &str = "x-haarness-remote-thread";
+/// Names the published chat a request is confined to, under both names: the
+/// server asked may be of a version that knows only one of them.
+pub(crate) const REMOTE_THREAD_HEADERS: [&str; 2] =
+    haarness_protocol::brand::headers::REMOTE_THREAD;
 #[derive(Args)]
 pub struct RemoteArgs {
     #[command(subcommand)]
@@ -208,7 +211,7 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: RemoteArgs)
                 println!("{}", json!({"items": connectors}));
             } else if connectors.is_empty() {
                 println!(
-                    "No remote connectors on this computer. Start one with `haarness remote enable`."
+                    "No remote connectors on this computer. Start one with `pengby remote enable`."
                 );
             } else {
                 for connector in connectors {
@@ -235,21 +238,21 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: RemoteArgs)
             let status = client.status().await?;
             let account = status["selectedAccountId"]
                 .as_str()
-                .context("Sign in to Haarness to continue. Run `haarness login`.")?;
+                .context("Sign in to Pengby to continue. Run `pengby login`.")?;
             let file = identity_path(paths, &client, account, workspace, session)?;
             if running(&file)? {
                 println!("Connector is already running");
                 return Ok(());
             }
             if forget_removed_host(&client, &file).await? {
-                println!("This computer was removed from Haarness Cloud; registering it again.");
+                println!("This computer was removed from Pengby Cloud; registering it again.");
             }
             let log = file.with_extension("log");
             spawn_connector(paths, workspace, &file, &name, session, false)
                 .await
                 .map_err(|error| anyhow::anyhow!("{error}; inspect {}", log.display()))?;
             println!(
-                "Connector started. Use `haarness remote status` for its host ID. Log: {}",
+                "Connector started. Use `pengby remote status` for its host ID. Log: {}",
                 log.display()
             );
             return Ok(());
@@ -268,7 +271,7 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: RemoteArgs)
                     listing(
                         &hosts,
                         host_line,
-                        "No computers are connected to this account. Connect this one with `haarness remote enable`."
+                        "No computers are connected to this account. Connect this one with `pengby remote enable`."
                     )
                 );
             }
@@ -288,7 +291,7 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: RemoteArgs)
                     listing(
                         &chats,
                         chat_line,
-                        "No chats are shared. Share one with `haarness remote enable --chat CHAT_ID`."
+                        "No chats are shared. Share one with `pengby remote enable --chat CHAT_ID`."
                     )
                 );
             }
@@ -532,7 +535,7 @@ async fn verify_runtime(http: &reqwest::Client, target: &Target) -> Result<()> {
             .await
     })
     .await
-    .context("This project's Haarness server did not answer in time")??;
+    .context("This project's Pengby server did not answer in time")??;
     if !info["capabilities"]
         .as_array()
         .is_some_and(|values| values.iter().any(|v| v == "remote-chat-scope.v1"))
@@ -547,7 +550,7 @@ async fn verify_runtime(http: &reqwest::Client, target: &Target) -> Result<()> {
 struct OutdatedRuntime;
 impl std::fmt::Display for OutdatedRuntime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Restart this project's Haarness server with the current version before enabling remote access")
+        f.write_str("Restart this project's Pengby server with the current version before enabling remote access")
     }
 }
 impl std::error::Error for OutdatedRuntime {}
@@ -611,7 +614,7 @@ async fn reconnect_step(
         Ok(bearer) => bearer,
         Err(error) if error.is_transient() => {
             state.outage.failed(&format!(
-                "Could not reach Haarness Cloud to renew this computer's sign-in: {}; reconnecting",
+                "Could not reach Pengby Cloud to renew this computer's sign-in: {}; reconnecting",
                 renewal_failure(&error)
             ));
             return Ok(Link::Failed);
@@ -660,7 +663,7 @@ impl std::fmt::Display for Unsupported {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "Haarness Cloud now uses remote protocol version {}, which this version of Haarness does not support. Update Haarness to use remote control again.",
+            "Pengby Cloud now uses remote protocol version {}, which this version of Pengby does not support. Update Pengby to use remote control again.",
             self.0
         )
     }
@@ -694,7 +697,8 @@ const RELAY_VERSION: u64 = 1;
 /// The upgrade header that names the relay features this connector
 /// understands, comma-separated. Cloud lists features in `ready` only when
 /// asked, because connectors built before features parse `ready` strictly.
-const RELAY_FEATURES_HEADER: &str = "x-haarness-relay-features";
+/// Sent under both its names, as Cloud may know either.
+const RELAY_FEATURES_HEADERS: [&str; 2] = haarness_protocol::brand::headers::RELAY_FEATURES;
 /// The relay's WebSocket upgrade: the bearer, and the features to offer.
 fn relay_handshake(
     url: &reqwest::Url,
@@ -703,15 +707,17 @@ fn relay_handshake(
     let mut handshake = url.as_str().into_client_request()?;
     let headers = handshake.headers_mut();
     headers.insert("authorization", format!("Bearer {bearer}").parse()?);
-    headers.insert(
-        RELAY_FEATURES_HEADER,
-        format!(
-            "{}, {}",
-            remote_attention::FEATURE,
-            remote_attention::WORKING_FEATURE
-        )
-        .parse()?,
-    );
+    for name in RELAY_FEATURES_HEADERS {
+        headers.insert(
+            name,
+            format!(
+                "{}, {}",
+                remote_attention::FEATURE,
+                remote_attention::WORKING_FEATURE
+            )
+            .parse()?,
+        );
+    }
     Ok(handshake)
 }
 /// The version and optional features a relay's first frame announces, when
@@ -765,7 +771,7 @@ async fn relay_link(
         {
             match refusal(&response) {
                 Some(reason) => {
-                    anyhow::bail!("Haarness Cloud refused this computer's connection: {reason}")
+                    anyhow::bail!("Pengby Cloud refused this computer's connection: {reason}")
                 }
                 None => anyhow::bail!("Remote host access was revoked or is no longer allowed"),
             }
@@ -773,11 +779,11 @@ async fn relay_link(
         Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {
             outage.failed(&match refusal(&response) {
                 Some(reason) => format!(
-                    "Haarness Cloud refused the connection ({}): {reason}; reconnecting",
+                    "Pengby Cloud refused the connection ({}): {reason}; reconnecting",
                     response.status()
                 ),
                 None => format!(
-                    "Could not reach Haarness Cloud: HTTP error: {}; reconnecting",
+                    "Could not reach Pengby Cloud: HTTP error: {}; reconnecting",
                     response.status()
                 ),
             });
@@ -785,12 +791,12 @@ async fn relay_link(
         }
         Ok(Err(error)) => {
             outage.failed(&format!(
-                "Could not reach Haarness Cloud: {error}; reconnecting"
+                "Could not reach Pengby Cloud: {error}; reconnecting"
             ));
             return Ok(Link::Failed);
         }
         Err(_) => {
-            outage.failed("Haarness Cloud did not answer in time; reconnecting");
+            outage.failed("Pengby Cloud did not answer in time; reconnecting");
             return Ok(Link::Failed);
         }
     };
@@ -1078,7 +1084,7 @@ fn request_label(frame: &Frame) -> String {
 /// Whether `path` (without its query) is one of the host routes the
 /// connector serves: the server's info, the gateway's project catalog,
 /// folder browser, open and close, and each project's own API through the
-/// gateway. Anything else the host server answers is for Haarness's own
+/// gateway. Anything else the host server answers is for Pengby's own
 /// programs on this computer, such as the key a server vouches with for who
 /// sent what it forwards, and never crosses the relay; nor do the routes of
 /// that kind on a project's own server.
@@ -1186,7 +1192,8 @@ async fn dispatch(
         let info = http
             .get(format!("{}{prefix}/v1/info", target.url))
             .bearer_auth(&target.token)
-            .header(REMOTE_THREAD_HEADER, thread.to_string())
+            .header(REMOTE_THREAD_HEADERS[0], thread.to_string())
+            .header(REMOTE_THREAD_HEADERS[1], thread.to_string())
             .send()
             .await?
             .error_for_status()?
@@ -1246,7 +1253,9 @@ async fn dispatch(
             }
         }
         if let Some(thread) = thread {
-            request = request.header(REMOTE_THREAD_HEADER, thread.to_string());
+            for name in REMOTE_THREAD_HEADERS {
+                request = request.header(name, thread.to_string());
+            }
         }
         // Its errors would name the URL, query included; the log names the path.
         let response = tokio::time::timeout(Duration::from_secs(310), request.body(body).send())
@@ -1354,7 +1363,7 @@ fn claim(
         ("chatId", json!(session)),
         ("accountId", json!(account)),
         ("name", json!(name)),
-        ("apiUrl", json!(client.config.api_url)),
+        ("apiUrl", json!(client.config.service())),
         ("pid", json!(std::process::id())),
         ("version", json!(env!("CARGO_PKG_VERSION"))),
     ] {
@@ -1404,7 +1413,7 @@ fn identity_file_for(
         String::new()
     };
     paths.config_dir().join(identity_name(
-        client.config.api_url.as_str(),
+        client.config.service(),
         account,
         &project,
         session,
@@ -1505,7 +1514,7 @@ fn unchecked_identity_path(
         .iter()
         .any(|(file, identity)| {
             *file != shared
-                && identity["apiUrl"].as_str() == Some(client.config.api_url.as_str())
+                && client.config.serves(identity["apiUrl"].as_str())
                 && identity["accountId"].as_str() == Some(account)
                 && identity["chatId"].as_str() == chat.as_deref()
                 && (session.is_none() || identity["workspace"].as_str() == workspace.to_str())
@@ -1538,7 +1547,7 @@ impl UncheckedIdentity {
                 "remote access did not start rather than risk connecting as another computer"
             }
             Self::Change => {
-                "Haarness cannot tell this computer's connectors from another computer's and changed nothing"
+                "Pengby cannot tell this computer's connectors from another computer's and changed nothing"
             }
         };
         if passes {
@@ -1624,15 +1633,15 @@ fn own_name(identity: &Value, hardware: &str) -> String {
 /// another computer (a migrated or synced configuration folder) from its own.
 /// `None` when it cannot be read, and then no stamp can be checked (see
 /// [`unchecked_identity_path`]). Under the test providers
-/// (`HAARNESS_TEST_PROVIDER`) `HAARNESS_TEST_MACHINE_ID` stands in for it,
+/// (`PENGBY_TEST_PROVIDER`) `PENGBY_TEST_MACHINE_ID` stands in for it,
 /// empty for none.
 fn machine_id() -> Option<String> {
     #[cfg(test)]
     if let Some(id) = tests::HARDWARE.with_borrow(Clone::clone) {
         return (!id.is_empty()).then_some(id);
     }
-    if std::env::var_os("HAARNESS_TEST_PROVIDER").is_some()
-        && let Some(id) = std::env::var_os("HAARNESS_TEST_MACHINE_ID")
+    if haarness_protocol::brand::env_os("PENGBY_TEST_PROVIDER").is_some()
+        && let Some(id) = haarness_protocol::brand::env_os("PENGBY_TEST_MACHINE_ID")
     {
         let id = id.to_string_lossy().trim().to_owned();
         return (!id.is_empty()).then_some(id);
@@ -2017,7 +2026,7 @@ async fn spawn_connector(
         command.process_group(0);
     }
     let mut child = command.spawn()?;
-    // What it brings comes from people on their phones or in Haarness Cloud,
+    // What it brings comes from people on their phones or in Pengby Cloud,
     // not from a program this process started (a server that started it
     // tells the two apart this way).
     let pid = child.id();
@@ -2078,7 +2087,7 @@ pub(crate) fn chat_url(client: &haarness_account::Client, publication: &str) -> 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ShareState {
-    /// No Haarness Cloud sign-in on this computer.
+    /// No Pengby Cloud sign-in on this computer.
     SignedOut,
     /// Not shared.
     Off,
@@ -2133,7 +2142,7 @@ fn chat_of(
     thread: Uuid,
 ) -> bool {
     identity["chatId"].as_str() == Some(thread.to_string().as_str())
-        && identity["apiUrl"].as_str() == Some(client.config.api_url.as_str())
+        && client.config.serves(identity["apiUrl"].as_str())
         && identity["workspace"].as_str() == workspace.to_str()
 }
 fn not_found(error: &haarness_account::Error) -> bool {
@@ -2238,7 +2247,7 @@ pub(crate) async fn share_chat(paths: &Paths, workspace: &Path, thread: Uuid) ->
     let account = status["selectedAccountId"]
         .as_str()
         .filter(|id| !id.is_empty())
-        .context("Choose a Haarness Cloud account first")?;
+        .context("Choose a Pengby Cloud account first")?;
     if let Some((file, identity)) =
         chat_identity(paths, &client, workspace, thread, machine_id().as_deref())?
     {
@@ -2340,7 +2349,7 @@ async fn stop_with(
         // The connector is down, so nothing reaches the chat; keep the
         // identity so a later stop (or share) can finish the cleanup.
         share.error = Some(format!(
-            "Stopped on this computer, but Haarness Cloud could not be updated: {error}"
+            "Stopped on this computer, but Pengby Cloud could not be updated: {error}"
         ));
     }
     Ok(share)
@@ -2432,7 +2441,7 @@ async fn forget_removed_host(client: &haarness_account::Client, file: &Path) -> 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum AccessState {
-    /// No Haarness Cloud sign-in on this computer.
+    /// No Pengby Cloud sign-in on this computer.
     SignedOut,
     Off,
     /// The connector runs but Cloud does not see it yet.
@@ -2485,7 +2494,7 @@ fn host_identities(
 /// `account` when it is known.
 fn host_of(identity: &Value, client: &haarness_account::Client, account: Option<&str>) -> bool {
     identity["chatId"].is_null()
-        && identity["apiUrl"].as_str() == Some(client.config.api_url.as_str())
+        && client.config.serves(identity["apiUrl"].as_str())
         && account.is_none_or(|account| identity["accountId"].as_str() == Some(account))
 }
 /// The identity file of `account`'s host connector on the computer with
@@ -2531,7 +2540,7 @@ async fn host_account(
     let account = status["selectedAccountId"]
         .as_str()
         .filter(|id| !id.is_empty())
-        .context("Choose a Haarness Cloud account first")?
+        .context("Choose a Pengby Cloud account first")?
         .to_owned();
     let organization = status["accounts"]
         .as_array()
@@ -2620,7 +2629,7 @@ pub(crate) async fn host_access(
 }
 /// Make this whole computer reachable from Cloud for the selected account:
 /// start its connector, with `gateway` (Desktop's chat home, a folder of
-/// Haarness's own) as the project that routes Cloud's requests to every
+/// Pengby's own) as the project that routes Cloud's requests to every
 /// other one, and wait until Cloud sees it.
 pub(crate) async fn enable_host(
     client: &haarness_account::Client,
@@ -2662,8 +2671,7 @@ async fn enable_for(
             if !running(&file)? {
                 anyhow::bail!(
                     exit_reason(&file.with_extension("log"), start).unwrap_or_else(|| {
-                        "The connector stopped before Haarness Cloud registered this computer"
-                            .into()
+                        "The connector stopped before Pengby Cloud registered this computer".into()
                     })
                 );
             }
@@ -2723,7 +2731,7 @@ pub(crate) async fn disable_host(
 }
 /// When Desktop starts: turn access back on if it was on when this computer
 /// last stopped (a restart, not a person turning it off), and restart a
-/// connector another version of Haarness runs, so it speaks this version's
+/// connector another version of Pengby runs, so it speaks this version's
 /// protocol.
 pub(crate) async fn restore_host(
     client: &haarness_account::Client,
@@ -2821,7 +2829,7 @@ pub(crate) async fn stop_connectors(
     let stops = identities(paths)?
         .into_iter()
         .filter(|(_, identity)| {
-            identity["apiUrl"].as_str() == Some(client.config.api_url.as_str())
+            client.config.serves(identity["apiUrl"].as_str())
                 && keep.is_none_or(|keep| identity["accountId"].as_str() != Some(keep))
         })
         .map(|(file, _)| async move {
@@ -4321,10 +4329,10 @@ mod tests {
             "wss://cloud.example/api/v1/remote-hosts/1/connect"
         );
         assert_eq!(handshake.headers()["authorization"], "Bearer token");
-        assert_eq!(
-            handshake.headers()["x-haarness-relay-features"],
-            "attention.v1, attention.working"
-        );
+        // Under both names: Cloud may know either.
+        for name in ["x-pengby-relay-features", "x-haarness-relay-features"] {
+            assert_eq!(handshake.headers()[name], "attention.v1, attention.working");
+        }
     }
     #[test]
     fn a_ready_frame_announces_a_version_and_optional_features() {
@@ -4420,7 +4428,7 @@ mod tests {
         assert_eq!(
             said.lock().unwrap().as_slice(),
             [
-                "Haarness Cloud refused the connection (409 Conflict): This host is connecting from another computer; reconnecting"
+                "Pengby Cloud refused the connection (409 Conflict): This host is connecting from another computer; reconnecting"
             ]
         );
         let error = relay_link(
@@ -4436,7 +4444,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             error.to_string(),
-            "Haarness Cloud refused this computer's connection: Only the registered publisher can connect this host [2J"
+            "Pengby Cloud refused this computer's connection: Only the registered publisher can connect this host [2J"
         );
         // A body that comes after the headers is not waited for: the refusal
         // still stops the connector, in the words it had before.
@@ -4556,7 +4564,7 @@ mod tests {
         .await
         .unwrap_err();
         assert!(error.is::<Unsupported>(), "{error}");
-        assert!(error.to_string().contains("Update Haarness"), "{error}");
+        assert!(error.to_string().contains("Update Pengby"), "{error}");
         // Nothing listening is a plain failed connect.
         let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let nowhere = format!("ws://{}/connect", closed.local_addr().unwrap());
@@ -4856,12 +4864,12 @@ mod tests {
         assert_eq!(link, Link::Ended { proven: true });
         let said = lines.lock().unwrap().clone();
         assert!(
-            said[0].starts_with("Could not reach Haarness Cloud to renew")
+            said[0].starts_with("Could not reach Pengby Cloud to renew")
                 && said[0].contains("HTTP 503"),
             "{said:?}"
         );
         assert!(
-            said[1].starts_with("Could not reach Haarness Cloud to renew")
+            said[1].starts_with("Could not reach Pengby Cloud to renew")
                 && !said[1].contains("HTTP 503"),
             "{said:?}"
         );
@@ -4928,7 +4936,7 @@ mod tests {
             share
                 .error
                 .as_deref()
-                .is_some_and(|error| error.contains("Update Haarness")),
+                .is_some_and(|error| error.contains("Update Pengby")),
             "{share:?}"
         );
         std::fs::remove_dir_all(root).unwrap();
@@ -5023,7 +5031,7 @@ mod tests {
         }
     }
 
-    /// What a fake Haarness server holds; the tests change it as they go.
+    /// What a fake Pengby server holds; the tests change it as they go.
     #[derive(Default)]
     struct FakeState {
         permissions: Vec<Value>,
@@ -5059,7 +5067,7 @@ mod tests {
         /// a server from before `lastTurn`, which leaves it out.
         last_turns: Option<HashMap<Uuid, Value>>,
     }
-    /// A Haarness server as the attention watcher sees it: a scope-aware
+    /// A Pengby server as the attention watcher sees it: a scope-aware
     /// `/v1/permissions`, `/v1/questions`, chats and an event stream.
     #[derive(Clone)]
     struct FakeDaemon {
@@ -5255,9 +5263,12 @@ mod tests {
             uri: &axum::http::Uri,
             headers: &axum::http::HeaderMap,
         ) -> Option<Vec<Uuid>> {
-            let scope = headers
-                .get(REMOTE_THREAD_HEADER)
-                .map(|value| value.to_str().unwrap().to_owned());
+            let [scope, former] = REMOTE_THREAD_HEADERS.map(|name| {
+                headers
+                    .get(name)
+                    .map(|value| value.to_str().unwrap().to_owned())
+            });
+            assert_eq!(scope, former, "a server of either version is told the chat");
             let mut state = self.state.lock().unwrap();
             state.requests.push((uri.path().to_owned(), scope.clone()));
             let root = scope?.parse::<Uuid>().unwrap();
@@ -6714,10 +6725,12 @@ mod tests {
         use axum::{Json, Router, http::HeaderMap, http::StatusCode, routing::get};
         let chat = Uuid::now_v7();
         let scoped = move |headers: &HeaderMap| {
-            headers
-                .get(REMOTE_THREAD_HEADER)
-                .and_then(|value| value.to_str().ok())
-                .is_some_and(|value| value == chat.to_string())
+            REMOTE_THREAD_HEADERS.iter().all(|name| {
+                headers
+                    .get(*name)
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|value| value == chat.to_string())
+            })
         };
         let gateway = Router::new()
             .route(

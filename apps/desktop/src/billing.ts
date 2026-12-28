@@ -33,7 +33,7 @@ export type BillingState = {
     /** Purchased credits are on hold and pay for nothing. */
     purchasedFrozen?: boolean;
     /** Purchased credits pay for model requests now: overage is on, or there is no plan or trial. Never while on
-     * hold. Absent from an older Haarness, which let them pay only with overage on (see `purchasedPays`). */
+     * hold. Absent from an older Pengby, which let them pay only with overage on (see `purchasedPays`). */
     purchasedPays?: boolean;
     /** The purchased balance is a new account's free starter credits, with nothing bought yet. */
     purchasedIsStarter?: boolean;
@@ -52,7 +52,7 @@ export function purchasedPays(s: NonNullable<BillingState["summary"]>): boolean 
   return s.purchasedPays ?? (s.overageOptIn && !s.purchasedFrozen);
 }
 
-/** Whether Haarness Cloud models can be paid for, as far as `state` says: false only for a signed-in account
+/** Whether Pengby Cloud models can be paid for, as far as `state` says: false only for a signed-in account
  * whose summary shows no credit that can pay (nothing included left, and purchased credits none, waiting on
  * overage on a plan, or on hold), or that is not active. Signed out or still loading, nothing is known. */
 export function cloudCanPay(state: BillingState): boolean {

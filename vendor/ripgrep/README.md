@@ -1,9 +1,9 @@
 # Bundled ripgrep
 
-Haarness embeds upstream ripgrep 15.2.0 in its single executable. Agent shell tools
+Pengby embeds upstream ripgrep 15.2.0 in its single executable. Agent shell tools
 and integrated terminals prepend its verified cache directory to their child
 process PATH. No installer, Homebrew, global PATH change, or runtime download is
-required. `haarness doctor` extracts, verifies, and executes the bundled version.
+required. `pengby doctor` extracts, verifies, and executes the bundled version.
 The existing `grep` and `glob` tools keep their current structured interfaces.
 
 The six payloads cover macOS, Windows, and Linux on arm64 and x86_64. Linux uses
@@ -30,7 +30,7 @@ non-executable cached files repair themselves; executable symlinks are rejected.
 When the cache cannot be written (a read-only home, a relative `HAARNESS_HOME`,
 a link in the cache), shell calls and terminals still start, with PATH as it is,
 so they find any `rg` installed there; the log says so once per process, and
-each later call tries the cache again. `haarness doctor` reports the failure.
+each later call tries the cache again. `pengby doctor` reports the failure.
 Shell tool setup restores PATH after login profiles, so their PATH resets do not
 hide the bundled binary. Interactive terminals inherit PATH; user shell startup
 configuration can still intentionally override that environment.

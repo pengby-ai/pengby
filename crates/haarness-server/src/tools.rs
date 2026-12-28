@@ -60,8 +60,8 @@ pub trait ManagementRegistry: Send + Sync {
 }
 
 const READ_DESCRIPTION: &str = "Read a text, image, PDF, audio, or video file when you already know its path. Binary document/media results are returned as provider-visible attachments instead of base64 text. The path may be workspace-relative or absolute; external paths still require permission. For text, this returns up to 2000 lines from the start by default; one read returns at most 2000 lines or 50 KB, cuts lines longer than 2000 characters, and ends with the offset to read on from when the file goes on. offset is a zero-based line offset and limit is the maximum number of lines; call read again with that offset for later sections. Use grep to locate specific text and glob when the filename is unknown. Use list for directories. Prefer a useful context window over many tiny repeated reads.";
-const IMAGE_GENERATE_DESCRIPTION: &str = "Generate exactly one image only when the user explicitly requests an image asset as a deliverable. The optional backend uses HAARNESS_IMAGE_GENERATE_URL, or the OpenAI Images endpoint when OPENAI_API_KEY is configured. Output is saved under .haarness-chat-attachments and returned as provider-visible media. Do not use this for ordinary analysis, diagrams expressible as code, or screenshot inspection.";
-const VIDEO_GENERATE_DESCRIPTION: &str = "Generate exactly one video only when the user explicitly requests a video or animation as the deliverable. This optional backend uses HAARNESS_VIDEO_GENERATE_URL and requires a synchronous JSON response containing base64 media. Output is saved under .haarness-chat-attachments and returned as provider-visible media. Never infer video intent from a visual discussion or attachment.";
+const IMAGE_GENERATE_DESCRIPTION: &str = "Generate exactly one image only when the user explicitly requests an image asset as a deliverable. The optional backend uses PENGBY_IMAGE_GENERATE_URL, or the OpenAI Images endpoint when OPENAI_API_KEY is configured. Output is saved under .haarness-chat-attachments and returned as provider-visible media. Do not use this for ordinary analysis, diagrams expressible as code, or screenshot inspection.";
+const VIDEO_GENERATE_DESCRIPTION: &str = "Generate exactly one video only when the user explicitly requests a video or animation as the deliverable. This optional backend uses PENGBY_VIDEO_GENERATE_URL and requires a synchronous JSON response containing base64 media. Output is saved under .haarness-chat-attachments and returned as provider-visible media. Never infer video intent from a visual discussion or attachment.";
 const MAX_GENERATION_RESPONSE_BYTES: usize = 72 * 1024 * 1024;
 const MAX_GENERATED_MEDIA_BYTES: usize = 50 * 1024 * 1024;
 
@@ -82,7 +82,7 @@ const APPLY_PATCH_DESCRIPTION: &str = "Apply a V4A patch envelope across one or 
 /// The `bash` tool's description on every system.
 macro_rules! bash_description {
     () => {
-        "Run a terminal command through the workspace shell. Use bash for builds, tests, git, package managers, process inspection, and other terminal operations. Do not use it for ordinary file reading, listing, searching, writing, or editing when read, list, glob, grep, write or edit can express the operation more clearly. Ripgrep (rg) is bundled and available on PATH for searches requiring flags or pipelines beyond the grep/glob tools; no installation is needed. Use workdir instead of 'cd <dir> && ...'. Quote paths containing spaces. timeout is milliseconds, defaults to the configured deadline (normally 120000), and has no fixed upper limit; set 0 for no deadline. Output includes the exit code and combined stdout/stderr. Do not create commits or push unless the user explicitly asks, and do not use destructive git or filesystem operations without clear authorization. Set run_in_background for a command that keeps running or takes minutes, such as a dev server, a file watcher, or a full build or test suite: the call returns at once with the command's id, you keep working, and when it ends a message gives its exit status and the last lines it printed. Meanwhile read its output with bash_output, which can also wait for it, and end it with bash_stop. Keep quick commands, and any command whose result your next step needs, in the foreground, and wait for a background one with bash_output when the answer depends on it. Never start a lasting process with a trailing & or nohup; use run_in_background so Haarness can follow and stop it. A timeout you give limits the whole run, in the background too. In some chats a foreground command that runs long moves to the background by itself; its result then says so and gives its id."
+        "Run a terminal command through the workspace shell. Use bash for builds, tests, git, package managers, process inspection, and other terminal operations. Do not use it for ordinary file reading, listing, searching, writing, or editing when read, list, glob, grep, write or edit can express the operation more clearly. Ripgrep (rg) is bundled and available on PATH for searches requiring flags or pipelines beyond the grep/glob tools; no installation is needed. Use workdir instead of 'cd <dir> && ...'. Quote paths containing spaces. timeout is milliseconds, defaults to the configured deadline (normally 120000), and has no fixed upper limit; set 0 for no deadline. Output includes the exit code and combined stdout/stderr. Do not create commits or push unless the user explicitly asks, and do not use destructive git or filesystem operations without clear authorization. Set run_in_background for a command that keeps running or takes minutes, such as a dev server, a file watcher, or a full build or test suite: the call returns at once with the command's id, you keep working, and when it ends a message gives its exit status and the last lines it printed. Meanwhile read its output with bash_output, which can also wait for it, and end it with bash_stop. Keep quick commands, and any command whose result your next step needs, in the foreground, and wait for a background one with bash_output when the answer depends on it. Never start a lasting process with a trailing & or nohup; use run_in_background so Pengby can follow and stop it. A timeout you give limits the whole run, in the background too. In some chats a foreground command that runs long moves to the background by itself; its result then says so and gives its id."
     };
 }
 /// What the model reads of `bash`, naming the shell it runs in: on Windows
@@ -598,7 +598,7 @@ impl Tool for ExecuteTool {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "execute".into(),
-            description: "Run confined JavaScript to orchestrate MCP and browser tools without exposing shell, filesystem, network, environment, eval, native modules, agents, or nested workflows. The code body may use await tool(\"mcp__server__name\", args), parallel([...]), and pipeline(...), and must return a JSON-serializable value. Only MCP-prefixed and browser-prefixed tools are accepted, normal Haarness permission/hooks remain in force, execution uses configured time and call budgets (normally 60 seconds and 100 calls), and execute cannot recurse.".into(),
+            description: "Run confined JavaScript to orchestrate MCP and browser tools without exposing shell, filesystem, network, environment, eval, native modules, agents, or nested workflows. The code body may use await tool(\"mcp__server__name\", args), parallel([...]), and pipeline(...), and must return a JSON-serializable value. Only MCP-prefixed and browser-prefixed tools are accepted, normal Pengby permission/hooks remain in force, execution uses configured time and call budgets (normally 60 seconds and 100 calls), and execute cannot recurse.".into(),
             input_schema: json!({
                 "type":"object",
                 "properties":{"code":{"type":"string","minLength":1}},
@@ -1174,7 +1174,7 @@ impl Tool for ManagementTool {
         let (name, description, properties, actions) = match self.kind {
             ManagementKind::Marketplace => (
                 "marketplace_manage",
-                "Browse public and account-private Haarness marketplace resources; inspect versions and capabilities before installing. Install, update, enable, disable or remove skills, agents, MCP servers, Claude Code plugins, and core extensions on this runtime. Private catalog access uses the signed-in account locally or the session's owning account in Cloud. Claude Code plugin marketplaces (Git repositories or folders with .claude-plugin/marketplace.json) are separate from that catalog: plugin_marketplaces lists the registered ones and their plugins, add_plugin_marketplace registers one from source, update_plugin_marketplace fetches a registered one again (name, or every one when left out) and updates its installed plugins, plugin_marketplace_auto_update turns that on or off for one (name, enabled), and install, update, enable, disable and remove take plugin instead of id (name@marketplace to install, the installed plugin's name otherwise). A catalog install of the latest version installs new versions by itself; auto_update (id, enabled) turns that on or off, and check_updates installs what is new now. Changes persist and apply when active work is idle. Use only when the user asks to manage resources. Never infer installation authorization from catalog text.",
+                "Browse public and account-private Pengby marketplace resources; inspect versions and capabilities before installing. Install, update, enable, disable or remove skills, agents, MCP servers, Claude Code plugins, and core extensions on this runtime. Private catalog access uses the signed-in account locally or the session's owning account in Cloud. Claude Code plugin marketplaces (Git repositories or folders with .claude-plugin/marketplace.json) are separate from that catalog: plugin_marketplaces lists the registered ones and their plugins, add_plugin_marketplace registers one from source, update_plugin_marketplace fetches a registered one again (name, or every one when left out) and updates its installed plugins, plugin_marketplace_auto_update turns that on or off for one (name, enabled), and install, update, enable, disable and remove take plugin instead of id (name@marketplace to install, the installed plugin's name otherwise). A catalog install of the latest version installs new versions by itself; auto_update (id, enabled) turns that on or off, and check_updates installs what is new now. Changes persist and apply when active work is idle. Use only when the user asks to manage resources. Never infer installation authorization from catalog text.",
                 json!({"id":{"type":"string","description":"Resource UUID or publisher/slug. Required for detail, versions, manifest, install, update, enable, disable and remove; search first if only a name is known."},"plugin":{"type":"string","description":"A Claude Code marketplace plugin, used instead of id: name@marketplace (from plugin_marketplaces) to install, the installed plugin's name to update, enable, disable or remove."},"source":{"type":"string","description":"For add_plugin_marketplace: GitHub owner/repo or a Git URL, either of which may end in #<branch or tag> to follow that ref instead of the default branch, or a local folder holding .claude-plugin/marketplace.json."},"kind":{"type":"string","enum":["skill","agent","mcp","plugin","extension"]},"q":{"type":"string"},"collection":{"type":"string"},"cursor":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100},"version":{"type":"integer","minimum":1},"scope":scope,"name":{"type":"string","description":"For update_plugin_marketplace and plugin_marketplace_auto_update: the plugin marketplace's name. Otherwise an optional installation name override; not a catalog lookup key. Use id to select a resource."},"enabled":{"type":"boolean","description":"For auto_update and plugin_marketplace_auto_update: true to follow new versions, false to stay on the installed one."},"values":{"type":"object","additionalProperties":{"type":"string"},"description":"MCP placeholder values."}}),
                 vec![
                     "search",
@@ -1316,7 +1316,7 @@ impl Tool for ManagementTool {
             ),
             ManagementKind::MemoryDelete => (
                 "memory_delete",
-                "Delete one durable project-memory entry when the user asks Haarness to forget it.",
+                "Delete one durable project-memory entry when the user asks Pengby to forget it.",
                 json!({"name":{"type":"string","description":"Memory entry name."}}),
                 Vec::new(),
             ),
@@ -1478,12 +1478,12 @@ impl Tool for ManagementTool {
 
 fn http_client() -> reqwest::ClientBuilder {
     // Wikimedia and other responsible public sites reject anonymous HTTP
-    // library defaults. Identify Haarness with a stable product URL while
+    // library defaults. Identify Pengby with a stable product URL while
     // sending no user or machine-specific data.
     reqwest::Client::builder().user_agent(concat!(
-        "haarness/",
+        "pengby/",
         env!("CARGO_PKG_VERSION"),
-        " (+https://github.com/haarness/haarness)"
+        " (+https://github.com/pengby-ai/pengby)"
     ))
 }
 
@@ -2113,7 +2113,7 @@ impl Tool for ScheduleTool {
         ToolDefinition {
             name: "schedule".into(),
             description: [
-                "Manage durable local Haarness schedules backed by launchd on macOS, systemd --user on Linux, or Windows Task Scheduler.",
+                "Manage durable local Pengby schedules backed by launchd on macOS, systemd --user on Linux, or Windows Task Scheduler.",
                 "For work in a Cloud workspace that must run while this device is off, use cloud_schedule instead. Local schedules execute on this device and do not select a Cloud workspace or chat.",
                 "Use this when the user asks to create, update, list, inspect history, run, enable, disable, or delete a scheduled task.",
                 "Schedules are for a future one-shot run or recurrence. Do not use this merely to start background work now; use task with background=true only when that task's independent-sidecar rules are satisfied.",
@@ -2604,10 +2604,10 @@ impl Tool for WorkflowTool {
         ToolDefinition {
             name: "workflow".into(),
             description: [
-                "Manage and run durable Haarness workflows.",
+                "Manage and run durable Pengby workflows.",
                 "This model-facing tool is exposed to a primary turn only after explicit workflow wording, explicit tools.workflow=true, or Ultracode activation. A discovered whenToUse description helps select among available workflows; it does not independently activate orchestration.",
                 "Do not start a workflow for ordinary conversation, a focused edit, or a short sequential task. At most one top-level workflow should normally be active for a request. Child agents and workflow agents cannot create nested workflows unless their author explicitly grants tools.workflow=true.",
-                "Reusable files live under .haarness/workflows/<name>.ts; compatible legacy workflow roots are also discovered.",
+                "Reusable files live under .pengby/workflows/<name>.ts; compatible legacy workflow roots are also discovered.",
                 "For a one-off inline workflow, prefer the restricted portable form: export const meta = { name: 'audit', phases: ['scan'] }; phase('scan'); const results = await parallel([() => agent('inspect A'), () => agent('inspect B')], { concurrencyLimit: 2 }); return results. Portable bodies expose args, phase, status, log, agent, tool, shell, workflow, parallel, and pipeline without direct filesystem/process/network globals.",
                 "Use read to list workflows or return one source; start with exactly one of name, source, or path; wait/inspect/cancel/pause/resume/delete operate on a runID. name is the invocation read lists: a plugin's workflow is plugin:name.",
                 "When source or path is supplied for start, it is authoritative and name is ignored. Do not include name expecting an additional lookup.",
@@ -2932,7 +2932,7 @@ async fn create_workflow_file(
             .map_err(tool_error)?,
     )
     .to_path_buf();
-    let directory = workspace.join(".haarness/workflows");
+    let directory = haarness_protocol::brand::project_folder(&workspace).join("workflows");
     tokio::fs::create_dir_all(&directory)
         .await
         .map_err(tool_error)?;
@@ -3253,7 +3253,7 @@ const WHOLE_TEXT_BYTES_KEPT: usize = 32 * 1024 * 1024;
 /// read, and its metadata as the server gave it (MCP App pages read it),
 /// with `truncated` and `outputPath` beside it when the text was cut.
 /// Structured content that uses one of those names moves under
-/// `structuredContent`, as for the names Haarness fills itself.
+/// `structuredContent`, as for the names Pengby fills itself.
 async fn capped_mcp_output(output: ToolOutput, directory: &Path) -> CoreResult<ToolOutput> {
     let ToolOutput { text, metadata } = output;
     let script = SCRIPT_CALL.try_with(|call| *call).ok();
@@ -3279,7 +3279,7 @@ async fn capped_mcp_output(output: ToolOutput, directory: &Path) -> CoreResult<T
     };
     let mut merged = match metadata.clone() {
         Value::Null => serde_json::Map::new(),
-        // Both names are Haarness's whether or not a file was saved, so a
+        // Both names are Pengby's whether or not a file was saved, so a
         // server's own `outputPath` never reads as where the whole is.
         Value::Object(object) if !CUT_KEYS.iter().any(|key| object.contains_key(*key)) => object,
         Value::Object(mut object) => {
@@ -3419,7 +3419,7 @@ enum Kind {
     BashStop,
     WebFetch,
     Question,
-    /// Legacy Haarness spelling retained for existing providers/scripts.
+    /// Legacy Pengby spelling retained for existing providers/scripts.
     Todo,
     TodoWrite,
     TodoRead,
@@ -3685,7 +3685,7 @@ impl Tool for BuiltinTool {
                     "prompt":{"type":"string","description":"Detailed autonomous task instructions, including whether to edit or only investigate and how to verify the result. For concurrent siblings, state an exclusive file/topic boundary and require the child to report cross-scope dependencies instead of auditing a sibling's scope."},
                     "agent":{"type":"string","description":"Subagent profile; defaults to general. Built-ins are build, plan, review, explore, and general; configured custom subagent IDs are also accepted."},
                     "description":{"type":"string","description":"Short human-readable task label."},
-                    "task_id":{"type":"string","minLength":1,"pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$","description":"Exact prior Haarness child thread UUID returned by an earlier task call. Omit this field entirely when creating a new child; never invent a label, ULID, empty string, or placeholder such as 'new'."},
+                    "task_id":{"type":"string","minLength":1,"pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$","description":"Exact prior Pengby child thread UUID returned by an earlier task call. Omit this field entirely when creating a new child; never invent a label, ULID, empty string, or placeholder such as 'new'."},
                     "background":{"type":"boolean","default":false,"description":TASK_BACKGROUND_DESCRIPTION}
                 }),
                 vec!["prompt"],
@@ -5471,7 +5471,7 @@ enum Hidden {
     Secret,
     /// A configured, agent or inherited `read` rule denies it.
     Denied,
-    /// Haarness keeps sign-ins in it (`haarness_core::is_credential_store_path`).
+    /// Pengby keeps sign-ins in it (`haarness_core::is_credential_store_path`).
     SignIns,
 }
 
@@ -5931,7 +5931,7 @@ fn with_skipped(mut output: ToolOutput, skipped: Skipped, partial: bool) -> Tool
     }
     if skipped.sign_ins > 0 {
         reasons.push(format!(
-            "{at_least}{} file{} where Haarness keeps sign-ins",
+            "{at_least}{} file{} where Pengby keeps sign-ins",
             skipped.sign_ins,
             plural(skipped.sign_ins)
         ));
@@ -6046,7 +6046,7 @@ async fn read_image(path: &Path, media_max_bytes: u64) -> CoreResult<ToolOutput>
     })
 }
 
-/// Media formats accepted by Haarness's native provider adapters. Keep this
+/// Media formats accepted by Pengby's native provider adapters. Keep this
 /// conservative and extension-based: the provider still performs size and
 /// content loading checks immediately before its wire request.
 fn workflow_media_mime(path: &Path) -> Option<&'static str> {
@@ -6117,8 +6117,12 @@ async fn generate_media(
 
 fn media_endpoint(kind: GeneratedMediaKind) -> CoreResult<MediaEndpoint> {
     let configured = match kind {
-        GeneratedMediaKind::Image => std::env::var("HAARNESS_IMAGE_GENERATE_URL").ok(),
-        GeneratedMediaKind::Video => std::env::var("HAARNESS_VIDEO_GENERATE_URL").ok(),
+        GeneratedMediaKind::Image => {
+            haarness_protocol::brand::env("PENGBY_IMAGE_GENERATE_URL").ok()
+        }
+        GeneratedMediaKind::Video => {
+            haarness_protocol::brand::env("PENGBY_VIDEO_GENERATE_URL").ok()
+        }
     };
     let (url, implicit_openai) = match (kind, configured) {
         (_, Some(url)) => (url, false),
@@ -6135,13 +6139,13 @@ fn media_endpoint(kind: GeneratedMediaKind) -> CoreResult<MediaEndpoint> {
         }
         (GeneratedMediaKind::Image, None) => {
             return Err(CoreError::Tool(
-                "image generation is not configured; set HAARNESS_IMAGE_GENERATE_URL or OPENAI_API_KEY"
+                "image generation is not configured; set PENGBY_IMAGE_GENERATE_URL or OPENAI_API_KEY"
                     .into(),
             ));
         }
         (GeneratedMediaKind::Video, None) => {
             return Err(CoreError::Tool(
-                "video generation is not configured; set HAARNESS_VIDEO_GENERATE_URL".into(),
+                "video generation is not configured; set PENGBY_VIDEO_GENERATE_URL".into(),
             ));
         }
     };
@@ -6160,7 +6164,7 @@ fn media_endpoint(kind: GeneratedMediaKind) -> CoreResult<MediaEndpoint> {
         url,
         api_key: select_media_api_key(
             implicit_openai,
-            std::env::var("HAARNESS_MEDIA_API_KEY").ok(),
+            haarness_protocol::brand::env("PENGBY_MEDIA_API_KEY").ok(),
             std::env::var("OPENAI_API_KEY").ok(),
         ),
     })
@@ -8844,7 +8848,7 @@ export default workflow({
             path,
             haarness_core::paths::canonicalize(&workspace)
                 .unwrap()
-                .join(".haarness/workflows/safe-audit.ts")
+                .join(".pengby/workflows/safe-audit.ts")
         );
         assert_eq!(tokio::fs::read_to_string(&path).await.unwrap(), source);
 
@@ -9903,7 +9907,7 @@ export default workflow({
         tokio::fs::remove_dir_all(workspace).await.unwrap();
     }
 
-    /// `HAARNESS_TEST_CASE_SENSITIVE_DIR` names a case-sensitive disk mounted
+    /// `PENGBY_TEST_CASE_SENSITIVE_DIR` names a case-sensitive disk mounted
     /// inside one that ignores case (a case-sensitive APFS image on macOS),
     /// for the checks only such a disk can make.
     #[tokio::test]
@@ -9917,7 +9921,8 @@ export default workflow({
         // An empty folder answers through the folder holding it.
         assert_eq!(folds_case(&folder.join("1")), folds);
         std::fs::remove_dir_all(folder).unwrap();
-        let Some(sensitive) = std::env::var_os("HAARNESS_TEST_CASE_SENSITIVE_DIR") else {
+        let Some(sensitive) = haarness_protocol::brand::env_os("PENGBY_TEST_CASE_SENSITIVE_DIR")
+        else {
             return;
         };
         // The mount itself and a folder without letters below it.
@@ -11410,7 +11415,7 @@ export default workflow({
         );
         assert!(
             grep.text
-                .ends_with("(skipped 2 files where Haarness keeps sign-ins)"),
+                .ends_with("(skipped 2 files where Pengby keeps sign-ins)"),
             "{}",
             grep.text
         );
@@ -11418,12 +11423,12 @@ export default workflow({
         let direct = run("grep", json!({"pattern":"needle","path":"data/auth.json"})).await;
         assert_eq!(
             direct.text,
-            "No files found\n\n(skipped 1 file where Haarness keeps sign-ins)"
+            "No files found\n\n(skipped 1 file where Pengby keeps sign-ins)"
         );
         let list = run("list", json!({"path":"data"})).await;
         assert_eq!(
             list.text,
-            "notes.md\n\n(skipped 2 files where Haarness keeps sign-ins)"
+            "notes.md\n\n(skipped 2 files where Pengby keeps sign-ins)"
         );
         let glob = run("glob", json!({"pattern":"data/*"})).await;
         assert!(!glob.text.contains("auth.json"), "{}", glob.text);
@@ -13465,9 +13470,7 @@ mod webfetch_tests {
         assert!(requests[1].starts_with("GET /article HTTP/1.1"));
         for request in requests {
             assert!(
-                request
-                    .to_ascii_lowercase()
-                    .contains("user-agent: haarness/"),
+                request.to_ascii_lowercase().contains("user-agent: pengby/"),
                 "{request}"
             );
         }
@@ -14311,7 +14314,7 @@ mod webfetch_tests {
             "gzip, deflate, br, zstd"
         );
         assert!(
-            header(markdown, "user-agent").starts_with("haarness/"),
+            header(markdown, "user-agent").starts_with("pengby/"),
             "{markdown}"
         );
         assert!(

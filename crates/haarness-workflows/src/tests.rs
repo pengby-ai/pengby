@@ -1748,7 +1748,7 @@ async fn shutdown_interrupts_all_active_workflows_without_terminal_notifications
         interrupted
             .error
             .as_deref()
-            .is_some_and(|error| error.contains("Haarness stopped"))
+            .is_some_and(|error| error.contains("Pengby stopped"))
     );
     assert!(interrupted.time.completed.is_some());
     assert_eq!(

@@ -1,4 +1,4 @@
-import { Haarness, type ServerInfo } from "@haarness/sdk";
+import { Pengby, type ServerInfo } from "@haarness/sdk";
 import { themes, themeColors } from "../src/themes";
 import { sessionKey } from "../src/projects";
 import {
@@ -106,7 +106,7 @@ let app: ElectronApplication, page: Page, temporary: string, workspace: string;
 let issuer: ReturnType<typeof createServer> | undefined;
 let issuerPolls = 0;
 let env: Record<string, string>;
-let client: Haarness;
+let client: Pengby;
 const longCommand = "ui-layout-" + "long-command-name-".repeat(9) + "finish";
 async function openProjectPanel(panel: "Files" | "Review") {
   const showPanel = page.getByRole("button", { name: "Show side panel", exact: true });
@@ -137,7 +137,7 @@ async function attachClient() {
     ),
   );
   client?.close();
-  client = new Haarness({ baseUrl: result.url, token: result.token });
+  client = new Pengby({ baseUrl: result.url, token: result.token });
 }
 async function expandPrimaryProject() {
   const header = page.locator(".project-list .project-heading").filter({ hasText: /^workspace$/ });
@@ -300,7 +300,7 @@ test.beforeAll(async () => {
   if (process.env.HAARNESS_NATIVE_SCHEDULE_E2E === "1")
     delete env.HAARNESS_SCHEDULE_SKIP_INSTALL;
   if (process.env.HAARNESS_RIPGREP_E2E === "1") {
-    env.HAARNESS_HOME = join(temporary, "isolated haarness home");
+    env.HAARNESS_HOME = join(temporary, "isolated pengby home");
     env.HOME = join(temporary, "isolated home");
     await mkdir(env.HOME, { recursive: true });
     await writeFile(
@@ -354,7 +354,7 @@ while True:
       timeout: 240000,
     }),
   );
-  const restricted = new Haarness({
+  const restricted = new Pengby({
     baseUrl: previous.url,
     token: previous.token,
   });
@@ -1199,7 +1199,7 @@ test("multiple projects expand independently with live conversations and persist
       },
     ),
   );
-  let other = new Haarness({ baseUrl: result.url, token: result.token });
+  let other = new Pengby({ baseUrl: result.url, token: result.token });
   try {
     const selected = await other.createThread({
       title: "Secondary exact chat",
@@ -1338,7 +1338,7 @@ test("multiple projects expand independently with live conversations and persist
         },
       ),
     );
-    other = new Haarness({ baseUrl: next.url, token: next.token });
+    other = new Pengby({ baseUrl: next.url, token: next.token });
     await other.updateThread(external.id, {
       title: "Inactive reconnect proof",
     });
@@ -1464,7 +1464,7 @@ test("forked conversations appear in the sidebar through rename, archive, projec
   expect(fork.parentId).toBe(parent.id);
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const search = page.getByRole("combobox", {
-    name: "Search Haarness",
+    name: "Search Pengby",
     exact: true,
   });
   await search.fill(title);
@@ -2652,7 +2652,7 @@ for (const navigate of [false, true]) test(`attachment send cleanup preserves ne
       await expect(input).toHaveValue("unrelated chat draft");
       await expect(page.getByRole("button", { name: "Remove unrelated.png", exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Search", exact: true }).click();
-      await page.getByRole("combobox", { name: "Search Haarness" }).fill(thread.title);
+      await page.getByRole("combobox", { name: "Search Pengby" }).fill(thread.title);
       await page.getByRole("option").filter({ hasText: thread.title }).first().click();
     }
     await expect(input).toHaveValue("");
@@ -2849,7 +2849,7 @@ test("terminal expansion starts a shell and closing tabs never asks for confirma
   await hide.click();
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const search = page.getByRole("combobox", {
-    name: "Search Haarness",
+    name: "Search Pengby",
     exact: true,
   });
   await search.fill("Toggle terminal");
@@ -3197,7 +3197,7 @@ test("the global shortcut is off until turned on, registers only a free combinat
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   await settings.getByRole("button", { name: "Keyboard shortcuts", exact: true }).click();
-  const toggle = settings.getByRole("switch", { name: "Show and hide Haarness from any app", exact: true });
+  const toggle = settings.getByRole("switch", { name: "Show and hide Pengby from any app", exact: true });
   const field = settings.getByRole("textbox", { name: "Global shortcut", exact: true });
   await expect(toggle).not.toBeChecked();
   await expect(field).toBeDisabled();
@@ -3864,7 +3864,7 @@ test("connected models refresh live, preserve metadata, and guide provider setup
     // First run: nothing can answer a prompt, so the welcome dialog is the
     // onboarding. It lists the fixture provider and can be dismissed.
     const welcome = page.getByRole("dialog", {
-      name: "Welcome to Haarness",
+      name: "Welcome to Pengby",
       exact: true,
     });
     await expect(welcome).toBeVisible();
@@ -4172,7 +4172,7 @@ test("a key that could not be checked is saved and the connect dialog says so", 
     const warning = dialog.getByRole("alert");
     await expect(warning).toContainText("Saved, but the key could not be checked");
     await expect(warning).toContainText(
-      "Haarness could not reach Desktop credential fixture. If chats then fail to authenticate, replace the key.",
+      "Pengby could not reach Desktop credential fixture. If chats then fail to authenticate, replace the key.",
     );
     // Saved, not announced as working.
     await expect(
@@ -4340,7 +4340,7 @@ test("Auto approvals allow once, inherit to agents, preserve Review and survive 
   });
   const open = async (title: string) => {
     await page.getByRole("button", { name: "Search", exact: true }).click();
-    const search = page.getByRole("combobox", { name: "Search Haarness" });
+    const search = page.getByRole("combobox", { name: "Search Pengby" });
     await search.fill(title);
     await page.getByRole("option").filter({ hasText: title }).first().click();
   };
@@ -4448,7 +4448,7 @@ test("Auto approvals allow once, inherit to agents, preserve Review and survive 
   await expect(toggle).toHaveAccessibleName("Approvals: Auto");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await page
-    .getByRole("combobox", { name: "Search Haarness" })
+    .getByRole("combobox", { name: "Search Pengby" })
     .fill("Switch approvals to Review");
   await page
     .getByRole("option")
@@ -4467,7 +4467,7 @@ test("Auto's reviewer notes what it leaves to you, blocks with a reason and says
     model: "echo-1",
   });
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness" }).fill(thread.title);
+  await page.getByRole("combobox", { name: "Search Pengby" }).fill(thread.title);
   await page.getByRole("option").filter({ hasText: thread.title }).first().click();
   await expect(page.locator(".session-bar-name, .workspace-tab.active")).toContainText(thread.title);
   await client.setApprovalMode(thread.id, { mode: "auto" });
@@ -4577,7 +4577,7 @@ test("Auto's review cues: never for quick reviews, at once on a switch, and on a
     model: "echo-1",
   });
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness" }).fill(thread.title);
+  await page.getByRole("combobox", { name: "Search Pengby" }).fill(thread.title);
   await page.getByRole("option").filter({ hasText: thread.title }).first().click();
   await expect(page.locator(".session-bar-name, .workspace-tab.active")).toContainText(thread.title);
   await client.setApprovalMode(thread.id, { mode: "auto" });
@@ -4717,7 +4717,7 @@ test("Auto from a child view leaves its parent and siblings in Review", async ()
   });
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await page
-    .getByRole("combobox", { name: "Search Haarness" })
+    .getByRole("combobox", { name: "Search Pengby" })
     .fill(parent.title);
   await page
     .getByRole("option")
@@ -4793,7 +4793,7 @@ test("Auto from a child view leaves its parent and siblings in Review", async ()
   ).toBeNull();
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await page
-    .getByRole("combobox", { name: "Search Haarness" })
+    .getByRole("combobox", { name: "Search Pengby" })
     .fill("Switch approvals to Review");
   await page
     .getByRole("option")
@@ -4801,12 +4801,12 @@ test("Auto from a child view leaves its parent and siblings in Review", async ()
     .click();
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await page
-    .getByRole("combobox", { name: "Search Haarness" })
+    .getByRole("combobox", { name: "Search Pengby" })
     .fill("Switch approvals to Auto");
   await expect(
     page.getByRole("option").filter({ hasText: "Switch approvals to Auto" }),
   ).toHaveAttribute("aria-disabled", "false");
-  await page.getByRole("combobox", { name: "Search Haarness" }).press("Escape");
+  await page.getByRole("combobox", { name: "Search Pengby" }).press("Escape");
   await page
     .getByRole("button", { name: "Back to parent chat", exact: true })
     .click();
@@ -4830,7 +4830,7 @@ test("Yolo from the approvals menu approves every request in red, and the approv
     model: "echo-1",
   });
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness" }).fill(thread.title);
+  await page.getByRole("combobox", { name: "Search Pengby" }).fill(thread.title);
   await page.getByRole("option").filter({ hasText: thread.title }).first().click();
   await expect(page.locator(".session-bar-name, .workspace-tab.active")).toContainText(thread.title);
   const pill = page.locator(".composer .approval-mode").first();
@@ -4926,7 +4926,7 @@ test("Yolo from the approvals menu approves every request in red, and the approv
   await expect(message).toBeFocused();
   // Search offers the two modes the chat is not in.
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness" }).fill("yolo");
+  await page.getByRole("combobox", { name: "Search Pengby" }).fill("yolo");
   await page.getByRole("option").filter({ hasText: "Switch approvals to Yolo" }).click();
   await expect(pill).toHaveAccessibleName("Approvals: Yolo");
   await expect.poll(() => client.getApprovalMode(thread.id).then((info) => info.mode)).toBe("yolo");
@@ -5019,7 +5019,7 @@ test("workspace Auto stays scoped across collapsed projects and the new composer
       },
     ),
   );
-  const child = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  const child = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   try {
     const session = await child.createThread({
       title: "Worktree approval boundary",
@@ -5178,7 +5178,7 @@ test("workspace Auto stays scoped across collapsed projects and the new composer
   // Restore the primary workspace and turn off its default using the same user controls.
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await page
-    .getByRole("combobox", { name: "Search Haarness" })
+    .getByRole("combobox", { name: "Search Pengby" })
     .fill("Collapsed Auto verification");
   await page
     .getByRole("option")
@@ -5293,7 +5293,7 @@ test("an open-ended question leaves the keyboard in the message box, its answer 
   });
   // Search opens it from whichever project an earlier test left current.
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness" }).fill(thread.title!);
+  await page.getByRole("combobox", { name: "Search Pengby" }).fill(thread.title!);
   await page.getByRole("option").filter({ hasText: thread.title! }).first().click();
   await expect(page.locator(".session-bar-name, .workspace-tab.active")).toContainText(thread.title!);
   const composer = page.getByRole("textbox", { name: "Message", exact: true });
@@ -5367,7 +5367,7 @@ test("a question answers from the keyboard, and only a deliberate key sends it",
     model: "echo-1",
   });
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness" }).fill(thread.title!);
+  await page.getByRole("combobox", { name: "Search Pengby" }).fill(thread.title!);
   await page.getByRole("option").filter({ hasText: thread.title! }).first().click();
   await expect(page.locator(".session-bar-name, .workspace-tab.active")).toContainText(thread.title!);
   const question = page.locator(".question");
@@ -5470,10 +5470,10 @@ test("a question answers from the keyboard, and only a deliberate key sends it",
   expect(errors).toEqual([]);
 });
 
-test("Haarness's own tools read as what they did, in every language", async () => {
+test("Pengby's own tools read as what they did, in every language", async () => {
   const thread = await client.createThread({ title: "Own tool rows", provider: "echo", model: "echo-1" });
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness" }).fill(thread.title!);
+  await page.getByRole("combobox", { name: "Search Pengby" }).fill(thread.title!);
   await page.getByRole("option").filter({ hasText: thread.title! }).first().click();
   await expect(page.locator(".session-bar-name, .workspace-tab.active")).toContainText(thread.title!);
   for (const text of [
@@ -6615,9 +6615,9 @@ test("all modal surfaces dismiss on outside clicks without closing parents or su
       ),
     ) as { id: string; name: string }[];
   const originalJobs = jobs();
-  const account = page.getByRole("dialog", { name: "Haarness account", exact: true });
-  await page.getByRole("button", { name: "Sign in to Haarness", exact: true }).click();
-  await account.getByRole("heading", { name: "Haarness account", exact: true }).click();
+  const account = page.getByRole("dialog", { name: "Pengby account", exact: true });
+  await page.getByRole("button", { name: "Sign in to Pengby", exact: true }).click();
+  await account.getByRole("heading", { name: "Pengby account", exact: true }).click();
   await expect(account).toBeVisible();
   await dismiss(account);
   await settingsButton.click();
@@ -6723,14 +6723,14 @@ test("all modal surfaces dismiss on outside clicks without closing parents or su
   ).toBe(false);
   await settings.getByRole("button", { name: "Connect a provider", exact: true }).click();
   const connect = page.getByRole("dialog", { name: "Connect a provider", exact: true });
-  await connect.getByRole("button", { name: "Use Haarness Cloud", exact: true }).click();
+  await connect.getByRole("button", { name: "Use Pengby Cloud", exact: true }).click();
   await dismiss(account);
   await expect(connect).toBeVisible();
   await dismiss(connect);
   await expect(settings).toBeVisible();
 
-  await settings.getByRole("button", { name: "Connect Haarness Router", exact: true }).click();
-  await dismiss(page.getByRole("dialog", { name: "Connect Haarness Router", exact: true }));
+  await settings.getByRole("button", { name: "Connect Pengby Router", exact: true }).click();
+  await dismiss(page.getByRole("dialog", { name: "Connect Pengby Router", exact: true }));
   await expect(settings).toBeVisible();
   await settings.getByRole("button", { name: "MCP servers", exact: true }).click();
   await settings.getByRole("button", { name: "Add MCP server", exact: true }).click();
@@ -6765,7 +6765,7 @@ test("all modal surfaces dismiss on outside clicks without closing parents or su
     exact: true,
   });
   const query = palette.getByRole("combobox", {
-    name: "Search Haarness",
+    name: "Search Pengby",
     exact: true,
   });
   await query.fill("session");
@@ -7073,7 +7073,7 @@ test("schedule pickers, native execution and grouped conversations work end to e
       execFileSync("systemctl", ["--user", "start", "--no-block", `${unit}.service`]);
     } else {
       source = "windows-task";
-      const task = `Haarness\\Schedule\\${id}`;
+      const task = `Pengby\\Schedule\\${id}`;
       if (!registered) {
         unregister = quietly("schtasks.exe", ["/Delete", "/TN", task, "/F"]);
         execFileSync("schtasks.exe", ["/Create", "/TN", task, "/XML", join(definitions, "tasks", `${id}.xml`), "/F"], { stdio: "ignore" });
@@ -7541,7 +7541,7 @@ test("all themes support Light, Dark and Auto and persist across reloads", async
   );
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await settings
-    .getByRole("button", { name: "Haarness theme", exact: true })
+    .getByRole("button", { name: "Pengby theme", exact: true })
     .click();
   await selectValue(appearance, "dark");
   await settings
@@ -7575,7 +7575,7 @@ test("minimal navigation and long slash commands stay usable without shifting ch
     "Usage & insights",
     "Plugins",
     "Schedules",
-    "Haarness menu",
+    "Pengby menu",
   ]) {
     await expect(
       page.locator(".sidebar").getByRole("button", { name, exact: true }),
@@ -7674,7 +7674,7 @@ test("app rebuilds keep permission-waiting projects usable and upgrade them afte
       },
     ),
   );
-  const prior = new Haarness({ baseUrl: previous.url, token: previous.token });
+  const prior = new Pengby({ baseUrl: previous.url, token: previous.token });
   try {
     const original = await prior.info();
     const paused = await prior.createThread({
@@ -9550,14 +9550,14 @@ test("dictation inserts at the cursor, revises partial speech, stops cleanly and
     JSON.stringify([
       {
         type: "error",
-        message: "Allow Haarness in macOS Microphone settings.",
+        message: "Allow Pengby in macOS Microphone settings.",
       },
     ]),
   );
   await expect(
     page
       .getByRole("alert")
-      .filter({ hasText: "Allow Haarness in macOS Microphone settings." }),
+      .filter({ hasText: "Allow Pengby in macOS Microphone settings." }),
   ).toBeVisible();
   await expect(start).toBeVisible();
   await expect(composer).toHaveValue("A manual edit");
@@ -10640,7 +10640,7 @@ test("universal search opens settings controls, shortcuts, files and commands di
     } else
       await page.getByRole("button", { name: "Search", exact: true }).click();
     const input = page.getByRole("combobox", {
-      name: "Search Haarness",
+      name: "Search Pengby",
       exact: true,
     });
     await expect(input).toBeFocused();
@@ -10713,7 +10713,7 @@ test("universal search opens settings controls, shortcuts, files and commands di
     page.getByRole("option", { name: "New chat", exact: true }),
   ).toContainText(process.platform === "darwin" ? "⌘ ⇧ L" : "Ctrl+Shift+L");
   await page
-    .getByRole("combobox", { name: "Search Haarness", exact: true })
+    .getByRole("combobox", { name: "Search Pengby", exact: true })
     .press("Escape");
   await shortcut.fill(original);
   await shortcut.press("Tab");
@@ -10743,11 +10743,11 @@ test("universal search opens settings controls, shortcuts, files and commands di
   await find("terminal font");
   await page.screenshot({ path: "test-results/universal-search-settings.png" });
   await page
-    .getByRole("combobox", { name: "Search Haarness", exact: true })
+    .getByRole("combobox", { name: "Search Pengby", exact: true })
     .fill("");
   await page.screenshot({ path: "test-results/universal-search.png" });
   await page
-    .getByRole("combobox", { name: "Search Haarness", exact: true })
+    .getByRole("combobox", { name: "Search Pengby", exact: true })
     .press("Escape");
   await composer.fill("");
   expect(errors).toEqual([]);
@@ -10757,7 +10757,7 @@ test("universal search keeps each result's row while other chats change, so a cl
   const target = await client.createThread({ title: "Steadyrow result", provider: "echo", model: "echo-1" });
   const busy = await client.createThread({ title: "Steadyrow neighbour", provider: "echo", model: "echo-1" });
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Steadyrow");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Steadyrow");
   const option = page.getByRole("option", { name: "Steadyrow result", exact: true });
   await expect(option).toBeVisible();
   const row = (await option.elementHandle())!;
@@ -10805,7 +10805,7 @@ test("universal search includes all conversations and navigates collapsed projec
       },
     ),
   );
-  const child = new Haarness({ baseUrl: linked.url, token: linked.token });
+  const child = new Pengby({ baseUrl: linked.url, token: linked.token });
   const thread = await child.createThread({
     title: "Universal feature conversation",
     provider: "echo",
@@ -10825,7 +10825,7 @@ test("universal search includes all conversations and navigates collapsed projec
   const find = async (text: string) => {
     await page.getByRole("button", { name: "Search", exact: true }).click();
     const input = page.getByRole("combobox", {
-      name: "Search Haarness",
+      name: "Search Pengby",
       exact: true,
     });
     await input.fill(text);
@@ -11706,7 +11706,7 @@ test("chat-only composer preserves recall and drafts and rejects removed shell e
   await expect(page.getByRole("combobox", { name: "Model", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Attach", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Switch to shell mode");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Switch to shell mode");
   await expect(page.getByRole("option", { name: "Switch to shell mode", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   const rejected = await page.evaluate(async () => {
@@ -11875,7 +11875,7 @@ test("provider artwork and combined reasoning follow each model's actual capabil
     await expect(settings.locator('tbody [data-provider-icon="anthropic"]').first()).toBeVisible();
     await settings.getByRole("button", { name: "Close settings", exact: true }).click();
     await page.getByRole("button", { name: "Search", exact: true }).click();
-    await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Anthropic");
+    await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Anthropic");
     await expect(page.getByRole("option", { name: "Anthropic", exact: true }).locator('[data-provider-icon="anthropic"]')).toHaveCount(1);
     await page.keyboard.press("Escape");
     await selectValue(model, "picker-fixture/compact-reasoner");
@@ -12123,7 +12123,7 @@ test("conversation controls undo and redo real files, preserve drafts, and compa
   };
   const palette = async (name: string) => {
     await page.getByRole("button", { name: "Search", exact: true }).click();
-    await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill(name);
+    await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill(name);
     await page.getByRole("option", { name, exact: true }).click();
   };
   const approval = page.getByRole("button", { name: /^Approvals: (Review|Auto|Yolo)$/ });
@@ -12451,7 +12451,7 @@ test("conversation find reaches virtual history, cycles matches, and respects ke
   // Search, too, leaves Escape to an input method composing in its field.
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const search = page.getByRole("dialog", { name: "Universal search", exact: true });
-  const query = search.getByRole("combobox", { name: "Search Haarness", exact: true });
+  const query = search.getByRole("combobox", { name: "Search Pengby", exact: true });
   await query.fill("find");
   await composingKey(query, "Escape", { isComposing: true });
   await expect(search).toBeVisible();
@@ -12611,7 +12611,7 @@ test("conversation context inspector shows measured usage, retained estimates an
   await page.getByRole("button", {name:"Context accounting fixture",exact:true}).click();
   await expect(page.getByRole("button", {name:"View chat context",exact:true})).toHaveCount(0);
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("View chat context");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("View chat context");
   await page.getByRole("option", { name: "View chat context", exact: true }).click();
   const panel = page.getByRole("region", {name:"Chat context",exact:true});
   const totals = panel.getByRole("region", {name:"Chat usage totals",exact:true});
@@ -12726,7 +12726,7 @@ test("one remote server opens isolated projects with live events, files, termina
   const origin = endpoint.url;
   // Reacquire the source endpoint after any idle runtime replacement.
   client.close();
-  client = new Haarness({ baseUrl: origin, token: endpoint.token });
+  client = new Pengby({ baseUrl: origin, token: endpoint.token });
   expect((await fetch(origin + "/v1/host/projects")).status).toBe(401);
   const denied = await fetch(origin + "/v1/host/open", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: remoteFolder }) });
   expect(denied.status).toBe(401);
@@ -12761,7 +12761,7 @@ test("one remote server opens isolated projects with live events, files, termina
   expect(boot.servers.filter(server => server.url === origin)).toHaveLength(1);
   expect((await fetch(origin + "/v1/host/workspaces/" + remote.remoteWorkspace + "/v1/info")).status).toBe(401);
   await expect(page.getByRole("button", { name: "Switch server", exact: true })).toContainText("Multi-project server");
-  const scoped = new Haarness({ baseUrl: origin + "/v1/host/workspaces/" + remote.remoteWorkspace, token: endpoint.token });
+  const scoped = new Pengby({ baseUrl: origin + "/v1/host/workspaces/" + remote.remoteWorkspace, token: endpoint.token });
   try {
     expect((await scoped.info()).workspace).toBe(remoteFolder);
     await send("remote-second-project-proof");
@@ -12982,7 +12982,7 @@ test("memory dialog manages project files, retains conflicting edits and reloads
   await page.screenshot({ path: test.info().outputPath("memory-dialog.png") });
   await memory.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness" }).fill("Manage memory");
+  await page.getByRole("combobox", { name: "Search Pengby" }).fill("Manage memory");
   await page.getByRole("option", { name: "Manage memory", exact: true }).click();
   await expect(memory.getByRole("switch", { name: "Enable project memory" })).not.toBeChecked();
   await expect(memory.getByLabel("Memory index limit", { exact: true })).toHaveValue("1");
@@ -12998,11 +12998,11 @@ test("memory dialog manages project files, retains conflicting edits and reloads
   expect(await readFile(path, "utf8").catch(() => "missing")).toBe("missing");
   await memory.getByRole("button", { name: "Close", exact: true }).click();
 
-  // A settings file Haarness cannot read keeps memory off, and says so.
+  // A settings file Pengby cannot read keeps memory off, and says so.
   const settings = join(status.directory, "settings.json");
   await writeFile(settings, '{"enabled": true,}');
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness" }).fill("Manage memory");
+  await page.getByRole("combobox", { name: "Search Pengby" }).fill("Manage memory");
   await page.getByRole("option", { name: "Manage memory", exact: true }).click();
   const unreadable = "Memory is off because its settings file could not be read. Saving replaces it.";
   await expect(memory.getByRole("status")).toHaveText(unreadable);
@@ -13025,7 +13025,7 @@ test("memory dialog manages project files, retains conflicting edits and reloads
 test("permission reply failures remain attached through unrelated actions and clear after resolution", async () => {
   const thread = await client.createThread({title:"Permission retry fixture",provider:"echo",model:"echo-1"});
   await page.getByRole("button", {name:"Search",exact:true}).click();
-  await page.getByRole("combobox", {name:"Search Haarness"}).fill(thread.title);
+  await page.getByRole("combobox", {name:"Search Pengby"}).fill(thread.title);
   await page.getByRole("option").filter({hasText:thread.title}).first().click();
   const turn = await client.startTurn(thread.id,{text:'!tool bash {"command":"printf retry-proof > retry-proof.txt"}',requestId:crypto.randomUUID()});
   await expect(page.getByRole("button",{name:"Allow once",exact:true})).toBeVisible();
@@ -13068,7 +13068,7 @@ test("permission reply failures remain attached through unrelated actions and cl
 test("a card answered elsewhere says so in one quiet line where its buttons were", async () => {
   const thread = await client.createThread({title:"Settled card fixture",provider:"echo",model:"echo-1"});
   await page.getByRole("button", {name:"Search",exact:true}).click();
-  await page.getByRole("combobox", {name:"Search Haarness"}).fill(thread.title);
+  await page.getByRole("combobox", {name:"Search Pengby"}).fill(thread.title);
   await page.getByRole("option").filter({hasText:thread.title}).first().click();
   const turn = await client.startTurn(thread.id,{text:'!tool bash {"command":"printf settled > settled-card.txt"}',requestId:crypto.randomUUID()});
   const card = page.getByRole("alert", { name: "Permission request" });
@@ -13145,8 +13145,8 @@ test("self-hosted router connects address-first and requests a key only when nee
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
     await settings.getByRole("button", { name: "Providers", exact: true }).click();
     for (const [prefix, id, name] of [["open", "router", "Studio router"], ["secure", "router_2", "Team router"]]) {
-      await settings.getByRole("button", { name: "Connect Haarness Router", exact: true }).click();
-      const form = page.getByRole("dialog", { name: "Connect Haarness Router", exact: true });
+      await settings.getByRole("button", { name: "Connect Pengby Router", exact: true }).click();
+      const form = page.getByRole("dialog", { name: "Connect Pengby Router", exact: true });
       await expect(form.getByLabel("Router access key", { exact: true })).toHaveCount(0);
       await form.getByLabel("Router address", { exact: true }).fill(`http://127.0.0.1:${address.port}/${prefix}`);
       await form.getByRole("button", { name: "Advanced", exact: true }).click();
@@ -13184,8 +13184,8 @@ test("self-hosted router completes a live Desktop tool round trip", async () => 
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   if (!await settings.isVisible()) await page.getByRole("button", { name: "Settings", exact: true }).click();
   await settings.getByRole("button", { name: "Providers", exact: true }).click();
-  await settings.getByRole("button", { name: "Connect Haarness Router", exact: true }).click();
-  const form = page.getByRole("dialog", { name: "Connect Haarness Router", exact: true });
+  await settings.getByRole("button", { name: "Connect Pengby Router", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Connect Pengby Router", exact: true });
   await form.getByLabel("Router address", { exact: true }).fill(process.env.HAARNESS_ROUTER_LIVE_URL!);
   await form.getByRole("button", { name: "Advanced", exact: true }).click();
   await form.getByLabel("Connection name (optional)", { exact: true }).fill("Live self-hosted router");
@@ -13201,7 +13201,7 @@ test("self-hosted router completes a live Desktop tool round trip", async () => 
   await settings.getByRole("button", { name: "Close settings", exact: true }).click();
   await newSession();
   await selectValue(page.getByRole("combobox", { name: "Model", exact: true }), `${providerId}/openai/gpt-6-astra`);
-  // The pill shows the router's own mark, not the neutral one Haarness Cloud shares.
+  // The pill shows the router's own mark, not the neutral one Pengby Cloud shares.
   await expect(page.getByRole("combobox", { name: "Model", exact: true }).locator("[data-provider-icon]")).toHaveAttribute("data-provider-icon", "router");
   await writeFile(join(workspace, "router-proof.txt"), "The marker is desktop-router-7392.\n");
   await send("Read router-proof.txt using the read tool. Reply with exactly the marker from the file. Do not use other tools.");

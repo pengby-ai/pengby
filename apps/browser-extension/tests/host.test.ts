@@ -517,7 +517,7 @@ test("an idle chat lets go of its tabs but keeps their driver pages, so the mode
   assert.equal(h.host.debug.attached(live.id), true);
   assert.deepEqual(log, ["create", "navigation", "snapshot", "click"]);
 
-  // The user loads another page while Haarness is away: that page has none of the refs.
+  // The user loads another page while Pengby is away: that page has none of the refs.
   await eventually(() => !h.host.debug.attached(live.id));
   await h.fake.chrome.tabs.update(live.id, { url: "https://a.example/next" });
   assert.deepEqual(log.slice(4), ["navigation"]);
@@ -595,7 +595,7 @@ test("a command that arrives while an idle chat is being let go keeps its tab", 
   assert.equal(log.includes("dispose"), false);
 });
 
-test("pages Haarness may not control, opaque pages and Chrome-less tools are refused", async () => {
+test("pages Pengby may not control, opaque pages and Chrome-less tools are refused", async () => {
   const calls: string[] = [];
   const h = await boot({ createPage: recordingPage(calls) });
   h.start();
@@ -674,7 +674,7 @@ test("approvals from the popup reach the bridge, and only explicit Chrome ones a
   assert.deepEqual(await answer, { ok: true });
 });
 
-test("a Chrome site waiting together with another approval is shown, to answer in Haarness", async () => {
+test("a Chrome site waiting together with another approval is shown, to answer in Pengby", async () => {
   const h = await boot();
   h.start();
   h.attach();
@@ -720,19 +720,19 @@ test("failures the popup and welcome page show are interface keys, translated wh
     ok: false,
     error: "This approval is no longer waiting.",
   });
-  // Haarness's own text, which has no key, is the reason in a translated sentence.
+  // Pengby's own text, which has no key, is the reason in a translated sentence.
   assert.deepEqual(await answer("Permission not found"), {
     ok: false,
-    error: "Haarness could not do that: {reason}",
+    error: "Pengby could not do that: {reason}",
     values: { reason: "Permission not found" },
   });
   // The project's server went away.
   h.fake.port.deliver({
     type: "servers",
-    servers: [{ id: "server-1", workspace: WORKSPACE, name: "acme", version: "0.1.1", state: "error", error: "restart this project's Haarness server" }],
+    servers: [{ id: "server-1", workspace: WORKSPACE, name: "acme", version: "0.1.1", state: "error", error: "restart this project's Pengby server" }],
   });
   await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.equal(h.host.snapshot().projects[0].error, "Restart this project's Haarness server.");
+  assert.equal(h.host.snapshot().projects[0].error, "Restart this project's Pengby server.");
   h.fake.port.deliver({ type: "servers", servers: [] });
   assert.deepEqual(await h.host.request({ type: "stop-chat", key }), { ok: false, error: "This project is not connected." });
 });
@@ -872,7 +872,7 @@ test("a command that fails as its tab closes answers a moment later, so a quitti
   assert.equal((await waiting).outcome.type, "failure");
 });
 
-test("an older copy on disk (Haarness was downgraded) reloads once but is not offered as an update", async () => {
+test("an older copy on disk (Pengby was downgraded) reloads once but is not offered as an update", async () => {
   const h = await boot();
   h.fake.port.deliver({ type: "bridge", protocol: 1, version: "0.1.0", uploadsRoot: "/tmp", extension: { path: "/x", version: "0.1.0" } });
   await new Promise((resolve) => setTimeout(resolve, 5));
@@ -880,7 +880,7 @@ test("an older copy on disk (Haarness was downgraded) reloads once but is not of
   assert.equal(h.host.snapshot().update, null);
 });
 
-test("a new profile label reaches Haarness in a fresh hello once nothing is running", async () => {
+test("a new profile label reaches Pengby in a fresh hello once nothing is running", async () => {
   const h = await boot();
   h.start();
   const before = h.fake.ports.length;
@@ -891,7 +891,7 @@ test("a new profile label reaches Haarness in a fresh hello once nothing is runn
   assert.equal((h.fake.stores.local.get("settings") as { label: string }).label, "Work");
 });
 
-test("Show tabs is the one place Haarness brings a window forward, because the user asked", async () => {
+test("Show tabs is the one place Pengby brings a window forward, because the user asked", async () => {
   const h = await boot();
   h.start();
   h.attach();

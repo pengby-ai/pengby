@@ -1,5 +1,5 @@
 //! Links that came from outside, such as a server's sign-in or
-//! authorization link, and that Haarness opens in a browser or prints.
+//! authorization link, and that Pengby opens in a browser or prints.
 
 /// The address to open or print for a link a server supplied, or `None`
 /// unless it is an http or https URL. Any other scheme reaches a local

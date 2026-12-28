@@ -60,7 +60,7 @@ fn rows(source: &jsonconfig::HookSource, workspace: &Path) -> Result<Vec<Value>>
     Ok(rows)
 }
 /// What each event's matcher is compared with, for editors: `tool`,
-/// `permission`, `value` (one of `values`, the only ones Haarness sends, or
+/// `permission`, `value` (one of `values`, the only ones Pengby sends, or
 /// of `aliases`, other names it accepts) or `nothing` (the matcher is
 /// ignored).
 fn matchers() -> Value {
@@ -157,13 +157,7 @@ pub fn execute(paths: &Paths, workspace: &Path, trust: bool, input: &Value) -> R
             Some("global") => paths.config_dir().to_path_buf(),
             _ => bail!("Choose project or global scope"),
         };
-        let path = if root.join("haarness.json").exists() {
-            root.join("haarness.json")
-        } else if root.join("haarness.jsonc").exists() {
-            root.join("haarness.jsonc")
-        } else {
-            root.join("haarness.json")
-        };
+        let path = haarness_protocol::brand::settings_file(&root);
         haarness_profiles::check_path(&path)?;
         let value = jsonconfig::read_json(&path)
             .map_err(anyhow::Error::msg)?
@@ -206,7 +200,7 @@ pub fn execute(paths: &Paths, workspace: &Path, trust: bool, input: &Value) -> R
             );
             ensure!(
                 !source.base,
-                "Hooks from the system folder are read-only; Haarness does not change that folder"
+                "Hooks from the system folder are read-only; Pengby does not change that folder"
             );
             haarness_profiles::check_path(&source.path)?;
             ensure!(

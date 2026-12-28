@@ -1,4 +1,4 @@
-//! Sign-in renewals in flight: Haarness Cloud's, ChatGPT's and xAI's.
+//! Sign-in renewals in flight: Pengby Cloud's, ChatGPT's and xAI's.
 //!
 //! A renewal spends its refresh token the moment the server answers, and the
 //! server ends the whole sign-in when a spent one comes back. So a renewal

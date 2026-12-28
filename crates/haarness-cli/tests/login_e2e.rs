@@ -1,4 +1,4 @@
-//! `haarness login` end to end against a mock Haarness Cloud: the token
+//! `pengby login` end to end against a mock Pengby Cloud: the token
 //! request names the sign-in after this computer, and after Desktop when
 //! Desktop runs the command (`apps/desktop/src/main/account.ts`).
 use std::{
@@ -61,7 +61,7 @@ async fn device_label(desktop: bool) -> String {
     let server = tokio::spawn(async { axum::serve(listener, cloud).await.unwrap() });
     let directory =
         TestDirectory(std::env::temp_dir().join(format!("haarness-login-e2e-{}", Uuid::now_v7())));
-    let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
     command
         .args(["login", "--json", "--no-browser", "--device"])
         .current_dir(std::env::temp_dir())
@@ -82,7 +82,7 @@ async fn device_label(desktop: bool) -> String {
     let output = timeout(Duration::from_secs(60), command.output())
         .await
         .expect("login finished within a minute")
-        .expect("run haarness login");
+        .expect("run pengby login");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         output.status.success(),

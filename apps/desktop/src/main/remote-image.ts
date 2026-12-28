@@ -1,7 +1,7 @@
 /**
  * An image a reply links to on another host, fetched once the person asks
  * (Markdown's "Load image from <host>"). The renderer's CSP allows no remote
- * image but Haarness Cloud's own marketplace icons, and Markdown loads no
+ * image but Pengby Cloud's own marketplace icons, and Markdown loads no
  * remote image by itself, so a reply such as `![x](https://host/?d=secret)`
  * tells that host nothing until then, and this is the only way one reaches
  * the page: as a data URL, fetched without cookies or a referrer, image types
@@ -114,7 +114,7 @@ export function privateAddress(address: string): boolean {
   );
 }
 
-/** The image type a response declares, when it is one Haarness shows. */
+/** The image type a response declares, when it is one Pengby shows. */
 export function imageType(header: string | string[] | undefined): string | undefined {
   const type = (Array.isArray(header) ? header[0] : header)?.split(";")[0].trim().toLowerCase();
   return type && TYPES.has(type) ? type : undefined;
@@ -125,7 +125,7 @@ export interface ImageOptions {
   timeout?: number;
   /**
    * Host names pinned to an address the private-address check lets through.
-   * Only end-to-end tests set it (HAARNESS_DESKTOP_TEST), for a fixture server.
+   * Only end-to-end tests set it (PENGBY_DESKTOP_TEST), for a fixture server.
    */
   hosts?: Record<string, string>;
 }
@@ -163,7 +163,7 @@ function get(url: URL, options: Required<ImageOptions>, signal: AbortSignal): Pr
       url,
       {
         method: "GET",
-        headers: { accept: "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8", "user-agent": "Haarness Desktop" },
+        headers: { accept: "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8", "user-agent": "Pengby Desktop" },
         lookup: guardedLookup(options.hosts),
         signal,
       },

@@ -10,7 +10,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 // branch review whose base was never downloaded says how to get it, quietly,
 // in the empty state Review already uses. A trusted project's Review fetches
 // it, as `git diff` would.
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 let app: ElectronApplication;
 let page: Page;
 let temporary: string;

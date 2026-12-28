@@ -3,7 +3,7 @@
 //! independently-evaluated ceilings.
 //!
 //! Ordinary tool defaults: everything runs (`*` = allow),
-//! with prompts for external paths and environment secrets. Haarness also
+//! with prompts for external paths and environment secrets. Pengby also
 //! asks for loop protection, agent changes, and generated media. Tightening
 //! is user configuration; "Allow always"
 //! learns generalized command-prefix patterns (see [`bash`]/[`arity`]).
@@ -36,12 +36,12 @@ pub struct PermissionRule {
 pub struct Evaluation {
     pub decision: PermissionDecision,
     pub matched: Option<String>,
-    /// The ask is about one of Haarness's own configuration files (see
+    /// The ask is about one of Pengby's own configuration files (see
     /// [`is_config_path`]): only a person answers it, never Auto, a
     /// `--yolo` or scheduled run, or a hook, and it offers no "always".
     pub protected: bool,
     /// A rule someone configured decided (a person's, a project's or an
-    /// agent's), not one of Haarness's defaults: Auto's reviewer leaves a
+    /// agent's), not one of Pengby's defaults: Auto's reviewer leaves a
     /// configured ask about something narrower than a whole tool to a person.
     pub configured: bool,
 }
@@ -50,7 +50,7 @@ pub struct Evaluation {
 /// [`Evaluation::matched`] names it.
 pub const CONFIG_EDIT_RULE: &str = "edit:<haarness configuration>";
 
-/// The rule a read of a file where Haarness keeps sign-ins is asked under,
+/// The rule a read of a file where Pengby keeps sign-ins is asked under,
 /// as [`Evaluation::matched`] names it (see [`is_credential_store_path`]).
 pub const CREDENTIAL_READ_RULE: &str = "read:<haarness sign-ins>";
 
@@ -96,7 +96,7 @@ pub fn record_credential_files_below(folder: &Path, name: &str) {
     record(&folder.join(name), Store::Below);
 }
 
-/// Whether `path` is where Haarness keeps sign-ins or tokens: a file
+/// Whether `path` is where Pengby keeps sign-ins or tokens: a file
 /// [`record_credential_store`] named, a temporary copy written while saving
 /// it (`auth.tmp-…`, `auth.json.tmp-…` or `.auth.json-…`), its lock
 /// (`auth.json.lock`), the copy kept of a damaged one
@@ -163,7 +163,7 @@ pub fn is_credential_store_path(path: &Path) -> bool {
         })
 }
 
-/// Whether a path, as a command line writes it, may name where Haarness
+/// Whether a path, as a command line writes it, may name where Pengby
 /// keeps sign-ins by its names alone; [`is_credential_store_path`] decides
 /// once it is placed. The shell reading places only such paths among the
 /// arguments it would not place otherwise.
@@ -207,15 +207,16 @@ fn store_file_name(store: &Path, candidate: &Path) -> bool {
         || name.starts_with(&format!(".{store}-"))
 }
 
-/// Whether `path` (after `.` and `..`, at any depth) is a file Haarness, or a
+/// Whether `path` (after `.` and `..`, at any depth) is a file Pengby, or a
 /// tool it reads settings from, takes permissions, hooks, MCP servers,
-/// extensions or providers from: `haarness.json{,c}`, `opencode.json{,c}`,
-/// `.haarness/config.toml`, `.haarness/extensions.json` and the extension code
-/// under `.haarness/extensions/`, `.claude/settings.json`,
+/// extensions or providers from: `pengby.json{,c}`, `opencode.json{,c}`,
+/// `.pengby/config.toml`, `.pengby/extensions.json` and the extension code
+/// under `.pengby/extensions/`, `.claude/settings.json`,
 /// `.claude/settings.local.json`, `.mcp.json`, a plugin's `hooks/hooks.json`
 /// and `.claude-plugin/plugin.json`, the global configuration folder's
 /// `config.toml`, `extensions.json`, `extensions/` and `prompts/`, and every
-/// file of the system configuration folder (`HAARNESS_SYSTEM_CONFIG_DIR`). An
+/// file of the system configuration folder (`PENGBY_SYSTEM_CONFIG_DIR`). The
+/// former names `haarness.json{,c}` and `.haarness/` count the same. An
 /// agent that changes one could widen its own permissions, or rewrite its own
 /// instructions, at the next reload, so an edit asks a person unless a rule
 /// naming the file allows it. Names compare without case and without the
@@ -236,42 +237,55 @@ pub fn is_config_path(path: &Path) -> bool {
     let parent = folders.last().map(String::as_str);
     if matches!(
         name.as_str(),
-        "haarness.json" | "haarness.jsonc" | "opencode.json" | "opencode.jsonc" | ".mcp.json"
+        "pengby.json"
+            | "pengby.jsonc"
+            | "haarness.json"
+            | "haarness.jsonc"
+            | "opencode.json"
+            | "opencode.jsonc"
+            | ".mcp.json"
     ) {
         return true;
     }
     let pair = (parent.unwrap_or_default(), name.as_str());
     if matches!(
         pair,
-        (".haarness", "config.toml" | "extensions.json")
+        (".pengby" | ".haarness", "config.toml" | "extensions.json")
             | (".claude", "settings.json" | "settings.local.json")
             | ("hooks", "hooks.json")
             | (".claude-plugin", "plugin.json")
     ) {
         return true;
     }
-    // Extension code, which runs inside Haarness and can answer approvals.
+    // Extension code, which runs inside Pengby and can answer approvals.
     if folders
         .windows(2)
-        .any(|pair| pair[0] == ".haarness" && pair[1] == "extensions")
+        .any(|pair| matches!(pair[0].as_str(), ".pengby" | ".haarness") && pair[1] == "extensions")
     {
         return true;
     }
-    global_config_dir().is_some_and(|global| is_global_config_path(&path, &global))
-        || system_config_dir().is_some_and(|base| is_system_config_path(&path, &base))
+    global_config_dir().is_some_and(|global| {
+        // The folder's other name too: it may lead here, or be the one a
+        // later start uses.
+        std::iter::once(global.clone())
+            .chain(haarness_protocol::brand::other_name(&global))
+            .any(|global| is_global_config_path(&path, &global))
+    }) || system_config_dir().is_some_and(|base| is_system_config_path(&path, &base))
 }
 
 /// Whether `path` is one of the global configuration folder's own files:
-/// `config.toml`, `computer-use.json`, `extensions.json`, `haarness.json{,c}`, `opencode.json{,c}`,
+/// `config.toml`, `computer-use.json`, `extensions.json`, `pengby.json{,c}`, `opencode.json{,c}`,
 /// extension code under `extensions/` or a prompt file under `prompts/`. The
 /// folder and each of those may be a link (dotfiles kept elsewhere and linked
 /// in, as `stow` does), so the files they really lead to count too.
 #[must_use]
 pub fn is_global_config_path(path: &Path, global: &Path) -> bool {
-    const FILES: [&str; 7] = [
+    const FILES: [&str; 9] = [
         "config.toml",
         "computer-use.json",
         "extensions.json",
+        "pengby.json",
+        "pengby.jsonc",
         "haarness.json",
         "haarness.jsonc",
         "opencode.json",
@@ -322,7 +336,7 @@ pub fn is_global_config_path(path: &Path, global: &Path) -> bool {
 
 /// Whether `path` is inside the system configuration folder, as written or
 /// where the folder (or the file) really is: all of it is configuration that
-/// a team or device management ships, and Haarness only reads it.
+/// a team or device management ships, and Pengby only reads it.
 #[must_use]
 pub fn is_system_config_path(path: &Path, base: &Path) -> bool {
     let path = normalize_absolute(path);
@@ -339,7 +353,7 @@ pub fn is_system_config_path(path: &Path, base: &Path) -> bool {
         })
 }
 
-/// A file or folder name as Haarness compares it: lower case, without the
+/// A file or folder name as Pengby compares it: lower case, without the
 /// trailing dots and spaces Windows drops when it creates the file.
 fn file_name_key(name: &str) -> String {
     name.trim_end_matches(['.', ' ']).to_ascii_lowercase()
@@ -357,7 +371,7 @@ pub fn set_global_config_dir(dir: PathBuf) {
 static SYSTEM_CONFIG_DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
 
 /// Record the system configuration folder this process reads, if any (the
-/// CLI's resolved `HAARNESS_SYSTEM_CONFIG_DIR`), so [`is_config_path`] protects
+/// CLI's resolved `PENGBY_SYSTEM_CONFIG_DIR`), so [`is_config_path`] protects
 /// all of it. The first call wins.
 pub fn set_system_config_dir(dir: Option<PathBuf>) {
     let _ = SYSTEM_CONFIG_DIR.set(dir);
@@ -386,8 +400,8 @@ pub fn global_config_dir() -> Option<PathBuf> {
 }
 
 /// The global configuration folder for an environment, resolved as the
-/// CLI's `Paths` does: `$HAARNESS_DATA_DIR/config`, `$HAARNESS_HOME/config`,
-/// `$XDG_CONFIG_HOME/haarness`, then `.config/haarness` in `$HOME` (or, on
+/// CLI's `Paths` does: `$PENGBY_DATA_DIR/config`, `$PENGBY_HOME/config`,
+/// `$XDG_CONFIG_HOME/pengby`, then `.config/pengby` in `$HOME` (or, on
 /// Windows, `%USERPROFILE%`).
 #[must_use]
 pub fn global_config_dir_from(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
@@ -396,10 +410,15 @@ pub fn global_config_dir_from(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) 
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     };
-    if let Some(root) = set("HAARNESS_DATA_DIR") {
+    let own = |name: &str| {
+        haarness_protocol::brand::env_from(env, name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(root) = own("PENGBY_DATA_DIR") {
         return Some(root.join("config"));
     }
-    if let Some(root) = set("HAARNESS_HOME").filter(|path| path.is_absolute()) {
+    if let Some(root) = own("PENGBY_HOME").filter(|path| path.is_absolute()) {
         return Some(root.join("config"));
     }
     set("XDG_CONFIG_HOME")
@@ -410,7 +429,7 @@ pub fn global_config_dir_from(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) 
                 .or_else(|| set("USERPROFILE"))
                 .map(|home| home.join(".config"))
         })
-        .map(|base| base.join("haarness"))
+        .map(|base| haarness_protocol::brand::app_folder(&base))
 }
 
 /// Whether a rule's pattern covers every file rather than naming some: `*`,
@@ -426,7 +445,7 @@ fn catch_all(rule: &PermissionRule) -> bool {
 }
 
 /// Whether an allow rule opens the protected file `name`: its last path
-/// segment holds the name literally, as `haarness.json`, `**/haarness.json`
+/// segment holds the name literally, as `pengby.json`, `**/pengby.json`
 /// and `*.mcp.json` do, while `*.json`, `.claude/**` and `edit:*` do not.
 fn names_file(rule: &PermissionRule, name: &str) -> bool {
     !catch_all(rule)
@@ -439,7 +458,7 @@ fn names_file(rule: &PermissionRule, name: &str) -> bool {
 #[derive(Debug, Clone, Default)]
 pub struct PermissionEngine {
     rules: Vec<PermissionRule>,
-    /// How many of `rules`, from the start, are Haarness's defaults.
+    /// How many of `rules`, from the start, are Pengby's defaults.
     builtin: usize,
     repository_grants: Vec<PermissionRule>,
     session_rules: Vec<PermissionRule>,
@@ -453,7 +472,7 @@ pub struct PermissionEngine {
     /// differ between sessions of one agent, so they refuse calls but never
     /// take a tool out of the list the model sees.
     inherited: Vec<Vec<PermissionRule>>,
-    /// Haarness's defaults followed by the rules of the system folder and
+    /// Pengby's defaults followed by the rules of the system folder and
     /// the person's global files (and, for an agent they define, its own),
     /// evaluated on their own like an inherited boundary: what they deny
     /// stays denied whatever a project's files or a project's agent add
@@ -461,7 +480,7 @@ pub struct PermissionEngine {
     /// one list, and their asks are not held, so a project's allow still
     /// answers one. Empty when no one set it (see [`Self::set_floor`]).
     floor: Vec<PermissionRule>,
-    /// How many of `floor`, from the start, are Haarness's defaults.
+    /// How many of `floor`, from the start, are Pengby's defaults.
     floor_builtin: usize,
     /// Each configured `external_directory` rule whose folder is a link, in
     /// the form the asks use (the folder it leads to), from the
@@ -688,7 +707,7 @@ impl PermissionEngine {
         self.rules.push(rule);
     }
     /// Hold the denies of `rules`, the system folder's and the person's
-    /// global rules in their order, after Haarness's defaults: see `floor`.
+    /// global rules in their order, after Pengby's defaults: see `floor`.
     /// They still have to be added as rules too.
     pub fn set_floor(&mut self, rules: impl IntoIterator<Item = PermissionRule>) {
         self.floor = self.rules[..self.builtin].to_vec();
@@ -907,7 +926,7 @@ impl PermissionEngine {
                 configured: at >= self.floor_builtin,
             };
         }
-        // A read or a change of a file where Haarness keeps sign-ins asks a
+        // A read or a change of a file where Pengby keeps sign-ins asks a
         // person every time unless a deny refuses it: no rule, Always
         // answer, Auto, `--yolo` or hook answers it.
         if let Some((permission, target)) = operation
@@ -998,7 +1017,7 @@ impl PermissionEngine {
             .split_once(':')
             .filter(|(permission, _)| *permission == "edit")
             .map(|(_, target)| target)
-            // `~/.config/haarness/config.toml` is the file in the home folder.
+            // `~/.config/pengby/config.toml` is the file in the home folder.
             .filter(|target| is_config_path(Path::new(expand_home(target).as_ref())))
         {
             let name = Path::new(target)
@@ -1055,7 +1074,7 @@ impl PermissionEngine {
         }
     }
 
-    /// Whether a `read` or `edit` target is where Haarness keeps sign-ins,
+    /// Whether a `read` or `edit` target is where Pengby keeps sign-ins,
     /// read from the project folder when it is relative.
     fn names_credential_store(&self, target: &str) -> bool {
         if target.is_empty() || target == "*" {
@@ -1239,7 +1258,7 @@ fn rule_names(
 }
 
 /// Whether `rule` is one of the built-in `read` rules for secrets
-/// ([`SECRET_READ_RULES`]), Haarness's or the same pattern configured: it
+/// ([`SECRET_READ_RULES`]), Pengby's or the same pattern configured: it
 /// also names a file of settings spelled in another case, as
 /// [`is_secret_path`] reads one, so `Staging.ENV` asks as `staging.env`
 /// does and a configured `"*.env": "deny"` refuses it too.
@@ -1454,13 +1473,13 @@ fn canonical_tool_permission(tool: &str) -> &str {
     }
 }
 
-/// `todo` was Haarness's original write-tool spelling; `todowrite` is the
+/// `todo` was Pengby's original write-tool spelling; `todowrite` is the
 /// current Claude-compatible spelling. They are one authority boundary, so a
 /// policy written with either name must govern calls made through either
 /// alias. Normalize both rules and evaluated operations to prevent an alias
 /// from bypassing a deny/ask decision. Upstream OpenCode names the MCP
 /// resource tools `opencode_list_mcp_resources` and
-/// `opencode_read_mcp_resource`, with the same patterns, and Haarness reads
+/// `opencode_read_mcp_resource`, with the same patterns, and Pengby reads
 /// OpenCode's configuration files: a rule under those names governs
 /// `mcp_resource_list` and `mcp_resource_read`. `cloud_workspace` was called
 /// `cloud_agent_session` while Cloud workspaces were called sessions, and a
@@ -1872,6 +1891,12 @@ pub fn plan_ceiling() -> Vec<PermissionRule> {
         rule("write:*", PermissionDecision::Deny),
         rule("edit:*", PermissionDecision::Deny),
         rule("apply_patch:*", PermissionDecision::Deny),
+        rule("write:**/.pengby/plans/**", PermissionDecision::Allow),
+        rule("write:.pengby/plans/**", PermissionDecision::Allow),
+        rule("edit:**/.pengby/plans/**", PermissionDecision::Allow),
+        rule("edit:.pengby/plans/**", PermissionDecision::Allow),
+        rule("apply_patch:**/.pengby/plans/**", PermissionDecision::Allow),
+        rule("apply_patch:.pengby/plans/**", PermissionDecision::Allow),
         rule("write:**/.haarness/plans/**", PermissionDecision::Allow),
         rule("write:.haarness/plans/**", PermissionDecision::Allow),
         rule("edit:**/.haarness/plans/**", PermissionDecision::Allow),
@@ -3215,7 +3240,7 @@ mod tests {
     }
 
     /// A project in the home folder, as most are: `~/project/…` is a
-    /// project file for its rules, and Haarness's own configuration in the
+    /// project file for its rules, and Pengby's own configuration in the
     /// home folder asks for an edit written with `~` too.
     #[test]
     fn a_project_file_written_from_the_home_folder_meets_the_project_rules() {

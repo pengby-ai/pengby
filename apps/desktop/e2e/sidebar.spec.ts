@@ -1,4 +1,4 @@
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { test, expect, _electron as electron, type ElectronApplication, type Page, type Locator } from "@playwright/test";
 import { mkdir, mkdtemp, realpath, writeFile, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +8,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 
 // Real Electron, IPC, disk preferences and project daemons. Only the native
 // folder picker is supplied a deterministic answer. Drag tests use the mouse.
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 let app: ElectronApplication;
 let page: Page;
 let temporary: string;
@@ -17,7 +17,7 @@ let errors: string[];
 let directories: string[];
 /** Worktrees a test made; Desktop may have started their servers. */
 let checkouts: string[];
-const clients: Haarness[] = [];
+const clients: Pengby[] = [];
 const project = (name: string) => page.getByRole("region", { name: `Project ${name}`, exact: true });
 const section = (name: string) => page.getByRole("region", { name: `Section ${name}`, exact: true });
 const heading = (name: string) => project(name).locator(".project-heading");
@@ -73,7 +73,7 @@ async function open(name: string, config = "") {
   const connection = JSON.parse(execFileSync(binary, ["--workspace", directory, "--trust-project", "desktop"], {
     env, input: JSON.stringify({ action: "connect" }), encoding: "utf8", timeout: 30000,
   }));
-  const client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  const client = new Pengby({ baseUrl: connection.url, token: connection.token });
   clients.push(client);
   return client;
 }
@@ -687,7 +687,7 @@ test("sidebar an archived chat says so in the chat; Restore or a new message ret
 
   // Search is the way back in; opening the chat does not restore it by itself.
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Shelved");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Shelved");
   await page.getByRole("option", { name: "Shelved idea", exact: true }).click();
   await expect(page.locator(".transcript")).toContainText("first thought");
   await expect(notice).toHaveText("This chat is archived. Sending a message restores it.Restore");
@@ -827,7 +827,7 @@ test("sidebar a project's name opens it with its chats shown; the chosen chat's 
   const oldest = project("alpha").getByRole("button", { name: "Alpha 1", exact: true });
   expect(await inList(oldest)).toBe(false);
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Alpha 1");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Alpha 1");
   await page.keyboard.press("Enter");
   await expect(oldest).toHaveAttribute("aria-current", "true");
   await expect.poll(() => inList(oldest)).toBe(true);
@@ -836,7 +836,7 @@ test("sidebar a project's name opens it with its chats shown; the chosen chat's 
   expect((await oldest.boundingBox())!.y).toBeGreaterThanOrEqual(top.y + top.height - 1);
   // Another project's chat, chosen from Search: its row comes into view too.
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Beta chat");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Beta chat");
   await page.keyboard.press("Enter");
   const other = project("beta").getByRole("button", { name: "Beta chat", exact: true });
   await expect(other).toHaveAttribute("aria-current", "true");
@@ -877,7 +877,7 @@ test("sidebar Alt and an arrow step the chats the sidebar shows; on a focused ro
   await expect(row("One")).toHaveAttribute("aria-current", "true");
   // The palette offers the same steps.
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Next chat");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Next chat");
   await page.getByRole("option", { name: "Next chat", exact: true }).click();
   await expect(row("Two")).toHaveAttribute("aria-current", "true");
 });
@@ -993,7 +993,7 @@ test("sidebar chat rows are one tab stop, and Delete on a row archives it as its
   await expect(row("Keep one")).toBeFocused();
   // Focus sidebar chosen in Search with the pointer still shows the ring.
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Focus sidebar");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Focus sidebar");
   await page.getByRole("option", { name: "Focus sidebar", exact: true }).click();
   await expect(row("Keep one")).toBeFocused();
   expect(await row("Keep one").evaluate(element => element.matches(":focus-visible") && !document.documentElement.hasAttribute("data-pointer-focus"))).toBe(true);
@@ -1047,7 +1047,7 @@ test("sidebar the toggle keeps its place, and a side panel without room takes th
 
 test("sidebar Search leads with New chat and Open project, ranks word starts first and lists shortcuts only for key searches", async () => {
   await open("alpha");
-  const search = page.getByRole("combobox", { name: "Search Haarness", exact: true });
+  const search = page.getByRole("combobox", { name: "Search Pengby", exact: true });
   const options = page.getByRole("dialog", { name: "Universal search" }).getByRole("option");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(options.first()).toHaveAccessibleName("New chat");
@@ -1158,7 +1158,7 @@ test("sidebar rows show when a chat was last active, and a scheduled run's waiti
   const empty = project("alpha").locator(".sessions-empty");
   await expect(empty).toHaveText("No open chats · 2 archived");
   await empty.getByRole("button", { name: "2 archived", exact: true }).click();
-  const search = page.getByRole("combobox", { name: "Search Haarness", exact: true });
+  const search = page.getByRole("combobox", { name: "Search Pengby", exact: true });
   await expect(search).toHaveAttribute("placeholder", "Search archived chats in alpha…");
   const options = page.getByRole("dialog", { name: "Universal search" }).getByRole("option");
   await expect(options).toHaveCount(2);
@@ -1174,7 +1174,7 @@ test("sidebar Select chats archives several chats at once, notes a chat still wo
   // Chats start in Auto, where the reviewer answers an ask: "Two" waits for a
   // person in Review.
   const alpha = await open("alpha", 'approval_mode="review"\n[permissions]\nbash="ask"\n');
-  const threads: Awaited<ReturnType<Haarness["createThread"]>>[] = [];
+  const threads: Awaited<ReturnType<Pengby["createThread"]>>[] = [];
   for (const title of ["One", "Two", "Three", "Four"])
     threads.push(await alpha.createThread({ title, provider: "echo", model: "echo-1" }));
   // "Two" waits for an approval, so its turn is still running.
@@ -1244,7 +1244,7 @@ test("sidebar Select chats removes picked worktrees and names the one it keeps f
   const directory = join(temporary, "projects", "repo");
   await mkdir(directory, { recursive: true });
   const git = (...args: string[]) =>
-    execFileSync("git", ["-c", "user.name=Haarness E2E", "-c", "user.email=e2e@example.com", ...args], { cwd: directory, stdio: "ignore" });
+    execFileSync("git", ["-c", "user.name=Pengby E2E", "-c", "user.email=e2e@example.com", ...args], { cwd: directory, stdio: "ignore" });
   git("init", "-q", "-b", "main");
   await writeFile(join(directory, "README.md"), "Select chats fixture\n");
   git("add", "README.md");
@@ -1258,7 +1258,7 @@ test("sidebar Select chats removes picked worktrees and names the one it keeps f
   const inside = JSON.parse(execFileSync(binary, ["--workspace", clean.path, "--trust-project", "desktop"], {
     env, input: JSON.stringify({ action: "connect" }), encoding: "utf8", timeout: 30000,
   }));
-  const cleanClient = new Haarness({ baseUrl: inside.url, token: inside.token });
+  const cleanClient = new Pengby({ baseUrl: inside.url, token: inside.token });
   await cleanClient.createThread({ title: "Inside clean", provider: "echo", model: "echo-1" });
   cleanClient.close();
   execFileSync(binary, ["--workspace", clean.path, "serve", "--stop"], { env, stdio: "ignore", timeout: 30000 });

@@ -60,7 +60,7 @@ impl DaemonGuard {
         )
         .await
         .expect("timed out stopping ACP test daemon")
-        .expect("launch Haarness daemon stop command");
+        .expect("launch Pengby daemon stop command");
         assert!(
             result.status.success(),
             "failed to stop ACP test daemon: {}",
@@ -73,7 +73,7 @@ impl DaemonGuard {
 impl Drop for DaemonGuard {
     fn drop(&mut self) {
         if !self.stopped {
-            let _ = std::process::Command::new(env!("CARGO_BIN_EXE_haarness"))
+            let _ = std::process::Command::new(env!("CARGO_BIN_EXE_pengby"))
                 .arg("--workspace")
                 .arg(&self.workspace)
                 .arg("--data-dir")
@@ -90,7 +90,7 @@ impl Drop for DaemonGuard {
 }
 
 fn base_command(workspace: &Path, data: &Path, home: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
     command
         .arg("--workspace")
         .arg(workspace)
@@ -137,7 +137,7 @@ async fn receive_response(
         if message["method"].as_str() == Some("session/request_permission") {
             assert_eq!(
                 message["params"]["options"][0]["optionId"], "once",
-                "Haarness should offer a one-shot ACP approval"
+                "Pengby should offer a one-shot ACP approval"
             );
             send(
                 stdin,
@@ -184,7 +184,7 @@ async fn serves_editor_session_tools_permissions_and_durable_reload_over_acp() {
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true);
-    let mut child = command.spawn().expect("launch Haarness ACP agent");
+    let mut child = command.spawn().expect("launch Pengby ACP agent");
     let mut stdin = child.stdin.take().expect("ACP stdin");
     let mut lines = BufReader::new(child.stdout.take().expect("ACP stdout")).lines();
 
@@ -229,7 +229,7 @@ async fn serves_editor_session_tools_permissions_and_durable_reload_over_acp() {
         .as_str()
         .expect("ACP session id")
         .to_owned();
-    Uuid::parse_str(&session).expect("Haarness thread UUID is the ACP session id");
+    Uuid::parse_str(&session).expect("Pengby thread UUID is the ACP session id");
 
     send(
         &mut stdin,
@@ -285,7 +285,7 @@ async fn serves_editor_session_tools_permissions_and_durable_reload_over_acp() {
         tool_messages
             .iter()
             .any(|message| { message["method"].as_str() == Some("session/request_permission") }),
-        "ACP did not bridge the Haarness permission request: {tool_messages:?}"
+        "ACP did not bridge the Pengby permission request: {tool_messages:?}"
     );
     assert!(
         tool_messages.iter().any(|message| {
@@ -371,15 +371,15 @@ async fn serves_editor_session_tools_permissions_and_durable_reload_over_acp() {
     let cancelled = receive_response(&mut lines, &mut stdin, 6, &mut cancelled_messages).await;
     assert_eq!(
         cancelled["result"]["stopReason"], "cancelled",
-        "ACP cancellation did not interrupt the active Haarness turn: {cancelled_messages:?}"
+        "ACP cancellation did not interrupt the active Pengby turn: {cancelled_messages:?}"
     );
 
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon.stop().await;
 }
 
@@ -409,7 +409,7 @@ async fn subagent_requests_and_tool_calls_reach_the_client_named_after_the_subag
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true);
-    let mut child = command.spawn().expect("launch Haarness ACP agent");
+    let mut child = command.spawn().expect("launch Pengby ACP agent");
     let mut stdin = child.stdin.take().expect("ACP stdin");
     let mut lines = BufReader::new(child.stdout.take().expect("ACP stdout")).lines();
     send(
@@ -438,7 +438,7 @@ async fn subagent_requests_and_tool_calls_reach_the_client_named_after_the_subag
         .expect("ACP session id")
         .to_owned();
 
-    // The subagent's write asks; before, the request never left Haarness and
+    // The subagent's write asks; before, the request never left Pengby and
     // the turn waited for it forever.
     let write = json!({"path":"child-proof.txt", "content":"CHILD_OK"});
     let task = json!({"description":"Write the proof", "prompt":format!("!tool write {write}")});
@@ -542,9 +542,9 @@ async fn subagent_requests_and_tool_calls_reach_the_client_named_after_the_subag
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon.stop().await;
 }
 
@@ -603,7 +603,7 @@ async fn daemon(
 }
 
 /// The names the project's server knows the editor's server `shown` of
-/// `session` by, one for each `haarness acp` process that set it up: each
+/// `session` by, one for each `pengby acp` process that set it up: each
 /// puts a token of its own in the name.
 async fn editor_servers(api: &(String, String), session: &str, shown: &str) -> Vec<String> {
     let start = format!("acp-{}-", &session[..8]);
@@ -660,7 +660,7 @@ async fn acp_session(
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true);
-    let mut child = command.spawn().expect("launch Haarness ACP agent");
+    let mut child = command.spawn().expect("launch Pengby ACP agent");
     let mut stdin = child.stdin.take().expect("ACP stdin");
     let mut lines = BufReader::new(child.stdout.take().expect("ACP stdout")).lines();
     send(
@@ -742,9 +742,9 @@ async fn a_request_settled_elsewhere_is_withdrawn_and_a_late_answer_does_not_fai
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon_guard.stop().await;
 }
 
@@ -828,9 +828,9 @@ async fn a_request_raised_between_prompts_is_asked_on_the_next_one() {
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon_guard.stop().await;
 }
 
@@ -934,9 +934,9 @@ async fn a_call_auto_review_blocked_shows_its_reason_live_from_a_subagent_and_on
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon_guard.stop().await;
 }
 
@@ -1025,14 +1025,14 @@ async fn a_prompt_for_a_session_busy_elsewhere_is_refused_with_the_servers_reaso
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon_guard.stop().await;
 }
 
 /// An editor that sends an image only by its address (as a web page's
-/// image) gets an answer: the model is told where the image is, and Haarness
+/// image) gets an answer: the model is told where the image is, and Pengby
 /// fetches nothing. One with neither data nor an address is refused in words.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_image_sent_only_by_its_address_reaches_the_model_as_a_link() {
@@ -1080,9 +1080,9 @@ async fn an_image_sent_only_by_its_address_reaches_the_model_as_a_link() {
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon_guard.stop().await;
 }
 
@@ -1146,9 +1146,9 @@ async fn a_note_before_a_call_is_message_text_live_and_on_load() {
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon_guard.stop().await;
 }
 
@@ -1187,9 +1187,9 @@ async fn a_prompt_a_hook_blocks_is_refused_with_the_hooks_reason() {
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon_guard.stop().await;
 }
 
@@ -1319,9 +1319,9 @@ async fn a_session_with_a_server_slow_to_start_is_set_up_at_once() {
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon_guard.stop().await;
 }
 
@@ -1430,9 +1430,9 @@ async fn prompts_sent_while_a_server_starts_keep_their_order() {
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon_guard.stop().await;
 }
 
@@ -1578,9 +1578,9 @@ async fn a_sessions_mcp_servers_outlast_a_reload_and_a_restart_of_the_server() {
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     let listed = daemon(&api, reqwest::Method::GET, "/mcp", None).await;
     assert!(!named(&listed, "acp-"), "{listed}");
     daemon_guard.stop().await;
@@ -1701,14 +1701,14 @@ async fn sessions_sharing_an_editors_server_set_it_up_once_and_a_close_lets_go_o
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     assert!(names().await.is_empty());
     daemon_guard.stop().await;
 }
 
-/// An editor stopping `haarness acp` with a signal (as one quitting may)
+/// An editor stopping `pengby acp` with a signal (as one quitting may)
 /// lets its sessions' servers go too.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1746,14 +1746,14 @@ async fn a_stopped_acp_agent_lets_its_sessions_servers_go() {
     assert!(signalled.success());
     timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after SIGTERM")
-        .expect("wait for Haarness ACP agent");
+        .expect("Pengby ACP agent did not exit after SIGTERM")
+        .expect("wait for Pengby ACP agent");
     assert!(!listed().await.contains(&name), "{}", listed().await);
     drop(stdin);
     daemon_guard.stop().await;
 }
 
-/// Another `haarness acp` on the workspace, initialized: a second editor
+/// Another `pengby acp` on the workspace, initialized: a second editor
 /// window, or an editor that reconnected.
 async fn second_agent(
     workspace: &Path,
@@ -1771,7 +1771,7 @@ async fn second_agent(
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true);
-    let mut child = command.spawn().expect("launch a second Haarness ACP agent");
+    let mut child = command.spawn().expect("launch a second Pengby ACP agent");
     let mut stdin = child.stdin.take().expect("ACP stdin");
     let mut lines = BufReader::new(child.stdout.take().expect("ACP stdout")).lines();
     send(
@@ -1812,7 +1812,7 @@ async fn prompt_calls(
 }
 
 /// The same session open in two editor windows, or an editor that
-/// reconnects and loads the session before its old `haarness acp` has
+/// reconnects and loads the session before its old `pengby acp` has
 /// exited, runs two agents on the project. They share the session's server
 /// under the chat's name, started once: the first one quitting leaves it to
 /// the second, whose prompts keep its tools. The second one killed (as Zed
@@ -1996,7 +1996,7 @@ async fn a_server_turned_off_after_a_restart_stays_off_for_a_second_agent() {
         if !before {
             command.env("HAARNESS_TEST_ACP_RESTORE_DELAY_MS", "3000");
         }
-        let mut second = command.spawn().expect("launch a second Haarness ACP agent");
+        let mut second = command.spawn().expect("launch a second Pengby ACP agent");
         let mut second_in = second.stdin.take().expect("ACP stdin");
         let mut second_lines = BufReader::new(second.stdout.take().expect("ACP stdout")).lines();
         send(
@@ -2115,7 +2115,7 @@ async fn asked(
     }
 }
 
-/// An answer "Allow while Haarness is running" to an editor's MCP tool
+/// An answer "Allow while Pengby is running" to an editor's MCP tool
 /// still holds once the editor runs a new agent process for the chat (Zed
 /// starts one for each thread it opens): the tool keeps its name.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2237,7 +2237,7 @@ async fn a_session_that_read_the_listing_first_waits_for_the_server_set_up_again
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true);
-    let mut child = command.spawn().expect("launch Haarness ACP agent");
+    let mut child = command.spawn().expect("launch Pengby ACP agent");
     let mut stdin = child.stdin.take().expect("ACP stdin");
     let mut lines = BufReader::new(child.stdout.take().expect("ACP stdout")).lines();
     send(
@@ -2323,8 +2323,8 @@ async fn a_session_that_read_the_listing_first_waits_for_the_server_set_up_again
     drop(stdin);
     timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
     daemon_guard.stop().await;
 }
 
@@ -2438,14 +2438,14 @@ async fn a_session_waits_for_a_shared_server_another_session_sets_up_again() {
     drop(stdin);
     timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
     daemon_guard.stop().await;
 }
 
-/// `haarness acp -m provider/model`, the form the docs show, names that
-/// provider as `haarness run` does: the bare id went to the default provider,
-/// which could be another account's (Haarness Cloud spending its credit for a
+/// `pengby acp -m provider/model`, the form the docs show, names that
+/// provider as `pengby run` does: the bare id went to the default provider,
+/// which could be another account's (Pengby Cloud spending its credit for a
 /// model the person meant to run on their own sign-in).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_model_named_with_its_provider_runs_on_that_provider() {
@@ -2465,7 +2465,7 @@ async fn a_model_named_with_its_provider_runs_on_that_provider() {
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true);
-    let mut child = command.spawn().expect("launch Haarness ACP agent");
+    let mut child = command.spawn().expect("launch Pengby ACP agent");
     let mut stdin = child.stdin.take().expect("ACP stdin");
     let mut lines = BufReader::new(child.stdout.take().expect("ACP stdout")).lines();
     send(
@@ -2683,9 +2683,9 @@ async fn edits_reach_the_editor_as_diffs_at_the_files_they_change() {
     drop(stdin);
     let status = timeout(Duration::from_secs(20), child.wait())
         .await
-        .expect("Haarness ACP agent did not exit after stdin closed")
-        .expect("wait for Haarness ACP agent");
-    assert!(status.success(), "Haarness ACP process failed");
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
     daemon_guard.stop().await;
 }
 
@@ -2737,7 +2737,7 @@ async fn a_prompt_and_a_load_report_how_full_the_context_is() {
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true);
-    let mut child = command.spawn().expect("launch Haarness ACP agent");
+    let mut child = command.spawn().expect("launch Pengby ACP agent");
     let mut stdin = child.stdin.take().expect("ACP stdin");
     let mut lines = BufReader::new(child.stdout.take().expect("ACP stdout")).lines();
     send(
@@ -2881,7 +2881,7 @@ async fn session_meta_and_config_options_shape_what_the_model_is_sent() {
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true);
-    let mut child = command.spawn().expect("launch Haarness ACP agent");
+    let mut child = command.spawn().expect("launch Pengby ACP agent");
     let mut stdin = child.stdin.take().expect("ACP stdin");
     let mut lines = BufReader::new(child.stdout.take().expect("ACP stdout")).lines();
     send(

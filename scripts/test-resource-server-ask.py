@@ -10,7 +10,7 @@ model). Two servers expose the same resources; `"mcp__docs__*": "ask"` asks befo
 - a person's `@` mention of docs's resource is read into the message without asking, as before;
 - Always keeps `docs:*`: another resource of docs is then read without asking.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-resource-server-ask.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-resource-server-ask.py
 Pane captures go to RESOURCE_ASK_EVIDENCE (default: the run's folder, kept with HAARNESS_E2E_KEEP=1).
 """
 import json
@@ -29,7 +29,7 @@ from e2e_env import clean_env
 from e2e_tmux import pane_command
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve()
 FIXTURE = REPO / "crates/haarness-mcp/tests/fixtures/resources.py"
 
 root = Path(tempfile.mkdtemp(prefix="haarness-resource-server-ask-")).resolve()

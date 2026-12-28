@@ -5,7 +5,7 @@ export { attachmentBytes, checkAttachments, type Attachment } from "../attachmen
 
 /**
  * The most a message to another of your computers carries in files.
- * Haarness Cloud relays at most 16 MiB in one request, and a file travels
+ * Pengby Cloud relays at most 16 MiB in one request, and a file travels
  * inline in base64, a third larger: 11 MiB of files leave room for the
  * message's own text. The phone apps hold to the same.
  */
@@ -58,7 +58,7 @@ export async function fileAttachments(files: File[]) {
       ? imageType(new Uint8Array(await file.slice(0, 16).arrayBuffer()))
       : undefined;
     if (!image && file.type.startsWith("image/"))
-      throw new Error(t("{name} is not an image Haarness can read.", { name: file.name }));
+      throw new Error(t("{name} is not an image Pengby can read.", { name: file.name }));
     const type = image ?? file.type;
     if (!attachmentMimeTypes.has(type))
       throw new Error(

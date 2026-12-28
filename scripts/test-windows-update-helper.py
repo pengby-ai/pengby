@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Desktop's Windows install helper (WINDOWS_HELPER in apps/desktop/src/main/update-install.ts) under PowerShell.
 
-It runs the helper's own text, as Desktop hands it to Windows PowerShell, with stand-ins: a Haarness that exits, a
+It runs the helper's own text, as Desktop hands it to Windows PowerShell, with stand-ins: a Pengby that exits, a
 server of Desktop's (its program in the bin folder) and a server elsewhere, each with the record a real server
-leaves, and a setup that notes how it was run. Checked: the helper waits for Haarness, asks only Desktop's server to
+leaves, and a setup that notes how it was run. Checked: the helper waits for Pengby, asks only Desktop's server to
 stop (with its token, at the address its record names), waits for it, then runs the setup with
-`--updated /S --force-run`, and reports success; a setup that fails is reported and Haarness opens again.
+`--updated /S --force-run`, and reports success; a setup that fails is reported and Pengby opens again.
 
 Needs `pwsh` (PowerShell 7, on any OS) or HAARNESS_POWERSHELL, of the machine's own architecture: an emulated one
 (Docker running an amd64 image on Apple silicon) reports the emulator as every process's program. Without one:
@@ -25,7 +25,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = os.environ.get("HAARNESS_POWERSHELL") or shutil.which("pwsh") or shutil.which("powershell")
@@ -78,13 +78,13 @@ def free_port():
 def scenario(setup_exit: int):
     root = Path(tempfile.mkdtemp(prefix="haarness-windows-helper-"))
     try:
-        bin_dir = root / "Haarness/resources/bin"
+        bin_dir = root / "Pengby/resources/bin"
         bin_dir.mkdir(parents=True)
         records = root / "cache/workspaces"
         server_py = root / "server.py"
         server_py.write_text(SERVER)
         # Desktop's server runs a program in the bin folder; the other one, a program elsewhere.
-        ours_exe = bin_dir / "haarness"
+        ours_exe = bin_dir / "pengby"
         shutil.copy2(sys.executable, ours_exe)
         servers = {}
         for name, exe in (("ours", ours_exe), ("other", Path(sys.executable))):
@@ -107,26 +107,26 @@ def scenario(setup_exit: int):
             f"exit {setup_exit}\n"
         )
         setup.chmod(0o755)
-        app = root / "Haarness.sh"
+        app = root / "Pengby.sh"
         app.write_text(f"#!/bin/sh\ntouch '{root}/reopened'\n")
         app.chmod(0o755)
-        haarness = detached(["sleep", "1"])
+        pengby = detached(["sleep", "1"])
         result = root / "install-result.json"
         env = {
             **os.environ,
-            "HAARNESS_UPDATE_PID": str(haarness),
-            "HAARNESS_UPDATE_SETUP": str(setup),
-            "HAARNESS_UPDATE_RESULT": str(result),
-            "HAARNESS_UPDATE_VERSION": "9.9.9",
-            "HAARNESS_UPDATE_BIN": str(bin_dir),
-            "HAARNESS_UPDATE_RECORDS": str(records),
-            "HAARNESS_UPDATE_APP": str(app),
+            "PENGBY_UPDATE_PID": str(pengby),
+            "PENGBY_UPDATE_SETUP": str(setup),
+            "PENGBY_UPDATE_RESULT": str(result),
+            "PENGBY_UPDATE_VERSION": "9.9.9",
+            "PENGBY_UPDATE_BIN": str(bin_dir),
+            "PENGBY_UPDATE_RECORDS": str(records),
+            "PENGBY_UPDATE_APP": str(app),
         }
         started = time.time()
         run = subprocess.run([SHELL, "-NoProfile", "-NonInteractive", "-Command", helper], env=env,
                              capture_output=True, text=True, timeout=120)
         assert run.returncode == 0, run.stdout + run.stderr
-        assert time.time() - started >= 0.5, "the helper did not wait for Haarness"
+        assert time.time() - started >= 0.5, "the helper did not wait for Pengby"
         report = json.loads(result.read_text())
         assert (root / "setup.args").read_text().split() == ["--updated", "/S", "--force-run"]
         # Desktop's server stopped on its own, before the setup ran; the other was not asked.
@@ -145,9 +145,9 @@ def scenario(setup_exit: int):
 
 report, reopened = scenario(0)
 assert report == {"version": "9.9.9", "ok": True, "reason": ""}, report
-assert not reopened, "Haarness was opened again although the setup opens it"
+assert not reopened, "Pengby was opened again although the setup opens it"
 report, reopened = scenario(2)
 assert report == {"version": "9.9.9", "ok": False, "reason": "the setup ended with 2"}, report
-assert reopened, "a failed setup did not open Haarness again"
-print("PASS: waits for Haarness, stops only Desktop's own servers gracefully and first, runs the setup with "
-      "--updated /S --force-run, reports success; a failed setup is reported and Haarness opens again")
+assert reopened, "a failed setup did not open Pengby again"
+print("PASS: waits for Pengby, stops only Desktop's own servers gracefully and first, runs the setup with "
+      "--updated /S --force-run, reports success; a failed setup is reported and Pengby opens again")

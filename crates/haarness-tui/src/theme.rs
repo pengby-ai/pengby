@@ -1,14 +1,16 @@
-//! Color themes. Haarness shares Desktop's warm charcoal and paper identity.
+//! Color themes. Pengby shares Desktop's warm charcoal and paper identity.
 //! The original editorial palette remains available, alongside TOML themes.
 
 use haarness_opentui::Color;
 use serde::Deserialize;
 
-pub const DEFAULT_THEME: &str = "haarness";
+pub const DEFAULT_THEME: &str = "pengby";
+/// The name the default theme had, which settings saved then still have.
+pub const FORMER_DEFAULT_THEME: &str = "haarness";
 
 static HAARNESS: std::sync::LazyLock<ThemeEntry> = std::sync::LazyLock::new(|| {
-    parse_theme_file(DEFAULT_THEME, include_str!("../themes/haarness.toml"))
-        .expect("valid built-in Haarness theme")
+    parse_theme_file(DEFAULT_THEME, include_str!("../themes/pengby.toml"))
+        .expect("valid built-in Pengby theme")
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,17 +61,17 @@ pub struct DiffTheme {
 impl Theme {
     #[must_use]
     pub fn haarness_dark() -> Self {
-        HAARNESS.dark.expect("Haarness dark palette")
+        HAARNESS.dark.expect("Pengby dark palette")
     }
 
     #[cfg(test)]
     #[must_use]
     pub fn haarness_light() -> Self {
-        HAARNESS.light.expect("Haarness light palette")
+        HAARNESS.light.expect("Pengby light palette")
     }
 
     /// Use the terminal behind ordinary application surfaces, matching
-    /// Haarness's terminal background mode. Selection, diff emphasis, and
+    /// Pengby's terminal background mode. Selection, diff emphasis, and
     /// overlays remain solid because they convey state or cover other text.
     #[must_use]
     pub const fn using_terminal_background(mut self) -> Self {
@@ -536,9 +538,9 @@ mod embedded_tests {
 
     #[test]
     fn haarness_is_the_default_with_readable_dark_and_light_variants() {
-        assert_eq!(super::DEFAULT_THEME, "haarness");
+        assert_eq!(super::DEFAULT_THEME, "pengby");
         assert_eq!(Theme::default(), Theme::haarness_dark());
-        assert_eq!(builtin_entries()[0].name, "haarness");
+        assert_eq!(builtin_entries()[0].name, "pengby");
         assert_readable("haarness dark", Theme::haarness_dark());
         assert_readable("haarness light", Theme::haarness_light());
     }

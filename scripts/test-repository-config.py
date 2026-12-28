@@ -29,7 +29,7 @@ from pathlib import Path
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 keep = os.environ.get('HAARNESS_E2E_ROOT')
 holder = None if keep else tempfile.TemporaryDirectory(prefix='haarness-repository-config-')
 root = Path(keep or holder.name).resolve()
@@ -90,7 +90,7 @@ def serve(folder, trusted, **extra):
 
     def read():
         for line in process.stdout:
-            found = re.search(r'Haarness server listening on (http://\S+)', line)
+            found = re.search(r'(?:Pengby|Haarness) server listening on (http://\S+)', line)
             if found:
                 ready.put(found[1])
         ready.put(None)

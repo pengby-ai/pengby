@@ -141,7 +141,7 @@ pub async fn check(
         ));
     } else if base != given {
         result.notes.push(format!(
-            "Saved the address as {base}: Haarness adds {} itself.",
+            "Saved the address as {base}: Pengby adds {} itself.",
             match protocol {
                 CompatibleProtocol::AnthropicMessages => "/messages",
                 _ => "/chat/completions",
@@ -187,7 +187,7 @@ pub async fn check(
         Listing::Refused(_) | Listing::Missing => {}
         Listing::Unreachable(cause) => {
             result.notes.push(format!(
-                "Haarness could not reach {saved} ({cause}). Check the address, and that the server is running."
+                "Pengby could not reach {saved} ({cause}). Check the address, and that the server is running."
             ));
         }
     }
@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(
             checked.notes,
             [format!(
-                "Saved the address as {root}/openai/v1: Haarness adds /chat/completions itself."
+                "Saved the address as {root}/openai/v1: Pengby adds /chat/completions itself."
             )]
         );
     }
@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(offline.notes.len(), 1, "{:?}", offline.notes);
         assert!(
             offline.notes[0].starts_with(&format!(
-                "Haarness could not reach http://127.0.0.1:{port}/v1 ("
+                "Pengby could not reach http://127.0.0.1:{port}/v1 ("
             )),
             "{:?}",
             offline.notes

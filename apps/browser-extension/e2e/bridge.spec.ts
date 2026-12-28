@@ -41,9 +41,9 @@ test.describe("before setup", () => {
     const popup = await openExtensionPage("popup.html");
     await expect(popup.getByRole("status")).toHaveText("Not set up");
     await expect(popup.getByRole("heading", { name: "Finish setup" })).toBeVisible();
-    await expect(popup.getByText("haarness browser setup")).toBeVisible();
+    await expect(popup.getByText("pengby browser setup")).toBeVisible();
     await expect(popup.getByRole("button", { name: "Copy command" })).toBeVisible();
-    // `haarness browser setup` writes the manifest; the open popup retries every 2 s.
+    // `pengby browser setup` writes the manifest; the open popup retries every 2 s.
     installHost();
     await bridge.wait((message) => message.type === "hello", 20_000);
     bridge.start();
@@ -180,14 +180,14 @@ test("stops the page from leaving for a site this chat was not allowed", async (
   expect(allowed.result.outcome).toMatchObject({ type: "success", result: { value: { url: `${site.other}/elsewhere` } } });
 });
 
-test("pause and stop refuse commands until the user turns Haarness back on", async ({ bridge, worker, site, openExtensionPage }) => {
+test("pause and stop refuse commands until the user turns Pengby back on", async ({ bridge, worker, site, openExtensionPage }) => {
   await bridge.wait((message) => message.type === "hello");
   bridge.start();
   bridge.attach();
   const url = `${site.origin}/`;
   await bridge.command({ action: { type: "tabs.open", url }, policy: askPolicy, target: { resources: [url], key: "open" } });
   const popup = await openExtensionPage("popup.html");
-  const toggle = popup.getByRole("switch", { name: "Let Haarness use this browser" });
+  const toggle = popup.getByRole("switch", { name: "Let Pengby use this browser" });
   await expect(toggle).toBeChecked();
 
   await toggle.click();
@@ -198,10 +198,10 @@ test("pause and stop refuse commands until the user turns Haarness back on", asy
   await toggle.click();
   await bridge.wait((message) => message.type === "status" && message.paused === false);
 
-  // "Stop Haarness in this browser" (the shortcut, or Cancel on Chrome's debugging bar).
+  // "Stop Pengby in this browser" (the shortcut, or Cancel on Chrome's debugging bar).
   await worker.evaluate(() => (globalThis as unknown as { haarness: { events: { stopAll(): void } } }).haarness.events.stopAll());
   await bridge.wait((message) => message.type === "status" && message.stopped === true);
-  await expect(popup.getByRole("heading", { name: "You stopped Haarness" })).toBeVisible();
+  await expect(popup.getByRole("heading", { name: "You stopped Pengby" })).toBeVisible();
   const stopped = await bridge.command({ action: { type: "tabs.list" } });
   expect(stopped.result.outcome).toMatchObject({ type: "failure", code: "stopped-by-user" });
 

@@ -1,29 +1,26 @@
-# Haarness brand assets
+# Pengby brand assets
 
-The marks Haarness ships: the logo, the wordmark and the app icons, which files
+The marks Pengby ships: the penguin, the wordmark and the app icons, which files
 to use where, and how the apps pick them up. It is for contributors working on
-the apps, the website or release packaging. Everything here is generated; the
-drawings, the grid and the reasoning live in the logo system these were chosen
-from.
+the apps, the website or release packaging.
 
 ```
-svg/   the artwork — mark, wordmark, lockup, app icon, favicon
-png/   raster exports, transparent, at the sizes the platforms ask for
-icon.ico  Windows icon, 256 and 128, built from the PNGs above
+svg/          the artwork: mark, wordmark, lockup, app icons, favicon, social card
+png/          raster exports at the sizes the platforms ask for
+icon.ico      Windows icon: 16, 32, 48, 128 and 256
+favicon.ico   browser tabs: 16, 32 and 48
+build_pengby_brand.py   draws all of the above
 ```
 
 ## The choices
 
 | | |
 |---|---|
-| **Mark** | Harness — two posts joined by a strap that overhangs them |
-| **Period** | none; the H stands alone |
-| **Colour** | monochrome, paper on ink and ink on paper |
-| **Name** | capital initial — **Haarness.** |
-| **Lockup** | the mark *is* the H, not a mark placed beside one |
-
-The strap is the whole idea: it leaves the posts rather than joining them, so
-the mark reads as something under load rather than a letter with a crossbar.
+| **Mark** | a baby emperor penguin, facing you, with a heart-shaped face |
+| **Collar** | copper, and the one part that may take another colour, for a mark that shows status |
+| **Colour** | slate and warm white with the copper collar; the mono files are one colour throughout |
+| **Name** | capital initial, no period: **Pengby** |
+| **Lockup** | the mark beside the name |
 
 ## Files
 
@@ -32,49 +29,43 @@ the mark reads as something under load rather than a letter with a crossbar.
 | `svg/mark.svg` · `mark-light.svg` | the mark, for dark and light grounds |
 | `svg/mark-mono.svg` | the mark in `currentColor` |
 | `svg/wordmark.svg` · `-light` · `-mono` | the name alone |
-| `svg/lockup.svg` · `-light` · `-mono` | the mark as the name's first letter |
-| `svg/app-icon.svg` · `-light` | squircle tile, padded as macOS expects |
+| `svg/lockup.svg` · `-light` · `-mono` | the mark and the name |
+| `svg/app-icon.svg` · `-light` · `-copper` | the icon's tile, padded as macOS expects |
+| `svg/app-icon-ios.svg` · `-dark` · `-tinted` | iPhone and iPad, filling the square |
 | `svg/favicon.svg` | tile tuned for 16px |
-| `png/app-icon-*.png` | 1024, 512, 256, 128 |
+| `svg/og-image.svg`, `png/og-image.png` | the card a shared link shows |
+| `png/app-icon-*.png` | 16 to 1024 |
 | `png/mark-512.png`, `png/lockup-1600.png`, `png/wordmark-1200.png` | raster exports |
 | `icon.ico` | Windows; `assets/icon.ico` in the desktop app is a copy |
-| `png/app-icon-1024.png` | also the source of Haarness for Chrome's toolbar icons |
+| `png/app-icon-1024.png` | also the source of Pengby for Chrome's toolbar icons |
 
-## How the app uses them
+## How the apps use them
 
-`apps/desktop/src/renderer/brand.tsx` carries the same two drawings as inline
-SVG so they inherit `currentColor` and scale off the font-size of whatever
-they sit in. It is the only place brand artwork belongs; functional icons stay
-in `icons.tsx`. The app icon is `apps/desktop/assets/icon.png`, copied from
-`png/app-icon-1024.png`; Linux packages take `apps/desktop/assets/linux-icons/`
-(16 to 512 px, the larger sizes copies of `png/app-icon-*.png`).
+`apps/desktop/src/renderer/brand.tsx` carries the one-colour mark and the lockup
+as inline SVG so they inherit `currentColor` and scale off the font-size of
+whatever they sit in. It is the only place brand artwork belongs; functional
+icons stay in `icons.tsx`. The app icon is `apps/desktop/assets/icon.png`, copied
+from `png/app-icon-1024.png`; Linux packages take
+`apps/desktop/assets/linux-icons/` (16 to 512 px, copies of `png/app-icon-*.png`).
 
-Haarness for Chrome reads `png/app-icon-1024.png` at build time and writes its
+Pengby for Chrome reads `png/app-icon-1024.png` at build time and writes its
 16, 32, 48, 96 and 128 px icons from it (`apps/browser-extension/vite.config.ts`),
-so a new app icon reaches the extension with its next build.
+so a new app icon reaches the extension with its next build. Its pages draw the
+mark from `apps/browser-extension/src/ui/brand.tsx`, and the page a browser shows
+after sign-in from `crates/haarness-account/src/loopback.rs`.
 
-The wordmark is set in the interface face at weight 600 and −0.03em tracking —
-the same values as the app's own type — and its H is redrawn at that face's cap
-height, stem weight and side bearings so it belongs to the word. It is live
-text rather than outlines, because the system fonts it uses are not
-redistributable as outlines.
+The name is live text in the interface face at weight 600 rather than outlines,
+because the system fonts it uses are not redistributable as outlines.
 
 ## Regenerating
 
-The artwork comes from the logo system in `~/Desktop/haarness-logo-system` on
-the brand owner's computer (it is not in this repository), which holds six
-concepts, thirteen accents and the eight app palettes. To take
-a different branch of it:
+The drawings are in the script. Change them there, then:
 
 ```sh
-cd ~/Desktop/haarness-logo-system
-python3 build.py --accent ember      # or --lowercase, or both
-python3 make-index.py                # rebuild the contact sheet
+pip install resvg_py pillow
+python3 brand/build_pengby_brand.py
 ```
 
-Then copy the chosen files here and re-export the PNGs and `icon.ico`.
-
-The app icon's H spans 55% of the tile's width, larger than the logo system
-draws it, so it holds its own beside other apps in the Dock and taskbar. Set a
-newly copied `app-icon.svg` and `app-icon-light.svg` back to that size before
-exporting.
+It rewrites the files here (and draws a sheet of every one at the sizes it is
+used at, to look over). Then copy the app icons to Desktop as listed above, and
+bring `brand.tsx` along if the mark itself changed.

@@ -1,6 +1,6 @@
 /**
  * `/remote-control`: continue a chat from a phone or any browser through
- * Haarness Cloud. The server owns the connector and its state (management
+ * Pengby Cloud. The server owns the connector and its state (management
  * resource `remote-control`); these helpers read its answer.
  */
 export type RemoteAction = "start" | "stop" | "view" | "status";

@@ -110,7 +110,7 @@ impl Backoff {
                     "remote relay keeps dropping the connection; backing off"
                 );
                 eprintln!(
-                    "Haarness Cloud dropped {} connections in a row soon after accepting them; waiting {} min between attempts",
+                    "Pengby Cloud dropped {} connections in a row soon after accepting them; waiting {} min between attempts",
                     self.drops,
                     wait.as_secs().div_ceil(60).max(1)
                 );
@@ -260,8 +260,8 @@ mod tests {
         let heard = lines.clone();
         let mut outage = Outage::new(move |line| heard.lock().unwrap().push(line.to_owned()));
         let start = Instant::now();
-        let refused = "Could not reach Haarness Cloud: connection refused; reconnecting";
-        let timed_out = "Haarness Cloud did not answer in time; reconnecting";
+        let refused = "Could not reach Pengby Cloud: connection refused; reconnecting";
+        let timed_out = "Pengby Cloud did not answer in time; reconnecting";
         assert!(!outage.ongoing());
         assert_eq!(outage.recovered_at(start), None);
         // Two causes that take turns are each said once.

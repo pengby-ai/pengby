@@ -3,8 +3,8 @@
 
 /// Stop the standard handles this process was given from passing to the
 /// processes it starts. Windows hands every inheritable handle to a child,
-/// whatever its own stdio is, so a long-lived server started by `haarness run`
-/// (or by Desktop) held the caller's output pipe: `haarness run … | tail`,
+/// whatever its own stdio is, so a long-lived server started by `pengby run`
+/// (or by Desktop) held the caller's output pipe: `pengby run … | tail`,
 /// or `powershell` capturing the output, waited until that server exited.
 /// Children given `Stdio::inherit()` still get them: the standard library
 /// duplicates each one for the child.

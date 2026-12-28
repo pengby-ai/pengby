@@ -2,7 +2,7 @@
 import asyncio, hashlib, os
 from datetime import datetime, timezone
 from uuid import uuid4
-from haarness_sdk import HaarnessCloud, AsyncHaarnessCloud
+from haarness_sdk import PengbyCloud, AsyncPengbyCloud
 
 def values():
     body=b'PYTHON_RELEASE_PROOF';version='sdk.'+str(uuid4())
@@ -14,7 +14,7 @@ def values():
 def publication(version,id):return dict(channel='preview',version=version,sourceRevision='1'*40,releasedAt=datetime.now(timezone.utc).isoformat(),artifacts=[id])
 def sync():
     body,version,options,query,upload_options=values()
-    with HaarnessCloud(os.environ['RELEASE_TEST_URL'],token='') as c:
+    with PengbyCloud(os.environ['RELEASE_TEST_URL'],token='') as c:
         old=next((r for r in c.release_history({'channel':'preview'}) if r['current']),None);published=None
         try:
             a=c.upload_release_artifact(body,query,options=upload_options)
@@ -30,7 +30,7 @@ def sync():
             if old:c.promote_release(old['id'],options=options)
 async def asynchronous():
     body,version,options,query,upload_options=values()
-    async with AsyncHaarnessCloud(os.environ['RELEASE_TEST_URL'],token='') as c:
+    async with AsyncPengbyCloud(os.environ['RELEASE_TEST_URL'],token='') as c:
         old=next((r for r in await c.release_history({'channel':'preview'}) if r['current']),None);published=None
         try:
             a=await c.upload_release_artifact(body,query,options=upload_options)

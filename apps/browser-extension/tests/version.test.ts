@@ -42,6 +42,6 @@ test("the manifest asks for exactly what the extension uses", () => {
   assert.equal("content_scripts" in manifest, false);
   assert.equal(manifest.incognito, "not_allowed");
   assert.equal(manifest.minimum_chrome_version, "125");
-  assert.equal(manifest.name, "Haarness");
+  assert.equal(manifest.name, "Pengby");
   assert.deepEqual(manifest.commands["stop-all"].suggested_key, { default: "Alt+Shift+S" });
 });

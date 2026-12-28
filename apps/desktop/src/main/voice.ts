@@ -89,7 +89,7 @@ export function createVoiceInput(
     });
     child.on("error", () =>
       finish(
-        "Couldn’t start dictation. Reinstall or rebuild Haarness and try again.",
+        "Couldn’t start dictation. Reinstall or rebuild Pengby and try again.",
       ),
     );
     child.on("close", (code) => {

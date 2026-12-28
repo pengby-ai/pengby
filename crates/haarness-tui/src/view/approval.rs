@@ -264,7 +264,7 @@ fn subject(pending: &PendingPermissionInfo, language: Language, show: Show) -> O
                     );
                 }
             }
-            // A command Haarness could not read all of asks because a rule
+            // A command Pengby could not read all of asks because a rule
             // might be about the part it did not read.
             if let Some(rule) = pending.detail["__readLimit"]
                 .as_str()
@@ -272,11 +272,11 @@ fn subject(pending: &PendingPermissionInfo, language: Language, show: Show) -> O
             {
                 text.push('\n');
                 if rule.is_empty() {
-                    text.push_str(language.text("Haarness could not read all of this command."));
+                    text.push_str(language.text("Pengby could not read all of this command."));
                 } else {
                     text.push_str(
                         &language
-                            .text("Haarness could not read all of this command; a rule for {rule} may apply.")
+                            .text("Pengby could not read all of this command; a rule for {rule} may apply.")
                             .replace("{rule}", &show(rule)),
                     );
                 }
@@ -317,7 +317,7 @@ fn computer_subject(
         lines.push(language.text("Look at every app's windows").to_owned());
         lines.push(
             language
-                .text("Everything open on screen, apart from password managers and Haarness, goes to the model.")
+                .text("Everything open on screen, apart from password managers and Pengby, goes to the model.")
                 .to_owned(),
         );
         return Some(lines.join("\n"));
@@ -541,12 +541,12 @@ pub fn staged_lead(choice: char, pending: &PendingPermissionInfo, reviewer: bool
         'r' => "always allow in this repository and its worktrees",
         'w' if one_chat => "always allow, kept across restarts",
         'w' => "always allow in every chat in this folder, kept across restarts",
-        _ if one_chat => "always allow until the Haarness server stops",
-        _ => "always allow in every chat until the Haarness server stops",
+        _ if one_chat => "always allow until the Pengby server stops",
+        _ => "always allow in every chat until the Pengby server stops",
     }
 }
 
-/// Haarness's own words for a note it wrote itself, by its code, in the
+/// Pengby's own words for a note it wrote itself, by its code, in the
 /// person's language; `None` for the reviewer's own words or a code this
 /// client does not know (its English `rationale` is shown then).
 fn review_reason(
@@ -586,7 +586,7 @@ fn review_reason(
             path,
         ),
         ReviewReason::UnplacedDeletion { path } => text(
-            "This deletes {path}, a path Haarness can't place, and your messages do not name it.",
+            "This deletes {path}, a path Pengby can't place, and your messages do not name it.",
             "path",
             path,
         ),
@@ -596,12 +596,12 @@ fn review_reason(
             path,
         ),
         ReviewReason::UnplacedOverwrite { path } => text(
-            "This overwrites {path}, a path Haarness can't place, and your messages do not name it.",
+            "This overwrites {path}, a path Pengby can't place, and your messages do not name it.",
             "path",
             path,
         ),
         ReviewReason::UnreadScript { program } => text(
-            "This runs a here-document Haarness could not read with {program}, and your messages do not ask for it.",
+            "This runs a here-document Pengby could not read with {program}, and your messages do not ask for it.",
             "program",
             program,
         ),
@@ -627,7 +627,7 @@ fn review_reason(
 }
 
 /// The reason in a note of Auto's reviewer, in the person's language when
-/// Haarness wrote it: empty when it gave none.
+/// Pengby wrote it: empty when it gave none.
 pub(crate) fn review_reason_text(
     review: &haarness_protocol::PermissionReview,
     language: Language,
@@ -642,7 +642,7 @@ pub(crate) fn review_reason_text(
 /// bidi marks or isolates (U+200E/F, U+202A–E, U+2066–9), which the native
 /// renderer gives a cell each while the terminal gives them none (see
 /// `Language::is_rtl`). The reviewer's words and a command's path can carry
-/// them; Haarness's own notes never add them.
+/// them; Pengby's own notes never add them.
 fn plain(text: &str) -> String {
     text.chars()
         .filter_map(|c| {
@@ -744,7 +744,7 @@ pub fn review_note_within(
     Some(note)
 }
 
-/// The reviewer's rule as the note shows it: Haarness's own ("Destructive
+/// The reviewer's rule as the note shows it: Pengby's own ("Destructive
 /// action", on a note it wrote itself) in the person's language, the
 /// reviewer's as it wrote it.
 fn review_rule(review: &haarness_protocol::PermissionReview, language: Language) -> Option<String> {

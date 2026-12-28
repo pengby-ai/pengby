@@ -47,7 +47,7 @@ impl Fixture {
     }
 
     fn haarness(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
         command
             .arg("--workspace")
             .arg(&self.workspace)
@@ -82,7 +82,7 @@ impl Fixture {
         command
             .args(["run", "--provider", "echo", "-m", "echo-1", &directive])
             .output()
-            .expect("launch haarness run")
+            .expect("launch pengby run")
     }
 
     fn wrote(&self, name: &str) -> bool {
@@ -163,7 +163,7 @@ fn a_detached_workflow_cannot_take_yolo_along() {
         .haarness()
         .args(["--yolo", "workflow", "run", "audit", "--detach"])
         .output()
-        .expect("launch haarness workflow run");
+        .expect("launch pengby workflow run");
     assert!(!output.status.success());
     assert!(
         stderr(&output).contains("leave out --detach"),

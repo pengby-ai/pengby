@@ -1,6 +1,6 @@
 /**
  * The extension's manifest, generated at build time so its version always
- * follows the Haarness workspace version.
+ * follows the Pengby workspace version.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -35,8 +35,8 @@ export function createManifest(version: string) {
   const icons = Object.fromEntries(ICON_SIZES.map((size) => [String(size), `icons/icon-${size}.png`]));
   return {
     manifest_version: 3,
-    name: "Haarness",
-    description: "Let Haarness agents use Chrome — with your permission.",
+    name: "Pengby",
+    description: "Let Pengby agents use Chrome — with your permission.",
     key: EXTENSION_KEY,
     version: manifestVersion(version),
     version_name: version,
@@ -45,13 +45,13 @@ export function createManifest(version: string) {
     permissions: ["debugger", "tabs", "tabGroups", "nativeMessaging", "storage", "alarms", "downloads"],
     incognito: "not_allowed",
     background: { service_worker: "background.js", type: "module" },
-    action: { default_popup: "popup.html", default_title: "Haarness", default_icon: icons },
+    action: { default_popup: "popup.html", default_title: "Pengby", default_icon: icons },
     options_page: "welcome.html",
     icons,
     commands: {
       "stop-all": {
         suggested_key: { default: "Alt+Shift+S" },
-        description: "Stop Haarness in this browser",
+        description: "Stop Pengby in this browser",
       },
     },
   };

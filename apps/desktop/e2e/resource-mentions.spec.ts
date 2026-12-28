@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page, type Locator } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -15,7 +15,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 // and reads them through the same API.
 test.describe.configure({ mode: "serial" });
 
-let app: ElectronApplication, page: Page, client: Haarness;
+let app: ElectronApplication, page: Page, client: Pengby;
 let temporary: string, workspace: string, binary: string, env: Record<string, string>;
 let thread = "", reads = "";
 const errors: string[] = [];
@@ -48,7 +48,7 @@ test.beforeAll(async () => {
   );
   // A Git project keeps snapshots, which Undo needs.
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: workspace });
-  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   env = {
     ...(process.env as Record<string, string>),
     HAARNESS_BIN: binary,
@@ -92,7 +92,7 @@ test.beforeAll(async () => {
       timeout: 120000,
     }),
   );
-  client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  client = new Pengby({ baseUrl: connection.url, token: connection.token });
   await expect
     .poll(async () => Object.fromEntries((await client.mcpServers()).map((server) => [server.name, server.status])), { timeout: 30000 })
     .toEqual({ docs: "connected", wiki: "connected", closed: "connected" });

@@ -445,7 +445,7 @@ async fn a_subagent_s_outcome_and_thread_count_within_the_chat_that_started_it()
         "only the person's failed turns, which stored no words"
     );
 
-    // `haarness stats` counts outcomes the same way and says so.
+    // `pengby stats` counts outcomes the same way and says so.
     let report = collect_at(
         &fixture.0,
         std::path::Path::new("/alpha"),
@@ -610,7 +610,7 @@ async fn failed_turns_keep_their_kind_words_version_and_progress() {
         }]
     );
 
-    // `haarness stats` reads no words at all.
+    // `pengby stats` reads no words at all.
     let report = collect_at(
         &fixture.0,
         std::path::Path::new("/alpha"),

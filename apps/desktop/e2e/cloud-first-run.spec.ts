@@ -5,9 +5,9 @@ import { join, resolve } from "node:path";
 
 import { stopChatHome } from "./fixtures/chat-home";
 
-// A brand-new person's first run on Haarness Cloud, end to end: a fresh profile
+// A brand-new person's first run on Pengby Cloud, end to end: a fresh profile
 // with nothing connected, a message typed before anything can answer it, the
-// welcome's "Use Haarness Cloud", the browser sign-in, and the answer, without
+// welcome's "Use Pengby Cloud", the browser sign-in, and the answer, without
 // sending the message twice. Then, for a new email account, the next step:
 // Start free trial lands on the web's trial entry, one press from the card step.
 //
@@ -40,7 +40,7 @@ async function codeFor(recipient: string): Promise<string> {
   throw Error(`No sign-in code for ${recipient}`);
 }
 
-test("a new person's first message on Haarness Cloud is answered after one sign-in", async () => {
+test("a new person's first message on Pengby Cloud is answered after one sign-in", async () => {
   test.skip(!api, "Set HAARNESS_ACCOUNT_E2E_URL to the local fixture Cloud API");
   test.setTimeout(240000);
   expect(new URL(api!).hostname).toBe("127.0.0.1");
@@ -50,7 +50,7 @@ test("a new person's first message on Haarness Cloud is answered after one sign-
     ...Object.fromEntries(
       Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
     ),
-    HAARNESS_BIN: resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness"),
+    HAARNESS_BIN: resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby"),
     HAARNESS_DATA_DIR: join(root, "data"),
     HAARNESS_CLOUD_CONFIG_DIR: join(root, "account"),
     HAARNESS_DESKTOP_DATA: join(root, "desktop"),
@@ -73,12 +73,12 @@ test("a new person's first message on Haarness Cloud is answered after one sign-
         (globalThis as any).openedUrls.push(url);
       };
     });
-    const welcome = page.getByRole("dialog", { name: "Welcome to Haarness", exact: true });
+    const welcome = page.getByRole("dialog", { name: "Welcome to Pengby", exact: true });
     await expect(welcome).toBeVisible({ timeout: 60000 });
-    const cloud = welcome.getByRole("button", { name: /Use Haarness Cloud/ });
+    const cloud = welcome.getByRole("button", { name: /Use Pengby Cloud/ });
     // The way in says what it gives. Free credits are named for the official
     // Cloud only (src/renderer/AccountMenu.tsx); this stack is another one.
-    await expect(cloud).toContainText("Top models with one Haarness account. No API keys to manage.");
+    await expect(cloud).toContainText("Top models with one Pengby account. No API keys to manage.");
     await page.screenshot({ path: test.info().outputPath("welcome.png") });
 
     // The message comes first; the welcome comes back to say what can answer it.
@@ -126,8 +126,8 @@ test("a new person's first message on Haarness Cloud is answered after one sign-
       // entry, where the trial button is in view and has the focus, one press
       // from the card step (not Billing, where it sits below the fold).
       const view = await page.evaluate(() => window.haarness.account({ action: "status" }));
-      await page.getByRole("button", { name: view.user?.displayName || "Haarness account", exact: true }).click();
-      const account = page.getByRole("dialog", { name: "Haarness account", exact: true });
+      await page.getByRole("button", { name: view.user?.displayName || "Pengby account", exact: true }).click();
+      const account = page.getByRole("dialog", { name: "Pengby account", exact: true });
       const opened = () => app.evaluate(() => (globalThis as any).openedUrls as string[]);
       const before = (await opened()).length;
       await account.getByTestId("start-trial").click();

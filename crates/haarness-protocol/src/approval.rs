@@ -128,7 +128,7 @@ pub enum ReviewRisk {
     Unknown,
 }
 
-/// What a note Haarness wrote itself says, so a client can word it in the
+/// What a note Pengby wrote itself says, so a client can word it in the
 /// person's language; `rationale` carries the same in English for clients
 /// that do not know the code.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -150,16 +150,16 @@ pub enum ReviewReason {
     /// messages do not name.
     UnnamedDeletion { path: String },
     /// The command deletes `path` (as written: a variable, what `xargs`
-    /// passes, a path after a directory change), which Haarness cannot place
+    /// passes, a path after a directory change), which Pengby cannot place
     /// and the person's messages do not name.
     UnplacedDeletion { path: String },
     /// The command overwrites or empties the file at `path`, outside the
     /// project, which the person's messages do not name.
     UnnamedOverwrite { path: String },
     /// The command overwrites the file at `path` (as written), which
-    /// Haarness cannot place and the person's messages do not name.
+    /// Pengby cannot place and the person's messages do not name.
     UnplacedOverwrite { path: String },
-    /// A shell (`program`) runs a here-document Haarness could not read.
+    /// A shell (`program`) runs a here-document Pengby could not read.
     UnreadScript { program: String },
     /// The command runs `program`'s inline code (`python3 -c`, `perl -e`),
     /// which plainly deletes or names a path outside the project, and the
@@ -184,10 +184,10 @@ pub struct PermissionReview {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<String>,
     /// One or two sentences for the person: the reviewer's own words, or
-    /// Haarness's in English when `reason` is set.
+    /// Pengby's in English when `reason` is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rationale: Option<String>,
-    /// Set when Haarness wrote the note itself.
+    /// Set when Pengby wrote the note itself.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

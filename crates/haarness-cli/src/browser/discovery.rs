@@ -1,4 +1,4 @@
-//! Finds the Haarness servers on this computer that Chrome may work with. It
+//! Finds the Pengby servers on this computer that Chrome may work with. It
 //! only reads `<cache>/workspaces/*/runtime.json` records and asks each server
 //! who it is: it never locks `server.lock` or `connect.lock`, never starts or
 //! replaces a server and never deletes a file. Records outlive crashed servers
@@ -8,6 +8,7 @@ use crate::{
     reconnect::{Backoff, Link, Pacing},
     rendezvous::{RuntimeDiscovery, read_runtime_file},
 };
+use haarness_protocol::brand;
 use reqwest::Url;
 use serde::Deserialize;
 use std::{
@@ -20,7 +21,7 @@ use std::{
 };
 use tokio::time::Instant;
 
-/// One Haarness data root's planes, canonicalised where they exist (legacy
+/// One Pengby data root's planes, canonicalised where they exist (legacy
 /// roots are symlinks into the platform folders).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DataRoot {
@@ -83,7 +84,7 @@ pub(crate) fn environment_root(
     env: &dyn Fn(&str) -> Option<OsString>,
     home: Option<&Path>,
 ) -> Option<DataRoot> {
-    if let Some(root) = env("HAARNESS_DATA_DIR")
+    if let Some(root) = brand::env_from(env, "PENGBY_DATA_DIR")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .filter(|root| root.is_absolute())
@@ -91,7 +92,7 @@ pub(crate) fn environment_root(
         return Some(DataRoot::single(&root));
     }
     let home = home?;
-    let root = env("HAARNESS_HOME")
+    let root = brand::env_from(env, "PENGBY_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
     Layout::resolve(home, root.as_deref(), |key| env(key).map(PathBuf::from))
@@ -100,9 +101,9 @@ pub(crate) fn environment_root(
 }
 
 /// Every root the bridge looks in: the one its environment names (as the
-/// wrapper set it), the default one with no `HAARNESS_*` or `XDG_*` variables
+/// wrapper set it), the default one with no `PENGBY_*` or `XDG_*` variables
 /// (where Desktop started from the Dock keeps its servers), and
-/// `HAARNESS_BROWSER_EXTRA_ROOTS`. The first is the bridge's own.
+/// `PENGBY_BROWSER_EXTRA_ROOTS`. The first is the bridge's own.
 pub(crate) fn data_roots(
     env: &dyn Fn(&str) -> Option<OsString>,
     home: Option<&Path>,
@@ -116,7 +117,7 @@ pub(crate) fn data_roots(
                 .map(DataRoot::from_layout),
         );
     }
-    if let Some(extra) = env("HAARNESS_BROWSER_EXTRA_ROOTS") {
+    if let Some(extra) = brand::env_from(env, "PENGBY_BROWSER_EXTRA_ROOTS") {
         roots.extend(
             std::env::split_paths(&extra)
                 .filter(|root| root.is_absolute())
@@ -149,7 +150,7 @@ pub(crate) struct Record {
 
 /// Records under every cache root whose process is alive and whose URL is on
 /// this computer. A record that cannot be read is skipped: it is being
-/// replaced, or it is not Haarness's.
+/// replaced, or it is not Pengby's.
 pub(crate) fn records(caches: &[PathBuf], alive: fn(u32) -> bool) -> Vec<Record> {
     let mut found = Vec::new();
     for cache in caches {
@@ -239,7 +240,7 @@ struct Info {
     pid: Option<u32>,
 }
 
-/// A live Haarness server on this computer. Its URL and token never reach
+/// A live Pengby server on this computer. Its URL and token never reach
 /// the extension.
 #[derive(Clone)]
 pub(crate) struct Server {
@@ -267,7 +268,7 @@ impl Server {
 
 enum Verdict {
     Live(Server),
-    /// Not a Haarness server for this record: the wrong identity, another
+    /// Not a Pengby server for this record: the wrong identity, another
     /// process on a reused port, or another folder.
     Rejected(String),
     /// Could not ask; worth asking again.
@@ -307,15 +308,15 @@ async fn verify(http: &reqwest::Client, record: &Record) -> Verdict {
     }
     let info = match tokio::time::timeout(INFO_TIMEOUT, response.json::<Info>()).await {
         Ok(Ok(info)) => info,
-        Ok(Err(_)) => return Verdict::Rejected("not a Haarness server".into()),
+        Ok(Err(_)) => return Verdict::Rejected("not a Pengby server".into()),
         Err(_) => return Verdict::Unreachable("did not answer in time".into()),
     };
     judge(record, info)
 }
 
 fn judge(record: &Record, info: Info) -> Verdict {
-    if info.name != "haarness" {
-        return Verdict::Rejected("not a Haarness server".into());
+    if !brand::is_own_server(&info.name) {
+        return Verdict::Rejected("not a Pengby server".into());
     }
     if info.pid.is_some_and(|pid| pid != record.discovery.pid) {
         return Verdict::Rejected("another process answers on this port".into());
@@ -432,7 +433,7 @@ impl Discovery {
             let state = match verdict {
                 Verdict::Live(server) => State::Live(server),
                 Verdict::Rejected(reason) => {
-                    tracing::info!(record = %record.file.display(), %reason, "ignoring a Haarness server record");
+                    tracing::info!(record = %record.file.display(), %reason, "ignoring a Pengby server record");
                     State::Rejected
                 }
                 Verdict::Unreachable(reason) => {
@@ -443,7 +444,7 @@ impl Discovery {
                         }) if previous == key => (backoff, since),
                         _ => (Backoff::new(self.pacing), now),
                     };
-                    tracing::debug!(record = %record.file.display(), %reason, "Haarness server not reachable yet");
+                    tracing::debug!(record = %record.file.display(), %reason, "Pengby server not reachable yet");
                     let retry_at = Instant::now() + backoff.wait(Link::Failed);
                     State::Waiting {
                         backoff,
@@ -588,10 +589,10 @@ pub(crate) mod tests {
         let text = |path: PathBuf| path.display().to_string();
         let only_default = data_roots(&env_of(&[]), Some(&home));
         assert_eq!(only_default.len(), 1);
-        assert_eq!(only_default[0].cache, home.join(".cache").join("haarness"));
+        assert_eq!(only_default[0].cache, home.join(".cache").join("pengby"));
         assert_eq!(
             only_default[0].data,
-            home.join(".local/share").join("haarness")
+            home.join(".local/share").join("pengby")
         );
 
         let extra = std::env::join_paths([
@@ -613,7 +614,7 @@ pub(crate) mod tests {
             caches,
             [
                 base.join("isolated").join("cache"),
-                home.join(".cache").join("haarness"),
+                home.join(".cache").join("pengby"),
                 base.join("extra").join("cache"),
             ]
         );
@@ -624,9 +625,9 @@ pub(crate) mod tests {
             &env_of(&[("XDG_CACHE_HOME", &text(base.join("xdg")))]),
             Some(&home),
         );
-        assert_eq!(roots[0].cache, base.join("xdg").join("haarness"));
-        assert_eq!(roots[1].cache, home.join(".cache").join("haarness"));
-        // HAARNESS_HOME wins over XDG; a relative one is ignored like Paths::new refuses it.
+        assert_eq!(roots[0].cache, base.join("xdg").join("pengby"));
+        assert_eq!(roots[1].cache, home.join(".cache").join("pengby"));
+        // PENGBY_HOME wins over XDG; a relative one is ignored like Paths::new refuses it.
         let roots = data_roots(
             &env_of(&[
                 ("HAARNESS_HOME", &text(base.join("hh"))),

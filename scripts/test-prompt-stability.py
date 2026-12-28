@@ -66,7 +66,7 @@ import uuid
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 EVIDENCE = Path(os.environ.get('HAARNESS_E2E_EVIDENCE', REPO / 'target/prompt-stability/e2e'))
 EVIDENCE.mkdir(parents=True, exist_ok=True)
 MODEL = 'claude-sonnet-4-6'
@@ -368,7 +368,7 @@ try:
     assert 'Summarize this conversation for continuation' in json.dumps(summaries[0]['messages'][-1]), summaries[0]['messages'][-1]
     assert 'cache_control' not in json.dumps(summaries[0]), 'the compaction summary marked cache breakpoints'
     if SYSTEM_FOLDER:
-        assert system_text(summaries[0]).startswith('BASE_SUMMARY_MARKER\n\nYou are Haarness'), summaries[0]['system']
+        assert system_text(summaries[0]).startswith('BASE_SUMMARY_MARKER\n\nYou are Pengby'), summaries[0]['system']
     assert 'cache_control' in json.dumps(first['system']) and 'cache_control' in json.dumps(second['messages']), 'a turn lost its breakpoints'
     offset = len(REQUESTS)
     assert turn(stable, 'THIRD stable turn')['status'] == 'completed'

@@ -2043,7 +2043,7 @@ fn a_call_shows_only_its_first_result() {
 
 /// A delegation a restart or a shutdown cut off reads as a call that did not
 /// finish, not as a failure, whether the TUI reads it from the chat's history
-/// or sees it happen. Its own result, coming after the one Haarness stored,
+/// or sees it happen. Its own result, coming after the one Pengby stored,
 /// does not change that; a call made again under its id starts over.
 #[tokio::test]
 async fn a_delegation_cut_off_reads_that_it_did_not_finish() {
@@ -2161,8 +2161,8 @@ async fn a_delegation_cut_off_reads_that_it_did_not_finish() {
     assert_eq!(again.children["call-1"].state, "done");
 }
 
-/// A chat whose delegation `call-1` (the general agent's) Haarness cut off,
-/// as the TUI reads it after a restart: the result Haarness stored makes
+/// A chat whose delegation `call-1` (the general agent's) Pengby cut off,
+/// as the TUI reads it after a restart: the result Pengby stored makes
 /// the child interrupted.
 fn cut_off_delegation() -> App {
     let thread = fixture_thread();

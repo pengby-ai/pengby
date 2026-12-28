@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real server, echo provider: MCP results carried only as structured content reach the model and workflows;
 resources embedded as base64 reach the model as what they hold (an image as an attachment, text as text, anything
-else named), never as base64; audio of a type Haarness does not carry is named rather than attached; screenshots
+else named), never as base64; audio of a type Pengby does not carry is named rather than attached; screenshots
 larger than providers take (a 24 MB 4K one, a full page 9,000 pixels tall) reach the model shrunk as Read shrinks
 an image, with the result's text; and a 200 KB result reaches the model cut with the whole saved, while a workflow gets
 all of it. One-line JSON is laid out a value a line, whole when it then fits, and within a few times its length however deep
@@ -9,7 +9,7 @@ it nests; what a Code Mode script returns is cut too, a string as its own lines,
 fits. A script gets the server's metadata for its own call, never an earlier call's with the same text. A tool that ran and
 answered with content that is not valid MCP, or with nothing, is no failed call.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-mcp-structured.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-mcp-structured.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import base64, json, os, pathlib, subprocess, sys, tempfile, time, urllib.request, uuid
@@ -17,7 +17,7 @@ import e2e_scratch
 from e2e_env import clean_env
 
 repo = pathlib.Path(__file__).resolve().parents[1]
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 fixture = repo/'crates/haarness-mcp/tests/fixtures/structured.py'
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-mcp-structured-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 workspace = root/'project'; workspace.mkdir()
@@ -100,11 +100,11 @@ try:
     check('embedded resources reach the model as what they hold: an image under IMAGE/PNG as an attachment, base64 JSON as its text, an archive named by type and size, and no base64 text')
 
     result = call(thread, 'odd_media')
-    assert not result['is_error'] and result['output'].startswith('[audio/webm audio, about 6 bytes, left out: Haarness does not attach this type]'), result['output']
+    assert not result['is_error'] and result['output'].startswith('[audio/webm audio, about 6 bytes, left out: Pengby does not attach this type]'), result['output']
     assert result['metadata']['attachments'] == ['data:image/png;base64,' + PIXEL], result['metadata']
     again = call(thread, 'weather')
     assert not again['is_error'], again
-    check('audio of a type Haarness does not carry is named, not attached, beside an image it does attach, and the chat goes on')
+    check('audio of a type Pengby does not carry is named, not attached, beside an image it does attach, and the chat goes on')
 
     result = call(thread, 'unshaped')
     assert not result['is_error'] and result['output'] == ('Message sent.\n[image content, left out: it is not valid MCP content]\n'
@@ -390,8 +390,8 @@ def audio_reaches_a_model_that_cannot_hear_it():
         sent = len(chats)
         refused = turn(thread, 'Listen to this', [f'data:audio/mpeg;name=voice.mp3;base64,{clip}'])
         errors = [item['message'] for item in items(thread, 'error')]
-        # The refusal is Haarness's own advice, not called a provider error.
-        assert refused['status'] == 'failed' and errors and errors[-1].startswith("Haarness can't send audio to Claude Sonnet 4.6."), (refused, errors)
+        # The refusal is Pengby's own advice, not called a provider error.
+        assert refused['status'] == 'failed' and errors and errors[-1].startswith("Pengby can't send audio to Claude Sonnet 4.6."), (refused, errors)
         assert 'Send the message without the recording' in errors[-1] and len(chats) == sent, errors
         after = turn(thread, 'AFTER_REFUSAL')
         assert after['status'] == 'completed' and items(thread, 'assistant_message')[-1]['text'] == 'REPLY_OK', after
@@ -404,7 +404,7 @@ def audio_reaches_a_model_that_cannot_hear_it():
 
 
 def audio_on_haarness_cloud():
-    """Haarness Cloud stand-in, as its router answers: Claude takes no `input_audio` ("… doesn't take audio") and
+    """Pengby Cloud stand-in, as its router answers: Claude takes no `input_audio` ("… doesn't take audio") and
     Gemini does. A tool's MP3 reaches Claude as a note and the chat goes on; Gemini gets the recording itself."""
     import base64, datetime, http.server, re, threading
     clip = base64.b64encode(b'ID3\x04\x00\x00\x00\x00\x00\x00haarness-cloud-clip').decode()
@@ -483,14 +483,14 @@ def audio_on_haarness_cloud():
         assert re.search(r'\[Audio \S+ is left out', sent) and 'input_audio' not in sent and clip not in sent, sent
         later = turn(thread, 'SECOND_TURN')
         assert later['status'] == 'completed' and items(thread, 'assistant_message')[-1]['text'] == 'REPLY_OK', later
-        check("on Haarness Cloud a tool's MP3 reaches Claude as a note, and the next turn is answered")
+        check("on Pengby Cloud a tool's MP3 reaches Claude as a note, and the next turn is answered")
 
         thread = request('/threads', {'title': 'Cloud audio, Gemini', 'provider': 'haarness', 'model': 'google/gemini-3.5-flash'})['id']
         played = turn(thread, 'PLAY_THE_CLIP')
         assert played['status'] == 'completed', (played, items(thread, 'error'))
         sent = json.dumps(chats[-1]['messages'])
         assert '"input_audio"' in sent and clip in sent and 'is left out' not in sent, sent
-        check("on Haarness Cloud Gemini gets the tool's recording itself")
+        check("on Pengby Cloud Gemini gets the tool's recording itself")
     finally:
         if connection: subprocess.run(args + ['serve', '--stop'], env=cloud_env, capture_output=True, timeout=35)
         stand_in.shutdown()

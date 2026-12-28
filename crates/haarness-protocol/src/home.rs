@@ -15,7 +15,7 @@ pub fn home_dir() -> Option<PathBuf> {
 /// Whether this process is a test binary that cargo built
 /// (`target/<profile>/deps/<crate>-<16 hex digits>`). Such a run must never
 /// write into the folders of the person running it: where
-/// Haarness would otherwise fall back to the home's data or cache folder, a
+/// Pengby would otherwise fall back to the home's data or cache folder, a
 /// test binary gets [`test_folder`] instead.
 #[must_use]
 pub fn test_binary() -> bool {
@@ -47,7 +47,7 @@ pub fn test_binary_path(executable: &std::path::Path) -> bool {
     hashed && folders.next() == Some("deps".as_ref()) && folders.next().is_some()
 }
 
-/// A test binary's own folder for what Haarness keeps in the home: one per
+/// A test binary's own folder for what Pengby keeps in the home: one per
 /// process under the system temp folder, so tests of separate runs never see
 /// each other's files.
 #[must_use]
@@ -58,18 +58,18 @@ pub fn test_folder() -> PathBuf {
 }
 
 /// The variable that names the system configuration folder.
-pub const SYSTEM_CONFIG_DIR_ENV: &str = "HAARNESS_SYSTEM_CONFIG_DIR";
+pub const SYSTEM_CONFIG_DIR_ENV: &str = "PENGBY_SYSTEM_CONFIG_DIR";
 
-/// The system configuration folder, `HAARNESS_SYSTEM_CONFIG_DIR`: a read-only
+/// The system configuration folder, `PENGBY_SYSTEM_CONFIG_DIR`: a read-only
 /// layer that a team or device management ships below the user's global
-/// configuration. `None` when the variable is unset or blank, so Haarness
+/// configuration. `None` when the variable is unset or blank, so Pengby
 /// loads exactly as before, and when it is not an absolute path: an
 /// administrator's folder, it must mean the same folder for every process,
 /// whatever folder each starts in ([`system_config_dir_problem`] says why it is
 /// ignored).
 #[must_use]
 pub fn system_config_dir() -> Option<PathBuf> {
-    system_config_dir_from(std::env::var_os(SYSTEM_CONFIG_DIR_ENV))
+    system_config_dir_from(crate::brand::env_os(SYSTEM_CONFIG_DIR_ENV))
 }
 
 /// [`system_config_dir`] for a value of the variable, without a trailing
@@ -80,11 +80,11 @@ pub fn system_config_dir_from(value: Option<std::ffi::OsString>) -> Option<PathB
     (path.is_absolute()).then(|| path.components().collect())
 }
 
-/// Why a set `HAARNESS_SYSTEM_CONFIG_DIR` is ignored, in one line: it is not an
+/// Why a set `PENGBY_SYSTEM_CONFIG_DIR` is ignored, in one line: it is not an
 /// absolute path. `None` when it is unset, blank or absolute.
 #[must_use]
 pub fn system_config_dir_problem() -> Option<String> {
-    let path = written(std::env::var_os(SYSTEM_CONFIG_DIR_ENV)?);
+    let path = written(crate::brand::env_os(SYSTEM_CONFIG_DIR_ENV)?);
     (!path.as_os_str().is_empty() && !path.is_absolute()).then(|| {
         format!(
             "{SYSTEM_CONFIG_DIR_ENV} must be an absolute path; ignoring \"{}\"",

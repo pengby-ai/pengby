@@ -399,7 +399,7 @@ async fn looking_at_one_app_asks_nothing_and_the_model_gets_the_screenshot() {
         "{shot}"
     );
     assert_eq!(metadata["title"], "Viewed TextEdit");
-    // Password managers and Haarness itself are left out of every picture.
+    // Password managers and Pengby itself are left out of every picture.
     let snapshot = lab
         .log()
         .into_iter()
@@ -916,7 +916,7 @@ async fn fixed_groups_and_password_fields_are_refused_before_anyone_is_asked() {
         )
         .await;
     for (id, words) in [
-        ("haarness", "belongs to Haarness"),
+        ("haarness", "belongs to Pengby"),
         ("password", "Password fields are refused"),
         ("terminal", "never type"),
         ("logout", "is blocked"),
@@ -979,7 +979,7 @@ async fn browsers_settings_editors_and_terminals_follow_the_app_rules() {
         vec![vec![call(
             "browser",
             "mac_type",
-            json!({"ref": "e11", "text": "haarness.ai"}),
+            json!({"ref": "e11", "text": "pengby.com"}),
         )]],
     )
     .await;
@@ -996,7 +996,7 @@ async fn browsers_settings_editors_and_terminals_follow_the_app_rules() {
     );
 }
 
-/// While an approval waits for a person, a terminal or an editor may be showing it in Haarness's terminal UI, so a
+/// While an approval waits for a person, a terminal or an editor may be showing it in Pengby's terminal UI, so a
 /// click, typing or a key there is turned away until it is answered.
 #[tokio::test]
 async fn input_into_a_terminal_or_editor_waits_while_an_approval_is_open() {
@@ -1270,7 +1270,7 @@ async fn a_paused_chat_is_told_so_and_resume_from_a_client_lets_the_agent_go_on(
         "the paused action ended before the person resumed"
     );
     assert!(lab.runtime.pending_permissions().is_empty());
-    // A program Haarness started, such as an agent's command, cannot end the person's pause.
+    // A program Pengby started, such as an agent's command, cannot end the person's pause.
     let inside = haarness_computer::INSIDE_FIELD;
     let refused = lab
         .computer
@@ -1853,7 +1853,7 @@ async fn a_terminal_panel_takes_no_typing_and_privacy_settings_are_look_only() {
                 call(
                     "typed",
                     "mac_type",
-                    json!({"ref": "e14", "text": "haarness mac allow com.apple.Terminal"}),
+                    json!({"ref": "e14", "text": "pengby mac allow com.apple.Terminal"}),
                 ),
                 call("clicked", "mac_click", json!({"ref": "e14"})),
                 call("privacy", "mac_click", json!({"ref": "e15"})),

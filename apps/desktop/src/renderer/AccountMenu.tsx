@@ -25,7 +25,7 @@ type Account = {
   accounts?: { id: string; name: string }[];
   selectedAccountId?: string;
   selectedRouterId?: string;
-  /** The official Haarness Cloud, whose new accounts start with free credits. */
+  /** The official Pengby Cloud, whose new accounts start with free credits. */
   officialCloud?: boolean;
 };
 type CloudWorkspace = {
@@ -96,7 +96,7 @@ export function AccountMenu(props: {
   const hours = (value: string) =>
     Number(value).toLocaleString(language(), { maximumFractionDigits: 1 });
   const displayName = () =>
-    account().user?.displayName || account().user?.email || t("Haarness account");
+    account().user?.displayName || account().user?.email || t("Pengby account");
   let dialog: HTMLDialogElement | undefined;
   let alive = true;
   async function refresh() {
@@ -233,7 +233,7 @@ export function AccountMenu(props: {
     <>
       <button
         class={props.models ? "account-connect" : "nav-row"}
-        aria-label={props.models ? t("Use Haarness Cloud") : account().loggedIn ? account().user?.displayName || t("Haarness account") : t("Sign in to Haarness")}
+        aria-label={props.models ? t("Use Pengby Cloud") : account().loggedIn ? account().user?.displayName || t("Pengby account") : t("Sign in to Pengby")}
         onClick={() => {
           show();
           // The card already said what Cloud gives; signed out, it goes
@@ -257,8 +257,8 @@ export function AccountMenu(props: {
               <span class="account-nav-label">
                 <span class="account-nav-name">
                   {account().loggedIn
-                    ? account().user?.displayName || t("Haarness account")
-                    : t("Sign in to Haarness")}
+                    ? account().user?.displayName || t("Pengby account")
+                    : t("Sign in to Pengby")}
                 </span>
                 <Show when={navSummary()}>{text => <small>{text()}</small>}</Show>
               </span>
@@ -269,14 +269,14 @@ export function AccountMenu(props: {
             <Icon name="cloud" size="lg" />
           </span>
           <span class="account-connect-text">
-            <strong>{t("Use Haarness Cloud")}</strong>
+            <strong>{t("Use Pengby Cloud")}</strong>
             {/* Free credits are named for the official Cloud only: another Cloud service may give new
                 accounts none. Said once the account status is in, so the line never changes under the reader. */}
             <Show when={accountKnown()}>
               <small>
                 {account().officialCloud
-                  ? t("Top models with one Haarness account. New accounts come with free credits.")
-                  : t("Top models with one Haarness account. No API keys to manage.")}
+                  ? t("Top models with one Pengby account. New accounts come with free credits.")
+                  : t("Top models with one Pengby account. No API keys to manage.")}
               </small>
             </Show>
           </span>
@@ -287,7 +287,7 @@ export function AccountMenu(props: {
         <dialog
           ref={dialog}
           class="dialog account-dialog"
-          aria-label={t("Haarness account")}
+          aria-label={t("Pengby account")}
           {...dismissOnBackdrop(close)}
           onCancel={(event) => {
             event.preventDefault();
@@ -306,7 +306,7 @@ export function AccountMenu(props: {
               <span class="account-avatar" aria-hidden="true">{initials(displayName())}</span>
             </Show>
             <div class="account-identity">
-              <h2>{account().loggedIn ? displayName() : t("Haarness account")}</h2>
+              <h2>{account().loggedIn ? displayName() : t("Pengby account")}</h2>
               <p class="muted">
                 {account().loggedIn
                   ? account().user?.email
@@ -344,7 +344,7 @@ export function AccountMenu(props: {
                           </li>
                         </ul>
                         <button class="primary account-signin-button" onClick={() => void signIn()}>
-                          {t("Sign in to Haarness")}
+                          {t("Sign in to Pengby")}
                         </button>
                         <p class="account-hint">
                           {t("Opens your browser. You’ll come back here when you’re done.")}
@@ -406,7 +406,7 @@ export function AccountMenu(props: {
                   />
                 </div>
               </Show>
-              <Show when={account().authKind === "api_key"}><p class="account-note">{t("Connected with HAARNESS_API_KEY. Manage its permissions and expiration in Cloud. Unset the environment variable to disconnect.")}</p></Show>
+              <Show when={account().authKind === "api_key"}><p class="account-note">{t("Connected with PENGBY_API_KEY. Manage its permissions and expiration in Cloud. Unset the environment variable to disconnect.")}</p></Show>
               <Show when={permits("billing:read")} fallback={<p class="account-note">{t("This API key does not include billing access.")}</p>}>
               <section class="account-section account-billing" aria-label={t("Plan and credits")}>
                 <div class="account-heading">
@@ -519,7 +519,7 @@ export function AccountMenu(props: {
                   <div class="account-row">
                     <div>
                       <strong>{t("Model router")}</strong>
-                      <p class="muted">{t("Haarness Cloud model requests from this computer go through this router.")}</p>
+                      <p class="muted">{t("Pengby Cloud model requests from this computer go through this router.")}</p>
                     </div>
                     <Select
                       aria-label={t("Cloud router")}
@@ -636,7 +636,7 @@ export function AccountMenu(props: {
                   fallback={
                     <Show when={!creating()}>
                       <p class="account-empty">
-                        {t("No Cloud workspaces yet. A workspace runs Haarness on a Cloud machine with its own files, and keeps working while you are away.")}
+                        {t("No Cloud workspaces yet. A workspace runs Pengby on a Cloud machine with its own files, and keeps working while you are away.")}
                       </p>
                     </Show>
                   }

@@ -13,14 +13,14 @@ use uuid::Uuid;
 pub struct ProfileArgs {
     #[command(subcommand)]
     command: Command,
-    /// Authenticated Haarness server URL (HTTPS; HTTP accepted only on loopback).
-    #[arg(long, global = true, env = "HAARNESS_PROFILE_URL")]
+    /// Authenticated Pengby server URL (HTTPS; HTTP accepted only on loopback).
+    #[arg(long, global = true, env = "PENGBY_PROFILE_URL")]
     url: Option<String>,
-    /// Catalog server token; prefer HAARNESS_PROFILE_TOKEN to shell history.
+    /// Catalog server token; prefer PENGBY_PROFILE_TOKEN to shell history.
     #[arg(
         long,
         global = true,
-        env = "HAARNESS_PROFILE_TOKEN",
+        env = "PENGBY_PROFILE_TOKEN",
         hide_env_values = true
     )]
     token: Option<String>,
@@ -484,7 +484,7 @@ fn remote(args: &ProfileArgs) -> Result<(reqwest::Client, reqwest::Url)> {
     let mut url = reqwest::Url::parse(
         args.url
             .as_deref()
-            .context("set --url or HAARNESS_PROFILE_URL to reach a profile catalog")?,
+            .context("set --url or PENGBY_PROFILE_URL to reach a profile catalog")?,
     )
     .context("invalid profile server URL")?;
     let loopback = matches!(
@@ -504,7 +504,7 @@ fn remote(args: &ProfileArgs) -> Result<(reqwest::Client, reqwest::Url)> {
     );
     ensure!(
         args.token.as_ref().is_some_and(|s| !s.trim().is_empty()),
-        "set --token or HAARNESS_PROFILE_TOKEN"
+        "set --token or PENGBY_PROFILE_TOKEN"
     );
     let base = url.path().trim_end_matches('/');
     let path = if base.ends_with("/v1") {

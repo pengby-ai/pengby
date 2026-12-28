@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that the models built into Haarness for each compatible provider are still served.
+"""Check that the models built into Pengby for each compatible provider are still served.
 
     python3 scripts/check-provider-models.py          # report; exit 1 when a built-in model is gone
     python3 scripts/check-provider-models.py groq xai # only these providers

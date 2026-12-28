@@ -7,18 +7,18 @@ import { stopChatHome } from "./fixtures/chat-home";
 
 /**
  * The title bar's remote access control: one press makes this whole computer
- * reachable through Haarness Cloud, with no code or link, and another press
+ * reachable through Pengby Cloud, with no code or link, and another press
  * ends that. The signed-out case needs nothing but the app. The live case
  * turns access on for a signed-in account and opens the computer's projects
  * through Cloud's relay, as a phone or a browser does:
  *
- *   HAARNESS_REMOTE_ACCESS_API=https://haarness.ai \
+ *   HAARNESS_REMOTE_ACCESS_API=https://pengby.com \
  *   HAARNESS_REMOTE_ACCESS_ACCOUNT=<signed-in HAARNESS_CLOUD_CONFIG_DIR> \
  *   npx playwright test e2e/remote-access.spec.ts
  *
  * It registers a computer of its own in that account and removes it again.
  */
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const api = process.env.HAARNESS_REMOTE_ACCESS_API;
 const account = process.env.HAARNESS_REMOTE_ACCESS_ACCOUNT;
 
@@ -82,7 +82,7 @@ async function chat(page: Page, text: string) {
   await expect(page.locator(".transcript")).toContainText("Echo: " + text, { timeout: 60000 });
 }
 
-/** Every Haarness log line written under `root`. */
+/** Every Pengby log line written under `root`. */
 async function logs(root: string) {
   const found: string[] = [];
   const walk = async (folder: string) => {
@@ -106,7 +106,7 @@ test("remote access belongs to the computer and asks a signed-out user to sign i
     await expect(control(page)).toHaveAttribute("title", /Open this computer's projects from your phone or any browser/);
     await expect(control(page).locator(".icon-button-dot")).toHaveCount(0);
     await control(page).click();
-    await expect(page.getByRole("dialog", { name: "Haarness account" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Pengby account" })).toBeVisible();
     await expect(control(page)).toHaveAttribute("aria-pressed", "false");
     await page.locator(".titlebar").screenshot({ path: test.info().outputPath("titlebar-signed-out.png") });
   } finally {
@@ -167,7 +167,7 @@ test("remote access makes the whole computer reachable through Cloud, stays as l
     expect(JSON.stringify(threads)).toContain("hello from desktop");
     // Reaching the project from Cloud used Desktop's server as it runs:
     // nothing was restarted, and Desktop keeps working on it.
-    expect(await logs(root)).not.toContain("restarting incompatible Haarness workspace server");
+    expect(await logs(root)).not.toContain("restarting incompatible Pengby workspace server");
     await chat(run.page, "still answering");
 
     // Off: the connector stops, Cloud keeps the computer, shown offline.

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Real CLI and server against an Ollama stand-in, no network and no model: how Haarness runs Ollama models.
+"""Real CLI and server against an Ollama stand-in, no network and no model: how Pengby runs Ollama models.
 
 The stand-in answers Ollama's own API (`/api/tags`, `/api/show`, `/api/chat`) on a free port that
 `OLLAMA_HOST` names, and like Ollama on a computer with a small GPU it runs a model with 4K tokens
 unless the request asks for more. Checked:
 
-- Haarness finds Ollama where `OLLAMA_HOST` says, though it takes most of a second to list its models, and
+- Pengby finds Ollama where `OLLAMA_HOST` says, though it takes most of a second to list its models, and
   lists its model with the 32K window it runs it with.
 - A chat sends Ollama's own chat request with that window (`num_ctx`) and `truncate` off, and a call the
   model writes as text (as Qwen2.5 Coder does) runs: the file is read and the model answers from it.
@@ -23,7 +23,7 @@ A second stand-in serves gpt-oss as Ollama 0.40.6 does:
 - A chat's second message, past the compaction threshold, compacts: asked to summarize, gpt-oss calls a tool it was
   never offered, is asked again, and its summary is used; the new message isn't summarized but kept as it is.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-ollama-local.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-ollama-local.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import http.server
@@ -39,7 +39,7 @@ import time
 import e2e_scratch
 from e2e_env import clean_env
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-ollama-local-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 workspace = root/'project'
 workspace.mkdir()

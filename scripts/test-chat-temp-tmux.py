@@ -16,13 +16,13 @@ debug build reads in place of /tmp/haarness-<uid>; nothing goes in that shared o
 5. /archive, and archiving the first chat, keep both folders (an archived chat can come back). Once nothing
    changed in them for a week, the server's next start takes them and their records away.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-chat-temp-tmux.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-chat-temp-tmux.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import json, os, pathlib, stat, subprocess, tempfile, time, urllib.request, uuid
 import e2e_env, e2e_scratch, e2e_tmux
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-chat-temp-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 project = root/'project'; state = root/'data'; home = root/'home'; server_temp = root/'tmp'
 for folder in (project, state/'config', home, server_temp):

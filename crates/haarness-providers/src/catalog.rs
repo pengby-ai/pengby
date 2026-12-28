@@ -6,9 +6,9 @@
 //! over this table (applied by the composition root). Prefix matching handles
 //! dated snapshots such as `claude-sonnet-4-6-20260201`.
 //!
-//! Prices come first from `model-prices.json`, Haarness's reviewed price
+//! Prices come first from `model-prices.json`, Pengby's reviewed price
 //! table: provider list prices checked by hand against each provider's price
-//! page, the same file Haarness Cloud bills from, including the price changes
+//! page, the same file Pengby Cloud bills from, including the price changes
 //! a provider has announced for a date. The catalog's own prices are the
 //! fallback for models the table does not list.
 
@@ -335,7 +335,7 @@ fn long_context(provider: &str, prefix: &str) -> Option<LongContextPricing> {
         )
 }
 
-/// The reviewed price table, shared byte for byte with Haarness Cloud's
+/// The reviewed price table, shared byte for byte with Pengby Cloud's
 /// `config/model-prices.json`. `scripts/check-model-prices.py --sync` copies
 /// it over; a test fails while the two differ.
 const PRICE_TABLE: &str = include_str!("model-prices.json");
@@ -460,7 +460,7 @@ pub fn pricing(provider: &str, model_id: &str) -> Option<ModelPricing> {
 }
 
 /// `pricing` on `day` (UTC): a scheduled change applies from its `from` date,
-/// as in Haarness Cloud's billing.
+/// as in Pengby Cloud's billing.
 fn pricing_on(provider: &str, model_id: &str, day: NaiveDate) -> Option<ModelPricing> {
     if let Some(price) = reviewed(model_id) {
         let rates = price.rates_on(day);
@@ -909,7 +909,7 @@ mod tests {
         let flash = pricing("gemini", "gemini-3.8-flash").unwrap();
         assert!((flash.cache_write - flash.input).abs() < f64::EPSILON);
         for price in super::REVIEWED.iter() {
-            // Haarness Cloud refuses a table whose changes are out of order.
+            // Pengby Cloud refuses a table whose changes are out of order.
             assert!(
                 price
                     .changes
@@ -962,14 +962,25 @@ mod tests {
 
     #[test]
     fn price_table_matches_haarness_cloud() {
-        // Present when haarness-cloud is checked out beside this repository.
-        let cloud = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../haarness-cloud/config/model-prices.json");
-        if let Ok(cloud) = std::fs::read_to_string(cloud) {
-            assert!(
-                cloud == super::PRICE_TABLE,
-                "model-prices.json differs from Haarness Cloud's; run scripts/check-model-prices.py --sync"
-            );
+        let prices = |table: &str| {
+            let mut table: serde_json::Value = serde_json::from_str(table).unwrap();
+            // Only the comment on top may be worded differently.
+            table.as_object_mut().unwrap().remove("comment");
+            table
+        };
+        // Present when the Cloud is checked out beside this repository, in a
+        // folder of either name.
+        for folder in ["pengby-cloud", "haarness-cloud"] {
+            let cloud = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../..")
+                .join(folder)
+                .join("config/model-prices.json");
+            if let Ok(cloud) = std::fs::read_to_string(cloud) {
+                assert!(
+                    prices(&cloud) == prices(super::PRICE_TABLE),
+                    "model-prices.json differs from Pengby Cloud's; run scripts/check-model-prices.py --sync"
+                );
+            }
         }
     }
 }

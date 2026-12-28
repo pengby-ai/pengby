@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mcpServerNote } from "../src/renderer/mcp-server-note";
 
-test("a failed server's reason reads as Haarness wrote it, a server's own words as they are", () => {
+test("a failed server's reason reads as Pengby wrote it, a server's own words as they are", () => {
   assert.deepEqual(
     mcpServerNote({ status: "failed", detail: "Its URL is not a web address (http or https) with a host." }),
     { text: "Its URL is not a web address (http or https) with a host.", quiet: false },

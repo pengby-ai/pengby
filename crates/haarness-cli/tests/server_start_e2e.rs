@@ -18,7 +18,7 @@ fn a_server_launched_on_a_port_in_use_says_the_port_is_in_use() {
     }
     let occupied = std::net::TcpListener::bind("127.0.0.1:0").expect("occupy a port");
     let port = occupied.local_addr().expect("occupied port").port();
-    let output = Command::new(env!("CARGO_BIN_EXE_haarness"))
+    let output = Command::new(env!("CARGO_BIN_EXE_pengby"))
         .arg("--workspace")
         .arg(&workspace)
         .arg("--data-dir")
@@ -28,11 +28,13 @@ fn a_server_launched_on_a_port_in_use_says_the_port_is_in_use() {
         .env("HOME", &home)
         .env("HAARNESS_HOME", &home)
         .env("HAARNESS_TEST_PROVIDER", "1")
+        .env_remove("PENGBY_SERVER_TOKEN")
         .env_remove("HAARNESS_SERVER_TOKEN")
+        .env_remove("PENGBY_SERVER_PASSWORD")
         .env_remove("HAARNESS_SERVER_PASSWORD")
         .stdin(Stdio::null())
         .output()
-        .expect("launch haarness serve --daemon");
+        .expect("launch pengby serve --daemon");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     assert!(stderr.contains("exited during startup"), "{stderr}");
@@ -87,8 +89,8 @@ fn recorded_server(data: &std::path::Path) -> serde_json::Value {
         .expect("runtime JSON")
 }
 
-/// `haarness serve` in a folder whose server already runs (here the one a
-/// `haarness run` started in the background, as the TUI and Desktop do) used
+/// `pengby serve` in a folder whose server already runs (here the one a
+/// `pengby run` started in the background, as the TUI and Desktop do) used
 /// to stop with "is already running". It now listens beside that server and
 /// serves the same chats through it, on a free port when 4096 is taken, and
 /// stopping it leaves that server and its runtime record alone.
@@ -102,7 +104,7 @@ fn a_second_serve_listens_beside_the_running_server() {
         std::fs::create_dir_all(directory).expect("create fixture directory");
     }
     let haarness = || {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
         command
             .arg("--workspace")
             .arg(&workspace)
@@ -113,7 +115,9 @@ fn a_second_serve_listens_beside_the_running_server() {
             .env("HAARNESS_HOME", &home)
             .env("HAARNESS_TEST_PROVIDER", "1")
             .env("RUST_LOG", "warn")
+            .env_remove("PENGBY_SERVER_TOKEN")
             .env_remove("HAARNESS_SERVER_TOKEN")
+            .env_remove("PENGBY_SERVER_PASSWORD")
             .env_remove("HAARNESS_SERVER_PASSWORD")
             .stdin(Stdio::null());
         command
@@ -129,7 +133,7 @@ fn a_second_serve_listens_beside_the_running_server() {
     let run = haarness()
         .args(["run", "--provider", "echo", "-m", "echo-1", "hello"])
         .output()
-        .expect("launch haarness run");
+        .expect("launch pengby run");
     assert!(
         run.status.success(),
         "{}",
@@ -147,7 +151,7 @@ fn a_second_serve_listens_beside_the_running_server() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("launch the second haarness serve");
+        .expect("launch the second pengby serve");
     let stdout = front.stdout.take().expect("serve stdout");
     let (sender, lines) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -168,7 +172,7 @@ fn a_second_serve_listens_beside_the_running_server() {
                 String::from_utf8_lossy(&output.stderr)
             );
         };
-        if let Some(url) = line.strip_prefix("Haarness server listening on ") {
+        if let Some(url) = line.strip_prefix("Pengby server listening on ") {
             break url.trim().to_owned();
         }
     };
@@ -315,7 +319,7 @@ fn serve_stop_signals_only_the_server_its_record_names() {
         std::fs::create_dir_all(directory).expect("create fixture directory");
     }
     let haarness = || {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
         command
             .arg("--workspace")
             .arg(&workspace)
@@ -326,7 +330,9 @@ fn serve_stop_signals_only_the_server_its_record_names() {
             .env("HAARNESS_HOME", &home)
             .env("HAARNESS_TEST_PROVIDER", "1")
             .env("RUST_LOG", "warn")
+            .env_remove("PENGBY_SERVER_TOKEN")
             .env_remove("HAARNESS_SERVER_TOKEN")
+            .env_remove("PENGBY_SERVER_PASSWORD")
             .env_remove("HAARNESS_SERVER_PASSWORD")
             .stdin(Stdio::null());
         command
@@ -351,7 +357,7 @@ fn serve_stop_signals_only_the_server_its_record_names() {
         let started = haarness()
             .args(["serve", "--daemon", "--port", "0"])
             .output()
-            .expect("launch haarness serve --daemon");
+            .expect("launch pengby serve --daemon");
         assert!(
             started.status.success(),
             "{}",
@@ -414,7 +420,7 @@ fn serve_stop_signals_only_the_server_its_record_names() {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("haarness serve --stop");
+            .expect("pengby serve --stop");
         std::thread::sleep(std::time::Duration::from_millis(1500));
         // The starting server records itself.
         replace(&file, &record);
@@ -426,7 +432,7 @@ fn serve_stop_signals_only_the_server_its_record_names() {
             String::from_utf8_lossy(&output.stderr)
         );
         assert!(
-            stdout.contains(&format!("Stopped Haarness server {}.", server["pid"])),
+            stdout.contains(&format!("Stopped Pengby server {}.", server["pid"])),
             "{stdout}"
         );
         assert!(
@@ -444,7 +450,7 @@ fn serve_stop_signals_only_the_server_its_record_names() {
     let output = haarness()
         .args(["serve", "--stop"])
         .output()
-        .expect("haarness serve --stop");
+        .expect("pengby serve --stop");
     assert!(
         output.status.success(),
         "{}",
@@ -452,7 +458,7 @@ fn serve_stop_signals_only_the_server_its_record_names() {
     );
     assert!(
         String::from_utf8_lossy(&output.stdout).contains(&format!(
-            "Stopped unresponsive Haarness server {}.",
+            "Stopped unresponsive Pengby server {}.",
             server["pid"]
         )),
         "{}",
@@ -478,7 +484,7 @@ fn a_serve_whose_stderr_nobody_reads_keeps_answering() {
     for directory in [&workspace, &data, &home] {
         std::fs::create_dir_all(directory).expect("create fixture directory");
     }
-    let mut server = Command::new(env!("CARGO_BIN_EXE_haarness"))
+    let mut server = Command::new(env!("CARGO_BIN_EXE_pengby"))
         .arg("--workspace")
         .arg(&workspace)
         .arg("--data-dir")
@@ -489,6 +495,7 @@ fn a_serve_whose_stderr_nobody_reads_keeps_answering() {
         .env("HAARNESS_HOME", &home)
         .env("HAARNESS_TEST_PROVIDER", "1")
         .env("HAARNESS_SERVER_TOKEN", "stalled-token")
+        .env_remove("PENGBY_SERVER_PASSWORD")
         .env_remove("HAARNESS_SERVER_PASSWORD")
         // One line for every rejected request body.
         .env("HAARNESS_LOG", "warn,axum::rejection=trace")
@@ -497,7 +504,7 @@ fn a_serve_whose_stderr_nobody_reads_keeps_answering() {
         // Held open and never read.
         .stderr(Stdio::piped())
         .spawn()
-        .expect("launch haarness serve");
+        .expect("launch pengby serve");
     let stdout = server.stdout.take().expect("serve stdout");
     let stop = Cleanup(move || {
         let _ = server.kill();
@@ -517,7 +524,7 @@ fn a_serve_whose_stderr_nobody_reads_keeps_answering() {
         let line = lines
             .recv_timeout(std::time::Duration::from_secs(30))
             .expect("serve did not listen");
-        if let Some(url) = line.strip_prefix("Haarness server listening on ") {
+        if let Some(url) = line.strip_prefix("Pengby server listening on ") {
             break url.trim().to_owned();
         }
     };
@@ -555,9 +562,9 @@ fn a_serve_whose_stderr_nobody_reads_keeps_answering() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// A server that `haarness run` starts from an agent's shell command leaves
-/// out Haarness's own markers (`AGENT`, `HAARNESS`, that command's
-/// `HAARNESS_SESSION_ID`, and `AI_AGENT=haarness`): it outlives the command
+/// A server that `pengby run` starts from an agent's shell command leaves
+/// out Pengby's own markers (`AGENT`, `HAARNESS`, that command's
+/// `PENGBY_SESSION_ID`, and `AI_AGENT=haarness`): it outlives the command
 /// and serves a person's own `!` commands and terminals, which stay unmarked.
 /// Its agent commands are marked again, and an outer agent's own `AI_AGENT`
 /// is kept.
@@ -591,9 +598,9 @@ fn a_server_started_from_an_agent_s_command_leaves_haarness_s_markers_out() {
             std::thread::sleep(std::time::Duration::from_millis(100));
             std::fs::read_to_string(path).expect("read what the command saw")
         };
-        // As an agent's command that runs `haarness run` has it.
+        // As an agent's command that runs `pengby run` has it.
         let haarness = || {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+            let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
             command
                 .arg("--workspace")
                 .arg(&workspace)
@@ -607,7 +614,9 @@ fn a_server_started_from_an_agent_s_command_leaves_haarness_s_markers_out() {
                 .env("HAARNESS", "1")
                 .env("AI_AGENT", ai_agent)
                 .env("HAARNESS_SESSION_ID", "another-chat")
+                .env_remove("PENGBY_SERVER_TOKEN")
                 .env_remove("HAARNESS_SERVER_TOKEN")
+                .env_remove("PENGBY_SERVER_PASSWORD")
                 .env_remove("HAARNESS_SERVER_PASSWORD")
                 .stdin(Stdio::null());
             command
@@ -626,7 +635,7 @@ fn a_server_started_from_an_agent_s_command_leaves_haarness_s_markers_out() {
         let run = haarness()
             .args(["run", "--provider", "echo", "-m", "echo-1", &prompt])
             .output()
-            .expect("launch haarness run");
+            .expect("launch pengby run");
         assert!(
             run.status.success(),
             "{}",
@@ -671,7 +680,9 @@ fn a_server_started_from_an_agent_s_command_leaves_haarness_s_markers_out() {
             thread
         });
         let kept = if outer { ai_agent } else { "unset" };
-        assert_eq!(seen("model.txt"), format!("1|1|{ai_agent}|{thread}"));
+        // The former version's own marker gives way to this one's.
+        let marked = if outer { ai_agent } else { "pengby" };
+        assert_eq!(seen("model.txt"), format!("1|1|{marked}|{thread}"));
         assert_eq!(seen("person.txt"), format!("unset|unset|{kept}|unset"));
         assert_eq!(seen("terminal.txt"), format!("unset|unset|{kept}|unset"));
         let logs = std::fs::read_dir(data.join("data/logs"))
@@ -695,11 +706,11 @@ fn a_server_started_from_an_agent_s_command_leaves_haarness_s_markers_out() {
     }
 }
 
-/// A `haarness serve` an agent's shell command runs in the foreground keeps
+/// A `pengby serve` an agent's shell command runs in the foreground keeps
 /// the environment it was started with, markers included, and a person's
 /// later TUI, Desktop or `run` can use it. A person's own `!` command and a
-/// terminal there still get none of Haarness's own markers, and its agent
-/// commands count `AI_AGENT=haarness` as Haarness's own, not an outer agent's.
+/// terminal there still get none of Pengby's own markers, and its agent
+/// commands count `AI_AGENT=haarness` as Pengby's own, not an outer agent's.
 #[cfg(unix)]
 #[test]
 fn a_foreground_serve_from_an_agent_s_command_keeps_a_person_s_commands_unmarked() {
@@ -729,7 +740,7 @@ fn a_foreground_serve_from_an_agent_s_command_keeps_a_person_s_commands_unmarked
         std::thread::sleep(std::time::Duration::from_millis(100));
         std::fs::read_to_string(path).expect("read what the command saw")
     };
-    let mut server = Command::new(env!("CARGO_BIN_EXE_haarness"))
+    let mut server = Command::new(env!("CARGO_BIN_EXE_pengby"))
         .arg("--workspace")
         .arg(&workspace)
         .arg("--data-dir")
@@ -740,6 +751,7 @@ fn a_foreground_serve_from_an_agent_s_command_keeps_a_person_s_commands_unmarked
         .env("HAARNESS_HOME", &home)
         .env("HAARNESS_TEST_PROVIDER", "1")
         .env("HAARNESS_SERVER_TOKEN", "foreground-token")
+        .env_remove("PENGBY_SERVER_PASSWORD")
         .env_remove("HAARNESS_SERVER_PASSWORD")
         .env("AGENT", "1")
         .env("HAARNESS", "1")
@@ -749,7 +761,7 @@ fn a_foreground_serve_from_an_agent_s_command_keeps_a_person_s_commands_unmarked
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .expect("launch haarness serve");
+        .expect("launch pengby serve");
     let stdout = server.stdout.take().expect("serve stdout");
     let (sender, lines) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -766,7 +778,7 @@ fn a_foreground_serve_from_an_agent_s_command_keeps_a_person_s_commands_unmarked
             let _ = server.kill();
             panic!("the foreground serve did not listen");
         };
-        if let Some(url) = line.strip_prefix("Haarness server listening on ") {
+        if let Some(url) = line.strip_prefix("Pengby server listening on ") {
             break url.trim().to_owned();
         }
     };
@@ -807,7 +819,7 @@ fn a_foreground_serve_from_an_agent_s_command_keeps_a_person_s_commands_unmarked
         assert!(turn.status().is_success(), "{}", turn.status());
         thread
     });
-    assert_eq!(seen("model.txt"), format!("1|1|haarness|{thread}"));
+    assert_eq!(seen("model.txt"), format!("1|1|pengby|{thread}"));
     runtime.block_on(async {
         let client = reqwest::Client::new();
         // Once the model's turn is over, the person's own `!` command.

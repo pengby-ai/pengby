@@ -47,7 +47,7 @@ try:
             f"HOME={server.home}", f"HAARNESS_DATA_DIR={server.data}", "HAARNESS_TEST_PROVIDER=1",
             f"HAARNESS_SERVER_TOKEN={server.token}", str(BINARY), "attach", server.url, "--thread", thread_id])
         run("tmux", "new-session", "-d", "-x", "170", "-y", "45", "-s", session, command)
-        until(lambda: "h a a r n e s s" in pane() or " child " in pane(), "TUI did not attach")
+        until(lambda: "p e n g b y" in pane() or " child " in pane(), "TUI did not attach")
     def detach():
         run("tmux", "kill-session", "-t", session)
     def send(value):

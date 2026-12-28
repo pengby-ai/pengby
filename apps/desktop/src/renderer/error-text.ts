@@ -25,17 +25,17 @@ const copy = {
   ],
   port: [
     "A port is busy",
-    "Something else on this computer is using a port Haarness needs. Close it, then try again.",
+    "Something else on this computer is using a port Pengby needs. Close it, then try again.",
   ],
   offline: ["Can't connect", "Check your internet connection and try again."],
   // Cloud relayed the request to another of your computers, which failed it.
   computer: [
     "Your computer couldn't answer",
-    "Check that Haarness is open and up to date on it, then try again.",
+    "Check that Pengby is open and up to date on it, then try again.",
   ],
   // Cloud has no connection to that computer now.
-  unreachable: ["Your computer isn't reachable", "Open Haarness on it, then try again."],
-  unavailable: ["Haarness isn't answering", "Try again in a moment."],
+  unreachable: ["Your computer isn't reachable", "Open Pengby on it, then try again."],
+  unavailable: ["Pengby isn't answering", "Try again in a moment."],
 } as const;
 /** Failures one sentence says. */
 const sentences = {
@@ -50,7 +50,7 @@ const sentences = {
   refused: "That didn't go through. Try again.",
   // The server has begun to shut down and starts nothing; the request,
   // sent again under its id, goes through once it is back.
-  stopping: "Haarness is shutting down. Send it again in a moment.",
+  stopping: "Pengby is shutting down. Send it again in a moment.",
   compacting: "This chat is already being compacted",
   changedWhileCompacting: "The chat changed while it was being summarised",
   didNotComeBack: "The summary didn't come back in time",
@@ -94,7 +94,7 @@ export const errorTextKeys = [
 const layers = /^(?:error|tool error|invalid request|storage error|internal error):\s*/i;
 const busyPort = /address already in use|os error (?:48|98)\b|EADDRINUSE/i;
 const offline =
-  /error sending request|connection refused|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|network is unreachable|dns error|failed to lookup address|^(?:fetch failed|failed to fetch|load failed|network ?error|haarness request failed)\.?$|NetworkError when attempting to fetch|ERR_(?:INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|CONNECTION_(?:REFUSED|RESET|CLOSED)|TLS_CERT)|unable to verify the first certificate|self[- ]signed certificate|certificate verify failed|tls handshake/i;
+  /error sending request|connection refused|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|network is unreachable|dns error|failed to lookup address|^(?:fetch failed|failed to fetch|load failed|network ?error|pengby request failed)\.?$|NetworkError when attempting to fetch|ERR_(?:INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|CONNECTION_(?:REFUSED|RESET|CLOSED)|TLS_CERT)|unable to verify the first certificate|self[- ]signed certificate|certificate verify failed|tls handshake/i;
 const timedOut =
   /^(?:request timed out|the operation was aborted due to timeout|signal timed out|operation timed out)\.?$|error sending request\b.*\btimed out\b|\bconnect(?:ion)? timed? ?out\b|ETIMEDOUT|UND_ERR_(?:CONNECT|HEADERS|BODY)_TIMEOUT/is;
 /** An address on this computer. */
@@ -252,8 +252,8 @@ export function errorText(error: unknown, options: { relay?: boolean } = {}): Er
     return known(sentences.timeout);
   if (busyPort.test(text))
     return known(/sign-?in|login|1455/i.test(text) ? copy.signIn : copy.port);
-  // A body that broke off or was not Haarness's, or no connection at all. A
-  // server on this computer that takes none is Haarness not answering, not
+  // A body that broke off or was not Pengby's, or no connection at all. A
+  // server on this computer that takes none is Pengby not answering, not
   // the internet.
   if (transport)
     return known(/invalid|no body|ended before|exceeds/i.test(text) || loopback.test(transport) ? copy.unavailable : copy.offline);

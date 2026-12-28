@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {HaarnessRouter,TransportError} from '../dist/index.js';
+import {PengbyRouter,TransportError} from '../dist/index.js';
 function router(text, status=200) {
   let calls=0;
-  const client=new HaarnessRouter({baseUrl:'http://127.0.0.1:1234/routers/test/v1',token:'test',fetch:async(url,init)=>{
+  const client=new PengbyRouter({baseUrl:'http://127.0.0.1:1234/routers/test/v1',token:'test',fetch:async(url,init)=>{
     calls++;assert.match(url,/\/routers\/test\/v1\/chat\/completions$/);assert.equal(init.redirect,'error');assert.equal(init.headers.Authorization,'Bearer test');assert.equal(JSON.parse(init.body).stream,true);
     return new Response(new ReadableStream({start(controller){const bytes=new TextEncoder().encode(text);for(const byte of bytes)controller.enqueue(Uint8Array.of(byte));controller.close();}}),{status});
   }});
@@ -20,5 +20,5 @@ for(const text of ['data: {broken}\n\n','data: {"choices":[]}\n\n','data: {"erro
  });
 }
 test('router rejects insecure remote origins and credential-bearing URLs',()=>{
- for(const baseUrl of ['http://example.com/v1','https://secret@example.com/v1','https://example.com/v1?key=secret'])assert.throws(()=>new HaarnessRouter({baseUrl}));
+ for(const baseUrl of ['http://example.com/v1','https://secret@example.com/v1','https://example.com/v1?key=secret'])assert.throws(()=>new PengbyRouter({baseUrl}));
 });

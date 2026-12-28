@@ -2,7 +2,7 @@
 //! event with tool-name matchers, fed JSON on stdin, answering with JSON on
 //! stdout (or exit code 2 to block).
 //!
-//! Config shape (in Haarness JSON and Haarness-managed plugin `hooks/hooks.json`):
+//! Config shape (in Pengby JSON and Pengby-managed plugin `hooks/hooks.json`):
 //! ```json
 //! { "hooks": { "PreToolUse": [ { "matcher": "Bash|Edit",
 //!     "hooks": [{ "type": "command", "command": "\"${CLAUDE_PROJECT_DIR}\"/check.sh",
@@ -551,7 +551,7 @@ fn hook_command(entry: &HookEntry, folders: Folders<'_>) -> tokio::process::Comm
 }
 
 /// [`hook_command`], with `tools` the tool folders Desktop named
-/// (`HAARNESS_TOOL_PATH`), which a hook also finds its programs in, as an
+/// (`PENGBY_TOOL_PATH`), which a hook also finds its programs in, as an
 /// agent's command does: a shell hook gets them at the end of `PATH` after
 /// its login profile ran, and a program run without a shell after the
 /// server's own `PATH`. Windows names none.
@@ -590,23 +590,32 @@ fn hook_command_with(
     }
     command
         .current_dir(folders.cwd)
-        .env("HAARNESS_PROJECT_DIR", folders.project)
+        .envs(haarness_protocol::brand::env_pairs(
+            "PENGBY_PROJECT_DIR",
+            folders.project,
+        ))
         .env("OPENCODE_PROJECT_DIR", folders.project)
         .env("CLAUDE_PROJECT_DIR", folders.project)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
-    // In a process group of its own, noted as one Haarness started, as an
+    // In a process group of its own, noted as one Pengby started, as an
     // agent's command is: what the hook leaves running is still known as such.
     #[cfg(unix)]
     command.process_group(0);
     if let Some(root) = &entry.plugin_root {
         command
-            .env("HAARNESS_PLUGIN_ROOT", root)
+            .envs(haarness_protocol::brand::env_pairs(
+                "PENGBY_PLUGIN_ROOT",
+                root,
+            ))
             .env("CLAUDE_PLUGIN_ROOT", root)
             .env("OPENCODE_PLUGIN_ROOT", root)
-            .env("HAARNESS_PLUGIN_DATA", root.join(".data"))
+            .envs(haarness_protocol::brand::env_pairs(
+                "PENGBY_PLUGIN_DATA",
+                root.join(".data"),
+            ))
             .env("CLAUDE_PLUGIN_DATA", root.join(".data"));
     }
     command
@@ -710,7 +719,10 @@ fn powershell_command_flag(arg: &str) -> bool {
 }
 
 /// The placeholders a hook may use, all set in its environment.
-const HOOK_PLACEHOLDERS: [&str; 8] = [
+const HOOK_PLACEHOLDERS: [&str; 11] = [
+    "PENGBY_PROJECT_DIR",
+    "PENGBY_PLUGIN_ROOT",
+    "PENGBY_PLUGIN_DATA",
     "HAARNESS_PROJECT_DIR",
     "OPENCODE_PROJECT_DIR",
     "CLAUDE_PROJECT_DIR",
@@ -752,11 +764,15 @@ fn placeholder_value(name: &str, entry: &HookEntry, workspace: &std::path::Path)
             .map_or_else(String::new, |root| root.display().to_string())
     };
     match name {
-        "HAARNESS_PROJECT_DIR" | "OPENCODE_PROJECT_DIR" | "CLAUDE_PROJECT_DIR" => {
-            workspace.display().to_string()
-        }
-        "HAARNESS_PLUGIN_ROOT" | "OPENCODE_PLUGIN_ROOT" | "CLAUDE_PLUGIN_ROOT" => root(),
-        "HAARNESS_PLUGIN_DATA" | "CLAUDE_PLUGIN_DATA" => entry
+        "PENGBY_PROJECT_DIR"
+        | "HAARNESS_PROJECT_DIR"
+        | "OPENCODE_PROJECT_DIR"
+        | "CLAUDE_PROJECT_DIR" => workspace.display().to_string(),
+        "PENGBY_PLUGIN_ROOT"
+        | "HAARNESS_PLUGIN_ROOT"
+        | "OPENCODE_PLUGIN_ROOT"
+        | "CLAUDE_PLUGIN_ROOT" => root(),
+        "PENGBY_PLUGIN_DATA" | "HAARNESS_PLUGIN_DATA" | "CLAUDE_PLUGIN_DATA" => entry
             .plugin_root
             .as_deref()
             .map_or_else(String::new, |root| root.join(".data").display().to_string()),
@@ -826,7 +842,7 @@ impl From<HookOutcome> for HookDecision {
 }
 
 /// Whether a `PermissionRequest` allow answers Always: `"always": true`, or
-/// Claude Code's `updatedPermissions` with a rule that allows. Haarness
+/// Claude Code's `updatedPermissions` with a rule that allows. Pengby
 /// remembers what its own Always remembers, never the rules or destination
 /// the hook names, so a hook cannot widen what it was asked about.
 fn answers_always(decision: &Value) -> bool {
@@ -1238,13 +1254,13 @@ fn changed_file(tool: &str, arguments: &Value) -> Option<String> {
 }
 
 /// Claude Code's `StopFailure` names that a matcher may use although editors
-/// do not suggest them: `unknown` (an `error_type` Haarness cannot name more
+/// do not suggest them: `unknown` (an `error_type` Pengby cannot name more
 /// precisely), `billing_error` (a rate limit or quota) and `max_output_tokens`
 /// (a reply that ended early).
 const FAILURE_ALIASES: &[&str] = &["unknown", "billing_error", "max_output_tokens"];
 
 /// What a `StopFailure` hook's matcher is compared with: the failure's
-/// `error` and `error_type`, and the Claude Code name for what Haarness calls
+/// `error` and `error_type`, and the Claude Code name for what Pengby calls
 /// otherwise.
 fn failure_names(detail: &Value) -> Vec<&str> {
     let mut names: Vec<&str> = ["error", "error_type"]
@@ -1269,7 +1285,7 @@ pub enum MatcherTarget {
     Tool,
     /// The permission asked (`bash`, `edit`, `external_directory`, …).
     Permission,
-    /// One of these values, the only ones Haarness sends for the event.
+    /// One of these values, the only ones Pengby sends for the event.
     Values(&'static [&'static str]),
     /// Nothing: the matcher is ignored and the hook runs every time.
     Nothing,
@@ -1335,7 +1351,7 @@ pub fn never_runs(event: &str, matcher: &str) -> bool {
     }
 }
 
-/// `A|B` alternation or a literal, matched against the haarness tool name,
+/// `A|B` alternation or a literal, matched against the pengby tool name,
 /// accepting Claude tool aliases (Bash → bash, Edit → edit, …).
 fn matcher_matches(matcher: &str, tool: &str) -> bool {
     let canonical_tool = if tool == "todo" { "todowrite" } else { tool };
@@ -1499,7 +1515,7 @@ impl HookPort for ConfiguredHooks {
             "permission_patterns": patterns,
             "allow_always": always.is_some(),
         });
-        // What Always would remember, as Haarness's own patterns and as the
+        // What Always would remember, as Pengby's own patterns and as the
         // `permission_suggestions` a Claude Code hook echoes back in
         // `updatedPermissions`.
         if let Some(always) = always {
@@ -1828,7 +1844,7 @@ mod tests {
         assert!(!never_runs("FileChanged", "Edit"));
         assert!(!never_runs("FileChanged", "notebookedit"));
         assert!(!never_runs("StopFailure", "rate_limit|provider"));
-        // Claude Code's names for what Haarness calls otherwise.
+        // Claude Code's names for what Pengby calls otherwise.
         for alias in ["billing_error", "max_output_tokens", "unknown"] {
             assert!(!never_runs("StopFailure", alias), "{alias}");
         }
@@ -1898,7 +1914,7 @@ mod tests {
                 ("provider", "rate_limit"),
                 ("provider", "rate_limit"),
                 ("provider", "rate_limit"),
-                // provider and unknown match an error Haarness cannot name.
+                // provider and unknown match an error Pengby cannot name.
                 ("provider", "unknown"),
                 ("provider", "unknown"),
                 // max_output_tokens matches a reply that ended early.
@@ -2342,7 +2358,7 @@ mod tests {
         assert_eq!(decision.permission, Some(PermissionDecision::Allow));
         assert!(decision.always);
         // The hook is told it may answer Always and what that remembers, in
-        // Haarness's words and as Claude Code's suggestions.
+        // Pengby's words and as Claude Code's suggestions.
         assert_eq!(seen["allow_always"], true);
         assert_eq!(seen["always_patterns"], json!(["git status *"]));
         assert_eq!(

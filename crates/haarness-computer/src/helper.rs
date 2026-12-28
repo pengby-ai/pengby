@@ -1,7 +1,7 @@
 //! Talks to the native helper in `macos/`, the process that captures the screen, reads Accessibility and posts
 //! input events. It is launched on first use and spoken to in newline-delimited JSON, one request at a time; it exits
 //! when its stdin closes or after an idle spell. macOS counts the helper's use of both permissions against
-//! whichever app launched Haarness.
+//! whichever app launched Pengby.
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -155,7 +155,7 @@ impl Helper {
                 if !embedded() {
                     return Err(HelperError::new(
                         "missing",
-                        "Computer use is not part of this Haarness build.",
+                        "Computer use is not part of this Pengby build.",
                     ));
                 }
                 unpack(cache).map_err(|error| {

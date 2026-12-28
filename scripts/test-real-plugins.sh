@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
+. "$(dirname "$0")/e2e_env.sh"
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-binary=${HAARNESS_BIN:-"$repo/target/debug/haarness"}
+binary=${HAARNESS_BIN:-"$repo/target/debug/pengby"}
 marketplace=${HAARNESS_REAL_PLUGIN_MARKETPLACE:-https://github.com/anthropics/claude-code.git}
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/haarness-real-plugins.XXXXXX")
 data="$temporary/data"

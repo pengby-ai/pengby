@@ -5,7 +5,7 @@ import { restoreArgs, restoredMessage, restorePlan, restoreSummary } from "../sr
 // The name is wrapped in invisible bidi isolates; compare the text a reader sees.
 const visible = (text: string) => text.replace(/[\u2068\u2069]/g, "");
 
-// `haarness profile restore <file> --dry-run --json`, as the CLI prints it.
+// `pengby profile restore <file> --dry-run --json`, as the CLI prints it.
 const preview = {
   name: "work",
   dryRun: true,

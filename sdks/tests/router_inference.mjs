@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import {HaarnessRouter, HaarnessCloud} from '../typescript/dist/index.js';
-const cloud=new HaarnessCloud({baseUrl:process.env.SDK_CLOUD_URL,token:process.env.HAARNESS_API_KEY});
+import {PengbyRouter, PengbyCloud} from '../typescript/dist/index.js';
+const cloud=new PengbyCloud({baseUrl:process.env.SDK_CLOUD_URL,token:process.env.HAARNESS_API_KEY});
 const selected=await cloud.router(process.env.SDK_ROUTER_ID,process.env.HAARNESS_API_KEY);
-const standard=new HaarnessRouter({baseUrl:process.env.SDK_ROUTER_URL,token:process.env.HAARNESS_API_KEY});
+const standard=new PengbyRouter({baseUrl:process.env.SDK_ROUTER_URL,token:process.env.HAARNESS_API_KEY});
 try {
   for (const router of [standard,selected]) {
     assert.ok((await router.models()).data.length);

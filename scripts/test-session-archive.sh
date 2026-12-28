@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
+. "$(dirname "$0")/e2e_env.sh"
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-binary=${HAARNESS_BIN:-"$repo/target/debug/haarness"}
+binary=${HAARNESS_BIN:-"$repo/target/debug/pengby"}
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/haarness-session-archive.XXXXXX")
 source_data="$temporary/source-data"
 target_data="$temporary/target-data"
@@ -30,7 +31,7 @@ if [ ! -x "$binary" ]; then
     cargo build -q -p haarness-cli
 fi
 command -v jq >/dev/null
-# `--data-dir` holds Haarness's own folders; the run also gets a home of its
+# `--data-dir` holds Pengby's own folders; the run also gets a home of its
 # own, so the person's Cloud sign-in, ~/.claude and global skills stay out of
 # it, Cloud is out of reach and no usage statistics are sent.
 home="$temporary/home"

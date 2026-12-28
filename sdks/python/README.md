@@ -1,29 +1,29 @@
-# Haarness Python SDK
+# Pengby Python SDK
 
 Unpublished Python 3.10+ synchronous and asynchronous clients for every native server and Cloud
 HTTP operation, with typed requests/responses, SSE, PTYs, attachments and owned local-server
 helpers. This README is for Python developers using the package; the repository's
 `sdks/README.md` has the full guide and how the SDKs are generated and tested.
 
-> **User guide:** [TypeScript and Python SDKs](https://haarness.ai/docs/server/sdks).
+> **User guide:** [TypeScript and Python SDKs](https://pengby.com/docs/server/sdks).
 
 ```sh
-python -m pip install /path/to/haarness/sdks/python
+python -m pip install /path/to/pengby/sdks/python
 ```
 
 Public PyPI publication is blocked by the `Private :: Do Not Upload` classifier.
 Local wheel and source distributions can be built with `uv build`.
 
 ```python
-from haarness_sdk import Haarness, ApiError
+from haarness_sdk import Pengby, ApiError
 
-with Haarness("http://127.0.0.1:4096") as client:
+with Pengby("http://127.0.0.1:4096") as client:
     thread = client.create_thread({"title": "Review"})
     result = client.chat(thread["id"], "Inspect this repository")
     print(result["turn"]["status"], result["text"])
 ```
 
-Pass `token=...` or set HAARNESS_SERVER_TOKEN. AsyncHaarness has the same methods:
+Pass `token=...` or set PENGBY_SERVER_TOKEN. AsyncPengby has the same methods:
 use async with and await. The constructor never starts a server.
 
 Methods use snake_case, but dictionary keys preserve server JSON spelling.
@@ -67,7 +67,7 @@ Closing detaches; delete_pty terminates the process.
 
 ```python
 from haarness_sdk import LocalServer, AsyncLocalServer
-with LocalServer.start("/path/to/project", executable="/path/to/haarness") as server:
+with LocalServer.start("/path/to/project", executable="/path/to/pengby") as server:
     print(server.client.info())
 # async with await AsyncLocalServer.start(...) as server:
 ```
@@ -84,24 +84,24 @@ TUI-only commands, are not HTTP endpoints.
 ## Optional server authentication
 
 ```python
-with Haarness("http://localhost:4096", password="") as client:
+with Pengby("http://localhost:4096", password="") as client:
     info = client.info()
 
-with Haarness("https://haarness.example.com", username="haarness", password=password) as client:
+with Pengby("https://pengby.example.com", username="haarness", password=password) as client:
     info = client.info()
 ```
 
-The username defaults to `haarness`. An explicit empty password connects without
-authentication and ignores an ambient legacy token. `AsyncHaarness` accepts the
+The username defaults to `pengby`. An explicit empty password connects without
+authentication and ignores an ambient legacy token. `AsyncPengby` accepts the
 same options. Credentials apply to requests, event streams and terminals; the
 existing `token` option remains compatible.
 
 ## Cloud
 
-`HaarnessCloud` connects to the Cloud account API with a scoped API key
-(`HAARNESS_API_KEY`, which wins) or an account token (`HAARNESS_CLOUD_TOKEN`),
-separately from runtime tokens. With no `base_url` it uses `HAARNESS_CLOUD_API_URL`,
-else `https://haarness.ai`, as the CLI does. `AsyncHaarnessCloud` is the async form.
+`PengbyCloud` connects to the Cloud account API with a scoped API key
+(`PENGBY_API_KEY`, which wins) or an account token (`PENGBY_CLOUD_TOKEN`),
+separately from runtime tokens. With no `base_url` it uses `PENGBY_CLOUD_API_URL`,
+else `https://pengby.com`, as the CLI does. `AsyncPengbyCloud` is the async form.
 Select `workspace(workspace_id)`, or `new_workspace({"title": …, "initialPrompt": …})`,
 whose handle keeps the response in `created`; then `workspace.chats` for root chat
 handles with independent history and shared files. Connect the workspace to access
@@ -121,8 +121,8 @@ and `CLOUD-OPERATIONS.md` inventories every Cloud method.
 ### API key capabilities and lifecycle
 
 Use the same `hck_` API key as the Cloud SDK `token` and an OpenAI-compatible model client's
-`api_key`, with the returned `routerUrl` as its base URL. Cloud SDKs also read `HAARNESS_API_KEY`
-(before the legacy `HAARNESS_CLOUD_TOKEN`); explicit `token` takes precedence. Keys cannot
+`api_key`, with the returned `routerUrl` as its base URL. Cloud SDKs also read `PENGBY_API_KEY`
+(before the legacy `PENGBY_CLOUD_TOKEN`); explicit `token` takes precedence. Keys cannot
 manage other keys: creation, update, rotation and revocation require an owner/admin sign-in.
 The generated API includes key list/create/update/rotate/revoke and self-context methods.
 Grant `models:read` for discovery, `models:invoke` for inference, and appropriate `workspaces`,

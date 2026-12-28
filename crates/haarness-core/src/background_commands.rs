@@ -72,7 +72,7 @@ const MATCH_OVERLAP: usize = 4 * 1024;
 /// How long a stopped command's end is awaited before the stop answers.
 pub(crate) const STOP_SETTLE: Duration = Duration::from_secs(5);
 
-/// The signals Haarness sends a command's processes.
+/// The signals Pengby sends a command's processes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopSignal {
     Interrupt,
@@ -556,7 +556,7 @@ impl CommandPolicy {
     /// `follows`: the turn's client follows background work up;
     /// `subagent`: the chat is a subagent's (or a workflow's);
     /// `timeout_ms`: the call's own timeout, when it gave one. Where
-    /// nothing follows background work up (a scheduled run, `haarness run`,
+    /// nothing follows background work up (a scheduled run, `pengby run`,
     /// a script), a command in the background never runs unlimited: a
     /// timeout of 0 does not lift `shell_timeout_ms` there.
     pub(crate) fn new(
@@ -686,7 +686,7 @@ pub(crate) trait CommandHooks: Send + Sync {
     async fn backgrounded(&self, entry: &CommandEntry, moved: Option<ShellCommandMovedBy>);
     /// It ended in the background; `notify`: its chat is told.
     async fn ended(&self, entry: &CommandEntry, notify: bool);
-    /// Its end is decided before its process has gone (Haarness stops
+    /// Its end is decided before its process has gone (Pengby stops
     /// while a person or the agent was stopping it): record it as `state`
     /// now.
     async fn decided(&self, entry: &CommandEntry, state: ShellCommandState);
@@ -865,7 +865,7 @@ impl CommandEntry {
             match *stopping {
                 // A stop is under way: a kill speeds it up, one signal is
                 // sent, anything else waits for it. A stop of everything
-                // (the chat's, Haarness's) takes it over, so nobody is told
+                // (the chat's, Pengby's) takes it over, so nobody is told
                 // of an end it decided.
                 Some(cause) if !cause.soft => {
                     if matches!(
@@ -1097,7 +1097,7 @@ impl CommandEntry {
         }
     }
 
-    /// Haarness stops. A command nothing was stopping gets a quick stop and
+    /// Pengby stops. A command nothing was stopping gets a quick stop and
     /// records nothing: the next start reports it cut off. One a person or
     /// the agent was stopping ends as they decided: that end is recorded at
     /// once, nobody is told, and its process is killed rather than left to
@@ -1137,7 +1137,7 @@ impl CommandEntry {
         self.end_recorded.load(Ordering::SeqCst)
     }
 
-    /// Haarness stopped while it ran, and nothing else had begun to stop
+    /// Pengby stopped while it ran, and nothing else had begun to stop
     /// it: its end is left for the next start to report.
     pub(crate) fn cut_off_by_shutdown(&self) -> bool {
         self.stopping.lock().is_some_and(|cause| {
@@ -1187,7 +1187,7 @@ impl CommandEntry {
 
 /// What a command printed or ran, as its notice quotes it inside its `tag`:
 /// it cannot end that tag or the notice, so nothing it prints reads as
-/// Haarness's own words; any other text reads as printed.
+/// Pengby's own words; any other text reads as printed.
 pub(crate) fn notice_text<'a>(text: &'a str, tag: &str) -> std::borrow::Cow<'a, str> {
     crate::envelope::closing_tags_broken(text, &[tag, "command"])
 }
@@ -1222,7 +1222,7 @@ pub(crate) fn ended_summary(info: &ShellCommandInfo) -> String {
     let how = match (info.state, info.ended_by) {
         (ShellCommandState::TimedOut, _) => format!("ran out of time and was stopped after {ran}"),
         (ShellCommandState::Interrupted, _) => {
-            "was cut off: Haarness stopped while it ran, and it was not started again".into()
+            "was cut off: Pengby stopped while it ran, and it was not started again".into()
         }
         (ShellCommandState::Stopped, Some(ShellCommandEndedBy::Person)) => {
             format!("was stopped by the person after {ran}")
@@ -2004,7 +2004,7 @@ async fn search(
 
 /// What `bash_output` (`name`) or `bash_stop` answers about command `id`
 /// that is no longer followed here (it ended more than [`ENDED_KEPT`] ago,
-/// or Haarness has restarted since it ran) from the chat's record `items`:
+/// or Pengby has restarted since it ran) from the chat's record `items`:
 /// how it ended and the end of its output, or, for one that ran in the
 /// foreground, that its call's result holds what it printed. `None` when
 /// the chat has no record of it.
@@ -2066,10 +2066,10 @@ pub(crate) fn recorded_answer(
             (ShellCommandState::TimedOut, ..) => format!("ran out of time and was stopped{ran}"),
             (ShellCommandState::Stopped, ..) => format!("was stopped{ran}"),
             (ShellCommandState::Interrupted, ..) => {
-                "was cut off: Haarness stopped while it ran, and it was not started again".into()
+                "was cut off: Pengby stopped while it ran, and it was not started again".into()
             }
             (ShellCommandState::Running | ShellCommandState::Stopping, ..) => {
-                "was running when it was last recorded, and is no longer followed: Haarness has restarted since".into()
+                "was running when it was last recorded, and is no longer followed: Pengby has restarted since".into()
             }
             _ => format!("ended{ran}"),
         };
@@ -2604,7 +2604,7 @@ mod tests {
         assert_eq!(subagent.move_after, None);
         assert!(!subagent.movable && !subagent.delivers_notice);
         // Where nothing follows background work up (a scheduled run,
-        // `haarness run`, a script), no timeout lifts the limit in the
+        // `pengby run`, a script), no timeout lifts the limit in the
         // background; it still does in the foreground.
         let script = CommandPolicy::new(&settings, false, false, Some(0));
         assert_eq!(

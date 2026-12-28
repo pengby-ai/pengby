@@ -5,16 +5,39 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cliCacheFolder, daemonRunning, servedFolder } from "../src/main/daemon-record";
 
-test("the CLI's cache folder is found as haarness finds it", () => {
-  assert.equal(cliCacheFolder({ HAARNESS_DATA_DIR: "/d" }, "/home/me"), join("/d", "cache"));
-  assert.equal(cliCacheFolder({ HAARNESS_HOME: "/h" }, "/home/me"), join("/h", "cache"));
-  // HAARNESS_HOME must be absolute, or haarness refuses to start at all.
-  assert.equal(cliCacheFolder({ HAARNESS_HOME: "h" }, "/home/me"), undefined);
-  assert.equal(cliCacheFolder({ XDG_CACHE_HOME: "/x" }, "/home/me"), join("/x", "haarness"));
-  assert.equal(cliCacheFolder({ XDG_CACHE_HOME: "x" }, "/home/me"), join("/home/me", ".cache", "haarness"));
-  assert.equal(cliCacheFolder({}, "/home/me"), join("/home/me", ".cache", "haarness"));
-  // A relative data folder is not one haarness would use.
-  assert.equal(cliCacheFolder({ HAARNESS_DATA_DIR: "d" }, "/home/me"), join("/home/me", ".cache", "haarness"));
+test("the CLI's cache folder is found as pengby finds it", () => {
+  for (const [data, home] of [
+    ["PENGBY_DATA_DIR", "PENGBY_HOME"],
+    ["HAARNESS_DATA_DIR", "HAARNESS_HOME"],
+  ]) {
+    assert.equal(cliCacheFolder({ [data]: "/d" }, "/home/me"), join("/d", "cache"));
+    assert.equal(cliCacheFolder({ [home]: "/h" }, "/home/me"), join("/h", "cache"));
+    // The home variable must be absolute, or pengby refuses to start at all.
+    assert.equal(cliCacheFolder({ [home]: "h" }, "/home/me"), undefined);
+    // A relative data folder is not one pengby would use.
+    assert.equal(cliCacheFolder({ [data]: "d" }, "/home/me"), join("/home/me", ".cache", "pengby"));
+  }
+  assert.equal(cliCacheFolder({ XDG_CACHE_HOME: "/x" }, "/home/me"), join("/x", "pengby"));
+  assert.equal(cliCacheFolder({ XDG_CACHE_HOME: "x" }, "/home/me"), join("/home/me", ".cache", "pengby"));
+  assert.equal(cliCacheFolder({}, "/home/me"), join("/home/me", ".cache", "pengby"));
+});
+
+test("the CLI's cache folder keeps the name its data folder has", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "pengby-cache-name-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const share = join(home, ".local", "share");
+  const found = () => cliCacheFolder({}, home);
+  assert.equal(found(), join(home, ".cache", "pengby"));
+  await mkdir(join(share, "haarness"), { recursive: true });
+  assert.equal(found(), join(home, ".cache", "haarness"));
+  // The new name as a link to the folder in use, which the CLI makes.
+  await symlink(join(share, "haarness"), join(share, "pengby"));
+  assert.equal(found(), join(home, ".cache", "haarness"));
+  await rm(join(share, "pengby"));
+  await mkdir(join(share, "pengby"));
+  assert.equal(found(), join(home, ".cache", "haarness"), "an empty folder is not in use");
+  await writeFile(join(share, "pengby", "haarness.db"), "");
+  assert.equal(found(), join(home, ".cache", "pengby"));
 });
 
 test("a server counts as the record's only on the terms of the Chrome bridge's judge()", () => {

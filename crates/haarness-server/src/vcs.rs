@@ -1378,7 +1378,7 @@ mod tests {
             fs::create_dir_all(&path).expect("create test repository");
             run(&path, &["init", "-b", "main"]);
             run(&path, &["config", "user.email", "vcs-test@haarness.local"]);
-            run(&path, &["config", "user.name", "Haarness VCS Test"]);
+            run(&path, &["config", "user.name", "Pengby VCS Test"]);
             Self { path }
         }
 
@@ -2089,7 +2089,7 @@ mod tests {
     async fn git_and_what_it_runs_get_none_of_the_server_s_private_variables() {
         const NAME: &str =
             "vcs::tests::git_and_what_it_runs_get_none_of_the_server_s_private_variables";
-        if std::env::var_os("HAARNESS_GIT_PRIVATE_FIXTURE").is_none() {
+        if haarness_protocol::brand::env_os("PENGBY_GIT_PRIVATE_FIXTURE").is_none() {
             let output = StdCommand::new(std::env::current_exe().unwrap())
                 .args(["--exact", NAME, "--nocapture"])
                 .env("HAARNESS_GIT_PRIVATE_FIXTURE", "1")

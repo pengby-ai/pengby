@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+. "$(dirname "$0")/e2e_env.sh"
 
 session="haarness-pty-e2e-$$"
 test_root="$(mktemp -d)"
@@ -14,17 +15,17 @@ if [ -n "${HAARNESS_BIN:-}" ]; then
   binary="$HAARNESS_BIN"
 else
   cargo build -q -p haarness-cli
-  binary="$PWD/target/debug/haarness"
+  binary="$PWD/target/debug/pengby"
 fi
 case "$binary" in
   /*) ;;
   *) binary="$PWD/${binary#./}" ;;
 esac
-[ -x "$binary" ] || { echo "Haarness binary is not executable: $binary" >&2; exit 1; }
+[ -x "$binary" ] || { echo "Pengby binary is not executable: $binary" >&2; exit 1; }
 mkdir -p "$test_root/workspace" "$test_root/home"
 # The commands run in the tmux server's environment, not this shell's, when a
 # tmux server is already running: say what they need. The echo provider keeps
-# the TUI on its chat instead of the first-run "Welcome to Haarness" picker,
+# the TUI on its chat instead of the first-run "Welcome to Pengby" picker,
 # which would take the keys typed below.
 run_env="env HAARNESS_TEST_PROVIDER=1 HAARNESS_HOME='$test_root/home'"
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"

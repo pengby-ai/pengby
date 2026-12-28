@@ -18,7 +18,7 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { WebSocketServer } from "ws";
-import { Haarness, type Thread } from "@haarness/sdk";
+import { Pengby, type Thread } from "@haarness/sdk";
 import { stopChatHome } from "./fixtures/chat-home";
 let app: ElectronApplication,
   page: Page,
@@ -28,23 +28,23 @@ let app: ElectronApplication,
   siteURL: string;
 let env: Record<string, string>,
   endpoint: { url: string; token: string },
-  client: Haarness,
+  client: Pengby,
   connection: string;
 const errors: string[] = [];
 const directories: string[] = [];
 const evidence = process.env.HAARNESS_BROWSER_EVIDENCE;
 const binary = resolve(
-  process.env.HAARNESS_BIN ?? "../../target/debug/haarness",
+  process.env.HAARNESS_BIN ?? "../../target/debug/pengby",
 );
 test.describe.configure({ mode: "serial" });
-const html = `<!doctype html><html lang="en"><head><title>Browser fixture</title><meta name="description" content="Haarness browser integration fixture"><meta name="viewport" content="width=device-width"></head><body style="font:18px system-ui;background:#edf2ff;color:#14213d;padding:25px"><h1>Haarness browser fixture</h1><form id="form"><label>Name <input id="name" name="name"></label><label>Tier <select id="tier"><option value="one">One</option><option value="two">Two</option></select></label><label><input type="checkbox" id="agree"> Agree</label><button>Submit order</button></form><p id="result" role="status">Ready</p><label>Upload document<input type="file" id="upload"></label><p id="uploaded"></p><a href="/download" download="fixture.txt">Download fixture</a><button onclick="window.open('/popup')">Open popup</button><iframe title="Child form" src="/frame"></iframe><p id="socket">Connecting socket</p><script>form.onsubmit=e=>{e.preventDefault();result.textContent='Saved '+nameInput.value+' '+tier.value+' '+agree.checked;fetch('/api',{method:'POST',body:nameInput.value})};const nameInput=document.getElementById('name');upload.onchange=async()=>uploaded.textContent=await upload.files[0].text();console.log('fixture console ready');const socket=new WebSocket(location.origin.replace('http','ws')+'/ws');socket.onmessage=e=>document.getElementById('socket').textContent=e.data;</script></body></html>`;
+const html = `<!doctype html><html lang="en"><head><title>Browser fixture</title><meta name="description" content="Pengby browser integration fixture"><meta name="viewport" content="width=device-width"></head><body style="font:18px system-ui;background:#edf2ff;color:#14213d;padding:25px"><h1>Pengby browser fixture</h1><form id="form"><label>Name <input id="name" name="name"></label><label>Tier <select id="tier"><option value="one">One</option><option value="two">Two</option></select></label><label><input type="checkbox" id="agree"> Agree</label><button>Submit order</button></form><p id="result" role="status">Ready</p><label>Upload document<input type="file" id="upload"></label><p id="uploaded"></p><a href="/download" download="fixture.txt">Download fixture</a><button onclick="window.open('/popup')">Open popup</button><iframe title="Child form" src="/frame"></iframe><p id="socket">Connecting socket</p><script>form.onsubmit=e=>{e.preventDefault();result.textContent='Saved '+nameInput.value+' '+tier.value+' '+agree.checked;fetch('/api',{method:'POST',body:nameInput.value})};const nameInput=document.getElementById('name');upload.onchange=async()=>uploaded.textContent=await upload.files[0].text();console.log('fixture console ready');const socket=new WebSocket(location.origin.replace('http','ws')+'/ws');socket.onmessage=e=>document.getElementById('socket').textContent=e.data;</script></body></html>`;
 async function tool(
   name: string,
   args: object = {},
   target: Thread,
   base = endpoint.url,
 ) {
-  const sdk = new Haarness({ baseUrl: base, token: endpoint.token });
+  const sdk = new Pengby({ baseUrl: base, token: endpoint.token });
   const result = await sdk.callBrowserTool(
     target.id,
     { name: "browser_" + name, arguments: args as any },
@@ -139,7 +139,7 @@ test.beforeAll(async () => {
   await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
   siteURL = "http://127.0.0.1:" + (site.address() as any).port;
   app = await electron.launch({ args: ["."], env, timeout: 120000 });
-  // Leave native page dialogs for Haarness; Playwright otherwise auto-dismisses them.
+  // Leave native page dialogs for Pengby; Playwright otherwise auto-dismisses them.
   app.context().on("dialog", () => {});
   page = await app.firstWindow();
   page.on("pageerror", (error) => errors.push(error.message));
@@ -168,7 +168,7 @@ test.beforeAll(async () => {
       { env, input: '{"action":"connect"}', encoding: "utf8", timeout: 30000 },
     ),
   );
-  client = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  client = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   connection = "local:" + directories[0];
 });
 test.afterAll(async () => {

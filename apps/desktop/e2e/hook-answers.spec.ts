@@ -11,7 +11,7 @@ import { isolatedEnv } from "./fixtures/isolated-env";
 // server with the echo provider.
 let app: ElectronApplication, page: Page, root: string, workspace: string;
 let env: Record<string, string>;
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const errors: string[] = [];
 test.describe.configure({ mode: "serial" });
 

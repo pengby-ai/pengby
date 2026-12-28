@@ -49,7 +49,7 @@ def result(turn: Turn, items: list[Item]) -> ChatResult:
     }
 
 
-class Haarness(Api):
+class Pengby(Api):
     def capabilities(self, input: dict[str, JsonValue] | None = None, *, options: RequestOptions | None = None) -> JsonValue:
         """Manage installed runtime capabilities; changes persist and apply when idle."""
         return self.request("POST", "/v1/manage/capabilities", body=input or {"action": "list"}, options={"timeout": 180.0, **(options or {})})
@@ -58,10 +58,10 @@ class Haarness(Api):
         """Browse, install, update, enable, disable and remove marketplace resources."""
         return self.request("POST", "/v1/manage/marketplace", body=input, options={"timeout": 180.0, **(options or {})})
 
-    def workspace(self, id: str) -> Haarness:
+    def workspace(self, id: str) -> Pengby:
         """Bind the complete runtime API to an opaque host workspace ID."""
         parent = self
-        class WorkspaceRuntime(Haarness):
+        class WorkspaceRuntime(Pengby):
             def _headers(self) -> dict[str, str]:
                 return parent._headers()
         return WorkspaceRuntime(self.base_url + '/v1/host/workspaces/' + self.segment(id), token='', timeout=self._timeout)
@@ -88,7 +88,7 @@ class Haarness(Api):
         return JsonSocket(self.base_url.replace("http", "ws", 1) + "/v1/threads/" + self.segment(id) + "/browser/host?version=" + str(version), self._headers(), timeout or self._timeout)
 
     def connect_browser_extension_host(self, *, version: int = 1, timeout: float | None = None) -> JsonSocket:
-        """Haarness for Chrome's bridge: one Chrome profile serving every chat. Send ``hello`` first."""
+        """Pengby for Chrome's bridge: one Chrome profile serving every chat. Send ``hello`` first."""
         return JsonSocket(self.base_url.replace("http", "ws", 1) + "/v1/browser/extension/host?version=" + str(version), self._headers(), timeout or self._timeout)
 
     def connect_draft_browser_host(self, id: str, *, timeout: float | None = None) -> JsonSocket:
@@ -108,7 +108,7 @@ class Haarness(Api):
         )
 
 
-class AsyncHaarness(AsyncApi):
+class AsyncPengby(AsyncApi):
     async def capabilities(self, input: dict[str, JsonValue] | None = None, *, options: RequestOptions | None = None) -> JsonValue:
         """Manage persistent capability availability on this runtime."""
         return await self.request("POST", "/v1/manage/capabilities", body=input or {"action": "list"}, options={"timeout": 180.0, **(options or {})})
@@ -117,9 +117,9 @@ class AsyncHaarness(AsyncApi):
         """Use the same marketplace operations as CLI, tools, Desktop and Cloud."""
         return await self.request("POST", "/v1/manage/marketplace", body=input, options={"timeout": 180.0, **(options or {})})
 
-    def workspace(self, id: str) -> AsyncHaarness:
+    def workspace(self, id: str) -> AsyncPengby:
         parent = self
-        class WorkspaceRuntime(AsyncHaarness):
+        class WorkspaceRuntime(AsyncPengby):
             def _headers(self) -> dict[str, str]:
                 return parent._headers()
         return WorkspaceRuntime(self.base_url + '/v1/host/workspaces/' + self.segment(id), token='', timeout=self._timeout)
@@ -146,7 +146,7 @@ class AsyncHaarness(AsyncApi):
         return await AsyncJsonSocket.connect(self.base_url.replace("http", "ws", 1) + "/v1/threads/" + self.segment(id) + "/browser/host?version=" + str(version), self._headers(), timeout or self._timeout)
 
     async def connect_browser_extension_host(self, *, version: int = 1, timeout: float | None = None) -> AsyncJsonSocket:
-        """Haarness for Chrome's bridge: one Chrome profile serving every chat. Send ``hello`` first."""
+        """Pengby for Chrome's bridge: one Chrome profile serving every chat. Send ``hello`` first."""
         return await AsyncJsonSocket.connect(self.base_url.replace("http", "ws", 1) + "/v1/browser/extension/host?version=" + str(version), self._headers(), timeout or self._timeout)
 
     async def connect_draft_browser_host(self, id: str, *, timeout: float | None = None) -> AsyncJsonSocket:

@@ -89,7 +89,7 @@ function ConnectionForm() {
                 )
               : /incompatible/i.test(message)
                 ? t(
-                    "This server needs a compatible version of Haarness. Update it and try again.",
+                    "This server needs a compatible version of Pengby. Update it and try again.",
                   )
                 : t(
                     "Couldn’t connect. Check the address and make sure the server is running.",
@@ -120,7 +120,7 @@ function ConnectionForm() {
           />
         </header>
         <p class="muted">
-          {t("Access your projects and chats on another Haarness server.")}
+          {t("Access your projects and chats on another Pengby server.")}
         </p>
         <fieldset disabled={busy()}>
           <label class="field">

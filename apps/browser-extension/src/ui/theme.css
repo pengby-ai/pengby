@@ -1,6 +1,6 @@
 /*
- * Design tokens, copied from Haarness Desktop (apps/desktop/src/renderer/theme.css
- * and the default "Haarness" palette in src/themes.ts) so the extension reads as
+ * Design tokens, copied from Pengby Desktop (apps/desktop/src/renderer/theme.css
+ * and the default "Pengby" palette in src/themes.ts) so the extension reads as
  * part of the same product. Type, space, radius and motion are fixed; colour roles
  * follow the browser's light or dark appearance.
  */
@@ -55,7 +55,7 @@
   --fast: 110ms;
   --slow: 220ms;
 
-  /* Haarness palette, light. */
+  /* Pengby palette, light. */
   --page: #fdfcfa;
   --sidebar: #f4f1ec;
   --surface: #f1eee8;
@@ -86,7 +86,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* Haarness palette, dark. */
+    /* Pengby palette, dark. */
     --page: #151413;
     --sidebar: #1c1a19;
     --surface: #232120;

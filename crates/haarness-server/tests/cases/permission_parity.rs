@@ -1524,7 +1524,7 @@ async fn parity_a_read_of_where_sign_ins_are_kept_asks_a_person_even_in_yolo() {
     assert!(!failed, "{searched}");
     assert!(searched.contains("notes.md"), "{searched}");
     assert!(
-        searched.contains("where Haarness keeps sign-ins"),
+        searched.contains("where Pengby keeps sign-ins"),
         "{searched}"
     );
     assert!(

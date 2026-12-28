@@ -422,7 +422,7 @@ export function createBrowserHost(
     await clearing.get(connection)?.catch(() => {});
     const owner = connections.get(connection);
     if (!owner) throw new Error("Project disconnected");
-    // Another computer's pages would all load through Haarness Cloud, and a
+    // Another computer's pages would all load through Pengby Cloud, and a
     // relayed socket ends with each sign-in; Desktop shows no browser there.
     if (owner.view.remoteHost)
       throw new Error("The built-in browser works with projects on this computer and your servers.");
@@ -540,7 +540,7 @@ export function createBrowserHost(
         if (message.type === "attached") {
           if (message.version !== 1)
             throw new Error(
-              "Update Desktop and the Haarness server for browser compatibility",
+              "Update Desktop and the Pengby server for browser compatibility",
             );
           entry.lease = message.lease;
           entry.network = await createBrowserNetwork(

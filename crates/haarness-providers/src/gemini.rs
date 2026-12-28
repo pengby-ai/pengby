@@ -593,7 +593,7 @@ fn configured_model(id: &str, defaults: crate::CompatibleModelDefaults) -> Model
     info
 }
 
-/// An entry of the Models API that Haarness can chat with: one that takes
+/// An entry of the Models API that Pengby can chat with: one that takes
 /// `generateContent`, whatever its name, unless its name marks it as a media,
 /// speech or specialty model.
 fn discovered_model(entry: &Value) -> Option<ModelInfo> {
@@ -739,7 +739,7 @@ fn checks_call_signatures(model: &str) -> bool {
 /// signature the one Google takes in place of a lost signature. Gemini signs
 /// the first call of every step and refuses a request whose current turn has
 /// an unsigned one: a side question replayed the model's parallel calls one
-/// by one, which left every call after the first unsigned. Calls Haarness
+/// by one, which left every call after the first unsigned. Calls Pengby
 /// made for the person, or that another model made, carry it too.
 /// Signatures the model gave are kept as they are.
 fn sign_unsigned_calls(contents: &mut [Value], model: &str) {

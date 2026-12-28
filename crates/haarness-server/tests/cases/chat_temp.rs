@@ -136,7 +136,7 @@ impl HookPort for ProfileHome {
     }
 }
 
-/// A runtime under Haarness's default rules, in Review.
+/// A runtime under Pengby's default rules, in Review.
 fn runtime(workspace: &Path, hooks: Option<Arc<dyn HookPort>>) -> (AgentRuntime, Capturing) {
     runtime_with(workspace, hooks, RuntimeConfig::default())
 }

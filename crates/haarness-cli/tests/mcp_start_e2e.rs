@@ -1,4 +1,4 @@
-//! Haarness answers before its MCP servers have started. A server slow to
+//! Pengby answers before its MCP servers have started. A server slow to
 //! start (a first `npx -y` download) once kept the whole server from
 //! listening until it was done, and launchers gave up after 8 seconds. A turn
 //! begun while a server is still starting waits for it, so it gets the
@@ -76,7 +76,7 @@ async fn unused_address() -> SocketAddr {
 }
 
 fn server_command(directory: &TestDirectory, address: SocketAddr) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
     command
         .arg("--workspace")
         .arg(directory.workspace())
@@ -117,7 +117,7 @@ async fn wait_until_answering(client: &Client, address: SocketAddr) -> Duration 
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    panic!("Haarness did not answer on {address}");
+    panic!("Pengby did not answer on {address}");
 }
 
 async fn get_json(client: &Client, address: SocketAddr, path: &str) -> Value {
@@ -246,7 +246,7 @@ async fn the_server_answers_while_a_server_starts_and_a_turn_waits_for_its_tools
     let address = unused_address().await;
     let child = server_command(&directory, address)
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     let client = Client::new();
     let answered = wait_until_answering(&client, address).await;
     assert_eq!(
@@ -301,7 +301,7 @@ async fn stop_ends_a_turn_waiting_for_a_server_to_start() {
     let address = unused_address().await;
     let child = server_command(&directory, address)
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     let client = Client::new();
     wait_until_answering(&client, address).await;
     let thread = new_chat(&client, address).await;
@@ -330,7 +330,7 @@ async fn stop_ends_a_turn_waiting_for_a_server_to_start() {
     shut_down(&client, address, child).await;
 }
 
-/// `haarness mcp` commands and the API reach a server that is still starting
+/// `pengby mcp` commands and the API reach a server that is still starting
 /// once it has: a request waits for its start instead of failing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_request_to_a_server_still_starting_waits_for_it() {
@@ -339,7 +339,7 @@ async fn a_request_to_a_server_still_starting_waits_for_it() {
     let address = unused_address().await;
     let child = server_command(&directory, address)
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     let client = Client::new();
     wait_until_answering(&client, address).await;
     let tools = get_json(&client, address, "/mcp/slow/tools").await;
@@ -365,7 +365,7 @@ async fn a_start_outlives_a_client_that_gave_up_on_it() {
     let address = unused_address().await;
     let child = server_command(&directory, address)
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     let client = Client::new();
     wait_until_answering(&client, address).await;
     let reconnect = client
@@ -393,7 +393,7 @@ async fn a_start_outlives_a_client_that_gave_up_on_it() {
     shut_down(&client, address, child).await;
 }
 
-/// Stopping Haarness stops a server still starting and answers the
+/// Stopping Pengby stops a server still starting and answers the
 /// requests waiting for it, so it does not wait for that start to end.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -409,7 +409,7 @@ async fn stopping_stops_a_server_still_starting_and_the_waits_for_it() {
     let address = unused_address().await;
     let child = server_command(&directory, address)
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     let client = Client::new();
     wait_until_answering(&client, address).await;
     for _ in 0..200 {
@@ -459,12 +459,12 @@ async fn stopping_stops_a_server_still_starting_and_the_waits_for_it() {
     }
     assert!(
         !log.lines().any(alive),
-        "the starting server outlived Haarness"
+        "the starting server outlived Pengby"
     );
 }
 
 /// A server a client configured (an editor's session does) holds up no
-/// other chat's turn while it starts: only the servers Haarness starts
+/// other chat's turn while it starts: only the servers Pengby starts
 /// itself, from its settings, do.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_server_a_client_configured_holds_up_no_other_chat() {
@@ -473,7 +473,7 @@ async fn a_server_a_client_configured_holds_up_no_other_chat() {
     let address = unused_address().await;
     let child = server_command(&directory, address)
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     let client = Client::new();
     wait_until_answering(&client, address).await;
     let mut added = directory.slow_server("5");
@@ -532,9 +532,10 @@ async fn a_launcher_from_a_node_version_manager_starts_without_the_shells_path()
         // This computer's own nvm (GitHub's runners name one) is not the one under test.
         .env_remove("NVM_DIR")
         .env_remove("XDG_CONFIG_HOME")
+        .env_remove("PENGBY_MCP_PATH")
         .env_remove("HAARNESS_MCP_PATH")
         .spawn()
-        .expect("launch Haarness server");
+        .expect("launch Pengby server");
     let client = Client::new();
     wait_until_answering(&client, address).await;
     wait_for_mcp_status(&client, address, "nvm", "connected").await;

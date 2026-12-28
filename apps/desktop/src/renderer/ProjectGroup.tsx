@@ -520,7 +520,7 @@ function LocationGroup(props: { project: DesktopProject; location: Recent }) {
   const expanded = () => app.state.expandedLocations[props.location.id] ?? true;
   const missing = () => props.location.checkout?.exists === false;
   const current = () => app.project()?.id === props.location.id;
-  /** A worktree Haarness made can be picked for removal in Select chats;
+  /** A worktree Pengby made can be picked for removal in Select chats;
    * the project folder itself cannot. */
   const pickable = () =>
     selecting(props.project.id) && !!props.location.checkout?.managed;

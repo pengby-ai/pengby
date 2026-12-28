@@ -3,7 +3,7 @@
 import base64, json, os, pathlib, shlex, subprocess, tempfile, time, urllib.request, urllib.error, urllib.parse
 import e2e_scratch
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-password-attach-')).resolve()
 evidence = pathlib.Path(os.environ.get('HAARNESS_EVIDENCE_DIR', root / 'evidence'))
 evidence.mkdir(parents=True, exist_ok=True)

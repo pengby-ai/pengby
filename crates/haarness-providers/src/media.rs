@@ -95,15 +95,15 @@ impl<'a> Unreadable<'a> {
                 )
             } else if item.is_audio() {
                 format!(
-                    "Haarness can't send audio to {model}. Send the message without the recording, or switch to a model that takes audio."
+                    "Pengby can't send audio to {model}. Send the message without the recording, or switch to a model that takes audio."
                 )
             } else if item.is_video() {
                 format!(
-                    "Haarness can't send video to {model}. Send the message without the video, or switch to a model that takes video."
+                    "Pengby can't send video to {model}. Send the message without the video, or switch to a model that takes video."
                 )
             } else {
                 format!(
-                    "Haarness can't send {name} to {model}. Send the message without the file, or switch to another model."
+                    "Pengby can't send {name} to {model}. Send the message without the file, or switch to another model."
                 )
             })),
             Self::Earlier | Self::FromTool if item.is_image() => Ok(format!(

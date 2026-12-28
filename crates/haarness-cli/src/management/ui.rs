@@ -100,7 +100,7 @@ fn destructive(label: &str, request: Value) -> Entry {
     }
 }
 /// An MCP server's status line, with what the server said beside it (why
-/// it failed, how many tools it offers) in the words `haarness mcp ls` and
+/// it failed, how many tools it offers) in the words `pengby mcp ls` and
 /// Desktop's settings show.
 fn mcp_status(row: &Value) -> String {
     let status = text(row, "runtimeStatus");
@@ -131,12 +131,12 @@ fn revision(path: &Path) -> Result<String> {
 }
 // What `/remote-control` says in clients that render the view as text.
 const SHARE_SCAN: &str =
-    "Scan the code or open the link on your phone or any browser signed in to Haarness Cloud.";
+    "Scan the code or open the link on your phone or any browser signed in to Pengby Cloud.";
 const SHARE_RUNS_HERE: &str = "The chat keeps running on this computer, with its files and model keys, until you stop sharing.";
 const SHARE_OFFER: &str = "Continue this chat from your phone or any browser. It keeps running on this computer, with its files and model keys.";
-const SHARE_STOPPED: &str = "Sharing was stopped from Haarness Cloud. Share again for a new link.";
+const SHARE_STOPPED: &str = "Sharing was stopped from Pengby Cloud. Share again for a new link.";
 const SHARE_SIGN_IN: &str =
-    "Sign in to Haarness Cloud to continue this chat from your phone or any browser.";
+    "Sign in to Pengby Cloud to continue this chat from your phone or any browser.";
 /// A QR code as rows of `1` (dark) and `0` (light) modules, without the
 /// quiet zone, so each client can draw it in its own medium.
 pub(crate) fn qr_rows(text: &str) -> Vec<String> {
@@ -206,7 +206,7 @@ fn usage_statistics_view(status: Value, input: &Value) -> View {
         );
     } else {
         lines.push("Daily counts of chats, turns, tokens, models and tool calls, with the error messages of failed turns and tools. Never prompts or code; file names, paths and keys are taken out of error messages.".to_owned());
-        lines.push("Linked to your Haarness account when you are signed in.".to_owned());
+        lines.push("Linked to your Pengby account when you are signed in.".to_owned());
         if let Some(sent) = status["lastSentAt"].as_str() {
             lines.push(format!("Last sent: {sent}"));
         }
@@ -510,7 +510,7 @@ impl ManagementService {
                     title: "Router connected".into(),
                     lines: vec![if models == 0 { format!("{name} · Self-hosted · no models yet") } else { format!("{name} · Self-hosted · {models} models available") },
                         if models == 0 { crate::router_connection::NO_MODELS_YET.into() } else { "Models refresh automatically. Open the model picker to choose one.".into() },
-                        "Saved on this Haarness server. If a turn is running, the connection becomes available when it finishes.".into()],
+                        "Saved on this Pengby server. If a turn is running, the connection becomes available when it finishes.".into()],
                     entries: vec![entry("Connect another router", "", json!({"action":"router_form"})), entry("Back to providers", "", json!({"action":"view"}))],
                     ..View::default()
                 }),
@@ -687,7 +687,7 @@ impl ManagementService {
         }
         let mut warning = None;
         match resource {
-            // Signing out of Haarness Cloud signs out of the account; there
+            // Signing out of Pengby Cloud signs out of the account; there
             // is no provider key to remove.
             "providers" if action == "logout" && text(input, "name") == "haarness" => {
                 haarness_account::Client::new(haarness_account::Config::from_env()?)?
@@ -982,7 +982,7 @@ impl ManagementService {
                 }
             });
         }
-        let mut view=View {title:"Marketplace".into(),fields:vec![field("q","Search marketplace",text(input,"q"),false),choice("kind","Resource type",input["kind"].as_str().filter(|kind| !kind.is_empty()).unwrap_or("all"),&["all","skill","agent","mcp","plugin","extension"])],submit:Some(json!({"action":"search"})),lines:vec!["Public resources are visible to everyone. Private resources belong to your Haarness account and its members.".into()],..View::default()};
+        let mut view=View {title:"Marketplace".into(),fields:vec![field("q","Search marketplace",text(input,"q"),false),choice("kind","Resource type",input["kind"].as_str().filter(|kind| !kind.is_empty()).unwrap_or("all"),&["all","skill","agent","mcp","plugin","extension"])],submit:Some(json!({"action":"search"})),lines:vec!["Public resources are visible to everyone. Private resources belong to your Pengby account and its members.".into()],..View::default()};
         if let Some(notice) = notice {
             view.lines.insert(0, notice);
         }
@@ -1095,7 +1095,7 @@ impl ManagementService {
     }
 
     /// `/remote-control` in the TUI and Desktop: continue this chat from a
-    /// phone or browser through Haarness Cloud. `status` answers from local
+    /// phone or browser through Pengby Cloud. `status` answers from local
     /// state only; `view` also asks Cloud whether it reaches the chat.
     async fn remote_control_view(&self, input: &Value) -> Result<View> {
         use crate::remote_cloud::{self, ShareState};
@@ -1131,7 +1131,7 @@ impl ManagementService {
                 view.lines.push(if share.state == ShareState::On {
                     SHARE_SCAN.into()
                 } else {
-                    "Connecting to Haarness Cloud…".into()
+                    "Connecting to Pengby Cloud…".into()
                 });
                 view.lines.push(SHARE_RUNS_HERE.into());
                 view.entries
@@ -1150,7 +1150,7 @@ impl ManagementService {
             ShareState::SignedOut => {
                 view.lines.push(SHARE_SIGN_IN.into());
                 view.entries.push(entry(
-                    "Sign in to Haarness Cloud",
+                    "Sign in to Pengby Cloud",
                     "",
                     json!({"action":"login","name":"haarness","method":"browser"}),
                 ));
@@ -1188,7 +1188,7 @@ impl ManagementService {
                 Ok(View {
                     lines: vec![
                         "Base URL: the address in the provider's API documentation, usually ending in /v1. http:// works only on this computer and your network.".into(),
-                        "Leave Model IDs empty to use the models the endpoint lists. Haarness checks the endpoint before saving.".into(),
+                        "Leave Model IDs empty to use the models the endpoint lists. Pengby checks the endpoint before saving.".into(),
                     ],
                     ..form(
                         "Custom endpoint",
@@ -1263,7 +1263,7 @@ impl ManagementService {
                 if let Some(note) = guide.note {
                     lines.push(note.to_owned());
                 }
-                lines.push("Stored in owner-only auth.json on this Haarness server.".into());
+                lines.push("Stored in owner-only auth.json on this Pengby server.".into());
                 Ok(View {
                     lines,
                     ..form(
@@ -1341,7 +1341,7 @@ impl ManagementService {
                 } else if id == "haarness" && connected {
                     view.entries.push(Entry {
                         description: "Cloud models stop here until you sign in again".into(),
-                        ..destructive("Sign out of Haarness", json!({"action":"logout","name":id}))
+                        ..destructive("Sign out of Pengby", json!({"action":"logout","name":id}))
                     });
                 }
                 for (scope, path, section) in self.provider_sources(id)? {
@@ -1377,7 +1377,7 @@ impl ManagementService {
                         json!({"action":"connect"}),
                     ))
                     .chain(std::iter::once(entry(
-                        "Connect Haarness Router",
+                        "Connect Pengby Router",
                         "Self-hosted · address first, access key only if needed",
                         json!({"action":"router_form"}),
                     )))
@@ -1420,7 +1420,7 @@ impl ManagementService {
                     .flatten()
                     .filter(|_| !fence.withholds(&p.id));
                 let source = match (&stored, p.authenticated, guide.methods.is_empty()) {
-                    // Cloud is signed in through the Haarness account, not a stored key.
+                    // Cloud is signed in through the Pengby account, not a stored key.
                     (None, true, _) if p.id == "haarness" => Some("oauth"),
                     (Some(credential), _, _) => Some(credential.kind()),
                     (None, true, true) => Some("local"),
@@ -1592,7 +1592,7 @@ impl ManagementService {
                     let models = form_models(input);
                     // Only what the form changed is written: the entry's
                     // other settings (context window, tools, headers, keys
-                    // Haarness does not know) stay as written.
+                    // Pengby does not know) stay as written.
                     let mut fields = Vec::new();
                     let moved = section.base_url.as_deref() != Some(base_url.as_str());
                     if moved {
@@ -2148,7 +2148,7 @@ impl ManagementService {
         Ok(())
     }
     /// The folders a profile saves from and restores into, by their real
-    /// paths as `haarness profile` takes them: a data folder an older layout
+    /// paths as `pengby profile` takes them: a data folder an older layout
     /// left as a link to its new place is not refused for being one.
     fn profile_roots(&self) -> Result<haarness_profiles::Roots> {
         Ok(haarness_profiles::Roots {
@@ -2317,7 +2317,7 @@ impl ManagementService {
                 }),
             )
         } else if name == "haarness" {
-            // Haarness Cloud is the Haarness account itself: the account client
+            // Pengby Cloud is the Pengby account itself: the account client
             // keeps its own credentials, and the provider reads them on its next
             // model refresh, so nothing goes into the provider key store.
             let account = haarness_account::Client::new(haarness_account::Config::from_env()?)?;
@@ -2561,9 +2561,9 @@ fn router_form(input: &Value, needs_key: bool) -> View {
     request["url"] = json!(text(input, "url"));
     View {
         data: None,
-        title: "Connect Haarness Router".into(), fields, submit: Some(request),
+        title: "Connect Pengby Router".into(), fields, submit: Some(request),
         lines: vec!["Self-hosted · Enter the address of the router you run, for example http://localhost:8080. A key is optional unless the router requires one.".into(),
-            "The connection is checked and saved on this Haarness server. localhost refers to this server.".into(),
+            "The connection is checked and saved on this Pengby server. localhost refers to this server.".into(),
             if needs_key { "This router requires an access key. Enter it to connect.".into() } else { "Your provider API keys stay on the router.".into() }],
         entries: vec![entry(if advanced { "Hide advanced" } else { "Advanced" }, "Connection name and project scope", advanced_request)],
         ..View::default()
@@ -2576,7 +2576,7 @@ mod tests {
     use serde_json::{Value, json};
     use std::fs;
 
-    /// A server's page says why it failed, as `haarness mcp ls` does.
+    /// A server's page says why it failed, as `pengby mcp ls` does.
     #[test]
     fn an_mcp_server_page_says_what_its_server_said() {
         let failed = json!({

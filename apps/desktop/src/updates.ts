@@ -1,6 +1,6 @@
 /**
- * Desktop updates from the Haarness release service, the same releases
- * `install.sh`, `install.ps1` and `haarness upgrade` install: the pure part
+ * Desktop updates from the Pengby release service, the same releases
+ * `install.sh`, `install.ps1` and `pengby upgrade` install: the pure part
  * (versions, the release manifest, which file this computer takes) shared by
  * the main process and the window.
  */
@@ -36,7 +36,7 @@ export interface UpdateState {
   /**
    * `available`: a newer version, not downloaded; `downloading`, then
    * `verifying` (checksum, signature, unpacking); `ready`: restarting
-   * installs it; `installing`: Haarness is quitting to install it.
+   * installs it; `installing`: Pengby is quitting to install it.
    */
   status: "idle" | "available" | "downloading" | "verifying" | "ready" | "installing";
   /** A check is in flight; whatever was found before stays meanwhile. */

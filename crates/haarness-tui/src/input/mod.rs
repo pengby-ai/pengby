@@ -688,7 +688,7 @@ pub async fn handle_key_at(
     if key.modifiers == KeyModifiers::CONTROL && matches!(key.code, KeyCode::Char('z' | 'Z')) {
         return Ok(AppAction::Suspend);
     }
-    // Reserve Shift+Esc for per-tool abort. Haarness does not yet have a
+    // Reserve Shift+Esc for per-tool abort. Pengby does not yet have a
     // per-call cancellation endpoint, so it must never fall through and
     // destructively stop the whole turn.
     if key.code == KeyCode::Esc && key.modifiers.contains(KeyModifiers::SHIFT) {
@@ -1132,7 +1132,7 @@ pub async fn handle_key_at(
         }
         return Ok(AppAction::Continue);
     }
-    // Haarness treats Ctrl+D as an immediate app exit only from an empty
+    // Pengby treats Ctrl+D as an immediate app exit only from an empty
     // prompt. Dialogs, approvals, and questions have already had first claim
     // on the key above; a non-empty composer keeps readline delete-forward.
     if key.modifiers == KeyModifiers::CONTROL

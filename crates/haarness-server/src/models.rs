@@ -24,7 +24,7 @@ pub enum Wait {
     All,
     /// An ordinary read: up to the time given, and for as long as it takes
     /// (each list gives up within 10 s) for a signed-in provider with no
-    /// model to show yet, such as Haarness Cloud or an endpoint that lists
+    /// model to show yet, such as Pengby Cloud or an endpoint that lists
     /// its models only when asked: without its list a chat would start on a
     /// model nobody chose, or find no model at all.
     Read(Duration),
@@ -245,9 +245,9 @@ mod tests {
         assert_eq!(model_ids(&refresh.await.unwrap()), ["built-in", "live"]);
     }
 
-    /// Haarness Cloud, or an endpoint that lists its models only when
+    /// Pengby Cloud, or an endpoint that lists its models only when
     /// asked, has no built-in list: an ordinary read that answered before
-    /// its list came left `haarness run` with no model, or a new chat on a
+    /// its list came left `pengby run` with no model, or a new chat on a
     /// provider nobody chose. Starting up still does not wait for it.
     #[tokio::test]
     async fn a_read_waits_for_a_signed_in_provider_with_nothing_to_show_and_starting_does_not() {

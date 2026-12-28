@@ -295,7 +295,7 @@ impl WorkflowRepository for SqliteStore {
                 .execute(
                     "UPDATE workflow_runs SET
                    status='interrupted',
-                   error=COALESCE(error,'Workflow run was interrupted because the Haarness process stopped.'),
+                   error=COALESCE(error,'Workflow run was interrupted because the Pengby process stopped.'),
                    updated_at=?3,completed_at=?3
                  WHERE id=?1 AND directory=?2 AND status='running'",
                     params![id.to_string(), directory, time(now)],

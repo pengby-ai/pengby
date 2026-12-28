@@ -395,14 +395,14 @@ async fn a_command_too_long_to_read_is_refused_by_a_deny_in_auto_yolo_schedules_
     std::fs::create_dir_all(fixture.0.join("victim")).unwrap();
     let refused = |errors: &[String]| {
         errors.iter().any(|error| {
-            error.contains("Haarness could not read all of")
+            error.contains("Pengby could not read all of")
                 && error.contains("permission rule 'bash:rm *' may apply")
         })
     };
     let padded = format!("bash -c '{}rm -rf victim'", "true; ".repeat(300 * 1024 / 6));
     let runtime = runtime(&fixture.0, &[("bash:rm *", D::Deny)]);
     // Each in a chat of its own. 300 KiB is more than the model's window
-    // holds beside Haarness's instructions: once the refusal is in, the turn
+    // holds beside Pengby's instructions: once the refusal is in, the turn
     // says the message is too long rather than compacting it away.
     for command in [stacked("rm -rf victim"), padded] {
         let thread = echo_thread(&runtime).await;
@@ -565,7 +565,7 @@ async fn a_line_too_large_to_read_asks_a_person_after_an_always_and_keeps_its_ou
     assert!(
         errors
             .iter()
-            .any(|error| error.contains("Haarness could not read all of")),
+            .any(|error| error.contains("Pengby could not read all of")),
         "{errors:?}"
     );
     // A path outside the project after the limit still asks.

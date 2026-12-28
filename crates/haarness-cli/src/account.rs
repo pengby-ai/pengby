@@ -50,7 +50,7 @@ pub struct CloudArgs {
 }
 #[derive(Subcommand)]
 pub enum CloudCommand {
-    /// Sign in to Haarness Cloud (the same as `haarness login`).
+    /// Sign in to Pengby Cloud (the same as `pengby login`).
     Login(LoginArgs),
     /// Manage reusable cloud-agent templates.
     Agent {
@@ -193,7 +193,7 @@ pub enum WorkspaceCommand {
 pub fn client() -> Result<Client> {
     Ok(Client::new(Config::from_env()?)?)
 }
-/// Signs in to Haarness Cloud. `usage`: this install's data folder and global
+/// Signs in to Pengby Cloud. `usage`: this install's data folder and global
 /// configuration folder, for the usage report that links the install to the
 /// account right away (`usage_stats::after_sign_in`).
 pub async fn login(args: &LoginArgs, usage: (&std::path::Path, &std::path::Path)) -> Result<()> {
@@ -206,7 +206,7 @@ pub async fn login(args: &LoginArgs, usage: (&std::path::Path, &std::path::Path)
         );
         std::io::stdout().flush()?;
     } else {
-        eprintln!("Sign in to Haarness:\n{}", pending.url);
+        eprintln!("Sign in to Pengby:\n{}", pending.url);
         if let Some(code) = &pending.code {
             eprintln!("Code: {code}");
         }
@@ -229,7 +229,7 @@ pub async fn login(args: &LoginArgs, usage: (&std::path::Path, &std::path::Path)
         let who = status
             .pointer("/user/email")
             .and_then(Value::as_str)
-            .unwrap_or("your Haarness account");
+            .unwrap_or("your Pengby account");
         // Say what Cloud models are paid with now: a new account's free
         // starter credits, or nothing (say where to start, rather than after
         // a first prompt is refused).
@@ -247,7 +247,7 @@ pub async fn login(args: &LoginArgs, usage: (&std::path::Path, &std::path::Path)
     Ok(())
 }
 
-/// What `haarness login` says once the browser comes back: what pays for Cloud
+/// What `pengby login` says once the browser comes back: what pays for Cloud
 /// models now, and, when they are ready, what to run next.
 fn signed_in_line(who: &str, summary: Option<&haarness_account::billing::Summary>) -> String {
     use haarness_account::billing::{NO_PLAN, display_credits};
@@ -257,7 +257,7 @@ fn signed_in_line(who: &str, summary: Option<&haarness_account::billing::Summary
         .filter(|credits| credits != "0")
     {
         return format!(
-            "Signed in as {who}. Haarness Cloud is ready, with {credits} free starter credits. \
+            "Signed in as {who}. Pengby Cloud is ready, with {credits} free starter credits. \
              {NEXT_STEP}"
         );
     }
@@ -273,21 +273,21 @@ fn signed_in_line(who: &str, summary: Option<&haarness_account::billing::Summary
             summary.billing_url
         ),
         Some(summary) if summary.trial_available => format!(
-            "Signed in as {who}. This account has no Haarness Cloud credits yet: start the free \
+            "Signed in as {who}. This account has no Pengby Cloud credits yet: start the free \
              trial or choose a plan at {}",
             summary.billing_url
         ),
         Some(summary) => format!(
-            "Signed in as {who}. This account has no Haarness Cloud credits: choose a plan at {}",
+            "Signed in as {who}. This account has no Pengby Cloud credits: choose a plan at {}",
             summary.billing_url
         ),
-        None => format!("Signed in as {who}. Haarness Cloud is ready. {NEXT_STEP}"),
+        None => format!("Signed in as {who}. Pengby Cloud is ready. {NEXT_STEP}"),
     }
 }
 
-/// After signing in, `haarness` in a project opens a chat on Haarness Cloud
+/// After signing in, `pengby` in a project opens a chat on Pengby Cloud
 /// with nothing more to set up.
-const NEXT_STEP: &str = "Run haarness in a project folder to start.";
+const NEXT_STEP: &str = "Run pengby in a project folder to start.";
 pub async fn account(args: &AccountArgs, paths: &super::Paths) -> Result<()> {
     let client = client()?;
     if args.watch_billing {
@@ -313,7 +313,7 @@ pub async fn account(args: &AccountArgs, paths: &super::Paths) -> Result<()> {
             && rpc_mutates_control_plane(&input)
         {
             bail!(
-                "Only you can change Haarness account sign-in, active account, or Remote Control access; this command runs for an agent. Run it yourself."
+                "Only you can change Pengby account sign-in, active account, or Remote Control access; this command runs for an agent. Run it yourself."
             );
         }
         let value = match input["action"].as_str() {
@@ -348,7 +348,7 @@ pub async fn account(args: &AccountArgs, paths: &super::Paths) -> Result<()> {
         && super::targets_live_registry(paths, false)
     {
         bail!(
-            "Only you can switch the active Haarness account or router; this command runs for an agent. Run it yourself."
+            "Only you can switch the active Pengby account or router; this command runs for an agent. Run it yourself."
         );
     }
     if let Some(id) = &args.select {
@@ -379,7 +379,7 @@ pub async fn account(args: &AccountArgs, paths: &super::Paths) -> Result<()> {
             status
                 .pointer("/user/email")
                 .and_then(Value::as_str)
-                .unwrap_or("Haarness user")
+                .unwrap_or("Pengby user")
         );
         if let Some(accounts) = status["accounts"].as_array() {
             for a in accounts {
@@ -396,7 +396,7 @@ pub async fn account(args: &AccountArgs, paths: &super::Paths) -> Result<()> {
             }
         }
     } else {
-        println!("Not signed in. Run `haarness login` to use Cloud services.");
+        println!("Not signed in. Run `pengby login` to use Cloud services.");
     }
     Ok(())
 }
@@ -410,9 +410,9 @@ pub async fn logout(paths: &super::Paths) -> Result<()> {
     println!(
         "{}",
         if signed_in {
-            "Signed out of Haarness."
+            "Signed out of Pengby."
         } else {
-            "You were not signed in to Haarness."
+            "You were not signed in to Pengby."
         }
     );
     Ok(())
@@ -504,7 +504,7 @@ pub async fn rpc(client: &Client, input: Value) -> Result<Value> {
         // one that stays valid at least five more minutes (so a connection
         // opened with it has time before Cloud ends it), and a token Cloud
         // refused comes back as `rejected` and is renewed first. Cloud mints
-        // no short-lived credential from an API key, so with HAARNESS_API_KEY
+        // no short-lived credential from an API key, so with PENGBY_API_KEY
         // set this is the key itself, without an expiry.
         "remote-auth" => {
             let (token, expires) = client
@@ -649,7 +649,7 @@ pub async fn cloud(args: &CloudArgs, usage: (&std::path::Path, &std::path::Path)
                     &value,
                     "name",
                     false,
-                    "No cloud agents yet. Save one from a workspace with `haarness cloud workspace save-agent`, or create one with `haarness cloud agent create --file agent.json`.",
+                    "No cloud agents yet. Save one from a workspace with `pengby cloud workspace save-agent`, or create one with `pengby cloud agent create --file agent.json`.",
                 );
             } else {
                 println!("{value}");
@@ -737,7 +737,7 @@ async fn workspace(client: &Client, command: &WorkspaceCommand) -> Result<()> {
                 println!("{value}");
             } else {
                 println!(
-                    "Workspace {} created. Use `haarness cloud workspace list`, then `haarness cloud workspace attach <id>`.",
+                    "Workspace {} created. Use `pengby cloud workspace list`, then `pengby cloud workspace attach <id>`.",
                     value["workspace"]["id"].as_str().unwrap_or("")
                 );
             }
@@ -844,7 +844,7 @@ fn no_workspaces_hint(web_origin: Option<reqwest::Url>) -> String {
         .and_then(|origin| origin.join("app").ok())
         .map(|home| format!(", or from Home at {home}"))
         .unwrap_or_default();
-    format!("No cloud workspaces yet. Create one with `haarness cloud workspace create`{home}.")
+    format!("No cloud workspaces yet. Create one with `pengby cloud workspace create`{home}.")
 }
 
 fn print_list(value: &Value, label: &str, workspace: bool, empty: &str) {
@@ -881,8 +881,8 @@ mod tests {
                 "accountId": "a", "accountName": "Sam", "plan": "No plan", "subscriptionStatus": null,
                 "accountStatus": "active", "includedCredits": "0.000000", "purchasedCredits": "0.000000",
                 "heldCredits": "0", "cloudUnits": "0.00", "cloudUnitsHeld": "0.00", "cancelAtPeriodEnd": false,
-                "overageOptIn": false, "billingUrl": "https://haarness.ai/app/billing?accountId=a",
-                "usageUrl": "https://haarness.ai/app/billing/usage?accountId=a", "trialAvailable": true,
+                "overageOptIn": false, "billingUrl": "https://pengby.com/app/billing?accountId=a",
+                "usageUrl": "https://pengby.com/app/billing/usage?accountId=a", "trialAvailable": true,
             });
             for (key, value) in fields.as_object().unwrap() {
                 base[key] = value.clone();
@@ -891,16 +891,16 @@ mod tests {
         };
         assert_eq!(
             signed_in_line("sam@example.com", Some(&summary(json!({})))),
-            "Signed in as sam@example.com. This account has no Haarness Cloud credits yet: start \
-             the free trial or choose a plan at https://haarness.ai/app/billing?accountId=a"
+            "Signed in as sam@example.com. This account has no Pengby Cloud credits yet: start \
+             the free trial or choose a plan at https://pengby.com/app/billing?accountId=a"
         );
         assert_eq!(
             signed_in_line(
                 "sam@example.com",
                 Some(&summary(json!({"trialAvailable": false})))
             ),
-            "Signed in as sam@example.com. This account has no Haarness Cloud credits: choose a \
-             plan at https://haarness.ai/app/billing?accountId=a"
+            "Signed in as sam@example.com. This account has no Pengby Cloud credits: choose a \
+             plan at https://pengby.com/app/billing?accountId=a"
         );
         // A person's own new account starts with free starter credits.
         assert_eq!(
@@ -910,8 +910,8 @@ mod tests {
                     "purchasedCredits": "1000.000000", "purchasedIsStarter": true, "purchasedPays": true,
                 })))
             ),
-            "Signed in as sam@example.com. Haarness Cloud is ready, with 1,000 free starter \
-             credits. Run haarness in a project folder to start."
+            "Signed in as sam@example.com. Pengby Cloud is ready, with 1,000 free starter \
+             credits. Run pengby in a project folder to start."
         );
         for (trial, advice) in [
             (true, "start the free trial, add credits or choose a plan"),
@@ -926,7 +926,7 @@ mod tests {
                 ),
                 format!(
                     "Signed in as sam@example.com. This account's free starter credits are used \
-                     up: {advice} at https://haarness.ai/app/billing?accountId=a"
+                     up: {advice} at https://pengby.com/app/billing?accountId=a"
                 )
             );
         }
@@ -942,7 +942,7 @@ mod tests {
         ] {
             assert_eq!(
                 signed_in_line("sam@example.com", ready.as_ref()),
-                "Signed in as sam@example.com. Haarness Cloud is ready. Run haarness in a project \
+                "Signed in as sam@example.com. Pengby Cloud is ready. Run pengby in a project \
                  folder to start."
             );
         }
@@ -1210,7 +1210,7 @@ mod tests {
     fn an_empty_workspace_list_points_at_creating_one() {
         assert_eq!(
             no_workspaces_hint(Some("https://cloud.example.test/".parse().unwrap())),
-            "No cloud workspaces yet. Create one with `haarness cloud workspace create`, or from Home at https://cloud.example.test/app."
+            "No cloud workspaces yet. Create one with `pengby cloud workspace create`, or from Home at https://cloud.example.test/app."
         );
         assert!(!no_workspaces_hint(None).contains("agent"));
     }

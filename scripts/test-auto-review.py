@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real Haarness server + real OpenTUI in tmux: Auto asks a reviewer model.
+"""Real Pengby server + real OpenTUI in tmux: Auto asks a reviewer model.
 
 The deterministic test provider's reviewer answers each request by the
 `[review:<verdict>]` marker after the scripted call (allow when there is
@@ -19,7 +19,7 @@ import json, os, pathlib, subprocess, tempfile, time, urllib.request, uuid
 import e2e_scratch
 from e2e_tmux import pane_command
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/release/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/release/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-auto-review-e2e-')).resolve()
 workspace = root / 'workspace'
 (workspace / '.haarness').mkdir(parents=True)
@@ -111,7 +111,7 @@ def start_text(thread, text):
 
 def unnamed(command, name):
     """A scripted bash call whose message never spells `name`: JSON escapes one of its letters, so the
-    person's words do not name the folder and only Haarness's own record of what the chat made can let a
+    person's words do not name the folder and only Pengby's own record of what the chat made can let a
     delete of it run."""
     escaped = json.dumps({'command': command}).replace(name, name[:-1] + '\\u%04x' % ord(name[-1]))
     # The reviewer approves: the last verdict marker in its prompt is this one.
@@ -289,7 +289,7 @@ try:
 
     # Without a terminal: each request that still needs a person is refused
     # with its reason, one line each (and one JSON record each), the agent
-    # reads why in Haarness's words, and the run goes on to exit with 3.
+    # reads why in Pengby's words, and the run goes on to exit with 3.
     def headless_run(title, calls, verdict):
         return subprocess.run(
             [str(binary), '--workspace', str(workspace), 'run', '--auto', '--format', 'json', '--title', title,
@@ -312,7 +312,7 @@ try:
     chat = next(record['threadID'] for record in records if record['type'] == 'refused')
     said = [item['data']['output'] for item in api('/v1/threads/' + chat + '/items')
             if item['data']['type'] == 'tool_result' and item['data'].get('is_error')]
-    assert len(said) == 2 and all(output.startswith('Haarness refused this request for an unattended run: ') for output in said), said
+    assert len(said) == 2 and all(output.startswith('Pengby refused this request for an unattended run: ') for output in said), said
     assert any('unattended run: Auto review left it to a person (Test rule): Test verdict: ask. Do not retry it' in output for output in said), said
     assert any('unattended run: A permission rule asks a person for it. Do not retry it' in output for output in said), said
     assert not any('The user rejected' in output for output in said), said

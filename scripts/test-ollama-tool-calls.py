@@ -16,7 +16,7 @@ and gpt-oss on Ollama, then answers once their results come back. Checked:
 - A grep pattern that is no regular expression (`discount(`) is searched for as written.
 - A shell call's `timeout` under a second (`"120"`, meant as seconds) is read as seconds, and `"False"` as false.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-ollama-tool-calls.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-ollama-tool-calls.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import http.server
@@ -31,7 +31,7 @@ import threading
 import e2e_scratch
 from e2e_env import clean_env
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-ollama-calls-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 workspace = root / 'shop'
 (workspace / 'src/shop').mkdir(parents=True)

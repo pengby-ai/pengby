@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { HaarnessCloud } from "../typescript/dist/index.js";
-const c = new HaarnessCloud({
+import { PengbyCloud } from "../typescript/dist/index.js";
+const c = new PengbyCloud({
   baseUrl: process.env.HAARNESS_CLOUD_API_URL,
   token: process.env.HAARNESS_API_KEY,
 });

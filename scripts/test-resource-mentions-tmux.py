@@ -14,7 +14,7 @@ from history is still read; once its pick is forgotten, it comes back as plain `
 on that resource, below a project file of the same name, so one Enter picks it again. A listing that comes after
 Esc hid the `@` list leaves it hidden: Enter then sends the text as typed.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-resource-mentions-tmux.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-resource-mentions-tmux.py
 Pane captures, with their colours, go to RESOURCE_TMUX_EVIDENCE; HAARNESS_E2E_DIR holds the run's state.
 RESOURCE_TMUX_THEME=light or dark draws the pane in that variant of the editorial theme.
 """
@@ -34,7 +34,7 @@ from e2e_tmux import pane_command  # noqa: E402
 from e2e_env import clean_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 FIXTURE = ROOT / "crates/haarness-mcp/tests/fixtures/resources.py"
 EVIDENCE = Path(os.environ.get("RESOURCE_TMUX_EVIDENCE", tempfile.gettempdir() + "/haarness-resource-mentions-tmux"))
 EVIDENCE.mkdir(parents=True, exist_ok=True)

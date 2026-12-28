@@ -11,14 +11,14 @@ from pathlib import Path
 from datetime import datetime,timezone,timedelta
 from uuid import uuid4
 import httpx
-from haarness_sdk import HaarnessCloud,AsyncHaarnessCloud,ApiError
+from haarness_sdk import PengbyCloud,AsyncPengbyCloud,ApiError
 
 BASE=os.environ['HAARNESS_CLOUD_API_URL'].rstrip('/')
 assert os.environ.get('HAARNESS_KEY_E2E')=='1' and httpx.URL(BASE).host in ['127.0.0.1','localhost']
 MODEL=os.getenv('HAARNESS_KEY_E2E_MODEL','openai/gpt-4.1-nano')
 SCOPES=['models:read','models:invoke','workspaces:read','workspaces:write','workspaces:agent','schedules:read','schedules:write','marketplace:read','billing:read']
 EMPTY='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
-admin=HaarnessCloud(BASE,token=json.loads(Path(os.environ['HAARNESS_E2E_OAUTH_FILE']).read_text())['access_token'])
+admin=PengbyCloud(BASE,token=json.loads(Path(os.environ['HAARNESS_E2E_OAUTH_FILE']).read_text())['access_token'])
 keys=[]; workspace=None; cloud=None
 
 def proof(label): print('PASS:',label,flush=True)
@@ -42,7 +42,7 @@ def model(token,url,model_id=MODEL):
     return httpx.post(url+'/chat/completions',headers={'Authorization':'Bearer '+token},json={'model':model_id,'messages':[{'role':'user','content':'Reply with KEY_MODEL_OK only.'}],'max_tokens':32},timeout=60)
 try:
     row=create(); token=row['secretKey']; kid=row['key']['id']; router=row['routerUrl'].rstrip('/')
-    cloud=HaarnessCloud(BASE,token=token)
+    cloud=PengbyCloud(BASE,token=token)
     assert cloud.api_key_context()['key']['id']==kid
     cloud.list_workspaces();cloud.list_cloud_agents();cloud.list_cloud_schedules();cloud.get_wallet()
     denied(lambda:cloud.list_account_api_keys(),403)
@@ -59,7 +59,7 @@ try:
     result=first.ask('Reply SYNC_KEY_CHAT_OK. Do not use tools.',{'tools':{}})
     assert result['turn']['status']=='completed'
     async def async_checks():
-        async with AsyncHaarnessCloud(BASE,token=token) as client:
+        async with AsyncPengbyCloud(BASE,token=token) as client:
             assert (await client.api_key_context())['key']['id']==kid
             shared=client.workspace(workspace.id); r=await shared.connect()
             assert (await r.read_file({'path':'unified-key-proof.txt'}))['content']=='UNIFIED_SHARED_FILES_OK'
@@ -89,11 +89,11 @@ try:
     assert model(new,router).status_code==402
     admin.revoke_account_api_key(kid)
     assert model(new,router).status_code==401
-    with HaarnessCloud(BASE,token=new) as revoked:denied(lambda:revoked.api_key_context(),401)
+    with PengbyCloud(BASE,token=new) as revoked:denied(lambda:revoked.api_key_context(),401)
     proof('rotation, retained zero budget and revocation across both services')
     short=create(['models:read','models:invoke'],seconds=2)
     time.sleep(2.2)
-    with HaarnessCloud(BASE,token=short['secretKey']) as expired:denied(lambda:expired.api_key_context(),401)
+    with PengbyCloud(BASE,token=short['secretKey']) as expired:denied(lambda:expired.api_key_context(),401)
     assert model(short['secretKey'],router).status_code==401
     proof('real expiration denies both services')
 finally:

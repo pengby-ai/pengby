@@ -9,7 +9,7 @@ use std::{
 
 use haarness_protocol::{
     WorkflowDefinition, WorkflowDialect, WorkflowFinding, WorkflowInvalidDefinition,
-    WorkflowListResponse, WorkflowMeta, WorkflowSourceResponse,
+    WorkflowListResponse, WorkflowMeta, WorkflowSourceResponse, brand,
 };
 use serde_json::{Map, Number, Value};
 use thiserror::Error;
@@ -61,7 +61,7 @@ pub enum WorkflowRootScope {
     Project,
     Global,
     Plugin,
-    /// A chat's own folder (`.haarness/workflows` in it): the chat's own
+    /// A chat's own folder (`.pengby/workflows` in it): the chat's own
     /// workflows, found for that chat whatever the project configuration
     /// setting. Without project configuration they are trusted as inline
     /// source is: portable ones run, native ones do not.
@@ -145,13 +145,15 @@ impl WorkflowCatalog {
     }
 
     /// This catalog as one chat working in `folder` sees it: the workflows
-    /// in the folder's `.haarness/workflows` come first.
+    /// in the folder's `.pengby/workflows` come first.
     #[must_use]
     pub fn for_chat_folder(&self, folder: &Path) -> Self {
         let mut catalog = self.clone();
-        catalog
-            .roots
-            .insert(0, WorkflowRoot::chat(folder.join(".haarness/workflows")));
+        let folders = brand::project_folders(folder);
+        catalog.roots.splice(
+            0..0,
+            folders.map(|folder| WorkflowRoot::chat(folder.join("workflows"))),
+        );
         catalog
     }
 
@@ -306,17 +308,18 @@ impl WorkflowCatalog {
 
     /// Discover workflows for `workspace`, using `global_config` as the global
     /// configuration folder when given (for `--data-dir` invocations that do
-    /// not export `HAARNESS_DATA_DIR`), otherwise reading the environment.
+    /// not export `PENGBY_DATA_DIR`), otherwise reading the environment.
     #[must_use]
     pub fn for_workspace_with_config_dir(workspace: &Path, global_config: Option<&Path>) -> Self {
         let mut roots = Vec::new();
-        // Match Haarness project-config discovery when Haarness starts in a
+        // Match Pengby project-config discovery when Pengby starts in a
         // repository subdirectory: the nearest directory wins, then each
         // parent through the current worktree root contributes compatible
         // hidden roots. We deliberately stop at the first `.git` marker so a
         // checkout never inherits an unrelated ancestor repository's config.
         for directory in workflow_project_directories(workspace) {
             roots.extend([
+                WorkflowRoot::project(directory.join(".pengby/workflows"), false),
                 WorkflowRoot::project(directory.join(".haarness/workflows"), false),
                 WorkflowRoot::project(directory.join(".opencode/workflows"), true),
             ]);
@@ -411,7 +414,7 @@ impl WorkflowCatalog {
 
     /// Whether an installed source came from a project-scoped discovery root.
     /// Callers use this instead of comparing only with the process workspace:
-    /// a trusted project root may be an ancestor when Haarness starts inside
+    /// a trusted project root may be an ancestor when Pengby starts inside
     /// a repository subdirectory.
     #[must_use]
     pub fn is_project_path(&self, path: &Path) -> bool {
@@ -648,17 +651,17 @@ fn parse_source(
 }
 
 /// The global configuration folder, as the CLI lays it out
-/// (crates/haarness-cli/src/layout.rs): `$HAARNESS_DATA_DIR/config`, an absolute
-/// `$HAARNESS_HOME/config`, then `$XDG_CONFIG_HOME/haarness` or
-/// `~/.config/haarness` on every OS. The platform's application folder
+/// (crates/haarness-cli/src/layout.rs): `$PENGBY_DATA_DIR/config`, an absolute
+/// `$PENGBY_HOME/config`, then `$XDG_CONFIG_HOME/pengby` or
+/// `~/.config/pengby` on every OS. The platform's application folder
 /// (`~/Library/Application Support/dev.haarness.haarness` on macOS) is not read:
 /// the CLI copied its workflows here once, and a workflow deleted here must not
 /// come back from there.
 fn global_config_dir(env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    if let Some(root) = env("HAARNESS_DATA_DIR").filter(|root| !root.is_empty()) {
+    if let Some(root) = brand::env_from(env, "PENGBY_DATA_DIR").filter(|root| !root.is_empty()) {
         return Some(PathBuf::from(root).join("config"));
     }
-    if let Some(root) = env("HAARNESS_HOME")
+    if let Some(root) = brand::env_from(env, "PENGBY_HOME")
         .map(PathBuf::from)
         .filter(|root| root.is_absolute())
     {
@@ -674,7 +677,7 @@ fn global_config_dir(env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> 
                 .find(|home| !home.is_empty())
                 .map(|home| PathBuf::from(home).join(".config"))
         })
-        .map(|base| base.join("haarness"))
+        .map(|base| brand::app_folder(&base))
 }
 
 fn workflow_project_directories(workspace: &Path) -> Vec<PathBuf> {
@@ -1266,32 +1269,44 @@ mod tests {
         let home = absolute("/home/a");
         assert_eq!(
             global_config_dir(&env(&[("HOME", "/home/a")])),
-            Some(home.join(".config/haarness"))
+            Some(home.join(".config/pengby"))
         );
         assert_eq!(
             global_config_dir(&env(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "/xdg")])),
-            Some(absolute("/xdg").join("haarness"))
+            Some(absolute("/xdg").join("pengby"))
         );
         // A relative XDG_CONFIG_HOME is ignored, as the XDG rules say.
         assert_eq!(
             global_config_dir(&env(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "xdg")])),
-            Some(home.join(".config/haarness"))
+            Some(home.join(".config/pengby"))
         );
+        assert_eq!(
+            global_config_dir(&env(&[("HOME", "/home/a"), ("PENGBY_HOME", "/opt/h")])),
+            Some(absolute("/opt/h").join("config"))
+        );
+        assert_eq!(
+            global_config_dir(&env(&[
+                ("PENGBY_HOME", "/opt/h"),
+                ("PENGBY_DATA_DIR", "/d")
+            ])),
+            Some(absolute("/d").join("config"))
+        );
+        // The former names of the variables, where the new ones are not set.
         assert_eq!(
             global_config_dir(&env(&[("HOME", "/home/a"), ("HAARNESS_HOME", "/opt/h")])),
             Some(absolute("/opt/h").join("config"))
         );
         assert_eq!(
             global_config_dir(&env(&[
-                ("HAARNESS_HOME", "/opt/h"),
-                ("HAARNESS_DATA_DIR", "/d")
+                ("HAARNESS_DATA_DIR", "/old"),
+                ("PENGBY_DATA_DIR", "/d")
             ])),
             Some(absolute("/d").join("config"))
         );
         // Windows shells set USERPROFILE and no HOME.
         assert_eq!(
             global_config_dir(&env(&[("USERPROFILE", "/users/a")])),
-            Some(absolute("/users/a").join(".config/haarness"))
+            Some(absolute("/users/a").join(".config/pengby"))
         );
         assert_eq!(global_config_dir(&env(&[])), None);
     }

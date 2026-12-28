@@ -35,7 +35,7 @@ const XAI_SCOPE: &str = "openid profile email offline_access grok-cli:access api
 const XAI_DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 /// GitHub serves its full Copilot model catalog only to integrations it has
 /// approved; a token from an unapproved OAuth app sees a few legacy models.
-/// Haarness's own app (`Ov23lilZNELsCtpaodR6`, haarness organization) takes
+/// Pengby's own app (`Ov23lilZNELsCtpaodR6`, pengby organization) takes
 /// over here once GitHub approves it.
 const COPILOT_CLIENT_ID: &str = "Ov23li8tweQw6odWQebz";
 const COPILOT_DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
@@ -68,7 +68,7 @@ pub enum AuthError {
     /// The file holds something other than saved keys. The next save keeps a
     /// copy of it beside it and starts a new file.
     #[error(
-        "the saved provider keys in {} are damaged ({source}). Connect a provider again to start a new file; Haarness keeps a copy of this one beside it",
+        "the saved provider keys in {} are damaged ({source}). Connect a provider again to start a new file; Pengby keeps a copy of this one beside it",
         path.display()
     )]
     Decode {
@@ -122,12 +122,12 @@ pub enum TypedCredential {
         /// The addresses the key was saved for, each as scheme, host, port
         /// and path (see [`key_address`]): a provider a project's
         /// configuration defines is sent the key only at one of them or
-        /// below it. `None` on a key an earlier Haarness saved, before it
+        /// below it. `None` on a key an earlier Pengby saved, before it
         /// recorded addresses; empty on one saved for no address in
         /// particular.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         addresses: Option<Vec<String>>,
-        /// Set on a key an earlier Haarness saved while the addresses it was
+        /// Set on a key an earlier Pengby saved while the addresses it was
         /// used at are still being looked for (see [`CredentialStore::record_addresses`]):
         /// `addresses` then holds the ones found so far.
         #[serde(
@@ -176,7 +176,7 @@ impl Credential {
         Self::api_found(key, addresses, false)
     }
 
-    /// An API key an earlier Haarness saved, with the addresses found for it
+    /// An API key an earlier Pengby saved, with the addresses found for it
     /// so far, and whether more are still to be looked for.
     #[must_use]
     pub fn api_found(key: String, addresses: Vec<String>, pending: bool) -> Self {
@@ -188,7 +188,7 @@ impl Credential {
         })
     }
 
-    /// Whether this is an API key an earlier Haarness saved whose addresses
+    /// Whether this is an API key an earlier Pengby saved whose addresses
     /// are not all known yet: none recorded, or some found while the rest
     /// are still looked for.
     #[must_use]
@@ -205,7 +205,7 @@ impl Credential {
     }
 
     /// The addresses an API key was saved for; `None` for a key an earlier
-    /// Haarness saved and for a sign-in.
+    /// Pengby saved and for a sign-in.
     #[must_use]
     pub fn addresses(&self) -> Option<&[String]> {
         match self {
@@ -426,7 +426,7 @@ impl CredentialStore {
     /// has only its own.
     pub fn set_api_key(&self, provider: &str, key: &str, url: Option<&str>) -> AuthResult<()> {
         self.update(provider, |current| {
-            // The same key an earlier Haarness saved stays looked for, so
+            // The same key an earlier Pengby saved stays looked for, so
             // the projects that used it before still get it.
             let same = current.filter(|current| current.api_key() == Some(key));
             let pending = same.as_ref().is_some_and(Credential::addresses_pending);
@@ -491,7 +491,7 @@ impl CredentialStore {
         Ok(true)
     }
 
-    /// Record addresses found for API keys an earlier Haarness saved: each
+    /// Record addresses found for API keys an earlier Pengby saved: each
     /// id of `found` names the key that was looked for and the addresses its
     /// definitions give. They are added to that key while it is still looked
     /// for, also when it was saved again since (the same key, connected in
@@ -737,19 +737,19 @@ impl Default for OpenAiOAuthConfig {
     fn default() -> Self {
         // The issuer and callback port can be pointed at a fixture so the
         // browser and device flows are testable end to end without OpenAI.
-        let issuer = std::env::var("HAARNESS_OPENAI_OAUTH_ISSUER")
+        let issuer = haarness_protocol::brand::env("PENGBY_OPENAI_OAUTH_ISSUER")
             .ok()
             .map(|value| value.trim().trim_end_matches('/').to_owned())
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| OPENAI_ISSUER.into());
-        let callback_port = std::env::var("HAARNESS_OPENAI_OAUTH_CALLBACK_PORT")
+        let callback_port = haarness_protocol::brand::env("PENGBY_OPENAI_OAUTH_CALLBACK_PORT")
             .ok()
             .and_then(|value| value.trim().parse().ok())
             .unwrap_or(OPENAI_CALLBACK_PORT);
         // A debug build can send ChatGPT requests to a fixture too, so the
         // backend's refusals (a plan's usage limit) are testable end to end; a
         // release build always talks to ChatGPT.
-        let codex_endpoint = std::env::var("HAARNESS_OPENAI_CODEX_ENDPOINT")
+        let codex_endpoint = haarness_protocol::brand::env("PENGBY_OPENAI_CODEX_ENDPOINT")
             .ok()
             .filter(|_| cfg!(debug_assertions))
             .map(|value| value.trim().trim_end_matches('/').to_owned())
@@ -1506,7 +1506,7 @@ async fn answer_callback(
             let _ = respond(
                 stream,
                 "400 Bad Request",
-                &error_page("This is not the sign-in Haarness started."),
+                &error_page("This is not the sign-in Pengby started."),
             )
             .await;
             None
@@ -1586,12 +1586,12 @@ async fn respond(mut stream: TcpStream, status: &str, body: &str) -> AuthResult<
 }
 
 fn success_page() -> String {
-    "<!doctype html><meta charset=utf-8><title>Haarness connected</title><style>body{background:#0b0d10;color:#e8eaed;font:16px system-ui;display:grid;place-items:center;min-height:100vh;margin:0}main{padding:32px;background:#15181d;border-radius:12px}b{color:#45d483}</style><main><b>ChatGPT connected.</b><p>You can close this window and return to Haarness.</p></main>".into()
+    "<!doctype html><meta charset=utf-8><title>Pengby connected</title><style>body{background:#0b0d10;color:#e8eaed;font:16px system-ui;display:grid;place-items:center;min-height:100vh;margin:0}main{padding:32px;background:#15181d;border-radius:12px}b{color:#45d483}</style><main><b>ChatGPT connected.</b><p>You can close this window and return to Pengby.</p></main>".into()
 }
 
 fn error_page(error: &str) -> String {
     format!(
-        "<!doctype html><meta charset=utf-8><title>Haarness sign-in failed</title><style>body{{background:#0b0d10;color:#e8eaed;font:16px system-ui;display:grid;place-items:center;min-height:100vh;margin:0}}main{{padding:32px;background:#15181d;border-radius:12px}}b{{color:#ff6b6b}}</style><main><b>Sign-in failed.</b><p>{}</p></main>",
+        "<!doctype html><meta charset=utf-8><title>Pengby sign-in failed</title><style>body{{background:#0b0d10;color:#e8eaed;font:16px system-ui;display:grid;place-items:center;min-height:100vh;margin:0}}main{{padding:32px;background:#15181d;border-radius:12px}}b{{color:#ff6b6b}}</style><main><b>Sign-in failed.</b><p>{}</p></main>",
         error
             .replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -2405,7 +2405,7 @@ mod tests {
             Some("key-b")
         );
         // A key saved for no address in particular, and one an earlier
-        // Haarness saved, go to no project's provider.
+        // Pengby saved, go to no project's provider.
         store.set_api_key("spare", "key-c", None).unwrap();
         store
             .set("older", &Credential::api("key-d".into()))

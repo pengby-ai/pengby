@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -8,10 +8,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { stopChatHome } from "./fixtures/chat-home";
 
-// Icons live on Haarness Cloud's public host. The catalog fixture names that
+// Icons live on Pengby Cloud's public host. The catalog fixture names that
 // host as its web origin, and the app's own requests to it are answered here,
 // so nothing reaches production.
-const ICONS = "https://haarness.ai/api/v1/marketplace/fixture-icons";
+const ICONS = "https://pengby.com/api/v1/marketplace/fixture-icons";
 // A dark mark on a transparent ground, as many vendor logos are, and an
 // avatar that fills its square.
 const MARK = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><path d="M32 6 58 52H6Z" fill="#111"/><circle cx="32" cy="38" r="8" fill="#fff"/></svg>`;
@@ -20,7 +20,7 @@ const AVATAR = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" v
 test("Marketplace and plugin settings install, disable and remove a scoped resource", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "haarness-desktop-marketplace-")));
   const workspace = join(root, "project");
-  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   const id = randomUUID(), versionId = randomUUID();
   const resource = { id, kind: "mcp", slug: "desktop-proof", name: "Desktop proof", visibility: "private", summary: "Marketplace fixture", iconUrl: `${ICONS}/proof.svg`, publisher: { slug: "fixture", displayName: "Fixture" } };
   // One icon that does not load, one from another host (left out by the
@@ -38,15 +38,15 @@ test("Marketplace and plugin settings install, disable and remove a scoped resou
   });
   await new Promise<void>((done) => catalog.listen(0, "127.0.0.1", done));
   const address = catalog.address() as { port: number };
-  const env = { ...process.env, HOME: join(root, "home"), HAARNESS_HOME: join(root, "home"), HAARNESS_DATA_DIR: join(root, "state"), HAARNESS_DESKTOP_DATA: join(root, "desktop"), HAARNESS_BIN: binary, HAARNESS_TEST_PROVIDER: "1", HAARNESS_DESKTOP_TEST: "1", HAARNESS_CLOUD_API_URL: `http://127.0.0.1:${address.port}`, HAARNESS_CLOUD_WEB_ORIGIN: "https://haarness.ai" };
+  const env = { ...process.env, HOME: join(root, "home"), HAARNESS_HOME: join(root, "home"), HAARNESS_DATA_DIR: join(root, "state"), HAARNESS_DESKTOP_DATA: join(root, "desktop"), HAARNESS_BIN: binary, HAARNESS_TEST_PROVIDER: "1", HAARNESS_DESKTOP_TEST: "1", HAARNESS_CLOUD_API_URL: `http://127.0.0.1:${address.port}`, HAARNESS_CLOUD_WEB_ORIGIN: "https://pengby.com" };
   delete (env as NodeJS.ProcessEnv).ELECTRON_RUN_AS_NODE;
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
-  let client: Haarness | undefined;
+  let client: Pengby | undefined;
   try {
     for (const path of [workspace, env.HOME, env.HAARNESS_DESKTOP_DATA]) await mkdir(path, { recursive: true });
     await writeFile(join(env.HAARNESS_DESKTOP_DATA, "desktop.json"), JSON.stringify({ preferences: {}, recent: [], values: {}, credentials: {} }));
     const endpoint = JSON.parse(execFileSync(binary, ["--workspace", workspace, "desktop"], { env, input: '{"action":"connect"}', encoding: "utf8", timeout: 120000 }));
-    client = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+    client = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
     app = await electron.launch({ args: ["."], env, timeout: 120000 });
     const page = await app.firstWindow();
     // Answered as images. Unlike answers from the network, which the app's
@@ -162,7 +162,7 @@ test("Plugin settings list Git marketplaces with Update and an automatic update 
   // An address too long for its row on every system: macOS keeps temporary
   // folders deep down, Linux right under /tmp.
   const bare = join(root, "a-team-repository-kept-in-a-folder-whose-name-alone-nearly-fills-the-row", "upstream.git");
-  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   const env = { ...process.env, HOME: join(root, "home"), HAARNESS_HOME: join(root, "home"), HAARNESS_DATA_DIR: join(root, "state"), HAARNESS_DESKTOP_DATA: join(root, "desktop"), HAARNESS_BIN: binary, HAARNESS_TEST_PROVIDER: "1", HAARNESS_DESKTOP_TEST: "1", HAARNESS_CLOUD_API_URL: "http://127.0.0.1:9" };
   delete (env as NodeJS.ProcessEnv).ELECTRON_RUN_AS_NODE;
   const git = (cwd: string, ...args: string[]) =>

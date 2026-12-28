@@ -56,7 +56,7 @@ fn internal_agent(name: &str) -> bool {
 pub(super) fn ensure_user_agent(name: &str) -> Result<()> {
     anyhow::ensure!(
         !internal_agent(name),
-        "This agent is managed internally by Haarness."
+        "This agent is managed internally by Pengby."
     );
     Ok(())
 }
@@ -369,15 +369,15 @@ impl ManagementService {
             }
             "list" => {
                 let requested = optional_scope(input)?;
-                let local_root = self.skill_root(Scope::Local);
-                let global_root = self.skill_root(Scope::Global);
+                let local_roots = self.skill_roots(Scope::Local);
+                let global_roots = self.skill_roots(Scope::Global);
                 let infos = self.skills.discover().await.map_err(core_error)?;
                 let mut values = Vec::new();
                 for info in infos {
                     let path = PathBuf::from(&info.path);
-                    let scope = if path.starts_with(&local_root) {
+                    let scope = if local_roots.iter().any(|root| path.starts_with(root)) {
                         Some(Scope::Local)
-                    } else if path.starts_with(&global_root) {
+                    } else if global_roots.iter().any(|root| path.starts_with(root)) {
                         Some(Scope::Global)
                     } else {
                         None
@@ -545,9 +545,14 @@ impl ManagementService {
                 let mut values = Vec::new();
                 let mut managed = BTreeSet::new();
                 for scope in scopes(requested) {
-                    for target in markdown_files(&self.agent_root(scope)) {
+                    let files = self.agent_roots(scope).into_iter().flat_map(|root| {
+                        markdown_files(&root)
+                            .into_iter()
+                            .map(move |target| (root.clone(), target))
+                    });
+                    for (root, target) in files {
                         let name = target
-                            .strip_prefix(self.agent_root(scope))
+                            .strip_prefix(&root)
                             .unwrap_or(&target)
                             .with_extension("")
                             .to_string_lossy()
@@ -692,7 +697,11 @@ impl ManagementService {
                 let mut values = Vec::new();
                 let mut managed = BTreeSet::new();
                 for scope in scopes(requested) {
-                    for root in plugin_directories(&self.plugin_root(scope)) {
+                    for root in self
+                        .plugin_roots(scope)
+                        .iter()
+                        .flat_map(|root| plugin_directories(root))
+                    {
                         let name = plugin_manifest_name(&root).unwrap_or_else(|| {
                             root.file_name()
                                 .unwrap_or_default()
@@ -884,14 +893,9 @@ impl ManagementService {
                     // overrides: listed, never changed in place.
                     let base = crate::layout::SystemFolder::for_workspace(&self.workspace);
                     for file in base.iter().flat_map(|base| {
-                        [
-                            "opencode.jsonc",
-                            "opencode.json",
-                            "haarness.jsonc",
-                            "haarness.json",
-                        ]
-                        .into_iter()
-                        .filter_map(|name| base.entry(name))
+                        crate::layout::CONFIG_JSON
+                            .into_iter()
+                            .filter_map(|name| base.entry(name))
                     }) {
                         for (name, entry) in mcp_entries(&file).unwrap_or_default() {
                             if configured.contains(&name) {
@@ -1084,8 +1088,12 @@ impl ManagementService {
                 let mut values = Vec::new();
                 let mut managed = BTreeSet::new();
                 for scope in scopes(requested) {
-                    let root = self.command_root(scope);
-                    for target in markdown_files(&root) {
+                    let files = self.command_roots(scope).into_iter().flat_map(|root| {
+                        markdown_files(&root)
+                            .into_iter()
+                            .map(move |target| (root.clone(), target))
+                    });
+                    for (root, target) in files {
                         let name = target
                             .strip_prefix(&root)
                             .unwrap_or(&target)
@@ -1663,27 +1671,30 @@ impl ManagementService {
         }
     }
 
-    fn command_root(&self, scope: Scope) -> PathBuf {
+    /// The folders that hold what `scope` keeps in `kind`, the one new files
+    /// go to first: a project may have a folder under each of its names.
+    fn scope_roots(&self, scope: Scope, kind: &str) -> Vec<PathBuf> {
         match scope {
-            Scope::Local => self.workspace.join(".haarness").join("commands"),
-            Scope::Global => self
-                .paths
-                .config
-                .parent()
-                .unwrap_or(Path::new("."))
-                .join("commands"),
+            Scope::Local => haarness_protocol::brand::project_folders(&self.workspace)
+                .map(|folder| folder.join(kind))
+                .to_vec(),
+            Scope::Global => vec![self.paths.config_dir().join(kind)],
         }
+    }
+
+    fn command_roots(&self, scope: Scope) -> Vec<PathBuf> {
+        self.scope_roots(scope, "commands")
     }
 
     fn command_path(&self, name: &str, scope: Scope) -> Result<PathBuf> {
         validate_command_name(name)?;
-        let mut path = name
-            .split('/')
-            .fold(self.command_root(scope), |path, part| {
+        existing_or_first(&self.command_roots(scope), |root| {
+            let mut path = name.split('/').fold(root.to_path_buf(), |path, part| {
                 path.join(part.replace(':', "%3A"))
             });
-        path.set_extension("md");
-        Ok(path)
+            path.set_extension("md");
+            Ok(path)
+        })
     }
 
     fn resolve_command(&self, name: &str, scope: Option<Scope>) -> Result<(PathBuf, Scope)> {
@@ -1741,52 +1752,47 @@ impl ManagementService {
         Ok(index)
     }
 
-    fn skill_root(&self, scope: Scope) -> PathBuf {
+    fn skill_roots(&self, scope: Scope) -> Vec<PathBuf> {
         match scope {
-            Scope::Local => self.workspace.join(".haarness").join("skills"),
-            Scope::Global => self.paths.skills.clone(),
+            Scope::Local => self.scope_roots(scope, "skills"),
+            Scope::Global => vec![self.paths.skills.clone()],
         }
     }
 
     fn skill_path(&self, name: &str, scope: Scope) -> Result<PathBuf> {
-        Ok(managed_name_path(&self.skill_root(scope), name)?.join("SKILL.md"))
+        existing_or_first(&self.skill_roots(scope), |root| {
+            Ok(managed_name_path(root, name)?.join("SKILL.md"))
+        })
     }
 
     fn resolve_skill(&self, name: &str, scope: Option<Scope>) -> Result<(PathBuf, Scope)> {
         resolve_scoped(scope, |scope| self.skill_path(name, scope), "skill", name)
     }
 
-    fn agent_root(&self, scope: Scope) -> PathBuf {
-        match scope {
-            Scope::Local => self.workspace.join(".haarness").join("agents"),
-            Scope::Global => self
-                .paths
-                .config
-                .parent()
-                .unwrap_or(Path::new("."))
-                .join("agents"),
-        }
+    fn agent_roots(&self, scope: Scope) -> Vec<PathBuf> {
+        self.scope_roots(scope, "agents")
     }
 
     fn agent_path(&self, name: &str, scope: Scope) -> Result<PathBuf> {
-        let mut path = managed_name_path(&self.agent_root(scope), name)?;
-        path.set_extension("md");
-        Ok(path)
+        existing_or_first(&self.agent_roots(scope), |root| {
+            let mut path = managed_name_path(root, name)?;
+            path.set_extension("md");
+            Ok(path)
+        })
     }
 
     fn resolve_agent(&self, name: &str, scope: Option<Scope>) -> Result<(PathBuf, Scope)> {
         resolve_scoped(scope, |scope| self.agent_path(name, scope), "agent", name)
     }
 
-    fn plugin_root(&self, scope: Scope) -> PathBuf {
-        match scope {
-            Scope::Local => self.workspace.join(".haarness/plugins/local"),
-            Scope::Global => self.paths.config_dir().join("plugins/local"),
-        }
+    fn plugin_roots(&self, scope: Scope) -> Vec<PathBuf> {
+        self.scope_roots(scope, "plugins/local")
     }
 
     fn plugin_path(&self, name: &str, scope: Scope) -> Result<PathBuf> {
-        managed_name_path(&self.plugin_root(scope), name)
+        existing_or_first(&self.plugin_roots(scope), |root| {
+            managed_name_path(root, name)
+        })
     }
 
     fn resolve_plugin(&self, name: &str, scope: Option<Scope>) -> Result<(PathBuf, Scope)> {
@@ -1807,7 +1813,7 @@ impl ManagementService {
         }
         if let Some((file, _)) = system_mcp_entry(&self.workspace, name) {
             bail!(
-                "MCP server '{name}' comes from the system folder ({}), which Haarness does not change; turn it off instead",
+                "MCP server '{name}' comes from the system folder ({}), which Pengby does not change; turn it off instead",
                 file.display()
             );
         }
@@ -1868,7 +1874,7 @@ impl ManagementService {
     }
 }
 
-/// Whether `path` is in the system folder (`HAARNESS_SYSTEM_CONFIG_DIR`), whose
+/// Whether `path` is in the system folder (`PENGBY_SYSTEM_CONFIG_DIR`), whose
 /// definitions are listed with a `system` scope and never changed in place.
 fn in_system_folder(path: &Path) -> bool {
     crate::layout::system_config_dir().is_some_and(|base| {
@@ -2117,6 +2123,19 @@ fn create_scope(input: &Value) -> Result<Scope> {
 
 fn scopes(scope: Option<Scope>) -> Vec<Scope> {
     scope.map_or_else(|| vec![Scope::Local, Scope::Global], |scope| vec![scope])
+}
+
+/// `path` in the first of `roots` where it exists, else in the first of them.
+fn existing_or_first(
+    roots: &[PathBuf],
+    path: impl Fn(&Path) -> Result<PathBuf>,
+) -> Result<PathBuf> {
+    let mut paths = roots
+        .iter()
+        .map(|root| path(root))
+        .collect::<Result<Vec<_>>>()?;
+    let found = paths.iter().position(|path| path.exists()).unwrap_or(0);
+    Ok(paths.swap_remove(found))
 }
 
 fn resolve_scoped(
@@ -3274,7 +3293,7 @@ mod tests {
         let skills: Arc<dyn SkillRegistry> = Arc::new(FilesystemSkillRegistry::new(vec![
             (root.join("plugin/skills"), true),
             (paths.skills.clone(), true),
-            (workspace.join(".haarness/skills"), true),
+            (workspace.join(".pengby/skills"), true),
         ]));
         let mcp = Arc::new(NativeMcpRegistry::with_auth_dir(data.join("mcp-oauth")));
         let service =
@@ -3324,7 +3343,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let target = workspace.join(".haarness/skills/guide/SKILL.md");
+        let target = workspace.join(".pengby/skills/guide/SKILL.md");
         let detail = service
             .skill(&json!({"action":"get","name":"guide","scope":"local"}))
             .await
@@ -3479,7 +3498,7 @@ mod tests {
         // keeps every byte, with or without a replacement body.
         let broken =
             "---\ndescription: Broken\nallowed-tools:\n  - Bash(git commit: *)\n---\nBody\n";
-        // Joined as Haarness joins them, so the paths it reports match on Windows too.
+        // Joined as Pengby joins them, so the paths it reports match on Windows too.
         let command = workspace
             .join(".haarness")
             .join("commands")
@@ -4154,7 +4173,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// Desktop names the servers its connection runs; those Haarness cannot
+    /// Desktop names the servers its connection runs; those Pengby cannot
     /// edit (a plugin's, or set outside the person's files) are read-only,
     /// while one in another file of the same scope is edited where it is.
     #[tokio::test]
@@ -4294,7 +4313,7 @@ mod tests {
     #[test]
     fn remote_control_qr_codes_are_square_with_finder_patterns() {
         let rows = ui::qr_rows(
-            "https://haarness.ai/app/remote/sessions/0199f2d4-5a1b-7c3d-8e4f-a0b1c2d3e4f5",
+            "https://pengby.com/app/remote/sessions/0199f2d4-5a1b-7c3d-8e4f-a0b1c2d3e4f5",
         );
         let size = rows.len();
         assert!(size >= 21 && (size - 21).is_multiple_of(4), "{size}");
@@ -4566,7 +4585,7 @@ mod tests {
             use haarness_core::KeyCheck;
             match key {
                 "sk-good" => KeyCheck::Accepted,
-                "sk-offline" => KeyCheck::Unchecked("Haarness could not reach Acme".into()),
+                "sk-offline" => KeyCheck::Unchecked("Pengby could not reach Acme".into()),
                 _ => KeyCheck::Rejected(Some("invalid x-api-key".into())),
             }
         }
@@ -4618,7 +4637,7 @@ mod tests {
         let offline = save("sk-offline").await.unwrap();
         assert_eq!(
             offline["data"]["warning"],
-            "Saved, but the key could not be checked: Haarness could not reach Acme. If chats then fail to authenticate, replace the key."
+            "Saved, but the key could not be checked: Pengby could not reach Acme. If chats then fail to authenticate, replace the key."
         );
         assert_eq!(offline["lines"][1], offline["data"]["warning"]);
         assert_eq!(stored().as_deref(), Some("sk-offline"));

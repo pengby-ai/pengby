@@ -11,7 +11,7 @@ import { stopChatHome } from "./fixtures/chat-home";
  * language: a tool is "Apply patch", never its name "apply_patch", and the
  * installed catalog follows a change of language like every other row.
  */
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const letters = "abcdefghijklmnopqrstuvwxyz".split("");
 /** An identifier written as words joined by underscores. */
 const snake = /[\p{L}\p{N}]_[\p{L}\p{N}]/u;

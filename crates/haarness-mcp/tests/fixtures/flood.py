@@ -1,4 +1,4 @@
-"""MCP stdio fixture whose replies can pass Haarness's 64 MiB message limit.
+"""MCP stdio fixture whose replies can pass Pengby's 64 MiB message limit.
 
 `flood` starts its reply and writes FLOOD_MIB MiB (default 80) without ever ending the line, then waits, as a
 server stuck in a loop would. `big` answers with BIG_MIB MiB (default 20) of text in one ordinary message.

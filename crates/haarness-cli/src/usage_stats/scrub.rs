@@ -1,8 +1,8 @@
 //! What usage statistics keep of an error's words (docs/USAGE-STATISTICS.md):
-//! Haarness's own wording and the provider's, with what could name the
+//! Pengby's own wording and the provider's, with what could name the
 //! person, their computer or their work taken out first.
 //!
-//! Credentials go as Haarness's logs lose them ([`haarness_core::redact`]);
+//! Credentials go as Pengby's logs lose them ([`haarness_core::redact`]);
 //! then email addresses, paths, file names, private web addresses and hosts,
 //! IP addresses other than this computer's, long numbers (account and project
 //! numbers) and the names a person gave their own providers and models.
@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
-/// Domains of the services Haarness talks to: their addresses say which
+/// Domains of the services Pengby talks to: their addresses say which
 /// service failed and name nobody. Any other host is the person's own.
 const PUBLIC_DOMAINS: &[&str] = &[
     "amazonaws.com",
@@ -41,6 +41,7 @@ const PUBLIC_DOMAINS: &[&str] = &[
     "ollama.com",
     "openai.com",
     "openrouter.ai",
+    "pengby.com",
     "together.ai",
     "together.xyz",
     "x.ai",

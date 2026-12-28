@@ -1,3 +1,4 @@
+import { setting, settingPair } from "../environment";
 import { accountRequest, accountLogin, cancelAccountLogin, connectCloud, closeCloudConnections, billingState, startBillingWatch, stopBillingWatch } from "./account";
 import { createReviewStorage, type ReviewRequest } from "../review-drafts";
 import { browserLinkDestination } from "../browser-settings";
@@ -23,6 +24,7 @@ import { createAttachmentDraftStorage } from "./attachment-drafts";
 import { createSideChatStorage } from "./side-chat-storage";
 import { defaultScreenshotFolder, screenshotThumbnails } from "./screenshot-folder";
 import { listScreenshots, readListedScreenshots, type FileIdentity } from "./screenshot-files";
+import { isDeepLink, LINK_SCHEMES } from "../deep-link";
 import { createScreenshotIntents, createScreenshotListings, displayFolder, inputKind } from "../screenshots";
 import { terminalSockets } from "./terminal-sockets";
 import {
@@ -71,7 +73,7 @@ import { join, resolve, basename, sep, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import {
-  Haarness,
+  Pengby,
   attachments,
   type PtyConnection,
   type JsonValue,
@@ -121,29 +123,29 @@ import { contextMenuItems, systemSpellings, terminalMenuItems } from "./context-
 import { chatHomeFolder, chatHomePath, isChatHome } from "./chat-home";
 import { quietClosedSocketReads } from "./closed-socket-read";
 import { removalSurvivesFailedStart } from "./unlinked-worktree";
+import { settleAppData } from "./app-data";
 import { cliCacheFolder, daemonRunning } from "./daemon-record";
 
 // A connection that went away never interrupts with Electron's error dialog
 // (see closed-socket-read.ts); any other uncaught error still shows it.
 quietClosedSocketReads(process, (error) =>
   console.warn(
-    "Haarness ignored a read that reached a connection already closed; nothing was lost, and later ones are not logged.\n" +
+    "Pengby ignored a read that reached a connection already closed; nothing was lost, and later ones are not logged.\n" +
       error.stack,
   ),
 );
-if (process.env.HAARNESS_DESKTOP_DATA)
-  app.setPath("userData", resolve(process.env.HAARNESS_DESKTOP_DATA));
-app.setName("Haarness");
+settleAppData();
+const passwordStore = setting("PENGBY_DESKTOP_PASSWORD_STORE");
 // Playwright's loader for an unpackaged app appends --password-store=basic,
 // over any store on the command line, and the store refuses plain text for
 // remote-server credentials. A Linux test session that brings its own
 // unlocked keyring (scripts/linux-desktop-session.sh) names that store here.
 if (
   process.platform === "linux" &&
-  process.env.HAARNESS_DESKTOP_TEST === "1" &&
-  process.env.HAARNESS_DESKTOP_PASSWORD_STORE
+  setting("PENGBY_DESKTOP_TEST") === "1" &&
+  passwordStore
 )
-  app.commandLine.appendSwitch("password-store", process.env.HAARNESS_DESKTOP_PASSWORD_STORE);
+  app.commandLine.appendSwitch("password-store", passwordStore);
 let initialized = false;
 let quitting = false;
 // Pending startup work can resume while Electron destroys web contents. Creating
@@ -198,12 +200,12 @@ let uiSession: Awaited<ReturnType<typeof createUiSession>> | undefined;
 const windows = new Set<BrowserWindow>();
 const subscriptions = new Map<
   string,
-  { owner: number; client: Haarness; connection: string }
+  { owner: number; client: Pengby; connection: string }
 >();
 // Test runs never share usage statistics. Every server and CLI process
 // inherits this.
-if (process.env.HAARNESS_DESKTOP_TEST === "1" && process.env.HAARNESS_TELEMETRY === undefined)
-  process.env.HAARNESS_TELEMETRY = "0";
+if (setting("PENGBY_DESKTOP_TEST") === "1" && setting("PENGBY_TELEMETRY") === undefined)
+  Object.assign(process.env, settingPair("PENGBY_TELEMETRY", "0"));
 const commandOwners = new Map<string, number>();
 /** Side questions whose answers are still coming, by the id their window gave them. */
 const sideQuestions = new Map<string, { owner: number; abort: AbortController }>();
@@ -241,14 +243,14 @@ const answerers = terminalAnswers();
 // End-to-end tests end terminal sockets as a server or network outage does,
 // and keep the outage going by refusing new ones while
 // `haarnessTerminalOutage` is set.
-if (process.env.HAARNESS_DESKTOP_TEST === "1")
+if (setting("PENGBY_DESKTOP_TEST") === "1")
   Object.assign(globalThis, {
     haarnessTerminalSockets: terminals,
     haarnessTerminalOutage: false,
     haarnessTerminalKeyboard: terminalKeyboard,
   });
 const terminalOutage = () =>
-  process.env.HAARNESS_DESKTOP_TEST === "1" &&
+  setting("PENGBY_DESKTOP_TEST") === "1" &&
   (globalThis as { haarnessTerminalOutage?: boolean }).haarnessTerminalOutage === true;
 /** Whether a terminal socket still takes input. The SDK keeps its WebSocket
  * to itself; while that cannot be read, the socket counts as open. */
@@ -268,20 +270,17 @@ const nativeHelper = app.isPackaged
   : resolve(here, "../../resources/haarness-voice");
 const voice = createVoiceInput((locale) =>
   launchVoice(
-    process.env.HAARNESS_DESKTOP_TEST === "1" &&
-      process.env.HAARNESS_VOICE_TEST_HELPER
-      ? process.env.HAARNESS_VOICE_TEST_HELPER
-      : nativeHelper,
+    (setting("PENGBY_DESKTOP_TEST") === "1" && setting("PENGBY_VOICE_TEST_HELPER")) || nativeHelper,
     locale,
   ),
 );
 const spellings = systemSpellings(process.platform === "darwin" ? nativeHelper : undefined);
-// Windows and Linux start the app with a clicked haarness:// link as an
+// Windows and Linux start the app with a clicked pengby:// link as an
 // argument (macOS sends open-url instead); hold it until a window can open it.
 let pendingLink: string | undefined =
   process.platform === "darwin"
     ? undefined
-    : process.argv.find((arg) => arg.startsWith("haarness://"));
+    : process.argv.find(isDeepLink);
 /** Desktop updates (see updater.ts); undefined until the app is ready. */
 let updater: Updater | undefined;
 const updatesOff: UpdateState = { method: "off", status: "idle", checking: false };
@@ -298,7 +297,7 @@ const broadcast = (event: DesktopEvent) =>
  * start two connectors. */
 let accessQueue: Promise<unknown> = Promise.resolve();
 /**
- * Remote access: whether this whole computer can be reached from Haarness
+ * Remote access: whether this whole computer can be reached from Pengby
  * Cloud (the title bar's control). The chat home routes Cloud's requests to
  * every project, so this computer is reached even with no project open. A
  * change, and what starting Desktop restores, reaches every window.
@@ -307,7 +306,7 @@ let accessQueue: Promise<unknown> = Promise.resolve();
  * that starts before its network is up gets more tries, a minute apart. */
 function restoreRemoteAccess(attempt = 1) {
   void remoteAccess("restore").catch((error) => {
-    console.warn("Haarness remote access: could not restore: " + String(error));
+    console.warn("Pengby remote access: could not restore: " + String(error));
     if (attempt < 10) setTimeout(() => restoreRemoteAccess(attempt + 1), 60_000);
   });
 }
@@ -352,7 +351,7 @@ const notifications = createNotifications({
 const notificationWatches = new Map<
   string,
   {
-    client: Haarness;
+    client: Pengby;
     endpoint: string;
     auth: string;
     owner: number;
@@ -509,7 +508,7 @@ const serverUpgrades = upgradeWatcher({
       if (before.project) view.project = before.project;
       if (before.checkout) view.checkout = before.checkout;
       if (view.upgradePending) return;
-      console.info(`Haarness: ${before.workspace} now runs on this build's server`);
+      console.info(`Pengby: ${before.workspace} now runs on this build's server`);
       const watch = notificationWatches.get(id);
       if (watch) watchNotifications(id, watch.owner);
     });
@@ -532,7 +531,7 @@ function closeSubscriptions(connection: string) {
       item.client.close();
     }
 }
-/** The server each window shows. Another computer is reached through Haarness
+/** The server each window shows. Another computer is reached through Pengby
  * Cloud only while a window shows it: its projects' notification watches stop
  * when none does, and start again when one of its projects connects. */
 const shownServers = new Map<number, string>();
@@ -557,7 +556,7 @@ function closeCloud() {
   }
   return closed;
 }
-/** Your other computers are reached through Haarness Cloud with the
+/** Your other computers are reached through Pengby Cloud with the
  * account's sign-in, which only main holds. */
 const relay = createRelay((rejected) =>
   accountRequest({ action: "remote-auth", ...(rejected ? { rejected } : {}) }),
@@ -667,7 +666,7 @@ function handle(
         message = message.replaceAll(secret, "[redacted]");
         detail = detail.replaceAll(secret, "[redacted]");
       }
-      if (detail) console.warn(`Haarness: ${name} failed: ${detail}`);
+      if (detail) console.warn(`Pengby: ${name} failed: ${detail}`);
       return { ok: false, error: message.slice(0, 8000) };
     }
   });
@@ -999,9 +998,9 @@ function installHandlers() {
         label: z.string().optional(),
         trust: z.boolean().optional(),
         recent: z.string().optional(),
-        /** The folder came from a haarness:// link rather than the user's own choice. */
+        /** The folder came from a pengby:// link rather than the user's own choice. */
         deepLink: z.boolean().optional(),
-        /** The chat home ("This computer"): its folder is Haarness's own. */
+        /** The chat home ("This computer"): its folder is Pengby's own. */
         chatHome: z.literal(true).optional(),
       })
       .strict()
@@ -1130,7 +1129,7 @@ function installHandlers() {
       }
     }
     const home = !url && (await isChatHome(workspace!));
-    // A haarness:// link can name any folder. One already in the sidebar
+    // A pengby:// link can name any folder. One already in the sidebar
     // opens as it was saved; any other is confirmed first and opens with its
     // project configuration off, so a link can never start a folder's MCP
     // servers, hooks or extensions without the user choosing to trust it.
@@ -1169,6 +1168,7 @@ function installHandlers() {
     let auth: ServerAuth = input.password
       ? {
           type: "basic",
+          // What every version's server takes as its default username.
           username: input.username?.trim() || "haarness",
           password: input.password,
         }
@@ -1420,7 +1420,7 @@ function installHandlers() {
       if (!spec) throw new Error("Unknown file operation");
       // End-to-end tests hold a read of a path in `haarnessHeldReads` until
       // they let it go, and see the reads done in `haarnessReadLog`.
-      const test = process.env.HAARNESS_DESKTOP_TEST === "1" && action === "read";
+      const test = setting("PENGBY_DESKTOP_TEST") === "1" && action === "read";
       if (test) {
         const held = (globalThis as { haarnessHeldReads?: Set<string> }).haarnessHeldReads;
         while (held?.has(String(input.path))) await new Promise((done) => setTimeout(done, 20));
@@ -1784,7 +1784,7 @@ function installHandlers() {
           type: "question",
           message: say("Show your newest screenshots?"),
           detail: say(
-            "Haarness shows previews of the newest images in your screenshots folder so you can pick some to attach.",
+            "Pengby shows previews of the newest images in your screenshots folder so you can pick some to attach.",
           ),
           buttons: [say("Show screenshots"), say("Cancel")],
           defaultId: 0,
@@ -1879,7 +1879,7 @@ function installHandlers() {
     throw new Error("Unknown window action");
   });
   handle("external", (_, url: string) => shell.openExternal(external(url)));
-  // Haarness for Chrome is set up on this computer, whichever project is open.
+  // Pengby for Chrome is set up on this computer, whichever project is open.
   handle("chromeSetup", (_, action: unknown) =>
     chromeSetup(z.enum(["setup", "status"]).parse(action)),
   );
@@ -1909,7 +1909,7 @@ function installHandlers() {
   handle("remoteImage", (_, raw: unknown) =>
     fetchRemoteImage(raw, {
       hosts:
-        process.env.HAARNESS_DESKTOP_TEST === "1"
+        setting("PENGBY_DESKTOP_TEST") === "1"
           ? ((globalThis as { haarnessImageHosts?: Record<string, string> }).haarnessImageHosts ?? {})
           : {},
     }),
@@ -1962,8 +1962,8 @@ function installHandlers() {
 }
 /**
  * The system-wide shortcut (Settings → Keyboard shortcuts, off by default):
- * from another app it brings Haarness's last window to the front, and with
- * Haarness in front it hides it again (minimizes it outside macOS).
+ * from another app it brings Pengby's last window to the front, and with
+ * Pengby in front it hides it again (minimizes it outside macOS).
  */
 let registeredShortcut = "";
 /** The window whose Settings is recording a new global shortcut. */
@@ -2029,15 +2029,15 @@ function createWindow() {
     // Test runs keep windows hidden, except on Linux: X11 (and Xvfb in CI)
     // draws no frames for a window that was never shown, so every screenshot
     // and visual check would wait forever.
-    show: process.env.HAARNESS_DESKTOP_TEST !== "1" || process.platform === "linux",
+    show: setting("PENGBY_DESKTOP_TEST") !== "1" || process.platform === "linux",
     // macOS fits a window to its screen, and a CI runner's is 1024×768: test
     // runs keep the size they ask for, as a person's larger screen gives it.
-    enableLargerThanScreen: process.env.HAARNESS_DESKTOP_TEST === "1",
+    enableLargerThanScreen: setting("PENGBY_DESKTOP_TEST") === "1",
     width: state?.width ?? 1420,
     height: state?.height ?? 940,
     minWidth: 900,
     minHeight: 640,
-    title: "Haarness",
+    title: "Pengby",
     backgroundColor: windowBackground(),
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     trafficLightPosition: { x: 18, y: 17 },
@@ -2248,7 +2248,7 @@ function showContextMenu(
 ) {
   if (!items.length || win.isDestroyed()) return;
   const menu = Menu.buildFromTemplate(items);
-  if (process.env.HAARNESS_DESKTOP_TEST === "1") {
+  if (setting("PENGBY_DESKTOP_TEST") === "1") {
     const record = globalThis as { haarnessContextMenus?: Menu[] };
     (record.haarnessContextMenus ??= []).push(menu);
     return;
@@ -2267,7 +2267,7 @@ function menu() {
       ...(process.platform === "darwin"
         ? [
             {
-              label: t("Haarness"),
+              label: t("Pengby"),
               submenu: [
                 { label: t("About"), role: "about" as const },
                 { label: t("Check for updates") + "…", click: () => checkForUpdates() },
@@ -2280,11 +2280,11 @@ function menu() {
                   click: () => action("settings"),
                 },
                 { type: "separator" as const },
-                { label: t("Hide Haarness"), role: "hide" as const },
+                { label: t("Hide Pengby"), role: "hide" as const },
                 { label: t("Hide others"), role: "hideOthers" as const },
                 { label: t("Show all"), role: "unhide" as const },
                 { type: "separator" as const },
-                { label: t("Quit Haarness"), role: "quit" as const },
+                { label: t("Quit Pengby"), role: "quit" as const },
               ],
             },
           ]
@@ -2418,7 +2418,7 @@ function menu() {
           ...(process.platform === "darwin"
             ? []
             : [{ label: t("Check for updates") + "…", click: () => checkForUpdates() }]),
-          { label: t("About Haarness"), click: () => action("about") },
+          { label: t("About Pengby"), click: () => action("about") },
         ],
       },
     ]),
@@ -2452,22 +2452,23 @@ function doubleClickInterval() {
   return 500;
 }
 /**
- * Starts Desktop's updater (see updater.ts) against the Haarness release
- * service, `HAARNESS_RELEASE_URL` when set (HTTPS, or loopback HTTP for
+ * Starts Desktop's updater (see updater.ts) against the Pengby release
+ * service, `PENGBY_RELEASE_URL` when set (HTTPS, or loopback HTTP for
  * tests), as `install.sh` reads it. A development build stays off, except in
  * an end-to-end test that names the installed app it stands in for.
  */
 async function startUpdates() {
-  const test = process.env.HAARNESS_DESKTOP_TEST === "1" && !app.isPackaged;
+  const test = setting("PENGBY_DESKTOP_TEST") === "1" && !app.isPackaged;
   const install = await detectInstall({
     platform: process.platform,
     execPath: process.execPath,
     packaged: app.isPackaged,
     env: process.env,
-    testTarget: test ? process.env.HAARNESS_UPDATE_TARGET : undefined,
+    testTarget: test ? setting("PENGBY_UPDATE_TARGET") : undefined,
   });
-  let releaseUrl = "https://haarness.ai";
-  const configured = process.env.HAARNESS_RELEASE_URL?.trim();
+  let releaseUrl = "https://pengby.com";
+  const reopenLog = setting("PENGBY_UPDATE_REOPEN_LOG");
+  const configured = setting("PENGBY_RELEASE_URL")?.trim();
   if (configured)
     try {
       const url = new URL(configured);
@@ -2521,12 +2522,12 @@ async function startUpdates() {
           process.platform === "win32"
             ? {
                 bin: join(process.resourcesPath, "bin"),
-                records: join(cliCacheFolder(process.env, homedir()) ?? join(homedir(), ".cache", "haarness"), "workspaces"),
+                records: join(cliCacheFolder(process.env, homedir()) ?? join(homedir(), ".cache", "pengby"), "workspaces"),
                 app: process.execPath,
               }
             : undefined,
         // An end-to-end test notes the reopening instead of starting its stand-in app.
-        reopen: test && process.env.HAARNESS_UPDATE_REOPEN_LOG ? ["/usr/bin/touch", process.env.HAARNESS_UPDATE_REOPEN_LOG] : undefined,
+        reopen: test && reopenLog ? ["/usr/bin/touch", reopenLog] : undefined,
       });
     },
     openInstaller: (file) => openInstaller(file, app.getPath("downloads"), (path) => shell.openPath(path)),
@@ -2560,11 +2561,11 @@ async function quitToInstall() {
   }
   app.quit();
 }
-if (!process.env.HAARNESS_DESKTOP_TEST && !app.requestSingleInstanceLock())
+if (!setting("PENGBY_DESKTOP_TEST") && !app.requestSingleInstanceLock())
   app.quit();
 else {
   app.on("second-instance", (_, args) => {
-    const url = args.find((arg) => arg.startsWith("haarness://"));
+    const url = args.find(isDeepLink);
     if (url) pendingLink = url;
     const win = [...windows][0];
     if (win) {
@@ -2596,7 +2597,7 @@ else {
       await load();
       if (quitting) return;
       // Made before the first window asks for it; checking starts later.
-      updaterMade = startUpdates().catch((error) => console.warn("Haarness update: could not start: " + String(error)));
+      updaterMade = startUpdates().catch((error) => console.warn("Pengby update: could not start: " + String(error)));
       installHandlers();
       startBillingWatch(state => broadcast({ kind: "menu", data: { action: "account-billing", state } }));
       menu();
@@ -2608,7 +2609,7 @@ else {
       restoreRemoteAccess();
       setupChromeOnLaunch();
       void updaterMade.then(() => updater?.start());
-      if (app.isPackaged) app.setAsDefaultProtocolClient("haarness");
+      if (app.isPackaged) for (const scheme of LINK_SCHEMES) app.setAsDefaultProtocolClient(scheme);
       // A plain quit during a logout or shutdown installs nothing.
       powerMonitor.on("shutdown", () => updater?.systemShutdown());
       powerMonitor.on("resume", () => {
@@ -2631,7 +2632,7 @@ else {
     })
     .catch((error) => {
       if (quitting) return;
-      dialog.showErrorBox("Haarness could not start", String(error));
+      dialog.showErrorBox("Pengby could not start", String(error));
       app.quit();
     });
   app.on("activate", () => {

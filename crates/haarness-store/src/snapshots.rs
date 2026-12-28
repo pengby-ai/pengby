@@ -1,6 +1,6 @@
 //! Content-addressed workspace snapshots in SQLite.
 //!
-//! A snapshot is a complete manifest of the files that Haarness is willing to
+//! A snapshot is a complete manifest of the files that Pengby is willing to
 //! manage. Hidden source files are included, gitignore rules are respected,
 //! and `.git` is never traversed. Large files remain in the manifest as
 //! unrestorable `omitted` entries instead of silently disappearing. So do
@@ -2172,7 +2172,7 @@ impl SqliteSnapshotStore {
 /// of the tool call that needed the checkpoint.
 fn removed_while_written() -> CoreError {
     CoreError::Storage(
-        "could not save the undo checkpoint: another Haarness process sharing this data \
+        "could not save the undo checkpoint: another Pengby process sharing this data \
          removed it as unfinished while it was being written; try again"
             .into(),
     )

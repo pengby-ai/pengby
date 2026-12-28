@@ -298,7 +298,7 @@ pub fn run_body(app: &App, run: &WorkflowRun, width: usize) -> Vec<Line> {
         let skipped = run.logs.len().saturating_sub(LOG_TAIL);
         if skipped > 0 {
             lines.push(line(
-                format!("… {skipped} earlier · haarness workflow logs shows them all"),
+                format!("… {skipped} earlier · pengby workflow logs shows them all"),
                 theme.hairline(),
             ));
         }
@@ -469,7 +469,7 @@ pub fn definition_body(app: &App, definition: &WorkflowDefinition, width: usize)
     }
 
     // Lint findings explain why a definition may behave unexpectedly, and
-    // Haarness already computes them at discovery time.
+    // Pengby already computes them at discovery time.
     if !definition.findings.is_empty() {
         lines.push(Line::empty());
         lines.push(section(

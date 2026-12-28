@@ -4,7 +4,7 @@
 - Always: a PermissionRequest hook told it may answer Always (with the pattern Always keeps and
   Claude Code's permission_suggestions) answers Always for `echo one`; `echo two` then runs without
   asking it or anyone. Its refusal of `ls -a` reaches the agent as a hook's, with its reason, and
-  the TUI shows it as "Refused by a hook" with that reason. An edit of Haarness's own config offers the hook no Always and still asks; the
+  the TUI shows it as "Refused by a hook" with that reason. An edit of Pengby's own config offers the hook no Always and still asks; the
   person's Reject reads to the agent as it always did.
 - Questions: a PreToolUse hook answers a known question; the agent gets the answer, nobody is asked,
   and the attached TUI shows "Answered by hook". Another question is left to the person, who answers
@@ -29,7 +29,7 @@ from e2e_env import clean_env
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-hook-answers-')).resolve()
-binary = str(pathlib.Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve())
+binary = str(pathlib.Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve())
 env = clean_env()
 env.update(HAARNESS_HOME=str(root / 'home'), HAARNESS_DATA_DIR=str(root / 'data'), HAARNESS_TEST_PROVIDER='1',
            HAARNESS_SERVER_TOKEN='', HAARNESS_SERVER_PASSWORD='')
@@ -243,7 +243,7 @@ tools=true
     t = chat.turn('!tool write ' + json.dumps({'path': 'haarness.json', 'content': '{}'}))
     pending = until(lambda: api(c, '/permissions'), 'config edit asks')[0]
     config_ask = entries('PermissionRequest')[-1]
-    check('an edit of Haarness config offers the hook no Always and still asks the person',
+    check('an edit of Pengby config offers the hook no Always and still asks the person',
           pending['permission'] == 'edit' and config_ask['allow_always'] is False and 'always_patterns' not in config_ask, config_ask)
     api(c, '/permissions/' + pending['permissionId'], {'decision': 'reject'})
     chat.finish(t)

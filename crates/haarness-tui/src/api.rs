@@ -42,7 +42,7 @@ fn review_error(error: reqwest::Error) -> anyhow::Error {
         );
     }
     if error.is_connect() {
-        return anyhow::anyhow!("cannot reach the Haarness server — is the daemon still running?");
+        return anyhow::anyhow!("cannot reach the Pengby server — is the daemon still running?");
     }
     if error.is_decode() {
         return anyhow::anyhow!("the server sent a review this client could not read: {error}");
@@ -113,8 +113,9 @@ impl ServerAuth {
         }
     }
     pub fn basic(username: &str, password: &str) -> Result<Self> {
+        // The default a server of any version takes.
         let username = if username.trim().is_empty() {
-            "haarness"
+            haarness_protocol::brand::FORMER_COMMAND
         } else {
             username.trim()
         };
@@ -195,13 +196,13 @@ struct ApiEndpoint {
 
 impl ApiEndpoint {
     fn new(server: &str, auth: ServerAuth) -> Result<Self> {
-        let url = url::Url::parse(server).context("invalid Haarness server URL")?;
+        let url = url::Url::parse(server).context("invalid Pengby server URL")?;
         if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-            anyhow::bail!("Haarness server URL must use http or https and include a host");
+            anyhow::bail!("Pengby server URL must use http or https and include a host");
         }
         if !url.username().is_empty() || url.password().is_some() {
             anyhow::bail!(
-                "Haarness server URL must not contain credentials; use --username and --password"
+                "Pengby server URL must not contain credentials; use --username and --password"
             );
         }
         let mut headers = HeaderMap::new();
@@ -251,7 +252,7 @@ pub struct ApiClient {
     server_restarter: Option<ServerRestarter>,
     upload_attachments: bool,
     local_workspace_switching: bool,
-    /// `haarness --yolo`: approve this client's own requests, never the
+    /// `pengby --yolo`: approve this client's own requests, never the
     /// server's (see [`ApiClient::with_auto_approve`]).
     auto_approve: bool,
     /// A person is at this client and can stop what it starts (see
@@ -368,7 +369,7 @@ fn compatible_server_info(
     info: &haarness_protocol::ServerInfo,
     expected_workspace: Option<&str>,
 ) -> bool {
-    info.name == "haarness"
+    haarness_protocol::brand::is_own_server(&info.name)
         && info.schema_version == haarness_protocol::SCHEMA_VERSION
         && info
             .capabilities
@@ -433,7 +434,7 @@ impl ApiClient {
 
     /// Whether the server's files are on this computer: true for a local
     /// server this client started or found and for one at a loopback
-    /// address; false through Haarness Cloud or at any other address, even
+    /// address; false through Pengby Cloud or at any other address, even
     /// when the same paths happen to exist here.
     #[must_use]
     pub(crate) fn files_on_this_computer(&self) -> bool {
@@ -454,7 +455,7 @@ impl ApiClient {
         self
     }
 
-    /// `haarness --yolo` for one terminal: every turn this client starts
+    /// `pengby --yolo` for one terminal: every turn this client starts
     /// approves its own requests once (`autoApprove`), and the TUI answers
     /// the rest in the conversation it shows. The server stays as it was, so
     /// other chats keep asking and nothing is approved after the TUI closes
@@ -473,7 +474,7 @@ impl ApiClient {
     /// A person is at this client (the terminal UI, an editor over ACP) and
     /// can stop the turns it starts: its messages and commands say so
     /// (`attended`), and their `!` snippets then run without the shell
-    /// deadline. `haarness run` and other scripts leave it off.
+    /// deadline. `pengby run` and other scripts leave it off.
     #[must_use]
     pub fn attended(mut self) -> Self {
         self.attended = true;
@@ -483,7 +484,7 @@ impl ApiClient {
     /// This client shows the chat's background work and follows it up (the
     /// terminal UI): its messages and commands say so (`followsBackground`),
     /// so an agent's shell command that runs long moves to the background
-    /// instead of holding the reply. `haarness run` and other scripts leave
+    /// instead of holding the reply. `pengby run` and other scripts leave
     /// it off, and their commands stay in the foreground as before.
     #[must_use]
     pub fn follows_background(mut self) -> Self {
@@ -510,7 +511,7 @@ impl ApiClient {
 
     /// Whether this client sends the files it attaches itself, read from
     /// this computer, as data URLs, and to a server reached directly or to
-    /// another computer through Haarness Cloud's relay; otherwise the server
+    /// another computer through Pengby Cloud's relay; otherwise the server
     /// reads an attached path from its own disk.
     #[must_use]
     pub fn uploads(&self) -> crate::media::Uploads {
@@ -607,7 +608,7 @@ impl ApiClient {
     pub async fn reach_server(&self) -> Result<haarness_protocol::ServerInfo> {
         let unanswered = match self.info().await {
             Ok(info) if compatible_server_info(&info, None) => return Ok(info),
-            Ok(_) => anyhow::anyhow!("{} is not a Haarness server", self.endpoint().base),
+            Ok(_) => anyhow::anyhow!("{} is not a Pengby server", self.endpoint().base),
             Err(error) => error,
         };
         if let Some(info) = self.rediscover_endpoint(None).await {
@@ -618,7 +619,7 @@ impl ApiClient {
         };
         let credentials = restart()
             .await
-            .context("Haarness could not start the project's server again")?;
+            .context("Pengby could not start the project's server again")?;
         if !self.endpoint().matches(&credentials) {
             self.replace_endpoint(ApiEndpoint::new(&credentials.server, credentials.auth)?);
         }
@@ -689,7 +690,7 @@ impl ApiClient {
     }
 
     /// `GET /v1/browser/hosts`: the browsers connected to this server through
-    /// Haarness for Chrome, with each one's tab count for `thread`, and how
+    /// Pengby for Chrome, with each one's tab count for `thread`, and how
     /// agents may use Chrome. Polled, so it gives up quickly.
     pub(crate) async fn browser_hosts(
         &self,
@@ -2403,7 +2404,7 @@ impl ApiClient {
     }
 }
 
-/// A request the Haarness server refused. It reads as the server's own
+/// A request the Pengby server refused. It reads as the server's own
 /// message (`invalid request: Unknown agent: nope`), not reqwest's status
 /// line, whose URL carries the daemon's port and record ids. Callers that
 /// branch on the outcome read `status` and `code`.
@@ -2485,7 +2486,7 @@ async fn checked_response(response: reqwest::Response) -> Result<reqwest::Respon
     let body = response
         .text()
         .await
-        .context("read Haarness API error response")?;
+        .context("read Pengby API error response")?;
     // `{"code", "message"}`, or the same inside `"error"`, as gateways write it.
     let value = serde_json::from_str::<serde_json::Value>(&body).ok();
     let record = value.as_ref().map(|value| {
@@ -2548,20 +2549,20 @@ async fn checked_response(response: reqwest::Response) -> Result<reqwest::Respon
     .into())
 }
 
-/// Whether a request to `url` (or a path) goes through Haarness Cloud's
+/// Whether a request to `url` (or a path) goes through Pengby Cloud's
 /// relay to another of your computers.
 fn relayed(url: &str) -> bool {
     url.contains("/remote-hosts/") || url.contains("/remote-sessions/")
 }
 
 /// Failures in plain words: the same words Desktop and the phones use.
-pub(crate) const COMPUTER_UNANSWERED: &str = "Your computer couldn't answer. Check that Haarness is open and up to date on it, then try again.";
+pub(crate) const COMPUTER_UNANSWERED: &str = "Your computer couldn't answer. Check that Pengby is open and up to date on it, then try again.";
 pub(crate) const COMPUTER_UNREACHABLE: &str =
-    "Your computer isn't reachable. Open Haarness on it, then try again.";
-pub(crate) const NOT_ANSWERING: &str = "Haarness isn't answering. Try again in a moment.";
+    "Your computer isn't reachable. Open Pengby on it, then try again.";
+pub(crate) const NOT_ANSWERING: &str = "Pengby isn't answering. Try again in a moment.";
 /// A server that has begun to shut down refused to start anything; sent
 /// again once it is back, the request goes through.
-pub(crate) const SHUTTING_DOWN: &str = "Haarness is shutting down. Send it again in a moment.";
+pub(crate) const SHUTTING_DOWN: &str = "Pengby is shutting down. Send it again in a moment.";
 const SERVER_FAILED: &str = "Something went wrong on our side. Try again in a moment.";
 const TOO_SLOW: &str = "This took too long. Try again in a moment.";
 const TOO_MANY: &str = "Too many requests. Wait a moment, then try again.";
@@ -2716,7 +2717,7 @@ fn unanswered_error(error: reqwest::Error) -> anyhow::Error {
         source = cause.source();
     }
     tracing::warn!(detail, "a request to the server got no answer");
-    // A server on this computer that does not answer is Haarness's, not the
+    // A server on this computer that does not answer is Pengby's, not the
     // internet's.
     let local = error.url().is_some_and(loopback);
     let message = if error.is_timeout() {
@@ -2829,8 +2830,8 @@ mod tests {
         assert_eq!(local.uploads(), Uploads::No);
         assert_eq!(local.with_attachment_uploads().uploads(), Uploads::Direct);
         for relayed in [
-            "https://haarness.ai/api/v1/remote-hosts/h1/runtime/v1/host/workspaces/w1",
-            "https://haarness.ai/api/v1/remote-sessions/s1/runtime",
+            "https://pengby.com/api/v1/remote-hosts/h1/runtime/v1/host/workspaces/w1",
+            "https://pengby.com/api/v1/remote-sessions/s1/runtime",
         ] {
             let client = ApiClient::new(relayed, "token")
                 .unwrap()
@@ -3152,7 +3153,7 @@ mod tests {
                 ("502 Bad Gateway", "upstream\n  went away"),
                 (
                     "502 Bad Gateway",
-                    r#"{"error":{"code":"project_server_unavailable","message":"This project's Haarness server is not reachable","retryable":true}}"#,
+                    r#"{"error":{"code":"project_server_unavailable","message":"This project's Pengby server is not reachable","retryable":true}}"#,
                 ),
                 (
                     "503 Service Unavailable",
@@ -3280,7 +3281,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(super::unanswered(&error));
-        // A server on this computer is Haarness's; one elsewhere needs the
+        // A server on this computer is Pengby's; one elsewhere needs the
         // connection checked.
         assert_eq!(format!("{error:#}"), super::NOT_ANSWERING);
         let error = ApiClient::new("http://unreachable.invalid", "test-token")
@@ -3340,7 +3341,7 @@ mod tests {
             words(
                 503,
                 Some("server_stopping"),
-                Some("Haarness is shutting down"),
+                Some("Pengby is shutting down"),
                 false
             ),
             Some(super::SHUTTING_DOWN)
@@ -3367,7 +3368,7 @@ mod tests {
             words(
                 401,
                 Some("unauthorized"),
-                Some("Sign in to Haarness again."),
+                Some("Sign in to Pengby again."),
                 true
             ),
             None
@@ -3681,7 +3682,7 @@ mod tests {
         let error = format!("{:#}", stranded.reach_server().await.unwrap_err());
         assert_eq!(
             error,
-            "Haarness could not start the project's server again: the data folder is read-only"
+            "Pengby could not start the project's server again: the data folder is read-only"
         );
         let requests = server.await.unwrap();
         assert!(

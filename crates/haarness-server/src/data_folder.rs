@@ -18,7 +18,7 @@ pub fn use_data_folder(folder: PathBuf) {
 }
 
 /// The data folder: the one named with [`use_data_folder`], else
-/// `$HAARNESS_DATA_DIR/data`, else `$HAARNESS_HOME/data`, else the app's own
+/// `$PENGBY_DATA_DIR/data`, else `$PENGBY_HOME/data`, else the app's own
 /// data folder. A test binary never gets the app's own: it would write into
 /// the data folder of the person running the tests, so it gets one of its
 /// own in the system temp folder, one per test process.
@@ -28,25 +28,28 @@ pub fn data_folder() -> Option<PathBuf> {
         return Some(folder.clone());
     }
     let absolute = |name: &str| {
-        std::env::var_os(name)
+        haarness_protocol::brand::env_os(name)
             .map(PathBuf::from)
             .filter(|root| root.is_absolute())
     };
-    if let Some(root) = std::env::var_os("HAARNESS_DATA_DIR") {
+    if let Some(root) = haarness_protocol::brand::env_os("PENGBY_DATA_DIR") {
         return Some(PathBuf::from(root).join("data"));
     }
-    // HAARNESS_HOME keeps everything under one folder.
-    if let Some(root) = absolute("HAARNESS_HOME") {
+    // PENGBY_HOME keeps everything under one folder.
+    if let Some(root) = absolute("PENGBY_HOME") {
         return Some(root.join("data"));
     }
     if test_binary() {
         return Some(haarness_protocol::test_folder().join("data"));
     }
-    directories::ProjectDirs::from("dev", "haarness", "haarness")
-        .map(|project| project.data_local_dir().to_owned())
+    let folder = |project: directories::ProjectDirs| project.data_local_dir().to_owned();
+    Some(haarness_protocol::brand::adopted(
+        directories::ProjectDirs::from("ai", "pengby", "pengby").map(folder)?,
+        directories::ProjectDirs::from("dev", "haarness", "haarness").map(folder)?,
+    ))
 }
 
-/// Names a data folder holds once Haarness has kept its files there: what
+/// Names a data folder holds once Pengby has kept its files there: what
 /// tells one of its own from a folder of the person's that only has the
 /// same name (`--data-dir ~` makes `~/data` the data folder). Only Unix
 /// narrows a folder.
@@ -85,7 +88,7 @@ pub fn private_data_folder(folder: &Path) -> std::io::Result<()> {
 /// Narrows the folder the server keeps saved output and preview versions in
 /// ([`data_folder`]) as [`private_data_folder`] narrows the data folder:
 /// without `--data-dir` it need not be that one (on a Mac it is the app's
-/// Application Support folder, the data folder `~/.local/share/haarness`).
+/// Application Support folder, the data folder `~/.local/share/pengby`).
 pub fn keep_data_folder_private() {
     if let Some(folder) = data_folder() {
         narrow_kept_folder(&folder);
@@ -93,7 +96,7 @@ pub fn keep_data_folder_private() {
 }
 
 /// Takes the group's and others' access away from `folder` when it already
-/// holds Haarness's files ([`KEPT`]); a folder that holds none of them, or
+/// holds Pengby's files ([`KEPT`]); a folder that holds none of them, or
 /// is another user's, is left as it is.
 fn narrow_kept_folder(folder: &Path) {
     #[cfg(unix)]
@@ -216,8 +219,8 @@ mod tests {
     #[test]
     fn a_test_never_resolves_the_persons_own_data_folder() {
         assert!(test_binary());
-        if std::env::var_os("HAARNESS_DATA_DIR").is_some()
-            || std::env::var_os("HAARNESS_HOME").is_some()
+        if haarness_protocol::brand::env_os("PENGBY_DATA_DIR").is_some()
+            || haarness_protocol::brand::env_os("PENGBY_HOME").is_some()
             || NAMED.get().is_some()
         {
             return;
@@ -364,8 +367,8 @@ mod tests {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
         }
 
-        /// A data folder Haarness makes is private; one already there is
-        /// narrowed only once it holds Haarness's files, and only masked:
+        /// A data folder Pengby makes is private; one already there is
+        /// narrowed only once it holds Pengby's files, and only masked:
         /// a folder its owner cannot write to stays so.
         #[test]
         fn a_data_folder_is_narrowed_only_once_it_holds_haarness_s_files() {

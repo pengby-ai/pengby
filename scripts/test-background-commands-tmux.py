@@ -36,7 +36,7 @@ import e2e_scratch  # noqa: E402
 from e2e_env import clean_env  # noqa: E402
 from e2e_tmux import pane_command  # noqa: E402
 
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 EVIDENCE = Path(os.environ.get("BACKGROUND_TUI_EVIDENCE", "/tmp/haarness-background-tui"))
 EVIDENCE.mkdir(parents=True, exist_ok=True)
 SOCKET = f"haarness-background-{os.getpid()}"

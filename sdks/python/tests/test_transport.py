@@ -3,7 +3,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
-from haarness_sdk import Haarness, AsyncHaarness, ApiError, TransportError, attachments
+from haarness_sdk import Pengby, AsyncPengby, ApiError, TransportError, attachments
 
 
 def test_media_twenty_mib_aggregate_boundary(tmp_path):
@@ -98,7 +98,7 @@ def endpoint():
 
 def test_sync_transport(endpoint):
     url, calls = endpoint
-    with Haarness(url, token="fixture") as client:
+    with Pengby(url, token="fixture") as client:
         client.load_skill("spaces /?#雪")
         assert "spaces%20%2F%3F%23%E9%9B%AA" in calls[-1][0]
         client.list_threads({"archived": False})
@@ -126,7 +126,7 @@ def test_sync_transport(endpoint):
 def test_async_transport(endpoint):
     async def scenario():
         url, calls = endpoint
-        async with AsyncHaarness(url, token="fixture") as client:
+        async with AsyncPengby(url, token="fixture") as client:
             await client.call_mcp_tool("fixture", "echo", None)
             assert calls[-1][2] == b"null"
             await client.upload_profile(b"\x00\xff")
@@ -150,7 +150,7 @@ def test_async_transport(endpoint):
 )
 def test_invalid_url(url):
     with pytest.raises(ValueError):
-        Haarness(url)
+        Pengby(url)
 
 
 def test_optional_password_auth(endpoint, monkeypatch):
@@ -158,10 +158,10 @@ def test_optional_password_auth(endpoint, monkeypatch):
 
     url, calls = endpoint
     monkeypatch.setenv("HAARNESS_SERVER_TOKEN", "ambient-token")
-    with Haarness(url, password="") as client:
+    with Pengby(url, password="") as client:
         client.load_skill("demo")
     assert "Authorization" not in calls[-1][1]
-    with Haarness(url, password="日本:secret") as client:
+    with Pengby(url, password="日本:secret") as client:
         client.load_skill("demo")
     assert (
         calls[-1][1]["Authorization"]
@@ -169,13 +169,13 @@ def test_optional_password_auth(endpoint, monkeypatch):
     )
 
     async def check():
-        async with AsyncHaarness(url, username="sam", password="secret") as client:
+        async with AsyncPengby(url, username="sam", password="secret") as client:
             await client.load_skill("demo")
 
     asyncio.run(check())
     assert calls[-1][1]["Authorization"] == "Basic c2FtOnNlY3JldA=="
     with pytest.raises(ValueError):
-        Haarness(url, username="bad:user", password="secret")
+        Pengby(url, username="bad:user", password="secret")
 
 
 @pytest.fixture
@@ -222,7 +222,7 @@ def test_a_silent_event_stream_is_lost_or_continues_from_its_cursor(silent_endpo
     from haarness_sdk import TransportError
 
     url, cursors = silent_endpoint
-    with Haarness(url, token="fixture") as client:
+    with Pengby(url, token="fixture") as client:
         seen = []
         with pytest.raises(TransportError, match="sent nothing for 0.3 s"):
             for event in client.events(after=10, idle_timeout=0.3):
@@ -234,7 +234,7 @@ def test_a_silent_event_stream_is_lost_or_continues_from_its_cursor(silent_endpo
     assert cursors == ["10", "11", "12"]
 
     async def scenario():
-        async with AsyncHaarness(url, token="fixture") as client:
+        async with AsyncPengby(url, token="fixture") as client:
             with pytest.raises(TransportError, match="sent nothing"):
                 async for _event in client.events(after=13, idle_timeout=0.3):
                     pass
@@ -267,7 +267,7 @@ def test_a_slow_consumer_is_not_the_servers_silence_and_the_limit_must_be_positi
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        with Haarness(f"http://127.0.0.1:{server.server_port}", token="fixture") as client:
+        with Pengby(f"http://127.0.0.1:{server.server_port}", token="fixture") as client:
             seen = []
             stream = client.events(idle_timeout=0.2)
             for event in stream:
@@ -300,7 +300,7 @@ def test_a_pty_ping_says_whether_the_server_answers():
 def test_streamed_side_questions(endpoint):
     url, calls = endpoint
     history = [{"question": "What?", "answer": "That."}]
-    with Haarness(url, token="fixture") as client:
+    with Pengby(url, token="fixture") as client:
         events = list(client.btw_stream("t/1", {"question": "Why?", "history": history}))
         assert [event["type"] for event in events] == ["delta", "delta", "done"]
         assert events[-1]["answer"] == "An answer"
@@ -310,7 +310,7 @@ def test_streamed_side_questions(endpoint):
             list(client.btw_stream("t", {"question": "half"}))
 
     async def scenario():
-        async with AsyncHaarness(url, token="fixture") as client:
+        async with AsyncPengby(url, token="fixture") as client:
             events = [event async for event in client.btw_stream("t", {"question": "Why?"})]
             assert events[-1] == {"type": "done", "answer": "An answer", "inputTokens": 7, "outputTokens": 3}
 
@@ -323,7 +323,7 @@ def test_chat_waits_five_minutes_whatever_else_is_passed_and_ends_before_the_cli
     seen = []
     done = {"id": "turn-1", "status": "completed"}
     if asynchronous:
-        client = AsyncHaarness("http://127.0.0.1:9", token="x")
+        client = AsyncPengby("http://127.0.0.1:9", token="x")
 
         async def start(id, body, options=None):
             return {"id": "turn-1"}
@@ -343,7 +343,7 @@ def test_chat_waits_five_minutes_whatever_else_is_passed_and_ends_before_the_cli
 
         asyncio.run(run())
     else:
-        client = Haarness("http://127.0.0.1:9", token="x")
+        client = Pengby("http://127.0.0.1:9", token="x")
         client.start_turn = lambda id, body, options=None: {"id": "turn-1"}
 
         def wait(turn_id, query, options=None):

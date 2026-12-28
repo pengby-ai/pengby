@@ -461,7 +461,7 @@ pub fn wrap_spans_with_tabs(
     lines
 }
 
-/// Paint an application selection over existing display cells. Haarness uses
+/// Paint an application selection over existing display cells. Pengby uses
 /// the theme's primary color for focused rows and selection, rather than a
 /// panel shade that can be identical to the ordinary surface. Wide glyphs are
 /// treated as indivisible cells so styling never splits their UTF-8 bytes.

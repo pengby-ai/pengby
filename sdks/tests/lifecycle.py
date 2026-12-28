@@ -7,14 +7,14 @@ from server import Fixture, ROOT, BINARY
 from haarness_sdk import (
     LocalServer,
     AsyncLocalServer,
-    Haarness,
-    AsyncHaarness,
+    Pengby,
+    AsyncPengby,
     TransportError,
 )
 
 with Fixture() as fixture:
     # Real in-flight timeout detaches the wait; it does not interrupt server work.
-    with Haarness(fixture.url, token=fixture.token) as client:
+    with Pengby(fixture.url, token=fixture.token) as client:
         thread = client.create_thread({"provider": "echo", "model": "echo-1"})
         turn = client.start_turn(
             thread["id"], {"requestId": str(uuid4()), "text": "::mdslow"}
@@ -32,7 +32,7 @@ with Fixture() as fixture:
         )
 
     async def live():
-        async with AsyncHaarness(fixture.url, token=fixture.token) as client:
+        async with AsyncPengby(fixture.url, token=fixture.token) as client:
             thread = await client.create_thread({"provider": "echo", "model": "echo-1"})
             cursor = (await client.info())["eventCursor"]
 

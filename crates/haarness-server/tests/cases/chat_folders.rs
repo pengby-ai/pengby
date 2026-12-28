@@ -1855,7 +1855,7 @@ async fn search_in_a_git_project_finds_files_committed_under_build_folder_names(
             "-c",
             "user.email=api@example.invalid",
             "-c",
-            "user.name=Haarness API Test",
+            "user.name=Pengby API Test",
             "-c",
             "commit.gpgsign=false",
             "commit",

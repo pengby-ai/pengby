@@ -302,7 +302,7 @@ async fn a_turn_no_client_says_a_person_can_stop_keeps_the_shell_deadline() {
     let fixture = Fixture::new();
     let (runtime, requests) = runtime(&fixture);
     let thread = echo_thread(&runtime).await.id;
-    // A script, Haarness Cloud's schedules, an older client: a plain turn.
+    // A script, Pengby Cloud's schedules, an older client: a plain turn.
     let turn = runtime
         .start_turn(thread, run_command("slow"))
         .await

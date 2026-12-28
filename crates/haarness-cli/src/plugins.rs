@@ -33,7 +33,7 @@ pub struct InstalledPlugin {
     pub enabled: bool,
     #[serde(default)]
     pub description: String,
-    /// A digest of the files Haarness installed, so an update can tell local
+    /// A digest of the files Pengby installed, so an update can tell local
     /// edits. Records from before it was kept have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<String>,
@@ -96,7 +96,7 @@ fn sources_file(data: &Path) -> PathBuf {
 pub struct MarketplaceSource {
     /// The Git address as registered (after `owner/repo` became a URL),
     /// ending in `#<ref>` when it follows that branch or tag instead of the
-    /// default branch. The ref stays in this one string so a Haarness from
+    /// default branch. The ref stays in this one string so a Pengby from
     /// before refs fails to fetch the address rather than following the
     /// default branch, and rewriting the file keeps it.
     pub source: String,
@@ -137,7 +137,7 @@ pub fn marketplace_sources(data: &Path) -> BTreeMap<String, MarketplaceSource> {
     read_map(&sources_file(data))
 }
 
-/// The folder Haarness clones a Git marketplace into. A marketplace whose
+/// The folder Pengby clones a Git marketplace into. A marketplace whose
 /// registered path is anywhere else is a folder on this computer.
 fn owned_clone(data: &Path, name: &str) -> PathBuf {
     plugins_root(data).join("marketplaces").join(name)
@@ -170,7 +170,7 @@ pub fn enabled_roots(data: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Only Haarness-managed plugin roots participate in runtime discovery.
+/// Only Pengby-managed plugin roots participate in runtime discovery.
 pub fn all_enabled_roots(
     data: &Path,
     config: &Path,
@@ -194,7 +194,9 @@ pub fn all_enabled_roots(
     roots.extend(local_plugin_roots(&config.join("plugins/local")));
     if trust_project {
         for directory in crate::layout::project_directories(workspace) {
-            roots.extend(local_plugin_roots(&directory.join(".haarness/plugins")));
+            for folder in haarness_protocol::brand::PROJECT_FOLDERS {
+                roots.extend(local_plugin_roots(&directory.join(folder).join("plugins")));
+            }
         }
     }
     roots.sort();
@@ -252,7 +254,7 @@ fn local_plugin_infos(root: &Path, scope: &str) -> Vec<PluginInfo> {
             marketplace: None,
             path: path.display().to_string(),
             enabled: !path.join(".haarness-disabled").exists(),
-            // Haarness never writes into the system folder: its plugins are
+            // Pengby never writes into the system folder: its plugins are
             // switched off or removed there.
             managed: scope != "system",
             description: manifest
@@ -291,8 +293,10 @@ fn resolve_local_plugin(
     workspace: &Path,
     name: &str,
 ) -> Option<PathBuf> {
+    let [project, other] = haarness_protocol::brand::project_folders(workspace);
     [
-        workspace.join(".haarness/plugins"),
+        project.join("plugins"),
+        other.join("plugins"),
         config.join("plugins/local"),
         data.join("plugins/local"),
     ]
@@ -382,12 +386,14 @@ pub fn plugin_infos(
         }
     }
     if project_config {
-        result.extend(local_plugin_infos(
-            &workspace.join(".haarness/plugins"),
-            "local",
-        ));
+        for folder in haarness_protocol::brand::PROJECT_FOLDERS {
+            result.extend(local_plugin_infos(
+                &workspace.join(folder).join("plugins"),
+                "local",
+            ));
+        }
     }
-    // Plugin inventory includes only Haarness-owned installations and roots.
+    // Plugin inventory includes only Pengby-owned installations and roots.
     result.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.source.cmp(&b.source)));
     result
 }
@@ -464,7 +470,7 @@ impl haarness_server::PluginRegistry for PluginService {
                     && !installed(&self.data).contains_key(&request.target)
                 {
                     bail!(
-                        "local plugin {} uses its source directory directly; refresh Haarness after editing it",
+                        "local plugin {} uses its source directory directly; refresh Pengby after editing it",
                         request.target
                     );
                 }
@@ -1242,7 +1248,7 @@ fn materialize_plugin_tree(source: &Path, destination: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Serializes changes to registered marketplaces across Haarness processes:
+/// Serializes changes to registered marketplaces across Pengby processes:
 /// a refresh swapping a clone, a registration, a setting. Never held while
 /// git runs.
 fn marketplaces_lock(data: &Path) -> Result<fs::File> {
@@ -1250,7 +1256,7 @@ fn marketplaces_lock(data: &Path) -> Result<fs::File> {
     crate::desktop::editor_lock(data, "plugin-marketplaces")
 }
 
-/// Serializes every change to `installed.json` across Haarness processes,
+/// Serializes every change to `installed.json` across Pengby processes,
 /// held only while it is read, changed and written (and a fetched plugin
 /// moved into place), never while git runs.
 fn installed_lock(data: &Path) -> Result<fs::File> {
@@ -1526,7 +1532,7 @@ impl MarketplaceRefresh {
     }
 }
 
-/// The recorded source of a marketplace Haarness cloned, or, for one with
+/// The recorded source of a marketplace Pengby cloned, or, for one with
 /// no record (registered before sources were recorded), what its clone
 /// says: its `origin` and the branch or tag it was made at.
 fn source_of(data: &Path, name: &str) -> Result<MarketplaceSource> {
@@ -1536,7 +1542,7 @@ fn source_of(data: &Path, name: &str) -> Result<MarketplaceSource> {
     let clone = owned_clone(data, name);
     let url = clone_address(&clone).with_context(|| {
         format!(
-            "{name} does not say where it was cloned from; register it again with `haarness plugin marketplace add <source>`"
+            "{name} does not say where it was cloned from; register it again with `pengby plugin marketplace add <source>`"
         )
     })?;
     Ok(MarketplaceSource {
@@ -1671,7 +1677,7 @@ pub fn marketplace_update(data: &Path, name: &str) -> Result<MarketplaceRefresh>
         recover_clone(data, name)?;
         let now_current = head_commit(&clone).ok();
         if now_current != current {
-            // Another Haarness replaced it meanwhile and updates its plugins.
+            // Another Pengby replaced it meanwhile and updates its plugins.
             let _ = fs::remove_dir_all(&staging);
             return Ok(MarketplaceRefresh {
                 commit: now_current,
@@ -1887,7 +1893,7 @@ fn git_source_url(object: &serde_json::Map<String, serde_json::Value>) -> Option
     }
 }
 
-/// Whether an installed plugin's files differ from what Haarness installed.
+/// Whether an installed plugin's files differ from what Pengby installed.
 /// A record from before digests were kept cannot tell, and counts as not.
 fn locally_modified(record: &InstalledPlugin) -> Result<bool> {
     match &record.digest {
@@ -2122,7 +2128,7 @@ fn programs(root: &Path) -> std::collections::BTreeSet<PathBuf> {
     found
 }
 
-/// A digest of a plugin's files as Haarness installs them: names, kinds,
+/// A digest of a plugin's files as Pengby installs them: names, kinds,
 /// contents and link targets, without `.git` or the disabled marker.
 fn plugin_tree_digest(root: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
@@ -2168,7 +2174,7 @@ pub fn marketplace_auto_update(
         .with_context(|| format!("unknown marketplace {name}; add it first"))?;
     if !is_owned_clone(data, name, &root) {
         bail!(
-            "{name} is a folder on this computer, which Haarness reads as it is; there is nothing to fetch"
+            "{name} is a folder on this computer, which Pengby reads as it is; there is nothing to fetch"
         );
     }
     let found = source_of(data, name)?;
@@ -2983,7 +2989,7 @@ mod tests {
                 Command::new("git")
                     .args([
                         "-c",
-                        "user.name=Haarness Test",
+                        "user.name=Pengby Test",
                         "-c",
                         "user.email=test@example.invalid"
                     ])
@@ -3097,7 +3103,7 @@ mod tests {
             vec!["add", "."],
             vec![
                 "-c",
-                "user.name=Haarness Test",
+                "user.name=Pengby Test",
                 "-c",
                 "user.email=test@example.invalid",
                 "commit",
@@ -3235,7 +3241,7 @@ mod tests {
             Command::new("git")
                 .args([
                     "-c",
-                    "user.name=Haarness Test",
+                    "user.name=Pengby Test",
                     "-c",
                     "user.email=test@example.invalid",
                 ])
@@ -3449,7 +3455,7 @@ mod tests {
             .concat(),
             "one",
         );
-        // As an older Haarness left it: a clone and marketplaces.json, no sidecar.
+        // As an older Pengby left it: a clone and marketplaces.json, no sidecar.
         let clone = owned_clone(&data, "team");
         git_clone(&upstream.url, &clone).unwrap();
         let folder = root.join("folder");
@@ -4117,7 +4123,7 @@ mod tests {
             &files(&[plugin_files("kit", "Release one")]),
             "release one",
         );
-        // As an older Haarness left it, written out by hand.
+        // As an older Pengby left it, written out by hand.
         let clone = owned_clone(&data, "team");
         git_clone(&upstream.url, &clone).unwrap();
         write_map(

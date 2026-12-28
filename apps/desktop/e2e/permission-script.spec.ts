@@ -13,7 +13,7 @@ let app: ElectronApplication, page: Page, root: string, project: string, env: Re
 // A project with the default rules (bash runs without asking), a folder
 // outside it, and the project the tests are in now.
 let plain: string, outside: string, current: string;
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const shots = process.env.HAARNESS_SCREENSHOTS;
 const errors: string[] = [];
 test.describe.configure({ mode: "serial" });

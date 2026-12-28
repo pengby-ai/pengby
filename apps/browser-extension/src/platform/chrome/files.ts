@@ -117,7 +117,7 @@ export function createFileInput(uploadsRoot: () => string | null): FileInput {
     async stage(files) {
       return files.map((file) => {
         if (!("path" in file) || !underRoot(file.path, uploadsRoot()))
-          throw new Error("Chrome can upload only files Haarness staged for this command. Try the upload again.");
+          throw new Error("Chrome can upload only files Pengby staged for this command. Try the upload again.");
         return file.path;
       });
     },

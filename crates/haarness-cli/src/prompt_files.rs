@@ -1,9 +1,9 @@
 //! Prompt files: `prompts/<name>.md` in the trusted folders, which replace,
-//! prepend to or append to Haarness's built-in prompts, and the `haarness
+//! prepend to or append to Pengby's built-in prompts, and the `pengby
 //! prompt` commands that list, show, customize and compare them.
 //!
 //! The trusted folders are the system configuration folder
-//! (`HAARNESS_SYSTEM_CONFIG_DIR`), then the global configuration folder, and
+//! (`PENGBY_SYSTEM_CONFIG_DIR`), then the global configuration folder, and
 //! nothing else: prompts are the agent's core instructions, so a project's
 //! folders, plugins and any file a link leads into the project are never read.
 //! A project adds its own instructions through `AGENTS.md`. See
@@ -75,7 +75,7 @@ pub fn scan(folders: &[Folder], workspace: &Path) -> Scan {
             Err(_) => {
                 scan.ignored.push(Ignored {
                     path: dir,
-                    message: "Haarness could not open this prompts folder.".into(),
+                    message: "Pengby could not open this prompts folder.".into(),
                 });
                 continue;
             }
@@ -102,7 +102,7 @@ fn read(
 ) -> std::result::Result<PromptFile, String> {
     if !held && crate::layout::real_path_within(path, project) {
         return Err(
-            "A link leads this file into the project, and Haarness never takes prompts from a project."
+            "A link leads this file into the project, and Pengby never takes prompts from a project."
                 .into(),
         );
     }
@@ -111,7 +111,7 @@ fn read(
         .and_then(|value| value.to_str())
         .unwrap_or_default();
     let name = PromptName::parse(stem).ok_or_else(|| {
-        format!("\"{stem}\" is not a prompt name. `haarness prompt list` shows the names.")
+        format!("\"{stem}\" is not a prompt name. `pengby prompt list` shows the names.")
     })?;
     let content = fs::read_to_string(path).map_err(|_| "The file could not be read.".to_owned())?;
     let (front, body) = haarness_core::definitions::markdown(&content)
@@ -182,14 +182,14 @@ pub enum PromptCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Print a prompt as Haarness sends it.
+    /// Print a prompt as Pengby sends it.
     Show {
-        /// Prompt name, from `haarness prompt list`.
+        /// Prompt name, from `pengby prompt list`.
         name: String,
     },
     /// Copy a built-in prompt into a prompt file you can edit.
     Customize {
-        /// Prompt name, from `haarness prompt list`.
+        /// Prompt name, from `pengby prompt list`.
         name: String,
         /// Folder to write prompts/<name>.md in (default: the global
         /// configuration folder).
@@ -199,9 +199,9 @@ pub enum PromptCommand {
         #[arg(long)]
         force: bool,
     },
-    /// Compare a prompt as Haarness sends it with its built-in text.
+    /// Compare a prompt as Pengby sends it with its built-in text.
     Diff {
-        /// Prompt name, from `haarness prompt list`.
+        /// Prompt name, from `pengby prompt list`.
         name: String,
     },
 }
@@ -248,7 +248,7 @@ pub fn run(config_dir: &Path, workspace: &Path, command: PromptCommand) -> Resul
             let read = folders.iter().any(|folder| same_folder(&folder.dir, &dir));
             if !read {
                 eprintln!(
-                    "Haarness does not read prompt files from {}. Set HAARNESS_SYSTEM_CONFIG_DIR to it, or leave out --dir.",
+                    "Pengby does not read prompt files from {}. Set PENGBY_SYSTEM_CONFIG_DIR to it, or leave out --dir.",
                     home(&dir)
                 );
             }
@@ -260,7 +260,7 @@ pub fn run(config_dir: &Path, workspace: &Path, command: PromptCommand) -> Resul
                 scan.files.iter().filter(|file| file.name == name).collect();
             if mine.is_empty() {
                 println!(
-                    "No prompt file changes {}: Haarness sends the built-in prompt.",
+                    "No prompt file changes {}: Pengby sends the built-in prompt.",
                     name.as_str()
                 );
                 return Ok(());
@@ -363,7 +363,7 @@ fn list(scan: &Scan, json_output: bool) -> Result<()> {
 fn warn_stale<'a>(files: impl Iterator<Item = &'a PromptFile>) {
     for file in files.filter(|file| file.is_stale()) {
         eprintln!(
-            "Warning: {} was written from an older built-in prompt ({}). Run `haarness prompt diff {}` to see what changed.",
+            "Warning: {} was written from an older built-in prompt ({}). Run `pengby prompt diff {}` to see what changed.",
             home(&file.path),
             file.written_from.as_deref().unwrap_or_default(),
             file.name.as_str()

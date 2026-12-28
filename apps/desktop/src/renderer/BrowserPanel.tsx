@@ -597,7 +597,7 @@ export function BrowserPanel(props: {
             <strong>{t("Browse alongside your work")}</strong>
             <p>
               {state.selected
-                ? t("Open a tab or ask Haarness to browse.")
+                ? t("Open a tab or ask Pengby to browse.")
                 : t("Open a tab now. It will follow you into your next chat.")}
             </p>
             {/* Without a chat, the line above already says tabs follow you. */}

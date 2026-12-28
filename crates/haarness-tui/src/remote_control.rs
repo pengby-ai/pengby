@@ -1,5 +1,5 @@
 //! `/remote-control`: continue this chat from a phone or any browser through
-//! Haarness Cloud. The server runs the connector and owns the state; this is
+//! Pengby Cloud. The server runs the connector and owns the state; this is
 //! the dialog that shows its link and QR code.
 //!
 //! Every request runs on a worker task. Starting a connector waits for Cloud
@@ -197,7 +197,7 @@ impl App {
                     match (request.action, share.state.as_str()) {
                         (Action::Start, "on" | "connecting") if !open => {
                             self.notice =
-                                "This chat is live in Haarness Cloud · /remote-control".into();
+                                "This chat is live in Pengby Cloud · /remote-control".into();
                         }
                         (Action::Stop, _) => {
                             self.notice = share.error.clone().unwrap_or_else(|| {
@@ -205,7 +205,7 @@ impl App {
                             });
                         }
                         (Action::View, "stopped") if was_live && !open => {
-                            self.notice = "Sharing was stopped from Haarness Cloud".into();
+                            self.notice = "Sharing was stopped from Pengby Cloud".into();
                         }
                         _ => {}
                     }
@@ -304,7 +304,7 @@ impl App {
         }
     }
 
-    /// Called when a Haarness Cloud sign-in finishes. True when the dialog
+    /// Called when a Pengby Cloud sign-in finishes. True when the dialog
     /// asked for it and sharing has resumed.
     pub(crate) fn resume_remote_control(&mut self, client: &ApiClient) -> bool {
         if !std::mem::take(&mut self.remote.resume_after_sign_in) {

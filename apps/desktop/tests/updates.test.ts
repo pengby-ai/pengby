@@ -28,7 +28,7 @@ test("versions compare as SemVer, and a malformed one never looks newer", () => 
 const artifact = (extra: Record<string, unknown> = {}) => ({
   id: "01a1749d-c93a-7799-b748-a5ea95867f25",
   os: "macos",
-  url: "https://dl.haarness.ai/releases/01a1749d-c93a-7799-b748-a5ea95867f25/Haarness-0.1.6-mac-arm64.zip",
+  url: "https://dl.pengby.com/releases/01a1749d-c93a-7799-b748-a5ea95867f25/Haarness-0.1.6-mac-arm64.zip",
   arch: "arm64",
   file: "Haarness-0.1.6-mac-arm64.zip",
   kind: "zip",
@@ -46,7 +46,7 @@ test("the release service's manifest gives the Desktop release and only complete
     answer({
       tag: "v0.1.6",
       version: "0.1.6",
-      notes_url: "https://haarness.ai/changelog#0.1.6",
+      notes_url: "https://pengby.com/changelog#0.1.6",
       artifacts: [
         artifact(),
         artifact({ kind: "dmg", file: "Haarness-0.1.6-mac-arm64.dmg" }),
@@ -63,7 +63,7 @@ test("the release service's manifest gives the Desktop release and only complete
     }),
   );
   assert.equal(release?.version, "0.1.6");
-  assert.equal(release?.notesUrl, "https://haarness.ai/changelog#0.1.6");
+  assert.equal(release?.notesUrl, "https://pengby.com/changelog#0.1.6");
   assert.deepEqual(
     release?.artifacts.map((item) => item.kind),
     ["zip", "dmg"],

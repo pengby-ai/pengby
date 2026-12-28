@@ -1,6 +1,6 @@
-//! Computer use for Haarness agents: the `mac_*` tools let them look at this Mac's screen and operate its apps. The
+//! Computer use for Pengby agents: the `mac_*` tools let them look at this Mac's screen and operate its apps. The
 //! feature stays off until the person switches it on (Settings → Computer use in Desktop, `/mac` in the terminal UI,
-//! `haarness mac on`), and it is only offered on macOS, by a build with the helper, to the user signed in at the
+//! `pengby mac on`), and it is only offered on macOS, by a build with the helper, to the user signed in at the
 //! screen.
 //!
 //! Modules: [`helper`] drives the native process, [`settings`] stores the person's choices, [`policy`] knows the
@@ -39,19 +39,19 @@ pub struct Config {
     pub data_dir: PathBuf,
     /// The cache folder the embedded helper is unpacked into.
     pub cache_dir: PathBuf,
-    /// A helper to run instead of the embedded one (`HAARNESS_MAC_HELPER`): a development build or a test stand-in.
+    /// A helper to run instead of the embedded one (`PENGBY_MAC_HELPER`): a development build or a test stand-in.
     pub helper: Option<PathBuf>,
     /// Whether the person running this server is at the screen, when the caller knows (tests); `None` asks macOS.
     pub console: Option<bool>,
 }
 
-/// Why a change that gives agents more reach was refused: it came from a program Haarness started.
-pub const INSIDE_REFUSAL: &str = "Only you can give agents more reach on this Mac. This request came from a program Haarness started (an agent's command, a hook or a Haarness terminal), so nothing changed. Use Settings → Computer use, /mac, or haarness mac in a terminal of your own.";
+/// Why a change that gives agents more reach was refused: it came from a program Pengby started.
+pub const INSIDE_REFUSAL: &str = "Only you can give agents more reach on this Mac. This request came from a program Pengby started (an agent's command, a hook or a Pengby terminal), so nothing changed. Use Settings → Computer use, /mac, or pengby mac in a terminal of your own.";
 
-/// Why Resume was refused: it came from a program Haarness started, and only the person who paused ends the pause.
-pub const INSIDE_RESUME_REFUSAL: &str = "Only you can let a paused agent go on. This request came from a program Haarness started (an agent's command, a hook or a Haarness terminal), so the agent stays paused. Press Resume on the strip or in the chat.";
+/// Why Resume was refused: it came from a program Pengby started, and only the person who paused ends the pause.
+pub const INSIDE_RESUME_REFUSAL: &str = "Only you can let a paused agent go on. This request came from a program Pengby started (an agent's command, a hook or a Pengby terminal), so the agent stays paused. Press Resume on the strip or in the chat.";
 
-/// The field a server adds to a management request that came from a program Haarness started (see
+/// The field a server adds to a management request that came from a program Pengby started (see
 /// [`haarness_core::process_tree`]). Only `true` means anything, so a client cannot loosen the check by sending it.
 pub const INSIDE_FIELD: &str = "__insideHaarness";
 
@@ -431,7 +431,7 @@ impl Computer {
             tokio::select! {
                 () = cancel.cancelled() => return Err(HelperError::new("cancelled", "Stopped.")),
                 _ = renewal.tick() => {
-                    // Switched off in another process (`haarness mac off`): the waiting agent learns it from the caller.
+                    // Switched off in another process (`pengby mac off`): the waiting agent learns it from the caller.
                     if !self.store.get().enabled {
                         return Ok(true);
                     }
@@ -514,7 +514,7 @@ impl Computer {
         };
         let host = host_bundle.map(|bundle| {
             let name = if policy::matches(&bundle, "dev.haarness.desktop") || bundle == "com.github.Electron" {
-                Some("Haarness".to_owned())
+                Some("Pengby".to_owned())
             } else {
                 self.app_name(&bundle)
             };
@@ -625,13 +625,11 @@ impl Computer {
             .map_err(|error| format!("Saving the computer use settings failed: {error}."))
     }
 
-    /// Triggers macOS's own Accessibility and Screen Recording prompts for whichever app launched Haarness, then opens the
+    /// Triggers macOS's own Accessibility and Screen Recording prompts for whichever app launched Pengby, then opens the
     /// System Settings page of whichever permission is still missing.
     pub async fn request_permissions(&self) -> Result<(), String> {
         if !self.supported() {
-            return Err(
-                "Computer use needs macOS and a build of Haarness that includes it.".into(),
-            );
+            return Err("Computer use needs macOS and a build of Pengby that includes it.".into());
         }
         let state = self
             .helper
@@ -1014,7 +1012,7 @@ mod tests {
     #[tokio::test]
     async fn the_bar_s_words_outlast_a_restart() {
         let root = tempfile::tempdir().unwrap();
-        let words = json!({"usingApp": "Haarness が %@ で作業中", "pause": "一時停止"});
+        let words = json!({"usingApp": "Pengby が %@ で作業中", "pause": "一時停止"});
         computer(root.path())
             .manage(&json!({"action": "words", "bar": words}))
             .await

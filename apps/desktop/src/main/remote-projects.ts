@@ -35,7 +35,7 @@ async function hostRequest<T>(
   });
   if (response.status === 404)
     throw new Error(
-      "This server does not support remote project browsing yet. Update Haarness on the server; its current project remains available.",
+      "This server does not support remote project browsing yet. Update Pengby on the server; its current project remains available.",
     );
   if (!response.ok) throw await responseFailure(response);
   return response.json() as Promise<T>;
@@ -45,7 +45,7 @@ async function hostRequest<T>(
  * itself: the server's code and message. A request the server refused in
  * plain text (its file routes: "Path must be relative to the workspace")
  * keeps that sentence. Otherwise only the status, when the body is not
- * Haarness's (a proxy's text or page, nothing at all, any 5xx in plain
+ * Pengby's (a proxy's text or page, nothing at all, any 5xx in plain
  * text), or for a 401, whose "Authentication required" is the same for every
  * refused credential and never says that what was sent was refused. */
 export async function responseFailure(response: Response): Promise<ApiError> {

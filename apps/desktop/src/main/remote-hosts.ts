@@ -1,4 +1,5 @@
-import { ApiError, Haarness, type ServerAuth, type WorkspaceListResponse } from "@haarness/sdk";
+import { isPengbyServer } from "./daemon-record";
+import { ApiError, Pengby, type ServerAuth, type WorkspaceListResponse } from "@haarness/sdk";
 import type { Connection } from "../shared";
 import { failureMessage } from "../renderer/error-text";
 
@@ -14,7 +15,7 @@ export interface RelaySignIn {
 /** A host's projects as Desktop opens them through Cloud's relay. */
 export interface HostLocation {
   view: Connection;
-  client: Haarness;
+  client: Pengby;
   url: string;
   resolveAuth: () => Promise<ServerAuth>;
   fetch: typeof fetch;
@@ -26,7 +27,7 @@ export interface HostLocation {
  * bridge renews below five minutes, so a renewed token is never refused here. */
 const headroomMs = 3 * 60_000;
 
-/** Another of your computers, reached through Haarness Cloud's relay with
+/** Another of your computers, reached through Pengby Cloud's relay with
  * the account's own short-lived sign-in. One sign-in serves every host. */
 export function createRelay(signIn: (rejected?: string) => Promise<RelaySignIn>) {
   let current: (RelaySignIn & { until: number }) | undefined;
@@ -42,7 +43,7 @@ export function createRelay(signIn: (rejected?: string) => Promise<RelaySignIn>)
     pending ??= signIn(rejected)
       .then((value) => {
         const apiUrl = cloudOrigin(value.apiUrl);
-        if (typeof value.token !== "string" || !value.token) throw new Error("Sign in to Haarness to open your other computers.");
+        if (typeof value.token !== "string" || !value.token) throw new Error("Sign in to Pengby to open your other computers.");
         if (!handed.includes(value.token)) {
           handed.push(value.token);
           if (handed.length > 8) handed.shift();
@@ -123,7 +124,7 @@ export function cloudOrigin(value: string) {
     url.search ||
     url.hash
   )
-    throw new Error("Haarness Cloud must use HTTPS.");
+    throw new Error("Pengby Cloud must use HTTPS.");
   return url.href.replace(/\/+$/, "");
 }
 
@@ -140,12 +141,12 @@ export const hostLocationId = (host: string, workspace: string) =>
  * it everywhere, for the window to translate. */
 export function hostError(error: unknown, say: (key: string) => string): Error {
   if (error instanceof ApiError) {
-    if (error.status === 401) return new Error(say("Sign in to Haarness to open your other computers."));
+    if (error.status === 401) return new Error(say("Sign in to Pengby to open your other computers."));
     if (error.status === 403 || error.status === 404)
-      return new Error(say("This computer is not shared with your Haarness account anymore. Share it again with haarness remote enable on that computer."));
+      return new Error(say("This computer is not shared with your Pengby account anymore. Share it again with pengby remote enable on that computer."));
   }
-  if (error instanceof Error && /Sign in to Haarness|not signed in|NotLoggedIn/i.test(error.message))
-    return new Error(say("Sign in to Haarness to open your other computers."));
+  if (error instanceof Error && /Sign in to Pengby|not signed in|NotLoggedIn/i.test(error.message))
+    return new Error(say("Sign in to Pengby to open your other computers."));
   const message = failureMessage(error, { relay: true });
   if (error instanceof Error && message === error.message) return error;
   return new Error(message, { cause: error });
@@ -157,12 +158,12 @@ async function hostGateway<T>(
   relay: Relay,
   host: string,
   say: (key: string) => string,
-  call: (client: Haarness) => Promise<T>,
+  call: (client: Pengby) => Promise<T>,
 ): Promise<T> {
   const { apiUrl } = await relay.credential().catch((error) => {
     throw hostError(error, say);
   });
-  const client = new Haarness({ baseUrl: hostRuntime(apiUrl, host), fetch: relay.fetch, timeoutMs: 45_000 });
+  const client = new Pengby({ baseUrl: hostRuntime(apiUrl, host), fetch: relay.fetch, timeoutMs: 45_000 });
   try {
     return await call(client);
   } catch (error) {
@@ -204,7 +205,7 @@ export async function connectHost(
     throw hostError(error, say);
   });
   if (input.apiUrl && cloudOrigin(input.apiUrl) !== apiUrl)
-    throw new Error(say("Sign in to the Haarness Cloud this computer was opened from to open it again."));
+    throw new Error(say("Sign in to the Pengby Cloud this computer was opened from to open it again."));
   const runtime = hostRuntime(apiUrl, input.host);
   let workspace = input.workspace;
   let project = input.project;
@@ -224,7 +225,7 @@ export async function connectHost(
   }
   if (!workspace) throw new Error(say("Choose a project on that computer."));
   const url = `${runtime}/v1/host/workspaces/${encodeURIComponent(workspace)}`;
-  const client = new Haarness({ baseUrl: url, resolveAuth: relay.auth, fetch: relay.fetch, timeoutMs: 30_000 });
+  const client = new Pengby({ baseUrl: url, resolveAuth: relay.auth, fetch: relay.fetch, timeoutMs: 30_000 });
   let info;
   try {
     info = await client.info();
@@ -232,9 +233,9 @@ export async function connectHost(
     client.close();
     throw hostError(error, say);
   }
-  if (info.name !== "haarness" || info.schemaVersion !== "1") {
+  if (!isPengbyServer(info.name) || info.schemaVersion !== "1") {
     client.close();
-    throw new Error("Incompatible Haarness server");
+    throw new Error("Incompatible Pengby server");
   }
   const path = String(info.workspace);
   const view: Connection = {

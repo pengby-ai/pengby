@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 import httpx
 from websockets.sync.client import connect
 from websockets.asyncio.client import connect as WebSocketConnect
+from ._environment import setting
 from .transport import (
     Transport as RuntimeTransport,
     AsyncTransport as AsyncRuntimeTransport,
@@ -40,12 +41,18 @@ def response_value(
     return decode(response, binary)
 
 
-DEFAULT_CLOUD_URL = "https://haarness.ai"
+DEFAULT_CLOUD_URL = "https://pengby.com"
 
 
 def cloud_url(base_url: str | None) -> str:
-    """The Cloud to talk to: the one given, else ``HAARNESS_CLOUD_API_URL``, else Haarness Cloud, as the CLI does."""
-    return base_url or os.getenv("HAARNESS_CLOUD_API_URL") or DEFAULT_CLOUD_URL
+    """The Cloud to talk to: the one given, else ``PENGBY_CLOUD_API_URL``, else Pengby Cloud, as the CLI does."""
+    return base_url or setting("CLOUD_API_URL") or DEFAULT_CLOUD_URL
+
+
+def cloud_key() -> str:
+    """The credential the environment names: ``PENGBY_API_KEY``, else ``PENGBY_CLOUD_TOKEN``."""
+    key = setting("API_KEY")
+    return key if key is not None else setting("CLOUD_TOKEN") or ""
 
 
 class CloudBase:
@@ -90,7 +97,7 @@ class Transport(RuntimeTransport, CloudBase):
     ):
         super().__init__(
             cloud_url(base_url),
-            token=token if token is not None else os.getenv("HAARNESS_API_KEY", os.getenv("HAARNESS_CLOUD_TOKEN", "")),
+            token=token if token is not None else cloud_key(),
             timeout=timeout,
         )
         self.cloud_init(account_id, resolve_token)
@@ -201,7 +208,7 @@ class AsyncTransport(AsyncRuntimeTransport, CloudBase):
     ):
         super().__init__(
             cloud_url(base_url),
-            token=token if token is not None else os.getenv("HAARNESS_API_KEY", os.getenv("HAARNESS_CLOUD_TOKEN", "")),
+            token=token if token is not None else cloud_key(),
             timeout=timeout,
         )
         self.cloud_init(account_id, resolve_token)

@@ -20,7 +20,7 @@ try {
     ["environment opt-out", { env: { HAARNESS_DISABLE_PROJECT_CONFIG: "1" } }, false],
   ]) {
     const server = await LocalServer.start({
-      executable: resolve(process.env.HAARNESS_BIN ?? "target/debug/haarness"),
+      executable: resolve(process.env.HAARNESS_BIN ?? "target/debug/pengby"),
       workspace, dataDir, ...options,
       env: { HOME: root, HAARNESS_HOME: root, HAARNESS_TEST_PROVIDER: "1",
         HAARNESS_DISABLE_PROJECT_CONFIG: "0", ...options.env },

@@ -238,7 +238,7 @@ export function ManagementPanel(props: {
     return entry.confirm ? setConfirmation(entry) : void request({ ...input, ...draft });
   };
   return (
-    <section class="management-panel" classList={{ "router-connection-panel": view()?.title === "Connect Haarness Router" || view()?.title === "Router connected" }} aria-busy={busy()}>
+    <section class="management-panel" classList={{ "router-connection-panel": view()?.title === "Connect Pengby Router" || view()?.title === "Router connected" }} aria-busy={busy()}>
       <Show when={error()}>
         <ErrorNotice error={error()} />
       </Show>

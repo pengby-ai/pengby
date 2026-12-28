@@ -46,7 +46,7 @@ export function DiagnosticsSetting() {
   const description = () => {
     const current = status();
     if (!on() || !current)
-      return t("Records more detail in Haarness's logs for 30 minutes, then turns itself off.");
+      return t("Records more detail in Pengby's logs for 30 minutes, then turns itself off.");
     if (current.untilStopped) return t("On until stopped");
     const minutes = minutesLeft(current.until, now());
     return minutes <= 1
@@ -67,7 +67,7 @@ export function DiagnosticsSetting() {
     <>
       <Row
         title="Diagnostics"
-        description="This computer's Haarness logs as a zip, with known secrets removed, to share when something goes wrong."
+        description="This computer's Pengby logs as a zip, with known secrets removed, to share when something goes wrong."
       >
         <button type="button" onClick={() => app.run(exportLogs)}>
           {t("Export logs…")}

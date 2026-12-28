@@ -6,11 +6,15 @@ use std::{
 };
 const VERSION: &str = "0.5.9";
 fn main() {
-    println!("cargo:rerun-if-env-changed=HAARNESS_OPENTUI_ARCHIVE");
+    let given = ["PENGBY_OPENTUI_ARCHIVE", "HAARNESS_OPENTUI_ARCHIVE"]
+        .into_iter()
+        .inspect(|name| println!("cargo:rerun-if-env-changed={name}"))
+        .filter_map(env::var_os)
+        .find(|value| !value.is_empty());
     let target = env::var("TARGET").expect("Cargo provides TARGET");
     let asset =
         asset_for(&target).unwrap_or_else(|| panic!("unsupported OpenTUI target: {target}"));
-    let archive = if let Some(path) = env::var_os("HAARNESS_OPENTUI_ARCHIVE") {
+    let archive = if let Some(path) = given {
         PathBuf::from(path)
     } else {
         // Read the manifest directory when the script runs, not when it was

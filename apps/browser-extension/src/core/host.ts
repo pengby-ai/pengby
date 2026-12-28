@@ -116,7 +116,7 @@ export function createHost(options: HostOptions) {
   const publishing = new Set<string>();
 
   const control = { paused: false, stopped: false, focusedAt: 0 };
-  /** When Chrome or the user last closed a tab (not Haarness): see TAB_LOST_HOLD_MS. */
+  /** When Chrome or the user last closed a tab (not Pengby): see TAB_LOST_HOLD_MS. */
   let tabLostAt = -Infinity;
   /**
    * In the window the user is using, the agent may bring its tab forward only
@@ -378,7 +378,7 @@ export function createHost(options: HostOptions) {
     const server = servers.get(serverId);
     const workspace = server?.attached?.workspace ?? server?.workspace;
     if (!workspace) {
-      const outcome = failure(actionOf(message.command), new Error("Haarness for Chrome restarted. Call browser_tabs_list, then try again."));
+      const outcome = failure(actionOf(message.command), new Error("Pengby for Chrome restarted. Call browser_tabs_list, then try again."));
       bridge.send({ type: "to-server", server: serverId, message: { type: "result", id: message.id, outcome: encode(message.command, outcome) } });
       return;
     }
@@ -610,7 +610,7 @@ export function createHost(options: HostOptions) {
     void platform.session.set("refSeed", refSeed);
   }
 
-  /** The live tab, if it is still this chat's and a page Haarness may control. */
+  /** The live tab, if it is still this chat's and a page Pengby may control. */
   async function owned(entry: ThreadRecord, record: TabRecord): Promise<LiveTab> {
     const live = await platform.tabs.get(record.tabId);
     if (!live) {
@@ -851,7 +851,7 @@ export function createHost(options: HostOptions) {
     return true;
   }
 
-  /** The user dragged a tab into a chat's group: share it, if Haarness may use it. */
+  /** The user dragged a tab into a chat's group: share it, if Pengby may use it. */
   async function share(tab: LiveTab, groupId: number) {
     const entry = registry.byGroup(groupId);
     if (!entry || registry.owner(tab.id)) return;
@@ -926,7 +926,7 @@ export function createHost(options: HostOptions) {
   }
 
   /**
-   * Setup copies the extension that matches the installed Haarness to disk.
+   * Setup copies the extension that matches the installed Pengby to disk.
    * When that copy differs from what runs, reload once (Chrome reads the
    * folder again); if Chrome loads the extension from elsewhere, a reload
    * changes nothing, so a newer copy is offered as "Update ready" instead.
@@ -1165,7 +1165,7 @@ function actionOf(command: RawCommand) {
 
 /**
  * Decodes a server command with the driver's codec. A tool this extension
- * does not know fails `unsupported` (a newer Haarness); anything else
+ * does not know fails `unsupported` (a newer Pengby); anything else
  * malformed fails plainly.
  */
 function decode(command: RawCommand): HostCommand {
@@ -1174,7 +1174,7 @@ function decode(command: RawCommand): HostCommand {
     return decodeHostCommand(command);
   } catch (error) {
     const detail = (error instanceof Error ? error.message : String(error)).slice(0, 600);
-    throw new Error(`Haarness for Chrome could not read this command. Check the tool's arguments. Details: ${detail}`);
+    throw new Error(`Pengby for Chrome could not read this command. Check the tool's arguments. Details: ${detail}`);
   }
 }
 
@@ -1183,7 +1183,7 @@ function encode(command: RawCommand, outcome: Outcome): unknown {
   try {
     return encodeHostOutcome(outcome);
   } catch (error) {
-    return encodeHostOutcome(failure(actionOf(command), new Error(`Haarness for Chrome could not send this result. ${String(error).slice(0, 400)}`)));
+    return encodeHostOutcome(failure(actionOf(command), new Error(`Pengby for Chrome could not send this result. ${String(error).slice(0, 400)}`)));
   }
 }
 
@@ -1201,5 +1201,5 @@ export function titleFor(snapshot: UiSnapshot, translate: (key: string) => strin
     mismatch: key("Update needed"),
   };
   const state = snapshot.approvals.length ? key("Waiting for you") : states[snapshot.pill];
-  return state ? `Haarness · ${translate(state)}` : "Haarness";
+  return state ? `Pengby · ${translate(state)}` : "Pengby";
 }

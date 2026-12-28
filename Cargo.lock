@@ -1749,6 +1749,7 @@ version = "0.1.29"
 dependencies = [
  "directories",
  "fs2",
+ "haarness-protocol",
  "hex",
  "libloading",
  "sha2",
@@ -1843,6 +1844,7 @@ dependencies = [
  "directories",
  "flate2",
  "fs2",
+ "haarness-protocol",
  "hex",
  "serde_json",
  "sha2",
@@ -1858,6 +1860,7 @@ dependencies = [
  "chrono",
  "directories",
  "dunce",
+ "haarness-protocol",
  "nix 0.31.3",
  "serde",
  "serde_json",

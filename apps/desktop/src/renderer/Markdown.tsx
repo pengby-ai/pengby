@@ -177,7 +177,7 @@ export function Markdown(props: {
           ? t("Links to network locations do not open.")
           : target.reason === "outside"
             ? t("Only files in this project open from a link.")
-            : t("This kind of link does not open in Haarness."),
+            : t("This kind of link does not open in Pengby."),
         "blocked",
       );
   }

@@ -353,7 +353,7 @@ pub const LEFT_OUT_NOTE: &str = "<left-out-turn>\n";
 /// summary stands for the history before it, and the note
 /// ([`LEFT_OUT_NOTE`]) saying what the turn changed. A forked chat's copied
 /// items carry no turn, so there a turn runs from the message that opened
-/// it (the person's, or one Haarness sent, such as a background result) to
+/// it (the person's, or one Pengby sent, such as a background result) to
 /// the next one.
 pub fn left_out(items: &[Item]) -> std::collections::HashSet<crate::ItemId> {
     let mut left_out = std::collections::HashSet::new();
@@ -413,9 +413,9 @@ fn left_out_note(data: &ItemData) -> bool {
 }
 
 /// Whether a message with no turn of its own (a forked chat's copy) opened
-/// a turn: one the person wrote, or one Haarness sent to start a turn (a
+/// a turn: one the person wrote, or one Pengby sent to start a turn (a
 /// background result, a goal's continuation). Not the reminders and notes
-/// Haarness adds within a turn, a Stop hook's feedback, or steering.
+/// Pengby adds within a turn, a Stop hook's feedback, or steering.
 fn opens_turn(data: &ItemData) -> bool {
     match data {
         ItemData::UserMessage {

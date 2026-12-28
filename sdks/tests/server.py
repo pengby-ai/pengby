@@ -14,7 +14,7 @@ import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 
 
 class Fixture:
@@ -27,12 +27,13 @@ class Fixture:
         self.home = self.root / "home"
         self.home.mkdir()
         self.env = {
-            **os.environ,
+            # A PENGBY_* setting of the person's would count before the ones made here.
+            **{name: value for name, value in os.environ.items() if not name.startswith("PENGBY_")},
             "HOME": str(self.home),
             "HAARNESS_DATA_DIR": str(self.data),
             "HAARNESS_TEST_PROVIDER": "1",
             # A test server never reports usage statistics (a release build
-            # would send them to Haarness Cloud a minute after it starts).
+            # would send them to Pengby Cloud a minute after it starts).
             "HAARNESS_TELEMETRY": "0",
             # Nor hands a schedule to launchd or systemd, whose folders and
             # login domain a test HOME does not change.
@@ -121,7 +122,7 @@ class Fixture:
 
         def read():
             for line in self.process.stdout:
-                match = re.search(r"Haarness server listening on (http://\S+)", line)
+                match = re.search(r"(?:Pengby|Haarness) server listening on (http://\S+)", line)
                 if match:
                     ready.put(match[1])
             ready.put(None)
@@ -195,7 +196,7 @@ class Fixture:
 
     @contextmanager
     def extension_host(self, thread_id, tab_id):
-        """Haarness for Chrome's side of the protocol: one profile holding one
+        """Pengby for Chrome's side of the protocol: one profile holding one
         tab of `thread_id`, answering tab lists. The extension owns Chrome proof."""
         from websockets.sync.client import connect
         from websockets.exceptions import ConnectionClosed

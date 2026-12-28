@@ -172,7 +172,7 @@ def scenario(mode):
                 assert len(browser_calls) == 2
                 assert browser_calls[0]["inspect"] is True
                 c("call_browser_tool", tid, {"name": "bash", "arguments": {}}, error=400)
-            # Haarness for Chrome: one profile serving the chat from the user's Chrome.
+            # Pengby for Chrome: one profile serving the chat from the user's Chrome.
             chrome_tab = "tab_" + str(uuid4())
             with fixture.extension_host(tid, chrome_tab) as chrome_calls:
                 hosts = c("list_browser_hosts", {"thread": tid})
@@ -199,7 +199,7 @@ def scenario(mode):
             assert isinstance(extension["server"]["pid"], int), extension
             host = c("connect_browser_host", tid)
             assert host["type"] == "attached"
-            # Real TCP tunnel through the browser host API to a plain web server on this computer. One to the Haarness
+            # Real TCP tunnel through the browser host API to a plain web server on this computer. One to the Pengby
             # server itself is refused: what came through it would arrive from the server.
             from urllib.parse import urlsplit
             from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

@@ -95,14 +95,22 @@ pub fn is_deferred_tools_reminder(text: &str) -> bool {
         .is_some_and(|rest| rest.starts_with(TOOLS) || rest.starts_with(NO_TOOLS))
 }
 
-pub use haarness_protocol::{AGENT_MESSAGE_PREFIX, SESSION_MESSAGE_PREFIX};
+pub use haarness_protocol::{
+    AGENT_MESSAGE_PREFIX, PENGBY_AGENT_MESSAGE_PREFIX, SESSION_MESSAGE_PREFIX,
+};
 
 /// Whether `text` is a message another agent sent (another chat's, or a
-/// Haarness agent's to a Cloud workspace), not the person's.
+/// Pengby agent's to a Cloud workspace), not the person's.
 #[must_use]
 pub fn is_session_message(text: &str) -> bool {
     let text = text.trim_start();
-    text.starts_with(SESSION_MESSAGE_PREFIX) || text.starts_with(AGENT_MESSAGE_PREFIX)
+    [
+        SESSION_MESSAGE_PREFIX,
+        AGENT_MESSAGE_PREFIX,
+        PENGBY_AGENT_MESSAGE_PREFIX,
+    ]
+    .iter()
+    .any(|prefix| text.starts_with(prefix))
 }
 
 /// Whether `text` is a hidden message made by [`reminder`]: it only tells the
@@ -194,7 +202,7 @@ impl Told {
 /// come in a fixed order (date, tools, memory, hooks; the tools block is a
 /// message of its own), so each is read from where the one before it ended
 /// and hook text can never pass for another block. The first two are
-/// Haarness's own words, so they end at the first close.
+/// Pengby's own words, so they end at the first close.
 fn parse(text: &str) -> (Option<NaiveDate>, Option<String>, Option<String>) {
     let mut rest = text;
     let mut date = None;

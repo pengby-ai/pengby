@@ -761,14 +761,14 @@ async fn a_published_chat_cannot_answer_chrome_sites() {
 
 #[tokio::test]
 async fn other_site_approvals_still_follow_auto_and_always() {
-    // A Haarness browser site gate is an ordinary prompt: Auto answers it.
+    // A Pengby browser site gate is an ordinary prompt: Auto answers it.
     struct DesktopSite;
     #[async_trait]
     impl Tool for DesktopSite {
         fn definition(&self) -> ToolDefinition {
             ToolDefinition {
                 name: "browser_navigate".into(),
-                description: "Fixture navigation in the Haarness browser".into(),
+                description: "Fixture navigation in the Pengby browser".into(),
                 input_schema: json!({"type":"object","properties":{"url":{"type":"string"}}}),
             }
         }
@@ -1092,7 +1092,7 @@ async fn a_chrome_extension_host_serves_tools_through_the_server() {
         failed["message"]
             .as_str()
             .unwrap()
-            .contains("Haarness cannot control this Chrome page"),
+            .contains("Pengby cannot control this Chrome page"),
         "{failed}"
     );
 
@@ -1114,7 +1114,7 @@ async fn a_chrome_extension_host_serves_tools_through_the_server() {
         paused["message"]
             .as_str()
             .unwrap()
-            .contains("paused Haarness in Chrome"),
+            .contains("paused Pengby in Chrome"),
         "{paused}"
     );
 

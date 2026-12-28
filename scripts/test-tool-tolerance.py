@@ -51,7 +51,7 @@ import e2e_scratch
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve()
 
 root = Path(tempfile.mkdtemp(prefix="haarness-tool-tolerance-")).resolve()
 home, workspace = root / "home", root / "workspace"

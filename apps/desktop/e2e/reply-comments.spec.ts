@@ -82,7 +82,7 @@ test.beforeAll(async () => {
     join(workspace, ".haarness/config.toml"),
     '[defaults]\nprovider="echo"\nmodel="echo-1"\n\n[snapshots]\nenabled = true\n',
   );
-  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   env = {
     ...(process.env as Record<string, string>),
     HAARNESS_BIN: binary,

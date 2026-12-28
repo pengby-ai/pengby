@@ -2,8 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 // Each test starts its own Chromium with the built extension. The fake-bridge
 // project plays the bridge and servers itself (e2e/fixtures/extension.ts); the
-// full-stack project runs a real haarness daemon and bridge (e2e/fixtures/stack.ts)
-// and needs a built haarness (HAARNESS_BIN, or target/debug|release).
+// full-stack project runs a real pengby daemon and bridge (e2e/fixtures/stack.ts)
+// and needs a built pengby (HAARNESS_BIN, or target/debug|release).
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,

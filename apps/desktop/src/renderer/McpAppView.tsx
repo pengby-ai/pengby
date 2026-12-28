@@ -89,7 +89,7 @@ export function McpAppView(props: {
   const [height, setHeight] = createSignal(recall(heights, props.callKey) ?? 0);
   const [request, setRequest] = createSignal<{ url: string; answer: (open: boolean) => void }>();
   const [message, setMessage] = createSignal<{ text: string; answer: (insert: boolean) => void }>();
-  /** The scheme of the last link Haarness refused after a press in the page ("" when it has none). */
+  /** The scheme of the last link Pengby refused after a press in the page ("" when it has none). */
   const [refused, setRefused] = createSignal<string>();
   const [render, setRender] = createSignal(0);
   /** The pointer is over the page, which the window cannot tell past the frame. */
@@ -130,7 +130,7 @@ export function McpAppView(props: {
     containerDimensions: { width: width(), maxHeight: MAX_HEIGHT },
     locale: language(),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    userAgent: "Haarness Desktop",
+    userAgent: "Pengby Desktop",
     platform: "desktop",
     deviceCapabilities: { touch: false, hover: true },
     toolInfo: { tool: { inputSchema: { type: "object" }, ...props.payload.tool } },
@@ -143,7 +143,7 @@ export function McpAppView(props: {
     {
       initialize: () => ({
         protocolVersion: PROTOCOL_VERSION,
-        hostInfo: { name: "Haarness Desktop", version: "1" },
+        hostInfo: { name: "Pengby Desktop", version: "1" },
         hostCapabilities: {
           openLinks: {},
           serverResources: {},
@@ -415,7 +415,7 @@ export function McpAppView(props: {
           <Icon name="alert" size="sm" />
           <span>
             {left()
-              ? t("This app tried to leave its page, so Haarness closed it.")
+              ? t("This app tried to leave its page, so Pengby closed it.")
               : t("This app's page could not be loaded.")}
             <Show when={failure()}>
               <span class="notice-detail">{failure()}</span>
@@ -448,7 +448,7 @@ export function McpAppView(props: {
               ? t("This app tried to open a {scheme} link. Apps may open only http, https and mailto links.", {
                   scheme: refused()!,
                 })
-              : t("This app tried to open a link Haarness does not open. Apps may open only http, https and mailto links.")}
+              : t("This app tried to open a link Pengby does not open. Apps may open only http, https and mailto links.")}
           </span>
           <button class="mcp-app-action" onClick={() => setRefused(undefined)}>
             {t("Dismiss")}

@@ -1,5 +1,5 @@
 /**
- * The agent's visible cursor: while Haarness controls a tab, a pointer glides to
+ * The agent's visible cursor: while Pengby controls a tab, a pointer glides to
  * each target, a ripple marks each click, a short label says what is happening
  * ("Clicking “Sign in”", "Typing", "Scrolling") and a soft edge glow shows the
  * tab is being driven — the presentation Claude in Chrome and Codex use.

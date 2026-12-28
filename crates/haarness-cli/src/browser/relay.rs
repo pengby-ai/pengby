@@ -285,7 +285,7 @@ fn chrome_gate(pattern: &str) -> Option<&str> {
 /// The explicit approvals waiting on a Chrome site, with only their Chrome
 /// site gates. One that also waits on something else (a file outside the
 /// project, say) is `answerable: false`: Chrome shows it, so people know a
-/// chat is waiting, but only Haarness may answer it.
+/// chat is waiting, but only Pengby may answer it.
 pub(crate) fn chrome_approvals(pending: &[Value]) -> Vec<Value> {
     pending
         .iter()
@@ -381,8 +381,8 @@ impl Api {
                 let status = response.status().as_u16();
                 Err(Problem {
                     message: match status {
-                        403 => "this project's Haarness server does not accept Chrome; restart it without --anonymous".into(),
-                        _ => "restart this project's Haarness server".into(),
+                        403 => "this project's Pengby server does not accept Chrome; restart it without --anonymous".into(),
+                        _ => "restart this project's Pengby server".into(),
                     },
                     lasting: matches!(status, 400 | 401 | 403 | 404 | 405 | 501),
                 })
@@ -401,19 +401,19 @@ impl Api {
     async fn request(&self, request: reqwest::RequestBuilder) -> Result<Option<Value>> {
         let response = tokio::time::timeout(REST_TIMEOUT, request.bearer_auth(&self.token).send())
             .await
-            .context("Haarness did not answer in time")?
-            .map_err(|_| anyhow::anyhow!("Haarness is not reachable"))?;
+            .context("Pengby did not answer in time")?
+            .map_err(|_| anyhow::anyhow!("Pengby is not reachable"))?;
         let status = response.status();
         let body = tokio::time::timeout(REST_TIMEOUT, response.bytes())
             .await
-            .context("Haarness did not answer in time")?
-            .map_err(|_| anyhow::anyhow!("Haarness's answer was cut off"))?;
+            .context("Pengby did not answer in time")?
+            .map_err(|_| anyhow::anyhow!("Pengby's answer was cut off"))?;
         let value = serde_json::from_slice::<Value>(&body).ok();
         if !status.is_success() {
             let message = value
                 .as_ref()
                 .and_then(|value| value["message"].as_str())
-                .map_or_else(|| format!("Haarness answered {status}"), str::to_owned);
+                .map_or_else(|| format!("Pengby answered {status}"), str::to_owned);
             bail!(message);
         }
         Ok(value)
@@ -422,7 +422,7 @@ impl Api {
     async fn get(&self, segments: &[&str]) -> Result<Value> {
         self.request(self.http.get(self.url(segments)))
             .await?
-            .context("Haarness's answer is not JSON")
+            .context("Pengby's answer is not JSON")
     }
 
     pub(crate) async fn active_threads(&self) -> Result<Vec<String>> {

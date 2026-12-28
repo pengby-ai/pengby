@@ -155,8 +155,8 @@ impl PtyManager {
         for name in haarness_core::private_env_names() {
             builder.env_remove(name);
         }
-        // A terminal is the person's, also when this server holds Haarness's
-        // own agent markers (a `haarness serve` an agent's command started).
+        // A terminal is the person's, also when this server holds Pengby's
+        // own agent markers (a `pengby serve` an agent's command started).
         for name in haarness_core::own_agent_markers(std::env::var_os("AI_AGENT").as_deref()) {
             builder.env_remove(name);
         }
@@ -167,7 +167,9 @@ impl PtyManager {
         );
         builder.env("TERM", "xterm-256color");
         builder.env("COLORTERM", "truecolor");
-        builder.env("HAARNESS_TERMINAL", "1");
+        for (name, value) in haarness_protocol::brand::env_pairs("PENGBY_TERMINAL", "1") {
+            builder.env(name, value);
+        }
         if let Some(locale) = missing_locale() {
             builder.env("LANG", locale);
         }
@@ -528,11 +530,11 @@ fn default_shell() -> String {
     std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
 }
 
-/// The `LANG` a terminal or an agent's shell command gets when Haarness
+/// The `LANG` a terminal or an agent's shell command gets when Pengby
 /// itself has no locale. Desktop opened from Finder inherits no `LANG`,
 /// `LC_ALL` or `LC_CTYPE`, and a shell started without them reads each byte of
 /// 日本 as a character of its own, so typing it prints escapes. Like
-/// Terminal.app, Haarness then sets `LANG` from the system's region settings.
+/// Terminal.app, Pengby then sets `LANG` from the system's region settings.
 /// `None` when a locale is set in any of the three: that one is left alone.
 #[must_use]
 pub fn missing_locale() -> Option<&'static str> {
@@ -960,7 +962,7 @@ mod tests {
         assert!(manager.list().is_empty());
     }
 
-    /// A server started in an agent's shell command (a `haarness serve`, say)
+    /// A server started in an agent's shell command (a `pengby serve`, say)
     /// holds that command's markers: `AGENT=1`, `HAARNESS=1`,
     /// `AI_AGENT=haarness` and its chat id, which names none of this server's
     /// chats. Its terminals are a person's, so they get none of them; an outer
@@ -970,7 +972,7 @@ mod tests {
     #[tokio::test]
     async fn a_terminal_never_inherits_a_chat_id_or_gets_the_agent_markers() {
         const NAME: &str = "tests::a_terminal_never_inherits_a_chat_id_or_gets_the_agent_markers";
-        let Some(expected) = std::env::var_os("HAARNESS_PTY_EXPECTED") else {
+        let Some(expected) = haarness_protocol::brand::env_os("PENGBY_PTY_EXPECTED") else {
             for (ai_agent, expected) in [
                 ("haarness", "seen=unset|unset|unset|unset"),
                 ("outer-agent", "seen=unset|unset|unset|outer-agent"),

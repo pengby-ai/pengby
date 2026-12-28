@@ -24,7 +24,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 import { isolatedEnv } from "./fixtures/isolated-env";
 
 const binary = resolve(
-  process.env.HAARNESS_BIN ?? "../../target/debug/haarness",
+  process.env.HAARNESS_BIN ?? "../../target/debug/pengby",
 );
 let temporary: string;
 let application: string;

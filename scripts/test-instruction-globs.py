@@ -20,7 +20,7 @@ a loop too. The script proves that:
    and one to `~/.claude/CLAUDE.md` that a dotfiles folder holds included, except a link out of the project
    to a file that is not Markdown and one over 40 KiB, which the log warns about once each.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-instruction-globs.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-instruction-globs.py
 """
 import http.server
 import json
@@ -36,7 +36,7 @@ from e2e_env import ISOLATED
 from e2e_tmux import pane_command
 
 repo = Path(__file__).resolve().parents[1]
-binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/haarness")).resolve()
+binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/pengby")).resolve()
 root = Path(tempfile.mkdtemp(prefix="haarness-instruction-globs-", dir=os.environ.get("HAARNESS_E2E_DIR"))).resolve()
 MODEL = "claude-sonnet-4-6"
 REQUESTS = []
@@ -245,7 +245,7 @@ try:
     def pane():
         return subprocess.run(["tmux", "capture-pane", "-p", "-t", session], text=True, capture_output=True).stdout
 
-    until(lambda: "h a a r n e s s" in pane(), "the terminal UI did not open", 60)
+    until(lambda: "p e n g b y" in pane(), "the terminal UI did not open", 60)
     (root / "tui-open.txt").write_text(pane())
     subprocess.run(["tmux", "send-keys", "-l", "-t", session, "glob-tmux-proof"], check=True)
     subprocess.run(["tmux", "send-keys", "-t", session, "Enter"], check=True)

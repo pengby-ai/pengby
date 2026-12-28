@@ -1,7 +1,7 @@
 #!/bin/sh
 # Proves Desktop's AppImage self-update in a Linux desktop session, in Docker on this machine's own architecture
 # (arm64 on a Mac with Apple silicon, natively): install.sh installs the channel's current Desktop as a user would
-# (on Ubuntu 24.04, so without libfuse2, through the haarness-desktop launcher), and a stand-in release service on
+# (on Ubuntu 24.04, so without libfuse2, through the pengby-desktop launcher), and a stand-in release service on
 # loopback offers it a newer version whose file is the previous release's AppImage on the release domain, with the
 # size and SHA-256 the service published for it. The driver checks for updates in Settings → About, waits for
 # Restart to update, restarts, and requires the AppImage replaced in place with those bytes, a successful install
@@ -10,13 +10,13 @@
 # from the release service to the channel's current version, with no stand-in.
 #   scripts/test-linux-update.sh [out dir]
 #   FROM_VERSION=0.1.6 scripts/test-linux-update.sh [out dir]
-# Env: HAARNESS_RELEASE_SERVICE (https://haarness.ai), CHANNEL (stable), FROM_VERSION. Needs Docker and
+# Env: HAARNESS_RELEASE_SERVICE (https://pengby.com), CHANNEL (stable), FROM_VERSION. Needs Docker and
 # apps/desktop's node_modules.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 out=${1:-$(mktemp -d "${TMPDIR:-/tmp}/haarness-linux-update.XXXXXX")}
-service=${HAARNESS_RELEASE_SERVICE:-https://haarness.ai}
+service=${HAARNESS_RELEASE_SERVICE:-https://pengby.com}
 channel=${CHANNEL:-stable}
 mkdir -p "$out"
 # The session's own user in the container writes here, whoever owns the folder on a Linux host.

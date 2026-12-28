@@ -31,7 +31,7 @@ import e2e_scratch
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve()
 
 root = Path(tempfile.mkdtemp(prefix="haarness-log-level-")).resolve()
 home, workspace, data = root / "home", root / "workspace", root / "data"
@@ -167,7 +167,7 @@ try:
         env={**env, "HAARNESS_SERVER_TOKEN": token, "HAARNESS_LOG": "warn,axum::rejection=trace,haarness=info"})
     try:
         listening = front.stdout.readline()
-        assert listening.startswith("Haarness server listening on "), listening
+        assert listening.startswith("Pengby server listening on "), listening
         connection.update(url=listening.split(" on ", 1)[1].strip(), token=token)
 
         def rejected(_):

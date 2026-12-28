@@ -15,7 +15,7 @@ import type * as T from "@haarness/sdk";
 const [reported, setReported] = createSignal<Record<string, Record<string, boolean>>>({});
 /** Switches flipped here that the server has not reported back yet, by connection and server. */
 const [flipped, setFlipped] = createSignal<Record<string, boolean>>({});
-/** Servers whose settings Haarness does not edit (a plugin's, or set
+/** Servers whose settings Pengby does not edit (a plugin's, or set
  * outside the person's own files), per connection: their switch is shown
  * but cannot be flipped, and pages offer no off item. */
 const [locked, setLocked] = createSignal<Record<string, Set<string>>>({});
@@ -59,7 +59,7 @@ export async function loadReadOnlyServers(connection: string, names: string[]) {
   if (Array.isArray(entries)) noteReadOnlyServers(connection, entries);
 }
 
-/** Whether Haarness cannot change `server`'s settings on this connection. */
+/** Whether Pengby cannot change `server`'s settings on this connection. */
 export const readOnlyServer = (connection: string, server: string) => !!locked()[connection]?.has(server);
 
 /** Ask the server once for this catalog generation (`version` changes when its configuration reloads). */

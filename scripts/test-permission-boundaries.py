@@ -48,7 +48,7 @@ from pathlib import Path
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 keep = os.environ.get('HAARNESS_E2E_ROOT')
 holder = None if keep else tempfile.TemporaryDirectory(prefix='haarness-permission-boundaries-')
 root = Path(keep or holder.name).resolve()
@@ -382,7 +382,7 @@ def case_shell_readings():
     # needs a person every time, and an active skill's deny counts too.
     unread = 'nice ' * 17 + 'rm -rf victim'
     output = haarness(shell, 'run', '--yolo', '!tool bash ' + json.dumps({'command': unread})).stdout
-    assert 'Haarness could not read all of' in output and "permission rule 'bash:rm *' may apply" in output, output
+    assert 'Pengby could not read all of' in output and "permission rule 'bash:rm *' may apply" in output, output
     assert (shell / 'victim').is_dir(), 'an unread command ran under --yolo'
     asking = project('shell-unread-ask', {'permission': {'bash': {'*': 'allow', 'printf *': 'ask'}}})
     result = haarness(asking, 'run', '--yolo', '!tool bash ' + json.dumps({'command': 'nice ' * 17 + 'printf hi > hi.txt'}),
@@ -488,7 +488,7 @@ def case_literal_names():
                            (str(literal), f'external_directory:{outside}/old*/*', '2026-11-01T00:00:00Z'))
     assert 'IN-older' in haarness(literal, 'run', '!tool bash ' + json.dumps({'command': f'cat {outside}/older/f'})).stdout
     passed('an Always saved before, without the escape, still covers every folder its name matches')
-    # The rule that opens Haarness's own tool output names its data folder alone, `*` included.
+    # The rule that opens Pengby's own tool output names its data folder alone, `*` included.
     starred_data = root / 'literal-da*ta'
     other = root / 'literal-da-other-ta' / 'data' / 'tool-output'
     other.mkdir(parents=True, exist_ok=True)

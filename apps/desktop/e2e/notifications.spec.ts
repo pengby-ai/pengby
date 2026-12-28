@@ -9,15 +9,15 @@ import { mkdtemp, mkdir, writeFile, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { Haarness, type Thread } from "@haarness/sdk";
+import { Pengby, type Thread } from "@haarness/sdk";
 import { stopChatHome } from "./fixtures/chat-home";
 const binary = resolve(
-  process.env.HAARNESS_BIN ?? "../../target/debug/haarness",
+  process.env.HAARNESS_BIN ?? "../../target/debug/pengby",
 );
 let app: ElectronApplication, page: Page, temporary: string;
 let env: Record<string, string>;
 const directories: string[] = [],
-  clients: Haarness[] = [],
+  clients: Pengby[] = [],
   errors: string[] = [];
 let first: Thread, second: Thread, remote: Thread, remoteId: string;
 test.describe.configure({ mode: "serial" });
@@ -63,7 +63,7 @@ async function clickNotification(index: number) {
     index,
   );
 }
-async function turn(client: Haarness, thread: Thread, text: string) {
+async function turn(client: Pengby, thread: Thread, text: string) {
   const value = await client.startTurn(thread.id, {
     text,
     requestId: crypto.randomUUID(),
@@ -188,7 +188,7 @@ test.beforeAll(async () => {
       ),
     );
     clients.push(
-      new Haarness({ baseUrl: endpoint.url, token: endpoint.token }),
+      new Pengby({ baseUrl: endpoint.url, token: endpoint.token }),
     );
   }
   await page.evaluate(() =>
@@ -222,7 +222,7 @@ test.beforeAll(async () => {
   });
   remoteId = view!.id;
   clients.push(
-    new Haarness({
+    new Pengby({
       baseUrl: endpoint.url + "/v1/host/workspaces/" + view!.remoteWorkspace,
       token: endpoint.token,
     }),

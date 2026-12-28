@@ -176,7 +176,7 @@ pub fn set_title(title: &str) {
 /// Desktop-style notification via OSC 9 (iTerm2/kitty/WezTerm honor it;
 /// others ignore it silently). Single line, kept short.
 pub fn notify(message: &str) {
-    if std::env::var("HAARNESS_NOTIFICATIONS")
+    if haarness_protocol::brand::env("PENGBY_NOTIFICATIONS")
         .is_ok_and(|value| matches!(value.to_ascii_lowercase().as_str(), "0" | "false" | "off"))
     {
         return;
@@ -206,7 +206,7 @@ fn native_notification(message: String) {
                 "-e",
                 "on run argv",
                 "-e",
-                "display notification (item 1 of argv) with title \"Haarness\"",
+                "display notification (item 1 of argv) with title \"Pengby\"",
                 "-e",
                 "end run",
                 "--",
@@ -222,7 +222,7 @@ fn native_notification(message: String) {
 fn native_notification(message: String) {
     std::thread::spawn(move || {
         let _ = std::process::Command::new("notify-send")
-            .args(["Haarness", &message])
+            .args(["Pengby", &message])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status();
@@ -1262,7 +1262,7 @@ while [ ! -e \"$0.release\" ] && [ -e \"$0\" ]; do /bin/sleep 0.02; done";
     /// own its screen, with nothing printed over it.
     #[test]
     fn a_background_panic_leaves_the_tui_on_its_screen() {
-        if std::env::var_os("HAARNESS_TUI_PANIC_PROBE").is_some() {
+        if haarness_protocol::brand::env_os("PENGBY_TUI_PANIC_PROBE").is_some() {
             super::ON_SCREEN.store(true, std::sync::atomic::Ordering::Relaxed);
             super::install_panic_hook();
             let _ = std::thread::Builder::new()

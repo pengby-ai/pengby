@@ -8,7 +8,7 @@ import MacKit
 //
 // Lines with "event" and no id report what the person did: "escape", "pause", "resume", "stop".
 // An accessory-policy app, with neither Dock icon nor menu bar, so it may draw the bar and the click ring. macOS
-// charges its permission use to the app that launched Haarness: Desktop or a terminal. When stdin
+// charges its permission use to the app that launched Pengby: Desktop or a terminal. When stdin
 // closes it completes the current request and exits, so it cannot outlive its server.
 
 if CommandLine.arguments.dropFirst().first == "--version" {
@@ -52,7 +52,7 @@ Thread.detachNewThread {
             emit(["id": id, "ok": true, "data": [String: Any]()])
             continue
         }
-        // Resume pressed in a Haarness window rather than on the bar: answered straight away too, since the paused
+        // Resume pressed in a Pengby window rather than on the bar: answered straight away too, since the paused
         // agent waits for it before its next request.
         if op == "resume" {
             ControlBar.shared.resume()

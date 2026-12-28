@@ -1,5 +1,5 @@
 //! Live, revision-checked browser settings shared by Desktop, the TUI and
-//! attached clients: `browser.policy` for the Haarness browser, layered as
+//! attached clients: `browser.policy` for the Pengby browser, layered as
 //! every other setting, and `browser.chrome` for the user's own Chrome, which
 //! only the global layer sets (a project may only tighten it).
 use crate::input_settings::{files, layers, project_files, target};
@@ -18,7 +18,7 @@ use std::{
 const CHROME_SCOPE: &str =
     "Chrome settings apply to every project on this computer; save them globally.";
 
-/// Where `haarness browser setup` writes the native-messaging wrapper Chrome
+/// Where `pengby browser setup` writes the native-messaging wrapper Chrome
 /// starts, so the broker can tell "not set up" from "not connected".
 pub(super) fn chrome_wrapper(data: &Path) -> PathBuf {
     data.join("browser").join("chrome").join(if cfg!(windows) {
@@ -29,7 +29,7 @@ pub(super) fn chrome_wrapper(data: &Path) -> PathBuf {
 }
 
 /// One layer's `browser.policy` (strict, as before) and raw `browser.chrome`
-/// (read leniently later, so it can never break the Haarness browser).
+/// (read leniently later, so it can never break the Pengby browser).
 fn read(path: &Path) -> Result<(Option<BrowserPolicy>, Option<Value>)> {
     let raw = crate::jsonconfig::read_json(path).map_err(anyhow::Error::msg)?;
     let browser = raw.as_ref().and_then(|value| value.get("browser"));
@@ -140,7 +140,7 @@ pub(super) fn load(
     Ok(snapshot(project_config, global, workspace, "project")?.settings)
 }
 /// Which settings a reset clears. Older clients send no parts and reset only
-/// the Haarness browser's settings.
+/// the Pengby browser's settings.
 fn reset_parts(input: &Value) -> Result<(bool, bool)> {
     let Some(parts) = input.get("parts").filter(|parts| !parts.is_null()) else {
         return Ok((true, false));
@@ -409,7 +409,7 @@ mod tests {
         );
         assert_eq!(saved["chrome"]["settings"]["defaultBrowser"], "chrome");
         assert!(
-            fs::read_to_string(global.join("haarness.json"))
+            fs::read_to_string(global.join("pengby.json"))
                 .unwrap()
                 .contains("\"chrome\"")
         );
@@ -565,7 +565,7 @@ mod tests {
         let settings = load(false, &global, &workspace).unwrap();
         assert!(settings.chrome.enabled && settings.chrome_blocked_by.is_none());
         // Unreadable Chrome settings fall back to Chrome's defaults; the
-        // Haarness browser keeps working.
+        // Pengby browser keeps working.
         fs::write(
             global.join("haarness.json"),
             json!({"browser":{"chrome":{"enabled":"yes","sites":7},"policy":{"enabled":true,"defaults":{"browsing":"allow","downloads":"allow","uploads":"allow"},"sites":[]}}}).to_string(),

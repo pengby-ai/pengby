@@ -49,14 +49,14 @@ pub struct WorkspaceTarget {
 /// without the pid and shell command a person at the computer gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectBusy {
-    /// Another Haarness build started the server.
+    /// Another Pengby build started the server.
     OtherBuild,
     /// The server runs with the other project configuration setting.
     OtherSetting,
 }
 impl ProjectBusy {
     pub const CODE: &'static str = "project_busy";
-    pub const MESSAGE: &'static str = "This project is busy on a different version of Haarness. Open it on the computer, or wait until its work finishes.";
+    pub const MESSAGE: &'static str = "This project is busy on a different version of Pengby. Open it on the computer, or wait until its work finishes.";
     pub const SETTING_MESSAGE: &'static str = "This project is busy with a different project configuration setting. Open it on the computer, or wait until its work finishes.";
     #[must_use]
     pub const fn message(self) -> &'static str {
@@ -87,13 +87,13 @@ pub trait WorkspaceHost: Send + Sync {
     async fn target(&self, id: String) -> anyhow::Result<WorkspaceTarget>;
     /// Where a read (a plain GET or HEAD, never a WebSocket) may go. A host may
     /// let reads reach a server it cannot take over, such as one another
-    /// Haarness build runs while it is busy ([`ProjectBusy`]), so the project
+    /// Pengby build runs while it is busy ([`ProjectBusy`]), so the project
     /// can still be viewed; everything else still goes through `target`.
     async fn read_target(&self, id: String) -> anyhow::Result<WorkspaceTarget> {
         self.target(id).await
     }
     /// Where a published chat's request goes (the connector names the chat in
-    /// [`crate::remote_scope::HEADER`]). The chat was shared on purpose, so it
+    /// [`crate::remote_scope::HEADERS`]). The chat was shared on purpose, so it
     /// may live in a workspace the host keeps from project-wide access, such
     /// as the chat home; the workspace server still confines it to that chat.
     async fn chat_target(&self, id: String, read: bool) -> anyhow::Result<WorkspaceTarget> {
@@ -234,8 +234,15 @@ async fn forward(
         return StatusCode::NOT_FOUND.into_response();
     }
     let read = ws.is_err() && matches!(*request.method(), Method::GET | Method::HEAD);
-    let chat = crate::remote_scope::root(request.headers()).is_some();
-    let mut target = match resolve(&gateway, &id, chat, read).await {
+    // The chat home opens to a published chat only, so one that cannot be told
+    // is refused here, before the project's server is asked.
+    let chat = match crate::remote_scope::scope(request.headers()) {
+        crate::remote_scope::Scope::Whole => None,
+        crate::remote_scope::Scope::Chat(chat) => Some(chat),
+        crate::remote_scope::Scope::Untold => return crate::remote_scope::denied(),
+    };
+    let scoped = chat.is_some();
+    let mut target = match resolve(&gateway, &id, scoped, read).await {
         Ok(value) => value,
         Err(error) => return failure(error),
     };
@@ -307,7 +314,7 @@ async fn forward(
                 }
                 Err(_) if !retried => {
                     retried = true;
-                    target = match resolve(&gateway, &id, chat, read).await {
+                    target = match resolve(&gateway, &id, scoped, read).await {
                         Ok(value) => value,
                         Err(error) => return failure(error),
                     };
@@ -338,14 +345,15 @@ async fn forward(
                 sender,
                 key.as_deref(),
             ));
-        for name in [
-            "content-type",
-            "accept",
-            "last-event-id",
-            "x-haarness-remote-thread",
-        ] {
+        for name in ["content-type", "accept", "last-event-id"] {
             if let Some(value) = parts.headers.get(name) {
                 upstream = upstream.header(name, value);
+            }
+        }
+        // Under both names: the project's server may be of another version.
+        if let Some(chat) = chat {
+            for name in crate::remote_scope::HEADERS {
+                upstream = upstream.header(name, chat.to_string());
             }
         }
         match upstream.body(body.clone()).send().await {
@@ -378,7 +386,7 @@ async fn forward(
             }
             Err(error) if error.is_connect() && !retried => {
                 retried = true;
-                target = match resolve(&gateway, &id, chat, read).await {
+                target = match resolve(&gateway, &id, scoped, read).await {
                     Ok(value) => value,
                     Err(error) => return failure(error),
                 };
@@ -390,7 +398,7 @@ async fn forward(
 }
 
 /// Where a request for workspace `id` goes: one published chat's (the
-/// connector names it in [`crate::remote_scope::HEADER`]), a read's, or any.
+/// connector names it in [`crate::remote_scope::HEADERS`]), a read's, or any.
 async fn resolve(
     gateway: &Gateway,
     id: &str,
@@ -416,7 +424,7 @@ fn unreachable(cause: &str) -> Response {
         StatusCode::BAD_GATEWAY,
         Json(serde_json::json!({"error": {
             "code": "project_server_unavailable",
-            "message": "Your computer couldn't answer. Check that Haarness is open and up to date on it, then try again.",
+            "message": "Your computer couldn't answer. Check that Pengby is open and up to date on it, then try again.",
             "retryable": true,
         }})),
     )
@@ -477,7 +485,7 @@ mod tests {
     use tower::ServiceExt as _;
 
     /// A host whose project's server is still working and would have to be
-    /// replaced: another Haarness build runs it, or it runs with the other
+    /// replaced: another Pengby build runs it, or it runs with the other
     /// project configuration setting.
     struct Busy {
         upstream: String,
@@ -505,7 +513,7 @@ mod tests {
         }
         async fn target(&self, _: String) -> anyhow::Result<WorkspaceTarget> {
             Err(anyhow::Error::new(*self.kind.lock().unwrap()).context(
-                "Haarness server 4242 needs an upgrade (server executable differs from this client build) but still owns 1 active turn(s); wait for them to finish or stop it explicitly with `haarness --workspace '/private/project' serve --stop`",
+                "Pengby server 4242 needs an upgrade (server executable differs from this client build) but still owns 1 active turn(s); wait for them to finish or stop it explicitly with `pengby --workspace '/private/project' serve --stop`",
             ))
         }
         async fn read_target(&self, _: String) -> anyhow::Result<WorkspaceTarget> {
@@ -654,7 +662,9 @@ mod tests {
                 any(move |headers: axum::http::HeaderMap| async move {
                     assert_eq!(headers["authorization"], "Bearer home-token");
                     // The workspace server still confines the request to the chat.
-                    assert_eq!(headers[crate::remote_scope::HEADER], expected.as_str());
+                    for name in crate::remote_scope::HEADERS {
+                        assert_eq!(headers[name], expected.as_str());
+                    }
                     Json(serde_json::json!([{"id": "chat"}]))
                 }),
             );
@@ -673,21 +683,44 @@ mod tests {
         );
         assert_eq!(body["error"]["code"], "remote_project");
 
-        for method in ["GET", "POST"] {
+        // Under either of the header's names, and passed on under both.
+        for (method, name) in ["GET", "POST"]
+            .into_iter()
+            .flat_map(|method| crate::remote_scope::HEADERS.map(|name| (method, name)))
+        {
             let response = router
                 .clone()
                 .oneshot(
                     axum::http::Request::builder()
                         .method(method)
                         .uri("/v1/host/workspaces/home/v1/threads")
-                        .header(crate::remote_scope::HEADER, &chat)
+                        .header(name, &chat)
                         .header("content-type", "application/json")
                         .body(Body::from(if method == "GET" { "" } else { "{}" }))
                         .unwrap(),
                 )
                 .await
                 .unwrap();
-            assert_eq!(response.status(), StatusCode::OK, "{method}");
+            assert_eq!(response.status(), StatusCode::OK, "{method} {name}");
+        }
+        // Headers that name different chats, or none, are refused.
+        for (new, former) in [
+            (chat.clone(), uuid::Uuid::now_v7().to_string()),
+            (chat.clone(), "nonsense".into()),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri("/v1/host/workspaces/home/v1/threads")
+                        .header(crate::remote_scope::HEADERS[0], new)
+                        .header(crate::remote_scope::HEADERS[1], former)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
         }
         server.abort();
     }
@@ -797,15 +830,15 @@ mod tests {
                         let count = {
                             let mut heard = heard.lock().unwrap();
                             heard.push((
-                                header_text(&headers, crate::request_origin::SENDER_HEADER),
-                                header_text(&headers, crate::request_origin::FORWARDER_HEADER),
+                                header_text(&headers, crate::request_origin::SENDER_HEADERS[0]),
+                                header_text(&headers, crate::request_origin::FORWARDER_HEADERS[0]),
                             ));
                             heard.len()
                         };
                         if count == 1 {
                             return (
                                 StatusCode::CONFLICT,
-                                [(crate::request_origin::UNKNOWN_SENDER_HEADER, "1")],
+                                [(crate::request_origin::UNKNOWN_SENDER_HEADERS[0], "1")],
                             )
                                 .into_response();
                         }
@@ -930,7 +963,7 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["code"], "unknown_sender");
 
-        // A person's terminal inside Haarness and remote hosts still work.
+        // A person's terminal inside Pengby and remote hosts still work.
         for allowed in [
             Peer::Elsewhere,
             Peer::Program {

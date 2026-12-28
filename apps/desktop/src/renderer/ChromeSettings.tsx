@@ -48,7 +48,7 @@ const decisions = [
 ];
 const browserChoices = [
   { value: "auto", label: "Automatic" },
-  { value: "haarness", label: "Haarness browser" },
+  { value: "haarness", label: "Pengby browser" },
   { value: "chrome", label: "Chrome" },
 ];
 
@@ -259,7 +259,7 @@ export function ChromeSettingsSection(props: {
         </Match>
         <Match when={!capable()}>
           <p class="notice-inline chrome-note">
-            {t("This project’s Haarness server can’t use Chrome. Update Haarness, then reopen the project.")}
+            {t("This project’s Pengby server can’t use Chrome. Update Pengby, then reopen the project.")}
           </p>
         </Match>
       </Switch>
@@ -282,7 +282,7 @@ export function ChromeSettingsSection(props: {
       </Show>
       <Row
         title="Chrome"
-        description="Agents can use your own Chrome — with your sign-ins — through the Haarness for Chrome extension. Each new site asks first."
+        description="Agents can use your own Chrome — with your sign-ins — through the Pengby for Chrome extension. Each new site asks first."
       >
         <span
           class="chrome-status"
@@ -303,7 +303,7 @@ export function ChromeSettingsSection(props: {
       </Row>
       <Row
         title="Let agents use Chrome"
-        description="Turn off to keep agents out of Chrome on every project. The Haarness browser is not affected."
+        description="Turn off to keep agents out of Chrome on every project. The Pengby browser is not affected."
       >
         <input
           type="checkbox"
@@ -321,7 +321,7 @@ export function ChromeSettingsSection(props: {
       </Row>
       <Row
         title="Browser for new agent tabs"
-        description="Where an agent opens a tab when it doesn’t choose. Automatic uses the Haarness browser when the chat is open in Desktop, otherwise Chrome."
+        description="Where an agent opens a tab when it doesn’t choose. Automatic uses the Pengby browser when the chat is open in Desktop, otherwise Chrome."
       >
         <Select
           aria-label={t("Browser for new agent tabs")}

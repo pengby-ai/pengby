@@ -8,7 +8,7 @@
  */
 
 /** What an event's matcher is compared with: a tool name, a permission
- * name, one of `values` (the only ones Haarness sends, suggested) or
+ * name, one of `values` (the only ones Pengby sends, suggested) or
  * `aliases` (other names it accepts, such as Claude Code's), or nothing at
  * all (the matcher is ignored and the hook always runs). */
 export interface MatcherTarget {
@@ -55,7 +55,7 @@ export function valueLabel(value: string) {
   return valueLabels.find((option) => option.value === value)?.label;
 }
 
-/** Claude Code's tool names, which matchers accept for Haarness's. */
+/** Claude Code's tool names, which matchers accept for Pengby's. */
 const claudeAliases: Record<string, string> = {
   Bash: "bash",
   Read: "read",
@@ -113,7 +113,7 @@ function permissionOf(tool: string) {
 }
 
 /** Permission names to suggest: the common ones first, then whatever the
- * tools Haarness offers ask for. */
+ * tools Pengby offers ask for. */
 export function permissionNames(tools: string[]) {
   const common = ["bash", "read", "edit", "external_directory", "webfetch", "list", "glob", "grep"];
   return [...new Set([...common, ...tools.map(permissionOf)])];

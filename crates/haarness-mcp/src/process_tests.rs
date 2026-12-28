@@ -117,7 +117,7 @@ fn hung(log: &Path) -> McpConfigureRequest {
 
 /// A start that is no longer wanted stops the processes it began rather
 /// than running to its end: its server disconnected, configured again by a
-/// reload, a reload never applied, or Haarness stopping, which also ends the
+/// reload, a reload never applied, or Pengby stopping, which also ends the
 /// waits for it.
 #[tokio::test]
 async fn a_start_no_longer_wanted_stops_its_processes() {

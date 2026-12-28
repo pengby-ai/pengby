@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for `haarness browser native-host` in the extension's end-to-end tests.
+"""A stand-in for `pengby browser native-host` in the extension's end-to-end tests.
 
 Chrome starts it through the native messaging manifest the test writes into its
 temporary profile. It relays Chrome's framed messages (4-byte little-endian

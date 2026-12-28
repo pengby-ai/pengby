@@ -430,8 +430,8 @@ input[type="number"] {
   color: var(--muted);
 }
 /* Brand artwork, from `brand/`. Both drawings take the colour of whatever
-   they sit in and scale off its font-size: the wordmark's box is 0.835 of the
-   type size it matches, so it sits on a text baseline without measuring. */
+   they sit in and scale off its font-size: the wordmark's box holds the mark
+   and the name, set at the type size it matches. */
 .brand-mark {
   display: block;
   flex: none;
@@ -447,12 +447,12 @@ html[dir="rtl"] :is(pre, code, .cm-editor, .xterm) {
 .brand-wordmark {
   display: block;
   width: auto;
-  /* The drawing is authored at font-size 100 in a box 83.5 tall, so this is
-     the box expressed against the size it is drawn for. */
-  height: 0.835em;
-  /* The strap overhangs the posts, so the leading edge is pulled back to keep
-     the wordmark optically flush with whatever sits under it. */
-  margin-inline-start: -0.06em;
+  /* The drawing is authored at font-size 76 in a box 96 tall, so this is the
+     box expressed against the size it is drawn for. */
+  height: 1.263em;
+  /* The mark stands in from the box's edge, so the leading edge is pulled back
+     to keep the wordmark optically flush with whatever sits under it. */
+  margin-inline-start: -0.24em;
   direction: ltr;
   /* The box fits the macOS system face. Where the stack falls back to a wider
      one (DejaVu Sans on most Linux systems), the word runs past the box

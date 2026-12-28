@@ -26,7 +26,7 @@ from e2e_env import clean_env
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-resolved-targets-')).resolve()
-binary = str(pathlib.Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve())
+binary = str(pathlib.Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve())
 env = clean_env()
 env.update(HAARNESS_HOME=str(root / 'home'), HAARNESS_DATA_DIR=str(root / 'data'), HAARNESS_TEST_PROVIDER='1',
            HAARNESS_SERVER_TOKEN='', HAARNESS_SERVER_PASSWORD='')

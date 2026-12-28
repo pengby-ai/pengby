@@ -6,7 +6,7 @@ import { z } from "zod";
 import { DETAILED_LOGGING, logsFileName, type ExportedLogs, type LogLevelStatus } from "../diagnostics";
 import { environment, executable } from "./runtime";
 
-// This computer's Haarness logs, through `haarness logs … --json`, run with
+// This computer's Pengby logs, through `pengby logs … --json`, run with
 // the binary and data folder Desktop starts its projects with: the same
 // command the CLI and the TUI's /logs use, so the three agree.
 const status = z.object({
@@ -49,12 +49,12 @@ function run(args: string[]) {
           clearTimeout(timer);
           if (code !== 0) {
             const last = errors.trim().split("\n").at(-1)?.replace(/^Error:\s*/, "");
-            return reject(new Error(last || "Haarness could not read its logs. Please retry."));
+            return reject(new Error(last || "Pengby could not read its logs. Please retry."));
           }
           try {
             resolve(JSON.parse(output));
           } catch {
-            reject(new Error("Haarness returned an unreadable logs report."));
+            reject(new Error("Pengby returned an unreadable logs report."));
           }
         });
       }),

@@ -5,12 +5,12 @@ import base64
 import json
 import os
 import sys
-from haarness_sdk import Haarness, AsyncHaarness, ApiError, attachments
+from haarness_sdk import Pengby, AsyncPengby, ApiError, attachments
 
 
 async def main():
     asynchronous = sys.argv[1] == "async"
-    client = (AsyncHaarness if asynchronous else Haarness)(
+    client = (AsyncPengby if asynchronous else Pengby)(
         os.environ["SDK_URL"], token=os.environ["SDK_TOKEN"], timeout=40
     )
 
@@ -114,7 +114,7 @@ async def main():
                         else:
                             socket.close()
                 elif name == "bad_auth":
-                    other = Haarness(os.environ["SDK_URL"], token="incorrect")
+                    other = Pengby(os.environ["SDK_URL"], token="incorrect")
                     try:
                         other.info()
                     finally:

@@ -1,8 +1,8 @@
 import readline from "node:readline";
-const { Haarness, ApiError, attachments } = await import(
+const { Pengby, ApiError, attachments } = await import(
   process.env.SDK_MODULE ?? "../typescript/dist/index.js"
 );
-const client = new Haarness({
+const client = new Pengby({
   baseUrl: process.env.SDK_URL,
   token: process.env.SDK_TOKEN,
   timeoutMs: 40000,
@@ -80,7 +80,7 @@ try {
           socket.close();
         }
       } else if (name === "bad_auth") {
-        const other = new Haarness({
+        const other = new Pengby({
           baseUrl: process.env.SDK_URL,
           token: "incorrect",
         });

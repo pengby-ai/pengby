@@ -18,11 +18,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { stopChatHome } from "./fixtures/chat-home";
 
 const binary = resolve(
-  process.env.HAARNESS_BIN ?? "../../target/debug/haarness",
+  process.env.HAARNESS_BIN ?? "../../target/debug/pengby",
 );
 test.describe.configure({ mode: "serial" });
 const baseline = process.env.REVIEW_BASELINE === "1";
@@ -31,7 +31,7 @@ let page: Page;
 let temporary: string;
 let workspace: string;
 let env: Record<string, string>;
-let client: Haarness;
+let client: Pengby;
 const errors: string[] = [];
 const extra: string[] = [];
 // Include the four special files within the server's 1,000-file summary cap.
@@ -137,7 +137,7 @@ test.beforeAll(async () => {
       { env, input: '{"action":"connect"}', encoding: "utf8", timeout: 240000 },
     ),
   );
-  client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  client = new Pengby({ baseUrl: connection.url, token: connection.token });
 });
 
 test.afterAll(async () => {

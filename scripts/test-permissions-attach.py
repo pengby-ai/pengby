@@ -4,7 +4,7 @@ import http.server, json, os, pathlib, shlex, subprocess, tempfile, threading, t
 import e2e_scratch
 from e2e_env import clean_env
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-permissions-attach-')).resolve()
 workspace = root/'server-project'; workspace.mkdir()
 local = root/'client-project'; local.mkdir()
@@ -86,7 +86,7 @@ try:
     check('environment secrets require approval while examples run normally')
     before=start('bash',{'command':'printf blocked > blocked.txt'}); assert finish(before)['is_error']; assert not (workspace/'blocked.txt').exists(); assert not api('/permissions')
     check('configured Deny prevents execution without a bypass prompt')
-    before=start('bash',{'command':'printf review-one > first.txt'}); prompt('bash'); keys('a'); until(lambda:'until the Haarness server stops' in capture(),'Always confirmation missing'); keys('Enter'); assert not finish(before)['is_error']
+    before=start('bash',{'command':'printf review-one > first.txt'}); prompt('bash'); keys('a'); until(lambda:'until the Pengby server stops' in capture(),'Always confirmation missing'); keys('Enter'); assert not finish(before)['is_error']
     before=start('bash',{'command':'printf review-two > second.txt'}); assert not finish(before)['is_error']; assert (workspace/'second.txt').read_text()=='review-two'; assert not api('/permissions')
     check('Always approval retains command-prefix permission for the session')
     send('/sandbox'); until(lambda:'Unknown command /sandbox' in capture(),'retired command was not reported as unknown'); assert 'Tool sandbox' not in capture()

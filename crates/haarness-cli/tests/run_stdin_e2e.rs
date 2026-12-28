@@ -1,4 +1,4 @@
-//! `haarness run "prompt"` started by a program that leaves stdin open and
+//! `pengby run "prompt"` started by a program that leaves stdin open and
 //! never writes to it (a script's subprocess, an editor's task runner) runs
 //! its prompt rather than waiting for that stdin to end.
 
@@ -16,7 +16,7 @@ struct Fixture {
 
 impl Fixture {
     fn haarness(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
         command
             .arg("--workspace")
             .arg(self.root.join("workspace"))
@@ -59,7 +59,7 @@ fn a_prompted_run_does_not_wait_on_an_idle_stdin() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("launch haarness run");
+        .expect("launch pengby run");
     // Held open and never written to until the run is over.
     let stdin = child.stdin.take();
     let deadline = Instant::now() + Duration::from_secs(120);

@@ -2,7 +2,7 @@
 """A real server offers the browser tools only while a browser can serve the chat.
 
 Drives `haarness serve` against a local Chat Completions stand-in that records each
-request's tools, and attaches browsers the way Desktop and Haarness for Chrome do,
+request's tools, and attaches browsers the way Desktop and Pengby for Chrome do,
 over the server's own WebSocket routes:
 
 - nothing attached (the terminal, a script, a Cloud workspace): no browser_* tool is
@@ -36,9 +36,9 @@ import uuid
 
 import websockets
 
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
-BINARY = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+BINARY = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 REQUESTS = []
 SCRIPT = []
 # The browser tools a request carries while lazy loading defers the others.
@@ -104,7 +104,7 @@ def main():
 
     def reader():
         for line in server.stdout:
-            found = re.search(r'Haarness server listening on (http://\S+)', line)
+            found = re.search(r'(?:Pengby|Haarness) server listening on (http://\S+)', line)
             if found:
                 ready.put(found[1])
         ready.put(None)

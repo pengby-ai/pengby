@@ -1,11 +1,11 @@
 //! Another address for a project whose server already runs. A project has one
 //! server: it owns the chats, terminals, schedules and the store, and every
-//! client finds it through the project's runtime record. A `haarness serve`
+//! client finds it through the project's runtime record. A `pengby serve`
 //! started while that server runs listens through this front instead of
 //! becoming a second owner. The front admits requests by its own address and
 //! credentials, as a server listening there would, then hands each one to the
 //! project's server as a local client holding that server's token.
-use crate::auth::{ANONYMOUS_HEADER, AnonymousAccess, AuthState, ServerAccess, require_auth};
+use crate::auth::{ANONYMOUS_HEADERS, AnonymousAccess, AuthState, ServerAccess, require_auth};
 use crate::remote::{ProjectBusy, WorkspaceTarget, pipe_websocket};
 use axum::{
     Json, Router,
@@ -125,7 +125,7 @@ async fn admit(State(auth): State<AuthState>, request: Request, next: Next) -> R
 }
 
 /// Closes this address only. The project's server also serves the TUI,
-/// Desktop and whoever else found it, and keeps their work going; `haarness
+/// Desktop and whoever else found it, and keeps their work going; `pengby
 /// serve --stop` stops it.
 async fn stop(State(front): State<Front>) -> StatusCode {
     front.shutdown.cancel();
@@ -140,7 +140,7 @@ fn unavailable(error: &anyhow::Error, admitted: bool) -> Response {
     let message = if admitted {
         format!("{error:#}")
     } else {
-        "This project's Haarness server is not reachable".to_owned()
+        "This project's Pengby server is not reachable".to_owned()
     };
     (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error": {"code": "project_server_unavailable", "message": message, "retryable": true}}))).into_response()
 }
@@ -178,13 +178,14 @@ fn forwarded_headers(
             || name == header::AUTHORIZATION
             || name == header::CONTENT_LENGTH
             || name == header::ORIGIN
-            || name.as_str() == ANONYMOUS_HEADER
+            || ANONYMOUS_HEADERS.contains(&name.as_str())
             || name.as_str().starts_with("sec-websocket-")
         {
             continue;
         }
         forwarded.append(name.clone(), value.clone());
     }
+    crate::remote_scope::name_both(&mut forwarded);
     if headers.contains_key(header::ORIGIN)
         && let Some(origin) = url::Url::parse(&target.url)
             .ok()
@@ -197,10 +198,9 @@ fn forwarded_headers(
             forwarded.insert(header::AUTHORIZATION, value);
         }
         if anonymous {
-            forwarded.insert(
-                HeaderName::from_static(ANONYMOUS_HEADER),
-                HeaderValue::from_static("1"),
-            );
+            for name in ANONYMOUS_HEADERS {
+                forwarded.insert(HeaderName::from_static(name), HeaderValue::from_static("1"));
+            }
         }
     }
     forwarded
@@ -215,10 +215,10 @@ async fn forward(
     // The project's server sees this front as the sender: say who sent it the request, in place of whatever the
     // sender said, vouched for with that server's key.
     let sender = crate::request_origin::sender(&connection, request.headers()).await;
-    for name in [
-        crate::request_origin::SENDER_HEADER,
-        crate::request_origin::FORWARDER_HEADER,
-    ] {
+    for name in crate::request_origin::SENDER_HEADERS
+        .into_iter()
+        .chain(crate::request_origin::FORWARDER_HEADERS)
+    {
         request.headers_mut().remove(name);
     }
     let admitted = protected(request.uri().path());
@@ -407,7 +407,7 @@ mod tests {
                 "method": request.method().as_str(),
                 "authorization": pick("authorization"),
                 "origin": pick("origin"),
-                "anonymous": pick(ANONYMOUS_HEADER),
+                "anonymous": ANONYMOUS_HEADERS.map(pick),
                 "custom": pick("x-custom"),
                 "body": String::from_utf8_lossy(&to_bytes(request.into_body(), 1024).await.unwrap()),
             }))
@@ -503,7 +503,7 @@ mod tests {
             .post(format!("{url}/v1/threads?limit=2"))
             .bearer_auth("front-token")
             .header("x-custom", "kept")
-            .header(ANONYMOUS_HEADER, "1")
+            .header(ANONYMOUS_HEADERS[1], "1")
             .body("hello")
             .send()
             .await
@@ -519,7 +519,7 @@ mod tests {
         assert_eq!(seen["custom"], "kept");
         assert_eq!(seen["body"], "hello");
         // A client may give up its access; the server hears of it.
-        assert_eq!(seen["anonymous"], "1");
+        assert_eq!(seen["anonymous"], serde_json::json!(["1", "1"]));
         let seen: serde_json::Value = client
             .get(format!("{url}/v1/info"))
             .bearer_auth("front-token")
@@ -529,7 +529,7 @@ mod tests {
             .json()
             .await
             .unwrap();
-        assert_eq!(seen["anonymous"], serde_json::Value::Null);
+        assert_eq!(seen["anonymous"], serde_json::json!([null, null]));
 
         // The health check and share links stay open, and get no token.
         let seen: serde_json::Value = client
@@ -561,7 +561,7 @@ mod tests {
             .json()
             .await
             .unwrap();
-        assert_eq!(seen["anonymous"], "1");
+        assert_eq!(seen["anonymous"], serde_json::json!(["1", "1"]));
         assert_eq!(seen["origin"], upstream);
         // Another local site is refused here, as the server would refuse it.
         let refused = reqwest::Client::new()
@@ -685,15 +685,15 @@ mod tests {
                     let count = {
                         let mut heard = heard.lock().unwrap();
                         heard.requests.push((
-                            pick(crate::request_origin::SENDER_HEADER),
-                            pick(crate::request_origin::FORWARDER_HEADER),
+                            pick(crate::request_origin::SENDER_HEADERS[0]),
+                            pick(crate::request_origin::FORWARDER_HEADERS[0]),
                         ));
                         heard.requests.len()
                     };
                     if count <= refusals {
                         return (
                             StatusCode::CONFLICT,
-                            [(crate::request_origin::UNKNOWN_SENDER_HEADER, "1")],
+                            [(crate::request_origin::UNKNOWN_SENDER_HEADERS[1], "1")],
                             "unknown sender",
                         )
                             .into_response();
@@ -729,8 +729,10 @@ mod tests {
                 .post(format!("{url}/v1/permissions/p"))
                 .bearer_auth("front-token")
                 // A sender's own word and key are never passed on.
-                .header(crate::request_origin::SENDER_HEADER, "person")
-                .header(crate::request_origin::FORWARDER_HEADER, "guess")
+                .header(crate::request_origin::SENDER_HEADERS[0], "person")
+                .header(crate::request_origin::SENDER_HEADERS[1], "person")
+                .header(crate::request_origin::FORWARDER_HEADERS[0], "guess")
+                .header(crate::request_origin::FORWARDER_HEADERS[1], "guess")
                 .send()
                 .await
                 .unwrap()

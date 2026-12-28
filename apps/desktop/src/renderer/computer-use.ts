@@ -23,7 +23,7 @@ export interface ComputerUseStatus {
   terms?: { version: string; accepted: boolean };
   permissions?: { accessibility: boolean; screenRecording: boolean } | null;
   screen?: { locked: boolean; asleep: boolean } | null;
-  /** The app macOS charges the permissions to: Haarness, or a terminal. */
+  /** The app macOS charges the permissions to: Pengby, or a terminal. */
   host?: { bundle: string; name?: string | null; haarness?: boolean } | null;
   paused?: boolean;
   /** The chat the person paused on the strip, while the pause lasts. */
@@ -41,9 +41,9 @@ export const COMPUTER_USE_CAPABILITY = "computer-use.v1";
 
 /** The bar's words, as English catalog keys; `{app}` stands where the helper puts the app's name. */
 export const barKeys = {
-  usingApp: "Haarness is working in {app}",
-  usingMac: "Haarness is working on this Mac",
-  paused: "Haarness is waiting for you",
+  usingApp: "Pengby is working in {app}",
+  usingMac: "Pengby is working on this Mac",
+  paused: "Pengby is waiting for you",
   pause: "Pause",
   resume: "Resume",
   stop: "Stop",
@@ -219,7 +219,7 @@ export function computerApproval(
   const lasting = lastingApp(request);
   const notes: string[] = [];
   if (mac.kind === "screen")
-    notes.push(translate("Everything open on screen, apart from password managers and Haarness, goes to the model."));
+    notes.push(translate("Everything open on screen, apart from password managers and Pengby, goes to the model."));
   else if (mac.everyTime && mac.console)
     notes.push(translate("Terminal and editor text can hold someone's prompt, so every click on it needs your approval."));
   else if (mac.everyTime) notes.push(translate("You set this app to ask every time."));
@@ -340,7 +340,7 @@ export const computerUseKeys = [
   "Drag {target} from {app} to {endApp}",
   "Agents won't ask before using {app} again, in any chat. You can change this in Settings → Computer use.",
   "Look at every app's windows",
-  "Everything open on screen, apart from password managers and Haarness, goes to the model.",
+  "Everything open on screen, apart from password managers and Pengby, goes to the model.",
   "Terminal and editor text can hold someone's prompt, so every click on it needs your approval.",
   "You set this app to ask every time.",
 ];

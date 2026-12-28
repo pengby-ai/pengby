@@ -11,7 +11,7 @@ const SERVICE = "https://haarness.example";
 /** The updater's own schedule: first check, every half hour, retries, a wake. */
 const schedule = new Set([FIRST_CHECK_MS, CHECK_EVERY_MS, ...RETRY_AFTER_MS, 5_000]);
 const EDGE = "https://dl.haarness.example/releases/a1/Haarness-9.9.9-mac-arm64.zip";
-const bytes = Buffer.from("the new Haarness ".repeat(4096));
+const bytes = Buffer.from("the new Pengby ".repeat(4096));
 const sha = (value: Buffer) => createHash("sha256").update(value).digest("hex");
 
 interface Served {
@@ -97,7 +97,7 @@ async function fixture(serve: Served, extra: Partial<UpdaterOptions> & { install
     log: () => {},
     async stage({ file, folder, version }) {
       assert.equal(sha(await readFile(file)), sha(bytes));
-      const path = join(folder, "Haarness.app");
+      const path = join(folder, "Pengby.app");
       await mkdir(path, { recursive: true });
       await writeFile(join(path, "version"), version);
       staged.push(path);
@@ -166,10 +166,10 @@ test("a newer release downloads by itself, verified and staged, ready to install
   assert.ok(f.states.every((item) => !item.asked));
   const ready = JSON.parse(await readFile(join(f.dir, "ready.json"), "utf8"));
   assert.equal(ready.version, "9.9.9");
-  assert.equal(ready.path, join(f.dir, "9.9.9", "Haarness.app"));
+  assert.equal(ready.path, join(f.dir, "9.9.9", "Pengby.app"));
   // The next check is due in half an hour.
   assert.equal(f.timers.at(-1)?.ms, CHECK_EVERY_MS);
-  // Restart quits; Haarness exiting starts the install and reopens it.
+  // Restart quits; Pengby exiting starts the install and reopens it.
   f.updater.restart();
   assert.equal(f.updater.state().status, "installing");
   assert.equal(f.quits(), 1);
@@ -178,7 +178,7 @@ test("a newer release downloads by itself, verified and staged, ready to install
   await f.cleanup();
 });
 
-test("the same or an older release leaves Haarness up to date", async () => {
+test("the same or an older release leaves Pengby up to date", async () => {
   for (const version of ["0.1.5", "0.1.4", "0.1.5-preview.9"]) {
     const f = await fixture({ version });
     await f.updater.check();
@@ -358,7 +358,7 @@ test("automatic downloads off: the update waits for the person, whose download s
   await g.cleanup();
 });
 
-test("a staged update survives a restart of Haarness, and a withdrawn one is dropped", async () => {
+test("a staged update survives a restart of Pengby, and a withdrawn one is dropped", async () => {
   const first = await fixture({});
   await first.updater.check();
   await first.settle();
@@ -371,7 +371,7 @@ test("a staged update survives a restart of Haarness, and a withdrawn one is dro
   await second.settle();
   assert.equal(second.updater.state().version, "9.9.8");
   assert.equal(second.updater.state().status, "ready");
-  assert.equal(await stat(join(first.dir, "9.9.9", "Haarness.app")).catch(() => null), null);
+  assert.equal(await stat(join(first.dir, "9.9.9", "Pengby.app")).catch(() => null), null);
   await first.cleanup();
 });
 
@@ -385,7 +385,7 @@ test("a newer release than the one staged downloads behind it; the window keeps 
   await second.settle();
   // The download behind the staged update shows nothing until it is staged
   // in its place, so settling cannot see it end.
-  const old = join(first.dir, "9.9.8", "Haarness.app");
+  const old = join(first.dir, "9.9.8", "Pengby.app");
   for (let index = 0; index < 100; index++) {
     if (second.updater.state().version === "9.9.9" && !(await stat(old).catch(() => null))) break;
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -409,7 +409,7 @@ test("Restart with a version an earlier run staged asks the service first, and i
   assert.equal(second.quits(), 1);
   second.updater.atExit();
   assert.deepEqual(second.launched.map((item) => [item.version, item.relaunch]), [["9.9.9", true]]);
-  assert.equal(await stat(join(first.dir, "9.9.8", "Haarness.app")).catch(() => null), null);
+  assert.equal(await stat(join(first.dir, "9.9.8", "Pengby.app")).catch(() => null), null);
   assert.ok(second.states.slice(-1).every((state) => state.status === "installing"));
   await first.cleanup();
 });
@@ -453,8 +453,8 @@ test("the next launch cleans up what an install left, and says when it failed", 
   const dir = await mkdtemp(join(tmpdir(), "haarness-updater-"));
   await mkdir(join(dir, "0.1.4"), { recursive: true });
   await mkdir(join(dir, "0.1.5"), { recursive: true });
-  await mkdir(join(dir, "9.9.9", "Haarness.app"), { recursive: true });
-  await writeFile(join(dir, "ready.json"), JSON.stringify({ version: "9.9.9", path: join(dir, "9.9.9", "Haarness.app") }));
+  await mkdir(join(dir, "9.9.9", "Pengby.app"), { recursive: true });
+  await writeFile(join(dir, "ready.json"), JSON.stringify({ version: "9.9.9", path: join(dir, "9.9.9", "Pengby.app") }));
   await writeFile(join(dir, "install-result.json"), JSON.stringify({ version: "9.9.9", ok: false, reason: "could not move the running version aside" }));
   const f = await fixture({}, { dir });
   await f.updater.start();
@@ -469,8 +469,8 @@ test("the next launch cleans up what an install left, and says when it failed", 
   await rm(dir, { recursive: true, force: true });
   // Updated since: the old folders go, and nothing is offered.
   const later = await mkdtemp(join(tmpdir(), "haarness-updater-"));
-  await mkdir(join(later, "9.9.9", "Haarness.app"), { recursive: true });
-  await writeFile(join(later, "ready.json"), JSON.stringify({ version: "9.9.9", path: join(later, "9.9.9", "Haarness.app") }));
+  await mkdir(join(later, "9.9.9", "Pengby.app"), { recursive: true });
+  await writeFile(join(later, "ready.json"), JSON.stringify({ version: "9.9.9", path: join(later, "9.9.9", "Pengby.app") }));
   await writeFile(join(later, "install-result.json"), JSON.stringify({ version: "9.9.9", ok: true }));
   const updated = await fixture({}, { dir: later, version: "9.9.9" });
   await updated.updater.start();

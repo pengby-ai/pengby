@@ -1,5 +1,5 @@
 /** What every Desktop a spec starts gets, whatever the runner's environment
- * holds: no usage statistics, Haarness Cloud on a closed loopback port,
+ * holds: no usage statistics, Pengby Cloud on a closed loopback port,
  * schedules written into the test's own folders but never handed to launchd,
  * systemd or Task Scheduler (an isolated data folder does not move those), and
  * the run's own folder for its chats' temp folders (see playwright.config.ts).
@@ -14,14 +14,14 @@ export const ISOLATED: Record<string, string> = {
 };
 
 /**
- * The runner's environment without the person's own HAARNESS_* settings and
+ * The runner's environment without the person's own PENGBY_* and HAARNESS_* settings and
  * the variables named in `drop`, with `ISOLATED` put back: leaving out every
  * HAARNESS_* setting also left out what keeps a test away from Cloud.
  */
 export function isolatedEnv(drop: string[] = []): Record<string, string> {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key, value]) => value !== undefined && !key.startsWith("HAARNESS_") && !drop.includes(key),
+      ([key, value]) => value !== undefined && !/^(?:PENGBY|HAARNESS)_/.test(key) && !drop.includes(key),
     ),
   ) as Record<string, string>;
   return Object.assign(env, ISOLATED);

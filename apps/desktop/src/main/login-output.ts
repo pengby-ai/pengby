@@ -1,5 +1,5 @@
 /**
- * The lines `haarness login --json` prints: where to sign in, then, once the
+ * The lines `pengby login --json` prints: where to sign in, then, once the
  * account is signed in, that the sign-in is complete. The command may go on for
  * a few seconds after "complete" (it sends the usage report that links this
  * install to the account); nothing needs to wait for it.

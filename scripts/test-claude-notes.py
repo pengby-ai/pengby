@@ -29,7 +29,7 @@ import threading
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 BASE = os.environ.get('HAARNESS_BASE_BIN')
 EVIDENCE = Path(os.environ.get('HAARNESS_E2E_EVIDENCE', REPO / 'target/claude-notes/e2e'))
 EVIDENCE.mkdir(parents=True, exist_ok=True)

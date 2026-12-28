@@ -26,7 +26,7 @@ import e2e_env
 import e2e_scratch
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-BINARY = pathlib.Path(os.environ.get('HAARNESS_BIN', ROOT / 'target/debug/haarness')).resolve()
+BINARY = pathlib.Path(os.environ.get('HAARNESS_BIN', ROOT / 'target/debug/pengby')).resolve()
 CHATS = int(os.environ.get('HAARNESS_CLOSED_TERMINALS', '6'))
 # The shell's stand-in: it leads the terminal's session, outlives the hang-up it is sent and passes on the
 # chat's exit status. It writes the chat's process id to the first argument.

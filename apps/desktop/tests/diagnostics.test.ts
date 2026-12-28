@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { logsFileName, minutesLeft } from "../src/diagnostics";
 
 test("the logs zip is named for the day it is saved", () => {
-  assert.equal(logsFileName(new Date(2026, 0, 5, 23, 59)), "haarness-logs-2026-01-05.zip");
-  assert.equal(logsFileName(new Date(2026, 9, 22, 8)), "haarness-logs-2026-10-22.zip");
+  assert.equal(logsFileName(new Date(2026, 0, 5, 23, 59)), "pengby-logs-2026-01-05.zip");
+  assert.equal(logsFileName(new Date(2026, 9, 22, 8)), "pengby-logs-2026-10-22.zip");
 });
 
 test("Detailed logging counts whole minutes down, rounding up, and reads 0 once over", () => {

@@ -838,7 +838,7 @@ fn compact_frame(
     };
     let room = height.saturating_sub(reserved);
     if app.is_home() || room == 0 {
-        lines[0] = Line::plain(single_line("haarness", width), app.theme.primary);
+        lines[0] = Line::plain(single_line("pengby", width), app.theme.primary);
     } else {
         let body = transcript::transcript_lines(app, width);
         let max_offset = body.lines.len().saturating_sub(room);
@@ -1189,7 +1189,7 @@ fn slice_spans(line: &Line, from: usize, to: usize) -> Vec<Span> {
 }
 
 /// Pad `target` to `main_width` display columns and append a full-height
-/// sidebar panel. Haarness distinguishes the pane with one continuous
+/// sidebar panel. Pengby distinguishes the pane with one continuous
 /// background rectangle; a box-drawing separator can appear broken across
 /// terminal fonts, wrapped rows, and mixed glyph widths.
 fn merge_columns(

@@ -15,7 +15,7 @@ use crate::input::{AppAction, WorkspaceCreateRetry, WorkspaceMutation, Workspace
 use crate::state::{App, OptionEntry, OptionsKind, Overlay, OverlayChoice, ToastVariant};
 
 /// The server query for `/stats` and `/insights`, and whether `/insights`
-/// should open its report (`--open`, as `haarness insights` takes).
+/// should open its report (`--open`, as `pengby insights` takes).
 pub(crate) fn analytics_query(
     arguments: &str,
     report: bool,
@@ -355,7 +355,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         &["rc", "remote"],
         "Continue this chat from your phone or any browser · /remote-control stop",
     ),
-    command("chrome", &["browser"], "Use your Chrome with Haarness"),
+    command("chrome", &["browser"], "Use your Chrome with Pengby"),
     command("mac", &["computer-use"], "Let agents see and use this Mac"),
     command("mcp", &["mcps"], "Manage MCP connections"),
     command("schedules", &["schedule"], "Manage scheduled runs"),
@@ -374,13 +374,9 @@ pub const COMMANDS: &[CommandSpec] = &[
     command(
         "marketplace",
         &["market"],
-        "Browse, install and manage Haarness marketplace resources",
+        "Browse, install and manage Pengby marketplace resources",
     ),
-    command(
-        "plugin",
-        &["plugins"],
-        "Manage and inspect Haarness plugins",
-    ),
+    command("plugin", &["plugins"], "Manage and inspect Pengby plugins"),
     command("skills", &[], "Show discovered skills"),
     command(
         "tools",
@@ -391,7 +387,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     command(
         "router",
         &["routers"],
-        "Choose the Haarness Cloud router used on this computer",
+        "Choose the Pengby Cloud router used on this computer",
     ),
     command(
         "billing",
@@ -437,7 +433,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "Switch approvals: /approvals [review|auto|yolo] · ctrl+y",
     ),
     command("help", &["commands", "?"], "Show available commands"),
-    command("exit", &["quit", "q"], "Exit Haarness"),
+    command("exit", &["quit", "q"], "Exit Pengby"),
 ];
 
 /// Whether this build lists `spec` among its commands. Computer use exists only on macOS, so elsewhere `/mac` is left
@@ -1640,7 +1636,7 @@ impl App {
                 OptionEntry {
                     label: "Clean up stale registration".into(),
                     description:
-                        "Remove only the stale Haarness registration; keep every Git branch and worktree metadata"
+                        "Remove only the stale Pengby registration; keep every Git branch and worktree metadata"
                             .into(),
                     value: "remove-stale".into(),
                 },
@@ -2948,7 +2944,7 @@ impl App {
                         lines: if lines.is_empty() {
                             vec![
                                 "No matching plugins".into(),
-                                "Use /plugin install <name@marketplace|local-path> to add a Haarness plugin".into(),
+                                "Use /plugin install <name@marketplace|local-path> to add a Pengby plugin".into(),
                             ]
                         } else {
                             lines
@@ -3039,11 +3035,11 @@ impl App {
                     lines: if skills.is_empty() {
                         vec![
                             "No skills discovered".into(),
-                            "Add one in .haarness/skills/<name>/SKILL.md".into(),
+                            "Add one in .pengby/skills/<name>/SKILL.md".into(),
                         ]
                     } else {
                         // Skills of the system folder this TUI started with
-                        // (`HAARNESS_SYSTEM_CONFIG_DIR`) say so.
+                        // (`PENGBY_SYSTEM_CONFIG_DIR`) say so.
                         let base = crate::config::system_config_dir();
                         skills
                             .into_iter()
@@ -3130,7 +3126,7 @@ impl App {
                     // than sending the person to a shell command.
                     Err(haarness_account::Error::NotLoggedIn) => {
                         self.open_connect_picker(Some("haarness"), client).await?;
-                        self.notice = "Sign in to Haarness Cloud to choose a router".into();
+                        self.notice = "Sign in to Pengby Cloud to choose a router".into();
                         return Ok(AppAction::Continue);
                     }
                     Err(error) => return Err(error.into()),
@@ -3221,7 +3217,7 @@ impl App {
                     // The dialog already carries the report's title.
                     let mut lines: Vec<String> = summary
                         .lines()
-                        .skip_while(|line| line.starts_with("Haarness · "))
+                        .skip_while(|line| line.starts_with("Pengby · "))
                         .map(str::to_owned)
                         .collect();
                     if spec.name == "insights" {
@@ -3230,7 +3226,7 @@ impl App {
                             .as_str()
                             .ok_or_else(|| anyhow::anyhow!("missing insights HTML"))?;
                         let path = std::env::temp_dir()
-                            .join(format!("haarness-insights-{}.html", uuid::Uuid::now_v7()));
+                            .join(format!("pengby-insights-{}.html", uuid::Uuid::now_v7()));
                         let mut options = std::fs::OpenOptions::new();
                         options.write(true).create_new(true);
                         #[cfg(unix)]
@@ -3384,7 +3380,7 @@ impl App {
             }
             "export" => {
                 let path = std::env::temp_dir().join(format!(
-                    "haarness-{}.md",
+                    "pengby-{}.md",
                     crate::view::span::short_id(&self.thread.id.to_string())
                 ));
                 match std::fs::write(&path, self.transcript_markdown()) {
@@ -4525,7 +4521,7 @@ impl App {
                 "done" => "completed".into(),
                 "failed" => "failed".into(),
                 "cancelled" => "cancelled".into(),
-                // Haarness stopped it before it finished, as its row says.
+                // Pengby stopped it before it finished, as its row says.
                 "interrupted" => self.language.text("didn't finish").into(),
                 "running" => task.elapsed_seconds().map_or_else(
                     || "running".into(),
@@ -4987,8 +4983,8 @@ impl App {
             ]
         } else {
             vec![OptionEntry {
-                label: "Sign in to Haarness".into(),
-                description: "Use Cloud models on your Haarness plan".into(),
+                label: "Sign in to Pengby".into(),
+                description: "Use Cloud models on your Pengby plan".into(),
                 value: "signin".into(),
             }]
         };
@@ -5037,7 +5033,7 @@ impl App {
             } else if self.billing.logged_in {
                 "Cloud billing is still loading · try again in a moment".into()
             } else {
-                "Not signed in to Haarness Cloud · /connect haarness".into()
+                "Not signed in to Pengby Cloud · /connect".into()
             };
             return;
         };

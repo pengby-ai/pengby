@@ -7,15 +7,23 @@ import collections
 import queue
 import re
 import secrets
+import shutil
 import subprocess
 import threading
 from typing import Mapping
 from typing_extensions import Self
-from .client import Haarness, AsyncHaarness
+from .client import Pengby, AsyncPengby
+
+
+def installed(path: str | None) -> str:
+    """The command on ``path``: ``pengby``, or ``haarness`` where only an earlier version is installed."""
+    if not shutil.which("pengby", path=path) and shutil.which("haarness", path=path):
+        return "haarness"
+    return "pengby"
 
 
 class LocalServer:
-    def __init__(self, client: Haarness, process: subprocess.Popen[str]):
+    def __init__(self, client: Pengby, process: subprocess.Popen[str]):
         self.client = client
         self._process = process
         self._closed = False
@@ -25,7 +33,7 @@ class LocalServer:
         cls,
         workspace: str,
         *,
-        executable: str = "haarness",
+        executable: str | None = None,
         data_dir: str | None = None,
         env: Mapping[str, str] | None = None,
         disable_project_config: bool = False,
@@ -34,15 +42,19 @@ class LocalServer:
         startup_timeout: float = 30,
     ) -> Self:
         token = secrets.token_hex(32)
+        environment = {**os.environ, **(env or {})}
+        executable = executable or installed(environment.get("PATH"))
         args = (
             [executable, "--workspace", workspace]
             + (["--disable-project-config"] if disable_project_config or trust_project is False else [])
             + (["--yolo"] if yolo else [])
             + ["serve", "--port", "0"]
         )
-        environment = {**os.environ, **(env or {}), "HAARNESS_SERVER_TOKEN": token}
-        if data_dir:
-            environment["HAARNESS_DATA_DIR"] = data_dir
+        # Under both names: the command may be from before it was Pengby.
+        for prefix in ("PENGBY_", "HAARNESS_"):
+            environment[prefix + "SERVER_TOKEN"] = token
+            if data_dir:
+                environment[prefix + "DATA_DIR"] = data_dir
         process = subprocess.Popen(
             args,
             env=environment,
@@ -72,7 +84,7 @@ class LocalServer:
         def read():
             assert process.stdout
             for line in process.stdout:
-                match = re.search(r"Haarness server listening on (http://\S+)", line)
+                match = re.search(r"(?:Pengby|Haarness) server listening on (http://\S+)", line)
                 if match:
                     ready.put(match[1])
             ready.put(None)
@@ -84,13 +96,13 @@ class LocalServer:
             try:
                 url = ready.get(timeout=startup_timeout)
             except queue.Empty:
-                raise failure("Haarness startup timed out") from None
+                raise failure("Pengby startup timed out") from None
             if not url:
-                raise failure("Haarness failed to start")
-            client = Haarness(url, token=token)
+                raise failure("Pengby failed to start")
+            client = Pengby(url, token=token)
             info = client.info()
-            if info["name"] != "haarness" or info["schemaVersion"] != "1":
-                raise RuntimeError("Incompatible Haarness server")
+            if info["name"] not in ("haarness", "pengby") or info["schemaVersion"] != "1":
+                raise RuntimeError("Incompatible Pengby server")
             return cls(client, process)
         except BaseException:
             if client:
@@ -135,14 +147,14 @@ class LocalServer:
 class AsyncLocalServer:
     def __init__(self, owner: LocalServer):
         self._owner = owner
-        self.client = AsyncHaarness(owner.client.base_url, token=owner.client._token)
+        self.client = AsyncPengby(owner.client.base_url, token=owner.client._token)
 
     @classmethod
     async def start(
         cls,
         workspace: str,
         *,
-        executable: str = "haarness",
+        executable: str | None = None,
         data_dir: str | None = None,
         env: Mapping[str, str] | None = None,
         disable_project_config: bool = False,

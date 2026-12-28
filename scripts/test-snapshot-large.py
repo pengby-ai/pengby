@@ -38,7 +38,7 @@ import e2e_env
 import e2e_scratch
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 FILES = int(os.environ.get('HAARNESS_SNAPSHOT_FILES', '30000'))
 
 root = Path(tempfile.mkdtemp(prefix='haarness-snapshot-large-')).resolve()

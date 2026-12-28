@@ -283,7 +283,7 @@ fn lenient_browser<'de, D: serde::Deserializer<'de>>(
 ) -> Result<DefaultBrowser, D::Error> {
     Ok(
         match serde_json::Value::deserialize(deserializer)?.as_str() {
-            Some("haarness") => DefaultBrowser::Haarness,
+            Some("pengby" | "haarness") => DefaultBrowser::Haarness,
             Some("chrome") => DefaultBrowser::Chrome,
             _ => DefaultBrowser::Auto,
         },
@@ -371,7 +371,7 @@ pub struct ChromeSite {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum DefaultBrowser {
-    /// The Haarness browser while the chat is open in Desktop, otherwise Chrome.
+    /// The Pengby browser while the chat is open in Desktop, otherwise Chrome.
     #[default]
     Auto,
     Haarness,
@@ -451,7 +451,7 @@ impl ChromeSettings {
                 object
                     .get("defaultBrowser")
                     .and_then(serde_json::Value::as_str),
-                Some("auto" | "haarness" | "chrome")
+                Some("auto" | "pengby" | "haarness" | "chrome")
             )
             || !object.get("sites").is_some_and(|sites| {
                 sites.as_array().is_some_and(|sites| {
@@ -463,7 +463,7 @@ impl ChromeSettings {
             })
         {
             return Err(invalid(
-                "Save complete Chrome settings: enabled, defaults and sites with browsing, downloads, uploads and scripts, and defaultBrowser auto, haarness or chrome",
+                "Save complete Chrome settings: enabled, defaults and sites with browsing, downloads, uploads and scripts, and defaultBrowser auto, pengby or chrome",
             ));
         }
         let mut settings: Self =
@@ -620,7 +620,7 @@ impl ChromeRestriction {
 /// Everything the broker reads from settings for one decision.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BrowserSettings {
-    /// `browser.policy`: the Haarness browser in Desktop.
+    /// `browser.policy`: the Pengby browser in Desktop.
     pub policy: BrowserPolicy,
     /// The effective policy for the user's Chrome.
     pub chrome: ChromePolicy,
@@ -765,7 +765,7 @@ fn fold(layers: &[Layer]) -> (ChromeAccess, Vec<ChromeSite>) {
 
 /// Drop folded rules that decide nothing: a rule whose decisions equal what
 /// the rest of the list gives where it applies. Every origin keeps its
-/// decision, and a setting that changes no Chrome decision (a Haarness
+/// decision, and a setting that changes no Chrome decision (a Pengby
 /// browser Allow or Ask rule, a Chrome rule repeating its default) leaves the
 /// policy, and with it every pending Chrome call, untouched.
 fn prune(defaults: ChromeAccess, mut sites: Vec<ChromeSite>) -> Vec<ChromeSite> {
@@ -1256,7 +1256,7 @@ mod tests {
         ]});
         let mail = json!({"origin":"https://mail.example.org","browsing":"deny","downloads":"allow","uploads":"allow"});
         let before = ChromeLayering::new(Some(&global), &[], &[shared(json!([mail]), "allow")]);
-        // Haarness browser Allow and Ask rules, added, changed or moved.
+        // Pengby browser Allow and Ask rules, added, changed or moved.
         for sites in [
             json!([mail, {"origin":"https://news.example.org","browsing":"allow","downloads":"allow","uploads":"allow"}]),
             json!([mail, {"origin":"https://news.example.org","browsing":"ask","downloads":"ask","uploads":"allow"}]),

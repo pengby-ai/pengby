@@ -44,7 +44,7 @@ export async function createBrowserNetwork(
           auth.scheme !== "basic" ||
           auth.host !== proxy.host ||
           auth.port !== proxy.port ||
-          auth.realm !== "Haarness Browser Proxy"
+          auth.realm !== "Pengby Browser Proxy"
         )
           return;
         event.preventDefault();

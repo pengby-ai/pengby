@@ -66,7 +66,7 @@ export interface UpdaterOptions {
   os: "macos" | "linux" | "windows";
   arch: "arm64" | "x64";
   install: Install;
-  /** `https://haarness.ai`, or a loopback HTTP service in tests. */
+  /** `https://pengby.com`, or a loopback HTTP service in tests. */
   releaseUrl: string;
   /** Where downloads, staged apps and their records live. */
   dir: string;
@@ -79,7 +79,7 @@ export interface UpdaterOptions {
    * checks its version and signature); returns what installing moves into
    * place. Throws an UpdateError. */
   stage(input: { file: string; version: string; folder: string; artifact: ReleaseArtifact }): Promise<string>;
-  /** Starts the install as Haarness exits (see `atExit`). */
+  /** Starts the install as Pengby exits (see `atExit`). */
   launch(input: { staged: string; version: string; relaunch: boolean; result: string }): void;
   /** Puts a downloaded installer where the person finds it, and opens it. */
   openInstaller(file: string): Promise<void>;
@@ -245,7 +245,7 @@ export function createUpdater(options: UpdaterOptions) {
     const inside = relative(options.dir, resolve(path));
     return (
       (!!inside && !inside.startsWith("..") && !isAbsolute(inside)) ||
-      /^\.[^/\\]+\.haarness-update$/.test(basename(path))
+      /^\.[^/\\]+\.(?:pengby|haarness)-update$/.test(basename(path))
     );
   }
   async function removeStaged(path: string) {
@@ -260,9 +260,9 @@ export function createUpdater(options: UpdaterOptions) {
     await rm(result, { force: true }).catch(() => {});
     if (outcome) {
       const version = String(outcome.version ?? "");
-      if (outcome.ok === true) options.log(`Haarness update: installed ${version}`);
+      if (outcome.ok === true) options.log(`Pengby update: installed ${version}`);
       else if (validVersion(version) && compareVersions(version, options.version) > 0) {
-        options.log(`Haarness update: installing ${version} failed: ${String(outcome.reason ?? "")}`);
+        options.log(`Pengby update: installing ${version} failed: ${String(outcome.reason ?? "")}`);
         state = { ...state, error: { code: "install", detail: String(outcome.reason ?? "") } };
       }
     }
@@ -332,7 +332,7 @@ export function createUpdater(options: UpdaterOptions) {
         // one, or none for this computer) was withdrawn. Not while quitting
         // to install it: that restart goes on with what it has.
         if (staged && !installing() && (!next || compareVersions(next.release.version, staged.version) < 0)) {
-          options.log(`Haarness update: ${staged.version} was withdrawn; ${next?.release.version ?? "nothing"} is offered`);
+          options.log(`Pengby update: ${staged.version} was withdrawn; ${next?.release.version ?? "nothing"} is offered`);
           await forget();
         }
         // So is one still downloading that the service no longer names.
@@ -369,7 +369,7 @@ export function createUpdater(options: UpdaterOptions) {
       } catch (error) {
         checkFailures++;
         const reason = updateError(error);
-        options.log(`Haarness update: checking failed (${reason.code}): ${reason.detail ?? ""}`);
+        options.log(`Pengby update: checking failed (${reason.code}): ${reason.detail ?? ""}`);
         schedule(retryAfter(checkFailures));
         set({ checking: false, ...(state.error?.code === "install" ? {} : { error: reason }) });
       } finally {
@@ -398,7 +398,7 @@ export function createUpdater(options: UpdaterOptions) {
       await rm(file, { force: true });
     }
     const sources = [...new Set([artifact.url, service(artifact)])].filter((url) => allowed(url, releaseUrl));
-    let last: unknown = new UpdateError("service", "The release names no address Haarness may download from.");
+    let last: unknown = new UpdateError("service", "The release names no address Pengby may download from.");
     for (const source of sources) {
       for (let attempt = 1; attempt <= TRIES; attempt++) {
         if (stop.aborted) throw stop.reason;
@@ -411,7 +411,7 @@ export function createUpdater(options: UpdaterOptions) {
           if (stop.aborted) throw stop.reason;
           last = error;
           const reason = updateError(error);
-          options.log(`Haarness update: download from ${new URL(source).host} failed (${reason.code}): ${reason.detail ?? ""}`);
+          options.log(`Pengby update: download from ${new URL(source).host} failed (${reason.code}): ${reason.detail ?? ""}`);
           if (reason.code === "space" || reason.code === "write" || disposed) throw error;
           // Damaged bytes from one source are not asked for again.
           if (reason.code === "damaged") {
@@ -599,18 +599,18 @@ export function createUpdater(options: UpdaterOptions) {
         await writeJson(ready, staged);
         if (older && older.path !== path) await removeStaged(older.path);
         downloadFailures = 0;
-        options.log(`Haarness update: ${version} is ready`);
+        options.log(`Pengby update: ${version} is ready`);
         if (!installing())
           set({ status: "ready", version, notesUrl: target.release.notesUrl, percent: undefined, error: undefined });
       } catch (error) {
         if (error instanceof Stopped || stop.signal.aborted) {
-          options.log(`Haarness update: stopped downloading ${version}: ${error instanceof Error ? error.message : String(error)}`);
+          options.log(`Pengby update: stopped downloading ${version}: ${error instanceof Error ? error.message : String(error)}`);
           // A version no longer offered leaves nothing behind.
           if (found?.release.version !== version) await removeTree(folder).catch(() => {});
           return;
         }
         const reason = updateError(error);
-        options.log(`Haarness update: downloading ${version} failed (${reason.code}): ${reason.detail ?? ""}`);
+        options.log(`Pengby update: downloading ${version} failed (${reason.code}): ${reason.detail ?? ""}`);
         if (reason.code === "damaged" || reason.code === "signature")
           refused = { version, sha256: target.artifact.sha256 };
         else {
@@ -635,7 +635,7 @@ export function createUpdater(options: UpdaterOptions) {
       try {
         await init();
       } catch (error) {
-        options.log(`Haarness update: could not read earlier updates: ${String(error)}`);
+        options.log(`Pengby update: could not read earlier updates: ${String(error)}`);
       }
       // The window shows what an earlier run left at once, not at the first check.
       options.emit({ ...state });
@@ -644,7 +644,7 @@ export function createUpdater(options: UpdaterOptions) {
     check,
     download,
     /**
-     * Quits to install the staged version, and opens Haarness again. What an
+     * Quits to install the staged version, and opens Pengby again. What an
      * earlier run staged may since have been passed by a newer version, so
      * unless this run has asked the service already, it asks now; a newer
      * version is fetched and installed in its place (the person asked for
@@ -667,7 +667,7 @@ export function createUpdater(options: UpdaterOptions) {
       }
       options.quit();
     },
-    /** A window kept its unsaved edits, so Haarness did not quit after all. */
+    /** A window kept its unsaved edits, so Pengby did not quit after all. */
     quitCancelled() {
       relaunch = false;
       if (installing()) set(staged ? { status: "ready", version: staged.version } : { status: "idle" });
@@ -697,7 +697,7 @@ export function createUpdater(options: UpdaterOptions) {
         set({ error: updateError(error) });
       }
     },
-    /** Starts the staged install as Haarness exits: always after Restart;
+    /** Starts the staged install as Pengby exits: always after Restart;
      * on macOS and Linux also after a plain quit, which replaces the app
      * quietly. The Windows setup only runs when asked, never by surprise. */
     atExit() {
@@ -705,7 +705,7 @@ export function createUpdater(options: UpdaterOptions) {
       exited = true;
       disposed = true;
       if (timer) cancel(timer);
-      downloading?.stop.abort(new Stopped("Haarness is quitting"));
+      downloading?.stop.abort(new Stopped("Pengby is quitting"));
       if (!restartable || !staged) return;
       if (!relaunch && (install.kind === "exe" || shuttingDown)) return;
       // Nor does a plain quit put in a version a newer one has passed: the
@@ -713,9 +713,9 @@ export function createUpdater(options: UpdaterOptions) {
       if (!relaunch && found && compareVersions(found.release.version, staged.version) > 0) return;
       try {
         options.launch({ staged: staged.path, version: staged.version, relaunch, result });
-        options.log(`Haarness update: installing ${staged.version}${relaunch ? " and reopening" : ""}`);
+        options.log(`Pengby update: installing ${staged.version}${relaunch ? " and reopening" : ""}`);
       } catch (error) {
-        options.log(`Haarness update: could not start installing ${staged.version}: ${String(error)}`);
+        options.log(`Pengby update: could not start installing ${staged.version}: ${String(error)}`);
       }
     },
     /** The computer woke or came back online: a check that is due, or that

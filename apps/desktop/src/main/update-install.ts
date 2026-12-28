@@ -1,3 +1,4 @@
+import { ownSetting } from "../environment";
 import { execFile, spawn } from "node:child_process";
 import { constants, existsSync } from "node:fs";
 import { access, chmod, copyFile, lstat, mkdir, readdir, rm, statfs } from "node:fs/promises";
@@ -117,7 +118,7 @@ export async function stageMacApp(input: { file: string; version: string; folder
       input.team ? `The new app is not signed by Apple-certified team ${input.team}: ${detail}` : `The new app's signature does not verify: ${detail}`,
     );
   }
-  const staged = join(input.folder, "Haarness.app");
+  const staged = join(input.folder, "Pengby.app");
   await removeTree(staged);
   await renameSoon(app, staged);
   await removeTree(unpacked);
@@ -187,7 +188,7 @@ export async function stageWindowsSetup(input: { file: string; publisher?: strin
 /** Puts a verified AppImage beside the one it replaces, hidden, so installing
  * is one rename on the same filesystem. */
 export async function stageAppImage(input: { file: string; target: string }) {
-  const staged = join(dirname(input.target), `.${basename(input.target)}.haarness-update`);
+  const staged = join(dirname(input.target), `.${basename(input.target)}.pengby-update`);
   await copyFile(input.file, staged + ".tmp");
   await chmod(staged + ".tmp", 0o755);
   await renameSoon(staged + ".tmp", staged);
@@ -196,7 +197,7 @@ export async function stageAppImage(input: { file: string; target: string }) {
 }
 
 /**
- * Installs a staged app (macOS bundle or AppImage) once Haarness has exited,
+ * Installs a staged app (macOS bundle or AppImage) once Pengby has exited,
  * then opens it again when asked. Run detached as
  * `sh -c HELPER sh <pid> <target> <staged> <result> <version> <relaunch> <command…>`.
  * The running copy is moved aside, never deleted, until the new one is in
@@ -216,7 +217,7 @@ report() {
 i=0
 while kill -0 "$pid" 2>/dev/null; do
   i=$((i + 1))
-  if [ "$i" -gt 1200 ]; then report false "Haarness did not exit"; exit 1; fi
+  if [ "$i" -gt 1200 ]; then report false "Pengby did not exit"; exit 1; fi
   sleep 0.1
 done
 parent=$(dirname "$target")
@@ -258,40 +259,40 @@ fi
 `;
 
 /**
- * Installs a staged Windows setup once Haarness has exited, as `HELPER` does
+ * Installs a staged Windows setup once Pengby has exited, as `HELPER` does
  * on macOS and Linux; run detached by Windows PowerShell 5.1 (any Windows 10
  * or 11) with its inputs in the environment, so nothing needs quoting:
- * HAARNESS_UPDATE_PID (Haarness), _SETUP, _RESULT, _VERSION, _BIN (Desktop's
+ * PENGBY_UPDATE_PID (Pengby), _SETUP, _RESULT, _VERSION, _BIN (Desktop's
  * `resources\bin`), _RECORDS (the servers' records, `<cache>\workspaces`) and
- * _APP (Haarness.exe, opened again when the setup fails).
+ * _APP (Pengby.exe, opened again when the setup fails).
  *
  * The setup ends every program running from the install folder at once,
- * Desktop's own servers (`resources\bin\haarness.exe`) included: Windows
+ * Desktop's own servers (`resources\bin\pengby.exe`) included: Windows
  * cannot replace a running program. So those servers are first asked to stop
- * on their own terms (`POST /v1/shutdown`, as `haarness serve --stop` does),
+ * on their own terms (`POST /v1/shutdown`, as `pengby serve --stop` does),
  * for up to 15 seconds; servers of a standalone CLI elsewhere are not touched.
  * Then the setup runs as electron-updater runs it (`--updated /S --force-run`:
- * into the installed folder, no wizard, Haarness opened when done), and what
+ * into the installed folder, no wizard, Pengby opened when done), and what
  * it answered is written to _RESULT for the next launch.
  */
 export const WINDOWS_HELPER = `
 $ErrorActionPreference = 'Continue'
 function Report([bool]$ok, [string]$reason) {
-  $json = @{ version = $env:HAARNESS_UPDATE_VERSION; ok = $ok; reason = $reason } | ConvertTo-Json -Compress
-  Set-Content -LiteralPath ($env:HAARNESS_UPDATE_RESULT + '.tmp') -Value $json -Encoding ascii
-  Move-Item -Force -LiteralPath ($env:HAARNESS_UPDATE_RESULT + '.tmp') -Destination $env:HAARNESS_UPDATE_RESULT
+  $json = @{ version = $env:PENGBY_UPDATE_VERSION; ok = $ok; reason = $reason } | ConvertTo-Json -Compress
+  Set-Content -LiteralPath ($env:PENGBY_UPDATE_RESULT + '.tmp') -Value $json -Encoding ascii
+  Move-Item -Force -LiteralPath ($env:PENGBY_UPDATE_RESULT + '.tmp') -Destination $env:PENGBY_UPDATE_RESULT
 }
 $deadline = (Get-Date).AddMinutes(2)
-while (Get-Process -Id ([int]$env:HAARNESS_UPDATE_PID) -ErrorAction SilentlyContinue) {
-  if ((Get-Date) -gt $deadline) { Report $false 'Haarness did not exit'; exit 1 }
+while (Get-Process -Id ([int]$env:PENGBY_UPDATE_PID) -ErrorAction SilentlyContinue) {
+  if ((Get-Date) -gt $deadline) { Report $false 'Pengby did not exit'; exit 1 }
   Start-Sleep -Milliseconds 100
 }
-$bin = $env:HAARNESS_UPDATE_BIN.TrimEnd('\\', '/')
+$bin = $env:PENGBY_UPDATE_BIN.TrimEnd('\\', '/')
 $ours = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
   try { $_.Path -and ($_.Path.StartsWith($bin + '\\', [StringComparison]::OrdinalIgnoreCase) -or $_.Path.StartsWith($bin + '/', [StringComparison]::OrdinalIgnoreCase)) } catch { $false }
 } | ForEach-Object { $_.Id })
-if ($ours.Count -gt 0 -and (Test-Path -LiteralPath $env:HAARNESS_UPDATE_RECORDS)) {
-  foreach ($folder in Get-ChildItem -LiteralPath $env:HAARNESS_UPDATE_RECORDS -Directory -ErrorAction SilentlyContinue) {
+if ($ours.Count -gt 0 -and (Test-Path -LiteralPath $env:PENGBY_UPDATE_RECORDS)) {
+  foreach ($folder in Get-ChildItem -LiteralPath $env:PENGBY_UPDATE_RECORDS -Directory -ErrorAction SilentlyContinue) {
     try {
       $record = Get-Content -Raw -LiteralPath (Join-Path $folder.FullName 'runtime.json') | ConvertFrom-Json
       if (-not ($ours -contains [int]$record.pid)) { continue }
@@ -307,7 +308,7 @@ if ($ours.Count -gt 0 -and (Test-Path -LiteralPath $env:HAARNESS_UPDATE_RECORDS)
   }
 }
 try {
-  $setup = Start-Process -FilePath $env:HAARNESS_UPDATE_SETUP -ArgumentList '--updated', '/S', '--force-run' -PassThru
+  $setup = Start-Process -FilePath $env:PENGBY_UPDATE_SETUP -ArgumentList '--updated', '/S', '--force-run' -PassThru
   $null = $setup.Handle
   $setup.WaitForExit()
   $code = $setup.ExitCode
@@ -316,8 +317,8 @@ try {
 }
 if ($code -eq 0) { Report $true '' } else {
   Report $false ('the setup ended with ' + $code)
-  # Whatever it left in place opens again, so no one is left without Haarness.
-  if (Test-Path -LiteralPath $env:HAARNESS_UPDATE_APP) { Start-Process -FilePath $env:HAARNESS_UPDATE_APP }
+  # Whatever it left in place opens again, so no one is left without Pengby.
+  if (Test-Path -LiteralPath $env:PENGBY_UPDATE_APP) { Start-Process -FilePath $env:PENGBY_UPDATE_APP }
 }
 `;
 
@@ -332,13 +333,13 @@ export function windowsInstallCommand(input: {
 }) {
   const env: NodeJS.ProcessEnv = {
     ...input.env,
-    HAARNESS_UPDATE_PID: String(input.pid),
-    HAARNESS_UPDATE_SETUP: input.staged,
-    HAARNESS_UPDATE_RESULT: input.result,
-    HAARNESS_UPDATE_VERSION: input.version,
-    HAARNESS_UPDATE_BIN: input.windows.bin,
-    HAARNESS_UPDATE_RECORDS: input.windows.records,
-    HAARNESS_UPDATE_APP: input.windows.app,
+    PENGBY_UPDATE_PID: String(input.pid),
+    PENGBY_UPDATE_SETUP: input.staged,
+    PENGBY_UPDATE_RESULT: input.result,
+    PENGBY_UPDATE_VERSION: input.version,
+    PENGBY_UPDATE_BIN: input.windows.bin,
+    PENGBY_UPDATE_RECORDS: input.windows.records,
+    PENGBY_UPDATE_APP: input.windows.app,
   };
   return {
     file: win32.join(input.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
@@ -347,7 +348,7 @@ export function windowsInstallCommand(input: {
   };
 }
 
-/** Starts installing as Haarness exits (see `HELPER`, `WINDOWS_HELPER`). */
+/** Starts installing as Pengby exits (see `HELPER`, `WINDOWS_HELPER`). */
 export function launchInstall(input: {
   platform: NodeJS.Platform;
   target: string;
@@ -356,11 +357,11 @@ export function launchInstall(input: {
   relaunch: boolean;
   result: string;
   env: NodeJS.ProcessEnv;
-  /** What opens Haarness again; a test records it instead. */
+  /** What opens Pengby again; a test records it instead. */
   reopen?: string[];
   /** The running app's own arguments; the reopened Linux app gets its flags (`--no-sandbox`). */
   argv?: string[];
-  /** Windows: Desktop's `resources\bin`, the servers' records folder, and Haarness.exe. */
+  /** Windows: Desktop's `resources\bin`, the servers' records folder, and Pengby.exe. */
   windows?: { bin: string; records: string; app: string };
 }) {
   if (input.platform === "win32") {
@@ -371,17 +372,17 @@ export function launchInstall(input: {
       return;
     }
     // A Windows without Windows PowerShell: the setup alone, which still
-    // ends what runs from the folder and opens Haarness when done.
+    // ends what runs from the folder and opens Pengby when done.
     spawn(input.staged, ["--updated", "/S", "--force-run"], { detached: true, stdio: "ignore" }).unref();
     return;
   }
   const env = { ...input.env };
   let command: string[];
   if (input.platform === "darwin") {
-    // `open` starts it as the Finder would; Haarness's own settings (a
+    // `open` starts it as the Finder would; Pengby's own settings (a
     // test's data folders) go with it.
     const keep = Object.entries(env)
-      .filter(([key, value]) => key.startsWith("HAARNESS_") && value !== undefined)
+      .filter(([key, value]) => ownSetting(key) && value !== undefined)
       .flatMap(([key, value]) => ["--env", `${key}=${value}`]);
     command = ["/usr/bin/open", "-n", ...keep, input.target];
   } else {

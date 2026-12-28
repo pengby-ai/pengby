@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Opt-in provider discovery, tool continuation and multi-turn verification.
 
-Use environment API keys and/or --auth-file pointing at an existing Haarness
+Use environment API keys and/or --auth-file pointing at an existing Pengby
 credential store. Only synthetic fixtures are sent. Credentials are never copied
 into evidence; a supplied store may refresh OAuth credentials normally.
 
@@ -41,7 +41,7 @@ import time
 import urllib.request
 import uuid
 import zlib
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 CANDIDATES = {
     'openai': ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4-mini', 'gpt-4.1'],
@@ -67,7 +67,7 @@ def main():
     parser.add_argument('--global-config', type=pathlib.Path, help='TOML for the private profile\'s global configuration (a project cannot move a provider\'s base_url)')
     args = parser.parse_args()
     scenarios = set(args.scenarios.split(','))
-    binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+    binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
     root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-models-live-')).resolve()
     workspace = root/'workspace'
     (workspace/'.haarness').mkdir(parents=True)
@@ -92,7 +92,7 @@ def main():
 
     def reader():
         for line in process.stdout:
-            found = re.search(r'Haarness server listening on (http://\S+)', line)
+            found = re.search(r'(?:Pengby|Haarness) server listening on (http://\S+)', line)
             if found:
                 ready.put(found[1])
         ready.put(None)

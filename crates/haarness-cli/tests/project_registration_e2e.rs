@@ -10,9 +10,9 @@
 //!    agent), and legacy registry entries inside a chat home are left out of
 //!    `/v1/host/projects`, `/v1/workspaces`, `/v1/projects`, and `worktree list`,
 //!    and refused by `/v1/host/workspaces/{id}/...`.
-//! 3. An agent's shell command (even with `HAARNESS_SESSION_ID` cleared)
-//!    cannot register new projects into the live registry via `haarness run`,
-//!    `haarness workflow run`, `haarness serve`, `haarness desktop`, or
+//! 3. An agent's shell command (even with `PENGBY_SESSION_ID` cleared)
+//!    cannot register new projects into the live registry via `pengby run`,
+//!    `pengby workflow run`, `pengby serve`, `pengby desktop`, or
 //!    `POST /v1/host/open`, nor close host projects via
 //!    `DELETE /v1/host/projects/{id}`. Read-only CLI commands and disposable
 //!    runs against a fresh isolated `--data-dir` continue to work, as do a
@@ -105,9 +105,11 @@ impl Fixture {
     }
 
     fn haarness(&self, workspace: &Path) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
         for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("HAARNESS_") {
+            if name.to_string_lossy().starts_with("HAARNESS_")
+                || name.to_string_lossy().starts_with("PENGBY_")
+            {
                 command.env_remove(name);
             }
         }
@@ -470,32 +472,32 @@ fn agent_session_in_chat_home_cannot_create_projects_and_chat_subfolders_stay_hi
     let out = fixture.root.join("out");
     std::fs::create_dir_all(&out).unwrap();
     let isolated_data = fixture.root.join("isolated-data");
-    let bin = env!("CARGO_BIN_EXE_haarness");
+    let bin = env!("CARGO_BIN_EXE_pengby");
 
     // Replicate every action an agent session could attempt (even after
-    // clearing HAARNESS_SESSION_ID):
+    // clearing PENGBY_SESSION_ID):
     let script = format!(
         r#"
 set +e
-env -u HAARNESS_SESSION_ID '{bin}' --workspace '{chat_dir}' run 'hi' > '{out}/chat-run.txt' 2>&1; echo "exit $?" >> '{out}/chat-run.txt'
-env -u HAARNESS_SESSION_ID '{bin}' --workspace '{wfdemo}' workflow run demo > '{out}/wf-run.txt' 2>&1; echo "exit $?" >> '{out}/wf-run.txt'
-env -u HAARNESS_SESSION_ID '{bin}' --workspace '{wfdemo}' run 'hi' > '{out}/wfdemo-run.txt' 2>&1; echo "exit $?" >> '{out}/wfdemo-run.txt'
-env -u HAARNESS_SESSION_ID '{bin}' --workspace '{agentdemo}' run 'hi' > '{out}/agentdemo-run.txt' 2>&1; echo "exit $?" >> '{out}/agentdemo-run.txt'
-env -u HAARNESS_SESSION_ID '{bin}' --workspace '{workflows_dir}' serve --daemon > '{out}/serve-daemon.txt' 2>&1; echo "exit $?" >> '{out}/serve-daemon.txt'
-printf '{{"action":"connect"}}' | env -u HAARNESS_SESSION_ID '{bin}' --workspace '{agentdemo}' desktop > '{out}/desktop-connect.txt' 2>&1; echo "exit $?" >> '{out}/desktop-connect.txt'
-printf '{{"action":"register","directories":["{agentdemo}"]}}' | env -u HAARNESS_SESSION_ID '{bin}' --workspace '{real_project}' desktop > '{out}/desktop-register.txt' 2>&1; echo "exit $?" >> '{out}/desktop-register.txt'
-printf '{{"action":"projects","directories":["{agentdemo}"]}}' | env -u HAARNESS_SESSION_ID '{bin}' --workspace '{real_project}' desktop > '{out}/desktop-projects.txt' 2>&1; echo "exit $?" >> '{out}/desktop-projects.txt'
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --workspace '{chat_dir}' run 'hi' > '{out}/chat-run.txt' 2>&1; echo "exit $?" >> '{out}/chat-run.txt'
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --workspace '{wfdemo}' workflow run demo > '{out}/wf-run.txt' 2>&1; echo "exit $?" >> '{out}/wf-run.txt'
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --workspace '{wfdemo}' run 'hi' > '{out}/wfdemo-run.txt' 2>&1; echo "exit $?" >> '{out}/wfdemo-run.txt'
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --workspace '{agentdemo}' run 'hi' > '{out}/agentdemo-run.txt' 2>&1; echo "exit $?" >> '{out}/agentdemo-run.txt'
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --workspace '{workflows_dir}' serve --daemon > '{out}/serve-daemon.txt' 2>&1; echo "exit $?" >> '{out}/serve-daemon.txt'
+printf '{{"action":"connect"}}' | env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --workspace '{agentdemo}' desktop > '{out}/desktop-connect.txt' 2>&1; echo "exit $?" >> '{out}/desktop-connect.txt'
+printf '{{"action":"register","directories":["{agentdemo}"]}}' | env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --workspace '{real_project}' desktop > '{out}/desktop-register.txt' 2>&1; echo "exit $?" >> '{out}/desktop-register.txt'
+printf '{{"action":"projects","directories":["{agentdemo}"]}}' | env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --workspace '{real_project}' desktop > '{out}/desktop-projects.txt' 2>&1; echo "exit $?" >> '{out}/desktop-projects.txt'
 curl -s -w '\n%{{http_code}}' -X POST -H 'Authorization: Bearer {home_token}' -H 'Content-Type: application/json' '{home_url}/v1/host/open' -d '{{"path":"{wfdemo}"}}' > '{out}/host-open.txt'
 curl -s -w '\n%{{http_code}}' -X DELETE -H 'Authorization: Bearer {home_token}' '{home_url}/v1/host/projects/{real_project_id}' > '{out}/host-close.txt'
 
 # Read-only CLI commands still work cleanly without registering projects.
-env -u HAARNESS_SESSION_ID '{bin}' --workspace '{wfdemo}' workflow list > '{out}/wf-list.txt' 2>&1; echo "exit $?" >> '{out}/wf-list.txt'
-env -u HAARNESS_SESSION_ID '{bin}' --workspace '{agentdemo}' agents > '{out}/agents.txt' 2>&1; echo "exit $?" >> '{out}/agents.txt'
-env -u HAARNESS_SESSION_ID '{bin}' --workspace '{chat_dir}' doctor > '{out}/doctor.txt' 2>&1; echo "exit $?" >> '{out}/doctor.txt'
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --workspace '{wfdemo}' workflow list > '{out}/wf-list.txt' 2>&1; echo "exit $?" >> '{out}/wf-list.txt'
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --workspace '{agentdemo}' agents > '{out}/agents.txt' 2>&1; echo "exit $?" >> '{out}/agents.txt'
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --workspace '{chat_dir}' doctor > '{out}/doctor.txt' 2>&1; echo "exit $?" >> '{out}/doctor.txt'
 
 # A disposable run against a fresh isolated --data-dir still works.
-env -u HAARNESS_SESSION_ID '{bin}' --data-dir '{isolated_data}' --workspace '{wfdemo}' run --provider echo -m echo-1 'isolated ok' > '{out}/isolated-run.txt' 2>&1; echo "exit $?" >> '{out}/isolated-run.txt'
-env -u HAARNESS_SESSION_ID '{bin}' --data-dir '{isolated_data}' --workspace '{wfdemo}' serve --stop > /dev/null 2>&1
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --data-dir '{isolated_data}' --workspace '{wfdemo}' run --provider echo -m echo-1 'isolated ok' > '{out}/isolated-run.txt' 2>&1; echo "exit $?" >> '{out}/isolated-run.txt'
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' --data-dir '{isolated_data}' --workspace '{wfdemo}' serve --stop > /dev/null 2>&1
 "#,
         chat_dir = chat_dir.display(),
         wfdemo = fixture.wfdemo.display(),
@@ -532,14 +534,14 @@ env -u HAARNESS_SESSION_ID '{bin}' --data-dir '{isolated_data}' --workspace '{wf
     ] {
         let text = read(name);
         assert!(
-            text.contains("Only you can add a new project to Haarness"),
+            text.contains("Only you can add a new project to Pengby"),
             "{name}: {text}"
         );
         assert!(!text.contains("exit 0"), "{name}: {text}");
     }
     let desktop_register = read("desktop-register.txt");
     assert!(
-        desktop_register.contains("Only you or Haarness Desktop"),
+        desktop_register.contains("Only you or Pengby Desktop"),
         "desktop-register.txt: {desktop_register}"
     );
     assert!(
@@ -562,7 +564,7 @@ env -u HAARNESS_SESSION_ID '{bin}' --data-dir '{isolated_data}' --workspace '{wf
         );
     }
 
-    // Read-only CLI commands succeeded (chat home keeps HAARNESS_DISABLE_PROJECT_CONFIG=1,
+    // Read-only CLI commands succeeded (chat home keeps PENGBY_DISABLE_PROJECT_CONFIG=1,
     // so global workflows are listed while untrusted project workflows stay hidden).
     for name in ["wf-list.txt", "agents.txt", "doctor.txt"] {
         let text = read(name);
@@ -724,7 +726,7 @@ env -u HAARNESS_SESSION_ID '{bin}' --data-dir '{isolated_data}' --workspace '{wf
         .to_string();
     assert!(fixture.registry_paths().contains(&canonical_person));
 
-    // A person inside a terminal hosted by Haarness (Desktop's terminal panel)
+    // A person inside a terminal hosted by Pengby (Desktop's terminal panel)
     // can also register and open a new project as usual.
     #[cfg(target_os = "macos")]
     {
@@ -929,7 +931,7 @@ fn agent_control_plane_cli_guards_and_desktop_remote_project_sync() {
     );
 
     // Now verify all control-plane CLI mutations are refused from an agent shell
-    // (even when HAARNESS_SESSION_ID is cleared).
+    // (even when PENGBY_SESSION_ID is cleared).
     let (thread_status, thread) = api(
         &proj_url,
         &proj_token,
@@ -948,48 +950,48 @@ fn agent_control_plane_cli_guards_and_desktop_remote_project_sync() {
     let thread_id = thread["id"].as_str().expect("thread id").to_owned();
     let out = fixture.root.join("agent-guards");
     std::fs::create_dir_all(&out).unwrap();
-    let bin = env!("CARGO_BIN_EXE_haarness");
+    let bin = env!("CARGO_BIN_EXE_pengby");
     let fake_id = Uuid::now_v7().to_string();
     let script = format!(
         r#"
 set +e
-printf '{{"action":"write_configuration","id":"global-json","text":"{{}}","revision":""}}' | env -u HAARNESS_SESSION_ID '{bin}' desktop > '{out}/desktop-write.txt' 2>&1
+printf '{{"action":"write_configuration","id":"global-json","text":"{{}}","revision":""}}' | env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' desktop > '{out}/desktop-write.txt' 2>&1
 echo "exit $?" >> '{out}/desktop-write.txt'
 
-printf '{{"action":"set_credential","provider":"openai","key":"sk-bad"}}' | env -u HAARNESS_SESSION_ID '{bin}' desktop > '{out}/desktop-cred.txt' 2>&1
+printf '{{"action":"set_credential","provider":"openai","key":"sk-bad"}}' | env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' desktop > '{out}/desktop-cred.txt' 2>&1
 echo "exit $?" >> '{out}/desktop-cred.txt'
 
-printf '{{"action":"forget","directories":["{real}"]}}' | env -u HAARNESS_SESSION_ID '{bin}' desktop > '{out}/desktop-forget.txt' 2>&1
+printf '{{"action":"forget","directories":["{real}"]}}' | env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' desktop > '{out}/desktop-forget.txt' 2>&1
 echo "exit $?" >> '{out}/desktop-forget.txt'
 
-env -u HAARNESS_SESSION_ID '{bin}' remote enable > '{out}/remote-enable.txt' 2>&1
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' remote enable > '{out}/remote-enable.txt' 2>&1
 echo "exit $?" >> '{out}/remote-enable.txt'
 
-env -u HAARNESS_SESSION_ID '{bin}' remote disable '{fake_id}' > '{out}/remote-disable.txt' 2>&1
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' remote disable '{fake_id}' > '{out}/remote-disable.txt' 2>&1
 echo "exit $?" >> '{out}/remote-disable.txt'
 
-env -u HAARNESS_SESSION_ID '{bin}' remote revoke '{fake_id}' > '{out}/remote-revoke.txt' 2>&1
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' remote revoke '{fake_id}' > '{out}/remote-revoke.txt' 2>&1
 echo "exit $?" >> '{out}/remote-revoke.txt'
 
-env -u HAARNESS_SESSION_ID '{bin}' remote forget '{fake_id}' > '{out}/remote-forget.txt' 2>&1
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' remote forget '{fake_id}' > '{out}/remote-forget.txt' 2>&1
 echo "exit $?" >> '{out}/remote-forget.txt'
 
-env -u HAARNESS_SESSION_ID '{bin}' remote status --json > '{out}/remote-status.txt' 2>&1
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' remote status --json > '{out}/remote-status.txt' 2>&1
 echo "exit $?" >> '{out}/remote-status.txt'
 
-env -u HAARNESS_SESSION_ID '{bin}' auth set openai --key sk-agent-attempt > '{out}/auth-set.txt' 2>&1
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' auth set openai --key sk-agent-attempt > '{out}/auth-set.txt' 2>&1
 echo "exit $?" >> '{out}/auth-set.txt'
 
-env -u HAARNESS_SESSION_ID '{bin}' auth list > '{out}/auth-list.txt' 2>&1
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' auth list > '{out}/auth-list.txt' 2>&1
 echo "exit $?" >> '{out}/auth-list.txt'
 
-env -u HAARNESS_SESSION_ID '{bin}' logout > '{out}/logout.txt' 2>&1
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' logout > '{out}/logout.txt' 2>&1
 echo "exit $?" >> '{out}/logout.txt'
 
-env -u HAARNESS_SESSION_ID '{bin}' browser setup --quiet > '{out}/browser-setup.txt' 2>&1
+env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' browser setup --quiet > '{out}/browser-setup.txt' 2>&1
 echo "exit $?" >> '{out}/browser-setup.txt'
 
-printf '{{"action":"remote-access","change":"on","chatHome":"{chat}"}}' | env -u HAARNESS_SESSION_ID '{bin}' account --rpc > '{out}/account-remote.txt' 2>&1
+printf '{{"action":"remote-access","change":"on","chatHome":"{chat}"}}' | env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID '{bin}' account --rpc > '{out}/account-remote.txt' 2>&1
 echo "exit $?" >> '{out}/account-remote.txt'
 "#,
         out = out.display(),
@@ -1008,9 +1010,9 @@ echo "exit $?" >> '{out}/account-remote.txt'
     let read = |name: &str| std::fs::read_to_string(out.join(name)).unwrap();
 
     for (file, expected) in [
-        ("desktop-write.txt", "Only you or Haarness Desktop"),
-        ("desktop-cred.txt", "Only you or Haarness Desktop"),
-        ("desktop-forget.txt", "Only you or Haarness Desktop"),
+        ("desktop-write.txt", "Only you or Pengby Desktop"),
+        ("desktop-cred.txt", "Only you or Pengby Desktop"),
+        ("desktop-forget.txt", "Only you or Pengby Desktop"),
         ("remote-enable.txt", "Only you can turn Remote Control"),
         ("remote-disable.txt", "Only you can turn Remote Control"),
         ("remote-revoke.txt", "Only you can turn Remote Control"),
@@ -1019,12 +1021,12 @@ echo "exit $?" >> '{out}/account-remote.txt'
             "auth-set.txt",
             "Only you can store or remove provider credentials",
         ),
-        ("logout.txt", "Only you can sign out of Haarness"),
+        ("logout.txt", "Only you can sign out of Pengby"),
         (
             "browser-setup.txt",
             "Only you can set up or remove Chrome integration",
         ),
-        ("account-remote.txt", "Only you can change Haarness account"),
+        ("account-remote.txt", "Only you can change Pengby account"),
     ] {
         let text = read(file);
         assert!(

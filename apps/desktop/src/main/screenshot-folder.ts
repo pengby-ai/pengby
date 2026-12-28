@@ -1,3 +1,4 @@
+import { setting } from "../environment";
 import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -24,8 +25,8 @@ async function macLocation(home: string) {
 /** The folder the picker opens, or none on Linux until one is chosen. */
 export async function defaultScreenshotFolder(remembered: unknown) {
   // End-to-end runs point the picker at a fixture folder, never the person's own.
-  if (process.env.HAARNESS_DESKTOP_TEST === "1" && process.env.HAARNESS_SCREENSHOTS_TEST_DIR)
-    return process.env.HAARNESS_SCREENSHOTS_TEST_DIR;
+  if (setting("PENGBY_DESKTOP_TEST") === "1" && setting("PENGBY_SCREENSHOTS_TEST_DIR"))
+    return setting("PENGBY_SCREENSHOTS_TEST_DIR");
   const home = homedir();
   return screenshotFolder({
     platform: process.platform,

@@ -13,14 +13,14 @@ headersHelper's `${VAR}` holding `$(…)` reaches the server as text and never r
 (rmcp writes addresses as `Url { … password: Some(…) }`) and `haarness logs export` hide a raw-`@`
 password.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-mcp-redaction.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-mcp-redaction.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import http.server, json, os, pathlib, re, subprocess, tempfile, threading, time, urllib.error, urllib.request, uuid, zipfile
 import e2e_scratch
 from e2e_env import clean_env
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-mcp-redaction-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 workspace = root/'project'; workspace.mkdir()
 state = root/'state'; (state/'config').mkdir(parents=True); (state/'data').mkdir()

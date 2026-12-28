@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run a command the way a Linux desktop login would host Haarness Desktop:
+# Run a command the way a Linux desktop login would host Pengby Desktop:
 # a D-Bus session, an unlocked keyring (Desktop refuses to keep remote-server
 # credentials in plain text) and a virtual display.
 #   scripts/linux-desktop-session.sh npm --prefix apps/desktop run test:e2e

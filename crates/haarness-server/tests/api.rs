@@ -126,7 +126,7 @@ impl ModelProvider for Echo {
     }
 }
 
-/// Exercises the agent loop beyond Haarness's former hidden 32-round cap.
+/// Exercises the agent loop beyond Pengby's former hidden 32-round cap.
 /// The missing tool is intentional: failed tools still need to be returned to
 /// the model and must not turn a long, recoverable session into a provider
 /// failure.
@@ -934,7 +934,7 @@ struct GoalRepeatedToolFailure {
 /// Reproduces the reported failure without relying on a live model: the first
 /// logical turn reads the goal and stops, the bootstrap retry asks a real
 /// question, then ends with a plain-text request instead of proposing
-/// criteria. Once the user answers, Haarness must settle instead of spinning.
+/// criteria. Once the user answers, Pengby must settle instead of spinning.
 #[derive(Clone, Default)]
 struct GoalQuestionThenWaits {
     requests: Arc<std::sync::Mutex<Vec<ProviderRequest>>>,
@@ -1683,7 +1683,7 @@ async fn restart_recovery_reports_background_tasks_to_the_chat_that_launched_the
                 haarness_protocol::ItemData::Error { message, .. } => Some(message.as_str()),
                 _ => None,
             })
-            .filter(|message| message.starts_with("Haarness restarted before"))
+            .filter(|message| message.starts_with("Pengby restarted before"))
             .collect::<Vec<_>>();
         assert_eq!(notices.len(), 1, "{items:?}");
     }
@@ -1719,7 +1719,7 @@ async fn restart_recovery_reports_background_tasks_to_the_chat_that_launched_the
     assert!(
         !users
             .iter()
-            .any(|text| text.starts_with("Haarness restarted before")),
+            .any(|text| text.starts_with("Pengby restarted before")),
         "the notice for the person stays out of the request"
     );
 
@@ -1826,7 +1826,7 @@ async fn a_shutdown_leaves_a_background_task_to_be_reported_on_the_next_start() 
     .expect("the background subagent starts");
 
     first
-        .interrupt_active_turns("Haarness stopped")
+        .interrupt_active_turns("Pengby stopped")
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -1984,7 +1984,7 @@ async fn a_result_still_waiting_for_its_chat_at_a_shutdown_is_recorded_on_the_ne
     );
 
     first
-        .interrupt_active_turns("Haarness stopped")
+        .interrupt_active_turns("Pengby stopped")
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -5708,7 +5708,7 @@ async fn a_long_turn_compacts_as_often_as_it_grows() {
 
 #[tokio::test]
 async fn a_server_whose_window_haarness_does_not_know_is_compacted_below_its_refusal() {
-    // The window is not stated, so Haarness takes it as 128K; the server
+    // The window is not stated, so Pengby takes it as 128K; the server
     // refuses past 20,000 tokens. Its first refusal teaches the window: the
     // turn compacts below it, and later rounds compact before reaching it.
     let provider = GrowingTurn::new(20_000, false, 40);
@@ -14014,7 +14014,7 @@ async fn workspace_rest_lifecycle_uses_real_git_and_enforces_activity_leases() {
     std::fs::create_dir_all(&repository).unwrap();
     git_fixture_command(&repository, ["init", "-b", "main"]);
     git_fixture_command(&repository, ["config", "user.email", "api@example.invalid"]);
-    git_fixture_command(&repository, ["config", "user.name", "Haarness API Test"]);
+    git_fixture_command(&repository, ["config", "user.name", "Pengby API Test"]);
     git_fixture_command(&repository, ["commit", "--allow-empty", "-m", "base"]);
     let base_commit = String::from_utf8(
         std::process::Command::new("git")
@@ -15246,7 +15246,7 @@ async fn a_restart_settles_steering_no_request_took_and_runs_nothing_until_it_is
         // One notice: the restart's own, which asks for the message again.
         let notices = errors(&items);
         assert_eq!(notices.len(), 1, "{items:#?}");
-        assert!(notices[0].starts_with("Haarness restarted while this turn was running, "));
+        assert!(notices[0].starts_with("Pengby restarted while this turn was running, "));
         assert!(notices[0].contains(haarness_core::UNREAD_WHILE_WORKING));
     }
     // Nothing runs by itself.
@@ -15459,7 +15459,7 @@ async fn a_shutdown_the_turn_stops_in_says_once_what_it_did_not_read() {
     let (runtime, provider, thread, turn, steers) =
         steered_runtime_in(store.clone(), &[("keep the public names", false)]).await;
     runtime
-        .interrupt_active_turns("Haarness stopped")
+        .interrupt_active_turns("Pengby stopped")
         .await
         .unwrap();
     assert_eq!(
@@ -15473,7 +15473,7 @@ async fn a_shutdown_the_turn_stops_in_says_once_what_it_did_not_read() {
     assert_eq!(notices.len(), 1, "{items:#?}");
     assert!(
         notices[0].starts_with(&format!(
-            "Haarness stopped {}. Work already recorded is preserved. Tools are not replayed automatically.",
+            "Pengby stopped {}. Work already recorded is preserved. Tools are not replayed automatically.",
             haarness_core::UNREAD_WHILE_WORKING
         )),
         "{notices:?}"

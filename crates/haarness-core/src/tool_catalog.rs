@@ -269,7 +269,7 @@ fn is_browser_devtool(name: &str) -> bool {
 /// The window at or under which a chat leaves all the browser's tools out
 /// until the model loads them, as it does other optional groups. Chrome's
 /// and Desktop's browser take some 45 schemas, about 9K tokens: a quarter of
-/// a local model's 32K, which Haarness's other instructions and tools
+/// a local model's 32K, which Pengby's other instructions and tools
 /// already share with the chat, for tools a small model seldom needs.
 pub const SMALL_WINDOW: u64 = 65_536;
 
@@ -681,7 +681,7 @@ const DEFERRED_SOURCES_ROOM: usize = 2 * 1024;
 /// Where the tools lazy loading leaves for the model to load come from, one
 /// line each: each MCP server (named by `server_of` when it knows the tool's
 /// server) and extension with its count of tools, then each group of
-/// Haarness's own tools, each kind sorted by name. Empty when nothing is
+/// Pengby's own tools, each kind sorted by name. Empty when nothing is
 /// deferred. Names are kept on one line and can't close the reminder the
 /// list is sent in. Past [`DEFERRED_SOURCES_ROOM`], the rest are counted.
 #[must_use]
@@ -897,7 +897,7 @@ fn deferred_entries<'a>(
 /// query that names a group holding deferred tools (`browser`, `devtools`,
 /// `cloud`, as the model is told them) finds that group's, the browser's
 /// in the order a page needs them, and then those of an MCP server or
-/// extension of that name (a `memory` server beside Haarness's memory
+/// extension of that name (a `memory` server beside Pengby's memory
 /// tools); not every tool that mentions the word: asked for the browser,
 /// the model gets its everyday tools, not the profilers whose ids hold the
 /// word too.
@@ -1337,7 +1337,7 @@ mod tests {
     }
 
     /// The model is told where the deferred tools come from: each MCP server
-    /// (by its own name) and extension with its count, then Haarness's own
+    /// (by its own name) and extension with its count, then Pengby's own
     /// groups. A load changes nothing there; a pinned tool is not deferred.
     #[test]
     fn the_deferred_sources_name_servers_extensions_and_groups() {
@@ -1613,7 +1613,7 @@ mod tests {
 
     /// Asked for a group by name, the loader brings that group's tools, then
     /// those of an MCP server or extension of the same name, which it would
-    /// otherwise hide: a `memory` server beside Haarness's memory tools, a
+    /// otherwise hide: a `memory` server beside Pengby's memory tools, a
     /// `devtools` server beside the browser's.
     #[test]
     fn a_group_query_also_brings_a_server_of_that_name() {

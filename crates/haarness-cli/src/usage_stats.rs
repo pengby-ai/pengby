@@ -1,6 +1,6 @@
 //! Usage statistics (docs/USAGE-STATISTICS.md): daily counts of chats, turns,
 //! tokens, models and tool calls, and what failed and why, shared with
-//! Haarness Cloud unless turned off.
+//! Pengby Cloud unless turned off.
 //!
 //! What is sent is computed from the local history by `haarness_insights`,
 //! one snapshot per UTC day for the last week. Cloud replaces a day's snapshot
@@ -20,7 +20,7 @@ mod scrub;
 
 /// `0`, `false`, `off`, `no` or `disabled` turns usage statistics off;
 /// `1`, `true`, `on` or `yes` turns them on whatever the settings say.
-pub(crate) const ENV: &str = "HAARNESS_TELEMETRY";
+pub(crate) const ENV: &str = "PENGBY_TELEMETRY";
 const ENDPOINT: &str = "api/v1/telemetry/usage";
 const WINDOW_DAYS: u32 = 7;
 const UPLOAD_EVERY: Duration = Duration::hours(6);
@@ -45,7 +45,7 @@ const MAX_VERSIONS_PER_DAY: usize = 10;
 const FAILURE_WORDS: usize = 500;
 const TOOL_ERROR_WORDS: usize = 300;
 
-/// Tools whose errors are Haarness's own words about the call (with the path,
+/// Tools whose errors are Pengby's own words about the call (with the path,
 /// address or name it was about), reported scrubbed. Any other tool's error
 /// can be a program's output, a page, a screen or someone else's server's
 /// words, and only counts.
@@ -144,7 +144,7 @@ const BUILTIN_TOOLS: &[&str] = &[
     "write",
 ];
 
-/// Providers Haarness ships, reported by name; a model only when Haarness
+/// Providers Pengby ships, reported by name; a model only when Pengby
 /// ships it too (`other` for fine-tunes and anything else). Other provider
 /// ids are names people chose for their own gateways: reported as `custom`,
 /// without the model. Local runtimes report `local` models, since a local
@@ -184,11 +184,9 @@ pub(crate) struct Setting {
     pub(crate) editable: bool,
 }
 
-fn global_files(config_dir: &Path) -> [PathBuf; 2] {
-    [
-        config_dir.join("haarness.jsonc"),
-        config_dir.join("haarness.json"),
-    ]
+/// The files that may hold the choice, the one that decides last.
+fn global_files(config_dir: &Path) -> [PathBuf; 4] {
+    haarness_protocol::brand::SETTINGS_FILES.map(|name| config_dir.join(name))
 }
 
 /// Global configuration only: a project's configuration can never turn
@@ -205,13 +203,16 @@ fn configured(config_dir: &Path) -> Option<bool> {
 }
 
 pub(crate) fn setting(config_dir: &Path) -> Setting {
-    let environment = std::env::var(ENV).ok().and_then(|value| {
-        match value.trim().to_ascii_lowercase().as_str() {
+    // Off under either of the variable's names wins over on under the other.
+    let environment = haarness_protocol::brand::env_names(ENV)
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .filter_map(|value| match value.trim().to_ascii_lowercase().as_str() {
             "0" | "false" | "off" | "no" | "disabled" => Some(false),
             "1" | "true" | "on" | "yes" | "enabled" => Some(true),
             _ => None,
-        }
-    });
+        })
+        .reduce(|left, right| left && right);
     if let Some(enabled) = environment {
         return Setting {
             enabled,
@@ -242,10 +243,7 @@ pub(crate) fn setting(config_dir: &Path) -> Setting {
 
 pub(crate) fn set_enabled(config_dir: &Path, enabled: bool) -> Result<()> {
     fs::create_dir_all(config_dir)?;
-    let target = global_files(config_dir)
-        .into_iter()
-        .find(|path| path.exists())
-        .unwrap_or_else(|| config_dir.join("haarness.json"));
+    let target = haarness_protocol::brand::settings_file(config_dir);
     crate::jsonconfig::write_entry(
         &target,
         &crate::jsonconfig::SaveScope::Global,
@@ -273,9 +271,9 @@ struct State {
     /// The history's `history_mark` after that check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     empty_history: Option<u64>,
-    /// Whom the last report was sent as: the sign-in to Haarness Cloud
+    /// Whom the last report was sent as: the sign-in to Pengby Cloud
     /// (`haarness_account::Config::sign_in_id`), which it carried or tried
-    /// to, or `SIGNED_OUT`. Haarness 0.1.27 and earlier did not keep it.
+    /// to, or `SIGNED_OUT`. Pengby 0.1.27 and earlier did not keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sent_as: Option<String>,
     /// When a report last went out as each sign-in of the last six hours
@@ -290,15 +288,15 @@ struct State {
 pub(crate) enum Trigger {
     /// A server's scheduled check.
     Schedule,
-    /// Signing in to Haarness Cloud just now.
+    /// Signing in to Pengby Cloud just now.
     SignIn,
-    /// `haarness telemetry send`.
+    /// `pengby telemetry send`.
     Asked,
 }
 
 /// Whether a report goes out now. Asked for, it always does. Otherwise one is
 /// due when none was ever sent, when the last is six hours old, or when the
-/// person signed in to Haarness Cloud after it (perhaps as someone else), so
+/// person signed in to Pengby Cloud after it (perhaps as someone else), so
 /// the install is linked to their account now and not hours later. A failed
 /// attempt holds the next scheduled one back for `RETRY_AFTER`. `signed_in_as`:
 /// the current sign-in, if any. See also `idle_since_empty`.
@@ -399,7 +397,7 @@ fn record_sent(state: &mut State, now: DateTime<Utc>, signed_in_as: Option<&str>
     state.sent_as = Some(sent_as);
 }
 
-/// The current sign-in to Haarness Cloud, named for this install
+/// The current sign-in to Pengby Cloud, named for this install
 /// (`haarness_account::Config::sign_in_id`), if any.
 fn signed_in_as(data: &Path) -> Option<String> {
     // Read without writing the state at every check; created the first time.
@@ -510,7 +508,7 @@ fn reported_model(provider: &str, model: &str) -> (String, String) {
     }
 }
 
-/// A tool's reported name: Haarness's own by name (the browser's and
+/// A tool's reported name: Pengby's own by name (the browser's and
 /// computer use's as their groups), every MCP tool as `mcp`, and anything
 /// else (an extension's tool, a name a model made up) as `other`.
 fn reported_tool(name: &str) -> &str {
@@ -567,7 +565,7 @@ fn reported_version(version: Option<&str>) -> String {
 
 /// The day's latest failed turns: when, why (a kind from a closed list), on
 /// which provider and model (named as [`reported_model`] names them) and
-/// Haarness version, the turn's words scrubbed (see `scrub`), and how far it
+/// Pengby version, the turn's words scrubbed (see `scrub`), and how far it
 /// got. A hook's words are the person's own script's and stay here.
 fn reported_failures(rows: &[haarness_insights::FailedTurn]) -> Vec<Value> {
     let skip = rows.len().saturating_sub(MAX_FAILURES_PER_DAY);
@@ -616,7 +614,7 @@ fn reported_tool_errors(rows: &[haarness_insights::ToolError]) -> Vec<Value> {
         if !TOOL_ERROR_WORDS_OF.contains(&row.tool.as_str()) && !browser {
             continue;
         }
-        // Values after `expected` are Haarness's own only in a built-in
+        // Values after `expected` are Pengby's own only in a built-in
         // tool's schema; StructuredOutput's is the caller's.
         let schema = (BUILTIN_TOOLS.contains(&row.tool.as_str()) || browser)
             && row.tool != haarness_core::STRUCTURED_OUTPUT_TOOL_NAME;
@@ -697,7 +695,7 @@ fn reported_tool_errors(rows: &[haarness_insights::ToolError]) -> Vec<Value> {
         .collect()
 }
 
-/// What Haarness's own tool errors quote that is no one's data: patch
+/// What Pengby's own tool errors quote that is no one's data: patch
 /// markers, its tools' fields and fixed values (the schedule shapes, the
 /// browser's wait conditions). With the built-in tools' names, these stay
 /// quoted as they are, so the words still say what was refused.
@@ -744,7 +742,7 @@ const FIXED_QUOTED: &[&str] = &[
 /// they are quoted, as one is in a browser key's `"<key>"`.
 const OWN_MASKS: &[&str] = &["<code>", "<id>", "<key>", "<path>", "<text>"];
 
-/// Whether `quoted` is Haarness's own fixed wording, kept as it is: one of
+/// Whether `quoted` is Pengby's own fixed wording, kept as it is: one of
 /// [`FIXED_QUOTED`] or a built-in tool's name, one of [`OWN_MASKS`], or
 /// punctuation alone (`' '`, `'-'`, `` `..` ``).
 fn fixed_quote(quoted: &str) -> bool {
@@ -868,7 +866,7 @@ const FIRST_LINE_WAS: &str = "the first line was `";
 /// `words` with the text they quote (in double quotes, backticks or single
 /// quotes: a model's value, a person's file, path, pattern or rule) masked:
 /// as `<path>` when it reads as a path and `paths` is set, else as `mask`.
-/// Haarness's own fixed wording stays ([`fixed_quote`]), and so do the
+/// Pengby's own fixed wording stays ([`fixed_quote`]), and so do the
 /// values a built-in tool's schema allows, which a refusal lists after
 /// `expected one of` or `expected`. Where the words cannot say where
 /// quoted text ends, more is masked: to the end of the line when nothing
@@ -951,7 +949,7 @@ static MISSING_FILE: std::sync::LazyLock<regex::Regex> =
 /// A tool error's words in place of a hook's refusal.
 const HOOK_REFUSAL: &str = "refused by a hook";
 
-/// Where Haarness says a hook refused a call, around the hook's own words.
+/// Where Pengby says a hook refused a call, around the hook's own words.
 static HOOK_REFUSED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(
         r"by a PreToolUse hook|^(?:permission denied: )?A permission hook |blocked by a hook",
@@ -977,7 +975,7 @@ static COMMAND_ID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(
         .expect("valid pattern")
 });
 
-/// What of a `bash_output` or `bash_stop` refusal is Haarness's own words:
+/// What of a `bash_output` or `bash_stop` refusal is Pengby's own words:
 /// its first line, without the chat's commands it lists (their command
 /// lines among them), ids and quoted text masked.
 fn command_words(output: &str, masking: Masking) -> String {
@@ -1014,10 +1012,10 @@ static PRESSED_KEY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new
     regex::Regex::new(r#"Unknown key( modifier)? "(?:[^"\\]|\\.)*""#).expect("valid pattern")
 });
 
-/// What of a browser tool's error is Haarness's own words: the text before
+/// What of a browser tool's error is Pengby's own words: the text before
 /// ` Details:`, after which a host puts what a page, its scripts or the
 /// browser said, with a pressed key and quoted text masked. What is left with a stack trace
-/// is an error a script threw in the page: of one of Haarness's own (an
+/// is an error a script threw in the page: of one of Pengby's own (an
 /// `Error` its select, check or fill threw), the first line, which says
 /// what was wrong; `None` for a page script's.
 fn browser_words(output: &str, masking: Masking) -> Option<String> {
@@ -1036,7 +1034,7 @@ fn browser_words(output: &str, masking: Masking) -> Option<String> {
     ))
 }
 
-/// The day's turns by the Haarness version that ran them, the most turns
+/// The day's turns by the Pengby version that ran them, the most turns
 /// first.
 fn reported_versions(rows: &[haarness_insights::VersionUsage]) -> Vec<Value> {
     let mut versions: Vec<(String, [u64; 4])> = Vec::new();
@@ -1068,11 +1066,11 @@ fn reported_versions(rows: &[haarness_insights::VersionUsage]) -> Vec<Value> {
         .collect()
 }
 
-/// A day's fields that a Haarness Cloud older than them refuses: it knows
+/// A day's fields that a Pengby Cloud older than them refuses: it knows
 /// every field it takes and refuses the rest.
 const DETAIL_FIELDS: [&str; 3] = ["failures", "toolErrorMessages", "versions"];
 
-/// Whether Haarness Cloud refused a report for its failure details, as one
+/// Whether Pengby Cloud refused a report for its failure details, as one
 /// older than them does: by a field's name, or by its size.
 fn refuses_details(status: reqwest::StatusCode, refusal: &str) -> bool {
     status == reqwest::StatusCode::PAYLOAD_TOO_LARGE
@@ -1082,7 +1080,7 @@ fn refuses_details(status: reqwest::StatusCode, refusal: &str) -> bool {
                 .any(|field| refusal.contains(&format!("unknown field `{field}`"))))
 }
 
-/// `report` without failure details, for a Haarness Cloud that doesn't take
+/// `report` without failure details, for a Pengby Cloud that doesn't take
 /// them yet: everything else still counts.
 fn without_details(report: &Value) -> Value {
     let mut report = report.clone();
@@ -1337,7 +1335,7 @@ async fn send(data: &Path, now: DateTime<Utc>) -> Result<Option<(usize, bool)>> 
     let status = response.status();
     if !status.is_success() && has_details(&report) {
         if !refuses_details(status, &response.text().await.unwrap_or_default()) {
-            bail!("Haarness Cloud answered {status}");
+            bail!("Pengby Cloud answered {status}");
         }
         response = post(&without_details(&report))
             .await
@@ -1345,13 +1343,13 @@ async fn send(data: &Path, now: DateTime<Utc>) -> Result<Option<(usize, bool)>> 
     }
     let status = response.status();
     if !status.is_success() {
-        bail!("Haarness Cloud answered {status}");
+        bail!("Pengby Cloud answered {status}");
     }
     let body: Value = response.json().await.unwrap_or(Value::Null);
     Ok(Some((days, body["linked"].as_bool().unwrap_or(false))))
 }
 
-/// Right after signing in to Haarness Cloud (`haarness login`, which the
+/// Right after signing in to Pengby Cloud (`pengby login`, which the
 /// terminal and Desktop use, or a sign-in from a server's model list): the
 /// report that links this install to the account, when one is due. Nothing
 /// waits for it to begin; it gives up after a few seconds and says nothing.
@@ -1390,7 +1388,7 @@ pub(crate) fn spawn_uploader(data: PathBuf, config_dir: PathBuf) {
     });
 }
 
-/// Status for `haarness telemetry status`, Desktop and the TUI.
+/// Status for `pengby telemetry status`, Desktop and the TUI.
 pub(crate) fn status(data: &Path, config_dir: &Path) -> Value {
     let state = read_state(data);
     json!({
@@ -1459,7 +1457,7 @@ pub(crate) async fn run(data: &Path, config_dir: &Path, args: &TelemetryArgs) ->
                 (Some(at), None) => println!("Last sent: {}", at.format("%Y-%m-%d %H:%M UTC")),
                 (None, None) => println!("Nothing sent yet."),
             }
-            println!("See what is shared: haarness telemetry preview");
+            println!("See what is shared: pengby telemetry preview");
         }
         TelemetryCommand::On | TelemetryCommand::Off => {
             let enabled = matches!(args.command, Some(TelemetryCommand::On));
@@ -1493,13 +1491,13 @@ pub(crate) async fn run(data: &Path, config_dir: &Path, args: &TelemetryArgs) ->
                 "Sent {days} day{} of usage statistics{}.",
                 if days == 1 { "" } else { "s" },
                 if linked {
-                    ", linked to your Haarness account"
+                    ", linked to your Pengby account"
                 } else {
                     ""
                 }
             ),
             Outcome::Off => println!("Usage statistics are off; nothing was sent."),
-            Outcome::Busy => println!("Another Haarness process is sending right now."),
+            Outcome::Busy => println!("Another Pengby process is sending right now."),
             Outcome::Nothing => {
                 println!("No activity in the last {WINDOW_DAYS} days; nothing to send.")
             }
@@ -1535,7 +1533,7 @@ mod tests {
             reported_model("acme-gateway", "secret"),
             ("custom".into(), "custom".into())
         );
-        // Only models Haarness ships: fine-tunes, router models it does not
+        // Only models Pengby ships: fine-tunes, router models it does not
         // list and look-alikes are `other`; deployments and ARNs `custom`.
         for (provider, model) in [
             ("openai", "ft:gpt-4o-mini:acme-corp:project-falcon:AbC123"),
@@ -1573,7 +1571,7 @@ mod tests {
         for builtin in ["multiedit", "batch", "execute", "lsp", "workflow"] {
             assert_eq!(reported_tool(builtin), builtin);
         }
-        // Haarness's own tools that only some turns are offered (Cloud,
+        // Pengby's own tools that only some turns are offered (Cloud,
         // memory, sessions, managers) were `other`, among made-up names.
         for builtin in [
             "cloud_schedule",
@@ -1891,8 +1889,8 @@ mod tests {
             .as_deref(),
             Some("signal must be INT, TERM or KILL, not <text>")
         );
-        // A script of Haarness's own that the page ran threw: its first line
-        // is Haarness's words, the stack is not.
+        // A script of Pengby's own that the page ran threw: its first line
+        // is Pengby's words, the stack is not.
         assert_eq!(
             message(
                 "browser_select",
@@ -1964,7 +1962,7 @@ mod tests {
             "glob pattern `<text>` is not valid: unclosed alternative at character 5"
         );
         // A path in backticks, from an edit's argument error, beside a
-        // field name of Haarness's own.
+        // field name of Pengby's own.
         assert_eq!(
             message(
                 "edit",
@@ -1972,7 +1970,7 @@ mod tests {
             ),
             "The edit tool was called with invalid arguments. `path` must name a file in the workspace: `<path>` is outside it"
         );
-        // Haarness's fixed wording stays readable: its fields, tool names,
+        // Pengby's fixed wording stays readable: its fields, tool names,
         // schema values and markers, and punctuation in quotes.
         assert_eq!(
             message(
@@ -2127,7 +2125,7 @@ mod tests {
         );
     }
 
-    /// A Haarness Cloud older than failure details refuses them by name (or
+    /// A Pengby Cloud older than failure details refuses them by name (or
     /// by the size they add); the report then goes again without them,
     /// whatever else it refused.
     #[test]
@@ -2212,7 +2210,7 @@ mod tests {
         assert!(!due(&sent(now, 60, a), now, None, Schedule));
     }
 
-    /// Haarness 0.1.27 kept no note of whom a report was sent as. Its reports
+    /// Pengby 0.1.27 kept no note of whom a report was sent as. Its reports
     /// carried the account when signed in, so the first check after updating
     /// sends nothing extra; a sign-in made after updating is linked at once.
     #[test]
@@ -2228,7 +2226,7 @@ mod tests {
     }
 
     /// Two servers on this computer signed in differently (Desktop's sign-in,
-    /// and a shell with HAARNESS_API_KEY or another Cloud) share one state:
+    /// and a shell with PENGBY_API_KEY or another Cloud) share one state:
     /// on their scheduled checks they do not take turns sending. A sign-in
     /// made just now still goes out at once.
     #[test]
@@ -2269,7 +2267,7 @@ mod tests {
         let now = Utc::now();
         let failed = |state: State, minutes: i64| State {
             last_failure_at: Some(now - Duration::minutes(minutes)),
-            last_error: Some("Haarness Cloud answered 503 Service Unavailable".into()),
+            last_error: Some("Pengby Cloud answered 503 Service Unavailable".into()),
             ..state
         };
         let trigger = Trigger::Schedule;
@@ -2385,7 +2383,7 @@ mod tests {
                 || { history_mark(&data) }
             ));
         } else {
-            // Turned off in this environment (HAARNESS_TELEMETRY, DO_NOT_TRACK).
+            // Turned off in this environment (PENGBY_TELEMETRY, DO_NOT_TRACK).
             assert_eq!(outcome, Outcome::Off);
         }
         let _ = fs::remove_dir_all(&directory);

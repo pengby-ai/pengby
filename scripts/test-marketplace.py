@@ -28,7 +28,7 @@ import zipfile
 from e2e_env import ISOLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-BIN = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BIN = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 
 
 def zip_bytes(files):

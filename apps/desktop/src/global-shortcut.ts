@@ -1,7 +1,7 @@
 import { shortcutLabel } from "./renderer/search";
 
 /**
- * The system-wide shortcut that shows Haarness from any app and hides it
+ * The system-wide shortcut that shows Pengby from any app and hides it
  * again. Off until turned on in Settings: while it is registered, no other
  * app receives the combination (Option+Space types a non-breaking space in
  * many layouts, and iTerm2, Raycast and others offer it too).

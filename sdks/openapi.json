@@ -583,7 +583,7 @@
             "type": "array"
           },
           "attended": {
-            "description": "A person is in this conversation and can stop the turn: Desktop, the\nterminal UI and an editor over ACP send it with every message and\ncommand. A command's or skill's `` !`\u2026` `` snippet in such a turn, and\nin the subagents it starts, runs until it ends or the turn is stopped.\nWithout it (a script, Haarness Cloud, an older client) a snippet keeps\nthe `execution.shell_timeout_ms` deadline, as a scheduled run's always\ndoes. Nothing else depends on it.",
+            "description": "A person is in this conversation and can stop the turn: Desktop, the\nterminal UI and an editor over ACP send it with every message and\ncommand. A command's or skill's `` !`\u2026` `` snippet in such a turn, and\nin the subagents it starts, runs until it ends or the turn is stopped.\nWithout it (a script, Pengby Cloud, an older client) a snippet keeps\nthe `execution.shell_timeout_ms` deadline, as a scheduled run's always\ndoes. Nothing else depends on it.",
             "type": "boolean"
           },
           "autoApprove": {
@@ -2367,7 +2367,7 @@
         "type": "object"
       },
       "GoalLogicalTurnPhase": {
-        "description": "Observable boundary for one provider-facing goal iteration. Haarness may\nexecute several logical goal turns inside one durable user turn; this event\npreserves the lifecycle distinction without manufacturing transcript\nmessages or nested durable turns.",
+        "description": "Observable boundary for one provider-facing goal iteration. Pengby may\nexecute several logical goal turns inside one durable user turn; this event\npreserves the lifecycle distinction without manufacturing transcript\nmessages or nested durable turns.",
         "enum": [
           "started",
           "finished"
@@ -3117,7 +3117,7 @@
             "type": "object"
           },
           {
-            "description": "Durable checkpoint of a shell command in the background, written when\nit starts there or moves there and when it ends (a command that ends\nin the foreground has its `tool_result` instead). After a restart the\nlast one of a command says how it ended, `interrupted` when Haarness\nstopped while it ran.",
+            "description": "Durable checkpoint of a shell command in the background, written when\nit starts there or moves there and when it ends (a command that ends\nin the foreground has its `tool_result` instead). After a restart the\nlast one of a command says how it ended, `interrupted` when Pengby\nstopped while it ran.",
             "properties": {
               "call_id": {
                 "description": "The `bash` call that started it.",
@@ -3911,7 +3911,7 @@
       "McpConfigureRequest": {
         "properties": {
           "apps": {
-            "description": "Interactive apps (MCP App pages). `Some(false)` makes it a plain MCP\nserver to Haarness: it is not told that pages render, its results\ncarry no page and its `ui://` pages are not served. On when absent.",
+            "description": "Interactive apps (MCP App pages). `Some(false)` makes it a plain MCP\nserver to Pengby: it is not told that pages render, its results\ncarry no page and its `ui://` pages are not served. On when absent.",
             "type": [
               "boolean",
               "null"
@@ -3994,7 +3994,7 @@
               },
               {
                 "$ref": "#/components/schemas/McpOwner",
-                "description": "The process that uses a server configured through the API (an\neditor's `haarness acp`). Each configure adds its owner and a\nconfigure with `enabled: false` from it releases it; the server goes\nonce no owner is left, or once no owner's process still runs on the\nserver's computer. Without one, the server stays until it is\nconfigured off. Never saved in a configuration file."
+                "description": "The process that uses a server configured through the API (an\neditor's `pengby acp`). Each configure adds its owner and a\nconfigure with `enabled: false` from it releases it; the server goes\nonce no owner is left, or once no owner's process still runs on the\nserver's computer. Without one, the server stays until it is\nconfigured off. Never saved in a configuration file."
               }
             ]
           },
@@ -4035,7 +4035,7 @@
             "type": "boolean"
           },
           "started": {
-            "description": "When the process started, as Haarness reads it on its computer, so a\nlater process given the same pid is not taken for it.",
+            "description": "When the process started, as Pengby reads it on its computer, so a\nlater process given the same pid is not taken for it.",
             "type": "string"
           }
         },
@@ -4073,7 +4073,7 @@
             "type": "string"
           },
           "scope": {
-            "description": "`system` for a server of the system configuration folder\n(`HAARNESS_SYSTEM_CONFIG_DIR`), which Haarness lists but never changes:\nan edit saves the person's own copy. Absent for every other server and\nfrom older servers.",
+            "description": "`system` for a server of the system configuration folder\n(`PENGBY_SYSTEM_CONFIG_DIR`), which Pengby lists but never changes:\nan edit saves the person's own copy. Absent for every other server and\nfrom older servers.",
             "type": [
               "string",
               "null"
@@ -4618,7 +4618,7 @@
         "properties": {
           "decision": {
             "$ref": "#/components/schemas/PermissionReplyDecision",
-            "description": "The answer. `once` allows this call; `always` allows it and what its\nrule covers until the server stops (in this chat only for a Chrome\nsite, whose rule names the chat); `always_workspace`\nalso persists the rule for this workspace, and `always_repository`\nfor every worktree of its Git repository (both act as `always` for a\nrequest only a person answers); `reject` is a person's no, which also\nrejects the other requests waiting in the same conversation, with\n`feedback` as their words. `refuse` is for unattended runners only\n(a run nobody can answer): it ends this one request, leaves the\nothers waiting, and the agent's error is worded as Haarness's, with\n`feedback` as the reason."
+            "description": "The answer. `once` allows this call; `always` allows it and what its\nrule covers until the server stops (in this chat only for a Chrome\nsite, whose rule names the chat); `always_workspace`\nalso persists the rule for this workspace, and `always_repository`\nfor every worktree of its Git repository (both act as `always` for a\nrequest only a person answers); `reject` is a person's no, which also\nrejects the other requests waiting in the same conversation, with\n`feedback` as their words. `refuse` is for unattended runners only\n(a run nobody can answer): it ends this one request, leaves the\nothers waiting, and the agent's error is worded as Pengby's, with\n`feedback` as the reason."
           },
           "feedback": {
             "description": "For `reject`, what the person said; for `refuse`, why nobody could\nanswer. Ignored for the allowing answers.",
@@ -4648,7 +4648,7 @@
         "description": "Auto's reviewer's note: on a permission request it left to a person, and\nin the metadata (`review`) of a tool result it blocked.",
         "properties": {
           "rationale": {
-            "description": "One or two sentences for the person: the reviewer's own words, or\nHaarness's in English when `reason` is set.",
+            "description": "One or two sentences for the person: the reviewer's own words, or\nPengby's in English when `reason` is set.",
             "type": [
               "string",
               "null"
@@ -4661,7 +4661,7 @@
               },
               {
                 "$ref": "#/components/schemas/ReviewReason",
-                "description": "Set when Haarness wrote the note itself."
+                "description": "Set when Pengby wrote the note itself."
               }
             ]
           },
@@ -4776,7 +4776,7 @@
             "type": "string"
           },
           "source": {
-            "description": "`haarness` for installed bundles; `haarness-global` or\n`haarness-local` for directly loaded Haarness plugin directories, and\n`haarness-system` for those of the system configuration folder, which\nHaarness does not change (`managed` is false).",
+            "description": "`haarness` for installed bundles; `haarness-global` or\n`haarness-local` for directly loaded Pengby plugin directories, and\n`haarness-system` for those of the system configuration folder, which\nPengby does not change (`managed` is false).",
             "type": "string"
           },
           "spec": {
@@ -5572,7 +5572,7 @@
         "type": "object"
       },
       "ReviewReason": {
-        "description": "What a note Haarness wrote itself says, so a client can word it in the\nperson's language; `rationale` carries the same in English for clients\nthat do not know the code.",
+        "description": "What a note Pengby wrote itself says, so a client can word it in the\nperson's language; `rationale` carries the same in English for clients\nthat do not know the code.",
         "oneOf": [
           {
             "description": "The review took longer than its deadline.",
@@ -5706,7 +5706,7 @@
             "type": "object"
           },
           {
-            "description": "The command deletes `path` (as written: a variable, what `xargs`\npasses, a path after a directory change), which Haarness cannot place\nand the person's messages do not name.",
+            "description": "The command deletes `path` (as written: a variable, what `xargs`\npasses, a path after a directory change), which Pengby cannot place\nand the person's messages do not name.",
             "properties": {
               "code": {
                 "enum": [
@@ -5744,7 +5744,7 @@
             "type": "object"
           },
           {
-            "description": "The command overwrites the file at `path` (as written), which\nHaarness cannot place and the person's messages do not name.",
+            "description": "The command overwrites the file at `path` (as written), which\nPengby cannot place and the person's messages do not name.",
             "properties": {
               "code": {
                 "enum": [
@@ -5763,7 +5763,7 @@
             "type": "object"
           },
           {
-            "description": "A shell (`program`) runs a here-document Haarness could not read.",
+            "description": "A shell (`program`) runs a here-document Pengby could not read.",
             "properties": {
               "code": {
                 "enum": [
@@ -6478,7 +6478,7 @@
             "type": "array"
           },
           "attended": {
-            "description": "A person is in this conversation and can stop the turn: Desktop, the\nterminal UI and an editor over ACP send it with every message and\ncommand. A command's or skill's `` !`\u2026` `` snippet in such a turn, and\nin the subagents it starts, runs until it ends or the turn is stopped.\nWithout it (a script, Haarness Cloud, an older client) a snippet keeps\nthe `execution.shell_timeout_ms` deadline, as a scheduled run's always\ndoes. Nothing else depends on it.",
+            "description": "A person is in this conversation and can stop the turn: Desktop, the\nterminal UI and an editor over ACP send it with every message and\ncommand. A command's or skill's `` !`\u2026` `` snippet in such a turn, and\nin the subagents it starts, runs until it ends or the turn is stopped.\nWithout it (a script, Pengby Cloud, an older client) a snippet keeps\nthe `execution.shell_timeout_ms` deadline, as a scheduled run's always\ndoes. Nothing else depends on it.",
             "type": "boolean"
           },
           "autoApprove": {
@@ -7941,7 +7941,7 @@
         "type": "object"
       },
       "WorkspaceInfo": {
-        "description": "A concrete directory with its own server, session database, and runtime\nlease. `managed` means Haarness created it and may reset/remove it.",
+        "description": "A concrete directory with its own server, session database, and runtime\nlease. `managed` means Pengby created it and may reset/remove it.",
         "properties": {
           "baseCommit": {
             "type": [
@@ -7956,7 +7956,7 @@
             ]
           },
           "chatHome": {
-            "description": "The computer's chat home (`haarness --chat-home`): the folder Haarness\nkeeps the folders of chats without a project in. It is no project, so\nproject lists leave it out.",
+            "description": "The computer's chat home (`pengby --chat-home`): the folder Pengby\nkeeps the folders of chats without a project in. It is no project, so\nproject lists leave it out.",
             "type": "boolean"
           },
           "createdAt": {
@@ -8202,7 +8202,7 @@
       "identifier": "Apache-2.0",
       "name": "Apache-2.0"
     },
-    "title": "Haarness API",
+    "title": "Pengby API",
     "version": "1"
   },
   "openapi": "3.1.0",

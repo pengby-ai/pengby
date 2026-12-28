@@ -1,9 +1,10 @@
 #!/bin/sh
 set -eu
+. "$(dirname "$0")/e2e_env.sh"
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 if [ -z "${HAARNESS_BIN:-}" ]; then
   cargo build -p haarness-cli
-  export HAARNESS_BIN="$PWD/target/debug/haarness"
+  export HAARNESS_BIN="$PWD/target/debug/pengby"
 fi
 npm --prefix sdks/typescript ci --ignore-scripts
 npm --prefix sdks/typescript run build

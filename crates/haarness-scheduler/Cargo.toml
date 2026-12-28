@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+haarness-protocol = { path = "../haarness-protocol" }
 dunce.workspace = true
 anyhow.workspace = true
 chrono.workspace = true

@@ -1,5 +1,5 @@
-//! Credentials hidden from what Haarness shows of a configuration: the MCP
-//! settings that `haarness mcp get`, Settings and the model's `mcp_manage`
+//! Credentials hidden from what Pengby shows of a configuration: the MCP
+//! settings that `pengby mcp get`, Settings and the model's `mcp_manage`
 //! tool display, and the connection errors of a server. Only the display
 //! changes; the configuration in use keeps its values.
 //!

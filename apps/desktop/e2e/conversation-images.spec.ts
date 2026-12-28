@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Locator, type Page } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { mkdtemp, mkdir, readFile, writeFile, realpath, rm, symlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -18,7 +18,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 test.describe.configure({ mode: "serial" });
 
 const shots = process.env.HAARNESS_IMAGE_SCREENSHOTS;
-let app: ElectronApplication, page: Page, client: Haarness;
+let app: ElectronApplication, page: Page, client: Pengby;
 let temporary: string, workspace: string, binary: string, env: Record<string, string>;
 let thread = "";
 let api: { url: string; token: string };
@@ -79,7 +79,7 @@ test.beforeAll(async () => {
   await writeFile(join(outside, "secret.png"), png(13, 7, () => [255, 0, 0]));
   await symlink(join(outside, "secret.png"), join(workspace, "escape.png"));
   await symlink("../outside", join(workspace, "shared"));
-  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   env = {
     ...(process.env as Record<string, string>),
     HAARNESS_BIN: binary,
@@ -109,7 +109,7 @@ test.beforeAll(async () => {
     }),
   );
   api = { url: connection.url, token: connection.token };
-  client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  client = new Pengby({ baseUrl: connection.url, token: connection.token });
   thread = (await client.createThread({ title: "Images", provider: "echo", model: "echo-1" })).id;
   await page.locator(".sessions").getByRole("button", { name: "Images", exact: true }).click();
 });

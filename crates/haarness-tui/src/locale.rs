@@ -151,7 +151,7 @@ impl Language {
     /// Languages written right to left. The terminal grid itself stays left
     /// to right; a bidi-aware terminal reorders the text inside each row.
     ///
-    /// Haarness does not wrap hints in bidi isolates (U+2066…U+2069) or
+    /// Pengby does not wrap hints in bidi isolates (U+2066…U+2069) or
     /// marks (U+200E): the native renderer gives each of those zero-width
     /// characters a cell of its own, while the terminal gives it none, so
     /// every mark would shift the rest of the row by a cell.

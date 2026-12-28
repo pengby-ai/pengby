@@ -457,7 +457,7 @@ async fn requires_existing_account_login_and_rechecks_logout() {
     .await
     .err()
     .unwrap();
-    assert!(e.to_string().contains("haarness login"));
+    assert!(e.to_string().contains("pengby login"));
     assert!(f.data.lock().unwrap().requests.is_empty());
     let f = Fixture::new(true).await;
     let cloud = f.cloud(CancellationToken::new()).await;
@@ -468,7 +468,7 @@ async fn requires_existing_account_login_and_rechecks_logout() {
             .await
             .unwrap_err()
             .to_string()
-            .contains("haarness login")
+            .contains("pengby login")
     );
     assert_eq!(f.count("GET", "/api/v1/cloud-agents"), 0);
 }
@@ -522,7 +522,7 @@ async fn templates_preserve_configuration_and_do_not_expose_credentials() {
             .await
             .unwrap_err()
             .to_string()
-            .contains("another Haarness Cloud account")
+            .contains("another Pengby Cloud account")
     );
     assert_eq!(
         f.count("DELETE", &format!("/api/v1/cloud-agents/{AGENT}")),

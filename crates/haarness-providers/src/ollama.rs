@@ -3,12 +3,12 @@
 //! Ollama's OpenAI-style endpoint runs every model with the server's default
 //! context, which Ollama sets by the computer's GPU memory: 4K tokens under
 //! 24 GiB, as on most laptops and gaming PCs. A longer prompt is cut from the
-//! front without a word, so Haarness's instructions and tools went first and
+//! front without a word, so Pengby's instructions and tools went first and
 //! the model answered something it was never asked, or printed a tool call as
 //! text. That endpoint has no way to ask for more. Ollama's own API takes the
 //! context to run the model with (`options.num_ctx`) and, with `truncate`
 //! off, refuses a prompt that still doesn't fit, which compacting the chat
-//! answers. Haarness builds its usual Chat Completions body and turns it into
+//! answers. Pengby builds its usual Chat Completions body and turns it into
 //! this API's form here; the answer's lines come back as Chat Completions
 //! chunks, so the rest of the provider reads both alike.
 
@@ -19,8 +19,8 @@ use haarness_core::CoreError;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
-/// The context Haarness runs an Ollama model with, unless the model is
-/// shorter or the person chose more. Haarness's instructions and tools take
+/// The context Pengby runs an Ollama model with, unless the model is
+/// shorter or the person chose more. Pengby's instructions and tools take
 /// about 13K tokens with a small model; this leaves the rest for the chat,
 /// and its memory still fits beside a 7B or 8B model on an 8 GB GPU.
 pub(crate) const CONTEXT: u64 = 32_768;
@@ -108,7 +108,7 @@ pub(crate) fn modelfile_context(details: &Value) -> Option<u64> {
     })
 }
 
-/// The context Haarness runs a model with, which is also the window it
+/// The context Pengby runs a model with, which is also the window it
 /// compacts the chat against: [`CONTEXT`], or what the person chose for
 /// Ollama or the model when that is more, and never more than the model
 /// takes. A smaller choice is passed over: below this, the instructions and
@@ -618,7 +618,7 @@ mod tests {
             "tool_choice": "required",
             "tools": [{"type": "function", "function": {"name": "read", "description": "Read a file", "parameters": {"type": "object"}}}],
             "messages": [
-                {"role": "system", "content": "You are Haarness."},
+                {"role": "system", "content": "You are Pengby."},
                 {"role": "user", "content": [
                     {"type": "text", "text": "What is in this picture?"},
                     {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}},
@@ -642,7 +642,7 @@ mod tests {
                 "options": {"num_ctx": 32_768, "num_predict": 2_048, "temperature": 0.2},
                 "tools": [{"type": "function", "function": {"name": "read", "description": "Read a file", "parameters": {"type": "object"}}}],
                 "messages": [
-                    {"role": "system", "content": "You are Haarness."},
+                    {"role": "system", "content": "You are Pengby."},
                     {"role": "user", "content": "What is in this picture?", "images": ["iVBORw0KGgo="]},
                     {"role": "assistant", "content": "", "thinking": "I should read it.", "tool_calls": [
                         {"id": "call_1", "function": {"name": "read", "arguments": {"path": "calc.py"}}},

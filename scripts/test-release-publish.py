@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise publication against separate operator and public HTTP servers, and collect's record of Haarness Router."""
+"""Exercise publication against separate operator and public HTTP servers, and collect's record of Pengby Router."""
 import argparse
 import hashlib
 import http.server
@@ -50,7 +50,7 @@ class PublicationTest(unittest.TestCase):
                     value = {'id': 'artifact-id'}
                 else:
                     value = {'id': 'release-id', 'release': {'manifest': {'products': {'cli': {'artifacts': [{
-                        'id': 'artifact-id', 'file': 'haarness', 'url': owner.artifact_url,
+                        'id': 'artifact-id', 'file': 'pengby', 'url': owner.artifact_url,
                         'size': len(PAYLOAD), 'digest': {'sha256': hashlib.sha256(PAYLOAD).hexdigest()},
                     }]}}}}}
                 self.send_response(200)
@@ -82,14 +82,14 @@ class PublicationTest(unittest.TestCase):
 
         public = start(Public)
         operator = start(Operator)
-        self.artifact_url = public + '/download/haarness?signature=abc%2Bdef'
-        (self.root / 'haarness').write_bytes(PAYLOAD)
-        (self.root / 'haarness-router-macos-arm64').write_bytes(b'router')
+        self.artifact_url = public + '/download/pengby?signature=abc%2Bdef'
+        (self.root / 'pengby').write_bytes(PAYLOAD)
+        (self.root / 'pengby-router-macos-arm64').write_bytes(b'router')
         index = {'version': '1.0.0', 'sourceRevision': 'a' * 40, 'releasedAt': '2026-10-02T00:00:00Z', 'artifacts': [{
-            'file': 'haarness', 'product': 'cli', 'kind': 'binary', 'os': 'macos', 'arch': 'arm64',
+            'file': 'pengby', 'product': 'cli', 'kind': 'binary', 'os': 'macos', 'arch': 'arm64',
             'size': len(PAYLOAD), 'sha256': hashlib.sha256(PAYLOAD).hexdigest(),
         }, {
-            'file': 'haarness-router-macos-arm64', 'product': 'router', 'kind': 'binary', 'os': 'macos', 'arch': 'arm64',
+            'file': 'pengby-router-macos-arm64', 'product': 'router', 'kind': 'binary', 'os': 'macos', 'arch': 'arm64',
             'size': 6, 'sha256': hashlib.sha256(b'router').hexdigest(), 'sourceRevision': 'b' * 40,
         }]}
         (self.root / 'index.json').write_text(json.dumps(index))
@@ -102,7 +102,7 @@ class PublicationTest(unittest.TestCase):
 
     def test_downloads_exact_public_url_without_operator_credentials(self):
         release.publish(self.args)
-        self.assertEqual(self.public_requests, [('/download/haarness?signature=abc%2Bdef', None)])
+        self.assertEqual(self.public_requests, [('/download/pengby?signature=abc%2Bdef', None)])
         self.assertEqual(self.operator_gets, [])
 
     def test_broken_public_url_fails_despite_working_operator_copy(self):
@@ -148,7 +148,7 @@ class PublicationTest(unittest.TestCase):
                 patch.object(release, 'gatekeeper', side_effect=ValueError('Gatekeeper rejects it')) as check:
             with self.assertRaisesRegex(ValueError, 'Gatekeeper rejects it'):
                 release.publish(self.args)
-        check.assert_called_once_with(self.root / 'haarness')
+        check.assert_called_once_with(self.root / 'pengby')
         self.assertEqual(self.operator_posts, [])
 
     def index(self, change):
@@ -158,7 +158,7 @@ class PublicationTest(unittest.TestCase):
 
     def test_refuses_a_cli_without_its_router(self):
         self.index(lambda artifacts: artifacts.pop())
-        with self.assertRaisesRegex(ValueError, 'No Haarness Router for macos-arm64'):
+        with self.assertRaisesRegex(ValueError, 'No Pengby Router for macos-arm64'):
             release.publish(self.args)
         self.assertEqual(self.operator_posts, [])
         self.args.without_router = True
@@ -181,8 +181,8 @@ class PublicationTest(unittest.TestCase):
     def test_refuses_router_builds_without_one_router_commit(self):
         second = self.root / 'linux'
         second.mkdir()
-        (second / 'haarness-router-linux-x64').write_bytes(b'router')
-        router = {'file': 'haarness-router-linux-x64', 'product': 'router', 'kind': 'binary', 'os': 'linux', 'arch': 'x64',
+        (second / 'pengby-router-linux-x64').write_bytes(b'router')
+        router = {'file': 'pengby-router-linux-x64', 'product': 'router', 'kind': 'binary', 'os': 'linux', 'arch': 'x64',
                   'size': 6, 'sha256': hashlib.sha256(b'router').hexdigest()}
         for revision in ('c' * 40, None):
             index = json.loads((self.root / 'index.json').read_text())
@@ -211,14 +211,14 @@ def executable(path, output):
 
 
 class RouterCollectTest(unittest.TestCase):
-    """collect puts Haarness Router in the platform's index with its own commit, at the release's version."""
+    """collect puts Pengby Router in the platform's index with its own commit, at the release's version."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         # A release checkout and a router checkout of their own, so the test reads neither of the real ones.
-        repo = self.root / 'haarness'
+        repo = self.root / 'pengby'
         (repo / 'apps/desktop').mkdir(parents=True)
         (repo / 'apps/desktop/package.json').write_text('{"version": "1.0.0"}')
         git(repo, 'init', '-q'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'release')
@@ -226,17 +226,17 @@ class RouterCollectTest(unittest.TestCase):
         root = patch.object(release, 'ROOT', repo)
         root.start()
         self.addCleanup(root.stop)
-        self.router = self.root / 'haarness-router'
+        self.router = self.root / 'pengby-router'
         self.router.mkdir()
         self.cargo('1.0.0')
         git(self.router, 'init', '-q'); git(self.router, 'add', '.'); git(self.router, 'commit', '-qm', 'router')
         self.router_revision = git(self.router, 'rev-parse', 'HEAD')
         packages = self.root / 'packages'
         packages.mkdir()
-        (packages / 'Haarness-1.0.0-linux-x86_64.AppImage').write_bytes(b'appimage')
+        (packages / 'Pengby-1.0.0-linux-x86_64.AppImage').write_bytes(b'appimage')
         self.args = argparse.Namespace(
-            binary=str(executable(self.root / 'cli-build', 'haarness 1.0.0')),
-            router_binary=str(executable(self.root / 'router-build', 'haarness-router 1.0.0')),
+            binary=str(executable(self.root / 'cli-build', 'pengby 1.0.0')),
+            router_binary=str(executable(self.root / 'router-build', 'pengby-router 1.0.0')),
             router_source=str(self.router), router_only=False, out=str(self.root / 'out'), allow_dirty=False,
             os='linux', arch='x64', version=None, desktop_dir=str(packages), authenticode=None)
 
@@ -252,14 +252,14 @@ class RouterCollectTest(unittest.TestCase):
         index = self.collect()
         self.assertEqual((index['version'], index['sourceRevision'], index['dirty']), ('1.0.0', self.revision, False))
         self.assertEqual([(a['product'], a['file']) for a in index['artifacts']],
-                         [('cli', 'haarness-linux-x64'), ('desktop', 'Haarness-1.0.0-linux-x64.AppImage'), ('router', 'haarness-router-linux-x64')])
+                         [('cli', 'pengby-linux-x64'), ('desktop', 'Pengby-1.0.0-linux-x64.AppImage'), ('router', 'pengby-router-linux-x64')])
         router = index['artifacts'][-1]
         self.assertEqual((router['kind'], router['os'], router['arch'], router['sourceRevision']), ('binary', 'linux', 'x64', self.router_revision))
         self.assertEqual(router['sha256'], hashlib.sha256(Path(self.args.router_binary).read_bytes()).hexdigest())
 
     def test_a_router_that_runs_here_must_report_the_release_version(self):
-        executable(Path(self.args.router_binary), 'haarness-router 0.9.0')
-        with self.assertRaisesRegex(ValueError, "reports 'haarness-router 0.9.0'"):
+        executable(Path(self.args.router_binary), 'pengby-router 0.9.0')
+        with self.assertRaisesRegex(ValueError, "reports version 0.9.0"):
             self.collect()
         # A cross build is not run; its checkout's version still counts.
         self.args.version = '1.0.0'
@@ -282,7 +282,7 @@ class RouterCollectTest(unittest.TestCase):
     def test_router_only_index_adds_the_router_to_a_published_release(self):
         self.args.router_only, self.args.desktop_dir = True, str(self.root / 'nowhere')
         index = self.collect()
-        self.assertEqual([a['file'] for a in index['artifacts']], ['haarness-router-linux-x64'])
+        self.assertEqual([a['file'] for a in index['artifacts']], ['pengby-router-linux-x64'])
         self.assertEqual(index['version'], '1.0.0')
         self.args.router_binary = None
         with self.assertRaisesRegex(ValueError, '--router-only'):
@@ -290,16 +290,16 @@ class RouterCollectTest(unittest.TestCase):
 
     def test_windows_router_carries_its_signature_record(self):
         self.args.os, self.args.version = 'windows', '1.0.0'
-        (Path(self.args.desktop_dir) / 'Haarness-1.0.0-win-x64.exe').write_bytes(b'setup')
+        (Path(self.args.desktop_dir) / 'Pengby-1.0.0-win-x64.exe').write_bytes(b'setup')
         record = {'publicTrust': True, 'files': {hashlib.sha256(Path(self.args.router_binary).read_bytes()).hexdigest():
-                                                  {'signer': 'Haarness', 'programs': [{}]}}}
+                                                  {'signer': 'Pengby', 'programs': [{}]}}}
         (self.root / 'record.json').write_text(json.dumps(record))
         self.args.authenticode = str(self.root / 'record.json')
         release.collect(self.args)
         index = json.loads((self.root / 'out/index-windows-x64.json').read_text())
         router = next(a for a in index['artifacts'] if a['product'] == 'router')
-        self.assertEqual(router['file'], 'haarness-router-windows-x64.exe')
-        self.assertEqual(router['authenticode'], {'signer': 'Haarness', 'publicTrust': True, 'programs': 1})
+        self.assertEqual(router['file'], 'pengby-router-windows-x64.exe')
+        self.assertEqual(router['authenticode'], {'signer': 'Pengby', 'publicTrust': True, 'programs': 1})
 
 
 @unittest.skipUnless(platform.system() == 'Darwin', 'codesign and Gatekeeper are macOS-only')
@@ -307,15 +307,15 @@ class GatekeeperTest(unittest.TestCase):
     def test_rejects_ad_hoc_signed_app(self):
         # How 0.1.1 and 0.1.2 shipped: a browser download of it was "damaged" and went to the Trash.
         with tempfile.TemporaryDirectory() as d:
-            app = Path(d) / 'Haarness.app'
+            app = Path(d) / 'Pengby.app'
             (app / 'Contents/MacOS').mkdir(parents=True)
             (app / 'Contents/Info.plist').write_text('<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'
-                '<key>CFBundleExecutable</key><string>Haarness</string>'
+                '<key>CFBundleExecutable</key><string>Pengby</string>'
                 '<key>CFBundleIdentifier</key><string>dev.haarness.test</string></dict></plist>')
-            (app / 'Contents/MacOS/Haarness').write_bytes(Path('/usr/bin/true').read_bytes())
-            (app / 'Contents/MacOS/Haarness').chmod(0o755)
+            (app / 'Contents/MacOS/Pengby').write_bytes(Path('/usr/bin/true').read_bytes())
+            (app / 'Contents/MacOS/Pengby').chmod(0o755)
             subprocess.run(['codesign', '--force', '--sign', '-', str(app)], check=True, capture_output=True)
-            package = Path(d) / 'Haarness-1.0.0-mac-arm64.zip'
+            package = Path(d) / 'Pengby-1.0.0-mac-arm64.zip'
             subprocess.run(['ditto', '-c', '-k', '--keepParent', str(app), str(package)], check=True)
             with self.assertRaisesRegex(ValueError, 'signed ad-hoc, not with a Developer ID'):
                 release.gatekeeper(package)

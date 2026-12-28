@@ -37,7 +37,7 @@ import e2e_tmux
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 EVIDENCE = Path(os.environ.get('HAARNESS_IMAGE_EVIDENCE', REPO / 'target/image-recovery/e2e'))
 EVIDENCE.mkdir(parents=True, exist_ok=True)
 REQUESTS = []

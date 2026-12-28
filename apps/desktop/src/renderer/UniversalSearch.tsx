@@ -327,7 +327,7 @@ export function UniversalSearch(props: {
         <div class="palette-field">
           <Icon name="search" size="md" />
           <input
-            aria-label={t("Search Haarness")}
+            aria-label={t("Search Pengby")}
             role="combobox"
             aria-autocomplete="list"
             aria-expanded="true"
@@ -338,7 +338,7 @@ export function UniversalSearch(props: {
             ref={(element) => queueMicrotask(() => element.focus())}
             placeholder={
               !props.archived
-                ? t("Search anything in Haarness…")
+                ? t("Search anything in Pengby…")
                 : props.archived.project
                   ? t("Search archived chats in {name}…", { name: scopeName() })
                   : t("Search archived chats…")

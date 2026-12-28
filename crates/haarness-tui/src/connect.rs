@@ -223,7 +223,7 @@ fn server_is_local(client: &ApiClient) -> bool {
     })
 }
 
-/// Model runtimes Haarness finds on this computer without being told, by the
+/// Model runtimes Pengby finds on this computer without being told, by the
 /// name people know them by (Desktop keeps the same list).
 fn local_runtime_name(provider: &str) -> Option<&'static str> {
     match provider {
@@ -264,8 +264,10 @@ impl App {
         }
         if let Some(id) = preselect {
             let id = id.trim().to_ascii_lowercase();
+            // Cloud goes by the name it is shown with, too.
+            let stored = haarness_protocol::provider_storage_id(&id);
             if let Some(provider) = self.connect.catalog.iter().find(|provider| {
-                provider.id.eq_ignore_ascii_case(&id) || provider.name.eq_ignore_ascii_case(&id)
+                provider.id.eq_ignore_ascii_case(stored) || provider.name.eq_ignore_ascii_case(&id)
             }) {
                 let provider = provider.clone();
                 return self.choose_connect_provider(provider, client).await;
@@ -322,7 +324,7 @@ impl App {
             value: CUSTOM.into(),
         });
         entries.push(OptionEntry {
-            label: "Haarness Router…".into(),
+            label: "Pengby Router…".into(),
             description: "Self-hosted · one address for every provider".into(),
             value: ROUTER.into(),
         });
@@ -335,7 +337,7 @@ impl App {
             title: if self.any_provider_connected() {
                 "Connect a provider"
             } else {
-                "Welcome to Haarness"
+                "Welcome to Pengby"
             }
             .into(),
             kind: OptionsKind::ConnectProvider,
@@ -755,7 +757,7 @@ impl App {
     }
 
     /// A credential is in place: refresh the catalog, celebrate, and move on
-    /// to choosing a model. Haarness Cloud signed in at first run goes straight
+    /// to choosing a model. Pengby Cloud signed in at first run goes straight
     /// to the chat instead, on the Cloud's own first model: the sign-in was the
     /// whole setup, and `/models` changes the model.
     pub(crate) async fn finish_connect(
@@ -847,7 +849,7 @@ impl App {
 
     /// The chat this TUI opened on a model it chose itself takes the model
     /// it would choose now, while nobody has used it or given it another:
-    /// once the lists come in, and when the Haarness Cloud account starts or
+    /// once the lists come in, and when the Pengby Cloud account starts or
     /// stops being able to pay (a trial started in the browser puts Cloud
     /// back without a restart).
     pub(crate) async fn follow_automatic_model(&mut self, client: &ApiClient) {
@@ -901,7 +903,7 @@ impl App {
             .any(|provider| provider.authenticated && !provider.models.is_empty())
     }
 
-    /// The runtime's name when this chat's model comes from a runtime Haarness
+    /// The runtime's name when this chat's model comes from a runtime Pengby
     /// found on this computer by itself (Ollama, LM Studio) and nothing else is
     /// connected: a fresh install then answers with a small local model
     /// nobody chose, which is worth saying once on the home screen.
@@ -915,7 +917,7 @@ impl App {
         (!elsewhere).then_some(runtime)
     }
 
-    /// The signed-in account's billing when this chat's model is a Haarness
+    /// The signed-in account's billing when this chat's model is a Pengby
     /// Cloud one and the account holds no credits at all (a new account):
     /// every Cloud model refuses the chat's first prompt until the trial, a
     /// plan or credits come in.
@@ -1002,12 +1004,12 @@ mod tests {
             provider.status(),
             "Sign in with ChatGPT · or use an API key"
         );
-        // Haarness Cloud is an account sign-in only; offering a key would
+        // Pengby Cloud is an account sign-in only; offering a key would
         // send people looking for one that does not exist. Its row says what
         // signing in gives, which its name beside it does not.
         provider.methods.truncate(1);
-        provider.methods[0].label = "Sign in to Haarness".into();
-        assert_eq!(provider.status(), "Sign in to Haarness");
+        provider.methods[0].label = "Sign in to Pengby".into();
+        assert_eq!(provider.status(), "Sign in to Pengby");
         provider.methods[0].description =
             "Free credits for new accounts · no API key needed".into();
         assert_eq!(provider.status(), "Free credits for new accounts");

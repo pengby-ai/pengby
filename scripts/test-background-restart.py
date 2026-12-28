@@ -46,7 +46,7 @@ import e2e_scratch
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve()
 
 root = Path(tempfile.mkdtemp(prefix="haarness-background-restart-")).resolve()
 home, workspace = root / "home", root / "workspace"
@@ -146,7 +146,7 @@ def reported(thread, child, description):
     text = texts[0]
     assert text.startswith(f'<task id="{child}" state="error">'), text
     assert f"{description}: failed" in text and "not resumed" in text and f'task_id "{child}"' in text, text
-    visible = [message for message in shown(thread) if message.startswith("Haarness restarted before the background task")]
+    visible = [message for message in shown(thread) if message.startswith("Pengby restarted before the background task")]
     assert len(visible) == 1 and f"\u201c{description}\u201d" in visible[0], shown(thread)
     time.sleep(1)
     assert api(f"/threads/{thread}/activity")["activeTurn"] is None, "a turn started by itself after the restart"
@@ -165,7 +165,7 @@ def background_command(text):
 def cut_off(thread, command_id):
     texts = [text for text in notices(thread) if text.startswith("<command ")]
     assert len(texts) == 1 and texts[0].startswith(f'<command id="{command_id}" state="interrupted">'), texts
-    visible = [message for message in shown(thread) if message.startswith("Haarness restarted while the command")]
+    visible = [message for message in shown(thread) if message.startswith("Pengby restarted while the command")]
     assert len(visible) == 1, shown(thread)
     checkpoints = [item["data"]["state"] for item in api(f"/threads/{thread}/items")
                    if item["data"]["type"] == "command_state"]
@@ -288,7 +288,7 @@ try:
     assert answer.status == 503, (answer.status, said)
     assert said.get("code") == "server_stopping" and said.get("retryable") is True, said
     assert said.get("details", {}).get("reason") == "server_stopping", said
-    assert said.get("message") == "Haarness is shutting down. Send it again in a moment.", said
+    assert said.get("message") == "Pengby is shutting down. Send it again in a moment.", said
     until(lambda: not daemon_pids(), "the stopped daemon is still listed", timeout=60)
     connect()
     texts = [item["data"]["text"] for item in api(f"/threads/{closing}/items")

@@ -203,7 +203,7 @@ impl RuntimeConfig {
         engine
     }
     /// The rules `agent`'s calls meet before anything one chat adds (its
-    /// Always answers, the boundary of the chat that started it): Haarness's
+    /// Always answers, the boundary of the chat that started it): Pengby's
     /// defaults, the configured rules with the person's as their floor, the
     /// workspace's remembered answers, then the agent's own.
     #[must_use]
@@ -232,7 +232,7 @@ impl RuntimeConfig {
     pub fn system_prompt_for(&self, agent: &str) -> String {
         if let Some(custom) = self.custom_agent(agent) {
             return format!(
-                "You are Haarness, a local agentic coding harness. This permission system is not an OS sandbox.
+                "You are Pengby, a local agentic coding harness. This permission system is not an OS sandbox.
 
 {}",
                 custom.prompt.trim()

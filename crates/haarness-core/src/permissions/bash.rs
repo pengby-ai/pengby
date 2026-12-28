@@ -78,7 +78,7 @@ pub struct BashAnalysis {
     pub links: Vec<Option<usize>>,
     /// The paths commands are given and redirects name that lead outside
     /// the project (the arguments of the commands in [`PATH_COMMANDS`]) or
-    /// may name where Haarness keeps sign-ins or a secret file such as
+    /// may name where Pengby keeps sign-ins or a secret file such as
     /// `.env` (any command's literal arguments), each placed as
     /// [`Self::external_dirs`] places it.
     pub paths: Vec<NamedPath>,
@@ -188,7 +188,7 @@ pub enum Effect {
     /// Inline interpreter code that plainly deletes or names a path outside
     /// the project (`raw` names the interpreter and its flag).
     Inline,
-    /// A shell runs a here-document Haarness could not read (`raw` names
+    /// A shell runs a here-document Pengby could not read (`raw` names
     /// the shell).
     Script,
 }
@@ -2924,7 +2924,7 @@ impl Reader<'_> {
 
     /// Record a path a command is given or a redirect names when it leads
     /// outside the project (`outside`, the folder [`external_dir`] found),
-    /// may name where Haarness keeps sign-ins, or is a secret file the
+    /// may name where Pengby keeps sign-ins, or is a secret file the
     /// command reads (`taken`): see [`BashAnalysis::paths`].
     fn name_path(
         &mut self,
@@ -2940,7 +2940,7 @@ impl Reader<'_> {
         // link of another name (`notes.txt -> .env`) is judged by where it
         // leads. A glob counts by its text too (`*.env`), beside what it
         // reaches (see [`Self::name_glob_secrets`]): the shell may expand it
-        // further than Haarness does (brace lists, `**`, options it sets).
+        // further than Pengby does (brace lists, `**`, options it sets).
         // In another case (`.ENV`, `Prod.ENV`) only a file that is there
         // counts, judged where it really is (on a disk that ignores case
         // `.ENV` opens `.env`), so a name in code (`.Config.Env`) is none.
@@ -3616,7 +3616,7 @@ impl Reader<'_> {
         if complete {
             self.check_deletions(&name, arguments, source);
         }
-        // Any other program given where Haarness keeps sign-ins, by a
+        // Any other program given where Pengby keeps sign-ins, by a
         // literal path (`jq . <data>/auth.json`), unless it only looks at
         // the file (`ls -l`, `stat`, `test -f`).
         if complete && !self.path_command(&name) && !LOOKS_ONLY.contains(&name.as_str()) {
@@ -4069,7 +4069,7 @@ const GIT_GREP_OPTIONS: SearchOptions = SearchOptions {
 /// `egrep`, `fgrep`, `rg`, `ag` and `git grep` take their first operand as
 /// the pattern unless an option gives one (`-e`, `-f`, `--regexp`), and a
 /// pattern is no path to read. Only when every option before and after it
-/// is one Haarness knows, and only a literal word no glob expands, so a
+/// is one Pengby knows, and only a literal word no glob expands, so a
 /// file operand is never taken for the pattern.
 fn search_pattern(name: &str, arguments: &[Word<'_>]) -> Option<usize> {
     let (start, options) = match name {
@@ -4139,7 +4139,7 @@ fn search_pattern(name: &str, arguments: &[Word<'_>]) -> Option<usize> {
 }
 
 /// Where `grep` stands among `git`'s words, after options of git's own that
-/// Haarness knows (`git -C x grep …`, `git --no-pager grep …`).
+/// Pengby knows (`git -C x grep …`, `git --no-pager grep …`).
 fn git_grep_at(arguments: &[Word<'_>]) -> Option<usize> {
     let mut index = 0;
     loop {
@@ -7963,9 +7963,10 @@ fn resolve_path(path: &Path, depth: u8) -> PathBuf {
 
 /// Variables that name a folder outside the project, which the command's
 /// shell inherits from the server.
-const FOLDER_VARIABLES: [&str; 6] = [
+const FOLDER_VARIABLES: [&str; 7] = [
     "HOME",
     "TMPDIR",
+    "PENGBY_HOME",
     "HAARNESS_HOME",
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",

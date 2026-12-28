@@ -1,5 +1,6 @@
 //! Shared storage planes and scoped resource discovery for every native client.
 use anyhow::{Context, Result, bail};
+use haarness_protocol::brand;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -19,7 +20,7 @@ impl Layout {
     ) -> Result<Self> {
         if let Some(root) = root {
             if !root.is_absolute() {
-                bail!("HAARNESS_HOME must be an absolute path");
+                bail!("PENGBY_HOME must be an absolute path");
             }
             return Ok(Self {
                 config: root.join("config"),
@@ -28,21 +29,28 @@ impl Layout {
                 state: root.join("state"),
             });
         }
-        let plane = |key, fallback: &str| {
+        let base = |key, fallback: &str| {
             env(key)
                 .filter(|path| path.is_absolute())
                 .unwrap_or_else(|| home.join(fallback))
-                .join("haarness")
         };
+        let data = brand::app_folder(&base("XDG_DATA_HOME", ".local/share"));
+        // The cache holds the locks and addresses of the servers that have
+        // the database open, so it is always the one that goes with the data
+        // folder: a program that knows only the former name looks there too.
+        let name = data.file_name().unwrap_or_default().to_owned();
         Ok(Self {
-            config: plane("XDG_CONFIG_HOME", ".config"),
-            data: plane("XDG_DATA_HOME", ".local/share"),
-            cache: plane("XDG_CACHE_HOME", ".cache"),
-            state: plane("XDG_STATE_HOME", ".local/state"),
+            config: brand::app_folder(&base("XDG_CONFIG_HOME", ".config")),
+            cache: base("XDG_CACHE_HOME", ".cache").join(&name),
+            state: base("XDG_STATE_HOME", ".local/state").join(&name),
+            data,
         })
     }
 
     pub fn initialize(&self, legacy: Option<&directories::ProjectDirs>) -> Result<()> {
+        for dir in [&self.config, &self.data, &self.cache, &self.state] {
+            drop_stale_alias(dir);
+        }
         // Existing daemon locks and SQLite WAL files must retain their identity.
         // Alias the existing data/cache directories rather than copying a live DB.
         if let Some(legacy) = legacy {
@@ -53,11 +61,16 @@ impl Layout {
             fs::create_dir_all(dir)?;
         }
         haarness_server::private_data_folder(&self.data)?;
+        for dir in [&self.config, &self.data, &self.cache, &self.state] {
+            alias_new_name(dir);
+        }
         let marker = self.config.join(".layout-v1");
         if !marker.exists() {
             if let Some(legacy) = legacy {
                 for name in [
                     "config.toml",
+                    "pengby.json",
+                    "pengby.jsonc",
                     "haarness.json",
                     "haarness.jsonc",
                     "opencode.json",
@@ -101,7 +114,7 @@ impl Layout {
                 )?,
                 // Starting matters more than moving them: the next start tries again.
                 Err(error) => eprintln!(
-                    "haarness: global workflows were not moved to {} yet: {error:#}",
+                    "pengby: global workflows were not moved to {} yet: {error:#}",
                     self.config.join("workflows").display()
                 ),
             }
@@ -189,6 +202,39 @@ fn copy_tree(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Makes the `pengby` name of a folder an earlier install made as `haarness`
+/// lead to it, so either name works. The folder itself stays where it is: the
+/// database, locks and worktrees in it are known by that path. Best effort,
+/// and nothing already called `pengby` is touched.
+fn alias_new_name(folder: &Path) {
+    if folder
+        .file_name()
+        .is_none_or(|name| name != brand::FORMER_COMMAND)
+    {
+        return;
+    }
+    let alias = folder.with_file_name(brand::COMMAND);
+    if fs::symlink_metadata(&alias).is_ok() {
+        return;
+    }
+    if let Err(error) = adopt_directory(&alias, folder) {
+        tracing::debug!(folder = %folder.display(), %error, "no link under the new name");
+    }
+}
+
+/// Takes away `folder` when it is only the link [`alias_new_name`] made to a
+/// folder that is gone since (deleted to start over): nothing could be created
+/// through it. Any other link stays, wherever it leads.
+fn drop_stale_alias(folder: &Path) {
+    let Some(former) = brand::other_name(folder) else {
+        return;
+    };
+    if !folder.exists() && fs::read_link(folder).is_ok_and(|target| target == former) {
+        // A junction is removed as the folder it looks like.
+        let _ = fs::remove_file(folder).or_else(|_| fs::remove_dir(folder));
+    }
+}
+
 fn adopt_directory(target: &Path, source: &Path) -> Result<()> {
     if target == source || target.exists() || !source.exists() {
         return Ok(());
@@ -198,7 +244,7 @@ fn adopt_directory(target: &Path, source: &Path) -> Result<()> {
     match std::os::unix::fs::symlink(source, target) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-        Err(error) => Err(error).context("preserve existing Haarness data"),
+        Err(error) => Err(error).context("preserve existing Pengby data"),
     }
     #[cfg(not(unix))]
     {
@@ -212,7 +258,7 @@ fn adopt_directory(target: &Path, source: &Path) -> Result<()> {
                 .output()?;
             if !result.status.success() {
                 bail!(
-                    "could not preserve existing Haarness directory at {}",
+                    "could not preserve existing Pengby directory at {}",
                     source.display()
                 );
             }
@@ -282,6 +328,36 @@ pub fn copy_missing(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The folders of a project, or the home folder, that hold skills, agents and
+/// commands, the one that decides last.
+const RESOURCE_FOLDERS: [&str; 3] = [
+    ".opencode",
+    brand::FORMER_PROJECT_FOLDER,
+    brand::PROJECT_FOLDER,
+];
+
+/// The JSON and JSONC files a configuration folder holds, in the order they
+/// merge: OpenCode's, then those of [`brand::SETTINGS_FILES`].
+pub const CONFIG_JSON: [&str; 6] = [
+    "opencode.jsonc",
+    "opencode.json",
+    "haarness.jsonc",
+    "haarness.json",
+    "pengby.jsonc",
+    "pengby.json",
+];
+
+/// The folders of the project folder `directory` that may each hold the files
+/// of [`CONFIG_JSON`], in the order they merge.
+pub fn config_json_roots(directory: &Path) -> [PathBuf; 4] {
+    [
+        directory.to_path_buf(),
+        directory.join(".opencode"),
+        directory.join(brand::FORMER_PROJECT_FOLDER),
+        directory.join(brand::PROJECT_FOLDER),
+    ]
+}
+
 /// Project layers, oldest ancestor first, bounded by the enclosing worktree.
 /// Outside Git, the selected workspace itself is the project boundary.
 pub fn project_directories(workspace: &Path) -> Vec<PathBuf> {
@@ -297,7 +373,7 @@ pub fn project_directories(workspace: &Path) -> Vec<PathBuf> {
 }
 
 /// The system configuration folder this process reads
-/// (`HAARNESS_SYSTEM_CONFIG_DIR`, absolute, see
+/// (`PENGBY_SYSTEM_CONFIG_DIR`, absolute, see
 /// [`haarness_protocol::system_config_dir`]). This crate's own tests never read
 /// one from the machine they run on: a test that needs a system folder passes
 /// it ([`SystemFolder::at`], `jsonconfig::load_layers_with_system`).
@@ -347,9 +423,9 @@ pub fn real_path_within(path: &Path, roots: &[PathBuf]) -> bool {
             .is_ok_and(|real| roots.iter().any(|root| real.starts_with(root)))
 }
 
-/// The system configuration folder (`HAARNESS_SYSTEM_CONFIG_DIR`) as one
+/// The system configuration folder (`PENGBY_SYSTEM_CONFIG_DIR`) as one
 /// workspace reads it: the lowest configuration layer, below the global
-/// folder, which a team or device management ships. Haarness only reads it,
+/// folder, which a team or device management ships. Pengby only reads it,
 /// and never through a link that leads into the project, where a cloned
 /// repository puts what it likes. A system folder the person points into the
 /// project stays theirs, so everything in it is read.
@@ -361,7 +437,7 @@ pub struct SystemFolder {
 }
 
 impl SystemFolder {
-    /// The folder `HAARNESS_SYSTEM_CONFIG_DIR` names, for `workspace`; `None`
+    /// The folder `PENGBY_SYSTEM_CONFIG_DIR` names, for `workspace`; `None`
     /// when the variable is unset or blank.
     pub fn for_workspace(workspace: &Path) -> Option<Self> {
         system_config_dir().map(|root| Self::at(root, workspace))
@@ -470,14 +546,14 @@ pub fn resource_roots_scoped(
 ) -> Vec<(PathBuf, bool)> {
     let mut roots = Vec::new();
     if let Some(home) = home {
-        roots.extend([".opencode", ".haarness"].map(|name| (home.join(name), false)));
+        roots.extend(RESOURCE_FOLDERS.map(|name| (home.join(name), false)));
     }
     roots.push((config.to_path_buf(), false));
     for directory in project_directories(workspace)
         .into_iter()
         .filter(|_| project_config)
     {
-        for name in [".opencode", ".haarness"] {
+        for name in RESOURCE_FOLDERS {
             let root = directory.join(name);
             let project = !persons_folder(&roots, &root);
             roots.push((root, project));
@@ -513,8 +589,8 @@ mod tests {
             (key == "XDG_CONFIG_HOME").then(|| absolute("/config"))
         })
         .unwrap();
-        assert_eq!(layout.config, absolute("/config").join("haarness"));
-        assert_eq!(layout.data, home.join(".local/share/haarness"));
+        assert_eq!(layout.config, absolute("/config").join("pengby"));
+        assert_eq!(layout.data, home.join(".local/share/pengby"));
         let isolated = Layout::resolve(&home, Some(&absolute("/isolated")), |_| {
             Some(absolute("/ignored"))
         })
@@ -524,7 +600,7 @@ mod tests {
         assert!(Layout::resolve(&home, Some(Path::new("relative")), |_| None).is_err());
     }
     /// The data folder is the person's alone: made so, or narrowed at every
-    /// start once it holds Haarness's files (an older build left it open).
+    /// start once it holds Pengby's files (an older build left it open).
     /// A folder of the person's that only has its name, and the folders
     /// above it, are never changed.
     #[cfg(unix)]
@@ -543,12 +619,12 @@ mod tests {
         layout.initialize(None).unwrap();
         assert_eq!(mode(&layout.data), 0o700);
         assert_eq!(mode(&xdg), 0o755, "a chosen folder above it is unchanged");
-        // Made by an older build, open to everyone, with Haarness's files.
+        // Made by an older build, open to everyone, with Pengby's files.
         fs::write(layout.data.join("workspaces.json"), "{}").unwrap();
         fs::set_permissions(&layout.data, fs::Permissions::from_mode(0o755)).unwrap();
         layout.initialize(None).unwrap();
         assert_eq!(mode(&layout.data), 0o700);
-        // One root for everything (HAARNESS_HOME, `--data-dir`): its data
+        // One root for everything (PENGBY_HOME, `--data-dir`): its data
         // folder is private, the root itself is the person's.
         let chosen = root.join("chosen");
         fs::create_dir_all(&chosen).unwrap();

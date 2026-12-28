@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { alreadyCompacting, cutOnTheWay, withDeadline } from "../src/main/api-deadlines";
 
 test("a compaction waits as long as the phones and the web do, other calls keep the client's deadline", () => {
@@ -19,7 +19,7 @@ test("a compaction waits as long as the phones and the web do, other calls keep 
 test("the longer deadline reaches the request: a summary slower than the client's own deadline still answers", async () => {
   const item = { id: "item", threadId: "chat", sequence: 3, data: { type: "compaction" } };
   // The client gives up after 20 ms; this server answers after 80 ms.
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: "http://127.0.0.1:1",
     timeoutMs: 20,
     fetch: (async (_url: string, init: RequestInit) => {
@@ -41,11 +41,11 @@ test("the longer deadline reaches the request: a summary slower than the client'
 
 test("a compaction a relay or proxy cut on its way is told from one the server refused", async () => {
   const answering = (status: number, body: string, type = "application/json") =>
-    new Haarness({
+    new Pengby({
       baseUrl: "http://127.0.0.1:1",
       fetch: (async () => new Response(body, { status, headers: { "Content-Type": type } })) as typeof fetch,
     });
-  const failure = (client: Haarness) => client.compact("chat", {}).then(() => undefined, (error: unknown) => error);
+  const failure = (client: Pengby) => client.compact("chat", {}).then(() => undefined, (error: unknown) => error);
   // A computer on the release that finishes cut summaries, reached through Cloud.
   const relayed = { relayed: true, version: "0.1.24", outForMs: 0 };
   const json = (status: number, body: object) => answering(status, JSON.stringify(body));
@@ -78,7 +78,7 @@ test("a compaction a relay or proxy cut on its way is told from one the server r
         json(502, {
           error: {
             code: "bad_gateway",
-            message: "Your computer couldn't answer. Check that Haarness is open and up to date on it, then try again.",
+            message: "Your computer couldn't answer. Check that Pengby is open and up to date on it, then try again.",
           },
         }),
       ),
@@ -97,13 +97,13 @@ test("a compaction a relay or proxy cut on its way is told from one the server r
 
 test("a dropped connection is a cut only through Cloud's relay, never a failure to connect", async () => {
   const dropping = (code: string) =>
-    new Haarness({
+    new Pengby({
       baseUrl: "http://127.0.0.1:1",
       fetch: (async () => {
         throw new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) });
       }) as typeof fetch,
     });
-  const failure = (client: Haarness) => client.compact("chat", {}).then(() => undefined, (error: unknown) => error);
+  const failure = (client: Pengby) => client.compact("chat", {}).then(() => undefined, (error: unknown) => error);
   const reset = await failure(dropping("ECONNRESET"));
   const refused = await failure(dropping("ECONNREFUSED"));
   // A server reached directly that dropped the request is gone, its summary too.

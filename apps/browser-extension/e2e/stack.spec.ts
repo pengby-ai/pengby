@@ -1,5 +1,5 @@
 /**
- * Haarness for Chrome end to end, with nothing faked: a real daemon, the real
+ * Pengby for Chrome end to end, with nothing faked: a real daemon, the real
  * bridge started by Chromium through native messaging, the built extension
  * running the shared page driver, and the SDK as the client. Approvals are
  * answered the way a person would, through the server's permissions API.
@@ -182,7 +182,7 @@ test("evaluate needs its own approval for scripts, and is refused on a blank pag
   // about:blank has no site to approve, and nothing that may use the user's identity runs there.
   const blank = value<Tab>(await stack.tool(thread, "browser_tabs_open", { url: "about:blank", browser: "chrome" }));
   expect(failed(await stack.tool(thread, "browser_evaluate", { tabID: blank.id, script: "document.cookie" }))).toContain(
-    "This browser tool is not available in Chrome; use the Haarness browser in Desktop for it.",
+    "This browser tool is not available in Chrome; use the Pengby browser in Desktop for it.",
   );
   // A blank page can still be read.
   expect(value<{ content: string }>(await stack.tool(thread, "browser_snapshot", { tabID: blank.id })).content).toBeDefined();
@@ -242,7 +242,7 @@ test("screenshots show a background tab only in a window the user is not using",
   expect(activeBefore).not.toBe(tabId);
   const focused = () => stack.worker.evaluate(() => chrome.windows.getLastFocused().then((window) => (window.focused ? window.id : null)));
 
-  // The user is in the agent's window: Haarness does not take the screen from them.
+  // The user is in the agent's window: Pengby does not take the screen from them.
   expect(await focused()).toBe(agentWindow);
   expect(failed(await stack.tool(thread, "browser_screenshot", { tabID: tab.id }))).toContain(
     "Chrome cannot capture this tab while it is in the background of the window the user is using.",
@@ -373,7 +373,7 @@ test("Chrome's own pages are off limits even in an agent tab", async ({ stack })
   await page.goto("chrome://version").catch(() => {});
   await expect.poll(() => page.url()).toBe("chrome://version/");
   expect(failed(await stack.tool(thread, "browser_snapshot", { tabID: tab.id }))).toContain(
-    "Haarness cannot control this Chrome page (browser, extension and file pages are off limits). Navigate the tab to an http(s) site.",
+    "Pengby cannot control this Chrome page (browser, extension and file pages are off limits). Navigate the tab to an http(s) site.",
   );
   // An extension page the user drags into the chat's group is not shared with it.
   const [group] = await stack.worker.evaluate(() => chrome.tabGroups.query({}));
@@ -471,12 +471,12 @@ test("a window the agent's page opens joins the chat's group", async ({ stack })
   expect(value<{ content: string }>(await stack.tool(thread, "browser_snapshot", { tabID: popped.id })).content).toContain("Opened by the page.");
 });
 
-const REVOKED = "The user took this tab back from Haarness. Don't use it again without asking.";
-const CHROME_PAUSED = "The user paused Haarness in Chrome. Ask them to resume it from the Haarness button in Chrome's toolbar; do not retry until they do.";
+const REVOKED = "The user took this tab back from Pengby. Don't use it again without asking.";
+const CHROME_PAUSED = "The user paused Pengby in Chrome. Ask them to resume it from the Pengby button in Chrome's toolbar; do not retry until they do.";
 const CHROME_STOPPED =
-  "The user stopped Haarness in Chrome (they cancelled the debugging bar or pressed Stop). Ask before trying again; they can click Resume on the Haarness button in Chrome's toolbar.";
+  "The user stopped Pengby in Chrome (they cancelled the debugging bar or pressed Stop). Ask before trying again; they can click Resume on the Pengby button in Chrome's toolbar.";
 const CHROME_RECOVERY =
-  "Chrome disconnected or the Haarness extension restarted. List tabs and inspect the page before repeating any mutation; its outcome may be unknown.";
+  "Chrome disconnected or the Pengby extension restarted. List tabs and inspect the page before repeating any mutation; its outcome may be unknown.";
 
 /** The running bridge's pid, from the bridge log in this test's own data folder. */
 function bridgePid(stack: Stack) {
@@ -486,12 +486,12 @@ function bridgePid(stack: Stack) {
   return Number(pid);
 }
 
-/** Chrome's id for a Haarness tab. */
+/** Chrome's id for a Pengby tab. */
 function chromeTab(stack: Stack, tabID: string) {
   return stack.host((host, id) => host.debug.registry.all().flatMap((entry: any) => entry.tabs).find((tab: any) => tab.id === id)?.tabId, tabID) as Promise<number>;
 }
 
-test("Stop Haarness in this browser stops every working chat and refuses calls until Resume", async ({ stack }) => {
+test("Stop Pengby in this browser stops every working chat and refuses calls until Resume", async ({ stack }) => {
   const thread = await stack.thread("Stop everything");
   const tab = await open(stack, thread, stack.site.url("shop", "/"));
   const args = JSON.stringify({ tabID: tab.id, condition: "text", text: "Never shown", timeoutMs: 30_000 });
@@ -521,7 +521,7 @@ test("a tab the user drags out of the group is theirs again", async ({ stack }) 
   expect(await stack.worker.evaluate((id) => chrome.tabs.get(id).then((entry) => entry.groupId), tabId)).toBe(-1);
 });
 
-test("pausing Haarness in Chrome refuses every call until the user resumes", async ({ stack }) => {
+test("pausing Pengby in Chrome refuses every call until the user resumes", async ({ stack }) => {
   const thread = await stack.thread("Paused work");
   const tab = await open(stack, thread, stack.site.url("shop", "/"));
   expect(await stack.host((host) => host.request({ type: "pause", paused: true }))).toEqual({ ok: true });
@@ -657,7 +657,7 @@ test("after 30 s without commands the tab is let go; the model's refs still work
   const attached = () => stack.host((host, id) => host.debug.attached(id), tabId);
   expect(await attached()).toBe(true);
   await expect.poll(attached, { timeout: 45_000, intervals: [1_000] }).toBe(false);
-  // The model took its time: the refs of its last snapshot still work once Haarness attaches again.
+  // The model took its time: the refs of its last snapshot still work once Pengby attaches again.
   value(await stack.tool(thread, "browser_fill", { tabID: tab.id, ref: ref(first, "Name"), text: "After a pause" }));
   await expect.poll(() => page.locator("#name").inputValue()).toBe("After a pause");
   expect(await attached()).toBe(true);
@@ -698,7 +698,7 @@ test("refs in a cross-site frame and the network log outlast the debugger lettin
   const requests = value<{ requests: { url: string }[] }>(await stack.tool(thread, "browser_network_list", { tabID: tab.id })).requests;
   expect(requests.map((request) => request.url)).toContain(stack.site.url("shop", "/frame"));
 
-  // The user reloads the page while Haarness is away: same URL, new document, no old refs.
+  // The user reloads the page while Pengby is away: same URL, new document, no old refs.
   await release();
   await page.reload();
   await expect.poll(() => page.frames().length).toBe(2);
@@ -770,15 +770,15 @@ test("a Chrome approval can be answered from the extension's popup", async ({ st
     ok: true,
   });
   expect(value<Tab>(await call.done).title).toBe("Home of shop.test");
-  // Allowed in this chat, as from Haarness itself.
+  // Allowed in this chat, as from Pengby itself.
   value(await stack.tool(thread, "browser_navigate", { tabID: value<Tab>(await call.done).id, url: stack.site.url("shop", "/form") }));
   await expect.poll(async () => (await stack.host((host) => host.snapshot().approvals)).length).toBe(0);
 });
 
-test("with the chat also open in Desktop, its tab list merges the Haarness browser's tabs and Chrome's", async ({ stack }) => {
+test("with the chat also open in Desktop, its tab list merges the Pengby browser's tabs and Chrome's", async ({ stack }) => {
   const thread = await stack.thread("Both browsers");
   const inChrome = await open(stack, thread, stack.site.url("shop", "/"));
-  // Desktop's Haarness browser for this chat, played through the SDK's host socket.
+  // Desktop's Pengby browser for this chat, played through the SDK's host socket.
   const desktop = {
     id: `tab_${crypto.randomUUID()}`,
     url: "https://desktop.example/",

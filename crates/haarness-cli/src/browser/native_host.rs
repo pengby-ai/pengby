@@ -1,5 +1,5 @@
-//! `haarness browser native-host`: the bridge Chrome starts for Haarness for
-//! Chrome. It finds the Haarness servers on this computer, opens one extension
+//! `pengby browser native-host`: the bridge Chrome starts for Pengby for
+//! Chrome. It finds the Pengby servers on this computer, opens one extension
 //! host connection to each once the extension says hello, and relays between
 //! them. stdout carries native-messaging frames and nothing else; the log is
 //! `<data>/logs/browser-host.log`, without message contents or tokens.
@@ -70,7 +70,7 @@ pub(crate) struct Config {
     /// The bridge's own root first (see `discovery::data_roots`).
     pub(crate) roots: Vec<DataRoot>,
     pub(crate) uploads: PathBuf,
-    /// `<data>/browser/chrome/Haarness for Chrome`.
+    /// The unpacked extension's copy (see [`super::extension_folder`]).
     pub(crate) extension: PathBuf,
     pub(crate) watch: Watch,
     pub(crate) home: Option<PathBuf>,
@@ -83,12 +83,12 @@ pub(crate) struct Config {
     pub(crate) private: Vec<PathBuf>,
 }
 
-/// Where Haarness Desktop keeps its window state and saved server credentials.
+/// Where Pengby Desktop keeps its window state and saved server credentials.
 fn desktop_data(
     home: Option<&Path>,
     env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
 ) -> Vec<PathBuf> {
-    let mut folders: Vec<PathBuf> = env("HAARNESS_DESKTOP_DATA")
+    let mut folders: Vec<PathBuf> = haarness_protocol::brand::env_from(env, "PENGBY_DESKTOP_DATA")
         .map(PathBuf::from)
         .into_iter()
         .collect();
@@ -100,7 +100,7 @@ fn desktop_data(
     .into_iter()
     .flatten()
     {
-        folders.extend(["haarness", "Haarness"].map(|name| base.join(name)));
+        folders.extend(["pengby", "Pengby", "haarness", "Haarness"].map(|name| base.join(name)));
     }
     folders
         .into_iter()
@@ -123,13 +123,13 @@ pub(crate) async fn main() -> Result<()> {
     let env = |key: &str| std::env::var_os(key);
     let roots = discovery::data_roots(&env, home.as_deref());
     let Some(own) = roots.first().cloned() else {
-        eprintln!("haarness browser native-host: no Haarness data folder");
+        eprintln!("pengby browser native-host: no Pengby data folder");
         std::process::exit(1);
     };
     let _log = init_log(&own.data);
     std::panic::set_hook(Box::new(|info| {
         tracing::error!(%info, "browser bridge panicked");
-        eprintln!("haarness browser native-host panicked: {info}");
+        eprintln!("pengby browser native-host panicked: {info}");
     }));
     let os = Os::current();
     let chrome = own.data.join("browser").join("chrome");
@@ -137,7 +137,7 @@ pub(crate) async fn main() -> Result<()> {
     let config = Config {
         private: desktop_data(home.as_deref(), &env),
         uploads: own.cache.join("browser").join("uploads"),
-        extension: chrome.join(super::EXTENSION_FOLDER),
+        extension: super::extension_folder(&chrome),
         watch: Watch::new(Some(chrome.join(manifest::wrapper_file_name(os))), exe),
         home,
         http: discovery::http_client(),
@@ -170,9 +170,9 @@ fn init_log(data: &Path) -> Option<()> {
         .append(true)
         .open(&path)
         .ok()?;
-    // Other crates stay at warnings whatever HAARNESS_LOG says: their debug
+    // Other crates stay at warnings whatever PENGBY_LOG says: their debug
     // output can carry message contents.
-    let level = std::env::var("HAARNESS_LOG")
+    let level = haarness_protocol::brand::env("PENGBY_LOG")
         .ok()
         .filter(|level| {
             matches!(
@@ -212,7 +212,7 @@ struct Slot {
     link: Link,
 }
 
-const NEEDS_RESTART: &str = "restart this project's Haarness server";
+const NEEDS_RESTART: &str = "restart this project's Pengby server";
 
 struct Bridge {
     out: mpsc::UnboundedSender<Value>,
@@ -505,7 +505,7 @@ impl Bridge {
             .cloned()
             .collect();
         for id in gone {
-            tracing::info!(server = %id, "Haarness server gone");
+            tracing::info!(server = %id, "Pengby server gone");
             self.servers.remove(&id);
             self.stop_relay(&id);
             self.server_quiet(&id);
@@ -519,7 +519,7 @@ impl Bridge {
             };
             match self.servers.get_mut(&server.id) {
                 None => {
-                    tracing::info!(server = %server.id, workspace = %server.workspace, capable = server.capable, "Haarness server found");
+                    tracing::info!(server = %server.id, workspace = %server.workspace, capable = server.capable, "Pengby server found");
                     self.servers.insert(
                         server.id.clone(),
                         Slot {
@@ -533,7 +533,7 @@ impl Bridge {
                 Some(slot)
                     if slot.server.base != server.base || slot.server.token != server.token =>
                 {
-                    tracing::info!(server = %server.id, "Haarness server record changed");
+                    tracing::info!(server = %server.id, "Pengby server record changed");
                     *slot = Slot {
                         server: server.clone(),
                         link,
@@ -661,7 +661,7 @@ impl Bridge {
                 if let Some(relay) = self.relays.get(server) {
                     relay.send(json!({"type":"result","id":id,"outcome":{
                         "type":"failure","code":"upload-failed",
-                        "message":format!("Haarness could not pass the file to Chrome: {reason}")}}));
+                        "message":format!("Pengby could not pass the file to Chrome: {reason}")}}));
                 }
                 return;
             }
@@ -816,7 +816,7 @@ impl Bridge {
         };
         let server_id = message["server"].as_str().unwrap_or_default();
         let Some(server) = self.connected(server_id) else {
-            self.send(failed(reply, "This Haarness server is not connected."));
+            self.send(failed(reply, "This Pengby server is not connected."));
             return;
         };
         let Some(subject) = message[subject_key]
@@ -907,7 +907,7 @@ mod tests {
     const PERMISSION: &str = "019a0000-0000-7000-8000-00000000000a";
     const COMBINED: &str = "019a0000-0000-7000-8000-00000000000c";
 
-    /// A Haarness server as the bridge sees it: `/v1/info`, the extension
+    /// A Pengby server as the bridge sees it: `/v1/info`, the extension
     /// host socket, and the REST routes the extension may ask for.
     #[derive(Clone)]
     struct Fake {
@@ -1236,7 +1236,7 @@ mod tests {
             servers["servers"],
             json!([
                 {"id":"server-a","workspace":"/work/project","name":"project","version":"0.1.1","state":"connecting"},
-                {"id":"server-old","workspace":"/work/old","name":"old","version":"0.1.1","state":"error","error":"restart this project's Haarness server"}
+                {"id":"server-old","workspace":"/work/old","name":"old","version":"0.1.1","state":"error","error":"restart this project's Pengby server"}
             ])
         );
         assert_eq!(
@@ -1596,7 +1596,7 @@ mod tests {
         for folder in [
             desktop.clone(),
             home.join("Library/Application Support").join("haarness"),
-            home.join("Library/Application Support").join("Haarness"),
+            home.join("Library/Application Support").join("Pengby"),
             home.join(".config").join("haarness"),
         ] {
             assert!(

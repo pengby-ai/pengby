@@ -1,5 +1,5 @@
 //! App policy for computer use. A few groups of apps are locked whatever the settings say (password managers,
-//! Haarness and its host app, typing into terminals and script runners); every other app follows the person's app
+//! Pengby and its host app, typing into terminals and script runners); every other app follows the person's app
 //! rules and the approvals they give.
 
 use serde::{Deserialize, Serialize};
@@ -61,11 +61,17 @@ pub const SECRETS: &[&str] = &[
     "com.enpass.Enpass",
 ];
 
-/// Haarness and the macOS permission prompts. Being able to click Allow on its own approval card, or on a
+/// Pengby and the macOS permission prompts. Being able to click Allow on its own approval card, or on a
 /// permission prompt, would let an agent sidestep everything else, so these are invisible as well.
 pub const HAARNESS: &[&str] = &[
+    // What Desktop is installed as, whatever the app is called: the permissions macOS keeps go by it.
     "dev.haarness.desktop",
     "dev.haarness.desktop.*",
+    // Never shipped so far, and locked before any build could be.
+    "com.pengby.desktop",
+    "com.pengby.desktop.*",
+    "dev.pengby.desktop",
+    "dev.pengby.desktop.*",
     // Desktop run from a source checkout is the stock Electron app.
     "com.github.Electron",
     "com.apple.UserNotificationCenter",
@@ -75,9 +81,29 @@ pub const HAARNESS: &[&str] = &[
     "com.apple.screencaptureui",
 ];
 
+/// What Desktop's app, windows and helper processes are called, now and when it was Haarness. Locked by name as well
+/// as by bundle, so a build under a bundle this list does not know is still kept from agents.
+const OWN_NAMES: [&str; 2] = ["pengby", "haarness"];
+
+/// Whether `name`, an app's or a process's, is Desktop's own: `Pengby`, `Haarness Desktop`, `Pengby Helper (GPU)`,
+/// `Haarness.app`, `pengby-desktop`.
+#[must_use]
+pub fn own_name(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    OWN_NAMES.iter().any(|own| {
+        name.strip_prefix(own).is_some_and(|rest| {
+            let rest = rest.trim_start_matches([' ', '-', '_']);
+            rest.is_empty()
+                || ["desktop", "helper", ".app"]
+                    .iter()
+                    .any(|word| rest.starts_with(word))
+        })
+    })
+}
+
 /// Terminals. Whatever is typed there runs as a command, outside the shell tool's approvals and outside the check that
-/// only a person gives agents more reach (`haarness mac allow …` typed into a terminal is not a program Haarness
-/// started), so agents click and scroll there but never type. A terminal can also show Haarness's terminal UI.
+/// only a person gives agents more reach (`pengby mac allow …` typed into a terminal is not a program Pengby
+/// started), so agents click and scroll there but never type. A terminal can also show Pengby's terminal UI.
 pub const TERMINALS: &[&str] = &[
     "com.apple.Terminal",
     "com.googlecode.iterm2",
@@ -121,7 +147,7 @@ pub const SHELL_EDITORS: &[&str] = &[
 ];
 
 /// Code editors. Agents work in them like in any other app, but their built-in terminal, like a terminal app, can show
-/// Haarness's terminal UI with an approval card that takes keys and clicks, and their menus and command palette run
+/// Pengby's terminal UI with an approval card that takes keys and clicks, and their menus and command palette run
 /// selected text, the open file or a task as a command, so a person approves them even in Auto.
 pub const EDITORS: &[&str] = &[
     "com.microsoft.VSCode",
@@ -164,7 +190,7 @@ pub const DOCK: &str = "com.apple.dock";
 pub enum Group {
     Secret,
     Haarness,
-    /// The app this Haarness server runs in (the terminal app of a terminal session).
+    /// The app this Pengby server runs in (the terminal app of a terminal session).
     Host,
     /// Terminals and script runners: no typing.
     Runner,
@@ -225,7 +251,7 @@ fn listed(bundle: &str, list: &[&str]) -> bool {
     list.iter().any(|pattern| matches(bundle, pattern))
 }
 
-/// The app that launched this server (from `__CFBundleIdentifier`): Haarness Desktop, or the terminal app of a
+/// The app that launched this server (from `__CFBundleIdentifier`): Pengby Desktop, or the terminal app of a
 /// terminal session. Accessibility and Screen Recording are granted to this app.
 #[must_use]
 pub fn responsible_app() -> Option<String> {
@@ -233,7 +259,7 @@ pub fn responsible_app() -> Option<String> {
     valid_bundle(&bundle, false).then_some(bundle)
 }
 
-/// The launching app when it is something other than Haarness, typically a terminal. It is look-only, because its
+/// The launching app when it is something other than Pengby, typically a terminal. It is look-only, because its
 /// window shows this very chat and its approval prompts.
 #[must_use]
 pub fn host_app() -> Option<String> {
@@ -258,7 +284,7 @@ pub fn group(bundle: &str, host: Option<&str>) -> Group {
     }
 }
 
-/// Whether `bundle` may be showing Haarness's terminal UI, and with it an approval card that a click or a key would
+/// Whether `bundle` may be showing Pengby's terminal UI, and with it an approval card that a click or a key would
 /// answer: a terminal, or a code editor with its built-in terminal.
 #[must_use]
 pub fn may_show_cards(bundle: &str) -> bool {
@@ -297,7 +323,7 @@ pub fn reviewable(bundle: &str, pane: Option<&str>) -> bool {
 #[must_use]
 pub fn paste_refusal(name: &str) -> String {
     format!(
-        "{name} runs whatever is pasted into it, outside Haarness's approvals, so agents never paste there. Run commands with the shell tool instead."
+        "{name} runs whatever is pasted into it, outside Pengby's approvals, so agents never paste there. Run commands with the shell tool instead."
     )
 }
 
@@ -306,7 +332,7 @@ pub fn paste_refusal(name: &str) -> String {
 #[must_use]
 pub fn terminal_paste_refusal(name: &str) -> String {
     format!(
-        "{name} has a terminal in focus, and Paste would run whatever it pastes there as a command, outside Haarness's approvals, so agents never paste into it. Run commands with the shell tool instead."
+        "{name} has a terminal in focus, and Paste would run whatever it pastes there as a command, outside Pengby's approvals, so agents never paste into it. Run commands with the shell tool instead."
     )
 }
 
@@ -315,35 +341,43 @@ pub fn terminal_paste_refusal(name: &str) -> String {
 #[must_use]
 pub fn terminal_refusal(name: &str) -> String {
     format!(
-        "That is a terminal inside {name}: what is typed there runs as a command outside Haarness's approvals, so agents never type or press keys in it. Run commands with the shell tool instead."
+        "That is a terminal inside {name}: what is typed there runs as a command outside Pengby's approvals, so agents never type or press keys in it. Run commands with the shell tool instead."
     )
 }
 
 /// The refusal for a locked group, written as advice for the agent, or `None` when the app rules decide.
 #[must_use]
 pub fn refusal(bundle: &str, name: &str, gesture: Gesture, host: Option<&str>) -> Option<String> {
-    match group(bundle, host) {
+    let group = match group(bundle, host) {
+        Group::Secret => Group::Secret,
+        _ if own_name(name) => Group::Haarness,
+        group => group,
+    };
+    match group {
         Group::Secret => Some(format!(
             "{name} stores passwords or handles sign-in, so computer use stays out of it. Hand this step to the person."
         )),
         Group::Haarness => Some(format!(
-            "{name} belongs to Haarness or to a macOS permission prompt. Agents are kept out of both; the person has to do this step."
+            "{name} belongs to Pengby or to a macOS permission prompt. Agents are kept out of both; the person has to do this step."
         )),
         _ if gesture == Gesture::Launch => None,
         Group::Host => Some(format!(
             "{name} shows this very chat and its approval prompts, so agents only look at it. The person has to do this step."
         )),
         Group::Runner if gesture == Gesture::Input => Some(format!(
-            "{name} runs whatever is typed into it, outside Haarness's approvals, so agents may click and scroll there but never type or press keys. Run commands with the shell tool instead, under its usual approvals; for options it stores as text, `defaults read {bundle}` lists many."
+            "{name} runs whatever is typed into it, outside Pengby's approvals, so agents may click and scroll there but never type or press keys. Run commands with the shell tool instead, under its usual approvals; for options it stores as text, `defaults read {bundle}` lists many."
         )),
         _ => None,
     }
 }
 
-/// Whether agents may read `bundle` at all.
+/// Whether agents may read `bundle` at all, given as its identifier or as the app's name.
 #[must_use]
 pub fn readable(bundle: &str, rule: Option<Rule>) -> bool {
-    !listed(bundle, SECRETS) && !listed(bundle, HAARNESS) && rule != Some(Rule::Deny)
+    !listed(bundle, SECRETS)
+        && !listed(bundle, HAARNESS)
+        && !own_name(bundle)
+        && rule != Some(Rule::Deny)
 }
 
 /// Everything blanked out of screenshots, window lists and outlines: the invisible groups plus apps set to Never.
@@ -374,16 +408,52 @@ mod tests {
             )
             .is_some()
         );
-        assert!(refusal("dev.haarness.desktop", "Haarness", Gesture::Scroll, None).is_some());
+        assert!(refusal("dev.haarness.desktop", "Pengby", Gesture::Scroll, None).is_some());
         assert!(
             refusal(
                 "dev.haarness.desktop.helper",
-                "Haarness",
+                "Pengby",
                 Gesture::Click,
                 None
             )
             .is_some()
         );
+        // Desktop under either of its names, whatever bundle it comes in: an agent never answers its own approvals.
+        for (bundle, name) in [
+            ("dev.haarness.desktop", "Pengby"),
+            ("com.pengby.desktop", "Pengby"),
+            ("com.pengby.desktop.helper", "Pengby Helper"),
+            ("com.example.unknown", "Pengby"),
+            ("com.example.unknown", "Haarness"),
+            ("com.example.unknown", "Pengby Desktop"),
+            ("com.example.unknown", "Haarness Helper (Renderer)"),
+        ] {
+            for gesture in [
+                Gesture::Click,
+                Gesture::Scroll,
+                Gesture::Hover,
+                Gesture::Input,
+                Gesture::Launch,
+                Gesture::Quit,
+            ] {
+                assert!(
+                    refusal(bundle, name, gesture, None).is_some(),
+                    "{bundle} {name} {gesture:?}"
+                );
+            }
+        }
+        for name in ["Pengby", "haarness", "Pengby.app", "pengby-desktop"] {
+            assert!(
+                own_name(name) && !readable(name, Some(Rule::Allow)),
+                "{name}"
+            );
+        }
+        for name in ["Pengbyte", "TextEdit", "Notes about Pengby", ""] {
+            assert!(!own_name(name), "{name}");
+        }
+        for pattern in ["dev.haarness.desktop", "com.pengby.desktop.*"] {
+            assert!(hidden([]).iter().any(|hidden| hidden == pattern));
+        }
         assert!(refusal("com.googlecode.iterm2", "iTerm", Gesture::Click, host).is_some());
         assert!(refusal("com.googlecode.iterm2", "iTerm", Gesture::Quit, host).is_some());
         assert!(refusal("com.googlecode.iterm2", "iTerm", Gesture::Launch, host).is_none());

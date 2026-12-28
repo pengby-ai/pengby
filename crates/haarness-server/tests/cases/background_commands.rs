@@ -773,7 +773,7 @@ async fn an_agent_command_without_a_deadline_saves_only_the_start_of_its_output(
 }
 
 /// What a command prints, or its line holds, stays inside its notice: it
-/// cannot close the notice and go on as Haarness's own words, while its own
+/// cannot close the notice and go on as Pengby's own words, while its own
 /// angle brackets read as printed.
 #[tokio::test]
 async fn what_a_command_prints_cannot_close_its_notice() {

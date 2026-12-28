@@ -18,7 +18,7 @@ use haarness_protocol::{
     ThreadId, WorkflowArgumentType, WorkflowDefinition, WorkflowDialect as ProtocolDialect,
     WorkflowId, WorkflowLogSource, WorkflowMeta, WorkflowRun, WorkflowRunAgent,
     WorkflowRunAgentStatus, WorkflowRunDefinition, WorkflowRunStatus, WorkflowRunTime,
-    WorkflowRunWarning, WorkflowStartRequest,
+    WorkflowRunWarning, WorkflowStartRequest, brand,
 };
 use haarness_workflow_catalog::{CatalogError, WorkflowCatalog};
 use serde_json::{Value, json};
@@ -129,7 +129,7 @@ struct WorkflowRunLease {
 /// user's workflows failed with "Permission denied". Resolved like the CLI's
 /// cache, so an isolated install keeps its leases inside its own folder:
 /// the cache named with [`use_cache_folder`] (`--data-dir`'s), else
-/// `HAARNESS_DATA_DIR`'s or `HAARNESS_HOME`'s.
+/// `PENGBY_DATA_DIR`'s or `PENGBY_HOME`'s.
 fn lease_directory() -> PathBuf {
     lease_directory_in(NAMED_CACHE.get().map(PathBuf::as_path))
 }
@@ -145,15 +145,15 @@ pub fn use_cache_folder(folder: PathBuf) {
 
 fn lease_directory_in(named: Option<&Path>) -> PathBuf {
     let absolute = |key: &str| {
-        std::env::var_os(key)
+        haarness_protocol::brand::env_os(key)
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
     };
     named
         .map(Path::to_path_buf)
         .or_else(|| {
-            absolute("HAARNESS_DATA_DIR")
-                .or_else(|| absolute("HAARNESS_HOME"))
+            absolute("PENGBY_DATA_DIR")
+                .or_else(|| absolute("PENGBY_HOME"))
                 .map(|root| root.join("cache"))
         })
         // A test never leaves leases in the person's own cache.
@@ -161,9 +161,13 @@ fn lease_directory_in(named: Option<&Path>) -> PathBuf {
             (cfg!(test) || haarness_protocol::test_binary())
                 .then(|| haarness_protocol::test_folder().join("cache"))
         })
+        // Always the former name in the runtime folder, which each sign-in
+        // starts empty: a run is held by one lease whatever version holds it.
         .or_else(|| absolute("XDG_RUNTIME_DIR").map(|runtime| runtime.join("haarness")))
-        .or_else(|| absolute("XDG_CACHE_HOME").map(|cache| cache.join("haarness")))
-        .or_else(|| haarness_protocol::home_dir().map(|home| home.join(".cache").join("haarness")))
+        .or_else(|| absolute("XDG_CACHE_HOME").map(|cache| brand::app_folder(&cache)))
+        .or_else(|| {
+            haarness_protocol::home_dir().map(|home| brand::app_folder(&home.join(".cache")))
+        })
         .unwrap_or_else(|| std::env::temp_dir().join("haarness"))
         .join("workflow-leases")
 }
@@ -171,9 +175,7 @@ fn lease_directory_in(named: Option<&Path>) -> PathBuf {
 impl WorkflowRunLease {
     fn acquire(id: WorkflowId) -> CoreResult<Self> {
         Self::try_acquire(id)?.ok_or_else(|| {
-            CoreError::Conflict(format!(
-                "workflow {id} is active in another Haarness process"
-            ))
+            CoreError::Conflict(format!("workflow {id} is active in another Pengby process"))
         })
     }
 
@@ -714,7 +716,7 @@ impl WorkflowCoordinator {
                 run.status = WorkflowRunStatus::Interrupted;
                 run.time.updated = Utc::now();
                 run.time.completed = Some(run.time.updated);
-                run.error = Some("Workflow interrupted because Haarness stopped".into());
+                run.error = Some("Workflow interrupted because Pengby stopped".into());
                 let saved = self.repository.save_workflow_run(&run).await?;
                 self.publish_updated(&saved);
                 Ok(true)
@@ -742,7 +744,7 @@ impl WorkflowCoordinator {
             if let Err(error) = self
                 .append_log(
                     *id,
-                    "Workflow interrupted because Haarness stopped".into(),
+                    "Workflow interrupted because Pengby stopped".into(),
                     WorkflowLogSource::Platform,
                 )
                 .await
@@ -911,7 +913,7 @@ impl WorkflowCoordinator {
         }
         if source_path.is_none() && dialect == ProtocolDialect::Native && !self.project_trusted {
             return Err(CoreError::PermissionDenied(
-                "inline native workflows require project configuration; start without --disable-project-config and unset HAARNESS_DISABLE_PROJECT_CONFIG, or use claude-portable source"
+                "inline native workflows require project configuration; start without --disable-project-config and unset PENGBY_DISABLE_PROJECT_CONFIG, or use claude-portable source"
                     .into(),
             ));
         }
@@ -1851,8 +1853,8 @@ mod lease_tests {
     // it.
     #[test]
     fn a_test_never_keeps_leases_in_the_persons_cache() {
-        if std::env::var_os("HAARNESS_DATA_DIR").is_some()
-            || std::env::var_os("HAARNESS_HOME").is_some()
+        if haarness_protocol::brand::env_os("PENGBY_DATA_DIR").is_some()
+            || haarness_protocol::brand::env_os("PENGBY_HOME").is_some()
         {
             return;
         }

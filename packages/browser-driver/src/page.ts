@@ -67,9 +67,9 @@ const actingOperations = new Set<Browser.Method>([
  */
 const CHOOSER_HOLD_MS = 5_000;
 const FILE_CHOOSER =
-  "The page opened a file chooser, which Haarness kept from appearing: the person's screen stays theirs while an agent works. To choose a file, take a fresh browser.snapshot and call browser.files.upload with the file input's ref. Do not click the control again to open the chooser.";
+  "The page opened a file chooser, which Pengby kept from appearing: the person's screen stays theirs while an agent works. To choose a file, take a fresh browser.snapshot and call browser.files.upload with the file input's ref. Do not click the control again to open the chooser.";
 const LATE_FILE_CHOOSER =
-  "Shortly after your last action, the page opened a file chooser, which Haarness kept from appearing: the person's screen stays theirs while an agent works. To choose a file, take a fresh browser.snapshot and call browser.files.upload with the file input's ref. Do not click the control again to open the chooser.";
+  "Shortly after your last action, the page opened a file chooser, which Pengby kept from appearing: the person's screen stays theirs while an agent works. To choose a file, take a fresh browser.snapshot and call browser.files.upload with the file input's ref. Do not click the control again to open the chooser.";
 
 /**
  * A document's permission resource when targets use origins: its HTTP(S)

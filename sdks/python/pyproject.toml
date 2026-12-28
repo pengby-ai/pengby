@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "haarness-sdk"
 version = "0.1.0"
-description = "Typed synchronous and asynchronous Haarness server SDK"
+description = "Typed synchronous and asynchronous Pengby server SDK"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"

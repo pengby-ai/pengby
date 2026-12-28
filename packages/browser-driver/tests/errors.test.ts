@@ -4,7 +4,7 @@ import { BrowserCodeError, browserFailure, protocolError } from "../src/errors";
 
 const navigate = { type: "navigate", tabID: "tab_00000000-0000-4000-8000-000000000001", url: "localhost:9" } as never;
 
-test("the Haarness browser's hints keep Desktop's wording", () => {
+test("the Pengby browser's hints keep Desktop's wording", () => {
   assert.deepEqual(browserFailure(navigate, new Error("net::ERR_CONNECTION_REFUSED")), {
     type: "failure",
     code: "navigation_failed",

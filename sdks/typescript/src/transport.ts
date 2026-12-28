@@ -1,3 +1,4 @@
+import { setting } from "./environment.js";
 import type { EventEnvelope } from "./types.js";
 
 export type ServerAuth =
@@ -15,6 +16,7 @@ export function authorizationHeaders(
     if (/[\r\n]/.test(auth.token)) throw new TypeError("Invalid server token");
     return auth.token ? { Authorization: `Bearer ${auth.token}` } : {};
   }
+  // The default every version of the server takes.
   const username = auth.username.trim() || "haarness";
   if (/[:\x00-\x1f\x7f]/.test(username))
     throw new TypeError("Username cannot contain colons or control characters");
@@ -183,7 +185,7 @@ export class HttpTransport {
               username: options.username ?? "haarness",
               password: options.password,
             }
-          : (options.token ?? process.env.HAARNESS_SERVER_TOKEN ?? "")),
+          : (options.token ?? setting("PENGBY_SERVER_TOKEN") ?? "")),
     );
     this.timeoutMs = options.timeoutMs ?? 30_000;
     if (!(this.timeoutMs > 0))
@@ -290,7 +292,7 @@ export class HttpTransport {
       if (error instanceof ApiError || error instanceof TransportError)
         throw error;
       if (signal.aborted) throw signal.reason;
-      throw new TransportError("Haarness request failed", { cause: error });
+      throw new TransportError("Pengby request failed", { cause: error });
     } finally {
       clearTimeout(timer);
     }

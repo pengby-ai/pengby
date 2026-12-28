@@ -9,8 +9,8 @@ const entitlements = readFileSync(
   "utf8",
 );
 
-// Commands the agent or the terminal runs are children of Haarness, so macOS
-// asks on Haarness's behalf. Without a usage string (and, under the hardened
+// Commands the agent or the terminal runs are children of Pengby, so macOS
+// asks on Pengby's behalf. Without a usage string (and, under the hardened
 // runtime, the matching entitlement) the request is refused without a prompt,
 // and the app never appears in Privacy & Security.
 test("commands run from the app can ask for calendars, reminders, camera and app automation", () => {
@@ -25,7 +25,7 @@ test("commands run from the app can ask for calendars, reminders, camera and app
     "NSMicrophoneUsageDescription",
     "NSSpeechRecognitionUsageDescription",
   ])
-    assert.match(info[key] ?? "", /^Haarness .+\.$/, key);
+    assert.match(info[key] ?? "", /^Pengby .+\.$/, key);
   for (const key of [
     "com.apple.security.personal-information.calendars",
     "com.apple.security.device.camera",

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the GitHub release mirror against an in-memory GitHub that digests what it receives: the release on this
-repository, and Haarness Router's on the router repository."""
+repository, and Pengby Router's on the router repository."""
 import argparse
 import hashlib
 import importlib.util
@@ -13,8 +13,8 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location('release', Path(__file__).with_name('release.py'))
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
-REPO, TAG, COMMIT = 'haarness/haarness', 'v1.0.0', 'a' * 40
-ROUTER_REPO, ROUTER_COMMIT = 'haarness/haarness-router', 'c' * 40
+REPO, TAG, COMMIT = 'pengby-ai/pengby', 'v1.0.0', 'a' * 40
+ROUTER_REPO, ROUTER_COMMIT = 'pengby-ai/pengby-router', 'c' * 40
 
 
 class FakeGitHub:
@@ -75,7 +75,7 @@ class GitHubReleaseTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         root = Path(self.tmp.name)
         artifacts = []
-        for name in ('haarness-linux-x64', 'Haarness-1.0.0-linux-x64.deb'):
+        for name in ('pengby-linux-x64', 'Pengby-1.0.0-linux-x64.deb'):
             (root / name).write_bytes(name.encode())
             artifacts.append({'file': name, 'product': 'cli', 'kind': 'binary', 'os': 'linux', 'arch': 'x64',
                               'size': len(name), 'sha256': hashlib.sha256(name.encode()).hexdigest()})
@@ -96,7 +96,7 @@ class GitHubReleaseTest(unittest.TestCase):
     def with_router(self, revisions=(ROUTER_COMMIT,)):
         index = json.loads(Path(self.args.index[0]).read_text())
         for arch, revision in zip(('x64', 'arm64'), revisions):
-            name = f'haarness-router-linux-{arch}'
+            name = f'pengby-router-linux-{arch}'
             (self.root / name).write_bytes(name.encode())
             index['artifacts'].append({'file': name, 'product': 'router', 'kind': 'binary', 'os': 'linux', 'arch': arch,
                                        'size': len(name), 'sha256': hashlib.sha256(name.encode()).hexdigest(),
@@ -106,11 +106,11 @@ class GitHubReleaseTest(unittest.TestCase):
     def test_router_goes_to_its_own_repository(self):
         self.with_router(revisions=(ROUTER_COMMIT, ROUTER_COMMIT))
         release.github(self.args)
-        haarness, router = sorted(self.github.releases, key=lambda r: r['repo'])
-        self.assertEqual((haarness['repo'], router['repo']), (REPO, ROUTER_REPO))
-        self.assertEqual(self.uploads(), ['Haarness-1.0.0-linux-x64.deb', 'SHA256SUMS', 'haarness-linux-x64'])
-        self.assertEqual(self.uploads(ROUTER_REPO), ['SHA256SUMS', 'haarness-router-linux-arm64', 'haarness-router-linux-x64'])
-        self.assertEqual((router['tag_name'], router['name'], router['draft'], router['latest']), (TAG, 'Haarness Router 1.0.0', False, True))
+        pengby, router = sorted(self.github.releases, key=lambda r: r['repo'])
+        self.assertEqual((pengby['repo'], router['repo']), (REPO, ROUTER_REPO))
+        self.assertEqual(self.uploads(), ['Pengby-1.0.0-linux-x64.deb', 'SHA256SUMS', 'pengby-linux-x64'])
+        self.assertEqual(self.uploads(ROUTER_REPO), ['SHA256SUMS', 'pengby-router-linux-arm64', 'pengby-router-linux-x64'])
+        self.assertEqual((router['tag_name'], router['name'], router['draft'], router['latest']), (TAG, 'Pengby Router 1.0.0', False, True))
         self.assertIn(ROUTER_COMMIT, router['body'])
         self.assertIn('install-router.sh', router['body'])
 
@@ -119,7 +119,7 @@ class GitHubReleaseTest(unittest.TestCase):
         self.args.only = 'router'
         release.github(self.args)
         self.assertEqual([r['repo'] for r in self.github.releases], [ROUTER_REPO])
-        self.args.only = 'haarness'
+        self.args.only = 'pengby'
         release.github(self.args)
         self.assertEqual(sorted(r['repo'] for r in self.github.releases), [REPO, ROUTER_REPO])
 
@@ -141,10 +141,10 @@ class GitHubReleaseTest(unittest.TestCase):
         release.github(self.args)
         r, = self.github.releases
         self.assertEqual((r['draft'], r['prerelease'], r['latest']), (False, False, True))
-        self.assertEqual(self.uploads(), ['Haarness-1.0.0-linux-x64.deb', 'SHA256SUMS', 'haarness-linux-x64'])
+        self.assertEqual(self.uploads(), ['Pengby-1.0.0-linux-x64.deb', 'SHA256SUMS', 'pengby-linux-x64'])
         sums = next(x for x in r['assets'] if x['name'] == 'SHA256SUMS')
         expected = ''.join(f'{hashlib.sha256(n.encode()).hexdigest()}  {n}\n'
-                           for n in sorted(['Haarness-1.0.0-linux-x64.deb', 'haarness-linux-x64']))
+                           for n in sorted(['Pengby-1.0.0-linux-x64.deb', 'pengby-linux-x64']))
         self.assertEqual(sums['digest'], 'sha256:' + hashlib.sha256(expected.encode()).hexdigest())
 
     def test_refuses_tag_on_another_commit(self):
@@ -154,19 +154,19 @@ class GitHubReleaseTest(unittest.TestCase):
         self.assertEqual(self.github.releases, [])
 
     def test_corrupted_upload_leaves_release_a_draft(self):
-        self.github.corrupt.add('haarness-linux-x64')
-        with self.assertRaisesRegex(ValueError, r"wrong or missing \['haarness-linux-x64'\]"):
+        self.github.corrupt.add('pengby-linux-x64')
+        with self.assertRaisesRegex(ValueError, r"wrong or missing \['pengby-linux-x64'\]"):
             release.github(self.args)
         self.assertTrue(self.github.releases[0]['draft'])
 
     def test_resumed_draft_replaces_stale_and_uploads_missing(self):
-        self.github.corrupt.add('haarness-linux-x64')
+        self.github.corrupt.add('pengby-linux-x64')
         with self.assertRaises(ValueError):
             release.github(self.args)
         self.github.corrupt.clear()
         self.github.calls.clear()
         release.github(self.args)
-        self.assertEqual(self.uploads(), ['haarness-linux-x64'])
+        self.assertEqual(self.uploads(), ['pengby-linux-x64'])
         self.assertFalse(self.github.releases[0]['draft'])
 
     def test_preview_then_stable_promotes_without_uploading(self):

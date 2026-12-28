@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page, type Locator } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,7 +17,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 // with a release build (CI's), the tests that store a secret are skipped.
 test.describe.configure({ mode: "serial" });
 
-let app: ElectronApplication, page: Page, client: Haarness;
+let app: ElectronApplication, page: Page, client: Pengby;
 let temporary: string, workspace: string, binary: string, env: Record<string, string>, keychain: string;
 let thread = "";
 let testKeychain = false;
@@ -37,7 +37,7 @@ test.beforeAll(async () => {
     args: [join(fixtures, fixture)],
     ...extra,
   });
-  // A project plugin's server: Haarness does not edit its settings.
+  // A project plugin's server: Pengby does not edit its settings.
   await mkdir(join(workspace, ".haarness/plugins/kit/.claude-plugin"), { recursive: true });
   await writeFile(
     join(workspace, ".haarness/plugins/kit/.claude-plugin/plugin.json"),
@@ -65,7 +65,7 @@ test.beforeAll(async () => {
       2,
     ),
   );
-  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   env = {
     ...(process.env as Record<string, string>),
     HAARNESS_BIN: binary,
@@ -102,7 +102,7 @@ test.beforeAll(async () => {
       timeout: 120000,
     }),
   );
-  client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  client = new Pengby({ baseUrl: connection.url, token: connection.token });
   await expect
     .poll(async () => Object.fromEntries((await client.mcpServers()).map((server) => [server.name, server.status])), { timeout: 30000 })
     .toEqual({
@@ -176,7 +176,7 @@ test("a server stopped for an oversized reply says why under its name", async ()
   await openMcpSettings();
   const flood = block("flood");
   await expect(flood.locator(".mcp-server-detail")).toHaveText(
-    "Its reply was larger than 64 MB, so Haarness stopped it. Reconnect it to use it again.",
+    "Its reply was larger than 64 MB, so Pengby stopped it. Reconnect it to use it again.",
   );
   // A server that connected shows no line of its own.
   await expect(block("docs").locator(".mcp-server-detail")).toHaveCount(0);

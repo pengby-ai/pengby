@@ -814,7 +814,7 @@ html[data-order-dragging] * {
   flex: none;
   gap: var(--s0);
 }
-/* A newer Haarness waiting for the person: a quiet row in the accent colour,
+/* A newer Pengby waiting for the person: a quiet row in the accent colour,
    with a hairline of progress along its foot while a download it asked for
    runs. It never shows for a download running by itself. */
 .update-row {

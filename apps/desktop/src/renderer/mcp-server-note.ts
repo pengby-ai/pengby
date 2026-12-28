@@ -1,7 +1,7 @@
 /*
  * The line Settings → MCP servers shows under a server's name: why it
  * failed, or, for one that connected, the tools it left out. The reasons
- * Haarness writes read in the person's language; a server's own words, and
+ * Pengby writes read in the person's language; a server's own words, and
  * the names of its tools, stay as they are.
  */
 import { t } from "./i18n";

@@ -1,19 +1,19 @@
-//! Records the commit this binary was built from as `HAARNESS_BUILD_COMMIT`
+//! Records the commit this binary was built from as `PENGBY_BUILD_COMMIT`
 //! (`<short sha>`, plus `-dirty` when tracked files had uncommitted changes)
 //! for the startup log line. Without git, or outside this repository's own
 //! checkout, the variable is left unset and the binary logs `unknown`. That
 //! part never fails the build.
 //!
-//! A release build (`HAARNESS_RELEASE_BUILD=1`) from a clean checkout also
-//! names itself as `HAARNESS_BUILD_ID` (`<version>+<short sha>`). Every copy
+//! A release build (`PENGBY_RELEASE_BUILD=1`) from a clean checkout also
+//! names itself as `PENGBY_BUILD_ID` (`<version>+<short sha>`). Every copy
 //! of that binary, the CLI's and the one inside Desktop alike, is then the
 //! same build to the others, though each is a file of its own. Any other
 //! build has no name and is known by its executable file alone, so a
 //! development rebuild still counts as a new build.
 //!
-//! Release builds also set `HAARNESS_EMBED_BROWSER_EXTENSION` to the built
-//! Haarness for Chrome (`apps/browser-extension/dist/chrome`), which is then
-//! included in the binary for `haarness browser setup`. A folder that cannot
+//! Release builds also set `PENGBY_EMBED_BROWSER_EXTENSION` to the built
+//! Pengby for Chrome (`apps/browser-extension/dist/chrome`), which is then
+//! included in the binary for `pengby browser setup`. A folder that cannot
 //! be embedded fails the build. Without the variable nothing is embedded and
 //! nothing about the extension makes a build run again.
 
@@ -29,7 +29,6 @@ use std::{
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build/browser_extension.rs");
-    println!("cargo:rerun-if-env-changed=HAARNESS_RELEASE_BUILD");
     embed_browser_extension();
     let Some(manifest) = env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from) else {
         return;
@@ -44,23 +43,31 @@ fn main() {
     }
 }
 
+/// A setting of the build: `PENGBY_<name>`, or the former `HAARNESS_<name>`.
+fn setting(name: &str) -> Option<std::ffi::OsString> {
+    ["PENGBY", "HAARNESS"]
+        .into_iter()
+        .map(|prefix| format!("{prefix}_{name}"))
+        .inspect(|name| println!("cargo:rerun-if-env-changed={name}"))
+        .filter_map(env::var_os)
+        .find(|value| !value.is_empty())
+}
+
 fn release_build() -> bool {
-    env::var_os("HAARNESS_RELEASE_BUILD").is_some_and(|value| !value.is_empty() && value != "0")
+    setting("RELEASE_BUILD").is_some_and(|value| value != "0")
 }
 
 /// Writes `$OUT_DIR/browser_extension.rs` for `src/browser/embedded.rs`.
 fn embed_browser_extension() {
-    println!("cargo:rerun-if-env-changed=HAARNESS_EMBED_BROWSER_EXTENSION");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"))
         .join("browser_extension.rs");
-    let source = match env::var_os("HAARNESS_EMBED_BROWSER_EXTENSION").filter(|dir| !dir.is_empty())
-    {
+    let source = match setting("EMBED_BROWSER_EXTENSION") {
         Some(folder) => {
             let folder = PathBuf::from(folder);
             // A directory is scanned whole: any file added, removed or rebuilt.
             println!("cargo:rerun-if-changed={}", folder.display());
             browser_extension::source(&folder).unwrap_or_else(|error| {
-                panic!("cannot embed Haarness for Chrome: {error}");
+                panic!("cannot embed Pengby for Chrome: {error}");
             })
         }
         None => browser_extension::empty(),

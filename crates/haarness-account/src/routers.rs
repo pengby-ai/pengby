@@ -79,7 +79,7 @@ impl Client {
                 .map_err(|_| Error::Config("Invalid router account".into()))?;
             save_preference(
                 &self.config.config_dir.join("account.json"),
-                &json!({"apiUrl":self.config.api_url,"accountId":account}),
+                &json!({"apiUrl":self.config.service(),"accountId":account}),
             )?;
         }
         let path = self.config.config_dir.join("routers.json");

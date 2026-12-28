@@ -11,6 +11,7 @@ from typing import Any, Iterator, AsyncIterator
 from urllib.parse import quote, urlsplit
 import httpx
 from typing_extensions import TypedDict, Self
+from ._environment import setting
 from .types import BtwEvent, BtwRequest, EventEnvelope
 
 _MISSING = object()
@@ -93,6 +94,7 @@ class Base:
         self._token = ""  # Private local-server helpers retain their existing credential handle.
         self._authentication: dict[str, str] = {}
         if password is not None:
+            # The default every version of the server takes.
             user = (username or "").strip() or "haarness"
             if ":" in user or any(ord(char) < 32 or ord(char) == 127 for char in user):
                 raise ValueError("Username cannot contain colons or control characters")
@@ -103,7 +105,7 @@ class Base:
             bearer = (
                 token
                 if token is not None
-                else os.environ.get("HAARNESS_SERVER_TOKEN", "")
+                else setting("SERVER_TOKEN") or ""
             )
             if "\r" in bearer or "\n" in bearer:
                 raise ValueError("Invalid server token")
@@ -184,7 +186,7 @@ class Transport(Base):
                 text_response,
             )
         except httpx.HTTPError as error:
-            raise TransportError("Haarness request failed") from error
+            raise TransportError("Pengby request failed") from error
 
     def close(self) -> None:
         """Release client connections; this does not shut down the server."""
@@ -354,7 +356,7 @@ class AsyncTransport(Base):
                 text_response,
             )
         except httpx.HTTPError as error:
-            raise TransportError("Haarness request failed") from error
+            raise TransportError("Pengby request failed") from error
 
     async def close(self) -> None:
         await self._http.aclose()

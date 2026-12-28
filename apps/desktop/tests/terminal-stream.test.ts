@@ -259,7 +259,7 @@ function clock() {
   };
 }
 
-test("another computer's terminal says nothing while Haarness Cloud renews a sign-in", () => {
+test("another computer's terminal says nothing while Pengby Cloud renews a sign-in", () => {
   const time = clock();
   const states: Link[] = [];
   const watch = linkWatch({ onState: (link) => states.push(link), quietMs: RELAYED_RECONNECTING_AFTER, ...time });

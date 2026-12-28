@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Check Haarness's model prices against OpenRouter's public catalogue, as an aid to the routine manual review.
+"""Check Pengby's model prices against OpenRouter's public catalogue, as an aid to the routine manual review.
 
     python3 scripts/check-model-prices.py            # report; exit 1 when something needs a look
     python3 scripts/check-model-prices.py --all      # also list models released more than a year ago
-    python3 scripts/check-model-prices.py --sync     # first copy haarness-cloud's table over the app's copy
+    python3 scripts/check-model-prices.py --sync     # first copy pengby-cloud's table over the app's copy
 
-Prices come from two places, in Haarness Cloud and in the app alike. The reviewed table, `model-prices.json`, holds
+Prices come from two places, in Pengby Cloud and in the app alike. The reviewed table, `model-prices.json`, holds
 provider list prices checked by hand against each provider's price page; Cloud keeps it in `config/` and the app
 embeds an identical copy in `crates/haarness-providers/src/`. Every model the table does not list is priced from
 OpenRouter's catalogue: Cloud imports it hourly, the app keeps a snapshot in `catalog.rs`. Nothing reviews either
@@ -19,10 +19,10 @@ automatically, so this reports:
 - table entries not checked for `--stale` days;
 - recent OpenAI, Anthropic and Gemini models the table does not list, which Cloud bills at OpenRouter's price,
   and where the app's fallback price disagrees with it;
-- whether the app's copy of the table matches haarness-cloud's.
+- whether the app's copy of the table matches pengby-cloud's.
 
 To fix an entry, or to add a model, open the provider's page, write its numbers and today's `checked` date into
-haarness-cloud's `config/model-prices.json`, run this with `--sync`, and deploy Cloud. When a provider announces a
+pengby-cloud's `config/model-prices.json`, run this with `--sync`, and deploy Cloud. When a provider announces a
 price for a later date, add it to the entry's `changes` instead: `{"from": "YYYY-MM-DD", ...}` with every rate,
 `long_context` included, billed from 00:00 UTC that day. Needs the network for OpenRouter's catalogue; nothing is
 fetched from the providers' own pages.
@@ -38,7 +38,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "crates/haarness-providers/src/catalog.rs"
 TABLE = ROOT / "crates/haarness-providers/src/model-prices.json"
-CLOUD_TABLE = ROOT.parent / "haarness-cloud/config/model-prices.json"
+# The Cloud's checkout beside this one, in a folder of either name.
+CLOUD_TABLE = next(
+    (path for name in ("pengby-cloud", "haarness-cloud") if (path := ROOT.parent / name / "config/model-prices.json").exists()),
+    ROOT.parent / "pengby-cloud/config/model-prices.json",
+)
 SOURCE = "https://openrouter.ai/api/v1/models"
 PROVIDERS = {"openai": "openai", "anthropic": "anthropic", "google": "gemini"}
 # Listed under a provider's name but never called through that provider.
@@ -49,6 +53,11 @@ IGNORED = {
 # OpenRouter names for GPT `reasoning.mode: "pro"`; OpenAI has no such model ids.
 IGNORED_PATTERN = re.compile(r"^openai/gpt-(5\.6|6)[^/]*-pro$")
 SNAPSHOT = re.compile(r"-(\d{8}|\d{4}-\d{2}-\d{2})")
+
+
+def prices(path: Path) -> dict:
+    """What a table says of the models, without the comment on top of it."""
+    return {name: value for name, value in json.loads(path.read_text()).items() if name != "comment"}
 
 
 def price_key(model_id):
@@ -231,7 +240,7 @@ def main():
     parser.add_argument("--days", type=int, default=365, help="what counts as a recent release (default 365)")
     parser.add_argument("--stale", type=int, default=30, help="days before an entry is due a check (default 30)")
     parser.add_argument("--due", type=int, default=14, help="days before a scheduled change is due a look (default 14)")
-    parser.add_argument("--sync", action="store_true", help="copy haarness-cloud's config/model-prices.json first")
+    parser.add_argument("--sync", action="store_true", help="copy pengby-cloud's config/model-prices.json first")
     args = parser.parse_args()
 
     attention = 0
@@ -239,7 +248,7 @@ def main():
         if args.sync and CLOUD_TABLE.read_bytes() != TABLE.read_bytes():
             TABLE.write_bytes(CLOUD_TABLE.read_bytes())
             print(f"Copied {CLOUD_TABLE} to {TABLE.relative_to(ROOT)}.")
-        elif CLOUD_TABLE.read_bytes() != TABLE.read_bytes():
+        elif prices(CLOUD_TABLE) != prices(TABLE):
             print(f"The app's model-prices.json differs from {CLOUD_TABLE}; run with --sync.\n")
             attention += 1
     elif args.sync:

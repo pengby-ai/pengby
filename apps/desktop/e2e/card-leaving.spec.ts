@@ -13,7 +13,7 @@ import { isolatedEnv } from "./fixtures/isolated-env";
 // came or went. The running step it let through, opened, stays where it was
 // clicked while a row above the view changes size.
 let app: ElectronApplication, page: Page, root: string, project: string, env: Record<string, string>;
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const shots = process.env.HAARNESS_SCREENSHOTS;
 const errors: string[] = [];
 test.describe.configure({ mode: "serial" });

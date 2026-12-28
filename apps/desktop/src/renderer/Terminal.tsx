@@ -417,7 +417,7 @@ function TerminalView(props: { id: string; onGone: () => void; onNew: () => void
     window.addEventListener("blur", option.reset);
     onCleanup(() => window.removeEventListener("blur", option.reset));
     // A right-click never opens the page's menu here: a program that reads
-    // the mouse (tmux, vim, htop, Haarness's own TUI) takes it as its own,
+    // the mouse (tmux, vim, htop, Pengby's own TUI) takes it as its own,
     // unless Shift is held, and otherwise main shows the terminal's menu,
     // Copy and Paste. Heard after xterm's own handler, which selects the word
     // under the pointer on a Mac, so Copy takes what is selected then.
@@ -720,7 +720,7 @@ function TerminalView(props: { id: string; onGone: () => void; onNew: () => void
           <div role="alert">
             <Icon name="alert" size="lg" />
             <strong>{t("Terminal disconnected")}</strong>
-            <p>{t("Haarness can't reach this terminal. Its shell may still be running.")}</p>
+            <p>{t("Pengby can't reach this terminal. Its shell may still be running.")}</p>
             <div>
               <button type="button" onClick={() => props.onNew()}>
                 {t("New terminal")}

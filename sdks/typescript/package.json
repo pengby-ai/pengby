@@ -2,7 +2,7 @@
   "name": "@haarness/sdk",
   "version": "0.1.0",
   "private": true,
-  "description": "Typed Haarness server client with events, PTYs and managed local servers",
+  "description": "Typed Pengby server client with events, PTYs and managed local servers",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

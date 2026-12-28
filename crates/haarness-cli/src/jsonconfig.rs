@@ -1,11 +1,11 @@
 //! JSON/JSONC configuration and ecosystem-format compatibility.
 //!
-//! Haarness reads, in ascending precedence:
-//!   0. the system folder's `haarness.json{,c}` (`HAARNESS_SYSTEM_CONFIG_DIR`,
+//! Pengby reads, in ascending precedence:
+//!   0. the system folder's `pengby.json{,c}` (`PENGBY_SYSTEM_CONFIG_DIR`,
 //!      read only, when set)
-//!   1. global `haarness.json{,c}` (including legacy aliases) (config dir)
-//!   2. project `haarness.json{,c}` (including legacy aliases) (workspace root)
-//!   3. project `.haarness/config.toml` (legacy, trust-gated — handled by
+//!   1. global `pengby.json{,c}` (including legacy aliases) (config dir)
+//!   2. project `pengby.json{,c}` (including legacy aliases) (workspace root)
+//!   3. project `.pengby/config.toml` (legacy, trust-gated — handled by
 //!      the TOML loader)
 //!
 //! Native and compatibility resource roots provide commands, agents,
@@ -18,7 +18,7 @@
 //! Supported keys include (`model`, `small_model`,
 //! `default_agent`, `permission`, `mcp`, `agent`, `instructions`, `skills`,
 //! `compatibility`) including the legacy JSON format. A
-//! legacy `config.toml` is migrated to `haarness.json` once.
+//! legacy `config.toml` is migrated to `pengby.json` once.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -27,9 +27,10 @@ use std::time::Duration;
 
 use haarness_core::instructions::{self as instruction_files, ImportBudget};
 
+use crate::layout::CONFIG_JSON;
 use anyhow::Result;
 use haarness_core::{CustomAgent, PermissionDecision, PermissionRule};
-use haarness_protocol::{CommandInfo, McpConfigureRequest};
+use haarness_protocol::{CommandInfo, McpConfigureRequest, brand};
 use serde_json::Value;
 
 /// Everything the JSON/compat layers contribute on top of the TOML config.
@@ -102,22 +103,13 @@ pub struct HookSource {
     pub block: Value,
     pub trusted: bool,
     pub plugin: bool,
-    /// A file of the system folder, which Haarness never changes.
+    /// A file of the system folder, which Pengby never changes.
     pub base: bool,
 }
 
-/// The JSON and JSONC files a configuration folder holds, in the order they
-/// merge.
-const CONFIG_JSON: [&str; 4] = [
-    "opencode.jsonc",
-    "opencode.json",
-    "haarness.jsonc",
-    "haarness.json",
-];
-
 /// Load every JSON/compat layer. `config_dir` is the directory holding the
-/// global haarness config; `home` is the user's home directory. The base
-/// folder `HAARNESS_SYSTEM_CONFIG_DIR` names, when set, is read below every
+/// global pengby config; `home` is the user's home directory. The base
+/// folder `PENGBY_SYSTEM_CONFIG_DIR` names, when set, is read below every
 /// other layer.
 pub fn load_layers(
     config_dir: &Path,
@@ -167,12 +159,7 @@ pub fn load_layers_with_system(
     }
     apply_toml(&mut layers, &config_dir.join("config.toml"));
     // Global JSON configuration.
-    for name in [
-        "opencode.jsonc",
-        "opencode.json",
-        "haarness.jsonc",
-        "haarness.json",
-    ] {
+    for name in CONFIG_JSON {
         apply_json_config(&mut layers, &config_dir.join(name), true);
     }
     let global_providers = layers.native.providers.clone();
@@ -188,23 +175,14 @@ pub fn load_layers_with_system(
     {
         // Session defaults are portable project files. Ordinary repository
         // configuration keeps its existing precedence over Cloud defaults.
-        apply_json_config(
-            &mut layers,
-            &directory.join(".haarness/cloud/haarness.json"),
-            trust,
-        );
-        apply_toml(&mut layers, &directory.join(".haarness/config.toml"));
-        for root in [
-            directory.clone(),
-            directory.join(".opencode"),
-            directory.join(".haarness"),
-        ] {
-            for name in [
-                "opencode.jsonc",
-                "opencode.json",
-                "haarness.jsonc",
-                "haarness.json",
-            ] {
+        for file in brand::cloud_settings(&directory) {
+            apply_json_config(&mut layers, &file, trust);
+        }
+        for folder in brand::PROJECT_FOLDERS {
+            apply_toml(&mut layers, &directory.join(folder).join("config.toml"));
+        }
+        for root in crate::layout::config_json_roots(&directory) {
+            for name in CONFIG_JSON {
                 apply_json_config(&mut layers, &root.join(name), trust);
             }
         }
@@ -247,7 +225,7 @@ pub fn load_layers_with_system(
         discover_system_resources(&mut layers, base);
     }
     // Claude Code roots are compatibility imports: they load before native
-    // roots so a Haarness resource with the same name wins.
+    // roots so a Pengby resource with the same name wins.
     if compat.any() {
         for (directory, project) in claude_directories(home, workspace, trust) {
             let compat = compat.files(project);
@@ -285,15 +263,15 @@ pub fn load_layers_with_system(
         }
     }
     // A project's own local plugins, whose agents are the project's (not
-    // those in the person's `~/.haarness` when a project folder is home).
+    // those in the person's `~/.pengby` when a project folder is home).
     let persons: Vec<(PathBuf, bool)> = home
-        .map(|home| (home.join(".haarness"), false))
         .into_iter()
+        .flat_map(|home| brand::PROJECT_FOLDERS.map(|folder| (home.join(folder), false)))
         .collect();
     let project_plugins: Vec<PathBuf> = crate::layout::project_directories(workspace)
         .into_iter()
         .filter(|_| trust)
-        .map(|directory| directory.join(".haarness"))
+        .flat_map(|directory| brand::PROJECT_FOLDERS.map(|folder| directory.join(folder)))
         .filter(|folder| !crate::layout::persons_folder(&persons, folder))
         .map(|folder| folder.join("plugins"))
         .collect();
@@ -363,7 +341,7 @@ pub fn load_layers_with_system(
             );
         }
     }
-    // Agent Skills roots share the same command surface as Haarness skills.
+    // Agent Skills roots share the same command surface as Pengby skills.
     if let Some(home) = home {
         discover_skill_commands(
             &mut layers.commands,
@@ -480,7 +458,7 @@ pub fn load_layers_with_system(
             Ok(files) => files,
             Err(ignored) => {
                 if let Some(named_by) = project {
-                    let own = config_dir.join("haarness.json");
+                    let own = brand::settings_file(config_dir);
                     let why = match ignored {
                         Ignored::Outside => format!(
                             "it names a file outside this project (your own files go in {})",
@@ -1540,7 +1518,7 @@ fn apply_json_layer(layers: &mut JsonLayers, path: &Path, trusted: bool, base: b
                 .extend(haarness_server::ConfiguredHooks::parse_block(hooks));
         }
     }
-    // Haarness `plugin`, `plugins` and `extensions`: registration
+    // Pengby `plugin`, `plugins` and `extensions`: registration
     // happens in `extensions::sources` and the plugin registry
     // (`config_specs`); the loader only reports entries it cannot map.
     if !base {
@@ -1791,7 +1769,7 @@ fn agent_permissions(value: Option<&Value>, file: &Path, key: &str) -> Vec<Permi
     rules
 }
 
-/// Haarness MCP entry: `{type: "local"|"remote", command: [..], url, enabled,
+/// Pengby MCP entry: `{type: "local"|"remote", command: [..], url, enabled,
 /// environment}` — or the Claude-style `{command, args}` shape — as written:
 /// `${VAR}` references stay text, so what is shown, edited and written back
 /// keeps them instead of the values they hold.
@@ -1993,7 +1971,10 @@ fn plugin_mcp_env(
 ) -> BTreeMap<String, String> {
     if let Some(root) = plugin_root {
         let root = root.display().to_string();
-        env.insert("HAARNESS_PLUGIN_ROOT".into(), root.clone());
+        env.extend(haarness_protocol::brand::env_pairs(
+            "PENGBY_PLUGIN_ROOT",
+            root.clone(),
+        ));
         env.insert("CLAUDE_PLUGIN_ROOT".into(), root.clone());
         env.insert("OPENCODE_PLUGIN_ROOT".into(), root);
     }
@@ -2006,6 +1987,7 @@ fn plugin_placeholders(value: &str, plugin_root: Option<&Path>) -> String {
         |root| {
             let root = root.display().to_string();
             value
+                .replace("${PENGBY_PLUGIN_ROOT}", &root)
                 .replace("${HAARNESS_PLUGIN_ROOT}", &root)
                 .replace("${OPENCODE_PLUGIN_ROOT}", &root)
                 .replace("${CLAUDE_PLUGIN_ROOT}", &root)
@@ -2126,7 +2108,7 @@ fn upsert_agent(agents: &mut Vec<CustomAgent>, agent: CustomAgent) {
     }
 }
 
-/// Whether a command or agent file is a link to a file Haarness keeps out of
+/// Whether a command or agent file is a link to a file Pengby keeps out of
 /// every prompt (where it keeps sign-ins, a secret-named file): its text
 /// would become a prompt nobody is asked about, so it is skipped and
 /// reported.
@@ -2329,7 +2311,7 @@ fn discover_skill_commands_inner(
 }
 
 /// Markdown agents: `<root>/*.md`, frontmatter `name` (default: filename),
-/// `description`, `model`, `mode`, `tools`, `permission`, plus the Haarness
+/// `description`, `model`, `mode`, `tools`, `permission`, plus the Pengby
 /// presentation/limit fields `hidden`, `color`, `steps`/`maxSteps`,
 /// `temperature`, `top_p`, `variant` and `disable`; the body is the system
 /// prompt. Structured policy values use compact JSON in frontmatter.
@@ -2476,7 +2458,7 @@ fn discover_agents_with(
     }
 }
 
-/// Agent colour: a `#rrggbb` value or Haarness theme name passes through;
+/// Agent colour: a `#rrggbb` value or Pengby theme name passes through;
 /// Claude Code's colour names map onto the nearest theme names.
 fn agent_color(raw: &str) -> Option<String> {
     let value = raw.trim().to_ascii_lowercase();
@@ -2620,10 +2602,15 @@ fn markdown_agent_tools(front: &BTreeMap<String, String>) -> HashMap<String, boo
 }
 
 /// One-time migration: an existing `config.toml` without a sibling
-/// `haarness.json` is translated (defaults + permissions) and renamed.
+/// `pengby.json` (or `haarness.json`) is translated (defaults + permissions) and renamed.
 pub fn migrate_toml(config_toml: &Path, notices: &mut Vec<String>) -> Result<()> {
-    let target = config_toml.with_file_name("haarness.json");
-    if !config_toml.exists() || target.exists() {
+    let target = config_toml.with_file_name("pengby.json");
+    // Its settings would override those of a file that has either name.
+    if !config_toml.exists()
+        || ["pengby.json", "haarness.json"]
+            .iter()
+            .any(|name| config_toml.with_file_name(name).symlink_metadata().is_ok())
+    {
         return Ok(());
     }
     let parsed: toml::Value = toml::from_str(&fs::read_to_string(config_toml)?)?;
@@ -2644,7 +2631,7 @@ pub fn migrate_toml(config_toml: &Path, notices: &mut Vec<String>) -> Result<()>
     let mut json = serde_json::Map::new();
     json.insert(
         "$schema".into(),
-        Value::String("https://haarness.ai/schema/config.json".into()),
+        Value::String("https://pengby.com/schema/config.json".into()),
     );
     if let Some(defaults) = parsed.get("defaults").and_then(toml::Value::as_table) {
         if let (Some(provider), Some(model)) = (
@@ -2685,7 +2672,7 @@ pub fn migrate_toml(config_toml: &Path, notices: &mut Vec<String>) -> Result<()>
         return Ok(());
     }
     if let Some(permissions) = parsed.get("permissions").and_then(toml::Value::as_table) {
-        // In the order `config.toml` applied them, so `haarness.json` decides
+        // In the order `config.toml` applied them, so `pengby.json` decides
         // exactly as it did.
         let mut block = serde_json::Map::new();
         for (tool, entry) in super::ordered_permissions(permissions) {
@@ -2944,7 +2931,7 @@ pub(super) enum ConfigMode {
 /// Saves the configuration file at `path` as `edit` changes its text
 /// (`None` when there is no file yet), under the folder's writer lock from
 /// the read to the write, so two saves at once (Desktop's server and a
-/// `haarness mcp add`) each keep the other's change. The new text goes to a
+/// `pengby mcp add`) each keep the other's change. The new text goes to a
 /// file beside it that is renamed over it, so a reload never reads half a
 /// save. A link stays a link and the file it leads to is saved. A project's
 /// save must land inside the project, every link and linked folder on the
@@ -2977,12 +2964,12 @@ pub(super) fn replace_config_file(
             let _ = fs::remove_dir(folder);
         }
         anyhow::bail!(
-            "Haarness did not save {}: its folder leads outside the project",
+            "Pengby did not save {}: its folder leads outside the project",
             path.display()
         );
     }
     // Writers lock the folder itself: a lock file beside a project's
-    // haarness.json would be left behind in the person's repository.
+    // pengby.json would be left behind in the person's repository.
     #[cfg(unix)]
     let lock = fs::File::open(parent)?;
     // Windows cannot lock a folder, so its writers lock a file named after
@@ -3033,7 +3020,7 @@ pub(super) fn replace_config_file(
 /// The file a save of `path` writes: `path`, or the file a link there
 /// leads to, through every link on the way; for a project's save, the real
 /// path of that file, which must be inside the project. No link leads a
-/// save into the system configuration folder, which Haarness never
+/// save into the system configuration folder, which Pengby never
 /// changes, nor a project's save into the global one.
 fn save_target(path: &Path, scope: &SaveScope) -> Result<PathBuf> {
     save_target_beside(
@@ -3066,7 +3053,7 @@ fn save_target_beside(
         }
         current = folder_of(&current).join(fs::read_link(&current)?);
     }
-    let unsaved = |why: String| anyhow::anyhow!("Haarness did not save {}: {why}", path.display());
+    let unsaved = |why: String| anyhow::anyhow!("Pengby did not save {}: {why}", path.display());
     if is_link(&current) {
         return Err(unsaved("its links lead round in a circle".into()));
     }
@@ -3087,7 +3074,7 @@ fn save_target_beside(
     };
     if let Some(system) = system.filter(|system| led_into(system)) {
         return Err(unsaved(format!(
-            "it leads into the system configuration folder ({}), which Haarness never changes. Replace the link with a copy of the file",
+            "it leads into the system configuration folder ({}), which Pengby never changes. Replace the link with a copy of the file",
             system.display()
         )));
     }
@@ -3290,7 +3277,7 @@ mod tests {
     use super::*;
 
     /// `path`, written with `/`, joined with this system's separator, as
-    /// the paths Haarness reports are.
+    /// the paths Pengby reports are.
     fn native(path: &str) -> PathBuf {
         path.split('/').collect()
     }
@@ -3397,7 +3384,7 @@ mod tests {
         let layers = load_layers_with_system(&config, None, None, &workspace, true, &[]);
         assert_eq!(mode(&layers), Some(haarness_protocol::ApprovalMode::Review));
         // With no choice of the person's, a project can ask for Review.
-        fs::write(config.join("haarness.json"), "{}").unwrap();
+        fs::write(config.join("pengby.json"), "{}").unwrap();
         fs::write(
             workspace.join("haarness.json"),
             r#"{"defaults": {"approval_mode": "review"}}"#,
@@ -3415,7 +3402,7 @@ mod tests {
         let layers = load_layers_with_system(&config, None, None, &workspace, true, &[]);
         assert_eq!(mode(&layers), None);
         fs::write(
-            config.join("haarness.json"),
+            config.join("pengby.json"),
             r#"{"defaults": {"approval_mode": "yolo"}}"#,
         )
         .unwrap();
@@ -3897,7 +3884,7 @@ mod tests {
         ] {
             assert!(
                 instructions.contains(&format!(
-                    "[Instruction import omitted: {reference} (Haarness keeps sign-ins there)]"
+                    "[Instruction import omitted: {reference} (Pengby keeps sign-ins there)]"
                 )),
                 "{instructions}"
             );
@@ -4358,7 +4345,7 @@ mod tests {
                     } else {
                         "it names a file outside this project"
                     },
-                    config.join("haarness.json").display()
+                    config.join("pengby.json").display()
                 )
             };
             assert!(notice.ends_with(&why), "{notice}");
@@ -4747,7 +4734,7 @@ mod tests {
             assert!(!instructions.contains(hidden), "{hidden}\n{instructions}");
         }
         let named_by = workspace.join("haarness.json");
-        let own = config.join("haarness.json");
+        let own = config.join("pengby.json");
         let mut expected = vec![
             (
                 "../../outside.md",
@@ -6388,7 +6375,7 @@ mod tests {
 
     /// A project's save must land inside the project, whatever leads it
     /// out: a link to the global file in a project with no Git (a download),
-    /// or a linked `.haarness` folder. A link to a file inside the project
+    /// or a linked `.pengby` folder. A link to a file inside the project
     /// is followed. The person's own configuration follows its links
     /// anywhere, also from a folder inside a Git work tree.
     #[cfg(unix)]
@@ -6406,7 +6393,7 @@ mod tests {
                 .unwrap_err()
                 .to_string();
             assert!(
-                error.starts_with(&format!("Haarness did not save {}: it leads to ", path.display()))
+                error.starts_with(&format!("Pengby did not save {}: it leads to ", path.display()))
                     && error.ends_with(", outside the project. Save the setting in your global configuration instead, or replace the link with a copy of the file"),
                 "{error}"
             );
@@ -6420,7 +6407,7 @@ mod tests {
         refused(&linked, &SaveScope::project(&download));
         assert_eq!(fs::read_to_string(&global_file).unwrap(), "{}\n");
 
-        // (b) A Git project whose `.haarness` folder links to the global one.
+        // (b) A Git project whose `.pengby` folder links to the global one.
         let project = root.join("project");
         fs::create_dir_all(project.join(".git")).unwrap();
         std::os::unix::fs::symlink(&global, project.join(".haarness")).unwrap();
@@ -6484,7 +6471,7 @@ mod tests {
     /// A link through a folder the project does not have yet, then `..`,
     /// names a place inside the project now but outside once the folder is
     /// made; such a save is refused before anything is made, with or without
-    /// Git, for the project's own file and its `.haarness` one.
+    /// Git, for the project's own file and its `.pengby` one.
     #[cfg(unix)]
     #[test]
     fn a_project_save_never_climbs_out_through_a_folder_not_made_yet() {
@@ -6549,7 +6536,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// Haarness never changes the system configuration folder, so a save
+    /// Pengby never changes the system configuration folder, so a save
     /// that a link leads into it is refused, saying so. A project's own file
     /// that is in it (a team's checkout opened as a project, which is also
     /// the system folder) saves as any project file does.
@@ -6571,7 +6558,7 @@ mod tests {
                 .to_string();
             assert!(
                 error.ends_with(&format!(
-                    "it leads into the system configuration folder ({}), which Haarness never changes. Replace the link with a copy of the file",
+                    "it leads into the system configuration folder ({}), which Pengby never changes. Replace the link with a copy of the file",
                     system.display()
                 )),
                 "{error}"
@@ -6891,12 +6878,12 @@ webfetch = "deny"
         let mut notices = Vec::new();
         migrate_toml(&toml, &mut notices).unwrap();
         let migrated: Value =
-            serde_json::from_str(&fs::read_to_string(root.join("haarness.json")).unwrap()).unwrap();
+            serde_json::from_str(&fs::read_to_string(root.join("pengby.json")).unwrap()).unwrap();
         let mut rules = Vec::new();
         compile_permission(
             &mut rules,
             &migrated["permission"],
-            &root.join("haarness.json"),
+            &root.join("pengby.json"),
             "permission",
         );
         assert_eq!(rules, expected);
@@ -6930,7 +6917,7 @@ webfetch = "deny"
         fs::write(
             workspace.join("haarness.jsonc"),
             r#"{
-                // Match Haarness' public configuration shape.
+                // Match Pengby' public configuration shape.
                 "experimental": {
                     "goal_harness": { "tokenBudget": 12000, "maxTurns": 7 }
                 }
@@ -7290,7 +7277,7 @@ webfetch = "deny"
     }
 
     /// opencode's `timeout` is milliseconds, a Claude Code or plugin entry's
-    /// seconds, and Haarness's own `timeoutMs` milliseconds.
+    /// seconds, and Pengby's own `timeoutMs` milliseconds.
     #[test]
     fn an_mcp_timeout_is_read_in_the_unit_its_entry_writes() {
         for (entry, expected) in [

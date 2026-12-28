@@ -283,7 +283,7 @@ test("the reviewer's note reads as one quiet line, and only for a reviewed reque
     "Auto review unavailable: It took longer than 60 seconds.",
   );
   assert.equal(reviewNote({ status: "paused" }, t), "Auto review paused");
-  // Haarness's own notes are worded by their code, in the person's language.
+  // Pengby's own notes are worded by their code, in the person's language.
   const words = (key: string, values: Record<string, string | number> = {}) =>
     "«" + key.replace(/\{(\w+)\}/g, (_, name) => String(values[name])) + "»";
   assert.equal(
@@ -294,7 +294,7 @@ test("the reviewer's note reads as one quiet line, and only for a reviewed reque
     reviewNote({ status: "paused", reason: { code: "streak", count: 3 }, rationale: "English" }, words),
     "«Auto review paused»: «It blocked 3 actions in a row, so the rest of this turn is yours to approve.»",
   );
-  // Haarness's own rule is translated too, and a path or an error keeps its
+  // Pengby's own rule is translated too, and a path or an error keeps its
   // own direction in the sentence (FSI … PDI).
   assert.equal(
     reviewNote(
@@ -308,7 +308,7 @@ test("the reviewer's note reads as one quiet line, and only for a reviewed reque
       { status: "asked", rule: "Destructive action", reason: { code: "unplaced_deletion", path: "\"$TARGET\"" } },
       words,
     ),
-    "«Auto review» · «Destructive action»: «This deletes \u2068\"$TARGET\"\u2069, a path Haarness can't place, and your messages do not name it.»",
+    "«Auto review» · «Destructive action»: «This deletes \u2068\"$TARGET\"\u2069, a path Pengby can't place, and your messages do not name it.»",
   );
   assert.equal(
     reviewNote({ status: "asked", reason: { code: "unnamed_overwrite", path: "/etc/hosts" } }, words),
@@ -316,7 +316,7 @@ test("the reviewer's note reads as one quiet line, and only for a reviewed reque
   );
   assert.equal(
     reviewNote({ status: "asked", reason: { code: "unread_script", program: "bash" } }, words),
-    "«Auto review»: «This runs a here-document Haarness could not read with \u2068bash\u2069, and your messages do not ask for it.»",
+    "«Auto review»: «This runs a here-document Pengby could not read with \u2068bash\u2069, and your messages do not ask for it.»",
   );
   assert.equal(
     reviewNote({ status: "asked", rule: "Destructive action", reason: { code: "inline_code", program: "python3 -c" } }, words),

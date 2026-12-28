@@ -216,7 +216,7 @@ async fn shutting_down(fixture: &Fixture) -> tokio::task::JoinHandle<CoreResult<
         .forget();
     let runtime = fixture.runtime.clone();
     let shutdown =
-        tokio::spawn(async move { runtime.interrupt_active_turns("Haarness stopped").await });
+        tokio::spawn(async move { runtime.interrupt_active_turns("Pengby stopped").await });
     // The shutdown has shut the turn's input; the turn waits for its tool.
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(

@@ -2,6 +2,7 @@
 //! (CLI, tools, Desktop, Cloud and SDK) use this adapter through management.
 use crate::Paths;
 use anyhow::{Context, Result, bail, ensure};
+use haarness_protocol::brand::headers::WORKSPACE as WORKSPACE_HEADERS;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -160,7 +161,7 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: Args) -> Re
             let rows = installed.as_array().map(Vec::as_slice).unwrap_or_default();
             if rows.is_empty() {
                 println!(
-                    "Nothing installed from the marketplace. Find resources with `haarness marketplace search`."
+                    "Nothing installed from the marketplace. Find resources with `pengby marketplace search`."
                 );
             }
             for row in rows {
@@ -220,7 +221,7 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: Args) -> Re
             println!("Updated {name} to version {number}.");
             if version.is_some() && !follows_new_versions(&receipt) {
                 println!(
-                    "It is pinned to version {number}; `haarness marketplace auto-update {id}{}` follows new versions again.",
+                    "It is pinned to version {number}; `pengby marketplace auto-update {id}{}` follows new versions again.",
                     if local { " --local" } else { "" }
                 );
             }
@@ -344,9 +345,9 @@ pub async fn catalog(path: &str, query: &[(&str, String)]) -> Result<Value> {
     // A Cloud workspace can read only its owning account's catalog. The server
     // verifies the current generation token; it grants no billing or write API access.
     if let (Ok(base), Ok(workspace), Ok(token)) = (
-        std::env::var("HAARNESS_CLOUD_MARKETPLACE_URL"),
-        std::env::var("HAARNESS_CLOUD_WORKSPACE_ID"),
-        std::env::var("HAARNESS_SERVER_TOKEN"),
+        haarness_protocol::brand::env("PENGBY_CLOUD_MARKETPLACE_URL"),
+        haarness_protocol::brand::env("PENGBY_CLOUD_WORKSPACE_ID"),
+        haarness_protocol::brand::env("PENGBY_SERVER_TOKEN"),
     ) {
         let mut url = reqwest::Url::parse(&base)?.join(path)?;
         ensure!(
@@ -363,7 +364,8 @@ pub async fn catalog(path: &str, query: &[(&str, String)]) -> Result<Value> {
             .build()?;
         let response = client
             .get(url)
-            .header("x-haarness-workspace", workspace)
+            .header(WORKSPACE_HEADERS[0], workspace.clone())
+            .header(WORKSPACE_HEADERS[1], workspace)
             .bearer_auth(token)
             .send()
             .await
@@ -412,7 +414,7 @@ pub(crate) fn icon_origins() -> Vec<reqwest::Url> {
         origins.push(config.api_url);
     }
     // A Cloud workspace reads its account's catalog from an address of its own.
-    if let Some(url) = std::env::var("HAARNESS_CLOUD_MARKETPLACE_URL")
+    if let Some(url) = haarness_protocol::brand::env("PENGBY_CLOUD_MARKETPLACE_URL")
         .ok()
         .and_then(|url| reqwest::Url::parse(&url).ok())
     {
@@ -588,7 +590,7 @@ fn account_error(error: haarness_account::Error) -> anyhow::Error {
 
 async fn download(url: &str, limit: usize) -> Result<Vec<u8>> {
     let parsed = reqwest::Url::parse(url)?;
-    let private_catalog_host = std::env::var("HAARNESS_CLOUD_MARKETPLACE_URL")
+    let private_catalog_host = haarness_protocol::brand::env("PENGBY_CLOUD_MARKETPLACE_URL")
         .ok()
         .and_then(|s| reqwest::Url::parse(&s).ok())
         .is_some_and(|base| base.scheme() == "http" && base.host_str() == parsed.host_str());
@@ -609,9 +611,9 @@ async fn download(url: &str, limit: usize) -> Result<Vec<u8>> {
         .build()?;
     let mut request = client.get(parsed.clone());
     if let (Ok(base), Ok(workspace), Ok(token)) = (
-        std::env::var("HAARNESS_CLOUD_MARKETPLACE_URL"),
-        std::env::var("HAARNESS_CLOUD_WORKSPACE_ID"),
-        std::env::var("HAARNESS_SERVER_TOKEN"),
+        haarness_protocol::brand::env("PENGBY_CLOUD_MARKETPLACE_URL"),
+        haarness_protocol::brand::env("PENGBY_CLOUD_WORKSPACE_ID"),
+        haarness_protocol::brand::env("PENGBY_SERVER_TOKEN"),
     ) {
         let base = reqwest::Url::parse(&base)?;
         let segments = parsed
@@ -619,14 +621,21 @@ async fn download(url: &str, limit: usize) -> Result<Vec<u8>> {
             .trim_matches('/')
             .split('/')
             .collect::<Vec<_>>();
-        if parsed.origin() == base.origin()
+        if (parsed.origin() == base.origin()
+            || (parsed.scheme() == "https"
+                && parsed.port().is_none()
+                && haarness_protocol::brand::is_production_cloud(&base)
+                && parsed
+                    .host_str()
+                    .is_some_and(haarness_protocol::brand::is_cloud_host)))
             && segments.len() == 6
             && segments[..4] == ["api", "v1", "marketplace", "resources"]
             && uuid::Uuid::parse_str(segments[4]).is_ok()
             && segments[5] == "artifact"
         {
             request = request
-                .header("x-haarness-workspace", workspace)
+                .header(WORKSPACE_HEADERS[0], workspace.clone())
+                .header(WORKSPACE_HEADERS[1], workspace)
                 .bearer_auth(token);
         }
     }
@@ -693,7 +702,7 @@ fn validate_manifest(manifest: &Value) -> Result<(&str, &str, &str)> {
                 } else {
                     current <= version
                 },
-                "Resource is incompatible with this Haarness version"
+                "Resource is incompatible with this Pengby version"
             );
         }
     }
@@ -785,12 +794,25 @@ fn extract(bytes: &[u8], root: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn receipt_root(paths: &Paths, workspace: &Path, local: bool) -> PathBuf {
+/// The folders installed resources and their receipts are under: the
+/// configuration folder, or the project's of both names, the one new installs
+/// go to first.
+fn managed_roots(paths: &Paths, workspace: &Path, local: bool) -> Vec<PathBuf> {
     if local {
-        workspace.join(".haarness/marketplace")
+        haarness_protocol::brand::project_folders(workspace).to_vec()
     } else {
-        paths.config_dir().join("marketplace")
+        vec![paths.config_dir().to_path_buf()]
     }
+}
+
+/// The folder that has the receipt `id`, else the one a new install goes to.
+fn managed_root_of(paths: &Paths, workspace: &Path, local: bool, id: &str) -> PathBuf {
+    let mut roots = managed_roots(paths, workspace, local);
+    let kept = roots
+        .iter()
+        .position(|root| root.join("marketplace").join(format!("{id}.json")).exists())
+        .unwrap_or(0);
+    roots.swap_remove(kept)
 }
 
 pub fn installed(paths: &Paths, workspace: &Path, trust: bool) -> Result<Value> {
@@ -799,12 +821,14 @@ pub fn installed(paths: &Paths, workspace: &Path, trust: bool) -> Result<Value> 
         if local && !trust {
             continue;
         }
-        let root = receipt_root(paths, workspace, local);
-        let entries = match fs::read_dir(root) {
-            Ok(e) => e,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.into()),
-        };
+        let mut entries = Vec::new();
+        for root in managed_roots(paths, workspace, local) {
+            match fs::read_dir(root.join("marketplace")) {
+                Ok(found) => entries.extend(found),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
         for entry in entries {
             let path = entry?.path();
             if path.extension().is_some_and(|e| e == "json") {
@@ -836,11 +860,6 @@ pub fn validate_receipt(paths: &Paths, workspace: &Path, receipt: &Value) -> Res
         "Invalid receipt scope"
     );
     let local = receipt["scope"] == "local";
-    let root = if local {
-        workspace.join(".haarness")
-    } else {
-        paths.config_dir().to_path_buf()
-    };
     if receipt["kind"] == "extension" {
         ensure!(
             path.starts_with(paths.data.join("extensions/packages")),
@@ -849,8 +868,8 @@ pub fn validate_receipt(paths: &Paths, workspace: &Path, receipt: &Value) -> Res
     } else {
         safe_name(name)?;
         let target = match receipt["kind"].as_str() {
-            Some("skill") => root.join("skills").join(name),
-            Some("agent") => root.join("agents").join(format!("{name}.md")),
+            Some("skill") => Path::new("skills").join(name),
+            Some("agent") => Path::new("agents").join(format!("{name}.md")),
             Some("plugin" | "mcp") => {
                 let plugin = if receipt["kind"] == "mcp" {
                     format!("mcp-{name}")
@@ -858,13 +877,14 @@ pub fn validate_receipt(paths: &Paths, workspace: &Path, receipt: &Value) -> Res
                     name.into()
                 };
                 ensure!(receipt["pluginName"] == plugin, "Invalid plugin receipt");
-                root.join(if local { "plugins" } else { "plugins/local" })
-                    .join(plugin)
+                Path::new(if local { "plugins" } else { "plugins/local" }).join(plugin)
             }
             _ => bail!("Invalid receipt kind"),
         };
         ensure!(
-            path == target,
+            managed_roots(paths, workspace, local)
+                .iter()
+                .any(|root| path == root.join(&target)),
             "Installation receipt points outside its managed package"
         );
     }
@@ -892,12 +912,8 @@ pub async fn install(
     );
     let local = input["scope"] == "local";
     ensure!(!local || trust, "Project configuration is turned off");
-    let root = if local {
-        workspace.join(".haarness")
-    } else {
-        paths.config_dir().to_path_buf()
-    };
-    let receipt_file = receipt_root(paths, workspace, local).join(format!("{id}.json"));
+    let root = managed_root_of(paths, workspace, local, id);
+    let receipt_file = root.join("marketplace").join(format!("{id}.json"));
     haarness_profiles::check_path(&receipt_file)?;
     let old: Option<Value> = if receipt_file.exists() {
         Some(serde_json::from_slice(&fs::read(&receipt_file)?)?)
@@ -924,8 +940,8 @@ pub async fn install(
             "An existing installation cannot be renamed during update"
         );
     }
-    let stage = receipt_root(paths, workspace, local)
-        .join(".staging")
+    let stage = root
+        .join("marketplace/.staging")
         .join(uuid::Uuid::now_v7().to_string());
     haarness_profiles::check_path(&stage)?;
     fs::create_dir_all(&stage)?;
@@ -1066,7 +1082,9 @@ pub(crate) fn reread_receipt(
         Some("global") => false,
         _ => bail!("Invalid receipt scope"),
     };
-    let file = receipt_root(paths, workspace, local).join(format!("{id}.json"));
+    let file = managed_root_of(paths, workspace, local, &id.to_string())
+        .join("marketplace")
+        .join(format!("{id}.json"));
     haarness_profiles::check_path(&file)?;
     let current: Value =
         serde_json::from_slice(&fs::read(&file).context("The resource is no longer installed")?)?;
@@ -1197,7 +1215,7 @@ pub async fn check_updates(
 }
 
 /// Where a round of automatic updates reads resource details and install
-/// manifests: Haarness Cloud, or a stand-in in tests.
+/// manifests: Pengby Cloud, or a stand-in in tests.
 #[async_trait::async_trait]
 pub(crate) trait CatalogReader: Sync {
     /// `GET api/v1/marketplace/resources/{id}`.
@@ -1455,7 +1473,7 @@ mod tests {
         assert!(
             account_error(haarness_account::Error::NotLoggedIn)
                 .to_string()
-                .starts_with("Sign in to Haarness")
+                .starts_with("Sign in to Pengby")
         );
     }
 
@@ -1528,8 +1546,10 @@ mod tests {
         let (mut manifest, server) = manifest("skill", bytes).await;
         let input = json!({"scope":"local"});
         let receipt = |id: &Value| -> Value {
-            let file = receipt_root(&paths, &workspace, true)
-                .join(format!("{}.json", id.as_str().unwrap()));
+            let id = id.as_str().unwrap();
+            let file = managed_root_of(&paths, &workspace, true, id)
+                .join("marketplace")
+                .join(format!("{id}.json"));
             serde_json::from_slice(&fs::read(file).unwrap()).unwrap()
         };
         manifest["resource"]["iconUrl"] = json!("https://cloud.fixture.test/icons/demo.png");
@@ -1694,8 +1714,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            fs::read_to_string(workspace.join(".haarness/skills/demo/references/proof.txt"))
-                .unwrap(),
+            fs::read_to_string(workspace.join(".pengby/skills/demo/references/proof.txt")).unwrap(),
             "support file"
         );
         assert!(!paths.skills.join("demo").exists());
@@ -1984,12 +2003,12 @@ mod tests {
             assert_eq!(receipt["autoUpdate"], name != "pinned", "{name}");
             ids.insert(name, receipt["id"].as_str().unwrap().to_owned());
         }
-        let skill = |name: &str| workspace.join(format!(".haarness/skills/{name}/SKILL.md"));
+        let skill = |name: &str| workspace.join(format!(".pengby/skills/{name}/SKILL.md"));
         let receipt = |name: &str| -> Value {
             serde_json::from_slice(
                 &fs::read(
                     workspace
-                        .join(".haarness/marketplace")
+                        .join(".pengby/marketplace")
                         .join(format!("{}.json", ids[name])),
                 )
                 .unwrap(),
@@ -2149,7 +2168,7 @@ mod tests {
         legacy.as_object_mut().unwrap().remove("autoUpdate");
         fs::write(
             workspace
-                .join(".haarness/marketplace")
+                .join(".pengby/marketplace")
                 .join(format!("{}.json", ids["follows"])),
             serde_json::to_vec_pretty(&legacy).unwrap(),
         )
@@ -2248,7 +2267,7 @@ mod tests {
             skills,
             mcp,
         );
-        let skill = workspace.join(".haarness/skills/demo/SKILL.md");
+        let skill = workspace.join(".pengby/skills/demo/SKILL.md");
         let mut servers = Vec::new();
         let delay = Duration::from_millis(600);
         for case in ["removed", "automatic", "by hand"] {
@@ -2283,7 +2302,7 @@ mod tests {
             };
             let (result, ()) = tokio::join!(update, meanwhile);
             let receipt_file = workspace
-                .join(".haarness/marketplace")
+                .join(".pengby/marketplace")
                 .join(format!("{id}.json"));
             match case {
                 "removed" => {

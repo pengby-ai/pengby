@@ -175,7 +175,7 @@ fn project_profile_never_captures_claude_code_files() {
     put(
         &roots.project,
         ".haarness/commands/visible.md",
-        "haarness command",
+        "pengby command",
     );
     put(&roots.project, ".claude/settings.json", "claude config");
     put(

@@ -20,7 +20,7 @@ const CLOSING: Duration = Duration::from_secs(5);
 const UNANSWERED: &str = "The workspace did not answer within timeoutSeconds. Its work goes on: use wait with these IDs, and do not submit the message again.";
 const UNSENT: &str = "The workspace did not answer within timeoutSeconds, so no message was submitted. Ask again with this workspaceId; do not create a duplicate workspace.";
 const UNREAD: &str = "The workspace did not answer within timeoutSeconds, so its messages are not here: read them with messages.";
-const STARTING: &str = "Haarness Cloud did not answer within timeoutSeconds while the workspace started, so this is how it was last seen and no chat message was submitted. Get it to see its state, and ask using this workspaceId once it is running; do not create a duplicate workspace.";
+const STARTING: &str = "Pengby Cloud did not answer within timeoutSeconds while the workspace started, so this is how it was last seen and no chat message was submitted. Get it to see its state, and ask using this workspaceId once it is running; do not create a duplicate workspace.";
 mod events;
 
 use haarness_protocol::{
@@ -155,7 +155,7 @@ impl Cloud {
         let account = status["selectedAccountId"]
             .as_str()
             .and_then(|id| Uuid::parse_str(id).ok())
-            .ok_or_else(|| invalid("Select a Haarness Cloud account before continuing"))?;
+            .ok_or_else(|| invalid("Select a Pengby Cloud account before continuing"))?;
         Ok(Self {
             client,
             account,
@@ -176,7 +176,7 @@ impl Cloud {
             .await?;
         if value["accountId"].as_str() != Some(self.account.to_string().as_str()) {
             return Err(invalid(
-                "This resource belongs to another Haarness Cloud account. Switch accounts before using it.",
+                "This resource belongs to another Pengby Cloud account. Switch accounts before using it.",
             ));
         }
         Ok(value)

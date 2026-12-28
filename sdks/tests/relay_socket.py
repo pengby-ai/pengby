@@ -1,7 +1,7 @@
 import asyncio,os
 from uuid import uuid4
-from haarness_sdk import HaarnessCloud,AsyncHaarnessCloud
-with HaarnessCloud(os.environ['SDK_CLOUD_URL'],token=os.environ['SDK_CLOUD_TOKEN']) as c:
+from haarness_sdk import PengbyCloud,AsyncPengbyCloud
+with PengbyCloud(os.environ['SDK_CLOUD_URL'],token=os.environ['SDK_CLOUD_TOKEN']) as c:
     host=c.register_remote_host({'id':str(uuid4()),'name':'SDK relay proof','mode':'host','metadata':{}})
     try:
         with c.connect_remote_host(host['id']) as socket:
@@ -11,7 +11,7 @@ with HaarnessCloud(os.environ['SDK_CLOUD_URL'],token=os.environ['SDK_CLOUD_TOKEN
     finally:c.revoke_remote_host(host['id'])
 print('Python sync Cloud connector: ready frame, JSON send and live host readback passed')
 async def run():
-    async with AsyncHaarnessCloud(os.environ['SDK_CLOUD_URL'],token=os.environ['SDK_CLOUD_TOKEN']) as c:
+    async with AsyncPengbyCloud(os.environ['SDK_CLOUD_URL'],token=os.environ['SDK_CLOUD_TOKEN']) as c:
         host=await c.register_remote_host({'id':str(uuid4()),'name':'SDK relay proof','mode':'host','metadata':{}})
         try:
             async with await c.connect_remote_host(host['id']) as socket:

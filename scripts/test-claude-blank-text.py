@@ -3,7 +3,7 @@
 
 A mock Anthropic Messages endpoint answers like the real API: a request with
 an empty or whitespace-only text block gets HTTP 400. The first turn's reply
-streams line breaks before a tool call, which Haarness saves as a reply of
+streams line breaks before a tool call, which Pengby saves as a reply of
 its own; before the fix, the round after the tool call sent it back and the
 turn failed, and so did every later turn in that chat. The script
 also starts a blank turn over the API and sends an image with only spaces as
@@ -26,7 +26,7 @@ import e2e_scratch
 from e2e_env import ISOLATED
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve()
 MODEL = "claude-sonnet-4-6"
 REQUESTS = []
 REFUSED = []

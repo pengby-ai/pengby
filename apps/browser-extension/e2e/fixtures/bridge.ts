@@ -1,5 +1,5 @@
 /**
- * The test's side of the fake native host: it plays the Haarness bridge (and
+ * The test's side of the fake native host: it plays the Pengby bridge (and
  * the servers behind it). Every host process Chrome starts connects here, and
  * the newest connection is the live one, as with a real bridge restart.
  */

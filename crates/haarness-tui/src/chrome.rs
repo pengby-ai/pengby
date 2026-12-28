@@ -1,8 +1,8 @@
 //! `/chrome`: agents use the person's own Chrome — their sign-ins, their
-//! network — through the Haarness for Chrome extension. The server says which
+//! network — through the Pengby for Chrome extension. The server says which
 //! browsers are connected and how agents may use Chrome; this computer's setup
-//! (whether Chrome can start Haarness, and the extension folder to load) comes
-//! from `haarness browser status --json`. That spawns a process and reads the
+//! (whether Chrome can start Pengby, and the extension folder to load) comes
+//! from `pengby browser status --json`. That spawns a process and reads the
 //! disk, so it runs when the dialog opens and after setup, never on a timer.
 //! The server is asked again every 2 s while the dialog waits for Chrome.
 //!
@@ -27,9 +27,9 @@ const CONNECTED_REFRESH: Duration = Duration::from_secs(10);
 /// Setup copies the extension folder; a status read takes a moment.
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(60);
 /// What to run on the computer where Chrome is.
-pub(crate) const SETUP_COMMAND: &str = "haarness browser setup";
+pub(crate) const SETUP_COMMAND: &str = "pengby browser setup";
 
-/// One browser connected through Haarness for Chrome (`GET /v1/browser/hosts`).
+/// One browser connected through Pengby for Chrome (`GET /v1/browser/hosts`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct Host {
@@ -71,7 +71,7 @@ pub(crate) struct Access {
     /// Why Chrome is off although that switch is on: `browser-control`
     /// (agent browser control is off) or `project`.
     pub blocked_by: Option<String>,
-    /// `auto`, `haarness` or `chrome`.
+    /// `auto`, `haarness` (the Pengby browser) or `chrome`.
     pub default_browser: String,
     /// Some browser connected since this server started.
     pub ever_connected: bool,
@@ -120,7 +120,7 @@ pub(crate) enum Unavailable {
     Failed(String),
 }
 
-/// `haarness browser status --json` and `haarness browser setup --json`.
+/// `pengby browser status --json` and `pengby browser setup --json`.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct Setup {
@@ -132,13 +132,13 @@ pub(crate) struct Setup {
     /// The unpacked extension copy to load, when this build carries one.
     pub extension: Option<ExtensionCopy>,
     /// What setup would copy `extension` from; `None` when this installation
-    /// has no Haarness for Chrome of its own.
+    /// has no Pengby for Chrome of its own.
     pub extension_source: Option<ExtensionSource>,
     /// The servers on this computer that Chrome reaches (`status` only).
     pub connections: Vec<Connection>,
 }
 
-/// `extensionSource`: where setup finds Haarness for Chrome to copy.
+/// `extensionSource`: where setup finds Pengby for Chrome to copy.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct ExtensionSource {
@@ -146,7 +146,7 @@ pub(crate) struct ExtensionSource {
     pub kind: String,
 }
 
-/// A server `haarness browser status` found on this computer.
+/// A server `pengby browser status` found on this computer.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct Connection {
@@ -186,7 +186,7 @@ pub(crate) struct ExtensionCopy {
 }
 
 impl Setup {
-    /// The browsers that can start Haarness now.
+    /// The browsers that can start Pengby now.
     pub(crate) fn ready(&self) -> impl Iterator<Item = &SetupBrowser> {
         self.browsers
             .iter()
@@ -197,7 +197,7 @@ impl Setup {
         self.ready().next().is_some()
     }
 
-    /// Profiles Haarness found but cannot reach, such as a Snap Chromium.
+    /// Profiles Pengby found but cannot reach, such as a Snap Chromium.
     pub(crate) fn unsupported(&self) -> impl Iterator<Item = &SetupBrowser> {
         self.browsers.iter().filter(|browser| !browser.supported)
     }
@@ -210,7 +210,7 @@ impl Setup {
     }
 }
 
-/// The CLI's own English note that this installation has no Haarness for
+/// The CLI's own English note that this installation has no Pengby for
 /// Chrome to add. The dialog says that itself, translated, and what to do.
 pub(crate) fn not_included(warning: &str) -> bool {
     warning.contains("not included in this installation")
@@ -368,7 +368,7 @@ pub(crate) const DEFAULT_BROWSERS: [&str; 3] = ["auto", "haarness", "chrome"];
 /// A default browser in words (an English catalog key).
 pub(crate) fn default_browser_label(value: &str) -> &'static str {
     match value {
-        "haarness" => "Haarness browser",
+        "haarness" => "Pengby browser",
         "chrome" => "Chrome",
         _ => "Automatic",
     }
@@ -467,11 +467,11 @@ pub(crate) enum View<'a> {
     LocalChecking,
     LocalFailed(LocalAction, &'a str),
     SettingUp,
-    /// Chrome cannot start Haarness on this computer yet.
+    /// Chrome cannot start Pengby on this computer yet.
     NotSetUp {
         removed: bool,
     },
-    /// Chrome can start Haarness; the extension has not connected.
+    /// Chrome can start Pengby; the extension has not connected.
     Waiting(&'a Setup),
 }
 
@@ -497,7 +497,7 @@ pub(crate) struct Chrome {
     settings_request: Option<SettingsRequest>,
     locate_request: Option<LocateRequest>,
     last_refresh: Option<Instant>,
-    /// The `haarness` executable that sets Chrome up; the running one unless a
+    /// The `pengby` executable that sets Chrome up; the running one unless a
     /// test says otherwise.
     pub program: Option<PathBuf>,
 }
@@ -630,7 +630,7 @@ impl Chrome {
             .filter(|url| url.starts_with("https://"))
     }
 
-    /// This installation has no Haarness for Chrome to add (a build without
+    /// This installation has no Pengby for Chrome to add (a build without
     /// it, before the Web Store listing), so nothing will connect until a
     /// release or Desktop provides it.
     pub(crate) fn nothing_to_add(&self) -> bool {
@@ -646,7 +646,7 @@ impl Chrome {
         if self.program.is_some() {
             return self.program.clone();
         }
-        // A test binary is not `haarness`: running it would run the tests.
+        // A test binary is not `pengby`: running it would run the tests.
         if cfg!(test) {
             return None;
         }
@@ -740,7 +740,7 @@ async fn settings_request(
     let data = &read["data"];
     let Some(chrome) = data.get("chrome").filter(|chrome| chrome.is_object()) else {
         return Err(
-            "This Haarness server cannot change Chrome settings. Update Haarness and restart this project's server."
+            "This Pengby server cannot change Chrome settings. Update Pengby and restart this project's server."
                 .into(),
         );
     };
@@ -770,7 +770,7 @@ async fn settings_request(
     Ok(Settings::from_view(&saved["data"]["chrome"]))
 }
 
-/// Run `haarness browser <status|setup> --json` and read its report.
+/// Run `pengby browser <status|setup> --json` and read its report.
 async fn local_request(
     program: PathBuf,
     action: LocalAction,
@@ -784,7 +784,7 @@ async fn local_request(
         .kill_on_drop(true);
     let output = tokio::time::timeout(LOCAL_TIMEOUT, command.output())
         .await
-        .map_err(|_| "Haarness took too long to answer".to_owned())?
+        .map_err(|_| "Pengby took too long to answer".to_owned())?
         .map_err(|error| error.to_string())?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let report = serde_json::from_str::<Value>(stdout.trim()).ok();
@@ -811,7 +811,7 @@ async fn local_request(
         })
         .unwrap_or_else(|| {
             format!(
-                "haarness browser {} failed ({})",
+                "pengby browser {} failed ({})",
                 action.name(),
                 output.status
             )
@@ -938,7 +938,7 @@ impl App {
         let Some(program) = self.chrome.program() else {
             self.chrome.local_error = Some((
                 action,
-                "Haarness could not find its own program to set up Chrome".into(),
+                "Pengby could not find its own program to set up Chrome".into(),
             ));
             return;
         };
@@ -1015,7 +1015,7 @@ impl App {
                         refresh = true;
                         if !open {
                             self.notice = if setup.registered() {
-                                "Chrome can start Haarness · /chrome shows how to add it".into()
+                                "Chrome can start Pengby · /chrome shows how to add it".into()
                             } else {
                                 "Chrome setup did not finish · /chrome".into()
                             };
@@ -1120,7 +1120,7 @@ impl App {
     }
 
     /// `c`: the folder to paste into Load unpacked once Chrome can start
-    /// Haarness, otherwise the command that sets it up.
+    /// Pengby, otherwise the command that sets it up.
     pub(crate) fn copy_chrome_detail(&mut self) {
         match self.chrome.view() {
             View::Waiting(_) => {

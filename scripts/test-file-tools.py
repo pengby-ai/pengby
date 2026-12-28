@@ -56,7 +56,7 @@ from pathlib import Path
 import e2e_env
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 keep = os.environ.get('HAARNESS_E2E_ROOT')
 holder = None if keep else tempfile.TemporaryDirectory(prefix='haarness-file-tools-')
 root = Path(keep or holder.name).resolve()

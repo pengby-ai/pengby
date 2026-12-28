@@ -12,7 +12,7 @@
 //! of a pick it does not know goes back to the prompt as plain `@name`, and
 //! anywhere else (a question's answer, a shell command, a queued message's
 //! edit) a marker leaves as `@name`. Text from elsewhere (a prompt piped to
-//! `haarness run`, an editor over ACP, a scheduled prompt) is never read.
+//! `pengby run`, an editor over ACP, a scheduled prompt) is never read.
 use crate::{api::ApiClient, state::App};
 use anyhow::{Result, bail};
 use haarness_protocol::{RESOURCE_MENTIONS_CAPABILITY, ResourceMention, ThreadId};
@@ -723,7 +723,7 @@ impl App {
     }
 }
 
-/// Why a mention was not read, in the person's language when Haarness
+/// Why a mention was not read, in the person's language when Pengby
 /// wrote the reason (an MCP server's own words stay as they are).
 pub(crate) fn unread_reason(language: crate::locale::Language, reason: &str) -> String {
     if reason == RULE_REFUSAL {
@@ -1086,7 +1086,7 @@ mod tests {
         (format!("http://{address}"), server)
     }
 
-    /// `haarness run`, an editor over ACP and a scheduled run send their
+    /// `pengby run`, an editor over ACP and a scheduled run send their
     /// prompts through the same client the TUI does: whatever the text
     /// holds, even a marker of a pick, it goes as text and nothing is read.
     #[tokio::test]

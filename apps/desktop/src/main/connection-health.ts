@@ -1,3 +1,4 @@
+import { setting, type SettingName } from "../environment";
 /**
  * Noticing a server connection that died without closing, and trying again
  * at once when trying again can work.
@@ -18,9 +19,9 @@ export const TERMINAL_PING_EVERY_MS = 30_000;
 export const TERMINAL_PING_TIMEOUT_MS = 15_000;
 
 /** `fallback`, or under end-to-end tests the positive number `name` holds. */
-function limit(env: NodeJS.ProcessEnv, name: string, fallback: number) {
-  if (env.HAARNESS_DESKTOP_TEST === "1") {
-    const value = Number(env[name]);
+function limit(env: NodeJS.ProcessEnv, name: SettingName, fallback: number) {
+  if (setting("PENGBY_DESKTOP_TEST", env) === "1") {
+    const value = Number(setting(name, env));
     if (Number.isFinite(value) && value > 0) return value;
   }
   return fallback;
@@ -28,17 +29,17 @@ function limit(env: NodeJS.ProcessEnv, name: string, fallback: number) {
 
 /** The event stream silence limit; end-to-end tests may shorten it. */
 export function eventIdleMs(env: NodeJS.ProcessEnv = process.env) {
-  return limit(env, "HAARNESS_DESKTOP_EVENT_IDLE_MS", EVENT_IDLE_MS);
+  return limit(env, "PENGBY_DESKTOP_EVENT_IDLE_MS", EVENT_IDLE_MS);
 }
 
-/** How long a stream relayed through Haarness Cloud must have worked before
+/** How long a stream relayed through Pengby Cloud must have worked before
  * its end counts as Cloud's routine cut rather than the computer going away. */
 export const RELAY_RESUME_AFTER_MS = 30_000;
 /** How long a relayed stream that ended that way tries to follow on. */
 export const RELAY_RESUME_FOR_MS = 15_000;
 /** {@link RELAY_RESUME_AFTER_MS}; end-to-end tests may shorten it. */
 export function relayResumeAfterMs(env: NodeJS.ProcessEnv = process.env) {
-  return limit(env, "HAARNESS_DESKTOP_RELAY_RESUME_MS", RELAY_RESUME_AFTER_MS);
+  return limit(env, "PENGBY_DESKTOP_RELAY_RESUME_MS", RELAY_RESUME_AFTER_MS);
 }
 
 /** How long a terminal's answer may take. An end-to-end test may shorten it
@@ -46,7 +47,7 @@ export function relayResumeAfterMs(env: NodeJS.ProcessEnv = process.env) {
 export function terminalPingTimeoutMs(env: NodeJS.ProcessEnv = process.env) {
   const set = (globalThis as { haarnessTerminalPingTimeoutMs?: unknown })
     .haarnessTerminalPingTimeoutMs;
-  return env.HAARNESS_DESKTOP_TEST === "1" && typeof set === "number" && set > 0
+  return setting("PENGBY_DESKTOP_TEST", env) === "1" && typeof set === "number" && set > 0
     ? set
     : TERMINAL_PING_TIMEOUT_MS;
 }

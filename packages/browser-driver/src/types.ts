@@ -1,6 +1,6 @@
 // The boundary between the shared page driver and the browser that hosts a
 // tab. Desktop implements it over Electron (`apps/desktop/src/main/
-// browser-chromium.ts`); Haarness for Chrome implements it over
+// browser-chromium.ts`); Pengby for Chrome implements it over
 // `chrome.debugger` (`apps/browser-extension/src/platform/chrome`). The driver
 // owns everything a tool call does through the Chrome DevTools Protocol:
 // snapshots and refs, input, frames, dialogs, diagnostics, captures, the

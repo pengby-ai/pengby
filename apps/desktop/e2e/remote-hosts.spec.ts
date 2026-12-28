@@ -8,15 +8,15 @@ import { execFileSync } from "node:child_process";
 import { stopChatHome } from "./fixtures/chat-home";
 
 /**
- * Your other computers in Desktop, through a Haarness Cloud this test plays:
- * the account's host list and the relay to a real `haarness serve` host
+ * Your other computers in Desktop, through a Pengby Cloud this test plays:
+ * the account's host list and the relay to a real `pengby serve` host
  * gateway standing in for another computer. The live case runs against a real
  * local Cloud with real connectors, set up by scripts/test-remote-hosts-live.py
  * (HAARNESS_REMOTE_HOSTS_LONG=1 also waits past a relayed sign-in's lifetime).
  *
  * Screenshots go to HAARNESS_REMOTE_HOSTS_SHOTS when it is set.
  */
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const shots = process.env.HAARNESS_REMOTE_HOSTS_SHOTS;
 /** The live case also waits past a relayed sign-in's ten minutes. */
 const long = process.env.HAARNESS_REMOTE_HOSTS_LONG === "1";
@@ -231,7 +231,7 @@ async function close(app: ElectronApplication) {
 }
 const listed = (seen: { path: string }[]) => seen.filter((item) => item.path === "/api/v1/remote-hosts").length;
 
-test("your other computers open from the server switcher through Haarness Cloud, never at launch", async () => {
+test("your other computers open from the server switcher through Pengby Cloud, never at launch", async () => {
   test.setTimeout(300000);
   const { folders, env, cloud, stop } = await fixture();
   let app: ElectronApplication | undefined;
@@ -312,7 +312,7 @@ test("your other computers open from the server switcher through Haarness Cloud,
     // Settings → Servers lists them too, below the servers you added; search
     // finds the place by its name.
     await page.locator(".sidebar").getByRole("button", { name: "Search", exact: true }).click();
-    await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("other computers");
+    await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("other computers");
     await page.getByRole("option", { name: "Your computers", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
     await expect(dialog.getByRole("button", { name: "Servers", exact: true })).toHaveClass(/active/);
@@ -372,7 +372,7 @@ test("your other computers open from the server switcher through Haarness Cloud,
     await expect(page.locator(".application")).toHaveAttribute("data-project-ready", "true");
     await page.getByRole("button", { name: "Switch server", exact: true }).click();
     await menu.getByRole("menuitem", { name: "Studio", exact: true }).click();
-    await expect(home.getByRole("alert")).toHaveText("Your computer isn't reachable. Open Haarness on it, then try again.");
+    await expect(home.getByRole("alert")).toHaveText("Your computer isn't reachable. Open Pengby on it, then try again.");
     await shoot(page, "computer-offline");
     cloud.state.offline = false;
     await home.getByRole("button", { name: "Retry", exact: true }).click();
@@ -580,7 +580,7 @@ test("signing out or switching accounts leaves another computer and stops reachi
     expect(new Set(studioRequests.map((item) => item.authorization))).toEqual(new Set(["Bearer renewed-1"]));
     // The Browser belongs to projects on this computer and your servers.
     await page.locator(".sidebar").getByRole("button", { name: "Search", exact: true }).click();
-    await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Open browser");
+    await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Open browser");
     await expect(page.getByRole("option", { name: "Open browser", exact: true })).toHaveAttribute("aria-disabled", "true");
     await page.keyboard.press("Escape");
 
@@ -660,7 +660,7 @@ test("the switcher holds a row while it reads your computers, and one the accoun
     if ((await page.getByRole("button", { name: "Switch server", exact: true }).getAttribute("aria-expanded")) === "true")
       await page.getByRole("button", { name: "Switch server", exact: true }).click();
     await page.locator(".sidebar").getByRole("button", { name: "Search", exact: true }).click();
-    await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Studio");
+    await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Studio");
     await expect(page.getByRole("option", { name: "Studio", exact: true })).toHaveCount(0);
   } finally {
     if (app) await close(app);
@@ -704,14 +704,14 @@ test("signed out with this computer alone, there is no switcher, and Settings sa
     // One quiet line: the only place a signed-out person learns computers
     // open here.
     const line = dialog.locator(".settings-computers-signed-out");
-    await expect(line).toContainText("Sign in to Haarness to open your other computers here.");
+    await expect(line).toContainText("Sign in to Pengby to open your other computers here.");
     await expect(dialog.getByRole("region", { name: "Your computers" })).toHaveCount(0);
     await shoot(page, "settings-signed-out");
     // Signed out, nothing was asked of Cloud for them.
     expect(listed(cloud.seen)).toBe(0);
     // Sign in opens the account's own sign-in, above Settings.
     await line.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Haarness account" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Pengby account" })).toBeVisible();
   } finally {
     if (app) await close(app);
     await stop();

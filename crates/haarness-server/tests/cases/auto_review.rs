@@ -1459,7 +1459,7 @@ async fn a_refusal_nobody_answered_ends_its_request_alone_in_haarnesss_words() {
         std::fs::read_to_string(workspace.0.join("slow.txt")).unwrap(),
         "slow"
     );
-    // A client's reason is one line of Haarness's own note, cut short: it
+    // A client's reason is one line of Pengby's own note, cut short: it
     // cannot pose as anything else.
     runtime
         .reply_permission(
@@ -1474,7 +1474,7 @@ async fn a_refusal_nobody_answered_ends_its_request_alone_in_haarnesss_words() {
     wait_done(&runtime, &turn).await;
     assert!(!workspace.0.join("asked.txt").exists());
     assert!(!workspace.0.join("other.txt").exists());
-    // Each refused child reads why in Haarness's words, never as a person's
+    // Each refused child reads why in Pengby's words, never as a person's
     // answer.
     let mut refused = Vec::new();
     for child in shown.iter().map(|pending| pending.thread_id) {
@@ -1496,7 +1496,7 @@ async fn a_refusal_nobody_answered_ends_its_request_alone_in_haarnesss_words() {
         refused
             .iter()
             .all(|output| output
-                .starts_with("Haarness refused this request for an unattended run: ")),
+                .starts_with("Pengby refused this request for an unattended run: ")),
         "{refused:?}"
     );
     assert!(

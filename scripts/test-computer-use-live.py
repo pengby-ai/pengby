@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Computer use on this Mac's real screen, end to end: a built Haarness (with its embedded helper) serves an isolated
+"""Computer use on this Mac's real screen, end to end: a built Pengby (with its embedded helper) serves an isolated
 home, the deterministic test provider calls the mac_* tools, and a small lab app (computer-use-lab.swift) records
 what they did. It checks looking, approvals and their scope, clicking, typing, Return, scrolling, dragging, the
 password-field refusal, Escape stopping a turn mid-typing, the bar showing while the agent works, Pause on the bar
@@ -47,7 +47,7 @@ if os.environ.get("HAARNESS_COMPUTER_LIVE") != "1":
     sys.exit(0)
 
 repo = pathlib.Path(__file__).resolve().parent.parent
-binary = str(pathlib.Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/haarness")).resolve())
+binary = str(pathlib.Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/pengby")).resolve())
 root = pathlib.Path(tempfile.mkdtemp(prefix="haarness-computer-live-")).resolve()
 workspace = root / "workspace"
 (workspace / ".haarness").mkdir(parents=True)
@@ -150,7 +150,7 @@ def windows_of(pid, sizes=False):
 
 
 def awake_hold():
-    return "Haarness is working on the screen" in subprocess.run(["pmset", "-g", "assertions"], capture_output=True,
+    return "Pengby is working on the screen" in subprocess.run(["pmset", "-g", "assertions"], capture_output=True,
                                                                  text=True).stdout
 
 
@@ -447,13 +447,13 @@ try:
         return result if arguments else json.loads(result.stdout or "{}")
 
     # The bar speaks the language a client handed over, and keeps it for the server's next start.
-    japanese = {"usingApp": "Haarness が %@ で作業中", "usingMac": "Haarness がこの Mac で作業中", "paused": "Haarness はあなたを待っています",
+    japanese = {"usingApp": "Pengby が %@ で作業中", "usingMac": "Pengby がこの Mac で作業中", "paused": "Pengby はあなたを待っています",
                 "pause": "一時停止", "resume": "再開", "stop": "停止", "stopHint": "Esc でも止まります"}
     api("/manage/computer-use", {"action": "words", "bar": japanese})
     # The bar comes down when a turn ends, so it is read while one lingers after its look.
     turn = api("/threads/" + chat.thread + "/turns",
                {"requestId": str(uuid.uuid4()), "text": "!linger 6000 !tool mac_snapshot " + json.dumps({"app": LAB})})
-    until(lambda: "Haarness が Haarness Lab で作業中" in bar().get("texts", []), "the bar speaks Japanese", seconds=6)
+    until(lambda: "Pengby が Haarness Lab で作業中" in bar().get("texts", []), "the bar speaks Japanese", seconds=6)
     until(lambda: api("/turns/" + turn["id"])["status"] not in ("running", "queued"), "the lingering look ends")
     assert json.loads((home / "data/computer-use/bar.json").read_text())["pause"] == "一時停止"
     check("the bar speaks the language a client sent, kept for the next start")
@@ -520,7 +520,7 @@ try:
     assert finished["status"] == "interrupted", finished
     check("Stop on the bar ends the turn")
     api("/manage/computer-use", {"action": "words", "bar": {
-        "usingApp": "Haarness is working in %@", "usingMac": "Haarness is working on this Mac", "paused": "Haarness is waiting for you",
+        "usingApp": "Pengby is working in %@", "usingMac": "Pengby is working on this Mac", "paused": "Pengby is waiting for you",
         "pause": "Pause", "resume": "Resume", "stop": "Stop", "stopHint": "Esc stops it too, while it acts in the frontmost app"}})
 
     # Escape long after the agent's latest screen action belongs to the person: the turn goes on.
@@ -556,7 +556,7 @@ try:
     check("a whole-screen look asks, and focusing a running app does not")
 
     # An agent's own command cannot give agents more reach, even with its chat's variable cleared.
-    output, _, _, _ = chat.turn("bash", {"command": f"env -u HAARNESS_SESSION_ID {binary} --workspace {workspace} mac allow com.apple.TextEdit"})
+    output, _, _, _ = chat.turn("bash", {"command": f"env -u PENGBY_SESSION_ID -u HAARNESS_SESSION_ID {binary} --workspace {workspace} mac allow com.apple.TextEdit"})
     assert "Only you can give agents more reach" in output, output
     assert "com.apple.TextEdit" not in settings_file.read_text()
     check("an agent's command is refused when it tries to allow an app")

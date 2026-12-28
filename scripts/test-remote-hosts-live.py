@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Your other computers in Desktop, against a real local Haarness Cloud.
+"""Your other computers in Desktop, against a real local Pengby Cloud.
 
   HAARNESS_REMOTE_E2E=1 HAARNESS_CLOUD_API_URL=http://127.0.0.1:19080 \
     scripts/test-remote-hosts-live.py [state-folder]
 
-HAARNESS_BIN picks the binary (default target/debug/haarness). The Cloud must
+HAARNESS_BIN picks the binary (default target/debug/pengby). The Cloud must
 be a local one with the fixture identity provider (its native dev stack): the
 script signs one fixture user in four times with the device flow, approving
 each code with the user's web session, so no credential is typed or printed.
@@ -26,13 +26,13 @@ Writes secret-free notes and the Desktop screenshots under the state folder.
 
 import http.cookiejar, json, os, pathlib, re, shutil, subprocess, sys, time
 import urllib.error, urllib.parse, urllib.request
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 assert os.environ.get("HAARNESS_REMOTE_E2E") == "1", "Set HAARNESS_REMOTE_E2E=1"
 API = os.environ["HAARNESS_CLOUD_API_URL"].rstrip("/")
 assert urllib.parse.urlsplit(API).hostname in ("127.0.0.1", "localhost"), "Only a local test Cloud is allowed"
 REPO = pathlib.Path(__file__).resolve().parents[1]
-BIN = str(pathlib.Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve())
+BIN = str(pathlib.Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve())
 ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else REPO / "target" / f"remote-hosts-e2e-{os.getpid()}").resolve()
 CONFIG = '[defaults]\nprovider="echo"\nmodel="echo-1"\n[lsp]\nenabled=false\n'
 HINT = f"remote-hosts-{os.getpid()}"

@@ -1,6 +1,7 @@
+import { setting, settingPair } from "../environment";
 import { app, shell } from "electron";
 import { spawn, type ChildProcess } from "node:child_process";
-import { Haarness, type ServerAuth } from "@haarness/sdk";
+import { Pengby, type ServerAuth } from "@haarness/sdk";
 import { executable, environment, invoke, connections } from "./runtime";
 import type { Connection } from "../shared";
 import type { BillingState } from "../billing";
@@ -86,8 +87,8 @@ export async function accountLogin(
       binary,
       ["login", "--json", "--no-browser", ...(device ? ["--device"] : [])],
       {
-        // Settings → Devices in Cloud names the sign-in "Haarness Desktop on …".
-        env: { ...environment(), HAARNESS_LOGIN_APP: "desktop" },
+        // Settings → Devices in Cloud names the sign-in "Pengby Desktop on …".
+        env: { ...environment(), ...settingPair("PENGBY_LOGIN_APP", "desktop") },
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
       },
@@ -113,7 +114,7 @@ export async function accountLogin(
           const event = loginEvent(line);
           if (event?.type === "login") {
             progress({ url: event.url, code: event.code });
-            if (!process.env.HAARNESS_DESKTOP_TEST)
+            if (!setting("PENGBY_DESKTOP_TEST"))
               void shell.openExternal(event.url);
           } else if (event?.type === "complete") {
             // Signed in. The command may still spend a few seconds on the
@@ -145,13 +146,13 @@ export async function connectCloud(
 ): Promise<Connection> {
   const status = await accountRequest({ action: "status" });
   if (!status.loggedIn)
-    throw new Error("Sign in to Haarness to open this workspace.");
+    throw new Error("Sign in to Pengby to open this workspace.");
   if (
     expected?.cloudAccount &&
     (expected.cloudAccount !== status.selectedAccountId ||
       expected.cloudApiUrl !== status.apiUrl)
   )
-    throw new Error("Switch to this workspace’s Haarness account to open it.");
+    throw new Error("Switch to this workspace’s Pengby account to open it.");
   const metadata = await accountRequest({ action: "workspace", id: workspace });
   const attachAction = "workspace-attach";
   let ticket = await accountRequest({ action: attachAction, id: workspace });
@@ -182,7 +183,7 @@ export async function connectCloud(
   // Cloud sessions before the rename say `cloud-session:`), so its chats'
   // drafts and layout stay with it.
   const id = expected?.id ?? `cloud:${status.apiUrl}:${status.selectedAccountId}:${metadata.id ?? workspace}`;
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: url.href,
     resolveAuth,
     timeoutMs: 30_000,

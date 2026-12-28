@@ -101,10 +101,7 @@ impl ServerHandle {
         } else {
             Ok(())
         };
-        let turn_result = self
-            .runtime
-            .interrupt_active_turns("Haarness stopped")
-            .await;
+        let turn_result = self.runtime.interrupt_active_turns("Pengby stopped").await;
         if let Ok(count) = &turn_result
             && *count > 0
         {
@@ -359,7 +356,7 @@ pub async fn serve_with_access(
         .route("/turns/{id}", get(get_turn))
         .route("/turns/{id}/interrupt", post(interrupt_turn))
         .route("/turns/{id}/wait", get(wait_turn))
-        // Internal: between Haarness's own programs, and left out of the SDKs.
+        // Internal: between Pengby's own programs, and left out of the SDKs.
         .route("/host/forwarding", get(forwarding_key))
         .route("/permissions", get(list_permissions))
         .route("/permissions/{id}", post(reply_permission))
@@ -452,7 +449,7 @@ impl opentelemetry::propagation::Extractor for HeaderExtractor<'_> {
 
 /// Reads a client repeats every few milliseconds while it waits on a turn.
 /// Their spans are debug-level, so the default trace filter leaves them out
-/// instead of turning every `haarness run` into thousands of one-span traces.
+/// instead of turning every `pengby run` into thousands of one-span traces.
 fn polling_route(method: &axum::http::Method, route: Option<&str>) -> bool {
     method == axum::http::Method::GET
         && matches!(
@@ -847,7 +844,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
     let (default_provider, default_model) = state.runtime.model_defaults();
     Json(ServerInfo {
         default_agent: state.runtime.agent_default(),
-        name: "haarness".into(),
+        name: haarness_protocol::brand::SERVER_NAME.into(),
         version: env!("CARGO_PKG_VERSION").into(),
         schema_version: SCHEMA_VERSION.into(),
         server_instance_id: state.runtime.events().server_instance_id(),
@@ -1049,7 +1046,7 @@ async fn open_workspace(
         .map_err(workspace_api_error)?;
     Ok(Json(WorkspaceOperationResponse {
         message: format!(
-            "workspace selected; attach or launch Haarness with --workspace '{}'",
+            "workspace selected; attach or launch Pengby with --workspace '{}'",
             workspace.path
         ),
         workspace,
@@ -2967,7 +2964,7 @@ async fn manage_resource(
         haarness_core::CoreError::Tool("Client management is unavailable on this server".into())
     })?;
     // Computer use takes more reach for agents only from a person, and only a person ends their own pause: say whether
-    // a change came from a program Haarness started (an agent's command, or a program it put in the background). Reads
+    // a change came from a program Pengby started (an agent's command, or a program it put in the background). Reads
     // skip the look at the process table.
     if resource == "computer-use"
         && matches!(
@@ -3761,7 +3758,13 @@ impl IntoResponse for ApiFailure {
                     (axum::http::header::CONNECTION, "close"),
                     (
                         axum::http::HeaderName::from_static(
-                            crate::request_origin::UNKNOWN_SENDER_HEADER,
+                            crate::request_origin::UNKNOWN_SENDER_HEADERS[0],
+                        ),
+                        "1",
+                    ),
+                    (
+                        axum::http::HeaderName::from_static(
+                            crate::request_origin::UNKNOWN_SENDER_HEADERS[1],
                         ),
                         "1",
                     ),
@@ -3914,7 +3917,7 @@ mod failure_tests {
         let body = message(ApiFailure::from(error)).await;
         assert_eq!(
             body["message"],
-            "Haarness is shutting down. Send it again in a moment."
+            "Pengby is shutting down. Send it again in a moment."
         );
         assert_eq!(body["details"]["reason"], "server_stopping");
     }

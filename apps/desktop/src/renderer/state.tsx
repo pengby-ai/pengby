@@ -176,7 +176,7 @@ interface State extends Live {
   connect: { provider?: string; onboarding?: boolean } | null;
   /** The `/remote-control` dialog, when open, and what it was asked to do. */
   remoteControl: { action: RemoteAction } | null;
-  /** Whether each chat is shared through Haarness Cloud, by session key. */
+  /** Whether each chat is shared through Pengby Cloud, by session key. */
   remoteShares: Record<string, RemoteShare>;
   memoryOpen: boolean;
   settingsTarget: string | null;
@@ -1248,7 +1248,7 @@ function createApp(saved?: Preferences) {
    * This computer is followed from launch when work may be going on there:
    * its daemon runs (read from its own record, so nothing starts for the
    * answer), or one of its chats was running or waiting for an answer when
-   * Haarness last quit. Otherwise its daemon waits until it is used.
+   * Pengby last quit. Otherwise its daemon waits until it is used.
    */
   async function followHomeAtLaunch() {
     const [running, busy] = await Promise.all([
@@ -1718,7 +1718,7 @@ function createApp(saved?: Preferences) {
             return (
               !!current &&
               current.checkout?.exists !== false &&
-              // Another computer is reached through Haarness Cloud: only
+              // Another computer is reached through Pengby Cloud: only
               // while it is the server shown, never in the background.
               (!current.remoteHost || serverKey(current) === state.activeServer) &&
               // This computer's chats show from its cache until it is used:
@@ -1890,7 +1890,7 @@ function createApp(saved?: Preferences) {
     return pending;
   }
   /** Whether the message of draft `key` goes to another of your computers,
-   * through Haarness Cloud's relay, which carries less than a server here
+   * through Pengby Cloud's relay, which carries less than a server here
    * takes. */
   function relayedDraft(key: string) {
     if (key.startsWith("new:")) return !!project()?.remoteHost;
@@ -1960,7 +1960,7 @@ function createApp(saved?: Preferences) {
     setContexts((values) => ({ ...values, [key]: items }));
     const { kept, dropped } = keptContext(items);
     if (dropped.some((id) => !unkept.has(id)))
-      notify(t("This paste is sent with your message, but it is too large to keep if Haarness reloads."));
+      notify(t("This paste is sent with your message, but it is too large to keep if Pengby reloads."));
     for (const id of dropped) unkept.add(id);
     await window.haarness.storage("prompt-context:v1:" + key, kept);
   }

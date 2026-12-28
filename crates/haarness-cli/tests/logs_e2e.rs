@@ -1,4 +1,4 @@
-//! `haarness logs` belongs to the data folder, not to a project: Desktop runs
+//! `pengby logs` belongs to the data folder, not to a project: Desktop runs
 //! it from the home folder and the TUI from wherever it started, so it must
 //! never register the folder it runs in as a workspace (nor migrate a
 //! pre-workspace database into it), and it must work from a folder that has
@@ -19,7 +19,7 @@ impl Drop for TestDirectory {
 }
 
 fn haarness(data: &Path, cwd: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_haarness"))
+    Command::new(env!("CARGO_BIN_EXE_pengby"))
         .arg("--data-dir")
         .arg(data)
         .args(args)
@@ -76,7 +76,7 @@ fn logs_commands_register_no_workspace_and_run_from_a_deleted_folder() {
     #[cfg(unix)]
     {
         // A TUI whose folder was deleted still reads its logs: the shell enters
-        // the folder, removes it, and runs `haarness` from inside it.
+        // the folder, removes it, and runs `pengby` from inside it.
         let gone = root.0.join("gone");
         std::fs::create_dir_all(&gone).unwrap();
         let mut command = Command::new("/bin/sh");
@@ -85,7 +85,7 @@ fn logs_commands_register_no_workspace_and_run_from_a_deleted_folder() {
             .arg(r#"cd "$1" && rmdir "$1" && exec "$2" --data-dir "$3" logs level --json"#)
             .arg("sh")
             .arg(&gone)
-            .arg(env!("CARGO_BIN_EXE_haarness"))
+            .arg(env!("CARGO_BIN_EXE_pengby"))
             .arg(&data)
             .env_clear()
             .envs(windows_env())

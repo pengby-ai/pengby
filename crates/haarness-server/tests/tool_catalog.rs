@@ -1361,7 +1361,7 @@ fn scripted_runtime(
     )
 }
 
-/// A tool the model loaded stays in the chat's tool list after Haarness
+/// A tool the model loaded stays in the chat's tool list after Pengby
 /// restarts and in a fork of the chat: the list (which opens the cached
 /// prompt) is the one the chat had, and a call of the tool runs at once
 /// instead of being refused as deferred.

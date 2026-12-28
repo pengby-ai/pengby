@@ -54,7 +54,7 @@ try:
 
     def attach():
         run("tmux", "new-session", "-d", "-x", "170", "-y", "45", "-s", session, command)
-        until(lambda: "h a a r n e s s" in pane(), "TUI did not attach")
+        until(lambda: "p e n g b y" in pane(), "TUI did not attach")
 
     def pane():
         return run("tmux", "capture-pane", "-p", "-t", session)

@@ -1,9 +1,9 @@
 //! Opt-in OpenTelemetry trace export (docs/OBSERVABILITY.md).
 //!
 //! Configuration follows the standard OTLP exporter and SDK environment
-//! variables. A value Haarness cannot use is reported and ignored, never fatal:
+//! variables. A value Pengby cannot use is reported and ignored, never fatal:
 //! a shell that sets `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` for another tool must
-//! still run every `haarness` command.
+//! still run every `pengby` command.
 
 use std::sync::{Mutex, OnceLock};
 
@@ -207,7 +207,7 @@ fn sampler(notices: &mut Vec<String>) -> Sampler {
 }
 
 /// `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` are read by the SDK's
-/// default detectors; `haarness` is only the fallback service name.
+/// default detectors; `pengby` is only the fallback service name.
 fn resource(role: ProcessRole) -> Resource {
     let named = std::env::var("OTEL_SERVICE_NAME").is_ok_and(|value| !value.trim().is_empty())
         || std::env::var("OTEL_RESOURCE_ATTRIBUTES").is_ok_and(|value| {
@@ -252,7 +252,7 @@ fn propagator(notices: &mut Vec<String>) -> TextMapCompositePropagator {
             "baggage" => propagators.push(Box::new(BaggagePropagator::new())),
             "none" => {}
             other => notices.push(format!(
-                "OTEL_PROPAGATORS value {} is not supported; Haarness propagates tracecontext and baggage",
+                "OTEL_PROPAGATORS value {} is not supported; Pengby propagates tracecontext and baggage",
                 shorten(other)
             )),
         }

@@ -1,5 +1,5 @@
 /**
- * Settings › Browser › Chrome, the "Use Chrome with Haarness" dialog, and the
+ * Settings › Browser › Chrome, the "Use Chrome with Pengby" dialog, and the
  * explicit Chrome approval dock.
  *
  * Two kinds of test live here:
@@ -7,7 +7,7 @@
  *   reason, where the server lacks `browser-extension.v1`), search finds
  *   them, and a stubbed Desktop bridge drives status, setup and the site
  *   table without a real Chrome.
- * - Tests marked "[Chrome server]" drive a fake Haarness for Chrome host over
+ * - Tests marked "[Chrome server]" drive a fake Pengby for Chrome host over
  *   the real extension endpoint (`/v1/browser/extension/host?version=1`, bearer
  *   token, no Origin). They skip themselves on a server without
  *   `browser-extension.v1` and run once the server side is integrated.
@@ -27,20 +27,20 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { WebSocket } from "ws";
-import { Haarness, type PendingPermissionInfo, type Thread } from "@haarness/sdk";
+import { Pengby, type PendingPermissionInfo, type Thread } from "@haarness/sdk";
 import { stopChatHome } from "./fixtures/chat-home";
 
 let app: ElectronApplication, page: Page, temporary: string, site: Server, siteURL: string;
 let env: Record<string, string>,
   endpoint: { url: string; token: string },
-  client: Haarness,
+  client: Pengby,
   thread: Thread,
   connection: string,
   directory: string,
   chromeServer = false;
 const errors: string[] = [];
 const evidence = process.env.HAARNESS_BROWSER_EVIDENCE;
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const chromeTitles = settingsControls
   .filter(([section, title]) => section === "browser" && /Chrome|agent tabs/.test(title))
   .map(([, title]) => title);
@@ -68,7 +68,7 @@ test.beforeAll(async () => {
   await mkdir(env.HAARNESS_BROWSER_EXTENSION_DIR, { recursive: true });
   await writeFile(
     join(env.HAARNESS_BROWSER_EXTENSION_DIR, "manifest.json"),
-    JSON.stringify({ manifest_version: 3, name: "Haarness", version: "0.1.1.1", version_name: "0.1.1-preview.1" }),
+    JSON.stringify({ manifest_version: 3, name: "Pengby", version: "0.1.1.1", version_name: "0.1.1-preview.1" }),
   );
   directory = join(temporary, "chrome-project");
   await mkdir(join(directory, ".haarness"), { recursive: true });
@@ -113,7 +113,7 @@ test.beforeAll(async () => {
       timeout: 30000,
     }),
   );
-  client = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  client = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   chromeServer = (await client.info()).capabilities.includes("browser-extension.v1");
   connection = "local:" + directory;
   thread = await client.createThread({ title: "Chrome chat", provider: "echo", model: "echo-1" });
@@ -237,7 +237,7 @@ async function installBridgeStub() {
         result.value = { ...result.value, data: { ...result.value.data, chrome: current.view } };
       return result;
     });
-    // Without the stub, setup runs the real `haarness browser setup --json`
+    // Without the stub, setup runs the real `pengby browser setup --json`
     // (into HAARNESS_BROWSER_MANIFEST_DIR, never the user's own Chrome).
     const setup = handlers.get("haarness:chromeSetup")!;
     handlers.set("haarness:chromeSetup", async (event, ...args) => {
@@ -331,7 +331,7 @@ async function reload() {
 
 // ---------------------------------------------------------------- helpers
 const settings = () => page.getByRole("dialog", { name: "Settings", exact: true });
-const setupDialog = () => page.getByRole("dialog", { name: "Use Chrome with Haarness", exact: true });
+const setupDialog = () => page.getByRole("dialog", { name: "Use Chrome with Pengby", exact: true });
 async function openSettings(section = "Browser") {
   if (!(await settings().count()))
     await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -353,7 +353,7 @@ async function globalFind(query: string, title: string) {
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].webContents.send("haarness:event", { kind: "menu", data: "palette" });
   });
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill(query);
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill(query);
   await page.getByRole("option", { name: title, exact: true }).click();
 }
 async function noHorizontalOverflow() {
@@ -385,7 +385,7 @@ test("Chrome rows always render and explain why they are disabled on a server wi
     await expect(setup).toBeEnabled();
   } else {
     await expect(content).toContainText(
-      "This project’s Haarness server can’t use Chrome. Update Haarness, then reopen the project.",
+      "This project’s Pengby server can’t use Chrome. Update Pengby, then reopen the project.",
     );
     await expect(content.locator('[data-setting="Chrome"]')).toContainText("Not available");
     await expect(toggle).toBeDisabled();
@@ -429,7 +429,7 @@ test("Chrome settings are found from Settings search and global search, by name 
 
 // ------------------------------------------------- stubbed Desktop bridge
 test("with Chrome support, the status follows connected browsers and setup walks through three live steps", async () => {
-  await startStub({ setup: { ok: false, error: "Haarness could not write Chrome's native host manifest." } });
+  await startStub({ setup: { ok: false, error: "Pengby could not write Chrome's native host manifest." } });
   await openSettings();
   const row = settings().locator('[data-setting="Chrome"]');
   await expect(row).toContainText("Not connected");
@@ -439,7 +439,7 @@ test("with Chrome support, the status follows connected browsers and setup walks
   await expect(setupDialog().getByRole("alert")).toContainText("native host manifest");
   await stub({ setup: { ok: true, value: setupReport } });
   await setupDialog().getByRole("button", { name: "Try again", exact: true }).click();
-  await expect(setupDialog()).toContainText("Haarness is registered with:");
+  await expect(setupDialog()).toContainText("Pengby is registered with:");
   await expect(setupDialog().locator(".chrome-browsers")).toContainText("Google Chrome");
   await expect(setupDialog().locator(".chrome-browsers")).toContainText("Snap's Chromium");
   expect((await fake()).setupCalls).toBe(2);
@@ -449,7 +449,7 @@ test("with Chrome support, the status follows connected browsers and setup walks
   await expect(steps).toContainText("Turn on Developer mode, and keep it on.");
   await expect(steps.locator("code").nth(1)).toHaveText(setupReport.extension.path);
   await expect(steps.locator("kbd")).toHaveText(process.platform === "darwin" ? "⌘⇧G" : "Ctrl+L");
-  await expect(steps).toContainText("Pin Haarness to the toolbar.");
+  await expect(steps).toContainText("Pin Pengby to the toolbar.");
   await expect(setupDialog().getByRole("button", { name: "Copy page address", exact: true })).toBeVisible();
   await expect(setupDialog().getByRole("button", { name: "Copy folder path", exact: true })).toBeVisible();
   await setupDialog()
@@ -475,7 +475,7 @@ test("with Chrome support, the status follows connected browsers and setup walks
   await stub({ hosts: [chromeHost()] });
   await expect(setupDialog()).toContainText("Connected to Google Chrome");
   await expect(setupDialog()).toContainText("Try it: ask an agent to open a website in Chrome.");
-  await expect(setupDialog()).toContainText("Haarness for Chrome is installed.");
+  await expect(setupDialog()).toContainText("Pengby for Chrome is installed.");
   await snap("chrome-setup-connected.png", setupDialog());
   await setupDialog().getByRole("button", { name: "Done", exact: true }).click();
   await expect(setupDialog()).toHaveCount(0);
@@ -589,7 +589,7 @@ test("the Chrome section and setup read right to left in Arabic, with paths kept
   ).toBe(true);
   await snap("chrome-settings-ar.png", pane);
   await row.getByRole("button").click();
-  const dialog = page.getByRole("dialog", { name: "استخدام Chrome مع Haarness", exact: true });
+  const dialog = page.getByRole("dialog", { name: "استخدام Chrome مع Pengby", exact: true });
   await expect(dialog.locator(".chrome-substeps code").nth(1)).toHaveText(setupReport.extension.path);
   expect(
     await dialog
@@ -694,19 +694,19 @@ test("setup with nothing to add says so once, in Desktop's own words", async () 
         ...setupReport,
         extension: null,
         warnings: [
-          "Haarness for Chrome is not included in this installation. Set it up from Haarness Desktop (Settings → Browser → Chrome).",
-          "A separate Haarness data folder is in use (/tmp/x), so Chrome will work with that folder's projects only.",
+          "Pengby for Chrome is not included in this installation. Set it up from Pengby Desktop (Settings → Browser → Chrome).",
+          "A separate Pengby data folder is in use (/tmp/x), so Chrome will work with that folder's projects only.",
         ],
       },
     },
   });
   await openSettings();
   await settings().getByRole("button", { name: "Set up Chrome…", exact: true }).click();
-  await expect(setupDialog()).toContainText("This Haarness installation doesn’t include Haarness for Chrome.");
+  await expect(setupDialog()).toContainText("This Pengby installation doesn’t include Pengby for Chrome.");
   await expect(setupDialog()).not.toContainText("is not included in this installation");
   // Other notes from the command still show.
   await expect(setupDialog().locator(".chrome-warning")).toHaveText([
-    "A separate Haarness data folder is in use (/tmp/x), so Chrome will work with that folder's projects only.",
+    "A separate Pengby data folder is in use (/tmp/x), so Chrome will work with that folder's projects only.",
   ]);
   await setupDialog().getByRole("button", { name: "Close", exact: true }).click();
   await expect(setupDialog()).toHaveCount(0);
@@ -799,7 +799,7 @@ test("an explicit Chrome request docks as Allow in Chrome and Desktop's own Auto
 });
 
 // ------------------------------------------------------- [Chrome server]
-/** A fake Haarness for Chrome host on the real extension endpoint. */
+/** A fake Pengby for Chrome host on the real extension endpoint. */
 async function fakeExtension(name = "Google Chrome") {
   const url = endpoint.url.replace(/^http/, "ws") + "/v1/browser/extension/host?version=1";
   // `ws` sends no Origin header unless asked to, like Chrome's native host.
@@ -893,7 +893,7 @@ async function fakeExtension(name = "Google Chrome") {
   };
 }
 async function chromeTool(name: string, args: object, chat = thread) {
-  const sdk = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  const sdk = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   try {
     return await sdk.callBrowserTool(chat.id, { name: "browser_" + name, arguments: args as any }, { timeoutMs: 90_000 });
   } finally {
@@ -1008,7 +1008,7 @@ test("[Chrome server] the Chrome row follows the real host: paused, stopped, bac
       (error: unknown) => ({ isError: true, output: String(error) }),
     );
     expect(refused.isError).toBe(true);
-    expect(refused.output).toContain("The user paused Haarness in Chrome.");
+    expect(refused.output).toContain("The user paused Pengby in Chrome.");
     extension.status({ stopped: true });
     await expect(row).toContainText("Stopped in Chrome", later);
     extension.status({});
@@ -1033,7 +1033,7 @@ test("[Chrome server] the Chrome row follows the real host: paused, stopped, bac
 
 test("[Chrome server] Chrome rows write browser.chrome to the global file, and a project can only tighten them", async () => {
   test.skip(!chromeServer, "Needs a server with browser-extension.v1; runs once the server side is integrated.");
-  const globalFile = join(temporary, "state", "config", "haarness.json");
+  const globalFile = join(temporary, "state", "config", "pengby.json");
   const projectFile = join(directory, ".haarness", "haarness.json");
   const readGlobal = async () =>
     JSON.parse(await readFile(globalFile, "utf8").catch(() => "{}")) as { browser?: { chrome?: ChromeSettings } };
@@ -1196,7 +1196,7 @@ test("[Chrome server] a real Chrome gate docks as Allow in Chrome, and neither s
   expect(errors).toEqual([]);
 });
 
-test("[real setup] the setup dialog runs haarness browser setup into a test profile, never the user's Chrome", async () => {
+test("[real setup] the setup dialog runs pengby browser setup into a test profile, never the user's Chrome", async () => {
   test.skip(!chromeServer, "Needs a server with browser-extension.v1; runs once the server side is integrated.");
   test.setTimeout(180000);
   const manifestDir = env.HAARNESS_BROWSER_MANIFEST_DIR;
@@ -1238,14 +1238,14 @@ test("[real setup] the setup dialog runs haarness browser setup into a test prof
   });
   expect(await readFile(join(data, "haarness-browser-host"), "utf8")).toContain(`'${binary}' browser native-host`);
   // Step 2 leads to the extension's Chrome Web Store page, in place of the steps that load a folder by hand.
-  await expect(setupDialog()).toContainText("Add Haarness for Chrome from the Chrome Web Store, then pin it to the toolbar.");
+  await expect(setupDialog()).toContainText("Add Pengby for Chrome from the Chrome Web Store, then pin it to the toolbar.");
   await expect(setupDialog().locator(".chrome-substeps")).toHaveCount(0);
   await setupDialog().getByRole("button", { name: "Open Chrome Web Store", exact: true }).click();
   await expect
     .poll(() => app.evaluate(() => (globalThis as any).opened))
     .toEqual(["https://chromewebstore.google.com/detail/haarness/coiilnhkjenilclbmdkmommknamllbde"]);
   // The extension is copied beside the wrapper all the same, for whoever loads it by hand; only that folder is revealed.
-  const folder = join(data, "Haarness for Chrome");
+  const folder = join(data, "Pengby for Chrome");
   expect(JSON.parse(await readFile(join(folder, "manifest.json"), "utf8")).version_name).toBe("0.1.1-preview.1");
   await page.evaluate(() => window.haarness.chromeReveal());
   expect(await app.evaluate(() => (globalThis as any).revealed)).toEqual([folder]);
@@ -1269,7 +1269,7 @@ test("[real setup] the setup dialog runs haarness browser setup into a test prof
   expect(errors).toEqual([]);
 });
 
-/** Haarness's host manifest in every real browser profile on this computer:
+/** Pengby's host manifest in every real browser profile on this computer:
  * whether it exists and when it last changed. Tests must leave these alone. */
 async function realRegistrations() {
   const roots =

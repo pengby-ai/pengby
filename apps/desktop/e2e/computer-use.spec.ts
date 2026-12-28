@@ -12,15 +12,15 @@ import { mkdtemp, mkdir, readFile, writeFile, realpath, rm } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { Haarness, type PendingPermissionInfo, type Thread } from "@haarness/sdk";
+import { Pengby, type PendingPermissionInfo, type Thread } from "@haarness/sdk";
 import { stopChatHome } from "./fixtures/chat-home";
 import type { ComputerUseStatus } from "../src/renderer/computer-use";
 
 let app: ElectronApplication, page: Page, temporary: string;
-let env: Record<string, string>, client: Haarness, thread: Thread, directory: string;
+let env: Record<string, string>, client: Pengby, thread: Thread, directory: string;
 const errors: string[] = [];
 const evidence = process.env.HAARNESS_COMPUTER_EVIDENCE;
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 /** The stand-in for the Mac helper the computer use runtime tests use: it answers as the helper would and never
  * touches the screen. A live run uses the real one. */
 const standIn = resolve("../../crates/haarness-computer/tests/fake-helper.py");
@@ -99,7 +99,7 @@ test.beforeAll(async () => {
       timeout: 30000,
     }),
   );
-  client = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  client = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   thread = await client.createThread({ title: "Mac chat", provider: "echo", model: "echo-1" });
   await page.getByRole("button", { name: thread.title, exact: true }).click();
 });
@@ -223,7 +223,7 @@ const noHorizontalOverflow = async () =>
   expect(await settings().locator(".settings-content").evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 
 test("the bar's words reach the server in the interface language as soon as Desktop connects", async () => {
-  await expect.poll(async () => (await fake()).calls.find((call) => call.action === "words")?.bar?.usingApp).toBe("Haarness is working in %@");
+  await expect.poll(async () => (await fake()).calls.find((call) => call.action === "words")?.bar?.usingApp).toBe("Pengby is working in %@");
   const words = (await fake()).calls.find((call) => call.action === "words")!.bar;
   expect(Object.keys(words).sort()).toEqual(["pause", "paused", "resume", "stop", "stopHint", "usingApp", "usingMac"]);
   expect(words.stop).toBe("Stop");
@@ -232,7 +232,7 @@ test("the bar's words reach the server in the interface language as soon as Desk
 test("a server without computer use says so in one quiet line", async () => {
   await stub({ status: status({ supported: false }) });
   await openComputerUse();
-  await expect(settings().getByTestId("computer-use-unavailable")).toHaveText("Computer use needs macOS and a build of Haarness that includes it.");
+  await expect(settings().getByTestId("computer-use-unavailable")).toHaveText("Computer use needs macOS and a build of Pengby that includes it.");
   await expect(settings().getByRole("switch")).toHaveCount(0);
   await closeSettings();
 });
@@ -258,7 +258,7 @@ test("switching on takes one click, with nothing to read or agree to first", asy
   // Arabic and back), so the server always has them.
   const calls = (await fake()).calls;
   for (const call of calls) expect(call.bar?.usingMac).toBeTruthy();
-  expect(calls.at(-1)?.bar?.usingMac).toBe("Haarness is working on this Mac");
+  expect(calls.at(-1)?.bar?.usingMac).toBe("Pengby is working on this Mac");
   await expect(
     pane.getByText("While an agent works, a strip along the top edge of the screen shows the app in use, with Pause and Stop. Esc also stops it while it acts in the frontmost app.", { exact: true }),
   ).toBeVisible();
@@ -293,7 +293,7 @@ test("against a server that still asks for terms, the switch accepts them on the
 test("macOS permissions name the app macOS asks about; the first click prompts, later ones open System Settings", async () => {
   await stub({ calls: [] });
   const pane = settings().locator(".computer-use-settings");
-  await expect(pane.getByText("macOS asks for these for Terminal, the app Haarness runs in. Everything started from it shares them.", { exact: true })).toBeVisible();
+  await expect(pane.getByText("macOS asks for these for Terminal, the app Pengby runs in. Everything started from it shares them.", { exact: true })).toBeVisible();
   const accessibility = settings().locator('[data-setting="Accessibility"]');
   const screen = settings().locator('[data-setting="Screen Recording"]');
   await expect(accessibility).toContainText("Not allowed");
@@ -306,9 +306,9 @@ test("macOS permissions name the app macOS asks about; the first click prompts, 
   await expect(accessibility).toContainText("Allowed", { timeout: 8000 });
   await expect(screen).toContainText("Allowed");
   await expect(accessibility.getByRole("button")).toHaveCount(0);
-  // Desktop's own server: macOS asks about Haarness itself.
-  await stub({ status: { ...(await fake()).status, host: { bundle: "dev.haarness.desktop", name: "Haarness", haarness: true } } });
-  await expect(pane.getByText("macOS asks for these for Haarness.", { exact: true })).toBeVisible({ timeout: 8000 });
+  // Desktop's own server: macOS asks about Pengby itself.
+  await stub({ status: { ...(await fake()).status, host: { bundle: "dev.haarness.desktop", name: "Pengby", haarness: true } } });
+  await expect(pane.getByText("macOS asks for these for Pengby.", { exact: true })).toBeVisible({ timeout: 8000 });
   await stub({ status: { ...(await fake()).status, console: false } });
   await expect(pane.getByText("This Mac's screen belongs to another signed-in user, so agents can't use it from this account.", { exact: true })).toBeVisible({ timeout: 8000 });
   await stub({ status: { ...(await fake()).status, console: true } });
@@ -349,7 +349,7 @@ test("app rules are added, changed and removed, and a bad identifier is refused 
   await rules.getByRole("button", { name: "Add app", exact: true }).click();
   await expect(rules.locator(".computer-app-list li")).toHaveCount(2);
   await expect(rules.locator(".computer-apps-head p")).toHaveText(
-    "Password managers and Haarness itself are never used, and agents never type into terminals. In Auto, apps set to ask every time still ask you.",
+    "Password managers and Pengby itself are never used, and agents never type into terminals. In Auto, apps set to ask every time still ask you.",
   );
   await look("computer-use-settings", dialog);
   await openComputerUse();
@@ -538,7 +538,7 @@ test("typing shows its text, and a whole-screen look says what goes to the model
   await showPermissions([request(screen, { kind: "screen", action: "screen", summary: "Look at every app's windows" })]);
   await expect(dock.locator(".computer-approval-summary")).toHaveText("Look at every app's windows", { timeout: 10000 });
   await expect(dock.locator(".computer-approval-note")).toHaveText(
-    "Everything open on screen, apart from password managers and Haarness, goes to the model.",
+    "Everything open on screen, apart from password managers and Pengby, goes to the model.",
   );
   await expect(dock.locator(".prompt-actions").getByRole("button")).toHaveText(["Deny", "Allow once", "Allow in this chat"]);
   await dock.getByRole("button", { name: "Allow once", exact: true }).click();

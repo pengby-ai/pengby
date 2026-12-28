@@ -55,12 +55,12 @@ test("only an ordinary first word takes a capital", () => {
 test("a status without a sentence reads as what to do, in the same words as the phones", () => {
   const bare = (status: number) => new ApiError(status, "http_error", `HTTP ${status}`, false, "");
   assert.deepEqual(errorText(bare(502)), {
-    title: "Haarness isn't answering",
+    title: "Pengby isn't answering",
     message: "Try again in a moment.",
     detail: "HTTP 502",
     known: true,
   });
-  for (const status of [503, 504]) assert.equal(errorText(bare(status)).title, "Haarness isn't answering");
+  for (const status of [503, 504]) assert.equal(errorText(bare(status)).title, "Pengby isn't answering");
   assert.equal(errorText(bare(500)).message, "Something went wrong on our side. Try again in a moment.");
   assert.equal(errorText(bare(408)).message, "This took too long. Try again in a moment.");
   assert.equal(errorText(bare(429)).message, "Too many requests. Wait a moment, then try again.");
@@ -80,8 +80,8 @@ test("a status without a sentence reads as what to do, in the same words as the 
   });
   // A reason phrase, a status line or a proxy's page is no sentence either.
   for (const said of ["Bad Gateway", "502 Bad Gateway", "bad gateway", "HTTP/1.1 502 Bad Gateway", "<html><body><h1>502 Bad Gateway</h1></body></html>"])
-    assert.equal(errorText(new ApiError(502, "http_error", said, false, said)).title, "Haarness isn't answering", said);
-  assert.equal(errorText("Gateway Time-out").title, "Haarness isn't answering");
+    assert.equal(errorText(new ApiError(502, "http_error", said, false, said)).title, "Pengby isn't answering", said);
+  assert.equal(errorText("Gateway Time-out").title, "Pengby isn't answering");
   assert.equal(errorText("Error: HTTP 404").message, "This is no longer available. It may have been removed.");
   // A server's own sentence is still the server's, whatever its status.
   assert.deepEqual(errorText(new ApiError(502, "provider_error", "tool error: the model is overloaded", true, null)), {
@@ -92,37 +92,37 @@ test("a status without a sentence reads as what to do, in the same words as the 
 });
 
 test("another computer that could not answer, or cannot be reached, says so", () => {
-  const computer = ["Your computer couldn't answer", "Check that Haarness is open and up to date on it, then try again."];
+  const computer = ["Your computer couldn't answer", "Check that Pengby is open and up to date on it, then try again."];
   const said = (error: unknown, relay = false) => {
     const text = errorText(error, { relay });
     return [text.title, text.message];
   };
   assert.deepEqual(said(new ApiError(502, "bad_gateway", "Your computer could not complete this request.", true, null)), computer);
   assert.deepEqual(
-    said(new ApiError(502, "project_server_unavailable", "This project's Haarness server is not reachable", true, null)),
+    said(new ApiError(502, "project_server_unavailable", "This project's Pengby server is not reachable", true, null)),
     computer,
   );
-  // A bare 5xx through Cloud's relay is the computer's, elsewhere Haarness's.
+  // A bare 5xx through Cloud's relay is the computer's, elsewhere Pengby's.
   assert.deepEqual(said(new ApiError(502, "http_error", "HTTP 502", false, ""), true), computer);
   assert.deepEqual(said(new ApiError(504, "http_error", "Gateway Timeout", false, "Gateway Timeout"), true), computer);
   const offline = new ApiError(409, "conflict", "Remote host is offline or its connection changed. Reconnect and check the current state before retrying.", false, null);
-  assert.deepEqual(said(offline), ["Your computer isn't reachable", "Open Haarness on it, then try again."]);
-  assert.deepEqual(said(new Error(offline.message)), ["Your computer isn't reachable", "Open Haarness on it, then try again."]);
-  assert.deepEqual(said(new ApiError(409, "remote_offline", "", false, null)), ["Your computer isn't reachable", "Open Haarness on it, then try again."]);
+  assert.deepEqual(said(offline), ["Your computer isn't reachable", "Open Pengby on it, then try again."]);
+  assert.deepEqual(said(new Error(offline.message)), ["Your computer isn't reachable", "Open Pengby on it, then try again."]);
+  assert.deepEqual(said(new ApiError(409, "remote_offline", "", false, null)), ["Your computer isn't reachable", "Open Pengby on it, then try again."]);
 });
 
 test("transport failures and timeouts get plain copy; the cause is kept for the log", () => {
-  const refused = new TransportError("Haarness request failed", {
+  const refused = new TransportError("Pengby request failed", {
     cause: new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:4242"), { code: "ECONNREFUSED" }) }),
   });
-  // A server on this computer that takes no connection is Haarness's.
-  assert.deepEqual([errorText(refused).title, errorText(refused).message], ["Haarness isn't answering", "Try again in a moment."]);
-  assert.match(failureDetail(refused), /TransportError · Haarness request failed · TypeError · fetch failed · .*ECONNREFUSED/);
-  const away = new TransportError("Haarness request failed", {
-    cause: new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND api.haarness.ai"), { code: "ENOTFOUND" }) }),
+  // A server on this computer that takes no connection is Pengby's.
+  assert.deepEqual([errorText(refused).title, errorText(refused).message], ["Pengby isn't answering", "Try again in a moment."]);
+  assert.match(failureDetail(refused), /TransportError · Pengby request failed · TypeError · fetch failed · .*ECONNREFUSED/);
+  const away = new TransportError("Pengby request failed", {
+    cause: new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND api.pengby.com"), { code: "ENOTFOUND" }) }),
   });
   assert.deepEqual([errorText(away).title, errorText(away).message], ["Can't connect", "Check your internet connection and try again."]);
-  const slow = new TransportError("Haarness request failed", {
+  const slow = new TransportError("Pengby request failed", {
     cause: new TypeError("fetch failed", { cause: Object.assign(new Error("Connect Timeout Error"), { code: "UND_ERR_CONNECT_TIMEOUT" }) }),
   });
   const timeout = "This took too long. Check your connection, then try again.";
@@ -130,10 +130,10 @@ test("transport failures and timeouts get plain copy; the cause is kept for the 
   assert.equal(errorText(new DOMException("Request timed out", "TimeoutError")).message, timeout);
   assert.equal(errorText(new Error("The operation was aborted due to timeout")).message, timeout);
   assert.equal(errorText(new TransportError("The event stream sent nothing for 150 ms")).message, timeout);
-  for (const said of ["fetch failed", "Failed to fetch", "Haarness request failed", "error sending request for url (https://api.haarness.ai/v1/agents)"])
+  for (const said of ["fetch failed", "Failed to fetch", "Pengby request failed", "error sending request for url (https://api.pengby.com/v1/agents)"])
     assert.equal(errorText(said).title, "Can't connect", said);
-  assert.equal(errorText("error sending request for url (http://127.0.0.1:4242/v1/agents)").title, "Haarness isn't answering");
-  assert.equal(errorText(new TransportError("Server returned invalid JSON")).title, "Haarness isn't answering");
+  assert.equal(errorText("error sending request for url (http://127.0.0.1:4242/v1/agents)").title, "Pengby isn't answering");
+  assert.equal(errorText(new TransportError("Server returned invalid JSON")).title, "Pengby isn't answering");
 });
 
 test("a cancelled request is no failure", () => {
@@ -153,12 +153,12 @@ test("a cancelled request is no failure", () => {
 
 test("main hands the window copy only the error could choose, on one line", () => {
   const relayed = new ApiError(502, "http_error", "HTTP 502", false, "");
-  const line = "Your computer couldn't answer. Check that Haarness is open and up to date on it, then try again.";
+  const line = "Your computer couldn't answer. Check that Pengby is open and up to date on it, then try again.";
   assert.equal(failureMessage(relayed, { relay: true }), line);
   // The window reads the line back as its title and message.
   assert.deepEqual(errorText(new Error(line)), {
     title: "Your computer couldn't answer",
-    message: "Check that Haarness is open and up to date on it, then try again.",
+    message: "Check that Pengby is open and up to date on it, then try again.",
     known: true,
   });
   assert.equal(errorTextLine(errorText(new Error(line))), line);
@@ -234,10 +234,10 @@ test("a redo Undo has no copy for says why in the reader's words, with its file,
   assert.equal(failureMessage(top), "Something else entirely.");
 });
 test("a server shutting down asks for the message again in a moment, in the reader's words", () => {
-  const body = { code: "server_stopping", message: "Haarness is shutting down", retryable: true, details: { reason: "server_stopping" } };
-  const stopping = errorText(new ApiError(503, "server_stopping", "Haarness is shutting down", true, body));
-  assert.equal(stopping.message, "Haarness is shutting down. Send it again in a moment.");
+  const body = { code: "server_stopping", message: "Pengby is shutting down", retryable: true, details: { reason: "server_stopping" } };
+  const stopping = errorText(new ApiError(503, "server_stopping", "Pengby is shutting down", true, body));
+  assert.equal(stopping.message, "Pengby is shutting down. Send it again in a moment.");
   assert.equal(stopping.known, true);
   // As main hands it to the window, on one line.
-  assert.equal(failureMessage(new ApiError(503, "server_stopping", "Haarness is shutting down", true, body)), "Haarness is shutting down. Send it again in a moment.");
+  assert.equal(failureMessage(new ApiError(503, "server_stopping", "Pengby is shutting down", true, body)), "Pengby is shutting down. Send it again in a moment.");
 });

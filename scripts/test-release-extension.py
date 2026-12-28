@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package Haarness for Chrome as release.py collect-extension does: the zip people load, the CRX Chrome installs by
+"""Package Pengby for Chrome as release.py collect-extension does: the zip people load, the CRX Chrome installs by
 policy, and every refusal before either is written. A throwaway key stands in for the release key."""
 import argparse
 import base64
@@ -26,12 +26,12 @@ class ExtensionPackageTest(unittest.TestCase):
         self.key = self.root / 'key.pem'
         subprocess.run(['openssl', 'genrsa', '-out', str(self.key), '2048'], check=True, capture_output=True)
         public = subprocess.run(['openssl', 'pkey', '-in', str(self.key), '-pubout', '-outform', 'DER'], check=True, capture_output=True).stdout
-        # The throwaway key's ID plays Haarness for Chrome's for this test.
+        # The throwaway key's ID plays Pengby for Chrome's for this test.
         self.addCleanup(setattr, release, 'EXTENSION_ID', release.EXTENSION_ID)
         release.EXTENSION_ID = release.extension_id(public)
-        self.folder = self.root / 'Haarness for Chrome'
+        self.folder = self.root / 'Pengby for Chrome'
         (self.folder / 'assets').mkdir(parents=True)
-        self.manifest = {'manifest_version': 3, 'name': 'Haarness', 'version': '1.2.3.1000', 'version_name': '1.2.3', 'key': base64.b64encode(public).decode()}
+        self.manifest = {'manifest_version': 3, 'name': 'Pengby', 'version': '1.2.3.1000', 'version_name': '1.2.3', 'key': base64.b64encode(public).decode()}
         (self.folder / 'manifest.json').write_text(json.dumps(self.manifest))
         (self.folder / 'background.js').write_text('export {};\n')
         (self.folder / 'assets' / 'popup.js').write_text('console.log(1);\n')
@@ -47,22 +47,22 @@ class ExtensionPackageTest(unittest.TestCase):
         index = json.loads((out / 'index-chrome-extension.json').read_text())
         self.assertEqual((index['version'], index['sourceRevision'], index['dirty']), ('1.2.3', REVISION, False))
         self.assertEqual([(a['file'], a['product'], a['kind'], a['os'], a['arch']) for a in index['artifacts']], [
-            ('haarness-chrome-1.2.3.zip', 'chrome-extension', 'zip', 'any', 'any'),
-            ('haarness-chrome-1.2.3.crx', 'chrome-extension', 'crx', 'any', 'any'),
+            ('pengby-chrome-1.2.3.zip', 'chrome-extension', 'zip', 'any', 'any'),
+            ('pengby-chrome-1.2.3.crx', 'chrome-extension', 'crx', 'any', 'any'),
         ])
         for artifact in index['artifacts']:
             self.assertEqual(release.digest(out / artifact['file']), artifact['sha256'])
-        zipped = (out / 'haarness-chrome-1.2.3.zip').read_bytes()
-        self.assertEqual(release.verify_crx(out / 'haarness-chrome-1.2.3.crx'), zipped)
+        zipped = (out / 'pengby-chrome-1.2.3.zip').read_bytes()
+        self.assertEqual(release.verify_crx(out / 'pengby-chrome-1.2.3.crx'), zipped)
         names = zipfile.ZipFile(io.BytesIO(zipped)).namelist()
         self.assertEqual(names, ['assets/popup.js', 'background.js', 'manifest.json'])
         # The same folder gives the same bytes, so a rebuilt package is the published one.
         again = self.collect('again')
-        for name in ('haarness-chrome-1.2.3.zip', 'haarness-chrome-1.2.3.crx'):
+        for name in ('pengby-chrome-1.2.3.zip', 'pengby-chrome-1.2.3.crx'):
             self.assertEqual((out / name).read_bytes(), (again / name).read_bytes())
 
     def test_a_changed_package_fails_its_signature(self):
-        crx = self.collect() / 'haarness-chrome-1.2.3.crx'
+        crx = self.collect() / 'pengby-chrome-1.2.3.crx'
         data = bytearray(crx.read_bytes())
         data[-30] ^= 1
         crx.write_bytes(data)

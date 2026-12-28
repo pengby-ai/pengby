@@ -731,7 +731,7 @@ async fn only_answers_lost_on_the_way_from_a_server_that_finishes_them_are_waite
         !waits_after(
             json(
                 "502 Bad Gateway",
-                r#"{"error":{"code":"bad_gateway","message":"Your computer couldn't answer. Check that Haarness is open and up to date on it, then try again."}}"#,
+                r#"{"error":{"code":"bad_gateway","message":"Your computer couldn't answer. Check that Pengby is open and up to date on it, then try again."}}"#,
             ),
             true,
             now,

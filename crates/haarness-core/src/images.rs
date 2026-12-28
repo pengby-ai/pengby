@@ -104,13 +104,13 @@ impl Refusal {
     pub fn message(&self, name: &str) -> String {
         match self {
             Self::NotAnImage => format!(
-                "{name} is not an image Haarness can read: attach a PNG, JPEG, GIF or WebP file"
+                "{name} is not an image Pengby can read: attach a PNG, JPEG, GIF or WebP file"
             ),
             Self::Unreadable(detail) => format!(
                 "{name} cannot be read as an image ({detail}); it may be damaged or incomplete"
             ),
             Self::Unsupported("HEIC") => format!(
-                "{name} is a HEIC photo, which Haarness converts only on macOS: export it as JPEG or PNG and attach that"
+                "{name} is a HEIC photo, which Pengby converts only on macOS: export it as JPEG or PNG and attach that"
             ),
             Self::Unsupported(kind) => format!(
                 "{name} is a {kind} image, which models do not read: convert it to PNG or JPEG and attach that"
@@ -316,7 +316,7 @@ fn encode_jpeg(image: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
 }
 
 /// macOS converts HEIC photos with its own `sips`, so an iPhone photo can be
-/// attached as it is; no HEIC decoder ships with Haarness.
+/// attached as it is; no HEIC decoder ships with Pengby.
 #[cfg(target_os = "macos")]
 fn heic_to_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
     use std::os::unix::fs::DirBuilderExt as _;

@@ -18,7 +18,7 @@ export const themes: {
 }[] = [
   {
     id: "haarness",
-    name: "Haarness",
+    name: "Pengby",
     description: "Warm charcoal and paper, the way the brand is drawn",
     swatch: ["#151413", "#232120", "#eae5dd"],
   },
@@ -66,7 +66,7 @@ export const themes: {
   },
 ];
 type Colors = Record<string, string>;
-// Warm, low-saturation neutrals carry the Haarness identity: paper and ink in
+// Warm, low-saturation neutrals carry the Pengby identity: paper and ink in
 // light, lamplight charcoal in dark. Every palette below layers on top of these.
 const dark: Colors = {
   page: "#151413",

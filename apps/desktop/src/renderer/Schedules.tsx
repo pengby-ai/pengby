@@ -305,7 +305,7 @@ function ScheduleForm(props: {
               onInput={(event) =>
                 setForm("prompt", event.currentTarget.value)
               }
-              placeholder={t("What should Haarness do?")}
+              placeholder={t("What should Pengby do?")}
             />
           </label>
           <div class="schedule-grid">
@@ -510,7 +510,7 @@ function ScheduleForm(props: {
             />
             <span>
               {t("Enable schedule")}
-              <small class="muted">{t("Runs even while Haarness is closed.")}</small>
+              <small class="muted">{t("Runs even while Pengby is closed.")}</small>
             </span>
           </label>
         </fieldset>

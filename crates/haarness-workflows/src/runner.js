@@ -1,5 +1,5 @@
 /*
- * Haarness native workflow child runtime.
+ * Pengby native workflow child runtime.
  *
  * This file is embedded in the Rust executable and evaluated by Bun. Stdio is
  * reserved for newline-delimited JSON protocol frames: stdout for child frames,

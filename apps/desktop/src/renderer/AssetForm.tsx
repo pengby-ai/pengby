@@ -114,7 +114,7 @@ export function AssetForm(props: {
             ? t("Create a reusable prompt you can run from the chat.")
             : props.kind === "agent"
               ? t("Define how this agent works and which tools it can use.")
-              : t("Give Haarness reusable instructions for a specific task.")
+              : t("Give Pengby reusable instructions for a specific task.")
       }
       submit={props.editing ? t("Save changes") : t("Create")}
       close={props.close}

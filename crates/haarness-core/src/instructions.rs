@@ -479,7 +479,7 @@ pub const LINKED_OUT: &str = "a link leads it out of the project to a file that 
 pub const LINKED_HIDDEN: &str = "a link leads it out of the project into a hidden file or folder";
 
 /// The folders of a personal instruction folder that hold instructions,
-/// besides the files at its top, in both the spellings Haarness reads.
+/// besides the files at its top, in both the spellings Pengby reads.
 const INSTRUCTION_SUBFOLDERS: [&str; 7] = [
     "agents", "agent", "commands", "command", "skills", "skill", "rules",
 ];
@@ -502,7 +502,7 @@ pub fn project_roots(workspace: &Path) -> Vec<PathBuf> {
 }
 
 /// The person's own instruction folders, where they really are: the global
-/// configuration folder and `~/.haarness`, `~/.opencode` and `~/.claude`.
+/// configuration folder and `~/.pengby`, `~/.opencode` and `~/.claude`.
 /// What the person's configuration names in them may import from outside
 /// the workspace.
 #[must_use]
@@ -511,7 +511,7 @@ pub fn instruction_folders(config_dir: Option<&Path>, home: Option<&Path>) -> Ve
         .map(Path::to_path_buf)
         .into_iter()
         .chain(home.into_iter().flat_map(|home| {
-            [".haarness", ".opencode", ".claude"]
+            [".pengby", ".haarness", ".opencode", ".claude"]
                 .iter()
                 .map(move |name| home.join(name))
         }))
@@ -673,7 +673,7 @@ pub fn size_left_out(path: &Path, budget: &ImportBudget) -> Option<&'static str>
 /// Why a nested instruction file that a `read` found is left out, if it is,
 /// judged where it really is: one a link leads out of the project (its
 /// worktree root and `workspace`) must pass [`linked_out`] and hold no
-/// credentials; any must be a file Haarness puts in a prompt ([`left_out`],
+/// credentials; any must be a file Pengby puts in a prompt ([`left_out`],
 /// with `omit` judging it both as named and where it leads), and no larger
 /// than [`MAX_FILE_BYTES`], measured rather than read.
 #[must_use]
@@ -785,10 +785,10 @@ pub fn is_template(path: &Path) -> bool {
     })
 }
 
-/// Why Haarness leaves a file out of a prompt it builds by itself (an
+/// Why Pengby leaves a file out of a prompt it builds by itself (an
 /// instruction file, an `@` import in one, a file a skill or command names
 /// with `@`), if it does: a secret-named file (`.env`), a file where
-/// Haarness keeps sign-ins, or one `omit` refuses (a `read` rule that
+/// Pengby keeps sign-ins, or one `omit` refuses (a `read` rule that
 /// denies it). `canonical` is where the file really is, and `workspace` the
 /// project folder, also as it really is. Nothing asks before such a prompt
 /// is sent, so the file is left out with a note instead.
@@ -806,7 +806,7 @@ pub fn left_out(
     }
     // A read of one asks a person, and nobody is asked here.
     if crate::is_credential_store_path(canonical) {
-        return Some("Haarness keeps sign-ins there");
+        return Some("Pengby keeps sign-ins there");
     }
     omit(canonical)
 }

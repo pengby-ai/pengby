@@ -197,7 +197,7 @@ test("keys translated through a variable are in the catalog", () => {
     // Settings rows SettingRow translates, and the save dialog's labels from the main process.
     "Diagnostics", "Detailed logging", "Export logs", "Export", "Zip archive",
     "Browser", "Review", "Terminal", "Context", "Still running",
-    "Browse and test websites with Haarness", "Browse and edit project files",
+    "Browse and test websites with Pengby", "Browse and edit project files",
     "Inspect changes and compare diffs", "Run commands in this project",
     "Inspect chat tokens, cache and context",
     "This computer", "Project folder", "Worktree",
@@ -207,15 +207,15 @@ test("keys translated through a variable are in the catalog", () => {
     "Commands are saved prompts you run with / in any chat.",
     "No commands yet", "Save a prompt you use often, then run it with /name.",
     "Skills are instructions and files an agent loads when a task calls for them.",
-    "No skills yet", "Teach Haarness a workflow once, and it will use it whenever it fits.",
+    "No skills yet", "Teach Pengby a workflow once, and it will use it whenever it fits.",
     // The purchased balance's name in the account dialog, from `purchasedLabel`.
     "Purchased credits", "Starter credits",
     // Cloud workspace and subscription states in the account dialog.
     "Preparing…", "Starting…", "Running", "Stopping…", "Stopped", "Failed", "Deleting…",
     "Active", "Trial", "Payment due", "Canceled", "Incomplete", "Paused",
     // Server switcher labels and Servers settings descriptions.
-    "Haarness Cloud", "Cloud workspaces", "Local projects",
-    "Cloud workspaces in your Haarness account", "Local projects on this computer",
+    "Pengby Cloud", "Cloud workspaces", "Local projects",
+    "Cloud workspaces in your Pengby account", "Local projects on this computer",
     // The palette's count picks its singular or plural key.
     "{count} result",
     // Settings → Tools names the catalog's tool groups (`classify` in
@@ -227,7 +227,7 @@ test("keys translated through a variable are in the catalog", () => {
     "Choose up to 20 screenshots from the list.",
     // Browser settings row, handed to SettingRow.
     "Show the agent’s cursor",
-    "See where Haarness points, clicks and types while it controls the browser. Turning it off makes browser actions a little faster.",
+    "See where Pengby points, clicks and types while it controls the browser. Turning it off makes browser actions a little faster.",
     // The agent cursor's labels, translated in the main process.
     ...cursorLabelKeys,
     // Plain copy that stands in for transport and port failures.
@@ -242,11 +242,11 @@ test("keys translated through a variable are in the catalog", () => {
     // Browser setting rows: SettingRow translates the title and description
     // it is handed, so these never appear as literals inside t().
     "Agent browser control",
-    "Allow Haarness to inspect and control this project’s browser from Desktop or an attached TUI. Manual browsing remains available.",
+    "Allow Pengby to inspect and control this project’s browser from Desktop or an attached TUI. Manual browsing remains available.",
     "Web link destination",
     "Where web links in chats open. Applies to this desktop.",
     "Local URL destination",
-    "Where localhost and loopback links open. Haarness uses the connected server’s network.",
+    "Where localhost and loopback links open. Pengby uses the connected server’s network.",
     "Show full URL",
     "Show paths, queries, and fragments in the address bar. Editing always shows the complete URL.",
     "Browsing data",

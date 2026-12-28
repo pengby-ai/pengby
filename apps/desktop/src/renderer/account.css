@@ -1,5 +1,5 @@
 /*
- * The Haarness account dialog. A fixed header and footer frame a scrolling
+ * The Pengby account dialog. A fixed header and footer frame a scrolling
  * body, so Sign out and Done never scroll out of reach. Sections share one
  * rhythm: a heading, then content a step below it, then a hairline and a
  * larger step before the next section.

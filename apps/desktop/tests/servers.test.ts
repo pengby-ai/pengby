@@ -85,7 +85,7 @@ test("multiple remote folders share a saved server without sharing project or co
   );
 });
 
-test("Cloud workspaces of one account form one Haarness Cloud server, never a saved gateway", () => {
+test("Cloud workspaces of one account form one Pengby Cloud server, never a saved gateway", () => {
   const workspace = (id: string, account = "acct-1"): Recent => ({
     ...local,
     id: `cloud:https://api.example/:${account}:${id}`,
@@ -105,8 +105,8 @@ test("Cloud workspaces of one account form one Haarness Cloud server, never a sa
     ["a", "b"],
   );
   assert.deepEqual(cloudServers(recent), [
-    { id: key, label: "Haarness Cloud", cloud: true },
-    { id: "cloud:https://api.example/:acct-2", label: "Haarness Cloud", cloud: true },
+    { id: key, label: "Pengby Cloud", cloud: true },
+    { id: "cloud:https://api.example/:acct-2", label: "Pengby Cloud", cloud: true },
   ]);
   // A gateway saved by an earlier version disappears; real servers stay.
   const stale = { id: "remote:https://gateway.example", label: "Workspace a", url: "https://gateway.example" };

@@ -28,7 +28,7 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { WebSocketServer } from "ws";
-import { Haarness, type Thread } from "@haarness/sdk";
+import { Pengby, type Thread } from "@haarness/sdk";
 import { stopChatHome } from "./fixtures/chat-home";
 let app: ElectronApplication,
   page: Page,
@@ -38,7 +38,7 @@ let app: ElectronApplication,
   siteURL: string;
 let env: Record<string, string>,
   endpoint: { url: string; token: string },
-  client: Haarness,
+  client: Pengby,
   thread: Thread,
   connection: string;
 let tabID: string;
@@ -49,10 +49,10 @@ const errors: string[] = [];
 const directories: string[] = [];
 const evidence = process.env.HAARNESS_BROWSER_EVIDENCE;
 const binary = resolve(
-  process.env.HAARNESS_BIN ?? "../../target/debug/haarness",
+  process.env.HAARNESS_BIN ?? "../../target/debug/pengby",
 );
 test.describe.configure({ mode: "serial" });
-const html = `<!doctype html><html lang="en"><head><title>Browser fixture</title><meta name="description" content="Haarness browser integration fixture"><meta name="viewport" content="width=device-width"></head><body style="font:18px system-ui;background:#edf2ff;color:#14213d;padding:25px"><h1>Haarness browser fixture</h1><form id="form"><label>Name <input id="name" name="name"></label><label>Tier <select id="tier"><option value="one">One</option><option value="two">Two</option></select></label><label><input type="checkbox" id="agree"> Agree</label><button>Submit order</button></form><p id="result" role="status">Ready</p><label>Upload document<input type="file" id="upload"></label><p id="uploaded"></p><a href="/download" download="fixture.txt">Download fixture</a><button onclick="window.open('/popup')">Open popup</button><iframe title="Child form" src="/frame"></iframe><p id="socket">Connecting socket</p><script>form.onsubmit=e=>{e.preventDefault();result.textContent='Saved '+nameInput.value+' '+tier.value+' '+agree.checked;fetch('/api',{method:'POST',body:nameInput.value})};const nameInput=document.getElementById('name');upload.onchange=async()=>uploaded.textContent=await upload.files[0].text();console.log('fixture console ready');const socket=new WebSocket(location.origin.replace('http','ws')+'/ws');socket.onmessage=e=>document.getElementById('socket').textContent=e.data;</script></body></html>`;
+const html = `<!doctype html><html lang="en"><head><title>Browser fixture</title><meta name="description" content="Pengby browser integration fixture"><meta name="viewport" content="width=device-width"></head><body style="font:18px system-ui;background:#edf2ff;color:#14213d;padding:25px"><h1>Pengby browser fixture</h1><form id="form"><label>Name <input id="name" name="name"></label><label>Tier <select id="tier"><option value="one">One</option><option value="two">Two</option></select></label><label><input type="checkbox" id="agree"> Agree</label><button>Submit order</button></form><p id="result" role="status">Ready</p><label>Upload document<input type="file" id="upload"></label><p id="uploaded"></p><a href="/download" download="fixture.txt">Download fixture</a><button onclick="window.open('/popup')">Open popup</button><iframe title="Child form" src="/frame"></iframe><p id="socket">Connecting socket</p><script>form.onsubmit=e=>{e.preventDefault();result.textContent='Saved '+nameInput.value+' '+tier.value+' '+agree.checked;fetch('/api',{method:'POST',body:nameInput.value})};const nameInput=document.getElementById('name');upload.onchange=async()=>uploaded.textContent=await upload.files[0].text();console.log('fixture console ready');const socket=new WebSocket(location.origin.replace('http','ws')+'/ws');socket.onmessage=e=>document.getElementById('socket').textContent=e.data;</script></body></html>`;
 /** Tabs once Desktop's browser is attached, else -1: servers answer a tab
  * list without a browser too, naming which browsers the chat can use. */
 function attachedTabs(state: any): number {
@@ -67,7 +67,7 @@ async function tool(
   target = thread,
   base = endpoint.url,
 ) {
-  const sdk = new Haarness({ baseUrl: base, token: endpoint.token });
+  const sdk = new Pengby({ baseUrl: base, token: endpoint.token });
   const result = await sdk.callBrowserTool(
     target.id,
     { name: "browser_" + name, arguments: args as any },
@@ -212,7 +212,7 @@ test.beforeAll(async () => {
   siteURL = "http://127.0.0.1:" + (site.address() as any).port;
   if (evidence) await mkdir(evidence, { recursive: true });
   app = await electron.launch({ args: ["."], env, timeout: 120000 });
-  // Leave native page dialogs for Haarness; Playwright otherwise auto-dismisses them.
+  // Leave native page dialogs for Pengby; Playwright otherwise auto-dismisses them.
   app.context().on("dialog", () => {});
   page = await app.firstWindow();
   page.on("pageerror", (error) => errors.push(error.message));
@@ -241,7 +241,7 @@ test.beforeAll(async () => {
       { env, input: '{"action":"connect"}', encoding: "utf8", timeout: 30000 },
     ),
   );
-  client = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  client = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   connection = "local:" + directories[0];
   thread = await client.createThread({
     title: "Browser integration",
@@ -332,7 +332,7 @@ async function globalFind(query: string, title: string) {
     });
   });
   await page
-    .getByRole("combobox", { name: "Search Haarness", exact: true })
+    .getByRole("combobox", { name: "Search Pengby", exact: true })
     .fill(query);
   await page.getByRole("option", { name: title, exact: true }).click();
 }
@@ -780,7 +780,7 @@ test("settings disable agent execution live, keep manual browsing, cancel waits,
     .check();
   await expect.poll(async () => (await policy()).policy.enabled).toBe(true);
   await closeSettings();
-  expect(await inspect()).toContain("Haarness browser fixture");
+  expect(await inspect()).toContain("Pengby browser fixture");
 });
 
 test("site rules prompt, block, isolate capabilities, and reject pending stale approvals", async () => {
@@ -829,7 +829,7 @@ test("site rules prompt, block, isolate capabilities, and reject pending stale a
   expect(approval.allowAlways).toBe(false);
   await expect(page.locator(".approval").getByRole("button", { name: /Always|Auto/ })).toHaveCount(0);
   await client.replyPermission(approval.permissionId, { decision: "once" });
-  expect((await pending).value.content).toContain("Haarness browser fixture");
+  expect((await pending).value.content).toContain("Pengby browser fixture");
   const stale = tool("snapshot", { tabID }).then(
     () => "unexpected success",
     String,
@@ -900,8 +900,8 @@ test("parity: remembered site approvals and combined external uploads keep deny 
   // The fixture workspace is a git repository, so the rule's scope is a choice.
   await page.getByRole("button",{name:"Always allow",exact:true}).click();
   await page.getByRole("menuitem",{name:"Always for this folder",exact:true}).click();
-  expect((await first).value.content).toContain("Haarness browser fixture");
-  expect(await inspect()).toContain("Haarness browser fixture");
+  expect((await first).value.content).toContain("Pengby browser fixture");
+  expect(await inspect()).toContain("Pengby browser fixture");
   await savePolicy(policy=>{policy.defaults.browsing="allow";policy.defaults.uploads="ask";});
   const source=join(temporary,"external-upload.txt");await writeFile(source,"COMBINED_UPLOAD_PROOF");
   const snapshot=await inspect();
@@ -960,7 +960,7 @@ test("global policy inheritance, project overrides, stale updates, and remote ro
       label: "Browser settings remote",
     },
   );
-  const remoteClient = new Haarness({
+  const remoteClient = new Pengby({
     baseUrl: endpoint.url + "/v1/host/workspaces/" + remote!.remoteWorkspace,
     token: endpoint.token,
   });
@@ -994,7 +994,7 @@ test("global policy inheritance, project overrides, stale updates, and remote ro
 test("web and localhost link routing plus full URL display use persisted desktop preferences", async () => {
   await openSettings();
   await choose("Local URL destination", "System browser");
-  await choose("Web link destination", "Haarness");
+  await choose("Web link destination", "Pengby");
   await app.evaluate(({ shell }) => {
     (globalThis as any).openedBrowserLinks = [];
     shell.openExternal = async (url) => {
@@ -1011,7 +1011,7 @@ test("web and localhost link routing plus full URL display use persisted desktop
   expect(
     await app.evaluate(() => (globalThis as any).openedBrowserLinks),
   ).toEqual([siteURL + "/external"]);
-  await choose("Local URL destination", "Haarness");
+  await choose("Local URL destination", "Pengby");
   await settings().getByRole("switch", { name: "Show full URL" }).uncheck();
   const url = siteURL + "/full/path?query=yes#fragment";
   expect(
@@ -1396,10 +1396,10 @@ test("plan mode can inspect a real browser page while mutation remains denied", 
     { connection, id: plan.id, url: siteURL },
   ) as { id: string };
   const snapshot = await tool("snapshot", { tabID: opened.id }, plan);
-  expect(snapshot.value.content).toContain("Haarness browser fixture");
+  expect(snapshot.value.content).toContain("Pengby browser fixture");
   await expect(tool("evaluate", { tabID: opened.id, script: "document.body.textContent='PLAN_MUTATION'" }, plan)).rejects.toThrow(/denied|disabled/i);
   await expect(tool("navigate", { tabID: opened.id, url: siteURL + "/popup" }, plan)).rejects.toThrow(/denied|disabled/i);
-  expect((await tool("snapshot", { tabID: opened.id }, plan)).value.content).toContain("Haarness browser fixture");
+  expect((await tool("snapshot", { tabID: opened.id }, plan)).value.content).toContain("Pengby browser fixture");
   expect(await client.listPermissions()).toHaveLength(0);
   await page.screenshot({ path: test.info().outputPath("plan-browser-observation.png") });
   await select(thread);

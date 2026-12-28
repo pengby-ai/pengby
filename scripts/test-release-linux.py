@@ -3,7 +3,7 @@
 
 The CLI may ask for no newer glibc than the floor and links only the C
 library itself. The Desktop packages carry that same CLI, a launcher entry
-that owns haarness:// links, and complete .deb metadata. install.sh installs
+that owns pengby:// and haarness:// links, and complete .deb metadata. install.sh installs
 the real CLI and AppImage from a loopback release service, the AppImage with
 the launcher command, menu entry and icon the .deb has. With Docker, the CLI
 also loads OpenTUI and answers a turn on the oldest supported distributions,
@@ -53,10 +53,10 @@ def extract_appimage(appimage, scratch):
         return scratch / 'squashfs-root', False
 
 def desktop_file(text):
-    assert 'MimeType=x-scheme-handler/haarness;' in text, text
+    assert 'MimeType=x-scheme-handler/pengby;x-scheme-handler/haarness;' in text, text
     # The AppImage's own entry starts AppRun --no-sandbox, as electron-builder writes it.
     assert re.search(r'^Exec=\S+( --no-sandbox)? %U$', text, re.M), text
-    assert re.search(r'^StartupWMClass=haarness-desktop$', text, re.M), text
+    assert re.search(r'^StartupWMClass=pengby-desktop$', text, re.M), text
     return text
 
 def install(payload, version, product, home):
@@ -67,7 +67,7 @@ def install(payload, version, product, home):
         def do_GET(self):
             self.send_response(200)
             self.send_header('x-content-sha256', hashlib.sha256(content).hexdigest())
-            self.send_header('x-haarness-version', version)
+            self.send_header('x-pengby-version', version)
             self.send_header('content-length', str(len(content)))
             self.end_headers()
             self.wfile.write(content)
@@ -76,8 +76,8 @@ def install(payload, version, product, home):
     thread.start()
     try:
         env = clean_env('XDG_')
-        env.update(HOME=str(home), HAARNESS_RELEASE_URL=f'http://127.0.0.1:{server.server_port}',
-                   HAARNESS_CHANNEL='preview', HAARNESS_VERSION=version, HAARNESS_PRODUCT=product)
+        env.update(HOME=str(home), PENGBY_RELEASE_URL=f'http://127.0.0.1:{server.server_port}',
+                   PENGBY_CHANNEL='preview', PENGBY_VERSION=version, PENGBY_PRODUCT=product)
         result = subprocess.run(['sh', str(ROOT / 'install.sh')], env=env, capture_output=True, text=True, timeout=600)
         assert result.returncode == 0, result.stdout + result.stderr
         return result.stdout
@@ -88,26 +88,26 @@ def check_installer(binary, appimage, version, appimage_runs=True):
     with tempfile.TemporaryDirectory(prefix='haarness-linux-install-') as home:
         home = Path(home)
         install(binary, version, 'cli', home)
-        installed = home / '.local/bin/haarness'
-        assert subprocess.check_output([str(installed), '--version'], text=True).strip() == f'haarness {version}'
+        installed = home / '.local/bin/pengby'
+        assert subprocess.check_output([str(installed), '--version'], text=True).strip() == f'pengby {version}'
         output = install(appimage, version, 'desktop', home)
-        app, launcher = home / '.local/bin/Haarness.AppImage', home / '.local/bin/haarness-desktop'
+        app, launcher = home / '.local/bin/Pengby.AppImage', home / '.local/bin/pengby-desktop'
         assert digest(app) == digest(appimage) and os.access(app, os.X_OK)
         assert os.access(launcher, os.X_OK) and str(app) in launcher.read_text() and 'APPIMAGE_EXTRACT_AND_RUN' in launcher.read_text()
-        entry = (home / '.local/share/applications/haarness-desktop.desktop').read_text()
+        entry = (home / '.local/share/applications/pengby-desktop.desktop').read_text()
         desktop_file(entry)
         assert f'Exec="{launcher}" %U' in entry, entry
-        icon = home / '.local/share/icons/haarness-desktop.png'
+        icon = home / '.local/share/icons/pengby-desktop.png'
         if appimage_runs:
             assert icon.read_bytes().startswith(b'\x89PNG') and f'Icon={icon}' in entry, entry
         else:
             # install.sh takes the icon out by running the AppImage, which cannot start here: the entry names the
             # theme's icon instead. A machine of this architecture runs the full check.
-            assert 'Icon=haarness-desktop\n' in entry and not icon.exists(), entry
+            assert 'Icon=pengby-desktop\n' in entry and not icon.exists(), entry
         if shutil.which('desktop-file-validate'):
-            subprocess.run(['desktop-file-validate', str(home / '.local/share/applications/haarness-desktop.desktop')], check=True)
-        assert 'haarness-desktop' in output, output
-    print('PASS install.sh installs the CLI, and the AppImage with a haarness-desktop command, menu entry and '
+            subprocess.run(['desktop-file-validate', str(home / '.local/share/applications/pengby-desktop.desktop')], check=True)
+        assert 'pengby-desktop' in output, output
+    print('PASS install.sh installs the CLI, and the AppImage with a pengby-desktop command, menu entry and '
           + ('icon' if appimage_runs else 'the theme icon name (the AppImage cannot start here to give its own)'))
 
 def check_desktop(binary, version):
@@ -116,7 +116,7 @@ def check_desktop(binary, version):
     # architecture (x86_64, amd64); release.py collect publishes them as x64.
     names = {'x86_64': ('x64', 'x86_64', 'amd64'), 'aarch64': ('arm64', 'aarch64')}[os.uname().machine]
     def package(kind):
-        found = [release / f'Haarness-{version}-linux-{name}.{kind}' for name in names]
+        found = [release / f'Pengby-{version}-linux-{name}.{kind}' for name in names]
         found = [path for path in found if path.is_file()]
         assert len(found) == 1, (kind, sorted(p.name for p in release.iterdir()))
         return found[0]
@@ -129,8 +129,8 @@ def check_desktop(binary, version):
     assert not unversioned, f'{appimage.name} needs {unversioned}, which only development packages provide'
     expected = digest(binary)
     field = lambda name: subprocess.check_output(['dpkg-deb', '-f', str(deb), name], text=True).strip()
-    assert field('Package') == 'haarness-desktop', field('Package')
-    assert field('Version') and field('Homepage') == 'https://haarness.ai', (field('Version'), field('Homepage'))
+    assert field('Package') == 'pengby-desktop', field('Package')
+    assert field('Version') and field('Homepage') == 'https://pengby.com', (field('Version'), field('Homepage'))
     assert re.fullmatch(r'.+ <[^@\s]+@[^@\s]+>', field('Maintainer')), field('Maintainer')
     # The two libraries Electron links that nothing else in the list brings: without them Desktop does not start on a
     # system that has no sound or GPU packages yet (a server, a minimal install).
@@ -139,20 +139,20 @@ def check_desktop(binary, version):
     with tempfile.TemporaryDirectory(prefix='haarness-linux-release-') as scratch:
         scratch = Path(scratch)
         subprocess.run(['dpkg-deb', '-x', str(deb), str(scratch / 'deb')], check=True)
-        bundled = scratch / 'deb/opt/Haarness/resources/bin/haarness'
+        bundled = scratch / 'deb/opt/Pengby/resources/bin/pengby'
         assert digest(bundled) == expected, 'the .deb carries a different CLI than the release binary'
-        # /usr/bin/haarness belongs to the CLI; the app must not take its name.
-        assert not (scratch / 'deb/usr/bin/haarness').exists()
+        # /usr/bin/pengby belongs to the CLI; the app must not take its name.
+        assert not (scratch / 'deb/usr/bin/pengby').exists()
         launchers = list((scratch / 'deb/usr/share/applications').glob('*.desktop'))
         assert len(launchers) == 1, launchers
         desktop_file(launchers[0].read_text())
         extracted, appimage_runs = extract_appimage(appimage, scratch)
-        assert digest(extracted / 'resources/bin/haarness') == expected, 'the AppImage carries a different CLI'
+        assert digest(extracted / 'resources/bin/pengby') == expected, 'the AppImage carries a different CLI'
         desktop_file(next(extracted.glob('*.desktop')).read_text())
         # Ubuntu 22.04's hicolor theme has no 1024x1024 folder; menus need a listed size.
-        icons = {path.parent.parent.name for path in (scratch / 'deb/usr/share/icons/hicolor').glob('*/apps/haarness-desktop.png')}
+        icons = {path.parent.parent.name for path in (scratch / 'deb/usr/share/icons/hicolor').glob('*/apps/pengby-desktop.png')}
         assert {'48x48', '256x256', '512x512'} <= icons, icons
-    print(f'PASS {deb.name} and {appimage.name} carry the release CLI, a launcher for haarness:// links, icons and package metadata')
+    print(f'PASS {deb.name} and {appimage.name} carry the release CLI, a launcher for pengby:// links, icons and package metadata')
     check_installer(binary, appimage, version, appimage_runs)
 
 def check_distros(binary):
@@ -162,20 +162,20 @@ def check_distros(binary):
     if not shutil.which('docker'):
         print('SKIP distribution checks (no Docker)')
         return
-    # Debian and Ubuntu images leave out ca-certificates: Haarness must say so
+    # Debian and Ubuntu images leave out ca-certificates: Pengby must say so
     # plainly (not exit during startup), then work once SSL_CERT_FILE names a bundle.
     script = ('set -e; mkdir -p /tmp/home /tmp/project; cd /tmp/project; ! command -v git;'
-              ' haarness --version; haarness doctor;'
-              ' if haarness doctor | grep -q "certificates: none found"; then'
-              '   ! haarness run --model echo/echo-1 hello 2>/tmp/error; grep -q ca-certificates /tmp/error;'
+              ' pengby --version; pengby doctor;'
+              ' if pengby doctor | grep -q "certificates: none found"; then'
+              '   ! pengby run --model echo/echo-1 hello 2>/tmp/error; grep -q ca-certificates /tmp/error;'
               '   echo "explains missing certificates"; export SSL_CERT_FILE=/tmp/certs.pem; fi;'
-              ' haarness run --model echo/echo-1 "linux release smoke"')
+              ' pengby run --model echo/echo-1 "linux release smoke"')
     bundle = next(path for path in ('/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt',
                                     '/etc/ssl/cert.pem') if Path(path).is_file())
     for image in DISTROS:
-        result = subprocess.run(['docker', 'run', '--rm', '-v', f'{Path(binary).resolve()}:/usr/local/bin/haarness:ro',
+        result = subprocess.run(['docker', 'run', '--rm', '-v', f'{Path(binary).resolve()}:/usr/local/bin/pengby:ro',
                                  '-v', f'{bundle}:/tmp/certs.pem:ro',
-                                 '-e', 'HOME=/tmp/home', '-e', 'HAARNESS_TEST_PROVIDER=1', image, 'sh', '-c', script],
+                                 '-e', 'HOME=/tmp/home', '-e', 'PENGBY_TEST_PROVIDER=1', image, 'sh', '-c', script],
                                 capture_output=True, text=True, timeout=600)
         output = result.stdout + result.stderr
         assert result.returncode == 0, f'{image}:\n{output[-3000:]}'
@@ -185,7 +185,7 @@ def check_distros(binary):
         print(f'PASS {image}: loads OpenTUI and answers a turn without Git{note}')
 
 def main():
-    binary = Path(os.environ.get('HAARNESS_BIN') or ROOT / 'target/release/haarness').resolve()
+    binary = Path(os.environ.get('HAARNESS_BIN') or ROOT / 'target/release/pengby').resolve()
     version = json.loads((ROOT / 'apps/desktop/package.json').read_text())['version']
     check_binary(binary)
     if '--cli-only' not in sys.argv:

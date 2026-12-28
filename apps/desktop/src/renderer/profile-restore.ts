@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import type { ListItem } from "./ui";
 
-/** What `haarness profile restore --dry-run --json` says a restore would do. */
+/** What `pengby profile restore --dry-run --json` says a restore would do. */
 export interface RestorePlan {
   name: string;
   /** Every file the restore writes. */
@@ -21,7 +21,7 @@ export function restorePlan(value: unknown): RestorePlan {
       ? list.filter((item): item is string => typeof item === "string")
       : [];
   if (data.dryRun !== true || !Array.isArray(data.targets))
-    throw new Error(t("Haarness could not preview this profile."));
+    throw new Error(t("Pengby could not preview this profile."));
   return {
     name: typeof data.name === "string" ? data.name : "",
     targets: paths(data.targets),

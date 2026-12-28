@@ -93,7 +93,7 @@ export async function make(transport: Transport) {
     void (async () => {
       if (!authorized(incoming.headers["proxy-authorization"])) {
         socket.end(
-          'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="Haarness Browser Proxy"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
+          'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="Pengby Browser Proxy"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
         );
         return;
       }
@@ -206,7 +206,7 @@ async function forward(
 ) {
   if (!authorized(incoming.headers["proxy-authorization"])) {
     response.writeHead(407, {
-      "Proxy-Authenticate": 'Basic realm="Haarness Browser Proxy"',
+      "Proxy-Authenticate": 'Basic realm="Pengby Browser Proxy"',
     });
     response.end();
     return;

@@ -9,8 +9,9 @@ import MacKit
 /// process with the target window made key inside the app. Whatever cannot be proven to land where it should comes
 /// forward and works as in the foreground instead.
 enum Behind {
-    /// `HAARNESS_MAC_FOREGROUND=1` brings every action's app forward, as before background delivery, for diagnosis.
-    static let forced = ProcessInfo.processInfo.environment["HAARNESS_MAC_FOREGROUND"] == "1"
+    /// `PENGBY_MAC_FOREGROUND=1` brings every action's app forward, as before background delivery, for diagnosis.
+    static let forced = ["PENGBY_MAC_FOREGROUND", "HAARNESS_MAC_FOREGROUND"]
+        .contains { ProcessInfo.processInfo.environment[$0] == "1" }
 
     /// Whether the window location of a posted event is relative to the window (see `windowLocationIsLocal`).
     static let windowLocal = windowLocationIsLocal(macOSMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion)

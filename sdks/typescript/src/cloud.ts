@@ -1,7 +1,7 @@
-import { HaarnessRouter } from "./router.js";
+import { PengbyRouter } from "./router.js";
 import { JsonSocket } from "./json-socket.js";
 import { CloudApi } from "./cloud-api.js";
-import { Haarness } from "./index.js";
+import { Pengby } from "./index.js";
 import { type RequestOptions } from "./transport.js";
 import type {
   AttachResponse,
@@ -18,27 +18,27 @@ export type * as CloudTypes from "./cloud-types.js";
 export type { CloudOptions, CloudEventOptions } from "./cloud-transport.js";
 
 /** Cloud account API. Runtime access is scoped to an explicit workspace or remote host. */
-export class HaarnessCloud extends CloudApi {
+export class PengbyCloud extends CloudApi {
   /** Explicit inference key; account OAuth/sign-in credentials are never forwarded. */
-  async router(id: string, apiKey: string): Promise<HaarnessRouter> {
+  async router(id: string, apiKey: string): Promise<PengbyRouter> {
     const router = await this.getRouter(id);
-    return new HaarnessRouter({baseUrl:validateGateway(router.routerUrl), token:apiKey, fetch:this.fetcher, timeoutMs:this.timeoutMs});
+    return new PengbyRouter({baseUrl:validateGateway(router.routerUrl), token:apiKey, fetch:this.fetcher, timeoutMs:this.timeoutMs});
   }
   /** Host-side relay protocol. Authenticate with the dedicated connector token. */
   async connectRemoteHost(id: string, options: RequestOptions = {}): Promise<JsonSocket> {
     return JsonSocket.connect(this.url(`/api/v1/remote-hosts/${this.segment(id)}/connect`).replace(/^http/, "ws"), {...await this.headers(), ...options.headers}, this.signal(options.signal), options.timeoutMs ?? this.timeoutMs);
   }
   /** Full host gateway: discover projects, then use .workspace(projectId). */
-  remoteHost(id: string): Haarness {
+  remoteHost(id: string): Pengby {
     return this.remoteRuntime(`/api/v1/remote-hosts/${this.segment(id)}/runtime`);
   }
   /** One published conversation tree, including its shared workspace files. */
-  remoteSession(id: string): Haarness {
+  remoteSession(id: string): Pengby {
     return this.remoteRuntime(`/api/v1/remote-sessions/${this.segment(id)}/runtime`);
   }
-  private remoteRuntime(path: string): Haarness {
+  private remoteRuntime(path: string): Pengby {
     const headers = () => { this.signal().throwIfAborted(); return this.headers(); };
-    return new class extends Haarness {
+    return new class extends Pengby {
       protected override headers() { return headers(); }
     }({baseUrl: this.baseUrl + path, token: "", fetch: this.fetcher, timeoutMs: this.timeoutMs});
   }
@@ -90,11 +90,11 @@ export class CloudWorkspace {
   readonly chats: CloudChats;
   /** What `newWorkspace` answered, with the first message's launch (`created.workspace.launch?.chatId`). */
   created?: WorkspaceOperationResponse;
-  private runtime?: Promise<Haarness>;
+  private runtime?: Promise<Pengby>;
   private ticket?: AttachResponse;
   private renewing?: Promise<AttachResponse>;
   constructor(
-    readonly cloud: HaarnessCloud,
+    readonly cloud: PengbyCloud,
     readonly id: string,
   ) {
     this.chats = new CloudChats(this);
@@ -127,7 +127,7 @@ export class CloudWorkspace {
     return this.renewing;
   }
   /** All native runtime endpoints, files, PTYs and SSE; this never starts compute. */
-  async connect(): Promise<Haarness> {
+  async connect(): Promise<Pengby> {
     this.runtime ??= this.credentials()
       .then((ticket) => {
         const { fetch: fetcher0, timeoutMs } = this.cloud.runtimeOptions();
@@ -171,7 +171,7 @@ export class CloudWorkspace {
             return response;
           }
         };
-        return new Haarness({
+        return new Pengby({
           baseUrl: initial,
           fetch: fetcher,
           timeoutMs,
@@ -290,3 +290,5 @@ export class CloudChat {
     return (await this.workspace.connect()).interruptThreadTree(this.id, {}, options);
   }
 }
+/** The former name of `PengbyCloud`, for code written with it. */
+export { PengbyCloud as HaarnessCloud };

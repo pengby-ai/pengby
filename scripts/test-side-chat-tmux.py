@@ -33,7 +33,7 @@ def until(check, description, seconds=20):
     raise AssertionError(description + "\n" + pane())
 
 
-binary = str(Path(os.environ.get("HAARNESS_BIN", "target/debug/haarness")).resolve())
+binary = str(Path(os.environ.get("HAARNESS_BIN", "target/debug/pengby")).resolve())
 session = f"haarness-side-chat-{os.getpid()}"
 root = Path(tempfile.mkdtemp(prefix="haarness-side-chat-")).resolve()
 project = root / "project"
@@ -95,7 +95,7 @@ try:
 
     run("tmux", "new-session", "-d", "-x", "120", "-y", "36", "-s", session, command)
     run("tmux", "set-option", "-t", session, "-g", "default-terminal", "tmux-256color")
-    until(lambda: "h a a r n e s s" in pane(), "TUI did not open")
+    until(lambda: "p e n g b y" in pane(), "TUI did not open")
     if theme:
         type_line(f"/themes {theme}")
         time.sleep(0.5)

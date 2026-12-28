@@ -1,43 +1,46 @@
 #!/bin/sh
-# Install checksum-verified Haarness from Haarness Cloud: the CLI, then Desktop. No sudo required.
-#   curl -fsSL https://haarness.ai/install.sh | sh                      CLI and Desktop
-#   curl -fsSL https://haarness.ai/install.sh | sh -s -- --no-desktop   CLI only (or HAARNESS_NO_DESKTOP=1)
-#   curl -fsSL https://haarness.ai/install-router.sh | sh               Haarness Router
-# HAARNESS_PRODUCT=cli, desktop or router installs only that one (`haarness upgrade` installs the CLI this way).
+# Install checksum-verified Pengby from Pengby Cloud: the CLI, then Desktop. No sudo required.
+#   curl -fsSL https://pengby.com/install.sh | sh                      CLI and Desktop
+#   curl -fsSL https://pengby.com/install.sh | sh -s -- --no-desktop   CLI only (or PENGBY_NO_DESKTOP=1)
+#   curl -fsSL https://pengby.com/install-router.sh | sh               Pengby Router
+# PENGBY_PRODUCT=cli, desktop or router installs only that one (`pengby upgrade` installs the CLI this way).
 # install-router.sh is this script with router as the default product: the Cloud changes only the next line.
 set -eu
 default_product=all
-base=${HAARNESS_RELEASE_URL:-https://haarness.ai}
-channel=${HAARNESS_CHANNEL:-stable}
-version=${HAARNESS_VERSION:-latest}
-product=${HAARNESS_PRODUCT:-$default_product}
-case "${HAARNESS_NO_DESKTOP:-0}" in ''|0|false|no) no_desktop=0;; *) no_desktop=1;; esac
+# Pengby was called Haarness first: a setting under its former name (HAARNESS_CHANNEL) counts where the new one is unset.
+base=${PENGBY_RELEASE_URL:-${HAARNESS_RELEASE_URL:-https://pengby.com}}
+channel=${PENGBY_CHANNEL:-${HAARNESS_CHANNEL:-stable}}
+version=${PENGBY_VERSION:-${HAARNESS_VERSION:-latest}}
+product=${PENGBY_PRODUCT:-${HAARNESS_PRODUCT:-$default_product}}
+install_dir=${PENGBY_INSTALL_DIR:-${HAARNESS_INSTALL_DIR:-}}
+desktop_dir=${PENGBY_DESKTOP_DIR:-${HAARNESS_DESKTOP_DIR:-}}
+case "${PENGBY_NO_DESKTOP:-${HAARNESS_NO_DESKTOP:-0}}" in ''|0|false|no) no_desktop=0;; *) no_desktop=1;; esac
 usage() {
   if [ "$default_product" = router ]; then
     cat <<'USAGE'
-Install Haarness Router, the OpenAI-compatible model router you run yourself.
+Install Pengby Router, the OpenAI-compatible model router you run yourself.
 
-  curl -fsSL https://haarness.ai/install-router.sh | sh
+  curl -fsSL https://pengby.com/install-router.sh | sh
 
-HAARNESS_CHANNEL        stable (default) or preview
-HAARNESS_VERSION        a published version (default: latest)
-HAARNESS_INSTALL_DIR    where haarness-router goes (default ~/.local/bin)
+PENGBY_CHANNEL        stable (default) or preview
+PENGBY_VERSION        a published version (default: latest)
+PENGBY_INSTALL_DIR    where pengby-router goes (default ~/.local/bin)
 USAGE
     return
   fi
   cat <<'USAGE'
-Install Haarness: the CLI, then Desktop (macOS, and Linux with a graphical session).
+Install Pengby: the CLI, then Desktop (macOS, and Linux with a graphical session).
 
-  curl -fsSL https://haarness.ai/install.sh | sh -s -- [--no-desktop]
+  curl -fsSL https://pengby.com/install.sh | sh -s -- [--no-desktop]
 
-  --no-desktop   Install only the CLI (or set HAARNESS_NO_DESKTOP=1)
+  --no-desktop   Install only the CLI (or set PENGBY_NO_DESKTOP=1)
 
-HAARNESS_PRODUCT        cli, desktop or router: install only that one
-HAARNESS_CHANNEL        stable (default) or preview
-HAARNESS_VERSION        a published version (default: latest)
-HAARNESS_INSTALL_DIR    the CLI and router folder (default ~/.local/bin), or Desktop's with HAARNESS_PRODUCT=desktop
-HAARNESS_DESKTOP_DIR    the Desktop folder (macOS: /Applications when writable, else ~/Applications;
-                        Linux: ~/.local/bin)
+PENGBY_PRODUCT        cli, desktop or router: install only that one
+PENGBY_CHANNEL        stable (default) or preview
+PENGBY_VERSION        a published version (default: latest)
+PENGBY_INSTALL_DIR    the CLI and router folder (default ~/.local/bin), or Desktop's with PENGBY_PRODUCT=desktop
+PENGBY_DESKTOP_DIR    the Desktop folder (macOS: /Applications when writable, else ~/Applications;
+                      Linux: ~/.local/bin)
 USAGE
 }
 for argument in "$@"; do
@@ -60,21 +63,32 @@ default_desktop_dir() {
   if [ "$os" = linux ]; then
     printf '%s\n' "$HOME/.local/bin"
   # An app already in ~/Applications is updated where it is; otherwise /Applications when this user may write there.
-  elif [ ! -d "$HOME/Applications/Haarness.app" ] && [ -d /Applications ] && [ -w /Applications ]; then
+  elif [ ! -d "$HOME/Applications/Pengby.app" ] && [ ! -d "$HOME/Applications/Haarness.app" ] && [ -d /Applications ] && [ -w /Applications ]; then
     printf '/Applications\n'
   else
     printf '%s\n' "$HOME/Applications"
   fi
 }
 
-# The process ids of a Desktop running from this copy of the app (`ps` names a macOS process by its full path).
-running_desktop() {
-  ps -axo pid=,comm= 2>/dev/null | awk -v app="$1/Contents/MacOS/Haarness" '{ pid = $1; sub(/^ *[0-9]+ /, ""); if ($0 == app) print pid }'
+# The programs of a Desktop running on this Mac, as `pid folder app`, where the app is Pengby.app or Haarness.app in
+# that folder (`ps` names a macOS process by its full path). An app that updated itself keeps the name it had.
+desktops() {
+  ps -axo pid=,comm= 2>/dev/null | awk '{
+    pid = $1; sub(/^ *[0-9]+ +/, "")
+    if (match($0, /\/(Pengby|Haarness)\.app\/Contents\/MacOS\/(Pengby|Haarness)$/)) {
+      path = substr($0, 1, RSTART - 1); app = substr($0, RSTART + 1); sub(/\/.*/, "", app); print pid "\t" path "\t" app
+    }
+  }'
 }
 
-# The other copies of the app a Desktop runs from (one opened from a disk image or from Downloads): the folder of each.
+# The process ids of a Desktop running from the copy in this folder.
+running_desktop() {
+  desktops | awk -F '\t' -v folder="$1" '$2 == folder { print $1 }'
+}
+
+# The other copies of the app a Desktop runs from (one opened from a disk image or from Downloads): the path of each.
 other_desktops() {
-  ps -axo comm= 2>/dev/null | awk -v app="$1/Contents/MacOS/Haarness" '{ sub(/^ +/, "") } $0 != app && /\/Haarness\.app\/Contents\/MacOS\/Haarness$/ { sub(/\/Contents\/MacOS\/Haarness$/, ""); print }' | sort -u
+  desktops | awk -F '\t' -v folder="$1" '$2 != folder { print $2 "/" $3 }' | sort -u
 }
 
 # FUSE 2 mounts an AppImage; Ubuntu has not installed it by default since 22.04.
@@ -87,16 +101,16 @@ has_fuse2() {
 install_product() (
   set -e
   product=$1 destination=$2 running=
-  # name: the file installed; title: what messages call it.
+  # name: the file installed; former: the name it had, which goes on leading to it; title: what messages call it.
   case "$product:$os" in
-    cli:*) kind=binary; name=haarness; title=Haarness;;
-    router:*) kind=binary; name=haarness-router; title='Haarness Router';;
-    desktop:macos) kind=zip; name=Haarness.app; title='Haarness Desktop';;
-    desktop:linux) kind=AppImage; name=Haarness.AppImage; title='Haarness Desktop';;
+    cli:*) kind=binary; name=pengby; former=haarness; title=Pengby;;
+    router:*) kind=binary; name=pengby-router; former=haarness-router; title='Pengby Router';;
+    desktop:macos) kind=zip; name=Pengby.app; former=Haarness.app; title='Pengby Desktop';;
+    desktop:linux) kind=AppImage; name=Pengby.AppImage; former=Haarness.AppImage; title='Pengby Desktop';;
   esac
   mkdir -p "$destination"
   # Stage on the destination filesystem: final rename is atomic for CLI/AppImage.
-  stage=$(mktemp -d "$destination/.haarness-install.XXXXXXXX")
+  stage=$(mktemp -d "$destination/.pengby-install.XXXXXXXX")
   trap 'rm -rf "$stage"' EXIT HUP INT TERM
   url="${base%/}/api/v1/releases/$channel/$product/download?os=$os&arch=$arch&kind=$kind"
   if [ "$version" != latest ]; then
@@ -109,7 +123,7 @@ install_product() (
   progress=--silent
   if [ -t 2 ]; then
     progress=--progress-bar
-    case "$product" in cli) label='Haarness CLI';; *) label=$title;; esac
+    case "$product" in cli) label='Pengby CLI';; *) label=$title;; esac
     printf 'Downloading %s for %s %s...\n' "$label" "$os" "$arch" >&2
   fi
   # Downloads $1 to $stage/payload (headers in $stage/headers, HTTP status in $status) in up to three tries; false
@@ -154,20 +168,21 @@ install_product() (
       [ -z "$edge" ] || echo 'The release download site did not deliver; downloading from the release service instead.' >&2
       rm -f "$stage/payload" "$stage/headers"
       headers="$stage/headers"
-      download "$url" || { echo 'Could not reach the Haarness release service; installation left unchanged.' >&2; exit 1; };;
+      download "$url" || { echo 'Could not reach the Pengby release service; installation left unchanged.' >&2; exit 1; };;
   esac
   case "$status" in
     # 206 and 416 answer a try that continued; the checksum below covers the whole file.
     200|206|416) ;;
     404)
-      if [ "$version" = latest ]; then echo "No $channel release of Haarness $product for $os $arch yet; installation left unchanged." >&2
-      else echo "Haarness $product $version is not on the $channel channel for $os $arch; installation left unchanged." >&2; fi
+      if [ "$version" = latest ]; then echo "No $channel release of Pengby $product for $os $arch yet; installation left unchanged." >&2
+      else echo "Pengby $product $version is not on the $channel channel for $os $arch; installation left unchanged." >&2; fi
       exit 1;;
-    *) echo "The Haarness release service answered HTTP $status; installation left unchanged." >&2; exit 1;;
+    *) echo "The Pengby release service answered HTTP $status; installation left unchanged." >&2; exit 1;;
   esac
   # The checksum and version come from the service, whichever server sent the bytes.
   expected=$(awk 'tolower($1)=="x-content-sha256:" {gsub("\r", "", $2); print $2}' "$headers")
-  released=$(awk 'tolower($1)=="x-haarness-version:" {gsub("\r", "", $2); print $2}' "$headers")
+  # A service of either name: a current one sends the version under both.
+  released=$(awk 'tolower($1)=="x-pengby-version:" || tolower($1)=="x-haarness-version:" {gsub("\r", "", $2); print $2; exit}' "$headers")
   case "$expected" in *[!a-f0-9]*|'') echo 'Missing or invalid SHA-256' >&2; exit 1;; esac
   [ ${#expected} -eq 64 ] || { echo 'Invalid SHA-256 length' >&2; exit 1; }
   if command -v sha256sum >/dev/null 2>&1; then actual=$(sha256sum "$stage/payload" | cut -d ' ' -f 1); else actual=$(shasum -a 256 "$stage/payload" | cut -d ' ' -f 1); fi
@@ -194,38 +209,64 @@ install_product() (
         { echo 'The download has no valid signature and could not be signed here; installation left unchanged.' >&2; exit 1; }
     fi
   }
+  # Puts `former` beside `name` as a link to it, atomically. $stage/link is on the same file system.
+  link_former() {
+    ln -s "$name" "$stage/link"
+    mv -f "$stage/link" "$destination/$former"
+  }
+  # A release from before the new name (one asked for by version) is installed under the name it knows itself by, so
+  # that its own upgrades replace it; the new name is the link then.
+  swap_names() { swapped=$name name=$former former=$swapped; }
   if [ "$product:$os" = desktop:macos ]; then
     ditto -x -k "$stage/payload" "$stage/app"
-    [ -d "$stage/app/Haarness.app" ] || { echo 'Invalid Desktop archive' >&2; exit 1; }
-    clear_quarantine "$stage/app/Haarness.app"
-    ensure_signature "$stage/app/Haarness.app"
+    [ -d "$stage/app/$name" ] || swap_names
+    [ -d "$stage/app/$name" ] || { echo 'Invalid Desktop archive' >&2; exit 1; }
+    clear_quarantine "$stage/app/$name"
+    ensure_signature "$stage/app/$name"
     # A Desktop open from this copy would be left running on deleted files. It quits as ⌘Q has it quit (asking
     # about unsaved file edits first) and opens again once the new copy is in place; one that stays open is
     # left as it was.
-    running=$(running_desktop "$destination/$name")
+    running=$(running_desktop "$destination")
     if [ -n "$running" ]; then
-      echo 'Closing Haarness Desktop to update it; it opens again when done.'
+      echo 'Closing Pengby Desktop to update it; it opens again when done.'
       kill -TERM $running 2>/dev/null || true
       # Up to a minute (tests wait less), looking every half second.
-      wait_for=${HAARNESS_DESKTOP_QUIT_SECONDS:-60}
+      wait_for=${PENGBY_DESKTOP_QUIT_SECONDS:-${HAARNESS_DESKTOP_QUIT_SECONDS:-60}}
       case "$wait_for" in ''|*[!0-9]*) wait_for=60;; esac
       waited=0
-      while [ -n "$(running_desktop "$destination/$name")" ]; do
+      while [ -n "$(running_desktop "$destination")" ]; do
         if [ "$waited" -ge $((wait_for * 2)) ]; then
-          echo 'Haarness Desktop is still open, so it was left as it was; close it and run this again.' >&2
+          echo 'Pengby Desktop is still open, so it was left as it was; close it and run this again.' >&2
           exit 1
         fi
         sleep 0.5
         waited=$((waited + 1))
       done
     fi
-    # Keep the old app recoverable until the replacement is in place.
-    [ ! -e "$destination/$name" ] || mv "$destination/$name" "$stage/previous.app"
-    if ! mv "$stage/app/Haarness.app" "$destination/$name"; then
-      [ ! -e "$stage/previous.app" ] || mv "$stage/previous.app" "$destination/$name"
-      [ -z "$running" ] || open "$destination/$name" >/dev/null 2>&1 || true
+    # Keep the old app recoverable until the replacement is in place: a copy under either name is the same app.
+    # Neither name is followed where it is a link (made below, by an earlier run): only links are replaced then.
+    had_former=0 previous=
+    for app in "$name" "$former"; do
+      if [ -L "$destination/$app" ]; then
+        [ "$app" = "$name" ] || had_former=1
+        rm -f "$destination/$app"
+      elif [ -e "$destination/$app" ]; then
+        [ "$app" = "$name" ] || had_former=1
+        mkdir -p "$stage/previous"
+        mv "$destination/$app" "$stage/previous/$app"
+        previous=$app
+      fi
+    done
+    if ! mv "$stage/app/$name" "$destination/$name"; then
+      for app in "$name" "$former"; do
+        [ ! -e "$stage/previous/$app" ] || mv "$stage/previous/$app" "$destination/$app"
+      done
+      [ -z "$running" ] || [ -z "$previous" ] || open "$destination/$previous" >/dev/null 2>&1 || true
       exit 1
     fi
+    # What was set up with the app under its former name (Chrome's connection, schedules, a command on PATH) names
+    # programs inside it: that path goes on leading to them.
+    [ "$had_former" = 0 ] || link_former || echo "Could not make $destination/$former a link to $name." >&2
   else
     chmod 755 "$stage/payload"
     clear_quarantine "$stage/payload"
@@ -238,16 +279,21 @@ install_product() (
         [ "$os" != linux ] || echo "$title for Linux needs glibc 2.17 or newer; musl systems such as Alpine are not supported yet." >&2
         exit 1
       fi
+      [ "$actual_version" != "$former $released" ] || swap_names
       [ "$actual_version" = "$name $released" ] || { echo "Binary version mismatch: $actual_version" >&2; exit 1; }
     fi
     mv -f "$stage/payload" "$destination/$name"
+    # The command answers to its former name as well; an AppImage only where one was there under it.
+    if [ "$kind" = binary ] || [ -e "$destination/$former" ] || [ -L "$destination/$former" ]; then
+      link_former || echo "Could not make $destination/$former a link to $name." >&2
+    fi
   fi
-  # The AppImage gets what the .deb gives: a haarness-desktop command, a menu
-  # entry with its icon, and the haarness:// link handler. Without FUSE 2 the
-  # command has the AppImage unpack itself to run, which starts more slowly.
+  # The AppImage gets what the .deb gives: a pengby-desktop command, a menu
+  # entry with its icon, and the pengby:// and haarness:// link handler. Without
+  # FUSE 2 the command has the AppImage unpack itself to run, which starts more slowly.
   install_linux_launcher() {
     data=${XDG_DATA_HOME:-$HOME/.local/share}
-    launcher="$destination/haarness-desktop"
+    launcher="$destination/pengby-desktop"
     quoted=$(printf '%s' "$destination/$name" | sed "s/'/'\\\\''/g")
     cat > "$stage/launcher" <<LAUNCHER
 #!/bin/sh
@@ -258,37 +304,47 @@ exec '$quoted' "\$@"
 LAUNCHER
     chmod 755 "$stage/launcher"
     mv -f "$stage/launcher" "$launcher"
-    icon=haarness-desktop
+    # icon: the picture's name in the AppImage, which is also the class of its windows.
+    icon=pengby-desktop class=pengby-desktop
     # Extracting files from an AppImage needs no FUSE.
     if (cd "$stage" && "$destination/$name" --appimage-extract 'usr/share/icons/*' >/dev/null 2>&1); then
-      found=$(find "$stage/squashfs-root/usr/share/icons" -name haarness-desktop.png 2>/dev/null | sort -V | tail -n 1)
+      for class in haarness-desktop pengby-desktop; do
+        found=$(find "$stage/squashfs-root/usr/share/icons" -name "$class.png" 2>/dev/null | sort -V | tail -n 1)
+        [ -z "$found" ] || break
+      done
       if [ -n "$found" ]; then
         mkdir -p "$data/icons"
-        cp "$found" "$data/icons/haarness-desktop.png"
-        icon="$data/icons/haarness-desktop.png"
+        cp "$found" "$data/icons/pengby-desktop.png"
+        icon="$data/icons/pengby-desktop.png"
       fi
     fi
     exec_path=$(printf '%s' "$launcher" | sed 's/[\\"`$]/\\&/g')
     mkdir -p "$data/applications"
-    cat > "$stage/haarness-desktop.desktop" <<ENTRY
+    cat > "$stage/pengby-desktop.desktop" <<ENTRY
 [Desktop Entry]
 Type=Application
-Name=Haarness
-Comment=Desktop app for Haarness, a coding agent that works in your project folders.
+Name=Pengby
+Comment=Desktop app for Pengby, a coding agent that works in your project folders.
 Exec="$exec_path" %U
 Icon=$icon
 Terminal=false
 Categories=Development;
-MimeType=x-scheme-handler/haarness;
-StartupWMClass=haarness-desktop
+MimeType=x-scheme-handler/pengby;x-scheme-handler/haarness;
+StartupWMClass=$class
 ENTRY
-    mv -f "$stage/haarness-desktop.desktop" "$data/applications/haarness-desktop.desktop"
+    mv -f "$stage/pengby-desktop.desktop" "$data/applications/pengby-desktop.desktop"
+    # The former command goes on working, and the menu shows one app: this script wrote the other entry and its icon.
+    if [ -e "$destination/haarness-desktop" ] || [ -L "$destination/haarness-desktop" ]; then
+      ln -s pengby-desktop "$stage/launcher-link"
+      mv -f "$stage/launcher-link" "$destination/haarness-desktop"
+    fi
+    rm -f "$data/applications/haarness-desktop.desktop" "$data/icons/haarness-desktop.png"
     if command -v update-desktop-database >/dev/null 2>&1; then
       update-desktop-database "$data/applications" >/dev/null 2>&1 || true
     fi
   }
   [ "$product:$os" != desktop:linux ] || install_linux_launcher
-  case "$product" in router) installed=$title;; *) installed=Haarness;; esac
+  case "$product" in router) installed=$title;; *) installed=Pengby;; esac
   printf 'Installed %s %s: %s/%s\n' "$installed" "$released" "$destination" "$name"
   if [ "$kind" = binary ]; then
     run=$name
@@ -296,40 +352,40 @@ ENTRY
     [ "$product" != router ] ||
       printf 'Run %s to start it with the provider keys in your environment; its dashboard is at http://127.0.0.1:8080/ui\n' "$run"
   elif [ "$os" = linux ]; then
-    printf 'Start Haarness from your applications menu, or run %s/haarness-desktop.\n' "$destination"
+    printf 'Start Pengby from your applications menu, or run %s/pengby-desktop.\n' "$destination"
     has_fuse2 || echo 'Installing FUSE 2 (libfuse2; libfuse2t64 on Ubuntu 24.04 and later) lets it start faster.'
   elif [ -n "$running" ] && open "$destination/$name" >/dev/null 2>&1; then
-    echo 'Haarness Desktop is open again.'
+    echo 'Pengby Desktop is open again.'
   else
     printf 'Open %s/%s to launch Desktop.\n' "$destination" "$name"
   fi
-  # A Desktop open from another copy of another version stays that version, and opening Haarness may just bring it
+  # A Desktop open from another copy of another version stays that version, and opening Pengby may just bring it
   # to the front.
   if [ "$product:$os" = desktop:macos ]; then
-    other_desktops "$destination/$name" | while IFS= read -r other; do
+    other_desktops "$destination" | while IFS= read -r other; do
       other_version=$(plutil -extract CFBundleShortVersionString raw -o - "$other/Contents/Info.plist" 2>/dev/null) || other_version=
       [ "$other_version" != "$released" ] || continue
-      printf 'Haarness Desktop %s is also open, from %s: quit it to use %s.\n' "${other_version:-of another version}" "$other" "$released"
+      printf 'Pengby Desktop %s is also open, from %s: quit it to use %s.\n' "${other_version:-of another version}" "$other" "$released"
     done
   fi
 )
 
 case "$product" in
-  cli|router) install_product "$product" "${HAARNESS_INSTALL_DIR:-$HOME/.local/bin}";;
-  desktop) install_product desktop "${HAARNESS_INSTALL_DIR:-$(default_desktop_dir)}";;
+  cli|router) install_product "$product" "${install_dir:-$HOME/.local/bin}";;
+  desktop) install_product desktop "${install_dir:-$(default_desktop_dir)}";;
   all)
-    install_product cli "${HAARNESS_INSTALL_DIR:-$HOME/.local/bin}"
-    retry="curl -fsSL ${base%/}/install.sh | HAARNESS_PRODUCT=desktop sh"
+    install_product cli "${install_dir:-$HOME/.local/bin}"
+    retry="curl -fsSL ${base%/}/install.sh | PENGBY_PRODUCT=desktop sh"
     if [ "$no_desktop" = 1 ]; then
       :
     elif [ "$os" = linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
-      echo "No graphical session, so Haarness Desktop was not installed. To add it on a desktop: $retry"
+      echo "No graphical session, so Pengby Desktop was not installed. To add it on a desktop: $retry"
     else
       # The CLI is installed whatever happens to Desktop; a Desktop failure is reported, not fatal.
       set +e
-      install_product desktop "${HAARNESS_DESKTOP_DIR:-$(default_desktop_dir)}"
+      install_product desktop "${desktop_dir:-$(default_desktop_dir)}"
       desktop_status=$?
       set -e
-      [ "$desktop_status" -eq 0 ] || echo "Haarness Desktop was not installed (the CLI is). To retry: $retry" >&2
+      [ "$desktop_status" -eq 0 ] || echo "Pengby Desktop was not installed (the CLI is). To retry: $retry" >&2
     fi;;
 esac

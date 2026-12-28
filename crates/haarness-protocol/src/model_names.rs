@@ -8,15 +8,13 @@ static NAMES: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
 
 /// Public Cloud prefix, preserving the persisted provider identity for existing conversations.
 pub fn provider_display_id(id: &str) -> &str {
-    if id == "haarness" {
-        "haarness-cloud"
-    } else {
-        id
-    }
+    if id == "haarness" { "pengby-cloud" } else { id }
 }
 
+/// The id a provider is stored under. The Cloud's stays `haarness`, as chats,
+/// settings and sign-ins have it; every name it was ever shown by leads there.
 pub fn provider_storage_id(id: &str) -> &str {
-    if id == "haarness-cloud" {
+    if matches!(id, "pengby-cloud" | "pengby" | "haarness-cloud") {
         "haarness"
     } else {
         id

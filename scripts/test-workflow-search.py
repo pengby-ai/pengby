@@ -6,14 +6,14 @@
 2. The model's `glob` over a project with links back up its own tree (`a/up -> ..`, `a/here -> .`)
    and no match ends by itself, and still lists a linked folder of the project.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-workflow-search.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-workflow-search.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import json, os, pathlib, shutil, subprocess, tempfile, time, urllib.request, uuid
 import e2e_scratch
 from e2e_env import clean_env
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-workflow-search-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 workspace = root/'project'; state = root/'state'
 (state/'config').mkdir(parents=True); (state/'data').mkdir()

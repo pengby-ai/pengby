@@ -21,7 +21,8 @@ impl ManagementService {
             let disabled =
                 crate::capability_state::load(&self.paths, &self.workspace, self.trust_project)?;
             let skills = all_skills.discover().await?.into_iter().map(|item| {
-                let scope = if Path::new(&item.path).starts_with(self.skill_root(Scope::Local)) {Some("local")} else if Path::new(&item.path).starts_with(self.skill_root(Scope::Global)) {Some("global")} else {None};
+                let below = |scope| self.skill_roots(scope).iter().any(|root| Path::new(&item.path).starts_with(root));
+                let scope = if below(Scope::Local) {Some("local")} else if below(Scope::Global) {Some("global")} else {None};
                 let plugin = item.execution.plugin_root.as_ref().and_then(|p|haarness_core::definitions::plugin_name(Path::new(p)));
                 json!({"kind":"skill","name":item.name,"description":item.description,"enabled":disabled.get("skill").and_then(|items|items.get(&item.name)).copied().unwrap_or(true),"plugin":plugin,"path":item.path,"scope":scope,"managed":scope.is_some(),"readOnly":scope.is_none()})
             }).collect::<Vec<_>>();

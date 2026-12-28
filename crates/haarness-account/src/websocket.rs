@@ -1,4 +1,4 @@
-//! WebSockets to Haarness Cloud (the remote-control relay, billing and Cloud
+//! WebSockets to Pengby Cloud (the remote-control relay, billing and Cloud
 //! updates). HTTPS requests go through reqwest, which checks Cloud's
 //! certificate with the operating system's verifier; these sockets check it
 //! the same way. With tokio-tungstenite's bundled Mozilla roots instead, a
@@ -227,7 +227,7 @@ mod tests {
                 "-days",
                 "30",
                 "-subj",
-                "/CN=Haarness test root",
+                "/CN=Pengby test root",
                 "-config",
                 "ca.cnf",
                 "-extensions",

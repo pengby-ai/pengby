@@ -6,11 +6,11 @@ import threading
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from .cloud_api import CloudApi, AsyncCloudApi
-from .client import Haarness, AsyncHaarness
+from .client import Pengby, AsyncPengby
 from .transport import ApiError, RequestOptions
 from . import types as T, cloud_types as C
 from .client import ChatResult
-from .router import HaarnessRouter, AsyncHaarnessRouter
+from .router import PengbyRouter, AsyncPengbyRouter
 from .json_socket import JsonSocket, AsyncJsonSocket
 
 
@@ -45,10 +45,10 @@ def current(ticket: C.AttachResponse | None) -> bool:
     )
 
 
-class HaarnessCloud(CloudApi):
-    def router(self, id: str, *, api_key: str) -> HaarnessRouter:
+class PengbyCloud(CloudApi):
+    def router(self, id: str, *, api_key: str) -> PengbyRouter:
         """Select a router; supply an explicit inference-capable API key."""
-        return HaarnessRouter(gateway(self.get_router(id)["routerUrl"]),token=api_key,timeout=self._timeout)
+        return PengbyRouter(gateway(self.get_router(id)["routerUrl"]),token=api_key,timeout=self._timeout)
 
     def connect_remote_host(self, id: str, *, timeout: float | None = None) -> JsonSocket:
         """Host-side protocol; use the dedicated connector token as this client's token."""
@@ -58,17 +58,17 @@ class HaarnessCloud(CloudApi):
         socket._on_close = lambda: self._sockets.discard(socket)
         return socket
 
-    def remote_host(self, id: str) -> Haarness:
+    def remote_host(self, id: str) -> Pengby:
         """Full host gateway. Use workspace(project_id) for chats, files and PTYs."""
         return self._remote_runtime("/api/v1/remote-hosts/" + self.segment(id) + "/runtime")
 
-    def remote_session(self, id: str) -> Haarness:
+    def remote_session(self, id: str) -> Pengby:
         """A published conversation tree and its shared workspace files."""
         return self._remote_runtime("/api/v1/remote-sessions/" + self.segment(id) + "/runtime")
 
-    def _remote_runtime(self, path: str) -> Haarness:
+    def _remote_runtime(self, path: str) -> Pengby:
         cloud = self
-        class RemoteRuntime(Haarness):
+        class RemoteRuntime(Pengby):
             def _headers(self):
                 _, options = cloud.cloud_options(None, None, None)
                 return {**cloud._headers(), **options["headers"]}
@@ -95,7 +95,7 @@ class HaarnessCloud(CloudApi):
 class CloudWorkspace:
     """One machine and shared filesystem; connect never starts compute."""
 
-    def __init__(self, cloud: HaarnessCloud, workspace_id: str):
+    def __init__(self, cloud: PengbyCloud, workspace_id: str):
         self.cloud, self.id = cloud, workspace_id
         self.chats = CloudChats(self)
         # What `new_workspace` answered, with the first message's launch (`created["workspace"]["launch"]["chatId"]`).
@@ -147,7 +147,7 @@ class CloudWorkspace:
             self._ticket = None
 
 
-class WorkspaceRuntime(Haarness):
+class WorkspaceRuntime(Pengby):
     def __init__(self, workspace: CloudWorkspace, ticket):
         super().__init__(
             gateway(ticket["gatewayUrl"]),
@@ -232,7 +232,7 @@ class CloudChats:
         return self.get(thread["id"])
 
     def get(self, chat_id: str) -> CloudChat:
-        Haarness.segment(chat_id)
+        Pengby.segment(chat_id)
         return CloudChat(self.workspace, chat_id)
 
 
@@ -315,9 +315,9 @@ class CloudChat:
         return runtime.interrupt_thread_tree(self.id, options=options)
 
 
-class AsyncHaarnessCloud(AsyncCloudApi):
-    async def router(self, id: str, *, api_key: str) -> AsyncHaarnessRouter:
-        return AsyncHaarnessRouter(gateway((await self.get_router(id))["routerUrl"]),token=api_key,timeout=self._timeout)
+class AsyncPengbyCloud(AsyncCloudApi):
+    async def router(self, id: str, *, api_key: str) -> AsyncPengbyRouter:
+        return AsyncPengbyRouter(gateway((await self.get_router(id))["routerUrl"]),token=api_key,timeout=self._timeout)
 
     async def connect_remote_host(self, id: str, *, timeout: float | None = None) -> AsyncJsonSocket:
         _, options = self.cloud_options(None, None, None)
@@ -326,17 +326,17 @@ class AsyncHaarnessCloud(AsyncCloudApi):
         socket._on_close = lambda: self._sockets.discard(socket)
         return socket
 
-    def remote_host(self, id: str) -> AsyncHaarness:
+    def remote_host(self, id: str) -> AsyncPengby:
         """Full host gateway. Use workspace(project_id) for chats, files and PTYs."""
         return self._remote_runtime("/api/v1/remote-hosts/" + self.segment(id) + "/runtime")
 
-    def remote_session(self, id: str) -> AsyncHaarness:
+    def remote_session(self, id: str) -> AsyncPengby:
         """A published conversation tree and its shared workspace files."""
         return self._remote_runtime("/api/v1/remote-sessions/" + self.segment(id) + "/runtime")
 
-    def _remote_runtime(self, path: str) -> AsyncHaarness:
+    def _remote_runtime(self, path: str) -> AsyncPengby:
         cloud = self
-        class RemoteRuntime(AsyncHaarness):
+        class RemoteRuntime(AsyncPengby):
             def _headers(self):
                 _, options = cloud.cloud_options(None, None, None)
                 return {**cloud._headers(), **options["headers"]}
@@ -363,7 +363,7 @@ class AsyncHaarnessCloud(AsyncCloudApi):
 class AsyncCloudWorkspace:
     """One machine and shared filesystem; connect never starts compute."""
 
-    def __init__(self, cloud: AsyncHaarnessCloud, workspace_id: str):
+    def __init__(self, cloud: AsyncPengbyCloud, workspace_id: str):
         self.cloud, self.id = cloud, workspace_id
         self.chats = AsyncCloudChats(self)
         # What `new_workspace` answered, with the first message's launch (`created["workspace"]["launch"]["chatId"]`).
@@ -415,7 +415,7 @@ class AsyncCloudWorkspace:
             self._ticket = None
 
 
-class AsyncWorkspaceRuntime(AsyncHaarness):
+class AsyncWorkspaceRuntime(AsyncPengby):
     def __init__(self, workspace: AsyncCloudWorkspace, ticket):
         super().__init__(
             gateway(ticket["gatewayUrl"]),
@@ -500,7 +500,7 @@ class AsyncCloudChats:
         return self.get(thread["id"])
 
     def get(self, chat_id: str) -> AsyncCloudChat:
-        AsyncHaarness.segment(chat_id)
+        AsyncPengby.segment(chat_id)
         return AsyncCloudChat(self.workspace, chat_id)
 
 

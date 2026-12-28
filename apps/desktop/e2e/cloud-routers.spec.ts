@@ -12,7 +12,7 @@ test("Desktop switches Cloud routers live with correct model prices and credit s
   test.setTimeout(240000);expect(new URL(api!).hostname).toBe("127.0.0.1");
   const root=await mkdtemp(join(tmpdir(),"haarness-routers-desktop-"));
   const workspace=join(root,"project");await mkdir(workspace);execFileSync("git",["init","-q",workspace]);
-  const env:Record<string,string>={...Object.fromEntries(Object.entries(process.env).filter((e):e is [string,string]=>e[1]!==undefined)),HAARNESS_BIN:resolve(process.env.HAARNESS_BIN??"../../target/debug/haarness"),HAARNESS_DATA_DIR:join(root,"data"),HAARNESS_CLOUD_CONFIG_DIR:join(root,"account"),HAARNESS_DESKTOP_DATA:join(root,"desktop"),HAARNESS_CLOUD_API_URL:api!,HAARNESS_DESKTOP_TEST:"1"};delete env.ELECTRON_RUN_AS_NODE;
+  const env:Record<string,string>={...Object.fromEntries(Object.entries(process.env).filter((e):e is [string,string]=>e[1]!==undefined)),HAARNESS_BIN:resolve(process.env.HAARNESS_BIN??"../../target/debug/pengby"),HAARNESS_DATA_DIR:join(root,"data"),HAARNESS_CLOUD_CONFIG_DIR:join(root,"account"),HAARNESS_DESKTOP_DATA:join(root,"desktop"),HAARNESS_CLOUD_API_URL:api!,HAARNESS_DESKTOP_TEST:"1"};delete env.ELECTRON_RUN_AS_NODE;
   const app=await electron.launch({args:["."],env});
   try {
     const page=await app.firstWindow();
@@ -23,7 +23,7 @@ test("Desktop switches Cloud routers live with correct model prices and credit s
     const connection=await page.evaluate(directory=>window.haarness.connect({workspace:directory,trust:false}),workspace);
     for(const row of [byok,standard]) {
       await page.getByRole("button",{name:status.user.displayName,exact:true}).click();
-      const dialog=page.getByRole("dialog",{name:"Haarness account",exact:true});
+      const dialog=page.getByRole("dialog",{name:"Pengby account",exact:true});
       const select=dialog.getByRole("combobox",{name:"Cloud router",exact:true});
       await expect(select).toBeVisible();await select.click();await dialog.locator(`[role="option"][data-value=${JSON.stringify(row.id)}]`).click();
       await expect.poll(()=>page.evaluate(()=>window.haarness.account({action:"status"}))).toMatchObject({selectedRouterId:row.id});

@@ -3,7 +3,7 @@ import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 /**
- * The chat home: the one folder Haarness owns for chats started without a
+ * The chat home: the one folder Pengby owns for chats started without a
  * project ("This computer" in the sidebar). One daemon serves it, and each
  * of its chats works in a folder of its own inside it, which the server
  * creates with the chat. It lives in app data, never in Documents, which a

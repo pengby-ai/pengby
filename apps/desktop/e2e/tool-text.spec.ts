@@ -13,7 +13,7 @@ import { isolatedEnv } from "./fixtures/isolated-env";
 // Pictures are kept in HAARNESS_SCREENSHOTS when it is set.
 let app: ElectronApplication, page: Page, root: string, project: string;
 let env: Record<string, string>;
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const shots = process.env.HAARNESS_SCREENSHOTS;
 const errors: string[] = [];
 test.describe.configure({ mode: "serial" });

@@ -76,7 +76,7 @@ test("automatic selection skips disconnected and stale candidates and prefers to
   );
 });
 test("a new chat reuses a model the person picked, not one an earlier chat was given", () => {
-  // Nothing picked: the provider's own order (Haarness Cloud lists its
+  // Nothing picked: the provider's own order (Pengby Cloud lists its
   // recommended model first), whatever earlier chats ran on.
   assert.deepEqual(selectModel(base), { provider: "openai", model: "preferred" });
   // Earlier chats' models, as Desktop once passed them, count for nothing.

@@ -17,10 +17,10 @@ import time
 import urllib.request
 import urllib.error
 import uuid
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 OUT = Path(os.environ.get('HAARNESS_CLOUD_TOOLS_EVIDENCE', REPO / 'target/cloud-tools-live'))
 MODEL = os.environ.get('HAARNESS_CLOUD_TOOLS_MODEL', 'openai/gpt-5-mini')
 ORCHESTRATOR = os.environ.get('HAARNESS_CLOUD_TOOLS_ORCHESTRATOR', 'openai/gpt-5-mini')

@@ -71,7 +71,7 @@ pub fn config_path(paths: &Paths) -> PathBuf {
 
 pub fn scoped_config_path(paths: &Paths, workspace: &Path, project: bool) -> PathBuf {
     if project {
-        workspace.join(".haarness/extensions.json")
+        haarness_protocol::brand::project_file(workspace, "extensions.json")
     } else {
         config_path(paths)
     }
@@ -99,10 +99,10 @@ pub fn sources(paths: &Paths, workspace: &Path, trust: bool) -> Result<Config> {
     let mut layers = vec![(global_path, paths.config_dir().join("extensions"))];
     if trust {
         for directory in crate::layout::project_directories(workspace) {
-            layers.push((
-                directory.join(".haarness/extensions.json"),
-                directory.join(".haarness/extensions"),
-            ));
+            for folder in haarness_protocol::brand::PROJECT_FOLDERS {
+                let folder = directory.join(folder);
+                layers.push((folder.join("extensions.json"), folder.join("extensions")));
+            }
         }
     }
     let mut config = Config::default();
@@ -152,7 +152,7 @@ pub fn sources(paths: &Paths, workspace: &Path, trust: bool) -> Result<Config> {
             config.entries.push(entry);
         }
     }
-    // Haarness `extensions` and `plugin` declarations join the same
+    // Pengby `extensions` and `plugin` declarations join the same
     // registration; an `extensions.json` entry for the same source (for
     // example `enabled: false`) wins. Declarations enable the extension
     // system unless an `extensions.json` switch exists to say otherwise.
@@ -341,12 +341,12 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: ExtensionAr
             std::fs::write(
                 path.join("package.json"),
                 format!(
-                    "{{\"name\":\"haarness-extension-{}\",\"version\":\"0.1.0\",\"type\":\"module\",\"haarness\":{{\"extension\":\"index.ts\"}}}}\n",
+                    "{{\"name\":\"pengby-extension-{}\",\"version\":\"0.1.0\",\"type\":\"module\",\"pengby\":{{\"extension\":\"index.ts\"}}}}\n",
                     name.replace('_', "-")
                 ),
             )?;
             println!(
-                "Created extension {name} in {}. Edit index.ts, then run: haarness extension install {}",
+                "Created extension {name} in {}. Edit index.ts, then run: pengby extension install {}",
                 path.display(),
                 path.display()
             );
@@ -373,11 +373,11 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: ExtensionAr
             }
             if config.entries.is_empty() {
                 println!(
-                    "No extensions installed. Create one with `haarness extension init <folder>`."
+                    "No extensions installed. Create one with `pengby extension init <folder>`."
                 );
             }
             println!(
-                "Use `haarness extension check` to inspect loaded tools, including discovered plugin/project extensions."
+                "Use `pengby extension check` to inspect loaded tools, including discovered plugin/project extensions."
             );
             return Ok(());
         }
@@ -436,7 +436,7 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: ExtensionAr
         }
     };
     save(&path, &config)?;
-    println!("{summary} Running Haarness servers pick this up once no turn is running.");
+    println!("{summary} Running Pengby servers pick this up once no turn is running.");
     Ok(())
 }
 
@@ -582,7 +582,7 @@ pub async fn marketplace_install(
     let package = &manifest["install"]["extension"];
     ensure!(
         package["extension_type"] == "core",
-        "Only Haarness core extensions can be loaded into the runtime"
+        "Only Pengby core extensions can be loaded into the runtime"
     );
     let spec = package["npm_spec"]
         .as_str()
@@ -851,7 +851,7 @@ fn select(config: &Config, target: &str) -> Result<usize> {
             return Ok(index - 1);
         }
     }
-    bail!("extension {target} not found; use `haarness extension list` for names and indices")
+    bail!("extension {target} not found; use `pengby extension list` for names and indices")
 }
 
 #[cfg(all(test, unix))]

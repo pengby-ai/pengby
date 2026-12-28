@@ -63,7 +63,7 @@ pub fn owns_terminal() -> bool {
 
 use crate::api::{ApiClient, EndpointResolver, ServerRestarter};
 use crate::input::{AppAction, handle_key_at};
-/// The model a new chat starts on when none is configured; `haarness run`
+/// The model a new chat starts on when none is configured; `pengby run`
 /// picks the same way.
 pub use crate::state::{default_connected_model, default_model_for, listed_default_model};
 
@@ -315,7 +315,7 @@ fn lend_terminal<T>(
 fn suspend_terminal(renderer: &mut Renderer, last_title: &mut String) -> Result<()> {
     crate::terminal::suspend_and_resume()?;
     let (width, height) =
-        crossterm::terminal::size().context("read terminal dimensions after resuming Haarness")?;
+        crossterm::terminal::size().context("read terminal dimensions after resuming Pengby")?;
     renderer.resize(u32::from(width), u32::from(height));
     // restore_terminal clears OSC 0; invalidate the cache so the next frame
     // restores the thread title too.
@@ -497,11 +497,11 @@ async fn run_with_client(
             ..Default::default()
         };
         let mut provider_overridden = false;
-        if let Ok(provider) = std::env::var("HAARNESS_DEFAULT_PROVIDER") {
+        if let Ok(provider) = haarness_protocol::brand::env("PENGBY_DEFAULT_PROVIDER") {
             request.provider = Some(provider);
             provider_overridden = true;
         }
-        if let Ok(model) = std::env::var("HAARNESS_DEFAULT_MODEL") {
+        if let Ok(model) = haarness_protocol::brand::env("PENGBY_DEFAULT_MODEL") {
             request.model = Some(model);
         } else if provider_overridden {
             if let Some(model) = providers
@@ -602,7 +602,7 @@ async fn run_with_client(
     app.hydrate_shell_commands(&client).await;
     app.server_commands = client.commands().await.unwrap_or_default();
     // Workflow definitions are first-class slash commands (for example,
-    // `.haarness/workflows/release.ts` becomes `/release`). Hydrate the
+    // `.pengby/workflows/release.ts` becomes `/release`). Hydrate the
     // catalog before the input loop so completion and exact-command dispatch
     // work without requiring the user to open `/workflow` first.
     if let Ok(catalog) = client.workflows().await {
@@ -628,7 +628,7 @@ async fn run_with_client(
     // thing to do. The picker is the welcome screen; Escape leaves it.
     if app.items.is_empty()
         && !app.any_provider_connected()
-        && std::env::var_os("HAARNESS_NO_CONNECT_PROMPT").is_none()
+        && haarness_protocol::brand::env_os("PENGBY_NO_CONNECT_PROMPT").is_none()
     {
         app.connect.onboarding = true;
         if let Err(error) = app.open_connect_picker(None, &client).await {
@@ -758,7 +758,7 @@ async fn run_with_client(
     // Provider catalogs read off the loop (the server may wait up to 10 s
     // for a list), applied when they come.
     let (catalog_tx, mut catalog_rx) = tokio::sync::mpsc::channel(4);
-    // A newer Haarness: what the last check knew at once, then a check off
+    // A newer Pengby: what the last check knew at once, then a check off
     // the loop (see updates.rs).
     app.update_available = updates::known();
     let (update_tx, mut update_rx) = tokio::sync::mpsc::channel(1);
@@ -858,7 +858,7 @@ async fn run_with_client(
         renderer.draw_lines(&app.lines(renderer.size()), force_redraw);
         force_redraw = false;
         // Terminal title tracks the open thread.
-        let title = format!("haarness — {}", app.thread.title);
+        let title = format!("pengby — {}", app.thread.title);
         if title != last_title {
             crate::terminal::set_title(&title);
             last_title = title;
@@ -1400,7 +1400,7 @@ async fn run_with_client(
     Ok(selected_workspace)
 }
 
-/// `haarness -s <id>`, naming the folder too when the chat lives somewhere
+/// `pengby -s <id>`, naming the folder too when the chat lives somewhere
 /// other than where the shell is now (after switching folders in the TUI).
 fn resume_command(
     thread: haarness_protocol::ThreadId,
@@ -1416,11 +1416,8 @@ fn resume_command(
             here.as_deref() != Some(dunce::canonicalize(path).as_deref().unwrap_or(path))
         });
     match workspace {
-        Some(workspace) => format!(
-            "haarness --workspace {} -s {thread}",
-            shell_quote(workspace)
-        ),
-        None => format!("haarness -s {thread}"),
+        Some(workspace) => format!("pengby --workspace {} -s {thread}", shell_quote(workspace)),
+        None => format!("pengby -s {thread}"),
     }
 }
 

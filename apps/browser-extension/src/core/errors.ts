@@ -15,10 +15,10 @@ export type FailureCode =
   | "background-tab";
 
 const defaults: Record<FailureCode, string> = {
-  paused: "The user paused Haarness in Chrome.",
-  "stopped-by-user": "The user stopped Haarness in Chrome.",
+  paused: "The user paused Pengby in Chrome.",
+  "stopped-by-user": "The user stopped Pengby in Chrome.",
   unsupported: "This browser tool is not available in Chrome.",
-  "restricted-page": "Haarness cannot control this Chrome page.",
+  "restricted-page": "Pengby cannot control this Chrome page.",
   "not-in-group": "This tab is no longer in the chat's Chrome tab group. Call browser_tabs_list.",
   "site-blocked": "Chrome blocked this site.",
   "background-tab": "Chrome cannot capture this tab while it is in the background.",

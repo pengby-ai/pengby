@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 
 /**
  * Electron's own `fs` reads an `.asar` archive as a folder, so it cannot
- * delete one: removing a copy of Haarness.app stopped at its
+ * delete one: removing a copy of Pengby.app stopped at its
  * `Contents/Resources/app.asar` (ENOTEMPTY) and left that file, a quarter of
  * a gigabyte, behind for good. Electron's `original-fs` is the file system
  * without archives; outside Electron (tests) Node's own already is.

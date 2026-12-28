@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
+. "$(dirname "$0")/e2e_env.sh"
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-binary=${HAARNESS_BIN:-"$repo/target/debug/haarness"}
+binary=${HAARNESS_BIN:-"$repo/target/debug/pengby"}
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/haarness-attach-e2e.XXXXXX")
 data="$temporary/data"
 server_workspace="$temporary/server-workspace"
@@ -123,7 +124,7 @@ printf '%s\n' "$output" | grep -F 'Tool write =>' >/dev/null
 test -f "$server_workspace/server-owned.txt"
 test ! -e "$client_workspace/server-owned.txt"
 
-# A real 1x1 PNG: attachments are checked to be images Haarness can read.
+# A real 1x1 PNG: attachments are checked to be images Pengby can read.
 printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' |
     base64 -d > "$client_workspace/client image.png"
 output=$(run run --attach "$url" --provider echo --model echo-1 \
@@ -157,11 +158,11 @@ tmux new-session -d -x 100 -y 30 -s "$session" "$launch"
 attempt=0
 while [ "$attempt" -lt 100 ]; do
     pane=$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)
-    printf '%s\n' "$pane" | grep -q 'h a a r n e s s' && break
+    printf '%s\n' "$pane" | grep -q 'p e n g b y' && break
     attempt=$((attempt + 1))
     sleep 0.05
 done
-printf '%s\n' "$pane" | grep -q 'h a a r n e s s'
+printf '%s\n' "$pane" | grep -q 'p e n g b y'
 tmux send-keys -l -t "$session":0.0 '::mdslow'
 tmux send-keys -t "$session":0.0 Enter
 attempt=0

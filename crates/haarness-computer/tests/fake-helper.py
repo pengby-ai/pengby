@@ -3,7 +3,7 @@
 request to $FAKE_HELPER_LOG, and never touches the screen.
 
 Refs name fixed elements: e1 a Save button and e2 a Name field in TextEdit, e8 a password field in TextEdit, e9 a
-Reload button and e11 the address field in Safari, e7 a button in Haarness itself, e6 text in Terminal, e5 Terminal's
+Reload button and e11 the address field in Safari, e7 a button in Pengby itself, e6 text in Terminal, e5 Terminal's
 New Tab button, e4 a button in Notes, e3 Notes' icon in the Dock, e10 the editor of Visual Studio Code, e14 its
 terminal panel, e13 a switch in System Settings whose pane the helper cannot name, e15 a switch in its Privacy &
 Security pane, e17 a switch in its Displays pane, e18 a switch owned by the Privacy & Security pane's own process,
@@ -59,7 +59,7 @@ ELEMENTS = {
     2: {"bundle": "com.apple.TextEdit", "app": "TextEdit", "role": "AXTextField", "description": "Name", "content": False},
     8: {"bundle": "com.apple.TextEdit", "app": "TextEdit", "role": "AXTextField", "subrole": "AXSecureTextField", "password": True, "content": False},
     9: {"bundle": "com.apple.Safari", "app": "Safari", "role": "AXButton", "name": "Reload", "content": True},
-    7: {"bundle": "dev.haarness.desktop", "app": "Haarness", "role": "AXButton", "name": "Allow", "content": True},
+    7: {"bundle": "dev.haarness.desktop", "app": "Pengby", "role": "AXButton", "name": "Allow", "content": True},
     6: {"bundle": "com.apple.Terminal", "app": "Terminal", "role": "AXTextArea", "content": True},
     5: {"bundle": "com.apple.Terminal", "app": "Terminal", "role": "AXButton", "name": "New Tab", "content": False},
     4: {"bundle": "com.apple.Notes", "app": "Notes", "role": "AXButton", "name": "New Note", "content": False},

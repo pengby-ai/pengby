@@ -52,7 +52,7 @@ impl WorkspaceHost for Host {
         let paths = self.paths.clone();
         let workspace = self.workspace.clone();
         tokio::task::spawn_blocking(move || {
-            // The chat home is a folder of Haarness's own: a computer reached
+            // The chat home is a folder of Pengby's own: a computer reached
             // through it is browsed from the home folder.
             let chat_home = paths.workspace_id.as_deref().is_some_and(|id| {
                 paths
@@ -168,7 +168,7 @@ fn check_openable_folder(path: &Path) -> Result<PathBuf> {
             std::io::ErrorKind::PermissionDenied => {
                 if cfg!(target_os = "macos") {
                     anyhow::anyhow!(
-                        "Haarness does not have macOS permission to read {}. Allow access in System Settings -> Privacy & Security -> Files and Folders, then try again.",
+                        "Pengby does not have macOS permission to read {}. Allow access in System Settings -> Privacy & Security -> Files and Folders, then try again.",
                         path.display()
                     )
                 } else {
@@ -339,7 +339,7 @@ mod tests {
             );
         }
         // Reached through the chat home, the computer is browsed from the
-        // home folder, not from Haarness's own.
+        // home folder, not from Pengby's own.
         let host = Host {
             paths: host.paths.scoped(&workspace.id, false).unwrap(),
             ..host

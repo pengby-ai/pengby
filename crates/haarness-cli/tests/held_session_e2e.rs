@@ -1,4 +1,4 @@
-//! `haarness run --session` on a chat whose turn another window or run
+//! `pengby run --session` on a chat whose turn another window or run
 //! started: the run says so and stops, and changes nothing in that chat. A
 //! workflow, which runs in a chat of its own, still runs. A turn that starts
 //! after the run looked is refused by the server, and the run puts the
@@ -62,7 +62,7 @@ impl Fixture {
     }
 
     fn haarness(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
         command
             .arg("--workspace")
             .arg(&self.workspace)
@@ -86,7 +86,7 @@ impl Fixture {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .expect("launch haarness desktop");
+            .expect("launch pengby desktop");
         let mut stdin = child.stdin.take().unwrap();
         stdin.write_all(br#"{"action":"connect"}"#).await.unwrap();
         drop(stdin);
@@ -108,7 +108,7 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let _ = std::process::Command::new(env!("CARGO_BIN_EXE_haarness"))
+        let _ = std::process::Command::new(env!("CARGO_BIN_EXE_pengby"))
             .arg("--workspace")
             .arg(&self.workspace)
             .arg("--data-dir")
@@ -349,7 +349,7 @@ async fn forward(State(proxy): State<Arc<Proxy>>, request: Request) -> Response 
     (status, [("content-type", content_type)], bytes).into_response()
 }
 
-/// `haarness --auto run --session <a busy chat> <arguments>` through a
+/// `pengby --auto run --session <a busy chat> <arguments>` through a
 /// [`Proxy`]: the chat's mode before the run, the run's output, and the
 /// chat's mode after it.
 async fn run_behind_proxy(

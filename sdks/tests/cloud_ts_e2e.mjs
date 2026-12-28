@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { HaarnessCloud, ApiError } from "../typescript/dist/index.js";
+import { PengbyCloud, ApiError } from "../typescript/dist/index.js";
 const auth = JSON.parse(await readFile(process.argv[2], "utf8"));
-const cloud = new HaarnessCloud({
+const cloud = new PengbyCloud({
   baseUrl: auth.apiUrl,
   token: auth.access_token,
 });

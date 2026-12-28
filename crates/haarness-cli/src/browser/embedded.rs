@@ -1,5 +1,5 @@
-//! Haarness for Chrome built into this executable. Release builds set
-//! `HAARNESS_EMBED_BROWSER_EXTENSION`, and `build.rs` includes the built
+//! Pengby for Chrome built into this executable. Release builds set
+//! `PENGBY_EMBED_BROWSER_EXTENSION`, and `build.rs` includes the built
 //! extension's files here (see `build/browser_extension.rs`), so a CLI-only
 //! install can set Chrome up. Other builds carry no files.
 use anyhow::{Context as _, Result, bail};
@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(version(&[]), None);
         let root = temp("embed-write");
         fs::create_dir_all(&root).unwrap();
-        let folder = root.join("Haarness for Chrome");
+        let folder = root.join("Pengby for Chrome");
         write(TABLE, &folder).unwrap();
         assert_eq!(
             fs::read(folder.join("assets/icons/16.png")).unwrap(),

@@ -164,7 +164,7 @@ const ACRONYMS = new Set([
   "json", "jsonl", "llm", "lsp", "mcp", "os", "pdf", "ram", "sdk", "sql", "ssh", "svg", "tcp", "tls",
   "ts", "tui", "ui", "uri", "url", "urls", "xml", "yaml",
 ]);
-/** Haarness's own tools whose name runs two words together. */
+/** Pengby's own tools whose name runs two words together. */
 const COMPOUNDS: Record<string, string[]> = {
   multiedit: ["multi", "edit"],
   todoread: ["todo", "read"],

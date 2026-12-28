@@ -34,7 +34,7 @@ def until(check, description):
     raise AssertionError(description)
 
 
-binary = str(Path(os.environ.get("HAARNESS_BIN", "target/release/haarness")).resolve())
+binary = str(Path(os.environ.get("HAARNESS_BIN", "target/release/pengby")).resolve())
 session = f"haarness-title-{os.getpid()}"
 root = Path(tempfile.mkdtemp(prefix="haarness-title-")).resolve()
 project = root / "project"
@@ -70,7 +70,7 @@ try:
     def pane():
         return run("tmux", "capture-pane", "-p", "-t", session)
 
-    until(lambda: "h a a r n e s s" in pane(), "TUI did not open")
+    until(lambda: "p e n g b y" in pane(), "TUI did not open")
     run("tmux", "send-keys", "-l", "-t", session, ' !tool bash {"command":"printf title-tmux-proof"}')
     run("tmux", "send-keys", "-t", session, "Enter")
     permission = until(lambda: next(iter(api("/permissions")), None), "First task did not await approval")
@@ -156,7 +156,7 @@ try:
         thread = long_api("/threads", {"provider": "anthropic", "model": "claude-sonnet-4-6"})
         run("tmux", "new-session", "-d", "-x", "180", "-y", "45", "-s", session,
             e2e_tmux.pane_command(long_env, [*long_args, "--thread", thread["id"]]))
-        until(lambda: "h a a r n e s s" in pane() or "New chat" in pane(), "TUI did not open the chat")
+        until(lambda: "p e n g b y" in pane() or "New chat" in pane(), "TUI did not open the chat")
         paste = "Why does the deploy fail? Here is the log:\n" + "deploy step 7: connection refused\n" * 12_000
         assert len(paste) > 400_000
         long_api(f"/threads/{thread['id']}/turns", {"requestId": str(uuid.uuid4()), "text": paste})

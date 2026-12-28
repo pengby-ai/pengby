@@ -15,7 +15,7 @@ def digest(path):
     return h.hexdigest()
 
 def gatekeeper(package):
-    # What a Mac makes of the Haarness.app in a downloaded .dmg or .zip. Browsers quarantine downloads, and Gatekeeper
+    # What a Mac makes of the Pengby.app in a downloaded .dmg or .zip. Browsers quarantine downloads, and Gatekeeper
     # opens a quarantined app only if it is notarized Developer ID: 0.1.1 and 0.1.2 shipped ad-hoc signed, and macOS
     # called them damaged and offered to move them to the Trash. The stapled ticket lets the first launch work offline.
     if platform.system()!='Darwin': raise ValueError(f'{package.name}: macOS packages are checked on macOS')
@@ -53,11 +53,11 @@ def check_macos(args):
         g=gatekeeper(Path(p));print(f'{Path(p).name}: {g["signer"]}, {g["source"]}')
 
 # Windows trusts a downloaded program by its Authenticode signature: unsigned, SmartScreen warns that it comes from an
-# unknown publisher and Smart App Control may refuse to run it. Release builds sign every Windows program Haarness
+# unknown publisher and Smart App Control may refuse to run it. Release builds sign every Windows program Pengby
 # ships (haarness-deploy's windows-sign.sh, with Azure Artifact Signing) with an RFC 3161 timestamp from Microsoft, so
 # the signatures outlive their certificates. Both chain to the root pinned beside this script.
 AUTHENTICODE_ROOTS=Path(__file__).resolve().parent/'authenticode-roots.pem'
-# Programs Haarness ships as their makers signed them: Bun (Oven's company) and Microsoft's DirectX DLLs in Electron
+# Programs Pengby ships as their makers signed them: Bun (Oven's company) and Microsoft's DirectX DLLs in Electron
 # (signed as Microsoft Windows Kits Publisher on arm64). Their signatures must be intact; a new outside signer is a
 # decision, made here.
 AUTHENTICODE_VENDORS={'Codeblog CORP','Microsoft Corporation','Microsoft Windows Kits Publisher'}
@@ -82,7 +82,7 @@ def windows_programs(path):
     # NSIS plugins it loads while installing and the app as a 7z archive. Only files with an MZ header count: the app
     # carries Linux .node files from npm too.
     yield path.name,path
-    if not path.name.startswith('Haarness-'): return
+    if not path.name.startswith('Pengby-'): return
     with tempfile.TemporaryDirectory(prefix='haarness-authenticode-') as d:
         subprocess.run(['7zz','x','-bd','-y',f'-o{d}/installer',str(path)],check=True,stdout=subprocess.DEVNULL)
         apps=sorted(Path(d,'installer','$PLUGINSDIR').glob('app-*.7z'))
@@ -111,6 +111,16 @@ def check_windows(args):
     if args.record: Path(args.record).write_text(json.dumps(record,indent=2)+'\n')
     print(f'PASS {len(args.files)} Windows files, every program in them signed by {args.publisher} or a vendor'+('' if record['publicTrust'] else ' (test root, not publicly trusted)'))
 
+def reported_version(binary):
+    # The version a program answers with: `pengby 1.2.3`, or `haarness 1.2.3` for one started by the former name.
+    return subprocess.check_output([str(binary),'--version'],text=True).split()[-1]
+
+def refuse_alias(binary):
+    # Cargo also builds a small `haarness` that only runs the `pengby` beside it: alone, as a release's file is, it runs
+    # nothing. The former command is a link the installers make.
+    if b'haarness: cannot tell where this program is' in Path(binary).read_bytes():
+        raise ValueError(f'{binary} only runs the pengby beside it: collect {Path(binary).with_name(Path(binary).name.replace("haarness","pengby"))} instead')
+
 def workspace_version(cargo_toml):
     # [workspace.package] version of a Cargo workspace (Python 3.10 on the build machines has no tomllib).
     section=None
@@ -121,7 +131,7 @@ def workspace_version(cargo_toml):
     raise ValueError(f'{cargo_toml}: no [workspace.package] version')
 
 def router_build(args, version):
-    # Haarness Router ships with every release, at the release's version, built from its own repository: its commit,
+    # Pengby Router ships with every release, at the release's version, built from its own repository: its commit,
     # whether that checkout was clean, and its version (from the checkout, so a cross build that cannot run is checked
     # too; one that runs here must also report it).
     source=Path(args.router_source).resolve()
@@ -130,8 +140,8 @@ def router_build(args, version):
     if dirty and not args.allow_dirty: raise ValueError(f'Commit the router sources in {source} before collecting a publishable release (or --allow-dirty for local proof).')
     if (found:=workspace_version(source/'Cargo.toml'))!=version: raise ValueError(f'The router in {source} is version {found}, not {version}: bump its workspace version and tag it v{version}')
     if not args.version:
-        reported=subprocess.check_output([str(Path(args.router_binary).resolve()),'--version'],text=True).strip()
-        if reported!=f'haarness-router {version}': raise ValueError(f'The router binary reports {reported!r}, not haarness-router {version}')
+        reported=reported_version(Path(args.router_binary).resolve())
+        if reported!=version: raise ValueError(f'The router binary reports version {reported}, not {version}')
     return revision,bool(dirty)
 
 def collect(args):
@@ -145,8 +155,8 @@ def collect(args):
     arch = args.arch or {'arm64':'arm64','aarch64':'arm64','amd64':'x64','x86_64':'x64'}[platform.machine().lower()]
     if args.router_only and not args.router_binary: raise ValueError('--router-only collects the --router-binary')
     binary = Path(args.binary).resolve()
-    version = args.version or (subprocess.check_output([str(Path(args.router_binary).resolve()),'--version'],text=True).strip().removeprefix('haarness-router ') if args.router_only
-                               else subprocess.check_output([str(binary),'--version'],text=True).strip().removeprefix('haarness '))
+    if not args.router_only: refuse_alias(binary)
+    version = args.version or reported_version(Path(args.router_binary).resolve() if args.router_only else binary)
     # A router-only index adds the router to a release already published from the same commit (the service adds a
     # product to the channel's current release); its CLI and Desktop are that release's.
     if not args.router_only:
@@ -175,7 +185,7 @@ def collect(args):
         artifacts.append(artifact)
     exe='.exe' if os_name=='windows' else ''
     if not args.router_only:
-        add(binary,'cli','binary',f'haarness-{os_name}-{arch}{exe}')
+        add(binary,'cli','binary',f'pengby-{os_name}-{arch}{exe}')
         extensions = {'macos':{'dmg','zip'},'linux':{'AppImage','deb'},'windows':{'exe'}}[os_name]
         build_os = {'macos':'mac','linux':'linux','windows':'win'}[os_name]
         # electron-builder names Linux packages by each format's word for the CPU
@@ -183,16 +193,16 @@ def collect(args):
         arch_names = {'x64':{'x64','x86_64','amd64'},'arm64':{'arm64','aarch64'}}[arch]
         for path in sorted(Path(args.desktop_dir).iterdir()):
             kind = path.suffix.lstrip('.')
-            name = f'Haarness-{version}-{build_os}-{arch}.{kind}'
-            if path.is_file() and kind in extensions and any(path.name == f'Haarness-{version}-{build_os}-{a}.{kind}' for a in arch_names): add(path,'desktop',kind,name)
+            name = f'Pengby-{version}-{build_os}-{arch}.{kind}'
+            if path.is_file() and kind in extensions and any(path.name == f'Pengby-{version}-{build_os}-{a}.{kind}' for a in arch_names): add(path,'desktop',kind,name)
         if not any(a['product']=='desktop' for a in artifacts): raise ValueError('No Desktop packages found for this version and architecture')
     # The router's own commit beside the release's: its GitHub release is on the router repository's tag.
-    if args.router_binary: add(Path(args.router_binary).resolve(),'router','binary',f'haarness-router-{os_name}-{arch}{exe}',sourceRevision=router_revision)
+    if args.router_binary: add(Path(args.router_binary).resolve(),'router','binary',f'pengby-router-{os_name}-{arch}{exe}',sourceRevision=router_revision)
     index = dict(version=version, sourceRevision=revision, dirty=bool(dirty) or router_dirty, releasedAt=datetime.now(timezone.utc).isoformat(), artifacts=artifacts)
     path=out/f'index-{os_name}-{arch}.json';path.write_text(json.dumps(index,indent=2)+'\n')
     print(path)
 
-# Haarness for Chrome: the ID its manifest key pins (docs/CHROME-EXTENSION.md), and where the release owner keeps the
+# Pengby for Chrome: the ID its manifest key pins (docs/CHROME-EXTENSION.md), and where the release owner keeps the
 # private key beside the checkouts.
 EXTENSION_ID='accdjhmcgljbadpeanajllmcembhkomn'
 EXTENSION_KEY=ROOT.parent/'.chrome-extension-key'/'key.pem'
@@ -236,7 +246,7 @@ def crx3(archive,key):
     return b'Cr24'+(3).to_bytes(4,'little')+len(header).to_bytes(4,'little')+header+archive
 
 def verify_crx(package):
-    # The archive inside a CRX3 whose signature verifies and whose ID is Haarness for Chrome's.
+    # The archive inside a CRX3 whose signature verifies and whose ID is Pengby for Chrome's.
     data=Path(package).read_bytes()
     if data[:4]!=b'Cr24' or int.from_bytes(data[4:8],'little')!=3: raise ValueError(f'{package}: not a CRX3 package')
     size=int.from_bytes(data[8:12],'little');header=dict(fields(data[12:12+size]));archive=data[12+size:]
@@ -244,7 +254,7 @@ def verify_crx(package):
     signed_data=header[10000]
     if dict(fields(signed_data))[1]!=hashlib.sha256(public).digest()[:16] or extension_id(public)!=EXTENSION_ID: raise ValueError(f'{package}: signed for another extension ID')
     message=b'CRX3 SignedData\x00'+len(signed_data).to_bytes(4,'little')+signed_data+archive
-    with tempfile.TemporaryDirectory(prefix='haarness-crx-') as d:
+    with tempfile.TemporaryDirectory(prefix='pengby-crx-') as d:
         der=Path(d)/'public.der';der.write_bytes(public);sig=Path(d)/'signature';sig.write_bytes(signature)
         pem=subprocess.run(['openssl','pkey','-pubin','-inform','DER','-in',str(der)],capture_output=True,check=True).stdout
         (Path(d)/'public.pem').write_bytes(pem)
@@ -253,7 +263,7 @@ def verify_crx(package):
     return archive
 
 def collect_extension(args):
-    # Haarness for Chrome for the release service: its unpacked folder as a zip people load, and the same zip signed
+    # Pengby for Chrome for the release service: its unpacked folder as a zip people load, and the same zip signed
     # as a CRX that Chrome installs by policy. One build for every platform (os and arch "any").
     folder=Path(args.extension_dir).resolve();manifest=json.loads((folder/'manifest.json').read_text())
     version=manifest.get('version_name')
@@ -276,12 +286,12 @@ def collect_extension(args):
     if len(revision)!=40 or any(c not in '0123456789abcdef' for c in revision): raise ValueError('--revision takes a full Git commit')
     out=Path(args.out).resolve();out.mkdir(parents=True,exist_ok=True)
     # Sorted names, one timestamp and fixed modes: the same folder always gives the same bytes.
-    zip_path=out/f'haarness-chrome-{version}.zip'
+    zip_path=out/f'pengby-chrome-{version}.zip'
     with zipfile.ZipFile(zip_path,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         for p in files:
             info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),date_time=(1980,1,1,0,0,0));info.external_attr=0o644<<16
             z.writestr(info,p.read_bytes(),zipfile.ZIP_DEFLATED,9)
-    crx_path=out/f'haarness-chrome-{version}.crx';crx_path.write_bytes(crx3(zip_path.read_bytes(),key))
+    crx_path=out/f'pengby-chrome-{version}.crx';crx_path.write_bytes(crx3(zip_path.read_bytes(),key))
     if verify_crx(crx_path)!=zip_path.read_bytes(): raise ValueError('The CRX does not carry the zip')
     artifacts=[dict(file=p.name,product='chrome-extension',kind=p.suffix[1:],os='any',arch='any',size=p.stat().st_size,sha256=digest(p)) for p in (zip_path,crx_path)]
     index=dict(version=version,sourceRevision=revision,dirty=bool(dirty),releasedAt=datetime.now(timezone.utc).isoformat(),artifacts=artifacts)
@@ -298,7 +308,10 @@ def connection(base):
 def request(base,method,path,body=None,headers=None):
     c=connection(base)
     headers=dict(headers or {})
-    if method!='GET': headers['x-haarness-internal-token']=os.environ['HAARNESS_RELEASE_TOKEN']
+    if method!='GET':
+        token=os.environ.get('PENGBY_RELEASE_TOKEN') or os.environ['HAARNESS_RELEASE_TOKEN']
+        # Under both names: the service may be from before Haarness was called Pengby.
+        for name in ('x-pengby-internal-token','x-haarness-internal-token'): headers[name]=token
     if isinstance(body,dict): body=json.dumps(body).encode();headers['content-type']='application/json'
     c.request(method,path,body=body,headers=headers);r=c.getresponse();data=r.read();c.close()
     if r.status>=300: raise RuntimeError(f'{method} {path}: {r.status} {data[:1500].decode(errors="replace")}')
@@ -309,14 +322,14 @@ def publish(args):
     if args.allow_unsigned_windows: print('Warning: publishing Windows files without a publicly trusted signature (SmartScreen warns, Smart App Control may block)')
     indexes=[(Path(p),json.loads(Path(p).read_text())) for p in args.index]
     first=indexes[0][1]; ids=[]; seen=set(); uploads=[]
-    # Haarness Router ships with every platform's CLI, all from one router commit.
+    # Pengby Router ships with every platform's CLI, all from one router commit.
     built=lambda product:{(a['os'],a['arch']) for _,index in indexes for a in index['artifacts'] if a['product']==product}
     if (missing:=sorted(built('cli')-built('router'))) and not args.without_router:
-        raise ValueError(f'No Haarness Router for {", ".join("-".join(p) for p in missing)}: collect --router-binary on every platform (or --without-router)')
+        raise ValueError(f'No Pengby Router for {", ".join("-".join(p) for p in missing)}: collect --router-binary on every platform (or --without-router)')
     if len({a.get('sourceRevision') for _,index in indexes for a in index['artifacts'] if a['product']=='router'}-{None})>1 or \
             any(a['product']=='router' and not a.get('sourceRevision') for _,index in indexes for a in index['artifacts']):
         raise ValueError('Every router build must record the one router commit it was built from')
-    # Files without a CLI (Haarness for Chrome or the router, added later) can only join the channel's current release
+    # Files without a CLI (Pengby for Chrome or the router, added later) can only join the channel's current release
     # of the same version and commit; on their own they would make a release that installs no CLI.
     if not built('cli'):
         try: current=request(args.url,'GET','/api/v1/releases?'+urlencode({'channel':args.channel}))['manifest']
@@ -385,19 +398,19 @@ def gh(*args):
 
 def github(args):
     # Mirrors a publication onto GitHub releases, with the bytes the indexes record and a SHA256SUMS file: the CLI,
-    # Desktop and Haarness for Chrome on this repository's tag, Haarness Router on the router repository's tag of the
+    # Desktop and Pengby for Chrome on this repository's tag, Pengby Router on the router repository's tag of the
     # same version (the commit its builds record). Each release stays a draft until GitHub reports every asset
     # uploaded with the expected size and SHA-256, so it never shows a partial set; a published release is never
     # changed, only checked (and a preview made stable).
     indexes=[(Path(p),json.loads(Path(p).read_text())) for p in args.index]
-    first=indexes[0][1];groups={'haarness':{},'router':{}};router_revision=None
+    first=indexes[0][1];groups={'pengby':{},'router':{}};router_revision=None
     for path,index in indexes:
         if index.get('dirty'): raise ValueError('Dirty artifacts are not released on GitHub')
         if any(index[k]!=first[k] for k in ('version','sourceRevision')): raise ValueError('All builds must share version and source commit')
         for a in index['artifacts']:
             file=path.parent/a['file']
             if file.parent.resolve()!=path.parent.resolve() or digest(file)!=a['sha256'] or file.stat().st_size!=a['size']: raise ValueError(f'Artifact changed: {file}')
-            files=groups['router' if a['product']=='router' else 'haarness']
+            files=groups['router' if a['product']=='router' else 'pengby']
             if a['file'] in files or a['file']=='SHA256SUMS': raise ValueError(f'Duplicate asset name: {a["file"]}')
             files[a['file']]=(file,a['size'],a['sha256'])
             if a['product']=='router':
@@ -405,13 +418,13 @@ def github(args):
                 router_revision=a['sourceRevision']
     version=first['version']
     releases={
-        'haarness':(args.repo,first['sourceRevision'],f'Haarness {version}',
-                    f'Haarness {version}, built from {first["sourceRevision"]}. The same files as https://haarness.ai/download; SHA-256 sums in SHA256SUMS.'),
-        'router':(args.router_repo,router_revision,f'Haarness Router {version}',
-                  f'Haarness Router {version}, built from {router_revision}, released with Haarness {version}. Install it with '
-                  '`curl -fsSL https://haarness.ai/install-router.sh | sh` (macOS, Linux) or `irm https://haarness.ai/install-router.ps1 | iex` '
+        'pengby':(args.repo,first['sourceRevision'],f'Pengby {version}',
+                    f'Pengby {version}, built from {first["sourceRevision"]}. The same files as https://pengby.com/download; SHA-256 sums in SHA256SUMS.'),
+        'router':(args.router_repo,router_revision,f'Pengby Router {version}',
+                  f'Pengby Router {version}, built from {router_revision}, released with Pengby {version}. Install it with '
+                  '`curl -fsSL https://pengby.com/install-router.sh | sh` (macOS, Linux) or `irm https://pengby.com/install-router.ps1 | iex` '
                   '(Windows); SHA-256 sums in SHA256SUMS.')}
-    for name in [args.only] if args.only else ['haarness','router']:
+    for name in [args.only] if args.only else ['pengby','router']:
         if not groups[name]:
             if args.only: raise ValueError(f'No {name} files in these indexes')
             continue
@@ -456,10 +469,10 @@ def mirror(repo,tag,revision,title,notes,files,channel):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='command',required=True)
-    c=sub.add_parser('collect');c.add_argument('--binary',default=str(ROOT/'target/release'/('haarness.exe' if os.name=='nt' else 'haarness')));c.add_argument('--out',default=str(ROOT/'dist/releases'));c.add_argument('--allow-dirty',action='store_true');c.add_argument('--os',choices=['macos','linux','windows'],help='target OS of a cross build');c.add_argument('--arch',choices=['x64','arm64'],help='target architecture of a cross build');c.add_argument('--version',help='version of a cross-built binary that cannot run here');c.add_argument('--desktop-dir',default=str(ROOT/'apps/desktop/release'),help='where electron-builder wrote the packages');c.add_argument('--authenticode',help="check-windows' record of the Windows files");c.add_argument('--router-binary',help='the Haarness Router binary built for this platform from --router-source');c.add_argument('--router-source',default=str(ROOT.parent/'haarness-router'),help='the clean haarness-router checkout (at its v<version> tag) the router was built from');c.add_argument('--router-only',action='store_true',help='collect only the router, to add it to a release already published from this commit');c.set_defaults(run=collect)
-    c=sub.add_parser('publish');c.add_argument('--index',nargs='+',required=True);c.add_argument('--url',required=True);c.add_argument('--channel',choices=['preview','stable'],default='preview');c.add_argument('--notes-url');c.add_argument('--receipt',default='release-receipt.json');c.add_argument('--allow-dirty',action='store_true');c.add_argument('--allow-unsigned',action='store_true',help='preview only: publish a Mac Desktop that Gatekeeper rejects');c.add_argument('--allow-unsigned-windows',action='store_true',help='publish Windows files without a publicly trusted Authenticode signature (the owner\'s decision)');c.add_argument('--without-router',action='store_true',help='publish CLI builds that carry no Haarness Router (local proof only)');c.set_defaults(run=publish)
-    c=sub.add_parser('github',help='release the published artifacts on the tag\'s GitHub release');c.add_argument('--index',nargs='+',required=True);c.add_argument('--repo',default=os.environ.get('GITHUB_REPOSITORY','haarness/haarness'));c.add_argument('--router-repo',default='haarness/haarness-router');c.add_argument('--only',choices=['haarness','router'],help="mirror only this repository's release");c.add_argument('--channel',choices=['preview','stable'],default='preview');c.add_argument('--notes-url');c.set_defaults(run=github)
-    c=sub.add_parser('collect-extension',help='package Haarness for Chrome as a zip and a signed CRX');c.add_argument('--extension-dir',default=str(ROOT/'apps/browser-extension/dist/chrome'),help='the unpacked extension: the build, or the folder `haarness browser setup` wrote from a released CLI');c.add_argument('--key',default=str(EXTENSION_KEY));c.add_argument('--version',help='refuse an extension of another version');c.add_argument('--revision',help='the commit a released CLI was built from, when packaging its folder');c.add_argument('--out',default=str(ROOT/'dist/releases/chrome-extension'));c.add_argument('--allow-dirty',action='store_true');c.set_defaults(run=collect_extension)
+    c=sub.add_parser('collect');c.add_argument('--binary',default=str(ROOT/'target/release'/('pengby.exe' if os.name=='nt' else 'pengby')));c.add_argument('--out',default=str(ROOT/'dist/releases'));c.add_argument('--allow-dirty',action='store_true');c.add_argument('--os',choices=['macos','linux','windows'],help='target OS of a cross build');c.add_argument('--arch',choices=['x64','arm64'],help='target architecture of a cross build');c.add_argument('--version',help='version of a cross-built binary that cannot run here');c.add_argument('--desktop-dir',default=str(ROOT/'apps/desktop/release'),help='where electron-builder wrote the packages');c.add_argument('--authenticode',help="check-windows' record of the Windows files");c.add_argument('--router-binary',help='the Pengby Router binary built for this platform from --router-source');c.add_argument('--router-source',default=str(ROOT.parent/'haarness-router'),help='the clean haarness-router checkout (at its v<version> tag) the router was built from');c.add_argument('--router-only',action='store_true',help='collect only the router, to add it to a release already published from this commit');c.set_defaults(run=collect)
+    c=sub.add_parser('publish');c.add_argument('--index',nargs='+',required=True);c.add_argument('--url',required=True);c.add_argument('--channel',choices=['preview','stable'],default='preview');c.add_argument('--notes-url');c.add_argument('--receipt',default='release-receipt.json');c.add_argument('--allow-dirty',action='store_true');c.add_argument('--allow-unsigned',action='store_true',help='preview only: publish a Mac Desktop that Gatekeeper rejects');c.add_argument('--allow-unsigned-windows',action='store_true',help='publish Windows files without a publicly trusted Authenticode signature (the owner\'s decision)');c.add_argument('--without-router',action='store_true',help='publish CLI builds that carry no Pengby Router (local proof only)');c.set_defaults(run=publish)
+    c=sub.add_parser('github',help='release the published artifacts on the tag\'s GitHub release');c.add_argument('--index',nargs='+',required=True);c.add_argument('--repo',default=os.environ.get('GITHUB_REPOSITORY','pengby-ai/pengby'));c.add_argument('--router-repo',default='pengby-ai/pengby-router');c.add_argument('--only',type=lambda name:'pengby' if name=='haarness' else name,choices=['pengby','router'],help="mirror only this repository's release");c.add_argument('--channel',choices=['preview','stable'],default='preview');c.add_argument('--notes-url');c.set_defaults(run=github)
+    c=sub.add_parser('collect-extension',help='package Pengby for Chrome as a zip and a signed CRX');c.add_argument('--extension-dir',default=str(ROOT/'apps/browser-extension/dist/chrome'),help='the unpacked extension: the build, or the folder `pengby browser setup` wrote from a released CLI');c.add_argument('--key',default=str(EXTENSION_KEY));c.add_argument('--version',help='refuse an extension of another version');c.add_argument('--revision',help='the commit a released CLI was built from, when packaging its folder');c.add_argument('--out',default=str(ROOT/'dist/releases/chrome-extension'));c.add_argument('--allow-dirty',action='store_true');c.set_defaults(run=collect_extension)
     c=sub.add_parser('check-macos',help='check that Gatekeeper accepts the app in each downloaded .dmg/.zip');c.add_argument('packages',nargs='+');c.set_defaults(run=check_macos)
     c=sub.add_parser('check-windows',help='check the Authenticode signature of every Windows program in each CLI and installer (needs osslsigncode and 7zz)');c.add_argument('files',nargs='+');c.add_argument('--publisher',required=True,help="the signing certificate's subject CN");c.add_argument('--test-ca',help='trust this throwaway root instead of the pinned one');c.add_argument('--record',help='write what was checked here, for collect --authenticode');c.set_defaults(run=check_windows)
     args=p.parse_args();args.run(args)

@@ -67,7 +67,7 @@ const panelChoices: {
   detail: string;
   shortcut: string;
 }[] = [
-  { name: "Browser", icon: "web", detail: "Browse and test websites with Haarness", shortcut: "browser" },
+  { name: "Browser", icon: "web", detail: "Browse and test websites with Pengby", shortcut: "browser" },
   {
     name: "Files",
     icon: "folder",
@@ -130,7 +130,7 @@ const MemoryDialog = lazy(() => import("./MemoryDialog").then((module) => ({defa
 const Settings = lazy(() =>
   import("./Settings").then((module) => ({ default: module.Settings })),
 );
-/** This computer, a remote server, Haarness Cloud or another of your
+/** This computer, a remote server, Pengby Cloud or another of your
  * computers, each with its own picture. */
 const serverIcon = (server: { url?: string; cloud?: boolean; host?: string }): IconName =>
   server.cloud ? "cloud" : server.url ? "server" : server.host ? "host" : "computer";
@@ -166,7 +166,7 @@ export function App() {
       return [
         {
           label: t("Looking for your computers…"),
-          detail: "Haarness Cloud",
+          detail: "Pengby Cloud",
           icon: "host",
           disabled: true,
           divider: true,
@@ -319,7 +319,7 @@ export function App() {
     Math.max(min, Math.min(max, value));
   const dockVisible = () =>
     !!state.connection && !!dock() && state.panel === "chat";
-  /** Another computer's pages would all load through Haarness Cloud, and
+  /** Another computer's pages would all load through Pengby Cloud, and
    * its relayed socket ends with each sign-in: the Browser is for projects on
    * this computer and your servers. */
   const browserHere = () => !state.connection?.remoteHost;
@@ -1124,7 +1124,7 @@ export function App() {
         void app.run(async () => {
           const link = parseDeepLink(input.url);
           if (!link)
-            return app.notify(t("This Haarness link could not be opened."), "blocked");
+            return app.notify(t("This Pengby link could not be opened."), "blocked");
           if (link.workspace) {
             // A folder already in the sidebar opens as it is; the main process
             // confirms any other and opens it untrusted.

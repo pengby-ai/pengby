@@ -25,7 +25,7 @@ into the project. The script proves that:
 8. links in the system folder's plugins/local and skills that lead into the project are not read;
 9. the system folder is byte for byte as it was after all of this, and a missing folder is reported.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-system-config.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-system-config.py
 """
 import json
 import os
@@ -44,7 +44,7 @@ import e2e_tmux
 from e2e_env import clean_env
 
 repo = Path(__file__).resolve().parents[1]
-binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/haarness")).resolve()
+binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/pengby")).resolve()
 root = Path(tempfile.mkdtemp(prefix="haarness-system-config-")).resolve()
 evidence = Path(os.environ.get("HAARNESS_E2E_EVIDENCE", root / "evidence"))
 evidence.mkdir(parents=True, exist_ok=True)

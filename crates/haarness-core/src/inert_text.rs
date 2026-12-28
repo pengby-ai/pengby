@@ -1,4 +1,4 @@
-//! Data written into text a model reads as Haarness's own (a reviewer's
+//! Data written into text a model reads as Pengby's own (a reviewer's
 //! prompt, a note in a chat's history), made unable to read as part of
 //! that text: no line break, tag or separator in it starts or ends anything.
 

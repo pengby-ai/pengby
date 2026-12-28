@@ -11,6 +11,7 @@ pub mod websocket;
 
 use chrono::{DateTime, Utc};
 pub use credentials::Credentials;
+use haarness_protocol::brand;
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,20 +24,25 @@ use url::Url;
 
 pub const SCOPE: &str = "account workspaces billing keys offline_access";
 pub const CLIENT_ID: &str = "haarness-cli";
-/// Production Haarness Cloud.
-pub const PRODUCTION_API_URL: &str = "https://haarness.ai";
+/// Production Pengby Cloud. `https://haarness.ai` is the same service under its
+/// former name, and every comparison here takes the two for one.
+pub const PRODUCTION_API_URL: &str = brand::CLOUD_URL;
+/// How files name the production service, whichever of its addresses is in use:
+/// as they always have. A sign-in saved before the rename goes on working, and
+/// an earlier version that shares these files still finds its own.
+const PRODUCTION_SERVICE: &str = "https://haarness.ai/";
 /// The generation of the last completed sign-in (`login-generation` is the
 /// one under way, which a newer sign-in or a sign-out replaces).
 const SIGNED_IN_GENERATION: &str = "signed-in-generation";
 /// The local Cloud stack that `haarness-cloud/scripts/dev-up.sh` starts. Building with
-/// `HAARNESS_CLOUD_DEV_API_URL` (and `HAARNESS_CLOUD_DEV_WEB_ORIGIN` for a separate web dev
+/// `PENGBY_CLOUD_DEV_API_URL` (and `PENGBY_CLOUD_DEV_WEB_ORIGIN` for a separate web dev
 /// server) bakes in another local stack.
 pub const LOCAL_API_URL: &str = match option_env!("HAARNESS_CLOUD_DEV_API_URL") {
     Some(url) => url,
     None => "http://127.0.0.1:18080",
 };
 const LOCAL_WEB_ORIGIN: Option<&str> = option_env!("HAARNESS_CLOUD_DEV_WEB_ORIGIN");
-/// Where a build signs in unless `HAARNESS_CLOUD_API_URL` says otherwise. Development builds
+/// Where a build signs in unless `PENGBY_CLOUD_API_URL` says otherwise. Development builds
 /// use the local stack, so trying a change never touches production accounts or billing;
 /// release builds use production.
 pub const DEFAULT_API_URL: &str = if cfg!(debug_assertions) {
@@ -48,7 +54,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Sign in to Haarness to continue. Run `haarness login`.")]
+    #[error("Sign in to Pengby to continue. Run `pengby login`.")]
     NotLoggedIn,
     #[error("{0}")]
     Config(String),
@@ -60,7 +66,7 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Json(#[from] serde_json::Error),
-    #[error("Could not reach Haarness Cloud. Check your connection and retry: {0}")]
+    #[error("Could not reach Pengby Cloud. Check your connection and retry: {0}")]
     Http(#[from] reqwest::Error),
 }
 
@@ -97,16 +103,17 @@ impl std::fmt::Debug for ConfiguredApiKey {
 impl Config {
     pub fn from_env() -> Result<Self> {
         let api_url = safe_url(
-            &std::env::var("HAARNESS_CLOUD_API_URL").unwrap_or_else(|_| DEFAULT_API_URL.into()),
+            &haarness_protocol::brand::env("PENGBY_CLOUD_API_URL")
+                .unwrap_or_else(|_| DEFAULT_API_URL.into()),
         )?;
-        let dir = std::env::var_os("HAARNESS_CLOUD_CONFIG_DIR")
+        let dir = haarness_protocol::brand::env_os("PENGBY_CLOUD_CONFIG_DIR")
             .map(PathBuf::from)
             .or_else(|| {
-                std::env::var_os("HAARNESS_DATA_DIR")
+                haarness_protocol::brand::env_os("PENGBY_DATA_DIR")
                     .map(|p| PathBuf::from(p).join("config/account"))
             })
             .unwrap_or_else(|| {
-                let home = std::env::var_os("HAARNESS_HOME")
+                let home = haarness_protocol::brand::env_os("PENGBY_HOME")
                     .map(PathBuf::from)
                     .filter(|home| home.is_absolute());
                 default_config_dir(&api_url, home.as_deref())
@@ -114,9 +121,10 @@ impl Config {
         let mut config = Self::new(
             api_url.as_str(),
             dir,
-            &std::env::var("HAARNESS_CLOUD_CLIENT_ID").unwrap_or_else(|_| CLIENT_ID.into()),
+            &haarness_protocol::brand::env("PENGBY_CLOUD_CLIENT_ID")
+                .unwrap_or_else(|_| CLIENT_ID.into()),
         )?;
-        if let Ok(key) = std::env::var("HAARNESS_API_KEY") {
+        if let Ok(key) = haarness_protocol::brand::env("PENGBY_API_KEY") {
             config = config.with_api_key(key)?;
         }
         Ok(config)
@@ -142,7 +150,7 @@ impl Config {
             || key.bytes().any(|b| b.is_ascii_whitespace())
         {
             return Err(Error::Config(
-                "HAARNESS_API_KEY must be a Haarness API key".into(),
+                "PENGBY_API_KEY must be a Pengby API key".into(),
             ));
         }
         self.api_key = Some(ConfiguredApiKey(key));
@@ -151,10 +159,27 @@ impl Config {
     pub fn api_key(&self) -> Option<&str> {
         self.api_key.as_ref().map(|key| key.0.as_str())
     }
-    /// The official Haarness Cloud, where a person's new account starts with
+    /// The official Pengby Cloud, where a person's new account starts with
     /// free credits. Another Cloud service may give none.
     pub fn official(&self) -> bool {
-        safe_url(PRODUCTION_API_URL).is_ok_and(|production| production == self.api_url)
+        brand::is_production_cloud(&self.api_url)
+    }
+    /// The name of the configured Cloud service in the files that belong to
+    /// one: its address, or for production the one those files have always had.
+    pub fn service(&self) -> &str {
+        if self.official() {
+            PRODUCTION_SERVICE
+        } else {
+            self.api_url.as_str()
+        }
+    }
+    /// Whether a file that names the Cloud service `saved` is of the
+    /// configured one. Production is one service at both its addresses.
+    pub fn serves(&self, saved: Option<&str>) -> bool {
+        saved.is_some_and(|saved| {
+            saved == self.api_url.as_str()
+                || safe_url(saved).is_ok_and(|saved| brand::same_cloud(&saved, &self.api_url))
+        })
     }
     /// Names the current sign-in without revealing anything about it: it
     /// changes when a sign-in completes (perhaps as someone else) or another
@@ -174,7 +199,7 @@ impl Config {
                 fs::read_to_string(self.config_dir.join(SIGNED_IN_GENERATION)).unwrap_or_default()
             ),
         };
-        let digest = Sha256::digest(format!("{salt}\n{}\n{which}", self.api_url));
+        let digest = Sha256::digest(format!("{salt}\n{}\n{which}", self.service()));
         Some(
             digest[..8]
                 .iter()
@@ -189,7 +214,7 @@ impl Config {
         fs::read_to_string(self.config_dir.join("account.json"))
             .ok()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .filter(|v| v["apiUrl"].as_str() == Some(self.api_url.as_str()))
+            .filter(|v| self.serves(v["apiUrl"].as_str()))
             .and_then(|v| v["accountId"].as_str().map(str::to_owned))
     }
     pub async fn lock(&self) -> Result<fs::File> {
@@ -199,7 +224,7 @@ impl Config {
     /// from the API origin; a separate web dev server is named in the
     /// environment, or baked into a development build next to its API.
     pub fn web_origin(&self) -> Result<Url> {
-        if let Ok(url) = std::env::var("HAARNESS_CLOUD_WEB_ORIGIN") {
+        if let Ok(url) = haarness_protocol::brand::env("PENGBY_CLOUD_WEB_ORIGIN") {
             return safe_url(&url);
         }
         match LOCAL_WEB_ORIGIN {
@@ -209,20 +234,24 @@ impl Config {
     }
 }
 
-/// `~/.config/haarness-cloud` for production, or `config/account` inside a
-/// `HAARNESS_HOME` install, which shares nothing with the user's own. Any
+/// `~/.config/pengby-cloud` for production (the `haarness-cloud` an earlier
+/// install signed in to stays in use), or `config/account` inside a
+/// `PENGBY_HOME` install, which shares nothing with the user's own. Any
 /// other Cloud service keeps its sign-in in a folder of its own, so signing
 /// in to a local stack never signs a production install out, and switching
 /// back needs no new sign-in.
 fn default_config_dir(api_url: &Url, haarness_home: Option<&Path>) -> PathBuf {
     let base = match haarness_home {
         Some(home) => home.join("config").join("account"),
-        None => std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| user_home().join(".config"))
-            .join("haarness-cloud"),
+        None => brand::kept_folder(
+            &std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| user_home().join(".config")),
+            "pengby-cloud",
+            "haarness-cloud",
+        ),
     };
-    if safe_url(PRODUCTION_API_URL).is_ok_and(|production| production == *api_url) {
+    if brand::is_production_cloud(api_url) {
         return base;
     }
     base.join("services").join(service_folder(api_url))
@@ -339,7 +368,7 @@ impl Client {
             .map_err(|e| Error::Config(e.to_string()))
     }
     fn validate(&self, c: &Credentials) -> Result<()> {
-        if c.api_url != self.config.api_url.as_str() {
+        if !self.config.serves(Some(&c.api_url)) {
             return Err(Error::Config(
                 "Saved account belongs to another Cloud service. Sign in again.".into(),
             ));
@@ -360,7 +389,7 @@ impl Client {
         let unavailable = || Error::Api {
             status: status.as_u16(),
             message: format!(
-                "Haarness Cloud could not renew the sign-in right now (HTTP {}). Retry shortly.",
+                "Pengby Cloud could not renew the sign-in right now (HTTP {}). Retry shortly.",
                 status.as_u16()
             ),
         };
@@ -385,7 +414,7 @@ impl Client {
     }
     fn pair(&self, t: Tokens) -> Result<Credentials> {
         Ok(Credentials {
-            api_url: self.config.api_url.to_string(),
+            api_url: self.config.service().to_owned(),
             access_token: t.access_token,
             access_expires_at: Utc::now() + chrono::Duration::seconds(t.expires_in),
             refresh_token: t
@@ -413,7 +442,7 @@ impl Client {
             return if rejected.is_some() {
                 Err(Error::Api {
                     status: 401,
-                    message: "API key invalid, expired or revoked. Update HAARNESS_API_KEY.".into(),
+                    message: "API key invalid, expired or revoked. Update PENGBY_API_KEY.".into(),
                 })
             } else {
                 Ok((key.into(), None))
@@ -430,7 +459,7 @@ impl Client {
         renewals::spawn(async move { client.current_bearer(rejected.as_deref(), headroom).await })
             .await
             .map_err(|_| {
-                Error::Other("Renewing the Haarness Cloud sign-in stopped unexpectedly".into())
+                Error::Other("Renewing the Pengby Cloud sign-in stopped unexpectedly".into())
             })?
     }
 
@@ -571,13 +600,13 @@ impl Client {
         let _lock = self.config.lock().await?;
         fs::write(
             self.config.config_dir.join("account.json"),
-            serde_json::to_vec(&json!({"apiUrl":self.config.api_url,"accountId":id}))?,
+            serde_json::to_vec(&json!({"apiUrl":self.config.service(),"accountId":id}))?,
         )?;
         Ok(())
     }
     pub async fn logout(&self) -> Result<()> {
         if self.config.api_key().is_some() {
-            return Err(Error::Other("Unset HAARNESS_API_KEY to stop using this key. Revoke it in Cloud to disable all uses.".into()));
+            return Err(Error::Other("Unset PENGBY_API_KEY to stop using this key. Revoke it in Cloud to disable all uses.".into()));
         }
         let _lock = self.config.lock().await?;
         let _ = fs::remove_file(self.config.config_dir.join("login-generation"));
@@ -605,7 +634,7 @@ impl Client {
         let generation = pkce::random_urlsafe(16);
         fs::write(self.config.config_dir.join("login-generation"), &generation)?;
         let device_label = device_label(
-            std::env::var(LOGIN_APP_ENV).is_ok_and(|app| app == "desktop"),
+            haarness_protocol::brand::env(LOGIN_APP_ENV).is_ok_and(|app| app == "desktop"),
             &computer_name(),
         );
         if device {
@@ -736,20 +765,20 @@ enum Flow {
     },
     Device(Device),
 }
-/// Set to `desktop` by Desktop when it runs `haarness login`, so the sign-in
+/// Set to `desktop` by Desktop when it runs `pengby login`, so the sign-in
 /// is named after Desktop rather than the CLI.
-pub const LOGIN_APP_ENV: &str = "HAARNESS_LOGIN_APP";
+pub const LOGIN_APP_ENV: &str = "PENGBY_LOGIN_APP";
 /// The most Cloud keeps of a sign-in's name (`cloud_domain::push::MAX_DEVICE_LABEL`).
 const MAX_DEVICE_LABEL: usize = 100;
 
 /// How Settings → Devices in Cloud names a sign-in from this computer:
-/// `Haarness CLI on Studio`, or `Haarness Desktop on Studio` when Desktop signs
+/// `Pengby CLI on Studio`, or `Pengby Desktop on Studio` when Desktop signs
 /// in through the CLI.
 pub fn device_label(desktop: bool, computer: &str) -> String {
     let app = if desktop {
-        "Haarness Desktop"
+        "Pengby Desktop"
     } else {
-        "Haarness CLI"
+        "Pengby CLI"
     };
     format!("{app} on {}", computer.trim())
         .chars()
@@ -881,9 +910,61 @@ mod tests {
     fn only_the_official_cloud_is_taken_to_give_new_accounts_free_credits() {
         let config = |url: &str| Config::new(url, std::env::temp_dir(), CLIENT_ID).unwrap();
         assert!(config(PRODUCTION_API_URL).official());
+        assert!(config("https://pengby.com/").official());
         assert!(config("https://haarness.ai/").official());
         assert!(!config("http://127.0.0.1:18080").official());
         assert!(!config("https://cloud.example.com").official());
+    }
+
+    /// Someone signed in before the rename stays signed in after it, and an
+    /// earlier version on the same computer keeps reading the same files.
+    #[tokio::test]
+    async fn a_sign_in_saved_under_either_name_of_production_is_the_same_one() {
+        let directory =
+            std::env::temp_dir().join(format!("haarness-both-names-{}", uuid::Uuid::now_v7()));
+        fs::create_dir_all(&directory).unwrap();
+        let at = |url: &str| Config::new(url, directory.clone(), CLIENT_ID).unwrap();
+        let (new, former) = (at("https://pengby.com"), at("https://haarness.ai"));
+        for saved in ["https://haarness.ai/", "https://pengby.com/"] {
+            credentials::save(
+                &new.path(),
+                &Credentials {
+                    api_url: saved.into(),
+                    access_token: "token".into(),
+                    access_expires_at: Utc::now() + chrono::Duration::hours(1),
+                    refresh_token: "refresh".into(),
+                },
+            )
+            .unwrap();
+            fs::write(
+                directory.join("account.json"),
+                json!({"apiUrl": saved, "accountId": "a"}).to_string(),
+            )
+            .unwrap();
+            for config in [&new, &former] {
+                let client = Client::new(config.clone()).unwrap();
+                assert_eq!(client.bearer(None).await.unwrap(), "token", "{saved}");
+                assert_eq!(config.selected_account().as_deref(), Some("a"), "{saved}");
+            }
+        }
+        // What this version writes, an earlier one accepts: it compares text.
+        let tokens = Tokens {
+            access_token: "t".into(),
+            expires_in: 60,
+            refresh_token: Some("r".into()),
+        };
+        let written = Client::new(new.clone()).unwrap().pair(tokens).unwrap();
+        assert_eq!(written.api_url, "https://haarness.ai/");
+        assert_eq!(new.sign_in_id("i"), former.sign_in_id("i"));
+        // Another service's sign-in never goes to production, nor the reverse.
+        let other = at("https://staging.pengby.com");
+        assert!(!other.serves(Some("https://pengby.com/")));
+        assert!(!new.serves(Some("https://staging.pengby.com/")) && !new.serves(None));
+        assert!(matches!(
+            Client::new(other).unwrap().bearer(None).await,
+            Err(Error::Config(_))
+        ));
+        let _ = fs::remove_dir_all(&directory);
     }
 
     #[test]
@@ -917,15 +998,12 @@ mod tests {
 
     #[test]
     fn sign_ins_are_named_after_the_app_and_the_computer() {
-        assert_eq!(device_label(false, "Studio"), "Haarness CLI on Studio");
-        assert_eq!(
-            device_label(true, " Studio\n"),
-            "Haarness Desktop on Studio"
-        );
+        assert_eq!(device_label(false, "Studio"), "Pengby CLI on Studio");
+        assert_eq!(device_label(true, " Studio\n"), "Pengby Desktop on Studio");
         // Cloud keeps 100 characters; the label never runs past them.
         let long = device_label(true, &"é".repeat(120));
         assert_eq!(long.chars().count(), MAX_DEVICE_LABEL);
-        assert!(long.starts_with("Haarness Desktop on éé"), "{long}");
+        assert!(long.starts_with("Pengby Desktop on éé"), "{long}");
         let computer = computer_name();
         assert!(!computer.trim().is_empty());
         assert!(computer.chars().count() <= MAX_DEVICE_LABEL);
@@ -934,14 +1012,16 @@ mod tests {
     #[test]
     fn each_cloud_service_keeps_its_own_sign_in() {
         let production = default_config_dir(&safe_url(PRODUCTION_API_URL).unwrap(), None);
-        assert!(production.ends_with("haarness-cloud"), "{production:?}");
-        let local = default_config_dir(&safe_url("http://127.0.0.1:18080").unwrap(), None);
+        // `haarness-cloud` where the person running the tests has one.
         assert!(
-            local.ends_with("haarness-cloud/services/127.0.0.1-18080"),
-            "{local:?}"
+            production.ends_with("pengby-cloud") || production.ends_with("haarness-cloud"),
+            "{production:?}"
         );
-        assert_eq!(local.parent().unwrap().parent().unwrap(), production);
-        // An isolated HAARNESS_HOME install never reads the user's own sign-in.
+        let former = default_config_dir(&safe_url("https://haarness.ai").unwrap(), None);
+        assert_eq!(former, production, "one service, one folder");
+        let local = default_config_dir(&safe_url("http://127.0.0.1:18080").unwrap(), None);
+        assert_eq!(local, production.join("services/127.0.0.1-18080"));
+        // An isolated PENGBY_HOME install never reads the user's own sign-in.
         let home = Path::new("/tmp/isolated");
         assert_eq!(
             default_config_dir(&safe_url(PRODUCTION_API_URL).unwrap(), Some(home)),

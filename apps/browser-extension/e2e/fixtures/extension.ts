@@ -33,7 +33,7 @@ export interface Site {
 }
 
 interface Fixtures {
-  /** Write the native host manifest before Chrome starts (as `haarness browser setup` would). */
+  /** Write the native host manifest before Chrome starts (as `pengby browser setup` would). */
   setUp: boolean;
   bridge: FakeBridge;
   site: Site;
@@ -83,7 +83,7 @@ export const test = base.extend<Fixtures>({
         join(profile, "NativeMessagingHosts", "ai.haarness.browser.json"),
         JSON.stringify({
           name: "ai.haarness.browser",
-          description: "Haarness for Chrome (test bridge)",
+          description: "Pengby for Chrome (test bridge)",
           path: HOST,
           type: "stdio",
           allowed_origins: [`chrome-extension://${EXTENSION_ID}/`],

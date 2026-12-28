@@ -1,9 +1,10 @@
 /**
- * Haarness for Chrome, as Desktop sees it: the server's `browser.chrome`
- * settings, the hosts API, the `haarness browser setup --json` report, and
+ * Pengby for Chrome, as Desktop sees it: the server's `browser.chrome`
+ * settings, the hosts API, the `pengby browser setup --json` report, and
  * the explicit Chrome approvals. Shared by main and renderer, so it returns
  * data and English-free kinds; the renderer chooses the words.
  */
+import { setting } from "./environment";
 import type { BrowserDecision } from "./browser-settings";
 
 export const CHROME_CAPABILITY = "browser-extension.v1";
@@ -165,7 +166,7 @@ export function chromeThreadTabs(hosts: readonly ChromeHost[]) {
     .reduce((sum, host) => sum + Math.max(0, host.threadTabs ?? 0), 0);
 }
 
-/** One browser in the `haarness browser setup|status --json` report. */
+/** One browser in the `pengby browser setup|status --json` report. */
 export interface ChromeSetupBrowser {
   browser: string;
   name: string;
@@ -203,7 +204,7 @@ export function extensionsPage(info: ChromeSetupInfo) {
     ready.find((item) => item.browser === "chrome") ?? ready[0];
   return preferred?.extensionsPage || "chrome://extensions";
 }
-/** The CLI's English note that this installation has no Haarness for
+/** The CLI's English note that this installation has no Pengby for
  * Chrome to add. The dialog says that itself, translated. */
 export function notIncludedWarning(warning: string) {
   return warning.includes("not included in this installation");
@@ -211,7 +212,7 @@ export function notIncludedWarning(warning: string) {
 /**
  * Whether Desktop may refresh Chrome's registration at launch. Only an
  * installed Desktop on its usual data does: a test run, or one pointed at
- * another data folder (`HAARNESS_DATA_DIR` or `HAARNESS_HOME`, which the CLI
+ * another data folder (`PENGBY_DATA_DIR` or `PENGBY_HOME`, which the CLI
  * also treats as isolated), would point the user's real Chrome at that
  * folder.
  */
@@ -221,8 +222,8 @@ export function chromeLaunchSetupAllowed(
 ) {
   return (
     packaged &&
-    !["HAARNESS_DESKTOP_TEST", "HAARNESS_DATA_DIR", "HAARNESS_DESKTOP_DATA", "HAARNESS_HOME"].some(
-      (name) => !!env[name],
+    !(["PENGBY_DESKTOP_TEST", "PENGBY_DATA_DIR", "PENGBY_DESKTOP_DATA", "PENGBY_HOME"] as const).some(
+      (name) => !!setting(name, env),
     )
   );
 }

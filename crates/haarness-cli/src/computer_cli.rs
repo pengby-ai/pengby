@@ -1,6 +1,6 @@
-//! `haarness mac`: computer use from the command line, and the `computer-use` view the terminal UI's `/mac` shows.
+//! `pengby mac`: computer use from the command line, and the `computer-use` view the terminal UI's `/mac` shows.
 //! The settings belong to this Mac and apply to every project; only a person gives agents more reach, so the commands
-//! that widen them refuse to run inside a program Haarness started. Switching off and tightening always work.
+//! that widen them refuse to run inside a program Pengby started. Switching off and tightening always work.
 
 use anyhow::{Result, bail};
 use clap::{Args, Subcommand};
@@ -50,8 +50,8 @@ enum MacCommand {
     },
 }
 
-/// Whether this command runs inside a program Haarness started: an agent's shell command (which names its chat), or
-/// anything below a Haarness program (this one's own file counts, whatever it is called) or in a process group Haarness
+/// Whether this command runs inside a program Pengby started: an agent's shell command (which names its chat), or
+/// anything below a Pengby program (this one's own file counts, whatever it is called) or in a process group Pengby
 /// started for a command, which catches a command that cleared that variable and one put in the background.
 fn inside_haarness() -> bool {
     haarness_core::process_tree::this_process_inside()
@@ -88,7 +88,7 @@ pub async fn run(computer: &Computer, args: &MacArgs) -> Result<()> {
         bail!(haarness_computer::INSIDE_REFUSAL);
     }
     if !computer.supported() {
-        bail!("Computer use needs macOS and a build of Haarness that includes it.");
+        bail!("Computer use needs macOS and a build of Pengby that includes it.");
     }
     match command {
         MacCommand::On => {
@@ -98,7 +98,7 @@ pub async fn run(computer: &Computer, args: &MacArgs) -> Result<()> {
             let allowed = |key: &str| status["permissions"][key].as_bool() == Some(true);
             if !allowed("accessibility") || !allowed("screenRecording") {
                 println!(
-                    "\nNext, grant Accessibility and Screen Recording in macOS: haarness mac permissions walks you there."
+                    "\nNext, grant Accessibility and Screen Recording in macOS: pengby mac permissions walks you there."
                 );
             }
         }
@@ -141,13 +141,13 @@ fn host_name(status: &Value) -> String {
     status["host"]["name"]
         .as_str()
         .or_else(|| status["host"]["bundle"].as_str())
-        .map_or_else(|| "the app Haarness runs in".to_owned(), str::to_owned)
+        .map_or_else(|| "the app Pengby runs in".to_owned(), str::to_owned)
 }
 
-/// The status in plain lines, for `haarness mac status` and the terminal UI's view.
+/// The status in plain lines, for `pengby mac status` and the terminal UI's view.
 pub fn status_lines(status: &Value) -> Vec<String> {
     if status["supported"].as_bool() != Some(true) {
-        return vec!["Computer use needs macOS and a build of Haarness that includes it.".into()];
+        return vec!["Computer use needs macOS and a build of Pengby that includes it.".into()];
     }
     let mut lines = vec![format!(
         "Computer use: {}",
@@ -190,7 +190,7 @@ pub fn status_lines(status: &Value) -> Vec<String> {
     ));
     let apps = settings["apps"].as_array().cloned().unwrap_or_default();
     if apps.is_empty() {
-        lines.push("App rules: none (haarness mac allow|ask|deny <bundle id> adds one)".into());
+        lines.push("App rules: none (pengby mac allow|ask|deny <bundle id> adds one)".into());
     } else {
         lines.push("App rules:".into());
         for app in apps {
@@ -283,7 +283,7 @@ pub fn view(status: Value) -> View {
             });
         }
     } else {
-        lines.push("Computer use gives agents this Mac's screen, mouse and keyboard. It is available on macOS, in Haarness builds that ship the helper.".into());
+        lines.push("Computer use gives agents this Mac's screen, mouse and keyboard. It is available on macOS, in Pengby builds that ship the helper.".into());
     }
     View {
         title: "Computer use".into(),

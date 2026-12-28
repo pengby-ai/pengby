@@ -1,12 +1,12 @@
 //! Secrets an MCP server's settings name as `${keychain:NAME}`, kept in the
 //! operating system's store: the macOS Keychain, the Windows Credential
-//! Manager or the Secret Service (GNOME Keyring, KWallet) on Linux. Haarness
+//! Manager or the Secret Service (GNOME Keyring, KWallet) on Linux. Pengby
 //! reads one only when the server starts, never logs it and never writes it
 //! back into a configuration file.
 //!
 //! macOS and Windows are reached through their own APIs (the `keyring`
 //! crate), so a secret never passes through a command line, a script or
-//! another program. A macOS entry Haarness stores belongs to Haarness: other
+//! another program. A macOS entry Pengby stores belongs to Pengby: other
 //! programs, `security` included, must ask the person before reading it, and
 //! a release signed with the same Developer ID keeps reading it after an
 //! update. Linux uses libsecret's `secret-tool`, with the secret on standard
@@ -28,7 +28,7 @@ pub const LOOKUP_LIMIT: Duration = Duration::from_secs(10);
 const CHANGE_LIMIT: Duration = Duration::from_secs(60);
 /// A debug build reads and writes entries in this JSON file instead, so tests
 /// never touch the person's own store.
-const TEST_STORE: &str = "HAARNESS_TEST_KEYCHAIN_FILE";
+const TEST_STORE: &str = "PENGBY_TEST_KEYCHAIN_FILE";
 
 /// Why an entry could not be read or written. Neither carries a secret.
 #[derive(Debug, PartialEq, Eq)]
@@ -170,7 +170,7 @@ fn test_store() -> Option<PathBuf> {
     if !cfg!(debug_assertions) {
         return None;
     }
-    std::env::var_os(TEST_STORE)
+    haarness_protocol::brand::env_os(TEST_STORE)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
 }
@@ -298,7 +298,7 @@ mod secret_service {
     }
 
     pub async fn set(name: &str, secret: &str) -> Result<(), Error> {
-        let label = format!("Haarness MCP: {name}");
+        let label = format!("Pengby MCP: {name}");
         let (code, _, _) = run(
             SECRET_TOOL,
             &[

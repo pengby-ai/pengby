@@ -1176,7 +1176,7 @@ fn billing_preface(
 ) -> Vec<String> {
     use haarness_account::billing::{NO_PLAN, display_credits};
     if !billing.logged_in {
-        return vec!["Not signed in to Haarness Cloud.".into()];
+        return vec!["Not signed in to Pengby Cloud.".into()];
     }
     let mut lines = Vec::new();
     if let Some(error) = &billing.error {
@@ -1322,17 +1322,17 @@ fn billing_preface(
 
 /// The welcome line above the first-run provider picker: why the screen is
 /// there, short enough to leave the list most of an 80x24 terminal. Free
-/// credits are named only for the official Haarness Cloud; another Cloud
+/// credits are named only for the official Pengby Cloud; another Cloud
 /// service may give new accounts none.
 fn welcome() -> &'static str {
     static OFFICIAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *OFFICIAL
         .get_or_init(|| haarness_account::Config::from_env().is_ok_and(|config| config.official()))
     {
-        "Haarness needs an AI model. New Haarness Cloud accounts come with free credits. Or use a \
+        "Pengby needs an AI model. New Pengby Cloud accounts come with free credits. Or use a \
          subscription or API key you have."
     } else {
-        "Haarness needs an AI model. Sign in with a subscription you have, or paste an API key."
+        "Pengby needs an AI model. Sign in with a subscription you have, or paste an API key."
     }
 }
 
@@ -1487,7 +1487,7 @@ fn login_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
             ));
         }
         crate::connect::LoginState::Failed(error) => {
-            // Haarness's own reasons are in the catalog; a server's or a
+            // Pengby's own reasons are in the catalog; a server's or a
             // provider's are shown as they came.
             body.extend(wrap_panel_text(
                 language.text(error),
@@ -1556,7 +1556,7 @@ fn remote_control_dialog(app: &App, width: usize, max_height: usize) -> TaggedLi
         (Some(Action::Stop), _) => status.push(heading(spin, theme.primary, "Stopping…")),
         (Some(Action::Start), _) if !live => {
             status.push(heading(spin, theme.primary, "Sharing this chat…"));
-            notes.push((note("Connecting it to Haarness Cloud."), theme.muted));
+            notes.push((note("Connecting it to Pengby Cloud."), theme.muted));
         }
         _ if remote.failure.is_some() && current => {
             status.push(heading(
@@ -1569,9 +1569,9 @@ fn remote_control_dialog(app: &App, width: usize, max_height: usize) -> TaggedLi
         }
         (_, "on" | "connecting") => {
             status.push(if state == "on" {
-                heading("●".into(), theme.success(), "Live in Haarness Cloud")
+                heading("●".into(), theme.success(), "Live in Pengby Cloud")
             } else {
-                heading(spin, theme.primary, "Connecting to Haarness Cloud…")
+                heading(spin, theme.primary, "Connecting to Pengby Cloud…")
             });
             if let Some(chat) = share.and_then(|share| share.chat.as_deref()) {
                 status.push(line(chat, theme.text));
@@ -1583,7 +1583,7 @@ fn remote_control_dialog(app: &App, width: usize, max_height: usize) -> TaggedLi
                 ));
             }
             notes.push((
-                note("Scan the code with your phone, or open the link in any browser signed in to Haarness Cloud."),
+                note("Scan the code with your phone, or open the link in any browser signed in to Pengby Cloud."),
                 theme.text,
             ));
             notes.push((explain.clone(), theme.muted));
@@ -1602,17 +1602,13 @@ fn remote_control_dialog(app: &App, width: usize, max_height: usize) -> TaggedLi
             status.push(heading(
                 "○".into(),
                 theme.muted,
-                "Sharing stopped from Haarness Cloud",
+                "Sharing stopped from Pengby Cloud",
             ));
             notes.push((note("Share again for a new link."), theme.text));
             footer = &["enter share again", "esc close"];
         }
         (_, "signed_out") => {
-            status.push(heading(
-                "○".into(),
-                theme.muted,
-                "Sign in to Haarness Cloud",
-            ));
+            status.push(heading("○".into(), theme.muted, "Sign in to Pengby Cloud"));
             notes.push((
                 note("Sign in to continue this chat from your phone or any browser."),
                 theme.text,
@@ -1697,7 +1693,7 @@ fn remote_control_dialog(app: &App, width: usize, max_height: usize) -> TaggedLi
 /// Chrome, resume it there), above the two settings people change here.
 fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
     use crate::chrome::{LocalAction, Off, Unavailable, View};
-    const ABOUT: &str = "Agents can use your own Chrome — with your sign-ins — through the Haarness for Chrome extension. Each new site asks first.";
+    const ABOUT: &str = "Agents can use your own Chrome — with your sign-ins — through the Pengby for Chrome extension. Each new site asks first.";
     let theme = &app.theme;
     let language = app.language;
     let card = ModalCard::new(app, width);
@@ -1745,7 +1741,7 @@ fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
             ));
             paragraph(
                 &mut body,
-                language.text("Update Haarness, then restart this project's server."),
+                language.text("Update Pengby, then restart this project's server."),
                 theme.text,
             );
         }
@@ -1777,7 +1773,7 @@ fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
             ));
             paragraph(
                 &mut body,
-                language.text("Agents can't use any browser in this project, Chrome included. Turn on Agent browser control in Haarness Desktop (Settings → Browser), or set browser.policy.enabled to true in your Haarness config."),
+                language.text("Agents can't use any browser in this project, Chrome included. Turn on Agent browser control in Pengby Desktop (Settings → Browser), or set browser.policy.enabled to true in your Pengby config."),
                 theme.text,
             );
             footer.push("enter check again");
@@ -1792,7 +1788,7 @@ fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
             ));
             paragraph(
                 &mut body,
-                language.text("Agents can still use Chrome in your other projects. To use it here, remove browser.chrome.enabled: false from this project's Haarness config."),
+                language.text("Agents can still use Chrome in your other projects. To use it here, remove browser.chrome.enabled: false from this project's Pengby config."),
                 theme.text,
             );
             footer.push("enter check again");
@@ -1822,7 +1818,7 @@ fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
             paragraph(
                 &mut body,
                 &language.format(
-                    "On that computer, run {command}, or open Settings → Browser → Chrome in Haarness Desktop.",
+                    "On that computer, run {command}, or open Settings → Browser → Chrome in Pengby Desktop.",
                     &[("command", crate::chrome::SETUP_COMMAND)],
                 ),
                 theme.muted,
@@ -1859,7 +1855,7 @@ fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
             ));
             paragraph(
                 &mut body,
-                language.text("Letting Chrome start Haarness on this computer."),
+                language.text("Letting Chrome start Pengby on this computer."),
                 theme.muted,
             );
         }
@@ -1876,7 +1872,7 @@ fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
                     paragraph(
                         &mut body,
                         language.text(
-                            "This build of Haarness has no Haarness for Chrome extension to load.",
+                            "This build of Pengby has no Pengby for Chrome extension to load.",
                         ),
                         theme.danger,
                     );
@@ -1887,9 +1883,9 @@ fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
                 _ => paragraph(
                     &mut body,
                     language.text(if removed {
-                        "Haarness was removed from Chrome on this computer. Press Enter to set it up again."
+                        "Pengby was removed from Chrome on this computer. Press Enter to set it up again."
                     } else {
-                        "Press Enter to let Chrome start Haarness on this computer."
+                        "Press Enter to let Chrome start Pengby on this computer."
                     }),
                     theme.muted,
                 ),
@@ -1910,7 +1906,7 @@ fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
                 ));
                 paragraph(
                     &mut body,
-                    language.text("Open Chrome; Haarness connects within a few seconds."),
+                    language.text("Open Chrome; Pengby connects within a few seconds."),
                     theme.text,
                 );
             } else if chrome.nothing_to_add() {
@@ -1984,7 +1980,7 @@ fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
 }
 
 /// Which browsers are connected, whether the person paused or stopped
-/// Haarness there, and what this chat has open.
+/// Pengby there, and what this chat has open.
 fn chrome_connected(
     app: &App,
     hosts: &[crate::chrome::Host],
@@ -2038,9 +2034,10 @@ fn chrome_connected(
         } else {
             ""
         };
-        let version = host.extension_version.as_deref().map(|version| {
-            language.format("Haarness for Chrome {version}", &[("version", version)])
-        });
+        let version = host
+            .extension_version
+            .as_deref()
+            .map(|version| language.format("Pengby for Chrome {version}", &[("version", version)]));
         let text = if hosts.len() == 1 {
             version.unwrap_or_default()
         } else {
@@ -2058,7 +2055,7 @@ fn chrome_connected(
     body.push(Line::empty());
     if stopped {
         body.extend(wrap_panel_text(
-            language.text("You stopped Haarness in Chrome. Click Resume on the Haarness button in Chrome's toolbar to let agents back in."),
+            language.text("You stopped Pengby in Chrome. Click Resume on the Pengby button in Chrome's toolbar to let agents back in."),
             content,
             "",
             theme.text,
@@ -2067,7 +2064,7 @@ fn chrome_connected(
     }
     if paused {
         body.extend(wrap_panel_text(
-            language.text("Resume it from the Haarness button in Chrome's toolbar."),
+            language.text("Resume it from the Pengby button in Chrome's toolbar."),
             content,
             "",
             theme.text,
@@ -2095,7 +2092,7 @@ fn chrome_connected(
     ));
 }
 
-/// How to add Haarness for Chrome once Chrome can start Haarness: from the
+/// How to add Pengby for Chrome once Chrome can start Pengby: from the
 /// Web Store when it is listed there, otherwise by loading the unpacked
 /// folder in every browser setup registered, with the path to paste.
 fn chrome_steps(app: &App, setup: &crate::chrome::Setup, content: usize, body: &mut Vec<Line>) {
@@ -2122,7 +2119,7 @@ fn chrome_steps(app: &App, setup: &crate::chrome::Setup, content: usize, body: &
     body.push(Line::empty());
     if let Some(url) = chrome.web_store_url() {
         body.extend(wrap_panel_text(
-            language.text("Chrome can start Haarness. Now add Haarness for Chrome:"),
+            language.text("Chrome can start Pengby. Now add Pengby for Chrome:"),
             content,
             "",
             theme.text,
@@ -2131,16 +2128,16 @@ fn chrome_steps(app: &App, setup: &crate::chrome::Setup, content: usize, body: &
         step(
             body,
             1,
-            language.text("Open the Haarness for Chrome page in the Chrome Web Store:"),
+            language.text("Open the Pengby for Chrome page in the Chrome Web Store:"),
         );
         detail(body, url, theme.primary);
         step(body, 2, language.text("Click Add to Chrome"));
-        step(body, 3, language.text("Pin Haarness to the toolbar"));
+        step(body, 3, language.text("Pin Pengby to the toolbar"));
         return;
     }
     let Some(path) = chrome.extension_path() else {
         body.extend(wrap_panel_text(
-            language.text("This Haarness installation doesn't include Haarness for Chrome. Set it up from Haarness Desktop (Settings → Browser → Chrome), then press Enter here."),
+            language.text("This Pengby installation doesn't include Pengby for Chrome. Set it up from Pengby Desktop (Settings → Browser → Chrome), then press Enter here."),
             content,
             "",
             theme.danger,
@@ -2148,7 +2145,7 @@ fn chrome_steps(app: &App, setup: &crate::chrome::Setup, content: usize, body: &
         return;
     };
     body.extend(wrap_panel_text(
-        language.text("Chrome can start Haarness. Now add Haarness for Chrome:"),
+        language.text("Chrome can start Pengby. Now add Pengby for Chrome:"),
         content,
         "",
         theme.text,
@@ -2202,10 +2199,10 @@ fn chrome_steps(app: &App, setup: &crate::chrome::Setup, content: usize, body: &
         ),
     );
     detail(body, path, theme.primary);
-    step(body, 4, language.text("Pin Haarness to the toolbar"));
+    step(body, 4, language.text("Pin Pengby to the toolbar"));
     body.push(Line::empty());
     body.extend(wrap_panel_text(
-        language.text("Already added? Open Chrome; Haarness connects within a few seconds."),
+        language.text("Already added? Open Chrome; Pengby connects within a few seconds."),
         content,
         "",
         theme.muted,
@@ -2287,7 +2284,7 @@ fn chrome_settings_rows(app: &App, content: usize, body: &mut Vec<Line>) {
     }
     if default_browser == "auto" || !crate::chrome::DEFAULT_BROWSERS.contains(&default_browser) {
         body.extend(wrap_panel_text(
-            language.text("Haarness browser when this chat is open in Desktop, otherwise Chrome"),
+            language.text("Pengby browser when this chat is open in Desktop, otherwise Chrome"),
             content,
             &" ".repeat((label_width + 3).min(content / 2)),
             theme.muted,
@@ -2939,7 +2936,7 @@ mod tests {
             "accountId": "a", "accountName": "Acme", "plan": "team", "subscriptionStatus": "active",
             "accountStatus": "active", "includedCredits": "30000", "purchasedCredits": "0", "heldCredits": "0",
             "cloudUnits": "120.00", "cloudUnitsHeld": "0.00", "cancelAtPeriodEnd": false, "overageOptIn": false,
-            "billingUrl": "https://haarness.ai/app/billing", "usageUrl": "https://haarness.ai/app/billing/usage",
+            "billingUrl": "https://pengby.com/app/billing", "usageUrl": "https://pengby.com/app/billing/usage",
         });
         for (key, value) in summary.as_object().unwrap() {
             base[key] = value.clone();

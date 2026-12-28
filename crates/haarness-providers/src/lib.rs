@@ -138,7 +138,7 @@ fn identifier(value: &str) -> Option<String> {
 /// The response headers that name a request, in the order they are tried:
 /// Anthropic's `request-id`, Azure OpenAI's `apim-request-id` (its id for
 /// troubleshooting, sent beside an `x-request-id`), the `x-request-id` of
-/// OpenAI, Haarness Cloud and most gateways, AWS's, Google's and GitHub
+/// OpenAI, Pengby Cloud and most gateways, AWS's, Google's and GitHub
 /// Copilot's. Only these exact names are read, never a header that could
 /// carry a credential.
 const REQUEST_ID_HEADERS: [&str; 9] = [
@@ -163,7 +163,7 @@ pub(crate) fn request_id(headers: &HeaderMap) -> Option<String> {
 
 /// Where one model request went and the id its provider answered with, for
 /// the daemon log: a failure names them, so it can be found in the
-/// provider's own records or in Haarness Cloud's. Only the log carries
+/// provider's own records or in Pengby Cloud's. Only the log carries
 /// them; the error people see stays as it is. Clones share whether the
 /// reply finished.
 #[derive(Clone)]
@@ -231,7 +231,7 @@ impl RequestTrace {
     }
 
     /// The reply failed part way: the provider sent an error in its stream,
-    /// even one after its finish (a Haarness router's word that the model
+    /// even one after its finish (a Pengby router's word that the model
     /// behind it fell silent reads like a cut, but the turn does not keep
     /// the reply for it), or the stream broke off or went silent. A stop is
     /// no failure and logs nothing.
@@ -272,7 +272,7 @@ pub(crate) fn log_blocked_finish(
     }
 }
 
-/// Configuration for a custom provider that uses one of Haarness's native
+/// Configuration for a custom provider that uses one of Pengby's native
 /// Anthropic Messages or Gemini GenerateContent transports.
 #[derive(Clone)]
 pub struct NativeInstance {
@@ -772,7 +772,9 @@ impl NativeProviderRegistry {
                 registry.insert(Arc::new(OpenAiCompatibleProvider::new(instance)));
             }
         }
-        if std::env::var_os("HAARNESS_TEST_PROVIDER").is_some() && !disabled.contains("echo") {
+        if haarness_protocol::brand::env_os("PENGBY_TEST_PROVIDER").is_some()
+            && !disabled.contains("echo")
+        {
             registry.insert(Arc::new(test_echo::EchoProvider));
         }
         registry
@@ -842,7 +844,7 @@ impl ModelProvider for Limited {
 }
 
 /// Wire protocol used by compatible presets and custom endpoint config.
-/// Haarness deliberately does not label SDK-specific providers compatible
+/// Pengby deliberately does not label SDK-specific providers compatible
 /// unless their documented wire format is one we implement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompatibleProtocol {
@@ -901,7 +903,7 @@ pub struct CompatiblePreset {
     pub name: &'static str,
     pub base_url: &'static str,
     pub api_key_envs: &'static [&'static str],
-    /// Legacy Haarness ids accepted in config/auth without adding duplicate
+    /// Legacy Pengby ids accepted in config/auth without adding duplicate
     /// provider rows to the picker.
     pub aliases: &'static [&'static str],
     pub protocol: CompatibleProtocol,
@@ -1217,7 +1219,7 @@ pub fn listed_provider_id(id: &str, listed: impl Fn(&str) -> bool) -> &str {
     })
 }
 
-/// Provider ids Haarness defines itself: native providers, local runtimes and
+/// Provider ids Pengby defines itself: native providers, local runtimes and
 /// compatible presets (with their aliases). A credential stored for one of
 /// them belongs to that provider's own endpoint.
 #[must_use]
@@ -1239,7 +1241,7 @@ pub fn builtin_provider(id: &str) -> bool {
     ) || compatible_preset(id).is_some()
 }
 
-/// Whether Haarness itself ships `model` for `provider`: one of the
+/// Whether Pengby itself ships `model` for `provider`: one of the
 /// provider's built-in models, or a model the catalog or the reviewed price
 /// table names (by id or dated snapshot). Fine-tunes, deployment names and
 /// other ids people choose are not, even when they start like a known model.
@@ -2298,13 +2300,13 @@ mod tests {
             );
             match base_url {
                 Some(base_url) => assert!(
-                    refusal.contains("Haarness doesn't follow a provider's redirect away")
+                    refusal.contains("Pengby doesn't follow a provider's redirect away")
                         && refusal
                             .ends_with(&format!("set the provider's base URL to {base_url}.")),
                     "{id}: {refusal}"
                 ),
                 None => assert!(
-                    refusal.ends_with(", which Haarness didn't follow, so nothing was sent there."),
+                    refusal.ends_with(", which Pengby didn't follow, so nothing was sent there."),
                     "{id}: {refusal}"
                 ),
             }
@@ -2313,7 +2315,7 @@ mod tests {
         // the base_url that would reach it, and the provider keeps its
         // configured models.
         let listed = logged.lines(
-            "the provider redirected its model list away from its address, which Haarness doesn't follow",
+            "the provider redirected its model list away from its address, which Pengby doesn't follow",
         );
         for (id, base_url) in [
             ("team-anthropic", format!("{hop}v1")),

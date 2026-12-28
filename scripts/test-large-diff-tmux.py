@@ -10,7 +10,7 @@ little before the change.
 Pane captures, with their colours, go to LARGE_DIFF_EVIDENCE; LARGE_DIFF_THEME=light or dark draws
 them in that variant of the editorial theme.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-large-diff-tmux.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-large-diff-tmux.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import json
@@ -28,7 +28,7 @@ from e2e_env import clean_env  # noqa: E402
 from e2e_tmux import pane_command  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 THEME = os.environ.get("LARGE_DIFF_THEME", "")
 SOCKET = f"haarness-large-diff-{os.getpid()}"
 SESSION = "large"

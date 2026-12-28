@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, readFile, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -16,7 +16,7 @@ test("review drafts survive navigation, reload and failed delivery; recall prior
   for (const args of [["init", "-b", "main"], ["add", "."], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-m", "Initial fixture"]])
     execFileSync("git", args, { cwd: workspace, stdio: "ignore" });
   await writeFile(join(workspace, "sample.txt"), "after\n");
-  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   const env: Record<string, string> = { ...process.env, HAARNESS_BIN: binary, HAARNESS_HOME: join(temporary, "home"), HAARNESS_DATA_DIR: join(temporary, "data"), HAARNESS_DESKTOP_DATA: join(temporary, "desktop"), HAARNESS_TEST_PROVIDER: "1", HAARNESS_DESKTOP_TEST: "1" };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_RENDERER_URL;
@@ -24,14 +24,14 @@ test("review drafts survive navigation, reload and failed delivery; recall prior
   const page = await app.firstWindow();
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  let client: Haarness | undefined;
+  let client: Pengby | undefined;
   try {
     await page.setViewportSize({ width: 1500, height: 950 });
     await app.evaluate(({ dialog }, directory) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] }); }, workspace);
     await page.getByRole("button", { name: "Open another project", exact: true }).click();
     await expect(page.locator(".application")).toHaveAttribute("data-project-ready", "true", { timeout: 60000 });
     const connection = JSON.parse(execFileSync(binary, ["--workspace", workspace, "--trust-project", "desktop"], { env, input: '{"action":"connect"}', encoding: "utf8", timeout: 60000 }));
-    client = new Haarness({ baseUrl: connection.url, token: connection.token });
+    client = new Pengby({ baseUrl: connection.url, token: connection.token });
     const first = await client.createThread({ title: "Draft fixture first", provider: "echo", model: "echo-1" });
     const second = await client.createThread({ title: "Draft fixture second", provider: "echo", model: "echo-1" });
     const choose = async (title: string) => {

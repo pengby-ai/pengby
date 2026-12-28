@@ -344,7 +344,7 @@ pub fn execution(
         disable_model_invocation: front
             .get("disable-model-invocation")
             .is_some_and(|v| v == "true"),
-        // `subtask: true` is the Haarness spelling of Claude's `context: fork`.
+        // `subtask: true` is the Pengby spelling of Claude's `context: fork`.
         fork: front.get("context").is_some_and(|v| v == "fork")
             || front.get("subtask").is_some_and(|v| v == "true"),
         claude_arguments: front
@@ -1024,7 +1024,7 @@ async fn expand_references_aside(
 /// subagent-mode agents, appended after the text. Tokens inside code stay
 /// literal; paths outside the
 /// workspace are ignored unless written with an explicit `~/`. A file
-/// [`crate::instructions::left_out`] keeps out (a secret, where Haarness
+/// [`crate::instructions::left_out`] keeps out (a secret, where Pengby
 /// keeps sign-ins, one the agent's `read` rules deny), judged where it
 /// really is, is named with a note instead of its text.
 fn expand_references(
@@ -1190,9 +1190,11 @@ fn placeholder_values(
         ("CLAUDE_PROJECT_DIR", Some(workspace)),
         ("CLAUDE_SKILL_DIR", execution.directory.as_deref()),
         ("CLAUDE_PLUGIN_ROOT", root),
+        ("PENGBY_PLUGIN_ROOT", root),
         ("HAARNESS_PLUGIN_ROOT", root),
         ("OPENCODE_PLUGIN_ROOT", root),
         ("CLAUDE_PLUGIN_DATA", data.as_deref()),
+        ("PENGBY_PLUGIN_DATA", data.as_deref()),
         ("HAARNESS_PLUGIN_DATA", data.as_deref()),
     ]
     .into_iter()
@@ -1351,8 +1353,10 @@ pub fn skill_rules(execution: &DefinitionExecution, workspace: &str) -> Vec<crat
             let data = data.to_string_lossy();
             for (name, value_of) in [
                 ("CLAUDE_PLUGIN_ROOT", root.as_str()),
+                ("PENGBY_PLUGIN_ROOT", root.as_str()),
                 ("HAARNESS_PLUGIN_ROOT", root.as_str()),
                 ("CLAUDE_PLUGIN_DATA", &data),
+                ("PENGBY_PLUGIN_DATA", &data),
                 ("HAARNESS_PLUGIN_DATA", &data),
             ] {
                 value = value.replace(&format!("${{{name}}}"), value_of);
@@ -1955,12 +1959,12 @@ mod tests {
             assert!(text.contains(shown), "{text}");
         }
         let mut notes = vec![
-            "[File context omitted: .st/data/auth.json (Haarness keeps sign-ins there)]",
+            "[File context omitted: .st/data/auth.json (Pengby keeps sign-ins there)]",
             "[File context omitted: .env (it is a secret file)]",
             "[File context omitted: private/notes.md (a read rule denies it)]",
         ];
         if cfg!(unix) {
-            notes.push("[File context omitted: notes.txt (Haarness keeps sign-ins there)]");
+            notes.push("[File context omitted: notes.txt (Pengby keeps sign-ins there)]");
         }
         for note in notes {
             assert!(text.contains(note), "{note}\n{text}");

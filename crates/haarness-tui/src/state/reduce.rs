@@ -101,7 +101,7 @@ impl App {
     ) {
         use haarness_protocol::ApprovalMode;
         if mode == ApprovalMode::Yolo && !(self.approval_server && self.approval_yolo) {
-            self.notice = "This server cannot keep a chat in Yolo · update Haarness".into();
+            self.notice = "This server cannot keep a chat in Yolo · update Pengby".into();
             return;
         }
         if !self.approval_server {
@@ -192,7 +192,7 @@ impl App {
     }
 
     /// `--yolo`: answer a request in the conversation this TUI shows once,
-    /// as `haarness run --yolo` does for its run. A request that must ask
+    /// as `pengby run --yolo` does for its run. A request that must ask
     /// every time (no Always choice) and Chrome site access (`explicit`) still
     /// get their card.
     async fn yolo_permission(&mut self, id: &str, eligible: bool, client: &ApiClient) -> bool {
@@ -776,7 +776,7 @@ impl App {
                     if was_empty {
                         prompt.clone_into(&mut self.notice);
                     }
-                    let message = format!("Haarness needs your answer: {prompt}");
+                    let message = format!("Pengby needs your answer: {prompt}");
                     self.pending_notification = Some(message.clone());
                     // Drawn only where the question itself is out of view.
                     self.show_toast(
@@ -796,7 +796,7 @@ impl App {
                         .pending_questions
                         .iter()
                         .find(|pending| pending.question_id == id)
-                        .map(|pending| format!("Haarness needs your answer: {}", pending.prompt));
+                        .map(|pending| format!("Pengby needs your answer: {}", pending.prompt));
                     self.question_resolved(id);
                     if let Some(message) = resolved_notification {
                         self.dismiss_notification(&message);
@@ -1323,7 +1323,7 @@ impl App {
     fn approval_notification(&self, pending: &PendingPermissionInfo) -> String {
         format!(
             "{}: {}",
-            self.language.text("Haarness needs approval"),
+            self.language.text("Pengby needs approval"),
             crate::view::approval::summary(pending, self.language)
         )
     }

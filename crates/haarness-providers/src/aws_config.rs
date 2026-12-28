@@ -39,7 +39,7 @@ pub(crate) struct AwsSignIn {
     chosen: bool,
     source: Source,
     cached: Mutex<Option<(AwsCredentials, Option<DateTime<Utc>>)>>,
-    /// Whether credentials have been had from it since Haarness started.
+    /// Whether credentials have been had from it since Pengby started.
     worked: std::sync::atomic::AtomicBool,
 }
 

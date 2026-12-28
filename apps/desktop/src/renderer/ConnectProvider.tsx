@@ -277,7 +277,7 @@ export function ConnectProvider(props: {
   const title = createMemo(() => {
     const current = step();
     if (current.kind === "pick")
-      return props.onboarding ? t("Welcome to Haarness") : t("Connect a provider");
+      return props.onboarding ? t("Welcome to Pengby") : t("Connect a provider");
     if (current.kind === "login")
       return t("Sign in to {name}", { name: current.provider.name });
     return t("Connect {name}", { name: current.provider.name });
@@ -285,15 +285,15 @@ export function ConnectProvider(props: {
   const subtitle = createMemo(() => {
     const current = step();
     // The welcome names the choices in the order the dialog offers them:
-    // the Haarness Cloud card (local servers only), then the providers.
+    // the Pengby Cloud card (local servers only), then the providers.
     if (current.kind === "pick")
       return props.onboarding
         ? local()
-          ? t("Pick how Haarness gets its models: your Haarness Cloud account, a ChatGPT subscription, or an API key from OpenAI, Anthropic, Google and more.")
-          : t("Pick how Haarness gets its models: a ChatGPT subscription, or an API key from OpenAI, Anthropic, Google and more.")
+          ? t("Pick how Pengby gets its models: your Pengby Cloud account, a ChatGPT subscription, or an API key from OpenAI, Anthropic, Google and more.")
+          : t("Pick how Pengby gets its models: a ChatGPT subscription, or an API key from OpenAI, Anthropic, Google and more.")
         : local()
           ? t("Sign in or add an API key. Keys stay on this computer.")
-          : t("Sign in or add an API key. Keys stay on this Haarness server.");
+          : t("Sign in or add an API key. Keys stay on this Pengby server.");
     if (current.kind === "method") return t("How do you want to connect?");
     if (current.kind === "key") return current.provider.note ?? "";
     return "";
@@ -424,7 +424,7 @@ export function ConnectProvider(props: {
                 <button type="button" class="connect-row" onClick={() => setRouter(true)}>
                   <Icon name="layers" size="lg" />
                   <span class="connect-row-text">
-                    <strong>{t("Haarness Router")}</strong>
+                    <strong>{t("Pengby Router")}</strong>
                     <small>{t("Self-hosted · one address for every provider")}</small>
                   </span>
                   <Icon name="chevron" size="sm" />
@@ -495,7 +495,7 @@ export function ConnectProvider(props: {
                 <p class="muted connect-hint">
                   {local()
                     ? t("Saved on this computer, never in your project.")
-                    : t("Saved on this Haarness server, never in your project.")}
+                    : t("Saved on this Pengby server, never in your project.")}
                 </p>
                 <Show when={provider().env.length}>
                   <EnvironmentHint env={provider().env} />
@@ -677,7 +677,7 @@ function EnvironmentHint(props: { env: string[] }) {
       </summary>
       <p class="muted">
         {splitAround(
-          t("Set {env} in the environment before starting Haarness."),
+          t("Set {env} in the environment before starting Pengby."),
           () => <code>{props.env.join(" / ")}</code>,
           "{env}",
         )}
@@ -702,7 +702,7 @@ async function connectRow(app: ReturnType<typeof useApp>, id: string) {
 /** Says why a provider still connected from the environment stays so. */
 function stillFromEnvironment(app: ReturnType<typeof useApp>, provider: Provider) {
   app.notify(
-    t("{name} is connected from the environment. To disconnect it, remove {env} and restart Haarness.", {
+    t("{name} is connected from the environment. To disconnect it, remove {env} and restart Pengby.", {
       name: provider.name,
       env: provider.env.join(" / "),
     }),
@@ -711,7 +711,7 @@ function stillFromEnvironment(app: ReturnType<typeof useApp>, provider: Provider
 }
 
 /** Disconnect with a confirmation, shared by Settings and the picker. A key
- * in the environment is not Haarness's to forget: rather than confirm a
+ * in the environment is not Pengby's to forget: rather than confirm a
  * disconnect that changes nothing, it says where the connection comes from. */
 export async function disconnectProvider(
   app: ReturnType<typeof useApp>,
@@ -725,7 +725,7 @@ export async function disconnectProvider(
   if (
     !(await confirm(
       t("Disconnect {name}?", { name: provider.name }),
-      t("Haarness forgets the stored {name} credential. You can connect it again at any time.", {
+      t("Pengby forgets the stored {name} credential. You can connect it again at any time.", {
         name: provider.name,
       }),
       { submit: t("Disconnect"), danger: true },

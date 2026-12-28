@@ -42,8 +42,8 @@ with tempfile.TemporaryDirectory(prefix="haarness-sdk-artifacts-") as temporary:
     # Compile a consuming program against the installed public TypeScript declarations.
     (
         root / "consumer.ts"
-    ).write_text("""import { Haarness, type Thread, type ChatOptions } from '@haarness/sdk';
-const client = new Haarness({baseUrl:'http://127.0.0.1:4096'});
+    ).write_text("""import { Pengby, type Thread, type ChatOptions } from '@haarness/sdk';
+const client = new Pengby({baseUrl:'http://127.0.0.1:4096'});
 const thread: Promise<Thread> = client.createThread({title:'consumer'});
 client.chat('id','hello',{attachments:[]});
 // @ts-expect-error: title cannot be a number.

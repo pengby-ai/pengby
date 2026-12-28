@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use crate::input::composer::HISTORY_CAP;
+use haarness_protocol::brand;
 
 /// How the root page interacts with the terminal's configured background.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -55,17 +56,17 @@ impl Default for StatusLineConfig {
     }
 }
 
-/// The folder that holds config.toml for every Haarness client, resolved as
-/// the CLI's storage layout does: `HAARNESS_DATA_DIR`, then `HAARNESS_HOME`,
-/// then `$XDG_CONFIG_HOME/haarness` or `~/.config/haarness` on every OS.
+/// The folder that holds config.toml for every Pengby client, resolved as
+/// the CLI's storage layout does: `PENGBY_DATA_DIR`, then `PENGBY_HOME`,
+/// then `$XDG_CONFIG_HOME/pengby` or `~/.config/pengby` on every OS.
 fn resolve_config_dir(
     env: impl Fn(&str) -> Option<std::ffi::OsString>,
     home: Option<PathBuf>,
 ) -> Option<PathBuf> {
-    if let Some(root) = env("HAARNESS_DATA_DIR") {
+    if let Some(root) = brand::env_from(&env, "PENGBY_DATA_DIR") {
         return Some(PathBuf::from(root).join("config"));
     }
-    if let Some(root) = env("HAARNESS_HOME")
+    if let Some(root) = brand::env_from(&env, "PENGBY_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -76,7 +77,7 @@ fn resolve_config_dir(
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| home.map(|home| home.join(".config")))
-        .map(|base| base.join("haarness"))
+        .map(|base| brand::app_folder(&base))
 }
 
 /// Where earlier versions kept the TUI's files: the platform folder, which
@@ -87,8 +88,8 @@ fn legacy_config_dir() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    if std::env::var_os("HAARNESS_DATA_DIR").is_some()
-        || std::env::var_os("HAARNESS_HOME").is_some_and(|value| !value.is_empty())
+    if haarness_protocol::brand::env_os("PENGBY_DATA_DIR").is_some()
+        || haarness_protocol::brand::env_os("PENGBY_HOME").is_some_and(|value| !value.is_empty())
     {
         return None;
     }
@@ -390,7 +391,7 @@ mod history_tests {
     }
 }
 
-/// The system configuration folder (`HAARNESS_SYSTEM_CONFIG_DIR`) this TUI
+/// The system configuration folder (`PENGBY_SYSTEM_CONFIG_DIR`) this TUI
 /// started with; never the machine's own in this crate's tests.
 pub(crate) fn system_config_dir() -> Option<PathBuf> {
     if cfg!(test) {
@@ -409,7 +410,7 @@ pub struct UnreadTheme {
 }
 
 /// Themes discovered from `<config>/themes/*.toml`, then from the base
-/// configuration folder's `themes` (`HAARNESS_SYSTEM_CONFIG_DIR`), appended
+/// configuration folder's `themes` (`PENGBY_SYSTEM_CONFIG_DIR`), appended
 /// after the built-ins; the first theme of a name wins, so a global theme
 /// replaces the system folder's. Unparseable files are skipped and returned,
 /// never printed: the TUI may be drawing on the terminal.
@@ -471,7 +472,7 @@ fn add_theme_entries(
 
 /// Session-scoped TUI state persisted across restarts (`tui-state.toml`):
 /// theme choice, last open thread, and its scroll position — so reopening
-/// haarness lands exactly where the user left off.
+/// pengby lands exactly where the user left off.
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct TuiState {
@@ -1277,16 +1278,16 @@ mod tests {
         // Not ~/Library/Application Support: the server reads ~/.config.
         assert_eq!(
             resolve_config_dir(env(&[]), home.clone()),
-            Some(absolute("/Users/someone").join(".config").join("haarness"))
+            Some(absolute("/Users/someone").join(".config").join("pengby"))
         );
         assert_eq!(
             resolve_config_dir(env(&[("XDG_CONFIG_HOME", "/xdg")]), home.clone()),
-            Some(absolute("/xdg").join("haarness"))
+            Some(absolute("/xdg").join("pengby"))
         );
         // A relative XDG value is ignored, as the CLI ignores it.
         assert_eq!(
             resolve_config_dir(env(&[("XDG_CONFIG_HOME", "xdg")]), home.clone()),
-            Some(absolute("/Users/someone").join(".config").join("haarness"))
+            Some(absolute("/Users/someone").join(".config").join("pengby"))
         );
         assert_eq!(
             resolve_config_dir(

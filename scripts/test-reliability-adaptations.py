@@ -15,10 +15,10 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 OUT = Path(os.environ.get('HAARNESS_ADAPTATIONS_EVIDENCE', REPO / 'target/reliability-adaptations/tmux'))
 OUT.mkdir(parents=True, exist_ok=True)
 state = {'catalog': 'ok', 'response': 'ok', 'requests': []}
@@ -132,7 +132,7 @@ with tempfile.TemporaryDirectory(prefix='haarness-reliability-adaptations-') as 
         run(['tmux', 'new-session', '-d', '-x', str(width), '-y', '45', '-s', name, command])
         # The logo every new chat opens on, at any width; the band's
         # "approvals: review" only takes spare room, none at 60 columns.
-        until(lambda: 'h a a r n e s s' in capture(name), 'TUI did not open')
+        until(lambda: 'p e n g b y' in capture(name), 'TUI did not open')
         return name
 
     def capture(name):

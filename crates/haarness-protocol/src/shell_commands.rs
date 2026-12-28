@@ -28,14 +28,14 @@ pub enum ShellCommandState {
     /// Asked to stop; it is still shutting down.
     Stopping,
     /// It ended on its own, with `exitCode` (or killed by a signal it was
-    /// not sent by Haarness, with `signal`).
+    /// not sent by Pengby, with `signal`).
     Exited,
     /// A person, the agent, the end of its subagent's turn or of its chat,
-    /// or Haarness shutting down stopped it (`endedBy` says which).
+    /// or Pengby shutting down stopped it (`endedBy` says which).
     Stopped,
     /// It ran past its time limit and was stopped.
     TimedOut,
-    /// Haarness stopped or crashed while it ran: it was found still running
+    /// Pengby stopped or crashed while it ran: it was found still running
     /// in the chat's record after a restart.
     Interrupted,
     /// A state a newer server reports that this client does not know.
@@ -82,7 +82,7 @@ pub enum ShellCommandEndedBy {
     TurnEnded,
     /// Its chat was stopped with nothing else running, archived or deleted.
     ChatStopped,
-    /// Haarness shut down.
+    /// Pengby shut down.
     Shutdown,
     /// A reason a newer server reports that this client does not know.
     #[serde(other)]

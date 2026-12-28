@@ -1,7 +1,7 @@
 //! Workspace-scoped formatter and Language Server Protocol process host.
 //!
 //! The host deliberately speaks JSON-RPC directly instead of exposing LSP
-//! transport types across the rest of Haarness. Servers are lazy: touching a
+//! transport types across the rest of Pengby. Servers are lazy: touching a
 //! matching file starts at most one process for that configured server. A
 //! missing or broken optional server never makes a successful file edit fail.
 
@@ -797,7 +797,7 @@ impl LanguageService {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        // In a process group of its own, noted as one Haarness started.
+        // In a process group of its own, noted as one Pengby started.
         #[cfg(unix)]
         command.process_group(0);
         let mut child = match command.spawn() {
@@ -990,7 +990,7 @@ struct Client {
     workspace: PathBuf,
     stdin: Mutex<ChildStdin>,
     child: Mutex<Child>,
-    /// The server's process group, noted as one Haarness started while it runs.
+    /// The server's process group, noted as one Pengby started while it runs.
     _recorded: haarness_core::process_groups::Recorded,
     pending: Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>,
     diagnostics: RwLock<HashMap<String, Vec<Diagnostic>>>,
@@ -1023,7 +1023,7 @@ impl Client {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
-        // In a process group of its own, noted as one Haarness started.
+        // In a process group of its own, noted as one Pengby started.
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command.spawn().map_err(|error| {
@@ -1267,7 +1267,7 @@ impl Client {
                     }
                     "workspace/applyEdit" => json!({
                         "applied": false,
-                        "failureReason": "Haarness does not accept server-initiated workspace edits"
+                        "failureReason": "Pengby does not accept server-initiated workspace edits"
                     }),
                     _ => Value::Null,
                 };
@@ -1408,7 +1408,7 @@ fn file_uri(path: &Path) -> Result<String, String> {
 
 /// Where a language server or formatter without a folder in its name is
 /// looked for: the `PATH` its configuration sets, or the server's own with
-/// the tool folders Desktop named after it (`HAARNESS_TOOL_PATH`), so
+/// the tool folders Desktop named after it (`PENGBY_TOOL_PATH`), so
 /// rust-analyzer in `~/.cargo/bin` is found when Desktop was opened from the
 /// Dock.
 fn lookup_path(environment: &BTreeMap<String, String>) -> Option<std::ffi::OsString> {

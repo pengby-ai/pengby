@@ -36,7 +36,7 @@ export function siteAccess(policy: Policy, origin: string): Access {
 }
 
 /**
- * Pages Haarness never controls: Chrome's own pages, extension pages
+ * Pages Pengby never controls: Chrome's own pages, extension pages
  * (including this extension's), DevTools, local files, page sources, and
  * anything else that is not a web page. A blank page is fine.
  */

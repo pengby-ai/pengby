@@ -620,7 +620,7 @@ async fn notes_unreadable_media_and_refuses_only_the_newest(
     assert_eq!(
         error.to_string(),
         format!(
-            "provider error: Haarness can't send video to {name}. Send the message without the video, or switch to a model that takes video."
+            "provider error: Pengby can't send video to {name}. Send the message without the video, or switch to a model that takes video."
         )
     );
     assert_eq!(captures.lock().unwrap().len(), sent_before, "{model}");
@@ -803,7 +803,7 @@ async fn failure(provider: &dyn ModelProvider) -> haarness_core::CoreError {
 
 /// A refused request names itself in the daemon log, by the id each
 /// provider answers with, so it can be quoted to the provider (or matched
-/// in Haarness Cloud's logs); the error people see does not carry the id
+/// in Pengby Cloud's logs); the error people see does not carry the id
 /// and says what it said before.
 #[tokio::test]
 async fn a_refused_request_is_named_in_the_log_by_its_providers_id() {
@@ -1133,7 +1133,7 @@ data: {"type":"response.completed","response":{"id":"resp_done_4","usage":{"inpu
 
 /// An error the provider sends in its stream after the finish is no harmless
 /// cut and is logged: Anthropic's `error` event after `message_stop`, and a
-/// Haarness router's word, after the finish reason, that the model behind it
+/// Pengby router's word, after the finish reason, that the model behind it
 /// fell silent, which reads like a cut but leaves the reply unfinished.
 #[tokio::test]
 async fn an_error_sent_after_the_finish_is_still_logged() {

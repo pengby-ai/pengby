@@ -6,10 +6,17 @@ rust-version.workspace = true
 license.workspace = true
 # Records the git commit for the startup log line.
 build = "build.rs"
+default-run = "pengby"
 
 [[bin]]
-name = "haarness"
+name = "pengby"
 path = "src/main.rs"
+
+# The command's former name, which runs the one above.
+[[bin]]
+name = "haarness"
+path = "src/alias.rs"
+test = false
 
 [dependencies]
 dunce.workspace = true

@@ -2,7 +2,7 @@
 //! has just invalidated, would hit the wrong things. A chat's first computer use call claims a lease, a lock-guarded
 //! file in the data folder that every other chat of this user is turned away by, in this process or any other. The
 //! lease ends with the chat's turn, with its process, or [`IDLE`] after the chat's latest call. Every process sharing
-//! one data folder shares the lease: two Haarness installs with separate homes (`HAARNESS_HOME`) do not see each other's.
+//! one data folder shares the lease: two Pengby installs with separate homes (`PENGBY_HOME`) do not see each other's.
 
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
@@ -134,7 +134,7 @@ impl Lease {
                 let other = if holder.pid == std::process::id() {
                     "another chat"
                 } else {
-                    "a Haarness agent running elsewhere on this Mac"
+                    "a Pengby agent running elsewhere on this Mac"
                 };
                 Err(format!(
                     "The screen is busy: {other} is using it, and only one chat can at a time. It becomes free when that turn finishes, or {seconds} seconds after its latest action. Let the person know, or retry later."

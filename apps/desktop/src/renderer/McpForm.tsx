@@ -82,7 +82,7 @@ export function McpForm(props: {
         <header>
           <div>
             <h2>{t("Add MCP server")}</h2>
-            <p class="muted">{t("Connect tools and resources to Haarness.")}</p>
+            <p class="muted">{t("Connect tools and resources to Pengby.")}</p>
           </div>
           <Button
             icon="close"

@@ -12,7 +12,7 @@ const MAX_TITLE = 40;
 
 export function groupTitle(title: string | undefined): string {
   const clean = (title ?? "").replace(/\s+/g, " ").trim();
-  if (!clean) return "Haarness";
+  if (!clean) return "Pengby";
   if (clean.length <= MAX_TITLE) return clean;
   const cut = clean.slice(0, MAX_TITLE - 1);
   const space = cut.lastIndexOf(" ");

@@ -1,4 +1,4 @@
-//! How long a model response may stay silent before Haarness stops waiting
+//! How long a model response may stay silent before Pengby stops waiting
 //! for it. A provider, or a proxy between, can keep a connection open and
 //! send nothing; without a limit the turn would wait until someone stops it,
 //! and a schedule or a workflow child, which nobody watches, would never end.

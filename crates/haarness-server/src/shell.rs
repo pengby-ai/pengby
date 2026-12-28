@@ -173,7 +173,7 @@ async fn spawn(
         command.env_remove(name);
     }
     // A person's own command is not marked, also when this server holds
-    // Haarness's own markers (a `haarness serve` an agent's command started).
+    // Pengby's own markers (a `pengby serve` an agent's command started).
     if agent.is_none() {
         for name in haarness_core::own_agent_markers(std::env::var_os("AI_AGENT").as_deref()) {
             command.env_remove(name);
@@ -669,7 +669,7 @@ async fn ended_output(
 }
 
 /// Remove the output files of commands that ran in the background in a
-/// Haarness process that is gone (a crash, a shutdown that stopped them
+/// Pengby process that is gone (a crash, a shutdown that stopped them
 /// with more output than memory kept): only `background-<pid>-…` files of
 /// `folder`, whose process no longer runs. Those of this process, and of
 /// one still running, stay. Unix only: elsewhere nothing is removed.
@@ -747,12 +747,12 @@ fn newlines(bytes: &[u8]) -> usize {
 }
 
 /// Marks a command the agent runs as an agent's (`AGENT`, `AI_AGENT`, and
-/// `HAARNESS`), for scripts and tools that adapt to one, and names the chat
-/// it runs for (`HAARNESS_SESSION_ID`). They win over the server's own
-/// environment, which a `haarness` started by another chat's command inherits
+/// `PENGBY`), for scripts and tools that adapt to one, and names the chat
+/// it runs for (`PENGBY_SESSION_ID`). They win over the server's own
+/// environment, which a `pengby` started by another chat's command inherits
 /// with that chat's id, and over `env` (`shell.env` hooks and extensions). An
 /// `AI_AGENT` already set, there or in the server's environment, names an
-/// outer agent and is kept, unless it is Haarness's own. A person's own
+/// outer agent and is kept, unless it is Pengby's own. A person's own
 /// command is not marked.
 fn mark_agent(command: &mut std::process::Command, thread: ThreadId, env: &[(&String, &String)]) {
     // What the command would get otherwise: `env`'s value, else the server's.
@@ -771,14 +771,22 @@ fn mark_agent(command: &mut std::process::Command, thread: ThreadId, env: &[(&St
             .filter(|value| !value.is_empty())
     };
     let id = thread.to_string();
-    // `AI_AGENT=haarness` (this server started in an agent's command, say)
-    // is Haarness's own marker, not an outer agent's.
-    let outer = given("AI_AGENT").is_some_and(|value| value != haarness_core::AI_AGENT_VALUE);
-    let stale = given(haarness_core::SESSION_ID_ENV).is_some_and(|value| value != id.as_str());
+    // `AI_AGENT=pengby` (this server started in an agent's command, say)
+    // is Pengby's own marker, not an outer agent's.
+    let outer = given("AI_AGENT").is_some_and(|value| !haarness_core::is_own_ai_agent(&value));
+    // Both names of each: scripts written for Haarness look for the former.
+    let ids = [
+        haarness_core::SESSION_ID_ENV,
+        haarness_core::FORMER_SESSION_ID_ENV,
+    ];
+    let stale = ids
+        .iter()
+        .any(|name| given(name).is_some_and(|value| value != id.as_str()));
     command
         .env("AGENT", "1")
+        .env("PENGBY", "1")
         .env("HAARNESS", "1")
-        .env(haarness_core::SESSION_ID_ENV, &id);
+        .envs(ids.map(|name| (name, &id)));
     if !outer {
         command.env("AI_AGENT", haarness_core::AI_AGENT_VALUE);
     }
@@ -1353,9 +1361,12 @@ mod tests {
             .env("HAARNESS_SHELL_MARKER_CASE", case);
         for name in [
             "AGENT",
+            "PENGBY",
             "HAARNESS",
             "AI_AGENT",
+            "PENGBY_SESSION_ID",
             "HAARNESS_SESSION_ID",
+            "PENGBY_SERVER_TOKEN",
             "HAARNESS_SERVER_TOKEN",
         ] {
             command.env_remove(name);
@@ -1402,7 +1413,9 @@ mod tests {
         }
     }
 
-    const SHOW: &str = r#"printf '%s|%s|%s|%s' "${AGENT-unset}" "${HAARNESS-unset}" "${AI_AGENT-unset}" "${HAARNESS_SESSION_ID-unset}""#;
+    // Each marker, then the names Haarness gave two of them where they say
+    // anything else than the new ones.
+    const SHOW: &str = r#"printf '%s|%s|%s|%s' "${AGENT-unset}" "${PENGBY-unset}" "${AI_AGENT-unset}" "${PENGBY_SESSION_ID-unset}"; [ "${HAARNESS-unset}" = "${PENGBY-unset}" ] || printf ' HAARNESS=%s' "${HAARNESS-unset}"; [ "${HAARNESS_SESSION_ID-unset}" = "${PENGBY_SESSION_ID-unset}" ] || printf ' HAARNESS_SESSION_ID=%s' "${HAARNESS_SESSION_ID-unset}"; true"#;
 
     async fn stdout(
         root: &Path,
@@ -1429,7 +1442,7 @@ mod tests {
     /// One case of the tests below, in the environment they give it.
     #[tokio::test]
     async fn agent_marker_case() {
-        let Ok(case) = std::env::var("HAARNESS_SHELL_MARKER_CASE") else {
+        let Ok(case) = haarness_protocol::brand::env("PENGBY_SHELL_MARKER_CASE") else {
             return;
         };
         let root = fixture();
@@ -1448,7 +1461,7 @@ mod tests {
                 // empty AI_AGENT names no outer agent.
                 assert_eq!(
                     stdout(&root, SHOW, &none, Some(thread)).await,
-                    format!("1|1|haarness|{thread}")
+                    format!("1|1|pengby|{thread}")
                 );
                 assert_eq!(logs.marked().len(), 1);
                 assert!(
@@ -1463,12 +1476,12 @@ mod tests {
             }
             "own" => {
                 // This server started in another chat's agent command (a
-                // `haarness serve`, say): its AI_AGENT=haarness is Haarness's
+                // `pengby serve`, say): its AI_AGENT=pengby is Pengby's
                 // own marker, not an outer agent's, and a person's command
                 // gets none of that command's markers.
                 assert_eq!(
                     stdout(&root, SHOW, &none, Some(thread)).await,
-                    format!("1|1|haarness|{thread}")
+                    format!("1|1|pengby|{thread}")
                 );
                 assert!(
                     logs.marked()[0].ends_with(&line(false, true)),
@@ -1481,7 +1494,7 @@ mod tests {
                 );
             }
             "outer" => {
-                // An agent that runs Haarness keeps its own marker.
+                // An agent that runs Pengby keeps its own marker.
                 assert_eq!(
                     stdout(&root, SHOW, &none, Some(thread)).await,
                     format!("1|1|outer-agent|{thread}")
@@ -1503,8 +1516,10 @@ mod tests {
                 let env = BTreeMap::from(
                     [
                         ("AGENT", "0"),
+                        ("PENGBY", "0"),
                         ("HAARNESS", "0"),
                         ("AI_AGENT", "hook-agent"),
+                        ("PENGBY_SESSION_ID", "hook"),
                         ("HAARNESS_SESSION_ID", "hook"),
                         ("HOOK_ENV", "ok"),
                     ]
@@ -1529,7 +1544,7 @@ mod tests {
                 let env = BTreeMap::from([("AI_AGENT".to_owned(), String::new())]);
                 assert_eq!(
                     stdout(&root, SHOW, &env, Some(thread)).await,
-                    format!("1|1|haarness|{thread}")
+                    format!("1|1|pengby|{thread}")
                 );
             }
             "clean" => {
@@ -1545,13 +1560,16 @@ mod tests {
                 };
                 assert_eq!(
                     named(&|line| line.contains(&thread.to_string())),
-                    [format!("HAARNESS_SESSION_ID={thread}")]
+                    [
+                        format!("HAARNESS_SESSION_ID={thread}"),
+                        format!("PENGBY_SESSION_ID={thread}")
+                    ]
                 );
                 assert_eq!(
-                    named(&|line| ["AGENT=", "AI_AGENT=", "HAARNESS="]
+                    named(&|line| ["AGENT=", "AI_AGENT=", "HAARNESS=", "PENGBY="]
                         .iter()
                         .any(|start| line.starts_with(start))),
-                    ["AGENT=1", "AI_AGENT=haarness", "HAARNESS=1"]
+                    ["AGENT=1", "AI_AGENT=pengby", "HAARNESS=1", "PENGBY=1"]
                 );
                 assert!(!listing.contains("server-secret"), "{listing}");
                 assert!(!listing.contains("OPENCODE"), "{listing}");
@@ -1587,6 +1605,20 @@ mod tests {
     }
 
     #[test]
+    fn a_server_started_by_this_version_s_agent_command_marks_its_commands_too() {
+        in_server_environment(
+            "own",
+            &[
+                ("AGENT", "1"),
+                ("PENGBY", "1"),
+                ("AI_AGENT", "pengby"),
+                ("PENGBY_SESSION_ID", "another-chat"),
+                ("HAARNESS_SESSION_ID", "another-chat"),
+            ],
+        );
+    }
+
+    #[test]
     fn a_server_started_in_an_agent_s_command_marks_its_commands_as_its_own() {
         in_server_environment(
             "own",
@@ -1611,7 +1643,14 @@ mod tests {
 
     #[test]
     fn the_markers_carry_only_fixed_values_and_the_chat_id_logged_once_per_command() {
-        in_server_environment("clean", &[("HAARNESS_SERVER_TOKEN", "server-secret")]);
+        // The server's token under either name: neither reaches a command.
+        in_server_environment(
+            "clean",
+            &[
+                ("PENGBY_SERVER_TOKEN", "server-secret"),
+                ("HAARNESS_SERVER_TOKEN", "server-secret"),
+            ],
+        );
     }
 }
 

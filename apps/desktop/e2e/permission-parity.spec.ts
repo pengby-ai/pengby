@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { stopChatHome } from "./fixtures/chat-home";
 import { isolatedEnv } from "./fixtures/isolated-env";
 let app: ElectronApplication, page: Page, root: string, main: string, linked: string, current: string;
-let env: Record<string,string>; const binary=resolve(process.env.HAARNESS_BIN??"../../target/debug/haarness");
+let env: Record<string,string>; const binary=resolve(process.env.HAARNESS_BIN??"../../target/debug/pengby");
 const errors:string[]=[];
 test.describe.configure({mode:"serial"});
 async function choose(path:string) {

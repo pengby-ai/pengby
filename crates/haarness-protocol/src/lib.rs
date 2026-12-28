@@ -1,7 +1,8 @@
-//! Stable wire contracts shared by every Haarness client.
+//! Stable wire contracts shared by every Pengby client.
 
 mod approval;
 mod archive;
+pub mod brand;
 mod btw;
 mod cloud;
 mod control_text;
@@ -84,7 +85,7 @@ pub fn mebibytes(bytes: u64) -> String {
     let tenths = bytes.saturating_mul(10).div_ceil(MIB);
     format!("{}.{} MiB", tenths / 10, tenths % 10)
 }
-/// Reasoning-effort names Haarness can send to a provider, lightest first.
+/// Reasoning-effort names Pengby can send to a provider, lightest first.
 /// Model catalogs advertise a per-model subset of this scale; a tier outside
 /// it is a provider-app setting the public request APIs reject, so it never
 /// reaches a request.
@@ -167,7 +168,7 @@ id_type!(TurnId);
 id_type!(ItemId);
 id_type!(RequestId);
 
-/// The title of a chat nobody has named yet. Haarness replaces it with a
+/// The title of a chat nobody has named yet. Pengby replaces it with a
 /// generated title after the first prompt; clients may show their own words
 /// for an untitled chat instead.
 pub const UNTITLED_CHAT_TITLE: &str = "New chat";
@@ -449,7 +450,7 @@ pub enum ItemData {
     /// Durable checkpoint of a shell command in the background, written when
     /// it starts there or moves there and when it ends (a command that ends
     /// in the foreground has its `tool_result` instead). After a restart the
-    /// last one of a command says how it ended, `interrupted` when Haarness
+    /// last one of a command says how it ended, `interrupted` when Pengby
     /// stopped while it ran.
     CommandState {
         /// The `bash` call that started it.
@@ -848,7 +849,7 @@ pub struct StartTurnRequest {
     /// terminal UI and an editor over ACP send it with every message and
     /// command. A command's or skill's `` !`…` `` snippet in such a turn, and
     /// in the subagents it starts, runs until it ends or the turn is stopped.
-    /// Without it (a script, Haarness Cloud, an older client) a snippet keeps
+    /// Without it (a script, Pengby Cloud, an older client) a snippet keeps
     /// the `execution.shell_timeout_ms` deadline, as a scheduled run's always
     /// does. Nothing else depends on it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -922,9 +923,15 @@ pub struct ForkThreadRequest {
 /// Auto's review of their request stricter.
 pub const SESSION_MESSAGE_PREFIX: &str = "Message from session #";
 
-/// How a message a Haarness agent sends to a Cloud workspace's chat
+/// How a message a Pengby agent sends to a Cloud workspace's chat
 /// (`cloud_workspace` or `cloud_chat` ask) starts, for the same reason.
+/// Still sent under the product's former name: a server that knows only that
+/// one would take any other start for the person's own words. A message that
+/// starts with [`PENGBY_AGENT_MESSAGE_PREFIX`] counts the same.
 pub const AGENT_MESSAGE_PREFIX: &str = "Message from another Haarness agent:\n";
+
+/// [`AGENT_MESSAGE_PREFIX`] under the product's name.
+pub const PENGBY_AGENT_MESSAGE_PREFIX: &str = "Message from another Pengby agent:\n";
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -938,7 +945,7 @@ pub struct PermissionReply {
     /// rejects the other requests waiting in the same conversation, with
     /// `feedback` as their words. `refuse` is for unattended runners only
     /// (a run nobody can answer): it ends this one request, leaves the
-    /// others waiting, and the agent's error is worded as Haarness's, with
+    /// others waiting, and the agent's error is worded as Pengby's, with
     /// `feedback` as the reason.
     pub decision: PermissionReplyDecision,
     /// For `reject`, what the person said; for `refuse`, why nobody could
@@ -965,7 +972,7 @@ pub enum PermissionReplyDecision {
     Reject,
     /// Nobody can answer (a run with no terminal): refuses this request
     /// alone. Unlike `reject` it is no person's answer, so the chat's other
-    /// requests stay, and the agent reads `feedback` as why Haarness refused
+    /// requests stay, and the agent reads `feedback` as why Pengby refused
     /// it.
     Refuse,
 }
@@ -1259,9 +1266,9 @@ pub struct PluginInfo {
     pub name: String,
     pub spec: String,
     /// `haarness` for installed bundles; `haarness-global` or
-    /// `haarness-local` for directly loaded Haarness plugin directories, and
+    /// `haarness-local` for directly loaded Pengby plugin directories, and
     /// `haarness-system` for those of the system configuration folder, which
-    /// Haarness does not change (`managed` is false).
+    /// Pengby does not change (`managed` is false).
     pub source: String,
     #[serde(default)]
     pub marketplace: Option<String>,
@@ -1300,7 +1307,7 @@ pub struct McpServerInfo {
     pub status: String,
     pub detail: Option<String>,
     /// `system` for a server of the system configuration folder
-    /// (`HAARNESS_SYSTEM_CONFIG_DIR`), which Haarness lists but never changes:
+    /// (`PENGBY_SYSTEM_CONFIG_DIR`), which Pengby lists but never changes:
     /// an edit saves the person's own copy. Absent for every other server and
     /// from older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1358,12 +1365,12 @@ pub struct McpConfigureRequest {
     #[serde(default = "default_true")]
     pub enabled: bool,
     /// Interactive apps (MCP App pages). `Some(false)` makes it a plain MCP
-    /// server to Haarness: it is not told that pages render, its results
+    /// server to Pengby: it is not told that pages render, its results
     /// carry no page and its `ui://` pages are not served. On when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub apps: Option<bool>,
     /// The process that uses a server configured through the API (an
-    /// editor's `haarness acp`). Each configure adds its owner and a
+    /// editor's `pengby acp`). Each configure adds its owner and a
     /// configure with `enabled: false` from it releases it; the server goes
     /// once no owner is left, or once no owner's process still runs on the
     /// server's computer. Without one, the server stays until it is
@@ -1380,7 +1387,7 @@ fn default_true() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct McpOwner {
     pub pid: u32,
-    /// When the process started, as Haarness reads it on its computer, so a
+    /// When the process started, as Pengby reads it on its computer, so a
     /// later process given the same pid is not taken for it.
     pub started: String,
     /// The owner asks again for a server it had on the project's earlier
@@ -1711,7 +1718,7 @@ pub enum RefusalReason {
 
 #[derive(OpenApi)]
 #[openapi(
-    info(title = "Haarness API", version = "1"),
+    info(title = "Pengby API", version = "1"),
     components(schemas(
         Thread,
         Turn,

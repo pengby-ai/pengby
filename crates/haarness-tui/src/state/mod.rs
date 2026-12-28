@@ -338,7 +338,7 @@ pub(super) fn task_runs_in_background(
     })
 }
 
-/// A call Haarness stopped before it finished, a restart or a shutdown
+/// A call Pengby stopped before it finished, a restart or a shutdown
 /// cutting it off: its result is written for the model, and its row says so
 /// in a few words.
 pub(crate) fn unfinished(metadata: &serde_json::Value) -> bool {
@@ -348,7 +348,7 @@ pub(crate) fn unfinished(metadata: &serde_json::Value) -> bool {
         == Some(true)
 }
 
-/// The state a `task` call's result gives its delegation. One Haarness
+/// The state a `task` call's result gives its delegation. One Pengby
 /// stopped before it finished was interrupted, as a child turn a restart
 /// stops is, rather than failed.
 pub(crate) fn task_result_state(
@@ -879,7 +879,7 @@ pub struct App {
     pub(crate) keybindings_skipped: Vec<String>,
     pub(crate) management: crate::management::Management,
     pub(crate) connect: crate::connect::ConnectFlow,
-    /// `/remote-control`: whether this chat is shared through Haarness Cloud.
+    /// `/remote-control`: whether this chat is shared through Pengby Cloud.
     pub(crate) remote: crate::remote_control::RemoteControl,
     /// `/chrome`: whether agents can use the person's own Chrome.
     pub(crate) chrome: crate::chrome::Chrome,
@@ -953,7 +953,7 @@ pub struct App {
     /// The provider catalog did not come in time for the first frame: it
     /// says "Loading models…", not that nothing is connected.
     pub(crate) models_loading: bool,
-    /// A newer Haarness the release service offers; the home screen says so
+    /// A newer Pengby the release service offers; the home screen says so
     /// (see `updates.rs`).
     pub(crate) update_available: Option<String>,
     /// Where a provider catalog read off the event loop goes (see
@@ -2032,7 +2032,7 @@ impl App {
         if entries.is_empty() {
             entries.push(OptionEntry {
                 label: "No workflows yet".into(),
-                description: "Add one in .haarness/workflows/<name>.ts".into(),
+                description: "Add one in .pengby/workflows/<name>.ts".into(),
                 value: "empty".into(),
             });
         }
@@ -2254,10 +2254,11 @@ impl App {
     /// Apply a theme variant; false when unknown.
     pub fn apply_theme(&mut self, name: &str, variant: &str) -> bool {
         // Restore the renamed built-in palette without overriding a custom theme.
-        let name = if name == "opencode" && !self.themes.iter().any(|entry| entry.name == name) {
-            "classic"
-        } else {
-            name
+        let custom = self.themes.iter().any(|entry| entry.name == name);
+        let name = match name {
+            "opencode" if !custom => "classic",
+            crate::theme::FORMER_DEFAULT_THEME if !custom => crate::theme::DEFAULT_THEME,
+            name => name,
         };
         let Some((_, _, theme)) =
             self.theme_variants()
@@ -2538,7 +2539,7 @@ impl App {
             .pending_questions
             .iter()
             .find(|pending| pending.question_id == id)
-            .map(|pending| format!("Haarness needs your answer: {}", pending.prompt));
+            .map(|pending| format!("Pengby needs your answer: {}", pending.prompt));
         let removed_first = self
             .pending_questions
             .first()
@@ -3269,7 +3270,7 @@ impl App {
         }
     }
 
-    /// Compact, truthful metadata for a session-list row. Haarness only calls
+    /// Compact, truthful metadata for a session-list row. Pengby only calls
     /// a session "working" when local REST/SSE state proves it; older sessions
     /// are never guessed active from their update timestamp. `waiting` is
     /// what the chat waits on, from one [`Self::waiting_chats`] for the list.
@@ -3679,8 +3680,8 @@ impl App {
 /// Root of a thread's parent chain, resolved against the known thread list.
 /// Unknown parents resolve to the deepest reachable ancestor.
 /// "OpenAI is not connected · /connect openai": the provider's own name, not
-/// its id, so Cloud reads as "Haarness Cloud" rather than an internal
-/// "haarness", and the command that connects exactly that provider.
+/// its id, so Cloud reads as "Pengby Cloud" rather than the id it is
+/// stored under, and the command that connects exactly that provider.
 pub(crate) fn not_connected(providers: &[ProviderInfo], id: &str) -> String {
     let name = providers
         .iter()
@@ -3689,7 +3690,10 @@ pub(crate) fn not_connected(providers: &[ProviderInfo], id: &str) -> String {
             || haarness_protocol::provider_display_id(id).to_owned(),
             |provider| provider.name.clone(),
         );
-    format!("{name} is not connected · /connect {id}")
+    format!(
+        "{name} is not connected · /connect {}",
+        haarness_protocol::provider_display_id(id)
+    )
 }
 
 /// The status of a chat whose provider cannot answer. A chat starts on the
@@ -3959,7 +3963,7 @@ impl App {
     }
 }
 
-/// Every reasoning level Haarness knows, offered for a model its provider
+/// Every reasoning level Pengby knows, offered for a model its provider
 /// no longer lists.
 static FULL_REASONING_SCALE: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
     haarness_protocol::REASONING_EFFORTS
@@ -4008,7 +4012,7 @@ pub fn default_connected_model(providers: &[ProviderInfo]) -> Option<(String, St
     default_model_for(providers, true)
 }
 
-/// [`default_connected_model`] knowing whether the Haarness Cloud account can
+/// [`default_connected_model`] knowing whether the Pengby Cloud account can
 /// pay (`haarness_account::billing::State::cloud_can_pay`): one that cannot
 /// refuses every request, so it gives way to any other connected provider
 /// with a model to answer, and stays the choice when there is none.

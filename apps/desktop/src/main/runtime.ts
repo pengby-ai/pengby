@@ -1,3 +1,5 @@
+import { isPengbyServer } from "./daemon-record";
+import { setting } from "../environment";
 import { remoteLocationId } from "./remote-projects";
 import { app } from "electron";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -5,7 +7,7 @@ import { access, realpath } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Haarness, type ServerAuth } from "@haarness/sdk";
+import { Pengby, type ServerAuth } from "@haarness/sdk";
 import type { Connection, DesktopEvent } from "../shared";
 import { localArgs } from "./validation";
 import { giveInput } from "./child-input";
@@ -13,11 +15,11 @@ import { isChatHome } from "./chat-home";
 import { toolEnvironment } from "./tool-path";
 export interface ProjectConnection {
   view: Connection;
-  client: Haarness;
+  client: Pengby;
   url: string;
   auth: ServerAuth;
   /** Short-lived credentials asked for before each request or stream (a
-   * computer reached through Haarness Cloud); `auth` is unused then. */
+   * computer reached through Pengby Cloud); `auth` is unused then. */
   resolveAuth?: () => Promise<ServerAuth>;
   /** Sends the connection's requests, renewing credentials Cloud refused. */
   fetch?: typeof fetch;
@@ -29,7 +31,7 @@ export const connectionAuth = (item: ProjectConnection) =>
 /** A new client of this connection's server, for a stream of its own. */
 export function connectionClient(item: ProjectConnection, wrap?: (response: Response) => Response) {
   const send = item.fetch ?? fetch;
-  return new Haarness({
+  return new Pengby({
     baseUrl: item.url,
     ...(item.resolveAuth ? { resolveAuth: item.resolveAuth } : { auth: item.auth }),
     ...(wrap || item.fetch ? { fetch: (input: RequestInfo | URL, init?: RequestInit) => send(input, init).then(wrap ?? ((response) => response)) } : {}),
@@ -48,25 +50,12 @@ export function stopCommand(child: ChildProcess) {
 }
 const root = resolve(fileURLToPath(new URL("../../../..", import.meta.url)));
 export async function executable() {
+  const program = process.platform === "win32" ? "pengby.exe" : "pengby";
   const candidates = [
-    process.env.HAARNESS_BIN,
-    app.isPackaged
-      ? join(
-          process.resourcesPath,
-          "bin",
-          process.platform === "win32" ? "haarness.exe" : "haarness",
-        )
-      : undefined,
-    resolve(
-      root,
-      "target/debug",
-      process.platform === "win32" ? "haarness.exe" : "haarness",
-    ),
-    resolve(
-      root,
-      "target/release",
-      process.platform === "win32" ? "haarness.exe" : "haarness",
-    ),
+    setting("PENGBY_BIN"),
+    app.isPackaged ? join(process.resourcesPath, "bin", program) : undefined,
+    resolve(root, "target/debug", program),
+    resolve(root, "target/release", program),
   ].filter(Boolean) as string[];
   for (const path of candidates) {
     try {
@@ -75,7 +64,7 @@ export async function executable() {
     } catch {}
   }
   throw new Error(
-    "Haarness executable is missing. Run npm run desktop:dev from the repository, or reinstall the desktop app.",
+    "Pengby executable is missing. Run npm run desktop:dev from the repository, or reinstall the desktop app.",
   );
 }
 // Worked out once per run: the folders are looked at on the main thread.
@@ -171,7 +160,7 @@ export async function invoke(
             timedOut
               ? action === "connect"
                 ? "Opening this project took too long. Please retry."
-                : "Haarness took too long to answer. Please retry."
+                : "Pengby took too long to answer. Please retry."
               : exceeded
                 ? "Command output exceeded its limit"
                 : errors.trim() || "Command was cancelled or failed",
@@ -200,7 +189,7 @@ const localConnections = new Map<string, Promise<Connection>>();
 export async function connectLocal(workspace: string, trust: boolean) {
   // Match the CLI launch policy, including an explicit application-wide opt-out.
   trust = trust && !["1", "true", "yes", "on"].includes(
-    process.env.HAARNESS_DISABLE_PROJECT_CONFIG?.toLowerCase() ?? "",
+    setting("PENGBY_DISABLE_PROJECT_CONFIG")?.toLowerCase() ?? "",
   );
   workspace = await realpath(workspace);
   // Sidebar hydration, activation and other windows share one launch per
@@ -284,14 +273,14 @@ export async function establish(
         ? { type: "bearer", token: credential }
         : { type: "none" }
       : credential;
-  const client = new Haarness({
+  const client = new Pengby({
     baseUrl: endpoint,
     auth,
     timeoutMs: 30000,
   });
   const info = await client.info();
-  if (info.name !== "haarness" || info.schemaVersion !== "1")
-    throw new Error("Incompatible Haarness server");
+  if (!isPengbyServer(info.name) || info.schemaVersion !== "1")
+    throw new Error("Incompatible Pengby server");
   const view: Connection = {
     id,
     ...(remote ? { url: parsed.origin } : {}),

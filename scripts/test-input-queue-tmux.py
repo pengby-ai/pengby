@@ -2,7 +2,7 @@
 """Real TUI + daemon proof for deferred delivery and pending-message controls."""
 import json, os, shlex, subprocess, tempfile, time, urllib.request
 from pathlib import Path
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 def run(*args, **kwargs):
     return subprocess.check_output(args, text=True, **kwargs)
@@ -14,7 +14,7 @@ def until(check, message):
         time.sleep(.1)
     raise AssertionError(message)
 
-binary=str(Path(os.environ.get('HAARNESS_BIN','target/debug/haarness')).resolve())
+binary=str(Path(os.environ.get('HAARNESS_BIN','target/debug/pengby')).resolve())
 session=f'haarness-input-{os.getpid()}'
 evidence=[]
 with tempfile.TemporaryDirectory(prefix='haarness-input-tmux-') as directory:
@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='haarness-input-tmux-') as directory:
             index=until(lambda:row(prefix),f'{prefix!r} is not on screen')
             for final in 'Mm':text(f'\x1b[<0;5;{index+1}{final}')
         run('tmux','new-session','-d','-x','160','-y','48','-s',session,command)
-        until(lambda:'h a a r n e s s' in pane(),'TUI did not open')
+        until(lambda:'p e n g b y' in pane(),'TUI did not open')
         send('!tool bash {"command":"sleep 60"}')
         turn=until(lambda:api('/turns/active'),'initial task did not start')[0]
         tid=turn['threadId']

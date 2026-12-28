@@ -805,7 +805,7 @@ pub trait ModelProvider: Send + Sync {
     async fn refresh_models(&self, _force: bool) {}
     /// Whether the account behind this provider can pay for a request now, as
     /// far as the provider knows. Only a provider that sells metered credits
-    /// (Haarness Cloud) says no, for an account with no credit that can pay:
+    /// (Pengby Cloud) says no, for an account with no credit that can pay:
     /// a new chat's automatic model then comes from another connected
     /// provider. A model someone chose or configured is kept regardless.
     fn can_pay(&self) -> bool {
@@ -1508,8 +1508,8 @@ pub trait McpRegistry: Send + Sync {
         Vec::new()
     }
     /// Completes once every server still on its first start (the start
-    /// Haarness began for its configuration, when it started or on a
-    /// reload) has connected or failed; `None` when none is. Haarness
+    /// Pengby began for its configuration, when it started or on a
+    /// reload) has connected or failed; `None` when none is. Pengby
     /// answers before its MCP servers have started, so a turn begun
     /// meanwhile waits for this and is offered the tools one begun a moment
     /// later would be.

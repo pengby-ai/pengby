@@ -1,4 +1,4 @@
-//! Haarness for Chrome on this computer: `haarness browser setup|status|remove`
+//! Pengby for Chrome on this computer: `pengby browser setup|status|remove`
 //! and the hidden `native-host` bridge Chrome starts for the extension.
 //!
 //! Discovery, relay and file staging are transport-agnostic; framing and the
@@ -21,12 +21,12 @@ use std::{
 
 /// The native messaging host name Chrome looks up.
 pub(crate) const HOST_NAME: &str = "ai.haarness.browser";
-/// Haarness for Chrome's ID when loaded unpacked, pinned by the `key` in its manifest.
+/// Pengby for Chrome's ID when loaded unpacked, pinned by the `key` in its manifest.
 pub(crate) const EXTENSION_ID: &str = "accdjhmcgljbadpeanajllmcembhkomn";
-/// Haarness for Chrome's ID when installed from the Chrome Web Store, which
+/// Pengby for Chrome's ID when installed from the Chrome Web Store, which
 /// gives a listing its own key.
 pub(crate) const WEB_STORE_EXTENSION_ID: &str = "coiilnhkjenilclbmdkmommknamllbde";
-/// Haarness for Chrome's Chrome Web Store listing, the way setup offers first.
+/// Pengby for Chrome's Chrome Web Store listing, the way setup offers first.
 pub(crate) const CHROME_WEB_STORE_URL: Option<&str> =
     Some("https://chromewebstore.google.com/detail/haarness/coiilnhkjenilclbmdkmommknamllbde");
 /// Advertised by servers that accept an extension host.
@@ -34,7 +34,15 @@ pub(crate) const EXTENSION_CAPABILITY: &str = "browser-extension.v1";
 /// The bridge ↔ extension protocol.
 pub(crate) const PROTOCOL: u64 = 1;
 /// The unpacked extension copy's folder name, which people see in Chrome's picker.
-pub(crate) const EXTENSION_FOLDER: &str = "Haarness for Chrome";
+pub(crate) const EXTENSION_FOLDER: &str = "Pengby for Chrome";
+/// The folder's former name. Chrome runs the extension from the folder that was
+/// picked, so a copy that is there stays where it is.
+const FORMER_EXTENSION_FOLDER: &str = "Haarness for Chrome";
+
+/// The unpacked extension's copy in `chrome`, the `browser/chrome` data folder.
+pub(crate) fn extension_folder(chrome: &Path) -> PathBuf {
+    haarness_protocol::brand::kept_folder(chrome, EXTENSION_FOLDER, FORMER_EXTENSION_FOLDER)
+}
 
 #[derive(Args)]
 pub struct BrowserArgs {
@@ -44,24 +52,24 @@ pub struct BrowserArgs {
 
 #[derive(Subcommand)]
 enum BrowserCommand {
-    /// Let Chrome start Haarness, and prepare Haarness for Chrome to load.
+    /// Let Chrome start Pengby, and prepare Pengby for Chrome to load.
     Setup(SetupArgs),
-    /// Show whether Chrome can start Haarness and which browsers are connected.
+    /// Show whether Chrome can start Pengby and which browsers are connected.
     Status {
         /// Print the status as JSON.
         #[arg(long)]
         json: bool,
     },
-    /// Stop Chrome from starting Haarness.
+    /// Stop Chrome from starting Pengby.
     Remove {
-        /// Also delete the copy of Haarness for Chrome.
+        /// Also delete the copy of Pengby for Chrome.
         #[arg(long)]
         all: bool,
         /// Print what was removed as JSON.
         #[arg(long)]
         json: bool,
     },
-    /// The bridge Chrome starts for Haarness for Chrome. Not for people.
+    /// The bridge Chrome starts for Pengby for Chrome. Not for people.
     #[command(hide = true)]
     NativeHost {
         /// The calling extension's origin, as Chrome passes it.
@@ -92,9 +100,9 @@ pub(crate) struct SetupArgs {
     /// Change nothing that already works; respect an earlier `browser remove`.
     #[arg(long)]
     pub(crate) if_missing: bool,
-    /// With a separate data folder (--data-dir, HAARNESS_DATA_DIR or
-    /// HAARNESS_HOME) and no --manifest-dir: register it with your own
-    /// browsers anyway, so your Chrome starts Haarness from that folder.
+    /// With a separate data folder (--data-dir, PENGBY_DATA_DIR or
+    /// PENGBY_HOME) and no --manifest-dir: register it with your own
+    /// browsers anyway, so your Chrome starts Pengby from that folder.
     #[arg(long)]
     pub(crate) use_isolated_data_for_chrome: bool,
 }
@@ -113,7 +121,7 @@ pub(crate) enum BrowserChoice {
 }
 
 /// `setup`, `status` and `remove`. `data` and `cache` are the resolved data
-/// planes; `data_dir` is `--data-dir`/`HAARNESS_DATA_DIR` when one was given.
+/// planes; `data_dir` is `--data-dir`/`PENGBY_DATA_DIR` when one was given.
 pub(crate) async fn run(
     data: &Path,
     cache: &Path,
@@ -135,7 +143,7 @@ impl BrowserArgs {
     /// the user's real browser profiles (rather than reading status or writing
     /// to an explicit test `--manifest-dir`).
     pub(crate) fn mutates_real_browsers(&self) -> bool {
-        let override_dir = std::env::var_os("HAARNESS_BROWSER_MANIFEST_DIR")
+        let override_dir = haarness_protocol::brand::env_os("PENGBY_BROWSER_MANIFEST_DIR")
             .is_some_and(|value| !value.is_empty());
         if override_dir {
             return false;
@@ -149,7 +157,7 @@ impl BrowserArgs {
 }
 
 /// Chrome starts a host as `<path> chrome-extension://<id>/ [--parent-window=N]`;
-/// the wrapper turns that into `haarness browser native-host …`. Either form is
+/// the wrapper turns that into `pengby browser native-host …`. Either form is
 /// the bridge, recognised before anything parses arguments, touches the data
 /// folder or writes to stdout.
 pub(crate) fn native_host_requested(args: &[OsString]) -> bool {
@@ -164,7 +172,7 @@ pub(crate) fn native_host_requested(args: &[OsString]) -> bool {
         || (word(1) == Some("browser") && word(2) == Some("native-host") && !help)
 }
 
-/// One line for `haarness doctor`. Never fails.
+/// One line for `pengby doctor`. Never fails.
 pub(crate) fn doctor_line(data: &Path) -> String {
     setup::doctor_summary(data)
 }

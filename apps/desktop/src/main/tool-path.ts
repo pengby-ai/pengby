@@ -1,3 +1,4 @@
+import { setting, settingPair } from "../environment";
 import { opendirSync, readFileSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 
@@ -116,7 +117,7 @@ function nvmFolders(path: typeof posix, root: string, files: Files) {
 }
 
 /**
- * What Desktop starts Haarness with. An app opened from the Dock or the
+ * What Desktop starts Pengby with. An app opened from the Dock or the
  * Finder gets only the system's folders on PATH (a desktop launcher on Linux,
  * the session's), and the agent's commands run under `sh -l`, which reads
  * `~/.profile` but never a zsh or bash profile: the tools a terminal finds
@@ -124,7 +125,7 @@ function nvmFolders(path: typeof posix, root: string, files: Files) {
  *
  * `PATH` is what it always was: the app's own programs, the PATH Desktop got,
  * as it is, and the folders Desktop has always added. The usual homes of
- * tools people install themselves go in `HAARNESS_TOOL_PATH` instead, for
+ * tools people install themselves go in `PENGBY_TOOL_PATH` instead, for
  * the server to add to each command's PATH after its login profile ran: a
  * profile that puts `~/.cargo/bin` first only while it is missing (rustup's
  * and uv's setup files do) must still find it missing. Each one is there,
@@ -138,7 +139,7 @@ function nvmFolders(path: typeof posix, root: string, files: Files) {
 export function toolEnvironment(options: {
   platform: NodeJS.Platform;
   /** Desktop's own environment. */
-  env: { PATH?: string; HOME?: string; NVM_DIR?: string; XDG_CONFIG_HOME?: string; HAARNESS_TOOL_PATH?: string };
+  env: { PATH?: string; HOME?: string; NVM_DIR?: string; XDG_CONFIG_HOME?: string; PENGBY_TOOL_PATH?: string; HAARNESS_TOOL_PATH?: string };
   /** The account's home folder, for an environment without a usable `HOME`. */
   accountHome: string;
   /** Folders ahead of everything (a packaged app's own programs). */
@@ -148,7 +149,7 @@ export function toolEnvironment(options: {
   gid?: number;
   folder?: FolderCheck;
   files?: Files;
-}): { PATH: string; HAARNESS_TOOL_PATH?: string } {
+}): { PATH: string; PENGBY_TOOL_PATH?: string; HAARNESS_TOOL_PATH?: string } {
   const windows = options.platform === "win32";
   const macOS = options.platform === "darwin";
   const path = windows ? win32 : posix;
@@ -225,7 +226,7 @@ export function toolEnvironment(options: {
   ];
   const tools: string[] = [];
   // Folders the person named in the variable themselves come first.
-  for (const own of (options.env.HAARNESS_TOOL_PATH ?? "").split(path.delimiter))
+  for (const own of (setting("PENGBY_TOOL_PATH", options.env) ?? "").split(path.delimiter))
     if (absolute(own) && !seen.has(key(own))) {
       seen.add(key(own));
       tools.push(own);
@@ -235,5 +236,5 @@ export function toolEnvironment(options: {
       seen.add(key(candidate));
       tools.push(candidate);
     }
-  return tools.length ? { PATH, HAARNESS_TOOL_PATH: tools.join(path.delimiter) } : { PATH };
+  return tools.length ? { PATH, ...settingPair("PENGBY_TOOL_PATH", tools.join(path.delimiter)) } : { PATH };
 }

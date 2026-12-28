@@ -1,5 +1,5 @@
 //! Conversation-owned browser broker. A Desktop host serves one conversation
-//! with Desktop's isolated Haarness browser; an extension host (Haarness for
+//! with Desktop's isolated Pengby browser; an extension host (Pengby for
 //! Chrome, through its native-host bridge) serves every conversation of this
 //! server from the user's own Chrome. The server owns routing, permissions,
 //! request lifetimes, file paths and network sockets.
@@ -58,21 +58,20 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 const RECOVERY: &str = "Browser disconnected or replaced. Open this conversation in Desktop, list its tabs and inspect the page before repeating any mutation; its outcome may be unknown.";
 const NOT_OWNED: &str =
     "Tab does not belong to this conversation or is closed. Call browser_tabs_list.";
-const NO_HAARNESS: &str = "The Haarness browser is available only while this chat is open in Haarness Desktop. Use browser \"chrome\" to work in the user's Chrome, or ask the user to open this chat in Desktop.";
-const NO_CHROME: &str = "Chrome is not connected. If the user has not set up Haarness for Chrome, ask them to (Settings → Browser → Chrome, /chrome in the TUI, or `haarness browser setup`); otherwise ask them to open Chrome. Then retry.";
+const NO_HAARNESS: &str = "The Pengby browser is available only while this chat is open in Pengby Desktop. Use browser \"chrome\" to work in the user's Chrome, or ask the user to open this chat in Desktop.";
+const NO_CHROME: &str = "Chrome is not connected. If the user has not set up Pengby for Chrome, ask them to (Settings → Browser → Chrome, /chrome in the TUI, or `pengby browser setup`); otherwise ask them to open Chrome. Then retry.";
 const CHROME_OFF: &str = "Agents may not use Chrome: it is turned off in Settings → Browser → Chrome (or /chrome in the TUI). Ask the user; do not retry.";
 const CHROME_OFF_BROWSER_CONTROL: &str = "Agents may not use Chrome: agent browser control is off in Settings → Browser. Ask the user; do not retry.";
 const CHROME_OFF_PROJECT: &str = "Agents may not use Chrome: this project's settings turn Chrome off. Ask the user; do not retry.";
-const CHROME_PAUSED: &str = "The user paused Haarness in Chrome. Ask them to resume it from the Haarness button in Chrome's toolbar; do not retry until they do.";
-const CHROME_STOPPED: &str = "The user stopped Haarness in Chrome (they cancelled the debugging bar or pressed Stop). Ask before trying again; they can click Resume on the Haarness button in Chrome's toolbar.";
-const NO_BROWSER: &str = "No browser is available to this chat. Open it in Haarness Desktop to use the Haarness browser, or set up Haarness for Chrome (/chrome in the TUI or `haarness browser setup`) to use Chrome.";
+const CHROME_PAUSED: &str = "The user paused Pengby in Chrome. Ask them to resume it from the Pengby button in Chrome's toolbar; do not retry until they do.";
+const CHROME_STOPPED: &str = "The user stopped Pengby in Chrome (they cancelled the debugging bar or pressed Stop). Ask before trying again; they can click Resume on the Pengby button in Chrome's toolbar.";
+const NO_BROWSER: &str = "No browser is available to this chat. Open it in Pengby Desktop to use the Pengby browser, or set up Pengby for Chrome (/chrome in the TUI or `pengby browser setup`) to use Chrome.";
 /// What a model reads when it calls a browser tool its chat is no longer
 /// offered (the tools leave a chat's list while nothing can serve it).
-const NOT_OFFERED: &str = "No browser is available to this chat now, so the browser tools are not offered. To read a web page use webfetch. To use a browser, ask the user to open this chat in Haarness Desktop or to connect Chrome (/chrome in the TUI or `haarness browser setup`).";
-const NO_BROWSER_UNATTENDED: &str = "This scheduled run has no browser it may use unattended. Use the Haarness browser in Desktop, or pass browser \"chrome\" only if the user asked for their Chrome.";
-const REVOKED: &str =
-    "The user took this tab back from Haarness. Don't use it again without asking.";
-const CHROME_RECOVERY: &str = "Chrome disconnected or the Haarness extension restarted. List tabs and inspect the page before repeating any mutation; its outcome may be unknown.";
+const NOT_OFFERED: &str = "No browser is available to this chat now, so the browser tools are not offered. To read a web page use webfetch. To use a browser, ask the user to open this chat in Pengby Desktop or to connect Chrome (/chrome in the TUI or `pengby browser setup`).";
+const NO_BROWSER_UNATTENDED: &str = "This scheduled run has no browser it may use unattended. Use the Pengby browser in Desktop, or pass browser \"chrome\" only if the user asked for their Chrome.";
+const REVOKED: &str = "The user took this tab back from Pengby. Don't use it again without asking.";
+const CHROME_RECOVERY: &str = "Chrome disconnected or the Pengby extension restarted. List tabs and inspect the page before repeating any mutation; its outcome may be unknown.";
 const SETTINGS_CHANGED: &str = "Browser settings changed while this operation was pending. Inspect the page and request fresh authorization.";
 /// What a model reads about Chrome when the user never set it up.
 const CHROME_NOT_SET_UP: &str = "not set up; mention only if the user asks for their Chrome";
@@ -137,10 +136,10 @@ fn chrome_failure(code: &str) -> Option<&'static str> {
         "paused" => CHROME_PAUSED,
         "stopped-by-user" => CHROME_STOPPED,
         "unsupported" => {
-            "This browser tool is not available in Chrome; use the Haarness browser in Desktop for it."
+            "This browser tool is not available in Chrome; use the Pengby browser in Desktop for it."
         }
         "restricted-page" => {
-            "Haarness cannot control this Chrome page (browser, extension and file pages are off limits). Navigate the tab to an http(s) site."
+            "Pengby cannot control this Chrome page (browser, extension and file pages are off limits). Navigate the tab to an http(s) site."
         }
         "not-in-group" => {
             "This tab is no longer in the chat's Chrome tab group. Call browser_tabs_list."
@@ -215,7 +214,7 @@ pub struct BrowserBroker {
     /// Chrome profiles, by the extension's browser id.
     extensions: Mutex<HashMap<String, Arc<Host>>>,
     threads: OnceLock<ThreadLookup>,
-    /// The native-messaging wrapper `haarness browser setup` writes.
+    /// The native-messaging wrapper `pengby browser setup` writes.
     chrome_wrapper: OnceLock<PathBuf>,
     recent: Mutex<VecDeque<(String, Kind)>>,
     ever_connected: AtomicBool,
@@ -597,7 +596,7 @@ impl BrowserBroker {
     pub fn set_thread_lookup(&self, lookup: ThreadLookup) {
         let _ = self.threads.set(lookup);
     }
-    /// Where `haarness browser setup` writes Chrome's native-messaging
+    /// Where `pengby browser setup` writes Chrome's native-messaging
     /// wrapper, to tell "not set up" from "not connected".
     pub fn set_chrome_wrapper(&self, path: PathBuf) {
         let _ = self.chrome_wrapper.set(path);
@@ -770,7 +769,7 @@ impl BrowserBroker {
         settings: &BrowserSettings,
     ) -> CoreResult<Arc<Host>> {
         let selector = match selector {
-            Some("haarness") => DefaultBrowser::Haarness,
+            Some("pengby" | "haarness") => DefaultBrowser::Haarness,
             Some("chrome") => DefaultBrowser::Chrome,
             _ => settings.default_browser,
         };
@@ -914,9 +913,9 @@ impl BrowserBroker {
             .map(ChromeOff::note);
         let desktop = self.desktop(thread).is_some();
         let mut browsers = vec![if desktop {
-            json!({"browser":"haarness","name":"Haarness browser","available":true})
+            json!({"browser":"haarness","name":"Pengby browser","available":true})
         } else {
-            json!({"browser":"haarness","name":"Haarness browser","available":false,"note":"only while this chat is open in Haarness Desktop"})
+            json!({"browser":"haarness","name":"Pengby browser","available":false,"note":"only while this chat is open in Pengby Desktop"})
         }];
         let hosts = self.extension_hosts();
         for host in &hosts {
@@ -1357,7 +1356,7 @@ async fn call_browser_tool(
 struct BrowserHostsQuery {
     thread: Option<ThreadId>,
 }
-/// The Chrome profiles connected to this server through Haarness for Chrome,
+/// The Chrome profiles connected to this server through Pengby for Chrome,
 /// and how Chrome's settings apply here.
 #[utoipa::path(get, path="/v1/browser/hosts", operation_id="list_browser_hosts", params(("thread"=Option<String>, Query, description="Count this conversation's tabs as threadTabs")), responses((status=200,body=BrowserHostsResponse)))]
 async fn list_browser_hosts(
@@ -1414,7 +1413,7 @@ async fn attach(
 struct ExtensionHostOptions {
     version: Option<u8>,
 }
-/// Haarness for Chrome's bridge. Browsers always send Origin and the bridge
+/// Pengby for Chrome's bridge. Browsers always send Origin and the bridge
 /// never does, so a web page cannot pose as Chrome; nor can anyone on a
 /// server that asks for no token.
 async fn attach_extension(
@@ -1439,7 +1438,7 @@ async fn attach_extension(
     if anonymous.is_some() {
         return (
             StatusCode::FORBIDDEN,
-            "Chrome needs a Haarness server that requires its token",
+            "Chrome needs a Pengby server that requires its token",
         )
             .into_response();
     }
@@ -1803,7 +1802,7 @@ async fn host_tunnel(host: Arc<Host>, action: &str, input: Value) -> CoreResult<
             .filter(|port| *port > 0)
             .ok_or_else(|| error("Invalid tunnel port"))?;
         let socket = tokio::select! {()=host.closed.cancelled()=>return Err(error(RECOVERY)),value=dial(hostname,port)=>value.map_err(error)?};
-        // Not to a Haarness server on this computer, this one included: what arrives through the tunnel would come from
+        // Not to a Pengby server on this computer, this one included: what arrives through the tunnel would come from
         // the server itself.
         let reached = socket.peer_addr().map_err(error)?;
         if tokio::task::spawn_blocking(move || {
@@ -1949,7 +1948,7 @@ impl Tool for BrowserTool {
             Some(Kind::Haarness)
         };
         // Only the settings of the browser this call runs in matter: Chrome's
-        // switch never interrupts the Haarness browser.
+        // switch never interrupts the Pengby browser.
         let check_policy = || -> CoreResult<()> {
             let current = (self.broker.policy)()?;
             current.policy.ensure_enabled()?;
@@ -3162,7 +3161,7 @@ mod tests {
                 let prepared = snapshot
                     .prepare_arguments(json!({"tabID":id}), thread, CancellationToken::new())
                     .await?;
-                // The user edits the Haarness browser's sites while this
+                // The user edits the Pengby browser's sites while this
                 // call waits for approval.
                 let edited = layered(shared(json!([
                     {"origin":"https://docs.example.org","browsing":"allow","downloads":"allow","uploads":"allow"},
@@ -3603,7 +3602,7 @@ mod tests {
         assert_eq!(
             value["browsers"],
             json!([
-                {"browser":"haarness","name":"Haarness browser","available":true},
+                {"browser":"haarness","name":"Pengby browser","available":true},
                 {"browser":"chrome","name":"Google Chrome","available":true},
                 {"browser":"chrome","name":"Google Chrome (Personal)","available":true},
             ])
@@ -3660,7 +3659,7 @@ mod tests {
         assert_eq!(
             output.metadata["result"],
             json!({"tabs":[],"focusedTabID":null,"browsers":[
-                {"browser":"haarness","name":"Haarness browser","available":false,"note":"only while this chat is open in Haarness Desktop"},
+                {"browser":"haarness","name":"Pengby browser","available":false,"note":"only while this chat is open in Pengby Desktop"},
                 {"browser":"chrome","name":"Chrome","available":false,"note":CHROME_NOT_SET_UP},
             ]})
         );

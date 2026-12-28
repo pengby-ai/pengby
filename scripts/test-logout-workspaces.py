@@ -15,7 +15,7 @@ import urllib.request
 import e2e_scratch
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 ENTERED = threading.Event()
 RELEASE = threading.Event()
 CALLS = []

@@ -262,11 +262,11 @@ pub(crate) const SANDBOXED: &[(&str, &str, &str)] = &[
     ("chromium", "Chromium (Snap)", "snap/chromium"),
 ];
 
-pub(crate) const SANDBOXED_NOTE: &str = "Browsers installed as a Flatpak or Snap cannot start Haarness yet. Install the browser from its website to use Haarness for Chrome.";
+pub(crate) const SANDBOXED_NOTE: &str = "Browsers installed as a Flatpak or Snap cannot start Pengby yet. Install the browser from its website to use Pengby for Chrome.";
 
-/// The host manifest Chrome reads. Both copies of Haarness for Chrome may
+/// The host manifest Chrome reads. Both copies of Pengby for Chrome may
 /// start the host, the unpacked one and the Web Store one; `extra` are more
-/// extension IDs allowed to (`HAARNESS_BROWSER_EXTENSION_IDS`).
+/// extension IDs allowed to (`PENGBY_BROWSER_EXTENSION_IDS`).
 pub(crate) fn manifest(wrapper: &Path, extra: &[String]) -> Value {
     let mut origins = vec![
         format!("chrome-extension://{EXTENSION_ID}/"),
@@ -280,7 +280,7 @@ pub(crate) fn manifest(wrapper: &Path, extra: &[String]) -> Value {
     }
     json!({
         "name": HOST_NAME,
-        "description": "Haarness for Chrome",
+        "description": "Pengby for Chrome",
         "path": wrapper.display().to_string(),
         "type": "stdio",
         "allowed_origins": origins,
@@ -303,13 +303,15 @@ pub(crate) fn extension_ids(list: Option<&str>) -> Vec<String> {
 }
 
 /// The variables a wrapper passes on, so the bridge resolves the data root
-/// setup used even though Chrome starts it with Chrome's own environment.
-pub(crate) const FORWARDED: &[&str] = &[
-    "HAARNESS_HOME",
-    "HAARNESS_DATA_DIR",
-    "XDG_CONFIG_HOME",
-    "XDG_DATA_HOME",
-    "XDG_CACHE_HOME",
+/// setup used even though Chrome starts it with Chrome's own environment. Each
+/// is passed on under every name it has: the program at the wrapper's path may
+/// be replaced by an earlier version, which knows the former one only.
+pub(crate) const FORWARDED: &[&[&str]] = &[
+    &["PENGBY_HOME", "HAARNESS_HOME"],
+    &["PENGBY_DATA_DIR", "HAARNESS_DATA_DIR"],
+    &["XDG_CONFIG_HOME"],
+    &["XDG_DATA_HOME"],
+    &["XDG_CACHE_HOME"],
 ];
 
 pub(crate) fn wrapper_file_name(os: Os) -> &'static str {
@@ -476,7 +478,7 @@ mod tests {
         let manifest = manifest(Path::new("/data/browser/chrome/haarness-browser-host"), &[]);
         assert_eq!(
             manifest,
-            json!({"name":"ai.haarness.browser","description":"Haarness for Chrome",
+            json!({"name":"ai.haarness.browser","description":"Pengby for Chrome",
                 "path":"/data/browser/chrome/haarness-browser-host","type":"stdio",
                 "allowed_origins":["chrome-extension://accdjhmcgljbadpeanajllmcembhkomn/",
                     "chrome-extension://coiilnhkjenilclbmdkmommknamllbde/"]})
@@ -594,10 +596,10 @@ mod tests {
     #[test]
     fn batch_wrappers_keep_non_ascii_paths_out_of_the_code_page() {
         // cmd.exe would read `José` in the OEM code page and miss the file.
-        let root = windows_path("C:\\Users\\José", &["Haarness Test"]);
+        let root = windows_path("C:\\Users\\José", &["Pengby Test"]);
         let folder = windows_path(
             "C:\\Users\\José",
-            &["Haarness Test", "data", "browser", "chrome"],
+            &["Pengby Test", "data", "browser", "chrome"],
         );
         let exe = folder.join("bin").join("haarness-0.1.1.exe");
         let script = batch_wrapper(

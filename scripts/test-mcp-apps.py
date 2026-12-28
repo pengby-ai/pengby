@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Real server, echo provider and TUI: an MCP server that pairs a tool with a ui:// page (MCP Apps).
 
-Haarness tells the server it renders pages, keeps the tool only the page calls away from the model, attaches the
+Pengby tells the server it renders pages, keeps the tool only the page calls away from the model, attaches the
 page and the whole result to the tool's result, serves the page from the server, and the TUI says under the row
 that the tool has an app to open in Desktop.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-mcp-apps.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-mcp-apps.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import json, os, pathlib, shlex, subprocess, sys, tempfile, time, urllib.request, uuid
@@ -13,7 +13,7 @@ import e2e_scratch
 from e2e_env import clean_env
 
 repo = pathlib.Path(__file__).resolve().parents[1]
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 fixture = repo/'crates/haarness-mcp/tests/fixtures/app.py'
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-mcp-apps-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 workspace = root/'project'; (workspace/'.haarness').mkdir(parents=True)
@@ -96,10 +96,10 @@ try:
     command = shlex.join(['env', *[f'{key}={value}' for key, value in env.items() if key.startswith(('HAARNESS_', 'LANG', 'LC_'))],
                           str(binary), '--workspace', str(workspace), '--trust-project'])
     run(['tmux', 'new-session', '-d', '-x', '160', '-y', '45', '-s', session, command])
-    until(lambda: 'h a a r n e s s' in pane(), 'TUI did not open')
+    until(lambda: 'p e n g b y' in pane(), 'TUI did not open')
     run(['tmux', 'send-keys', '-l', '-t', session, ' !tool mcp__app__show_weather {"city":"Braga"}'])
     run(['tmux', 'send-keys', '-t', session, 'Enter'])
-    until(lambda: 'This tool comes with an app; open the chat in Haarness Desktop' in pane(), 'TUI did not say the tool has an app')
+    until(lambda: 'This tool comes with an app; open the chat in Pengby Desktop' in pane(), 'TUI did not say the tool has an app')
     screen = pane()
     row = next(index for index, line in enumerate(screen.splitlines()) if '● mcp__app__show_weather' in line)
     assert 'This tool comes with an app' in screen.splitlines()[row + 1], screen

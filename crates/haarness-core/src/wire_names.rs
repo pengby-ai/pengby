@@ -1,6 +1,6 @@
 //! The names tools have on the wire to a provider.
 //!
-//! Inside Haarness a tool keeps its own name: an MCP tool is
+//! Inside Pengby a tool keeps its own name: an MCP tool is
 //! `mcp__<server>__<tool>` with the server's and the tool's names as they are
 //! written, and rules, settings, hooks, workflows, transcripts and every
 //! client use that name. Providers check every tool name of a request and

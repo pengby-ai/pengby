@@ -13,7 +13,7 @@ import e2e_scratch
 import e2e_tmux
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 
 
 def run(args, **kwargs):
@@ -58,7 +58,7 @@ def main():
         def launch(index, thread):
             subprocess.run(["tmux", "kill-session", "-t", session], capture_output=True)
             # The pane runs with the script's own environment, not a running tmux server's: usage
-            # statistics off and Haarness Cloud out of reach, as for every Haarness the script starts.
+            # statistics off and Pengby Cloud out of reach, as for every Pengby the script starts.
             command = e2e_tmux.pane_command(env, [BINARY, "--workspace", workspaces[index], "--trust-project", "--thread", thread])
             run(["tmux", "new-session", "-d", "-x", "140", "-y", "40", "-s", session, command])
             # The chat's model in the status line: the TUI has drawn the chat

@@ -97,14 +97,14 @@ test("a misspelled word offers up to five spellings, then Add to dictionary, abo
   value.click("Add to dictionary");
   assert.deepEqual(value.done, ["replace ten", "learn teh"]);
   // No spelling to suggest: the word can still be added.
-  assert.deepEqual(menu(place({ isEditable: true, misspelledWord: "Haarness" })).lines, ["Add to dictionary"]);
+  assert.deepEqual(menu(place({ isEditable: true, misspelledWord: "Pengby" })).lines, ["Add to dictionary"]);
 });
 
 test("a web link offers Copy link, which copies its address", () => {
-  const value = menu(place({ linkURL: "https://haarness.ai/docs?q=1" }));
+  const value = menu(place({ linkURL: "https://pengby.com/docs?q=1" }));
   assert.deepEqual(value.lines, ["Copy link"]);
   value.click("Copy link");
-  assert.deepEqual(value.done, ["copy https://haarness.ai/docs?q=1"]);
+  assert.deepEqual(value.done, ["copy https://pengby.com/docs?q=1"]);
   // A mail link: the address alone, as it goes in a To field.
   const mail = menu(place({ linkURL: "mailto:sam%40example.com?subject=Hi&attach=/etc/passwd" }));
   assert.deepEqual(mail.lines, ["Copy email address"]);
@@ -112,7 +112,7 @@ test("a web link offers Copy link, which copies its address", () => {
   assert.deepEqual(mail.done, ["copy sam@example.com"]);
   // Selected words of a link: both.
   assert.deepEqual(
-    menu(place({ linkURL: "https://haarness.ai/", selectionText: "Haarness", editFlags: { ...none, canCopy: true } })).lines,
+    menu(place({ linkURL: "https://pengby.com/", selectionText: "Pengby", editFlags: { ...none, canCopy: true } })).lines,
     ["Copy link", "-", "Copy (copy)"],
   );
 });

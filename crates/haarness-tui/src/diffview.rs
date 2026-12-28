@@ -734,7 +734,7 @@ pub struct DiffComment {
     pub text: String,
 }
 
-/// Wording shared with the note the model already understands from Haarness's
+/// Wording shared with the note the model already understands from Pengby's
 /// review surfaces, so a comment reads the same wherever it was written.
 pub fn format_comment(comment: &DiffComment) -> String {
     let range = comment

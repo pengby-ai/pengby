@@ -10,7 +10,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 // 30 minutes; Help → Export logs… and the palette do the same.
 test.describe.configure({ mode: "serial" });
 
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const shots = process.env.HAARNESS_DIAGNOSTICS_SCREENSHOTS;
 let app: ElectronApplication;
 let page: Page;
@@ -112,7 +112,7 @@ test("Detailed logging turns on for 30 minutes, says how long it has left, and t
   await toggle.click();
   await expect(toggle).toBeChecked();
   await expect(row).toContainText(/On · turns off in (30|29) min/);
-  // Every Haarness process here follows the same control file the CLI writes.
+  // Every Pengby process here follows the same control file the CLI writes.
   const control = JSON.parse(await readFile(join(data(), "log-level.json"), "utf8"));
   expect(control.level).toBe("debug");
   expect(Date.parse(control.until) - Date.now()).toBeGreaterThan(29 * 60_000);
@@ -133,7 +133,7 @@ test("Detailed logging turns on for 30 minutes, says how long it has left, and t
   await expect(settings().getByRole("switch", { name: "Detailed logging" })).not.toBeChecked();
   await expect(stat(join(data(), "log-level.json"))).rejects.toThrow();
   await shoot("diagnostics-off", settings().locator('[data-setting="Diagnostics"]').locator(".."));
-  // Reading the level runs `haarness logs` from the home folder, which must
+  // Reading the level runs `pengby logs` from the home folder, which must
   // not become a project.
   const registry = await readFile(join(data(), "workspaces.json"), "utf8").catch(() => "");
   expect(registry).not.toContain(JSON.stringify(await app.evaluate(({ app }) => app.getPath("home"))));
@@ -150,7 +150,7 @@ test("Export logs… saves a scrubbed zip named for today and shows it in the fi
   const pad = (value: number) => String(value).padStart(2, "0");
   const downloads = await app.evaluate(({ app }) => app.getPath("downloads"));
   expect(dialogs[0]?.defaultPath).toBe(
-    join(downloads, `haarness-logs-${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}.zip`),
+    join(downloads, `pengby-logs-${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}.zip`),
   );
   const text = zipText(target);
   expect(text).toContain("request failed Authorization:");
@@ -177,7 +177,7 @@ test("Help → Export logs… and the palette export the same way, and a cancell
   const fromPalette = join(temporary, "exports", "from-palette.zip");
   await stubSave(fromPalette);
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Export logs");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Export logs");
   await page.getByRole("option", { name: /Export logs…/ }).click();
   await expect.poll(async () => (await saved()).revealed).toEqual([fromPalette]);
   await app.evaluate(({ dialog }) => {
@@ -185,7 +185,7 @@ test("Help → Export logs… and the palette export the same way, and a cancell
   });
   await stat(fromPalette);
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Export logs");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Export logs");
   await page.getByRole("option", { name: /Export logs…/ }).click();
   await page.waitForTimeout(500);
   expect((await saved()).revealed).toEqual([fromPalette]);

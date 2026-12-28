@@ -10,7 +10,7 @@
  * specified in rendered pixels (`absoluteStrokeWidth`) so a 12px icon and a
  * 22px icon have the same optical weight next to text.
  *
- * Haarness's own brand artwork — the Haarness. wordmark and the H mark — lives
+ * Pengby's own brand artwork — the Pengby. wordmark and the H mark — lives
  * in brand.tsx and deliberately stays out of this catalogue. Provider brand
  * artwork lives in ProviderIcon.tsx and the provider-brands registry.
  */
@@ -112,7 +112,7 @@ type Glyph = Component<{
 }>;
 
 /**
- * Role → glyph. Names describe what the control does in Haarness; several roles
+ * Role → glyph. Names describe what the control does in Pengby; several roles
  * may deliberately share one drawing when they mean the same thing to a reader.
  */
 const catalog = {
@@ -165,7 +165,7 @@ const catalog = {
   filter: Filter,
   trash: Trash,
   download: Download,
-  /** A newer Haarness to install. */
+  /** A newer Pengby to install. */
   update: CircleArrowUp,
   refresh: RefreshCw,
   copy: Copy,
@@ -219,7 +219,7 @@ const catalog = {
   start: Play,
   billing: CreditCard,
   computer: Laptop,
-  /** Another of your computers, opened through Haarness Cloud. */
+  /** Another of your computers, opened through Pengby Cloud. */
   host: Monitor,
   server: Server,
   remote: MonitorSmartphone,

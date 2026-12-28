@@ -2,7 +2,7 @@
 """Worktrees Git keeps in unusual ways, end to end with the real CLI, server and TUI.
 
 1. A project that is a worktree of a bare repository (`git clone --bare`, then `git worktree add`):
-   a worktree Haarness creates from it opens, resets and is removed, through `haarness worktree` and
+   a worktree Pengby creates from it opens, resets and is removed, through `haarness worktree` and
    through the server's `/v1/workspaces` routes Desktop uses. A checkout of another repository is still
    refused as a different project.
 2. A worktree whose link to its repository broke (its `.git` names a Git folder that is gone): `haarness
@@ -11,7 +11,7 @@
    removed whole, and one whose repository moved names `git worktree repair`, after which it opens and is
    removed again.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-worktree-repairs.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-worktree-repairs.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import json
@@ -29,7 +29,7 @@ import e2e_tmux
 from e2e_env import clean_env
 
 repo = Path(__file__).resolve().parents[1]
-binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/haarness")).resolve()
+binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/pengby")).resolve()
 root = Path(tempfile.mkdtemp(prefix="haarness-worktree-repairs-", dir=os.environ.get("HAARNESS_E2E_DIR"))).resolve()
 home = root / "home"
 home.mkdir()

@@ -51,7 +51,7 @@ outside.mkdir()
 (outside / 'run.sh').write_text('#!/bin/sh\nprintf ran > ran.txt\n')
 (outside / 'run.sh').chmod(0o755)
 variant = os.environ.get('HAARNESS_TUI_VARIANT')
-binary = str(pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve())
+binary = str(pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve())
 env = clean_env()
 env.update(
     HAARNESS_HOME=str(root / 'home'),

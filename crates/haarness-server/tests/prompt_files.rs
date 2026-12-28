@@ -331,7 +331,7 @@ fn runtime_with(provider: Arc<Recorder>) -> AgentRuntime {
     )
 }
 
-/// The requests Haarness sent before prompt files existed, as the code of
+/// The requests Pengby sent before prompt files existed, as the code of
 /// that time wrote them (tests/golden, generated from it): without prompt
 /// files every request is still exactly that, byte for byte.
 #[tokio::test]

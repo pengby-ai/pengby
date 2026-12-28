@@ -3,7 +3,7 @@
  *
  * Colour roles (--page, --surface, --text, …) are written onto <html> at runtime
  * by the palette in src/themes.ts. The values below are the first-paint
- * fallbacks for the default Haarness palette so the window never flashes.
+ * fallbacks for the default Pengby palette so the window never flashes.
  * Everything else here — type, space, radius, motion, elevation — is fixed and
  * is the only vocabulary the rest of the stylesheets are allowed to use.
  */
@@ -66,7 +66,7 @@
   --measure: 700px;
   --titlebar: 46px;
 
-  /* First-paint palette (Haarness, dark). */
+  /* First-paint palette (Pengby, dark). */
   --page: #151413;
   --sidebar: #1c1a19;
   --surface: #232120;

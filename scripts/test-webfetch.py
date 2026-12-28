@@ -6,14 +6,14 @@ stalled pages, and honours Stop; it asks for a page as a reader does, reads comp
 character sets, attaches a PDF, and says what a bot check or an error page means. Media generation still
 follows its backend's redirects.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-webfetch.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-webfetch.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import gzip, http.server, json, os, pathlib, shutil, subprocess, tempfile, threading, time, urllib.request, uuid
 import e2e_scratch
 from e2e_env import clean_env
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-webfetch-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 workspace = root/'project'; workspace.mkdir()
 state = root/'state'; (state/'config').mkdir(parents=True); (state/'data').mkdir()

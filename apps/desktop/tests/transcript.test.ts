@@ -313,7 +313,7 @@ test("a tool's family comes from whole words of its name, never from letters ins
   assert.equal(toolKind("mcp__web-search__create_note"), "other");
   assert.equal(toolKind("mcp__file_reader__summarize"), "other");
   assert.equal(toolKind("mcp__github__search_issues"), "search");
-  // Haarness's own family tools keep theirs, though their names are one word.
+  // Pengby's own family tools keep theirs, though their names are one word.
   for (const [name, kind] of [["multiedit", "edit"], ["webfetch", "web"], ["apply_patch", "edit"], ["bash", "run"]])
     assert.equal(toolKind(name), kind, name);
   // An unknown tool's running line names it too.
@@ -648,7 +648,7 @@ test("tool verbs are whole catalog keys, with their own keys where a word alread
   assert.equal(toolVerb("my_mcp_tool"), "my_mcp_tool");
 });
 
-// Every tool Haarness defines itself, as the server names them.
+// Every tool Pengby defines itself, as the server names them.
 const haarnessTools = [
   "websearch", "web_search", "execute", "lsp", "preview", "image_generate", "video_generate", "get_goal",
   "update_goal", "propose_goal_criteria", "load_tool", "schedule", "workflow", "marketplace_manage",
@@ -659,7 +659,7 @@ const haarnessTools = [
   "session_rename", "session_message", "session_wait", "StructuredOutput", "bash_output", "bash_stop",
 ];
 
-test("each of Haarness's own tools reads as what it does, never as its id or another family's verb", () => {
+test("each of Pengby's own tools reads as what it does, never as its id or another family's verb", () => {
   for (const name of haarnessTools) {
     const shape = describeTool(name, {});
     for (const form of [shape.verb, shape.doing, shape.attempt]) {
@@ -724,7 +724,7 @@ test("each of Haarness's own tools reads as what it does, never as its id or ano
   assert.equal(describeTool("github_search_code", {}).verb, "Searched");
 });
 
-test("the activity line says what a running tool of Haarness's own is doing", () => {
+test("the activity line says what a running tool of Pengby's own is doing", () => {
   assert.equal(toolActivity("todowrite"), "Updating the plan");
   assert.equal(toolActivity("todoread"), "Checking the plan");
   assert.equal(toolActivity("websearch"), "Searching the web");
@@ -767,7 +767,7 @@ test("a call Auto's reviewer refused is told from a person's reject", () => {
   };
   assert.equal(reviewBlock(blocked), "It uploads your SSH key.");
   assert.equal(reviewBlock({ ...blocked, metadata: { review: { status: "blocked" } } }), "");
-  // A reason Haarness wrote is worded by its code, not its English.
+  // A reason Pengby wrote is worded by its code, not its English.
   assert.equal(
     reviewBlock({
       ...blocked,

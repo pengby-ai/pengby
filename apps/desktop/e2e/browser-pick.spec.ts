@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
-import { Haarness, type Thread } from "@haarness/sdk";
+import { Pengby, type Thread } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -7,19 +7,19 @@ import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { stopChatHome } from "./fixtures/chat-home";
 
-// Pick an element in the Haarness browser: the crosshair (or ⇧⌘C) outlines
+// Pick an element in the Pengby browser: the crosshair (or ⇧⌘C) outlines
 // what is under the pointer, a click turns it into a chip in the message box
 // without the page hearing the click, and the message box takes the
 // person's note at once. Esc stops; Shift keeps picking; the agent's own
 // input still reaches the page while the person picks.
 test.describe.configure({ mode: "serial" });
 
-let app: ElectronApplication, page: Page, client: Haarness, thread: Thread, site: Server;
+let app: ElectronApplication, page: Page, client: Pengby, thread: Thread, site: Server;
 let temporary: string, workspace: string, siteURL: string, env: Record<string, string>;
 let endpoint: { url: string; token: string };
 let tabID: string;
 const errors: string[] = [];
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const shots = process.env.HAARNESS_PICK_SCREENSHOTS;
 
 /** The page: `frame` is the cross-site address of the embedded form, so it runs in a process of its own. */
@@ -45,7 +45,7 @@ const framePage = `<!doctype html><html lang="en"><head><title>Embedded form</ti
 <script>window.framed = 0;</script></body></html>`;
 
 async function tool(name: string, args: object = {}) {
-  const sdk = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  const sdk = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   const result = await sdk.callBrowserTool(thread.id, { name: "browser_" + name, arguments: args as any }, { timeoutMs: 90_000 });
   sdk.close();
   if (result.isError) throw new Error(result.output);
@@ -224,7 +224,7 @@ test.beforeAll(async () => {
       timeout: 60_000,
     }),
   );
-  client = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  client = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   thread = await client.createThread({ title: "Element notes", provider: "echo", model: "echo-1" });
   await page.locator(".sessions").getByRole("button", { name: "Element notes", exact: true }).click();
   await expect
@@ -525,7 +525,7 @@ test("the shortcut's menu item and the command palette start picking, and stop i
   await page.getByRole("button", { name: "Close Browser panel", exact: true }).click();
   await expect(page.getByRole("region", { name: "Web browser" })).toBeHidden();
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox", { name: "Search Haarness", exact: true }).fill("Pick an element");
+  await page.getByRole("combobox", { name: "Search Pengby", exact: true }).fill("Pick an element");
   await page.getByRole("option", { name: /Select part of the page/ }).click();
   await expect(page.getByRole("region", { name: "Web browser" })).toBeVisible();
   await expect(pickButton()).toHaveAttribute("aria-pressed", "true");

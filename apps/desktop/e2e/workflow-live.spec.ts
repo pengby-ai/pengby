@@ -64,7 +64,7 @@ test("a coding workflow runs end to end on real models", async ({}, info) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "haarness-workflow-live-")));
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
-    HAARNESS_BIN: resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness"),
+    HAARNESS_BIN: resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby"),
     HAARNESS_DESKTOP_DATA: join(root, "desktop"),
     HAARNESS_DESKTOP_TEST: "1",
   };

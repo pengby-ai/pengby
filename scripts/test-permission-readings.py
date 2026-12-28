@@ -82,10 +82,10 @@ import time
 import urllib.request
 import uuid
 from pathlib import Path
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/haarness')).resolve()
+BINARY = Path(os.environ.get('HAARNESS_BIN', REPO / 'target/debug/pengby')).resolve()
 keep = os.environ.get('HAARNESS_E2E_ROOT')
 holder = None if keep else tempfile.TemporaryDirectory(prefix='haarness-permission-readings-')
 root = Path(keep or holder.name).resolve()
@@ -318,7 +318,7 @@ def case_action_case():
 
 
 def case_sign_ins():
-    """A model-run read of where Haarness keeps sign-ins asks a person every time."""
+    """A model-run read of where Pengby keeps sign-ins asks a person every time."""
     _, env = environment('sign-ins')
     data = root / 'sign-ins' / 'data'
     # The data folder `HAARNESS_DATA_DIR` names keeps its files in `data/` within it.
@@ -335,7 +335,7 @@ def case_sign_ins():
             output = call(env, folder, name, arguments, code=1, flags=flags)
             assert 'Stopped:' in output and 'sk-fixture-not-a-real-key' not in output, (name, flags, output)
         output = call(env, folder, 'grep', {'pattern': 'sk-fixture', 'path': str(data)}, code=0, flags=('--yolo',))
-        assert 'notes.md' in output and 'where Haarness keeps sign-ins' in output, output
+        assert 'notes.md' in output and 'where Pengby keeps sign-ins' in output, output
         assert 'not-a-real-key"' not in output, output
         output = bash(env, folder, 'cat auth.json', code=0)
         assert 'own file' in output, output

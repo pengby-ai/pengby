@@ -1,10 +1,10 @@
 import Foundation
 
-/// Version of the line protocol between the Haarness server and this helper. The server refuses a helper that reports
+/// Version of the line protocol between the Pengby server and this helper. The server refuses a helper that reports
 /// a different one, so an old helper left on disk never runs against a newer server.
 public let protocolVersion = 1
 
-/// The Haarness version this helper was built for. Release builds overwrite `Build.swift` with the real version.
+/// The Pengby version this helper was built for. Release builds overwrite `Build.swift` with the real version.
 public var helperBuild: String { build }
 
 /// A refusal or failure the server can branch on: `code` is stable, `message` is written for the agent.

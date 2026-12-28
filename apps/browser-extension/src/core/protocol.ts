@@ -1,6 +1,6 @@
 /**
- * Messages between the extension, the native bridge (`haarness browser
- * native-host`) and each Haarness server the bridge relays to. The shapes are
+ * Messages between the extension, the native bridge (`pengby browser
+ * native-host`) and each Pengby server the bridge relays to. The shapes are
  * the cross-lane contract (§4.1 server ↔ host, §6.4 bridge ↔ extension); the
  * extension never talks to a server except through `to-server`/`from-server`.
  */
@@ -78,7 +78,7 @@ export interface Approval {
   thread: string;
   patterns: string[];
   explicit: boolean;
-  /** False when the same request also waits on an approval outside Chrome, which only Haarness can give. */
+  /** False when the same request also waits on an approval outside Chrome, which only Pengby can give. */
   answerable: boolean;
 }
 

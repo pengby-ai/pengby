@@ -2,6 +2,14 @@ import { defineConfig } from "@playwright/test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+// The specs name every setting the former way (HAARNESS_BIN, HAARNESS_DATA_DIR), which Pengby reads
+// where the new name is unset. A setting the caller made under its new name is moved to the former
+// one, where a spec finds it and replaces it: left beside a spec's own, it would be the one that counts.
+for (const [name, value] of Object.entries(process.env)) {
+  if (!name.startsWith("PENGBY_") || value === undefined) continue;
+  delete process.env[name];
+  process.env[name.replace("PENGBY_", "HAARNESS_")] = value;
+}
 // Test terminals start the developer's own shell. Keep oh-my-zsh's update
 // question from taking the first keystrokes a test types into it.
 process.env.DISABLE_AUTO_UPDATE ??= "true";
@@ -13,7 +21,7 @@ process.env.HAARNESS_TELEMETRY ??= "0";
 process.env.HAARNESS_SCHEDULE_SKIP_INSTALL ??= "1";
 // The specs' chats keep their own temp folders (their commands' TMPDIR) in a
 // folder of the run's own, short like the /tmp/haarness-<uid> a person's
-// Haarness uses, and removed when the run ends, so a run leaves none in that
+// Pengby uses, and removed when the run ends, so a run leaves none in that
 // one. Only a debug build or the test providers read the variable; the
 // workers inherit the runner's folder.
 if (!process.env.HAARNESS_TEST_CHAT_TEMP) {

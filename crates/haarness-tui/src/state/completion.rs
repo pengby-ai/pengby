@@ -164,13 +164,13 @@ impl App {
         match end {
             TurnEnd::Completed => self.completions.held.push(Held {
                 thread,
-                message: format!("Haarness finished: {title}"),
+                message: format!("Pengby finished: {title}"),
                 elsewhere,
                 started: run.into_iter().chain(started).min(),
                 finished: Instant::now(),
             }),
             TurnEnd::Failed => {
-                let message = format!("Haarness failed: {title}");
+                let message = format!("Pengby failed: {title}");
                 self.pending_notification = Some(message.clone());
                 // The error is already in the transcript in front of a
                 // reader watching this conversation.

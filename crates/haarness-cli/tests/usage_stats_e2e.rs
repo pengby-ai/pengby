@@ -1,6 +1,6 @@
-//! Usage statistics end to end: real history from `haarness run`, the report
+//! Usage statistics end to end: real history from `pengby run`, the report
 //! the server's management API previews (as the TUI and Desktop show it), and
-//! the report a mock Haarness Cloud receives.
+//! the report a mock Pengby Cloud receives.
 use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
@@ -52,7 +52,7 @@ async fn ingest(
     )
 }
 
-/// A Haarness Cloud that may predate failure kinds, and a provider that
+/// A Pengby Cloud that may predate failure kinds, and a provider that
 /// refuses every key, on one address.
 #[derive(Clone, Default)]
 struct OlderCloud {
@@ -111,7 +111,7 @@ impl Drop for TestDirectory {
 }
 
 fn haarness(directory: &Path, workspace: &Path, cloud: SocketAddr) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
     command
         .arg("--workspace")
         .arg(workspace)
@@ -251,11 +251,11 @@ async fn usage_statistics_are_sent_from_real_history_and_never_when_off() {
     assert!(day["inputTokens"].as_u64().unwrap() > 0);
     assert_eq!(day["toolCalls"], 2);
     assert_eq!(day["toolErrors"], 1);
-    // The echo test provider is not one Haarness ships: no names leave.
+    // The echo test provider is not one Pengby ships: no names leave.
     assert_eq!(day["models"][0]["provider"], "custom");
     assert_eq!(day["models"][0]["model"], "custom");
     assert_eq!(day["tools"][0]["name"], "read");
-    // The read that missed says so in Haarness's words, without the name.
+    // The read that missed says so in Pengby's words, without the name.
     let errors = day["toolErrorMessages"]
         .as_array()
         .expect("tool errors in words");
@@ -435,8 +435,8 @@ async fn a_failed_turn_is_sent_with_its_scrubbed_words_and_an_older_cloud_gets_t
     server.abort();
 }
 
-/// Signing in to Haarness Cloud links this install to the account at once:
-/// `haarness login` (the terminal's sign-in, and Desktop's) sends the report
+/// Signing in to Pengby Cloud links this install to the account at once:
+/// `pengby login` (the terminal's sign-in, and Desktop's) sends the report
 /// with the account's token instead of leaving the install anonymous until the
 /// next scheduled report, hours later. The sign-in says it is complete without
 /// waiting for that report, and signing in again, perhaps as someone else,
@@ -505,7 +505,7 @@ async fn signing_in_links_this_install_to_the_account_at_once() {
     cloud.slow_signed_in.store(true, Ordering::SeqCst);
     let mut login = haarness(&directory.0, &workspace, address);
     login.args(["login", "--json", "--no-browser", "--device"]);
-    let mut login = login.spawn().expect("start haarness login");
+    let mut login = login.spawn().expect("start pengby login");
     let mut lines =
         tokio::io::AsyncBufReadExt::lines(tokio::io::BufReader::new(login.stdout.take().unwrap()));
     loop {

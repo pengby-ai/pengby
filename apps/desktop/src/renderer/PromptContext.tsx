@@ -77,7 +77,7 @@ function chipTitle(item: PromptContext) {
     .join("\n");
 }
 /** Why the server left a mentioned resource unread, in the person's
- * language when Haarness wrote the reason (an MCP server's own words stay
+ * language when Pengby wrote the reason (an MCP server's own words stay
  * as they are). */
 export function unreadReason(reason: string) {
   if (reason === "a rule keeps this resource from the model") return t("a rule keeps this resource from the model");

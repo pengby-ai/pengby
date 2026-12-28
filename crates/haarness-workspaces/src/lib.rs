@@ -1,6 +1,6 @@
 //! Durable project/workspace registry and conservative Git worktree lifecycle.
 //!
-//! The registry is shared by every workspace server under one Haarness data
+//! The registry is shared by every workspace server under one Pengby data
 //! root. Mutations hold an inter-process file lock and replace the JSON file
 //! atomically. Destructive Git operations additionally require the target
 //! workspace's activity lease to be free.
@@ -128,7 +128,7 @@ impl WorkspaceManager {
         self.register(path, false)
     }
 
-    /// Register `path` as the computer's chat home: the folder Haarness keeps
+    /// Register `path` as the computer's chat home: the folder Pengby keeps
     /// the folders of chats without a project in. It is a project of its own
     /// whatever Git says about the folders above it (a chat home inside a
     /// repository is not part of that repository), it stays the chat home
@@ -152,10 +152,10 @@ impl WorkspaceManager {
             )));
         }
         if chat_home && !registered.is_some_and(|workspace| workspace.chat_home) {
-            // The chat home is a folder of Haarness's own, never a project.
+            // The chat home is a folder of Pengby's own, never a project.
             if registered.is_some() {
                 return Err(WorkspaceError::Invalid(format!(
-                    "{} is already a project in Haarness; the chat home must be a folder of its own",
+                    "{} is already a project in Pengby; the chat home must be a folder of its own",
                     path.display()
                 )));
             }
@@ -165,7 +165,7 @@ impl WorkspaceManager {
                 .any(|workspace| is_inside_dir(&path, Path::new(&workspace.path)))
             {
                 return Err(WorkspaceError::Invalid(format!(
-                    "{} contains a project in Haarness; the chat home must be a folder of its own",
+                    "{} contains a project in Pengby; the chat home must be a folder of its own",
                     path.display()
                 )));
             }
@@ -219,7 +219,7 @@ impl WorkspaceManager {
                     .any(|workspace| is_inside_dir(&path, Path::new(&workspace.path)))
             {
                 return Err(WorkspaceError::Invalid(format!(
-                    "{} contains a project in Haarness; the chat home must be a folder of its own",
+                    "{} contains a project in Pengby; the chat home must be a folder of its own",
                     path.display()
                 )));
             }
@@ -855,7 +855,7 @@ impl WorkspaceManager {
 
     /// Removes the record of a managed worktree whose link to its
     /// repository is broken, and only that: nothing can confirm the folder
-    /// is still the checkout Haarness made, so it stays on disk as it is and
+    /// is still the checkout Pengby made, so it stays on disk as it is and
     /// Git is not asked. The returned workspace still `exists`, which tells
     /// a client the folder was left in place.
     fn forget_unlinked(
@@ -1106,7 +1106,7 @@ fn same_repository(left: &Path, right: &Path) -> bool {
 /// What became of a managed worktree's link to its repository.
 #[derive(Debug, PartialEq, Eq)]
 enum WorktreeLink {
-    /// Git can follow it, or it is nothing Haarness can judge (a `.git`
+    /// Git can follow it, or it is nothing Pengby can judge (a `.git`
     /// folder, which is a repository of its own, or one that cannot be read).
     Working,
     /// It leads nowhere: the folder's `.git` is gone, is not a `gitdir:`
@@ -1398,7 +1398,7 @@ fn requested_worktree_path(
 fn ensure_managed_worktree(workspace: &WorkspaceInfo) -> Result<()> {
     if !workspace.managed || workspace.kind != WorkspaceKind::GitWorktree {
         return Err(WorkspaceError::Invalid(
-            "only Haarness-managed Git worktrees can be reset or removed".into(),
+            "only Pengby-managed Git worktrees can be reset or removed".into(),
         ));
     }
     Ok(())
@@ -1582,8 +1582,7 @@ fn verify_workspace_identity(workspace: &WorkspaceInfo, project: &ProjectInfo) -
         Ok(recorded) => recorded,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(WorkspaceError::Conflict(
-                "workspace path is not the Haarness-managed worktree recorded in the registry"
-                    .into(),
+                "workspace path is not the Pengby-managed worktree recorded in the registry".into(),
             ));
         }
         Err(error) => return Err(io_error(error)),
@@ -2229,7 +2228,7 @@ mod tests {
     #[test]
     fn git_and_what_it_runs_get_none_of_the_server_s_private_variables() {
         const NAME: &str = "tests::git_and_what_it_runs_get_none_of_the_server_s_private_variables";
-        if std::env::var_os("HAARNESS_GIT_PRIVATE_FIXTURE").is_none() {
+        if haarness_protocol::brand::env_os("PENGBY_GIT_PRIVATE_FIXTURE").is_none() {
             let output = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", NAME, "--nocapture"])
                 .env("HAARNESS_GIT_PRIVATE_FIXTURE", "1")
@@ -2625,7 +2624,7 @@ mod tests {
                 &repository,
                 ["config", "user.email", "test@example.invalid"],
             );
-            command(&repository, ["config", "user.name", "Haarness Test"]);
+            command(&repository, ["config", "user.name", "Pengby Test"]);
             fs::write(repository.join("tracked.txt"), "base\n").unwrap();
             command(&repository, ["add", "tracked.txt"]);
             command(&repository, ["commit", "-m", "base"]);
@@ -3076,7 +3075,7 @@ mod tests {
     }
 
     /// The worktrees of a bare repository have roots of their own, yet one
-    /// Haarness creates from such a project is that project's: it opens,
+    /// Pengby creates from such a project is that project's: it opens,
     /// resets and is removed like any other.
     #[test]
     fn a_worktree_of_a_bare_repository_opens_resets_and_is_removed() {
@@ -4096,7 +4095,7 @@ mod tests {
         assert_eq!(fixture.manager.registered_count().unwrap(), 1);
         // Its record still says what it is.
         assert!(fixture.manager.get(&registered.id).unwrap().chat_home);
-        // A worktree Haarness manages is never made the chat home.
+        // A worktree Pengby manages is never made the chat home.
         let managed = fixture.create("managed");
         assert!(matches!(
             fixture.manager.register_chat_home(Path::new(&managed.path)),

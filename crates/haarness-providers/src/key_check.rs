@@ -23,7 +23,7 @@ const OFFICIAL_HOSTS: &[&str] = &[
 pub(crate) async fn check(name: &str, request: reqwest::RequestBuilder) -> KeyCheck {
     let (client, request) = request.timeout(TIMEOUT).build_split();
     let Ok(request) = request else {
-        return KeyCheck::Unchecked(format!("Haarness could not reach {name}"));
+        return KeyCheck::Unchecked(format!("Pengby could not reach {name}"));
     };
     let official = official_api(request.url());
     send(name, client.execute(request), official).await
@@ -58,7 +58,7 @@ async fn send(
         Err(error) if error.is_timeout() => {
             return KeyCheck::Unchecked(format!("{name} did not answer in time"));
         }
-        Err(_) => return KeyCheck::Unchecked(format!("Haarness could not reach {name}")),
+        Err(_) => return KeyCheck::Unchecked(format!("Pengby could not reach {name}")),
     };
     let status = response.status();
     if status.is_success() {
@@ -69,7 +69,7 @@ async fn send(
         crate::sse::Unfollowed::of(status, response.headers(), response.url(), None)
     {
         return KeyCheck::Unchecked(format!(
-            "{name} redirected the check to {}, which Haarness didn't follow, so the key wasn't sent there",
+            "{name} redirected the check to {}, which Pengby didn't follow, so the key wasn't sent there",
             redirect.target
         ));
     }
@@ -304,7 +304,7 @@ mod tests {
         assert_eq!(
             check("Acme", client.get(format!("http://{address}/models")).bearer_auth("sk-real")).await,
             KeyCheck::Unchecked(
-                "Acme redirected the check to http://127.0.0.1:9/v1/models, which Haarness didn't follow, so the key wasn't sent there".into()
+                "Acme redirected the check to http://127.0.0.1:9/v1/models, which Pengby didn't follow, so the key wasn't sent there".into()
             )
         );
     }
@@ -331,7 +331,7 @@ mod tests {
         let request = reqwest::Client::new().get(format!("http://127.0.0.1:{port}/models"));
         assert_eq!(
             check("Acme", request).await,
-            KeyCheck::Unchecked("Haarness could not reach Acme".into())
+            KeyCheck::Unchecked("Pengby could not reach Acme".into())
         );
     }
 }

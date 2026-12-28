@@ -117,7 +117,7 @@ pub(super) struct TooLong {
 impl TooLong {
     pub fn message(self) -> String {
         format!(
-            "{MESSAGE_TOO_LONG}: it takes about {} tokens, and there is room for about {} beside Haarness's instructions and tools. Shorten it or send it in parts, or choose a model with a larger context window.",
+            "{MESSAGE_TOO_LONG}: it takes about {} tokens, and there is room for about {} beside Pengby's instructions and tools. Shorten it or send it in parts, or choose a model with a larger context window.",
             rounded(self.request),
             rounded(self.room)
         )
@@ -131,7 +131,7 @@ fn rounded(tokens: u64) -> String {
 }
 
 /// A message the person wrote (a steer they sent while a turn ran
-/// included), not one Haarness made for them.
+/// included), not one Pengby made for them.
 fn written(item: &Item) -> bool {
     matches!(
         item.data,
@@ -518,7 +518,7 @@ mod tests {
         }
 
         /// A provider report for a request whose instructions and tools
-        /// took 13K tokens, as Haarness's do with a small local model.
+        /// took 13K tokens, as Pengby's do with a small local model.
         fn usage(&mut self, turn: TurnId) {
             self.push(
                 Some(turn),

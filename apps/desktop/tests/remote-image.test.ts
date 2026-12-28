@@ -293,7 +293,7 @@ test("an image is fetched as a data URL, with no cookie or referrer, and only fr
     assert.equal(data, `data:image/png;base64,${PNG.toString("base64")}`);
     assert.equal(seen[0].cookie, undefined);
     assert.equal(seen[0].referer, undefined);
-    assert.equal(seen[0]["user-agent"], "Haarness Desktop");
+    assert.equal(seen[0]["user-agent"], "Pengby Desktop");
     // Redirects are followed and checked again.
     assert.equal(await fetchRemoteImage(`${base}/moved`, { hosts }), data);
     await assert.rejects(fetchRemoteImage(`${base}/inside`, { hosts }), /on this computer or its network/);

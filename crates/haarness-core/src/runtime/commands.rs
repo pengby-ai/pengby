@@ -326,7 +326,7 @@ impl RunnerTask {
         }
         let arguments = arguments.as_ref();
         // A command no longer followed here (it ended a while ago, or
-        // Haarness restarted since) is answered from the chat's record.
+        // Pengby restarted since) is answered from the chat's record.
         if let Some(id) = arguments.get("id").and_then(serde_json::Value::as_str)
             && self
                 .shell_commands
@@ -497,7 +497,7 @@ pub(crate) fn interrupted_report(command: &crate::StrandedCommand) -> Vec<ItemDa
     );
     let _ = write!(
         tag,
-        "\n<summary>`{}` was cut off: Haarness stopped while it ran in the background, and it was not started again. Check what it left behind before you run it again.</summary>",
+        "\n<summary>`{}` was cut off: Pengby stopped while it ran in the background, and it was not started again. Check what it left behind before you run it again.</summary>",
         notice_text(&line, "summary")
     );
     if !command.tail.is_empty() {
@@ -519,7 +519,7 @@ pub(crate) fn interrupted_report(command: &crate::StrandedCommand) -> Vec<ItemDa
         },
         ItemData::Error {
             message: format!(
-                "Haarness restarted while the command \u{201c}{line}\u{201d} ran in the background. It was stopped and not started again; your next message tells the agent."
+                "Pengby restarted while the command \u{201c}{line}\u{201d} ran in the background. It was stopped and not started again; your next message tells the agent."
             ),
             retryable: false,
             turn_left_out: false,

@@ -93,7 +93,7 @@ final class Dispatcher {
         ]
     }
 
-    /// Triggers macOS's own prompt for the next permission the app running Haarness lacks: Accessibility first, then,
+    /// Triggers macOS's own prompt for the next permission the app running Pengby lacks: Accessibility first, then,
     /// once that prompt was shown, Screen Recording, which also lists the app on that page. macOS can drop a second
     /// prompt raised while the first is up, so they come one at a time. Granting is up to the person.
     func prompt() -> [String: Any] {
@@ -114,7 +114,7 @@ final class Dispatcher {
         if now["locked"] as? Bool == true { throw HelperFailure("locked", "The screen is locked; the person has to unlock it first.") }
         if now["asleep"] as? Bool == true { throw HelperFailure("asleep", "The display is asleep; the person has to wake it first.") }
         if toAct && now["accessibility"] as? Bool != true {
-            throw HelperFailure("permission", "This needs Accessibility, which the app running Haarness does not have yet. It is granted in System Settings → Privacy & Security → Accessibility.")
+            throw HelperFailure("permission", "This needs Accessibility, which the app running Pengby does not have yet. It is granted in System Settings → Privacy & Security → Accessibility.")
         }
     }
 
@@ -266,7 +266,7 @@ final class Dispatcher {
         viewport = view
         tree.forget()
         let hidden = (input["hidden"] as? [String]) ?? []
-        // Apps never picked when none is named: the hidden ones and the app this Haarness runs in.
+        // Apps never picked when none is named: the hidden ones and the app this Pengby runs in.
         let passOver = hidden + ((input["skip"] as? [String]) ?? [])
         let whole = (input["whole"] as? Bool) ?? false
         let windows = WindowList.current(viewport: view, hidden: hidden)
@@ -277,7 +277,7 @@ final class Dispatcher {
                 return NSRunningApplication(processIdentifier: pid_t(pid))
             }
             if let front, !matches(front.bundleIdentifier ?? "", passOver) { return front }
-            // When the front app is Haarness or a hidden one, fall back to whichever app was in front before it.
+            // When the front app is Pengby or a hidden one, fall back to whichever app was in front before it.
             let next = windows.first { ($0["layer"] as? Int) == 0 && !matches(($0["bundle"] as? String) ?? "", passOver) }
             return (next?["pid"] as? Int).flatMap { NSRunningApplication(processIdentifier: pid_t($0)) }
         }()
@@ -666,10 +666,10 @@ final class Dispatcher {
         guard let element = found.element ?? AXTree.hit(found.x, found.y, in: pid), AXTree.isPasteItem(element) else { return }
         let name = found.app.localizedName ?? "this app"
         if input["refusePaste"] as? Bool == true {
-            throw HelperFailure("paste", "Pasting into \(name) runs the pasted text as a command, outside Haarness's approvals, so agents never use Paste there. Run commands with the shell tool instead.")
+            throw HelperFailure("paste", "Pasting into \(name) runs the pasted text as a command, outside Pengby's approvals, so agents never use Paste there. Run commands with the shell tool instead.")
         }
         if focusIsTerminal(pid) {
-            throw HelperFailure("terminal", "The keyboard focus in \(name) is in its built-in terminal, which runs pasted text as a command outside Haarness's approvals, so agents never paste there. Run commands with the shell tool instead.")
+            throw HelperFailure("terminal", "The keyboard focus in \(name) is in its built-in terminal, which runs pasted text as a command outside Pengby's approvals, so agents never paste there. Run commands with the shell tool instead.")
         }
     }
 
@@ -736,10 +736,10 @@ final class Dispatcher {
     }
 
     /// Refuses keystrokes bound for a terminal inside another app, such as a code editor's built-in terminal: whatever
-    /// is typed there runs as a command, outside Haarness's approvals, as in a terminal app.
+    /// is typed there runs as a command, outside Pengby's approvals, as in a terminal app.
     func refuseTerminal(_ element: AXUIElement?, in app: NSRunningApplication?) throws {
         guard let element, AXTree.isTerminal(element) else { return }
-        throw HelperFailure("terminal", "\(app?.localizedName ?? "This app")'s built-in terminal runs whatever is typed into it, outside Haarness's approvals, so agents may click and scroll there but never type or press keys. Run commands with the shell tool instead, under its usual approvals.")
+        throw HelperFailure("terminal", "\(app?.localizedName ?? "This app")'s built-in terminal runs whatever is typed into it, outside Pengby's approvals, so agents may click and scroll there but never type or press keys. Run commands with the shell tool instead, under its usual approvals.")
     }
 
     /// Puts the keyboard focus in `field` before typing, and makes sure it went there: setting focus can report success

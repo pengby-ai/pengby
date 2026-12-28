@@ -1,6 +1,6 @@
 /* Visual audit harness: boots an isolated Desktop and captures the surfaces a
    spacing/theme/localisation review needs, in several palettes and languages. */
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 import { mkdtemp, mkdir, writeFile, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { stopChatHome } from "./fixtures/chat-home";
 
-const binary = process.env.HAARNESS_BIN ? resolve(process.env.HAARNESS_BIN) : resolve("../../target/debug/haarness");
+const binary = process.env.HAARNESS_BIN ? resolve(process.env.HAARNESS_BIN) : resolve("../../target/debug/pengby");
 const shots = process.env.UI_AUDIT_OUT ? resolve(process.env.UI_AUDIT_OUT) : resolve("test-results/ui-audit");
 let app: ElectronApplication, page: Page, temporary: string, workspace: string;
 let env: Record<string, string>;
@@ -17,7 +17,7 @@ const titles = [
   "Search Google for Russian Blue Cats",
   "General Assistance",
   "HYPEUSDT 1H Elliott Wave Analysis",
-  "Hello from Haarness",
+  "Hello from Pengby",
   "Remote project ready",
   "Code Security Audit",
   "Getting Started",
@@ -61,7 +61,7 @@ test.beforeAll(async () => {
   delete env.ELECTRON_RENDERER_URL;
   const connect = JSON.parse(execFileSync(binary, ["--workspace", workspace, "--trust-project", "desktop"],
     { env, input: JSON.stringify({ action: "connect" }), encoding: "utf8", timeout: 240000 }));
-  const client = new Haarness({ baseUrl: connect.url, token: connect.token });
+  const client = new Pengby({ baseUrl: connect.url, token: connect.token });
   for (const title of titles) await client.createThread({ title, provider: "echo", model: "echo-1" });
   client.close();
   app = await electron.launch({ args: ["."], env, timeout: 240000 });

@@ -39,7 +39,7 @@ impl MemorySettings {
     }
 }
 /// The memory settings saved in `root`, read leniently, since the runtime
-/// is built from them: a key Haarness does not know (one a newer version
+/// is built from them: a key Pengby does not know (one a newer version
 /// wrote) is skipped and an out-of-range index limit gives the default. A
 /// file that exists but cannot be read, is not a settings object or says
 /// `enabled` with something other than true or false keeps memory off, so a
@@ -126,7 +126,7 @@ fn lenient(bytes: &[u8]) -> Lenient {
                 )),
             },
             _ => read.problems.push(format!(
-                "ignored {}, a key Haarness does not know",
+                "ignored {}, a key Pengby does not know",
                 haarness_core::redact::log_text(&key, 80)
             )),
         }
@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(read.settings.index_limit, 50);
         assert_eq!(
             read.problems,
-            ["ignored summaryModel, a key Haarness does not know"]
+            ["ignored summaryModel, a key Pengby does not know"]
         );
         let read = read_text(r#"{"indexLimit": 5000}"#);
         assert!(read.settings.enabled && !read.unreadable);

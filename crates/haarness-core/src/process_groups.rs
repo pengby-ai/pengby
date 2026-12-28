@@ -131,7 +131,7 @@ pub fn take_over(path: PathBuf) -> (usize, Recording) {
 pub struct Recorded(Option<(Arc<Ledger>, i32)>);
 
 /// Records the process group `leader` leads, just started. The group is also
-/// noted as one Haarness started ([`crate::process_tree::inside_haarness`]),
+/// noted as one Pengby started ([`crate::process_tree::inside_haarness`]),
 /// in every host: only the computer use guard reads that note, and only in
 /// this same process.
 pub fn recorded(leader: Option<u32>) -> Recorded {
@@ -238,7 +238,7 @@ fn sweep(path: &Path, probe: impl Fn(i32) -> Probe) -> Sweep {
             Probe::Running { start: now, .. } if now == start => {
                 tracing::warn!(
                     pid,
-                    "another Haarness server for this folder is still running; leaving its commands to it"
+                    "another Pengby server for this folder is still running; leaving its commands to it"
                 );
                 return Sweep::WriterRunning;
             }

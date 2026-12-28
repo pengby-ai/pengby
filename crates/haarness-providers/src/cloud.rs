@@ -1,4 +1,4 @@
-//! Provider-specific cloud transports which reuse Haarness's native wire
+//! Provider-specific cloud transports which reuse Pengby's native wire
 //! parsers after applying each service's endpoint and authentication contract.
 
 use std::{
@@ -235,7 +235,7 @@ impl AzureProvider {
             ])
             .output()
             .await
-            .map_err(|_| CoreError::Provider("Azure is not authenticated; set AZURE_OPENAI_API_KEY, run `haarness auth login azure`, or sign in with `az login`".into()))?;
+            .map_err(|_| CoreError::Provider("Azure is not authenticated; set AZURE_OPENAI_API_KEY, run `pengby auth login azure`, or sign in with `az login`".into()))?;
         if !output.status.success() {
             return Err(CoreError::Provider(
                 "Azure CLI could not obtain an access token; run `az login`".into(),
@@ -386,7 +386,7 @@ impl CopilotProvider {
         match stored_credential(self.auth_store.as_ref(), &self.instance.id) {
             Some(CloudCredential::ApiKey(token) | CloudCredential::Bearer(token)) => Ok(token),
             None => Err(CoreError::Provider(
-                "GitHub Copilot is not authenticated; run `haarness auth login github-copilot` or set GITHUB_COPILOT_TOKEN".into(),
+                "GitHub Copilot is not authenticated; run `pengby auth login github-copilot` or set GITHUB_COPILOT_TOKEN".into(),
             )),
         }
     }
@@ -908,7 +908,7 @@ impl VertexProvider {
             }
         }
         Err(CoreError::Provider(
-            "Vertex AI is not authenticated; run `gcloud auth application-default login`, run `haarness auth login google-vertex`, or set GOOGLE_VERTEX_API_KEY or GOOGLE_OAUTH_ACCESS_TOKEN".into(),
+            "Vertex AI is not authenticated; run `gcloud auth application-default login`, run `pengby auth login google-vertex`, or set GOOGLE_VERTEX_API_KEY or GOOGLE_OAUTH_ACCESS_TOKEN".into(),
         ))
     }
 

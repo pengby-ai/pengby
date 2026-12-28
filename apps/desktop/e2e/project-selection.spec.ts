@@ -1,4 +1,4 @@
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import {
   test,
   expect,
@@ -21,14 +21,14 @@ import { execFileSync } from "node:child_process";
 import { stopChatHome } from "./fixtures/chat-home";
 
 const binary = resolve(
-  process.env.HAARNESS_BIN ?? "../../target/release/haarness",
+  process.env.HAARNESS_BIN ?? "../../target/release/pengby",
 );
 let app: ElectronApplication | undefined;
 let page: Page;
 let temporary: string;
 let env: Record<string, string>;
 let workspace: string | undefined;
-let client: Haarness | undefined;
+let client: Pengby | undefined;
 
 test.beforeEach(async () => {
   test.setTimeout(300000);
@@ -316,7 +316,7 @@ test("legacy general chats reopen as a regular project with history and drafts i
       timeout: 240000,
     }),
   );
-  client = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  client = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   const thread = await client.createThread({
     title: "Retained conversation",
     provider: "echo",

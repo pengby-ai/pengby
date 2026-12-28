@@ -123,8 +123,8 @@ test("a key saved unchecked keeps the server's reason apart from its advice", ()
   });
   // A server that only prints lines still gets its warning through.
   assert.equal(
-    keyWarning({ title: "x", lines: ["Saved.", "Saved, but the key could not be checked: Haarness could not reach Acme. If chats then fail to authenticate, replace the key."] } as never)?.reason,
-    "Haarness could not reach Acme",
+    keyWarning({ title: "x", lines: ["Saved.", "Saved, but the key could not be checked: Pengby could not reach Acme. If chats then fail to authenticate, replace the key."] } as never)?.reason,
+    "Pengby could not reach Acme",
   );
   assert.equal(keyWarning({ title: "Providers", lines: ["Saved. Runtime configuration changes apply when active work is idle."], data: {} } as never), null);
   assert.equal(keyWarning(undefined), null);

@@ -1,15 +1,15 @@
-//! Haarness `plugin`, `plugins` and `extensions` configuration keys.
+//! Pengby `plugin`, `plugins` and `extensions` configuration keys.
 //!
 //! - `extensions: [spec | [spec, options]]` and path/npm entries of
 //!   `plugin: [...]` name JavaScript extensions. They register
 //!   through the same path as `extensions.json` (`extensions::sources`): file
 //!   specs resolve relative to the declaring file, npm specs resolve to a
-//!   package already installed by `haarness extension install npm:<spec>`.
+//!   package already installed by `pengby extension install npm:<spec>`.
 //!   Nothing is downloaded while configuration loads.
 //! - `plugins: [spec | {spec, enabled}]` and `name@marketplace`
 //!   entries of `plugin` name marketplace plugins. Nothing is cloned while
 //!   configuration loads: plugins that are not installed are reported as
-//!   pending installs (startup notice, `haarness plugin list`), and
+//!   pending installs (startup notice, `pengby plugin list`), and
 //!   `enabled: false` hides an installed plugin from discovery.
 use crate::{Paths, jsonconfig, layout, plugins};
 use anyhow::{Context as _, Result, bail};
@@ -43,7 +43,7 @@ pub struct Declarations {
 
 pub enum Resolution {
     Entry(Entry),
-    /// A registry package that `haarness extension install` has not fetched.
+    /// A registry package that `pengby extension install` has not fetched.
     Pending {
         package: String,
         install: String,
@@ -58,28 +58,14 @@ pub enum Kind {
 
 /// The JSON/JSONC files the loader reads, global first, then project layers.
 pub fn config_files(config_dir: &Path, workspace: &Path, trust: bool) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = [
-        "opencode.jsonc",
-        "opencode.json",
-        "haarness.jsonc",
-        "haarness.json",
-    ]
-    .iter()
-    .map(|name| config_dir.join(name))
-    .collect();
+    let mut files: Vec<PathBuf> = layout::CONFIG_JSON
+        .iter()
+        .map(|name| config_dir.join(name))
+        .collect();
     if trust {
         for directory in layout::project_directories(workspace) {
-            for root in [
-                directory.clone(),
-                directory.join(".opencode"),
-                directory.join(".haarness"),
-            ] {
-                for name in [
-                    "opencode.jsonc",
-                    "opencode.json",
-                    "haarness.jsonc",
-                    "haarness.json",
-                ] {
+            for root in layout::config_json_roots(&directory) {
+                for name in layout::CONFIG_JSON {
                     files.push(root.join(name));
                 }
             }
@@ -290,7 +276,7 @@ fn validate_npm_spec(spec: &str) -> Result<()> {
     Ok(())
 }
 
-/// The newest package directory `haarness extension install npm:` created
+/// The newest package directory `pengby extension install npm:` created
 /// for `name`, if any.
 #[must_use]
 pub fn installed_npm_package(data: &Path, name: &str) -> Option<PathBuf> {
@@ -322,7 +308,7 @@ pub fn resolve_extension(spec: &ExtensionSpec, data: &Path) -> Result<Resolution
             }),
             None => Resolution::Pending {
                 package: name.to_owned(),
-                install: format!("haarness extension install npm:{package}"),
+                install: format!("pengby extension install npm:{package}"),
             },
         });
     }
@@ -419,7 +405,7 @@ pub fn startup_notices(paths: &Paths, workspace: &Path, trust: bool) -> Vec<Stri
     }
     for plugin in pending_plugins(&paths.data, &declared.plugins) {
         notices.push(format!(
-            "plugin {} is declared in {} but not installed; run `haarness plugin install {}`",
+            "plugin {} is declared in {} but not installed; run `pengby plugin install {}`",
             plugin.spec,
             plugin.file.display(),
             plugin.spec
@@ -559,10 +545,7 @@ mod tests {
             panic!("uninstalled packages are pending");
         };
         assert_eq!(name, "@team/reviewer");
-        assert_eq!(
-            install,
-            "haarness extension install npm:@team/reviewer@1.0.0"
-        );
+        assert_eq!(install, "pengby extension install npm:@team/reviewer@1.0.0");
         for id in ["0190-old", "0191-new"] {
             let module = data
                 .join("extensions/packages")
@@ -653,14 +636,14 @@ mod tests {
             notices
                 .iter()
                 .any(|notice| notice.contains("plugin reviewer@internal")
-                    && notice.contains("haarness plugin install reviewer@internal")),
+                    && notice.contains("pengby plugin install reviewer@internal")),
             "{notices:?}"
         );
         assert!(
             notices
                 .iter()
                 .any(|notice| notice.contains("extension package example-notify")
-                    && notice.contains("haarness extension install npm:example-notify")),
+                    && notice.contains("pengby extension install npm:example-notify")),
             "{notices:?}"
         );
         let layers = jsonconfig::load_layers(paths.config_dir(), None, &workspace, true, &[]);

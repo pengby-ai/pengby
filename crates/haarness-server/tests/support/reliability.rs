@@ -291,7 +291,7 @@ async fn reliability_incomplete_tool_calls_are_closed_without_execution() {
 }
 
 /// How a connection that breaks partway through a response reaches the
-/// runtime: reqwest's body errors with their causes, and a Haarness router's
+/// runtime: reqwest's body errors with their causes, and a Pengby router's
 /// words for an upstream that fell silent or broke off.
 const CUTS: [&str; 4] = [
     "request or response body error: connection reset by peer (os error 54)",
@@ -2239,7 +2239,7 @@ async fn reliability_a_tool_call_refused_after_the_reasoning_streamed_is_correct
 }
 
 /// Groq's free tier allows 8,000 tokens a minute for most models, and
-/// refuses a request with more at once (a 413, no wait helps). Haarness's
+/// refuses a request with more at once (a 413, no wait helps). Pengby's
 /// request with every tool was over it after a few rounds.
 const OVER_THE_MINUTE: &str = "HTTP 413 Payload Too Large: Request too large for model `echo-1` in organization `org_1` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Requested 8421, please reduce your message size and try again. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing";
 

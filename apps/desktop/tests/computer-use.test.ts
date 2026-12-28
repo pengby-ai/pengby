@@ -42,12 +42,12 @@ const request = (mac: Record<string, unknown>, allowAlways = true): PendingPermi
 
 test("the bar's words go to the server in the interface language, with %@ where the app goes", () => {
   const words = barWords((key) => english(key));
-  assert.equal(words.usingApp, "Haarness is working in %@");
-  assert.equal(words.usingMac, "Haarness is working on this Mac");
+  assert.equal(words.usingApp, "Pengby is working in %@");
+  assert.equal(words.usingMac, "Pengby is working on this Mac");
   assert.deepEqual(Object.keys(words).sort(), Object.keys(barKeys).sort());
   // A translation that lost its placeholder would name no app: English stands in.
-  assert.equal(barWords((key) => (key === barKeys.usingApp ? "Haarness arbeitet" : key)).usingApp, "Haarness is working in %@");
-  assert.equal(barWords((key) => (key === barKeys.usingApp ? "{app} — Haarness" : key)).usingApp, "%@ — Haarness");
+  assert.equal(barWords((key) => (key === barKeys.usingApp ? "Pengby arbeitet" : key)).usingApp, "Pengby is working in %@");
+  assert.equal(barWords((key) => (key === barKeys.usingApp ? "{app} — Pengby" : key)).usingApp, "%@ — Pengby");
 });
 
 test("app rules take bundle identifiers and prefix rules only", () => {
@@ -233,7 +233,7 @@ test("a whole-screen look says what goes to the model and shows no spot", () => 
   assert.equal(card.summary, "Look at every app's windows");
   assert.equal(card.preview, null);
   assert.equal(card.inChat, "Allow in this chat");
-  assert.match(card.notes[0], /apart from password managers and Haarness/);
+  assert.match(card.notes[0], /apart from password managers and Pengby/);
 });
 
 test("only a picture the server made is shown on a card", () => {
@@ -275,7 +275,7 @@ test("computer use rows read like a person's steps, with the element the result 
   assert.equal(describeTool("mac_drag", { from: {}, to: {} }).verb, "Dragged");
   assert.equal(describeTool("mac_hover", { ref: "e3" }, { mac: { target: "menu item" } }).verb, "Pointed at");
   assert.equal(toolActivity("mac_click", { ref: "e1" }), "Using this Mac");
-  // What Haarness added to resolve a call is not shown as its input.
+  // What Pengby added to resolve a call is not shown as its input.
   assert.doesNotMatch(toolInput("mac_click", { ref: "e1", __mac: { asks: ["x"] } }).text, /Mac|asks/);
 });
 

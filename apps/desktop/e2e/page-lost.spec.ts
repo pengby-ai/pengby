@@ -11,7 +11,7 @@ import { isolatedEnv } from "./fixtures/isolated-env";
 // stops again within a minute asks before it reloads.
 let app: ElectronApplication, page: Page, root: string, logs: string;
 let env: Record<string, string>;
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 test.describe.configure({ mode: "serial" });
 
 const desktopLog = () => readFile(join(logs, "desktop.log"), "utf8").catch(() => "");

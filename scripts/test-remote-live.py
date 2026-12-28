@@ -23,7 +23,7 @@ from pathlib import Path
 import socket as net  # the PTY proof below names its connection `socket`
 import httpx
 from haarness_sdk import Haarness, HaarnessCloud, AsyncHaarnessCloud, ApiError
-import e2e_env  # noqa: F401 (usage statistics stay off for every Haarness this script starts)
+import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this script starts)
 
 assert os.environ.get("HAARNESS_REMOTE_E2E") == "1"
 BASE = os.environ["HAARNESS_CLOUD_API_URL"].rstrip("/")
@@ -32,7 +32,7 @@ assert httpx.URL(BASE).host in ("127.0.0.1", "localhost"), (
 )
 REPO = Path(__file__).resolve().parents[1]
 BIN = str(
-    Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve()
+    Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve()
 )
 ROOT = REPO / "target" / ("remote-e2e-" + uuid.uuid4().hex[:8])
 ROOT.mkdir(parents=True)
@@ -665,7 +665,7 @@ try:
         "a second project's question is reported while its server runs, withdrawn while the project is closed, and its stopped server stays stopped"
     )
 
-    # A project server started by another Haarness build (another copy, an
+    # A project server started by another Pengby build (another copy, an
     # older version, or one left running across an update) is watched too,
     # and Cloud's requests reach it as it is while it works: what waits in it
     # is answered from the phone, and a message sent from the phone while it
@@ -745,7 +745,7 @@ try:
     other_build.unlink()
     host.host_close(pid3)
     proof(
-        "a busy project server from another Haarness build takes the phone's message and answer as it is"
+        "a busy project server from another Pengby build takes the phone's message and answer as it is"
     )
 
     # A network drop: the connector keeps running and reconnects by itself.

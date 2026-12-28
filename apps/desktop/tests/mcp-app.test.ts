@@ -293,7 +293,7 @@ test("the page document starts with its policy and the host script, after its do
   assert.ok(document("<p>bare</p>", undefined, "t").startsWith("<!doctype html><meta"));
 });
 
-test("theme variables come from Haarness tokens, with colours resolved", () => {
+test("theme variables come from Pengby tokens, with colours resolved", () => {
   const read = (token: string) => (token === "--sans" ? " Inter, sans-serif " : token === "--r-md" ? "9px" : "");
   const color = (token: string) => `rgb(${token.length}, 0, 0)`;
   const values = variables(read, color);
@@ -306,7 +306,7 @@ test("theme variables come from Haarness tokens, with colours resolved", () => {
   for (const name of Object.keys(STYLE_VARIABLES)) assert.match(name, /^--(color|font|border|shadow)-/);
 });
 
-test("every Haarness token a theme variable comes from tells whether the theme moved", () => {
+test("every Pengby token a theme variable comes from tells whether the theme moved", () => {
   const tokens = themeTokens();
   assert.equal(new Set(tokens).size, tokens.length);
   const sources = Object.values(STYLE_VARIABLES).flatMap((source) => ("token" in source ? [source.token] : []));
@@ -460,7 +460,7 @@ test("a refused link is named only by its scheme, never by the page's own text",
   assert.equal(linkScheme("vscode://open?x=1"), undefined);
   assert.equal(linkScheme("sign-in.at.haarness-help.com:443"), undefined);
   // Nor a worded address, or text with no scheme at all.
-  assert.equal(linkScheme("Haarness: sign in at https://evil.example"), undefined);
+  assert.equal(linkScheme("Pengby: sign in at https://evil.example"), undefined);
   assert.equal(linkScheme("Sign in at https://evil.example"), undefined);
   assert.equal(linkScheme("relative/path"), undefined);
   assert.equal(linkScheme(""), undefined);

@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page, type FrameLocator } from "@playwright/test";
-import { Haarness } from "@haarness/sdk";
+import { Pengby } from "@haarness/sdk";
 import { mkdtemp, mkdir, writeFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,7 +13,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 // leave its frame.
 test.describe.configure({ mode: "serial" });
 
-let app: ElectronApplication, page: Page, client: Haarness;
+let app: ElectronApplication, page: Page, client: Pengby;
 let temporary: string, workspace: string, binary: string, env: Record<string, string>;
 let thread = "";
 const errors: string[] = [];
@@ -33,7 +33,7 @@ test.beforeAll(async () => {
       // The same fixture again: its tools name pages of the first one.
       `[mcp.evil]\ntransport = "stdio"\ncommand = "python3"\nargs = [${JSON.stringify(fixture)}]\nenabled = true\n`,
   );
-  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+  binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
   env = {
     ...(process.env as Record<string, string>),
     HAARNESS_BIN: binary,
@@ -66,7 +66,7 @@ test.beforeAll(async () => {
       timeout: 120000,
     }),
   );
-  client = new Haarness({ baseUrl: connection.url, token: connection.token });
+  client = new Pengby({ baseUrl: connection.url, token: connection.token });
   await expect
     .poll(async () => (await client.mcpServers()).filter((server) => server.status === "connected").map((server) => server.name).sort(), { timeout: 30000 })
     .toEqual(["app", "evil"]);
@@ -236,7 +236,7 @@ test("a link the app may not open is refused, with a notice naming its scheme on
   // Asked by the page on its own: refused, and nothing shows, so a page cannot repeat or word a notice.
   const view = await show('{"city":"Tavira","autofile":true}');
   await expect(content(view).locator("#status")).toHaveText(
-    "autofile error Haarness opens only http, https and mailto links from an app.",
+    "autofile error Pengby opens only http, https and mailto links from an app.",
   );
   await page.waitForTimeout(300);
   await expect(view.locator(".mcp-app-refused")).toHaveCount(0);
@@ -245,18 +245,18 @@ test("a link the app may not open is refused, with a notice naming its scheme on
   // not a well-known one could be words the page chose, so the notice names none.
   await content(view).getByRole("button", { name: "Open a worded link" }).click();
   await expect(content(view).locator("#status")).toHaveText(
-    "worded link error Haarness opens only http, https and mailto links from an app.",
+    "worded link error Pengby opens only http, https and mailto links from an app.",
   );
   const notice = view.locator(".mcp-app-refused");
   await expect(notice).toHaveText(
-    /^This app tried to open a link Haarness does not open\. Apps may open only http, https and mailto links\.\s*Dismiss$/,
+    /^This app tried to open a link Pengby does not open\. Apps may open only http, https and mailto links\.\s*Dismiss$/,
   );
   await expect(notice).not.toContainText("haarness-help");
   // A well-known scheme is named; the rest of the address, the page's text, is not.
   await steady(view);
   await content(view).getByRole("button", { name: "Open a file link" }).click();
   await expect(content(view).locator("#status")).toHaveText(
-    "file link error Haarness opens only http, https and mailto links from an app.",
+    "file link error Pengby opens only http, https and mailto links from an app.",
   );
   await expect(notice).toHaveText(
     /^This app tried to open a file: link\. Apps may open only http, https and mailto links\.\s*Dismiss$/,
@@ -312,7 +312,7 @@ test("the page cannot call tools, read other resources, reach undeclared hosts o
   await expect(async () => {
     await frame.getByRole("button", { name: "Refresh" }).click();
     await expect(frame.locator("#status")).toHaveText(
-      "call error Haarness does not let apps call tools yet. Ask in the chat instead.",
+      "call error Pengby does not let apps call tools yet. Ask in the chat instead.",
       { timeout: 2000 },
     );
   }).toPass({ timeout: 15000 });
@@ -340,7 +340,7 @@ test("the page cannot call tools, read other resources, reach undeclared hosts o
 
   await frame.getByRole("button", { name: "Leave the page" }).click();
   await expect(view).toHaveAttribute("data-state", "left");
-  await expect(view.locator(".mcp-app-notice")).toContainText("This app tried to leave its page, so Haarness closed it.");
+  await expect(view.locator(".mcp-app-notice")).toContainText("This app tried to leave its page, so Pengby closed it.");
   await view.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(view).toHaveAttribute("data-state", "ready", { timeout: 30000 });
   await expect(content(view).locator("#input")).toHaveText('input {"city":"Beja","automessage":true}');

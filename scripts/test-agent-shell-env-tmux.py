@@ -2,10 +2,10 @@
 """Real TUI in tmux, echo provider: a command the agent runs says it is an agent's and names its chat.
 
 The TUI starts the way a `haarness` started by another chat's agent command does: its environment
-holds that command's markers, AGENT=1, HAARNESS=1, AI_AGENT=haarness and the other chat's
+holds that command's markers, AGENT=1, HAARNESS=1, AI_AGENT=pengby and the other chat's
 HAARNESS_SESSION_ID. The server it starts leaves them out. In its chat, the model's command, a slash
 command's !`…` block, a background child agent's command and a workflow's `shell()` each get
-AGENT=1, HAARNESS=1, AI_AGENT=haarness and the id of the chat they run in; the person's own `!`
+AGENT=1, HAARNESS=1, AI_AGENT=pengby and the id of the chat they run in; the person's own `!`
 command, a terminal, an MCP server, a language server and a formatter get no chat id and no markers.
 The server logs one `agent shell environment set` line per agent command, with no outer marker kept.
 Then `haarness run` under an outer agent (AI_AGENT=outer-agent, AGENT=1) keeps that agent's
@@ -16,14 +16,14 @@ person's turn, and so does a skill's 3 s block the person's message loads, while
 saying so. A `haarness run` without a terminal keeps the 1.5 s deadline for the same block, and for
 a skill's block in a subagent it starts.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-agent-shell-env-tmux.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-agent-shell-env-tmux.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import json, os, pathlib, re, subprocess, tempfile, time, urllib.request, uuid
 import e2e_scratch, e2e_tmux
 
 repository = pathlib.Path(__file__).resolve().parents[1]
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 fixtures = repository/'crates/haarness-language/tests/fixtures'
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-agent-shell-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 project = root/'project'; outer = root/'outer'; state = root/'state'; home = root/'home'
@@ -126,8 +126,8 @@ env = {**os.environ, 'HAARNESS_DATA_DIR': str(state), 'HAARNESS_HOME': str(home)
 stopped = []
 
 try:
-    # A `haarness` that another chat's agent command started.
-    nested = {**env, 'AGENT': '1', 'HAARNESS': '1', 'AI_AGENT': 'haarness', 'HAARNESS_SESSION_ID': STALE}
+    # A `pengby` that another chat's agent command started.
+    nested = {**env, 'AGENT': '1', 'HAARNESS': '1', 'AI_AGENT': 'pengby', 'HAARNESS_SESSION_ID': STALE}
     command = e2e_tmux.pane_command(nested, [binary, '--workspace', project, '--trust-project'])
     run(['tmux', 'new-session', '-d', '-x', '200', '-y', '50', '-c', str(root), '-s', session, command])
     stopped.append(project)
@@ -139,7 +139,7 @@ try:
     chats = [thread for thread in call('/threads') if not thread.get('parentId')]
     assert len(chats) == 1, chats
     chat = chats[0]['id']
-    assert seen == f'1|1|haarness|{chat}', seen
+    assert seen == f'1|1|pengby|{chat}', seen
     check("the model's command is marked as an agent's and names its chat, not the one the TUI inherited")
 
     keys('!'); until(lambda: 'shell' in capture(), 'shell mode did not open')
@@ -150,8 +150,8 @@ try:
 
     run(['tmux', 'send-keys', '-l', '-t', session, '/marks']); keys('Enter')
     seen = until(lambda: read(project/'snippet.txt'), 'the slash command block did not run')
-    assert seen == f'1|1|haarness|{chat}', seen
-    until(lambda: f'Echo: MARKS 1|1|haarness|{chat}' in capture(), 'the slash command reply did not show the markers')
+    assert seen == f'1|1|pengby|{chat}', seen
+    until(lambda: f'Echo: MARKS 1|1|pengby|{chat}' in capture(), 'the slash command reply did not show the markers')
     check("a slash command's !`…` block is marked and names the chat")
 
     def prompts():
@@ -192,14 +192,14 @@ try:
     paste('!tool task ' + json.dumps(task))
     seen = until(lambda: read(project/'background.txt'), "the background child's command did not run")
     children = [thread['id'] for thread in call('/threads?archived=true') if thread.get('parentId') == chat]
-    assert len(children) == 1 and seen == f'1|1|haarness|{children[0]}', (seen, children)
+    assert len(children) == 1 and seen == f'1|1|pengby|{children[0]}', (seen, children)
     check("a background child agent's command names the child's own chat")
 
     run(['tmux', 'send-keys', '-l', '-t', session, '/shellmarks']); keys('Enter')
     seen = until(lambda: read(project/'workflow.txt'), "the workflow's shell() did not run")
     runs = [thread['id'] for thread in call('/threads?archived=true')
             if thread.get('parentId') == chat and thread['id'] not in children]
-    assert len(runs) == 1 and seen == f'1|1|haarness|{runs[0]}', (seen, runs)
+    assert len(runs) == 1 and seen == f'1|1|pengby|{runs[0]}', (seen, runs)
     check("a workflow's shell() is marked and names the workflow's own chat")
     # The run's dashboard opened with it; Esc goes back to the composer.
     until(lambda: 'esc close' in capture(), 'the workflow dashboard did not open')
@@ -219,7 +219,7 @@ try:
     check('a terminal gets no chat id and no markers')
 
     # Model, slash command block, background child and workflow: one line each, none with an outer
-    # marker (the TUI's AI_AGENT=haarness was Haarness's own) or a stale id; the person's command and
+    # marker (the TUI's AI_AGENT=pengby was Pengby's own) or a stale id; the person's command and
     # the write tool log none.
     lines = until(lambda: len(logged()) >= 8 and logged(), 'the server did not log the agent commands')
     time.sleep(1)
@@ -236,6 +236,7 @@ try:
     # `haarness run` under an outer agent keeps its marker.
     outer_env = {**env, 'AI_AGENT': 'outer-agent', 'AGENT': '1'}
     outer_env.pop('HAARNESS_SESSION_ID', None)
+    outer_env.pop('PENGBY_SESSION_ID', None)
     stopped.append(outer)
     reply = run([str(binary), '--workspace', str(outer), '--trust-project', 'run',
                  '!tool bash ' + json.dumps({'command': show(outer/'run.txt')})], env=outer_env, cwd=outer)

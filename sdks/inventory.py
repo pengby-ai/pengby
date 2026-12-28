@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Routes between Haarness's own programs, which the SDKs leave out: a server's
+# Routes between Pengby's own programs, which the SDKs leave out: a server's
 # key, which a front or another server's host gateway asks for to vouch for who
 # sent what it forwards.
 INTERNAL = {"forwarding_key"}

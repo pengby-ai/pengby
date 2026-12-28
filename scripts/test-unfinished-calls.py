@@ -46,7 +46,7 @@ from e2e_env import ISOLATED
 from e2e_tmux import drop_socket, pane_command, socket_path
 
 REPO = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve()
 MODEL = "claude-sonnet-4-6"
 REQUESTS = []
 REFUSED = []
@@ -315,7 +315,7 @@ try:
         sequence = db.execute("SELECT MAX(sequence) FROM items WHERE thread_id=?", (recovered_before,)).fetchone()[0]
         db.execute("INSERT INTO items(id,thread_id,turn_id,sequence,data_json,created_at) VALUES(?,?,?,?,?,?)",
                    (str(uuid.uuid4()), recovered_before, cut, sequence + 1,
-                    json.dumps({"type": "error", "message": "Haarness restarted while this turn was running.",
+                    json.dumps({"type": "error", "message": "Pengby restarted while this turn was running.",
                                 "retryable": True}), "2026-11-07T00:00:00Z"))
         # What an older fork copied: the call, without its result, and no turn.
         sequence = db.execute("SELECT MAX(sequence) FROM items WHERE thread_id=?", (old_fork,)).fetchone()[0]

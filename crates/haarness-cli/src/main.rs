@@ -45,7 +45,7 @@ use haarness_protocol::{
     SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo, SessionArchive, StartTurnRequest,
     Thread, ThreadId, TurnId, TurnStatus, UpdateThreadRequest, WORKSPACE_HISTORY_CAPABILITY,
     WorkflowId, WorkflowRun, WorkflowStartRequest, WorkspaceCreateRequest, WorkspaceRemoveRequest,
-    WorkspaceResetRequest,
+    WorkspaceResetRequest, brand,
 };
 use haarness_providers::{
     CopilotOAuthClient, Credential, CredentialStore, NativeProviderRegistry, OpenAiOAuthClient,
@@ -92,10 +92,10 @@ use uuid::Uuid;
 
 #[derive(Parser)]
 #[command(
-    name = "haarness",
+    name = "pengby",
     version,
     about = "A coding agent for your terminal, editor and desktop",
-    long_about = "Haarness is a coding agent that works in your project folder. Run it with no command to open the terminal UI here, or `haarness run \"...\"` to ask once without it."
+    long_about = "Pengby is a coding agent that works in your project folder. Run it with no command to open the terminal UI here, or `pengby run \"...\"` to ask once without it."
 )]
 #[allow(clippy::struct_excessive_bools)] // independent global CLI switches, not state flags
 struct Cli {
@@ -104,15 +104,15 @@ struct Cli {
     /// Project folder to work in (default: the current folder).
     #[arg(long, global = true, default_value = ".", hide_default_value = true)]
     workspace: PathBuf,
-    /// Override Haarness's data/config/cache root. Primarily used by isolated
+    /// Override Pengby's data/config/cache root. Primarily used by isolated
     /// installations and native schedule runners.
-    #[arg(long, global = true, env = "HAARNESS_DATA_DIR", hide = true)]
+    #[arg(long, global = true, env = "PENGBY_DATA_DIR", hide = true)]
     data_dir: Option<PathBuf>,
     /// Compatibility flag. Project configuration is enabled by default.
     #[arg(long, global = true, hide = true)]
     trust_project: bool,
     /// Ignore project configuration and integrations; keep global configuration.
-    #[arg(long, global = true, env = "HAARNESS_DISABLE_PROJECT_CONFIG",
+    #[arg(long, global = true, env = "PENGBY_DISABLE_PROJECT_CONFIG",
         value_parser = clap::builder::BoolishValueParser::new())]
     disable_project_config: bool,
     /// Make --workspace this computer's chat home: the folder that holds the
@@ -120,8 +120,8 @@ struct Cli {
     /// configuration and is left out of project lists.
     #[arg(long, global = true)]
     chat_home: bool,
-    /// Log verbosity for the haarness crates: trace|debug|info|warn|error.
-    /// Overrides HAARNESS_LOG / RUST_LOG. Logs always also land in
+    /// Log verbosity for the pengby crates: trace|debug|info|warn|error.
+    /// Overrides PENGBY_LOG / RUST_LOG. Logs always also land in
     /// <data>/logs/ regardless of this flag.
     #[arg(long, global = true)]
     log_level: Option<String>,
@@ -164,7 +164,7 @@ struct Cli {
         conflicts_with = "thread"
     )]
     continue_last: bool,
-    /// Install the newest Haarness release in place, as `haarness upgrade`
+    /// Install the newest Pengby release in place, as `pengby upgrade`
     /// does (the terminal UI's home screen says when one is out).
     #[arg(long)]
     update: bool,
@@ -193,7 +193,7 @@ impl From<ApprovalsArg> for haarness_protocol::ApprovalMode {
 /// Why `flag` is refused in a program that runs for an agent.
 fn approvals_refused(flag: &str) -> String {
     format!(
-        "Only you can let agents do more without asking, and this command runs for an agent (in its command, a hook or another program Haarness started), so {flag} was refused. Run it yourself, or switch approvals in the chat."
+        "Only you can let agents do more without asking, and this command runs for an agent (in its command, a hook or another program Pengby started), so {flag} was refused. Run it yourself, or switch approvals in the chat."
     )
 }
 
@@ -201,13 +201,13 @@ fn approvals_refused(flag: &str) -> String {
 /// that runs for an agent against the user's live registry.
 pub(crate) fn project_registration_refused(workspace: &Path) -> String {
     format!(
-        "Only you can add a new project to Haarness, and this command runs for an agent (in its command, a hook or another program Haarness started), so '{}' was not registered. Open the folder yourself in Haarness, or pass an isolated --data-dir for a disposable run.",
+        "Only you can add a new project to Pengby, and this command runs for an agent (in its command, a hook or another program Pengby started), so '{}' was not registered. Open the folder yourself in Pengby, or pass an isolated --data-dir for a disposable run.",
         workspace.display()
     )
 }
 
 /// Whether this CLI invocation is a detached background child launched by
-/// another Haarness command (`serve --daemon`, `remote enable`, or Desktop's
+/// another Pengby command (`serve --daemon`, `remote enable`, or Desktop's
 /// host-access launcher), whose origin is judged by its launcher.
 fn is_background_child(command: Option<&Command>) -> bool {
     match command {
@@ -231,7 +231,7 @@ fn running_for_agent(command: Option<&Command>) -> bool {
 }
 
 /// Whether `base_paths` targets the user's live workspace registry (either the
-/// default user data folder or the data folder of an ancestor Haarness server).
+/// default user data folder or the data folder of an ancestor Pengby server).
 pub(crate) fn targets_live_registry(base_paths: &Paths, from_parent: bool) -> bool {
     if is_default_data_dir(&base_paths.data) {
         return true;
@@ -248,6 +248,25 @@ pub(crate) fn targets_live_registry(base_paths: &Paths, from_parent: bool) -> bo
         }
     }
     false
+}
+
+/// The project's folder of `kind` that has `entry` (a file or folder), else
+/// the one new files go to.
+fn project_asset_root(workspace: &Path, kind: &str, entry: &str) -> PathBuf {
+    let [first, second] = brand::project_folders(workspace).map(|folder| folder.join(kind));
+    if !first.join(entry).exists() && second.join(entry).exists() {
+        second
+    } else {
+        first
+    }
+}
+
+/// Whether `folder`, or the one beside it that has its other name, really is
+/// `canonical`. Both are the person's, whichever of them is in use.
+fn either_name_leads_to(folder: &Path, canonical: &Path) -> bool {
+    std::iter::once(folder.to_path_buf())
+        .chain(brand::other_name(folder))
+        .any(|folder| dunce::canonicalize(&folder).unwrap_or(folder) == canonical)
 }
 
 /// Whether `data` resolves to the default user data folder (or its legacy
@@ -268,14 +287,12 @@ fn is_default_data_dir(data: &Path) -> bool {
         if let Ok(layout) =
             layout::Layout::resolve(&home, None, |key| std::env::var_os(key).map(PathBuf::from))
         {
-            let default_data = dunce::canonicalize(&layout.data).unwrap_or(layout.data);
-            if default_data == canonical {
+            if either_name_leads_to(&layout.data, &canonical) {
                 return true;
             }
         }
         if let Ok(layout) = layout::Layout::resolve(&home, None, |_| None) {
-            let default_data = dunce::canonicalize(&layout.data).unwrap_or(layout.data);
-            if default_data == canonical {
+            if either_name_leads_to(&layout.data, &canonical) {
                 return true;
             }
         }
@@ -483,22 +500,22 @@ impl Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Sign in to your Haarness account to use Cloud models and workspaces.
+    /// Sign in to your Pengby account to use Cloud models and workspaces.
     Login(account::LoginArgs),
-    /// Sign out of your Haarness account.
+    /// Sign out of your Pengby account.
     Logout,
-    /// Show or switch your Haarness account.
+    /// Show or switch your Pengby account.
     Account(account::AccountArgs),
-    /// Use Haarness Cloud services.
+    /// Use Pengby Cloud services.
     Cloud(account::CloudArgs),
-    /// Access this machine and selected chats through Haarness Cloud.
+    /// Access this machine and selected chats through Pengby Cloud.
     Remote(remote_cloud::RemoteArgs),
-    /// Open Haarness Desktop, installing it first if needed.
+    /// Open Pengby Desktop, installing it first if needed.
     ///
     /// Desktop also runs this command as its private, versioned bridge, with
     /// a request on standard input.
     Desktop,
-    /// Use your own Chrome with Haarness: set up, check or remove Haarness for Chrome.
+    /// Use your own Chrome with Pengby: set up, check or remove Pengby for Chrome.
     Browser(browser::BrowserArgs),
     /// Computer use: hand agents this Mac's screen, mouse and keyboard (macOS).
     Mac(computer_cli::MacArgs),
@@ -511,16 +528,16 @@ enum Command {
     Stats(insights::StatsArgs),
     /// Generate a private HTML report with cross-project findings.
     Insights(insights::InsightsArgs),
-    /// Usage statistics shared with Haarness Cloud: status, on, off, preview, send.
+    /// Usage statistics shared with Pengby Cloud: status, on, off, preview, send.
     Telemetry(usage_stats::TelemetryArgs),
     /// Serve the Agent Client Protocol over stdin/stdout for editor integrations.
     Acp(AcpArgs),
-    /// Run the Haarness server for this folder (--daemon in the background,
+    /// Run the Pengby server for this folder (--daemon in the background,
     /// --stop to end it).
     Serve(ServeArgs),
-    /// Attach the terminal client to an already-running Haarness server.
+    /// Attach the terminal client to an already-running Pengby server.
     Attach(AttachArgs),
-    /// Open the terminal UI (the same as running haarness with no command).
+    /// Open the terminal UI (the same as running pengby with no command).
     Tui(TuiArgs),
     /// Send one prompt without the terminal UI and print the answer.
     Run(RunArgs),
@@ -601,7 +618,7 @@ enum Command {
         #[command(subcommand)]
         command: SkillManageCommand,
     },
-    /// Browse, install and manage Haarness marketplace resources.
+    /// Browse, install and manage Pengby marketplace resources.
     Marketplace(marketplace::Args),
     /// Manage runtime capability availability as JSON.
     Capability {
@@ -643,7 +660,7 @@ enum Command {
         #[command(subcommand)]
         action: Option<LogsCommand>,
     },
-    /// Install a checksum-verified release from Haarness Cloud.
+    /// Install a checksum-verified release from Pengby Cloud.
     Upgrade(upgrade::UpgradeArgs),
 }
 
@@ -662,11 +679,11 @@ struct AcpArgs {
 
 #[derive(Args, Clone, Default)]
 struct PasswordArgs {
-    /// Username for password authentication (defaults to haarness).
-    #[arg(long, env = "HAARNESS_SERVER_USERNAME")]
+    /// Username for password authentication (defaults to pengby).
+    #[arg(long, env = "PENGBY_SERVER_USERNAME")]
     username: Option<String>,
     /// Optional password for server authentication.
-    #[arg(long, env = "HAARNESS_SERVER_PASSWORD", hide_env_values = true)]
+    #[arg(long, env = "PENGBY_SERVER_PASSWORD", hide_env_values = true)]
     password: Option<String>,
 }
 
@@ -686,7 +703,7 @@ struct ServeArgs {
     /// Bearer token clients must send. Without one (or a password), the
     /// server answers any program on this computer, which is why it listens
     /// only on this computer unless `--anonymous` says otherwise.
-    #[arg(long, env = "HAARNESS_SERVER_TOKEN", hide_env_values = true)]
+    #[arg(long, env = "PENGBY_SERVER_TOKEN", hide_env_values = true)]
     token: Option<String>,
     /// Start (or reuse) the workspace server in the background and return.
     #[arg(long, conflicts_with = "stop")]
@@ -714,11 +731,11 @@ struct ServeArgs {
 struct AttachArgs {
     #[command(flatten)]
     authentication: PasswordArgs,
-    /// Base URL of the running Haarness server.
+    /// Base URL of the running Pengby server.
     url: String,
-    /// Bearer token for the server. Defaults to HAARNESS_SERVER_TOKEN or a
+    /// Bearer token for the server. Defaults to PENGBY_SERVER_TOKEN or a
     /// matching private local runtime discovery record.
-    #[arg(long, env = "HAARNESS_SERVER_TOKEN", hide_env_values = true)]
+    #[arg(long, env = "PENGBY_SERVER_TOKEN", hide_env_values = true)]
     token: Option<String>,
     /// Open a copy of the selected or continued chat.
     #[arg(long)]
@@ -728,11 +745,11 @@ struct AttachArgs {
 struct TuiArgs {
     #[command(flatten)]
     authentication: PasswordArgs,
-    /// URL of a running Haarness server to use instead of this folder's own.
+    /// URL of a running Pengby server to use instead of this folder's own.
     #[arg(long, visible_alias = "attach", value_name = "URL")]
     connect: Option<String>,
     /// Bearer token for --connect.
-    #[arg(long, env = "HAARNESS_SERVER_TOKEN", hide_env_values = true)]
+    #[arg(long, env = "PENGBY_SERVER_TOKEN", hide_env_values = true)]
     token: Option<String>,
     /// Open a copy of the selected or continued chat.
     #[arg(long)]
@@ -819,13 +836,13 @@ struct RunArgs {
     /// `--session`/`--thread` or `--continue`.
     #[arg(long)]
     fork: bool,
-    /// Run the chat on an already-running Haarness server instead of the
+    /// Run the chat on an already-running Pengby server instead of the
     /// auto-discovered local workspace server.
     #[arg(long, visible_alias = "connect", value_name = "URL")]
     attach: Option<String>,
-    /// Bearer token for --attach. Defaults to HAARNESS_SERVER_TOKEN or a
+    /// Bearer token for --attach. Defaults to PENGBY_SERVER_TOKEN or a
     /// matching private local runtime discovery record.
-    #[arg(long, env = "HAARNESS_SERVER_TOKEN", hide_env_values = true)]
+    #[arg(long, env = "PENGBY_SERVER_TOKEN", hide_env_values = true)]
     token: Option<String>,
 }
 
@@ -874,11 +891,11 @@ enum AuthCommand {
 
 #[derive(Subcommand)]
 enum ProviderCommand {
-    /// Connect a self-hosted Haarness Router and discover its models.
+    /// Connect a self-hosted Pengby Router and discover its models.
     ConnectRouter {
         /// The router's URL.
         url: String,
-        /// Name shown for the router (default: Haarness Router).
+        /// Name shown for the router (default: Pengby Router).
         #[arg(long)]
         name: Option<String>,
         /// Read an optional router access key from stdin, never process arguments.
@@ -924,7 +941,7 @@ enum ProviderCommand {
         /// Mark the endpoint usable without a stored API key.
         #[arg(long)]
         no_auth: bool,
-        /// Write to this project's configuration (haarness.json) instead of
+        /// Write to this project's configuration (pengby.json) instead of
         /// the global one.
         #[arg(long, visible_alias = "local")]
         project: bool,
@@ -1083,7 +1100,7 @@ enum McpCommand {
         /// Add the entry without connecting it.
         #[arg(long)]
         disabled: bool,
-        /// Write to this project's configuration (haarness.json) instead of
+        /// Write to this project's configuration (pengby.json) instead of
         /// the global one.
         #[arg(long, visible_alias = "local")]
         project: bool,
@@ -1379,7 +1396,7 @@ enum WorkspaceCommand {
         /// Name for the new branch (default: from the worktree name).
         #[arg(long)]
         branch: Option<String>,
-        /// Folder for the checkout (default: inside Haarness's data folder).
+        /// Folder for the checkout (default: inside Pengby's data folder).
         #[arg(long)]
         path: Option<PathBuf>,
     },
@@ -1409,7 +1426,7 @@ enum WorkspaceCommand {
         #[arg(long = "to", value_name = "REF")]
         to_ref: Option<String>,
     },
-    /// Remove a Haarness-managed worktree. Local workspaces are never removed.
+    /// Remove a Pengby-managed worktree. Local workspaces are never removed.
     #[command(alias = "rm")]
     Remove {
         /// Worktree name, path or id.
@@ -1753,7 +1770,7 @@ async fn cli_main() -> Result<()> {
             .error(
                 clap::error::ErrorKind::InvalidSubcommand,
                 format!(
-                    "unrecognized subcommand '{typo}'\n\n  tip: a similar subcommand exists: '{command}'\n  tip: to ask the model instead, run: haarness run \"{prompt}\""
+                    "unrecognized subcommand '{typo}'\n\n  tip: a similar subcommand exists: '{command}'\n  tip: to ask the model instead, run: pengby run \"{prompt}\""
                 ),
             )
             .exit();
@@ -1771,19 +1788,20 @@ async fn cli_main() -> Result<()> {
         }
         Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit())
     };
+    upgrade::add_command_name();
     if cli.update {
         if cli.command.is_some() {
             cli_command()
                 .error(
                     clap::error::ErrorKind::ArgumentConflict,
-                    "--update installs the newest Haarness and does nothing else; run it on its own",
+                    "--update installs the newest Pengby and does nothing else; run it on its own",
                 )
                 .exit();
         }
         return upgrade::run(upgrade::UpgradeArgs::latest());
     }
     // Letting agents do more without asking is a person's call, never that of
-    // a program that runs for an agent (a terminal a person opened in Haarness
+    // a program that runs for an agent (a terminal a person opened in Pengby
     // is theirs). A server a launcher leaves running in the background is
     // judged by that launcher, which was judged itself.
     let for_agent = running_for_agent(cli.command.as_ref());
@@ -1806,7 +1824,7 @@ async fn cli_main() -> Result<()> {
     }
     let base_paths = Paths::new(cli.data_dir.as_deref())?;
     // `--data-dir` holds the server's own files too (preview versions, saved
-    // tool output, workflow leases), as HAARNESS_DATA_DIR always did.
+    // tool output, workflow leases), as PENGBY_DATA_DIR always did.
     if base_paths.root.is_some() {
         haarness_server::use_data_folder(base_paths.data.clone());
         haarness_workflows::use_cache_folder(base_paths.cache.clone());
@@ -1821,13 +1839,13 @@ async fn cli_main() -> Result<()> {
     haarness_core::set_system_config_dir(crate::layout::system_config_dir());
     // A model-run read of where sign-ins are kept asks a person every time.
     base_paths.record_credential_stores();
-    // A Haarness program that may carry someone else's request is known for a server by its runtime record.
+    // A Pengby program that may carry someone else's request is known for a server by its runtime record.
     haarness_core::process_tree::note_server_records(&base_paths.cache);
     if let Some(problem) = haarness_protocol::system_config_dir_problem() {
         tracing::warn!("{problem}");
         // A server started in the background has only its log.
         if !matches!(cli.command, Some(Command::Serve(_))) {
-            eprintln!("haarness: {problem}");
+            eprintln!("pengby: {problem}");
         }
     }
     // Analytics must not register workspaces, migrate databases, start daemons or load credentials.
@@ -1840,7 +1858,7 @@ async fn cli_main() -> Result<()> {
         Some(Command::Logout) => {
             if live_agent {
                 anyhow::bail!(
-                    "Only you can sign out of Haarness; this command runs for an agent. Run it yourself."
+                    "Only you can sign out of Pengby; this command runs for an agent. Run it yourself."
                 );
             }
             return account::logout(&base_paths).await;
@@ -1863,7 +1881,7 @@ async fn cli_main() -> Result<()> {
         Some(Command::Telemetry(args)) => {
             return usage_stats::run(&base_paths.data, base_paths.config_dir(), args).await;
         }
-        // Logs belong to the data folder, not to a project: `haarness logs`
+        // Logs belong to the data folder, not to a project: `pengby logs`
         // run from anywhere (Desktop runs it from the home folder, the TUI
         // from wherever it started) must not register that folder.
         Some(Command::Logs { tail, action }) => {
@@ -1889,7 +1907,7 @@ async fn cli_main() -> Result<()> {
         Some(Command::Browser(args)) => {
             if live_agent && args.mutates_real_browsers() {
                 anyhow::bail!(
-                    "Only you can set up or remove Chrome integration for Haarness; this command runs for an agent. Run it yourself."
+                    "Only you can set up or remove Chrome integration for Pengby; this command runs for an agent. Run it yourself."
                 );
             }
             return browser::run(
@@ -2018,7 +2036,11 @@ async fn cli_main() -> Result<()> {
     };
     // The chat home (named so once, it stays one) holds chats without a
     // project: no project's configuration applies there.
-    let disable_project_config = cli.disable_project_config || chat_home;
+    // Off under either name of the variable is off: what one of them asks to
+    // leave out never comes in because the other says 0.
+    let without_project_config =
+        cli.disable_project_config || brand::env_switch("PENGBY_DISABLE_PROJECT_CONFIG");
+    let disable_project_config = without_project_config || chat_home;
     let project_config = !disable_project_config;
     let project_config_override = if disable_project_config {
         Some(false)
@@ -2030,7 +2052,7 @@ async fn cli_main() -> Result<()> {
     } else {
         tracing::info_span!(
             "haarness.command",
-            "otel.name" = format!("haarness {command_name}"),
+            "otel.name" = format!("pengby {command_name}"),
             "haarness.command.name" = command_name,
             "haarness.workspace.id" = paths.workspace_id.as_deref().unwrap_or(""),
         )
@@ -2052,7 +2074,7 @@ async fn cli_main() -> Result<()> {
                 &base_paths,
                 &workspace,
                 cli.chat_home,
-                cli.disable_project_config,
+                without_project_config,
                 for_agent,
             )
             .await
@@ -2082,7 +2104,7 @@ async fn cli_main() -> Result<()> {
                     &workspace,
                     project_config,
                 ));
-            // `-m provider/model` names its provider, as for `haarness run`:
+            // `-m provider/model` names its provider, as for `pengby run`:
             // left whole, the id would go to the default provider, which can be
             // another account's.
             let (provider, model) = if args.provider.is_some() || args.model.is_some() {
@@ -2252,7 +2274,7 @@ async fn cli_main() -> Result<()> {
 
 #[derive(Subcommand)]
 enum LogsCommand {
-    /// Show the log level, raise it for every Haarness process on this
+    /// Show the log level, raise it for every Pengby process on this
     /// machine for a while, or stop a raised level.
     Level {
         /// trace, debug, info, warn or error; or stop.
@@ -2260,7 +2282,7 @@ enum LogsCommand {
         /// How long the level lasts, like 30m or 2h (default 30m, at most 4h).
         #[arg(long = "for", value_parser = logs::parse_duration, conflicts_with = "until_stopped")]
         window: Option<Duration>,
-        /// Keep the level until `haarness logs level stop`, across restarts.
+        /// Keep the level until `pengby logs level stop`, across restarts.
         #[arg(long)]
         until_stopped: bool,
         /// Print the level in force afterwards as JSON, for Desktop and the TUI.
@@ -2269,7 +2291,7 @@ enum LogsCommand {
     },
     /// Pack the log files into a zip with known secret shapes removed.
     Export {
-        /// Where to write the zip (default: haarness-logs-<time>.zip here).
+        /// Where to write the zip (default: pengby-logs-<time>.zip here).
         #[arg(long, short)]
         output: Option<PathBuf>,
         /// Pack the files as they are, removing nothing.
@@ -2355,7 +2377,7 @@ fn normalize_natural_language_args(args: impl IntoIterator<Item = OsString>) -> 
     args
 }
 
-/// `haarness sessions list | head` closes stdout before the list ends. End
+/// `pengby sessions list | head` closes stdout before the list ends. End
 /// quietly then, as other command-line tools do, rather than with the panic
 /// `println!` raises on a broken pipe.
 ///
@@ -2403,7 +2425,7 @@ fn require_terminal() -> Result<()> {
         return Ok(());
     }
     anyhow::bail!(
-        "The terminal UI needs an interactive terminal. For scripts, use `haarness run \"…\"`; it reads piped text too, as in `git diff | haarness run \"Review this\"`."
+        "The terminal UI needs an interactive terminal. For scripts, use `pengby run \"…\"`; it reads piped text too, as in `git diff | pengby run \"Review this\"`."
     )
 }
 
@@ -2417,7 +2439,7 @@ fn shorthand_words(args: &[OsString]) -> Vec<&str> {
 }
 
 /// A first word that misspells a command (`doctr`, `sesions list`), and the
-/// command it most likely means. The `haarness "prompt"` shorthand would
+/// command it most likely means. The `pengby "prompt"` shorthand would
 /// otherwise send the typo to the model. Only a lone word, or one followed
 /// by that command's own subcommand, counts: a sentence stays a prompt.
 fn misspelled_subcommand(args: &[OsString]) -> Option<(String, String)> {
@@ -2563,6 +2585,33 @@ const STANDALONE_AND_REPORTS: &[&str] = &[
     "browser",
 ];
 
+/// What `serve` says on standard output once it answers at `address`. The SDKs
+/// read the address off this line, and an earlier one, which starts the command
+/// by its former name, looks for the line as it was.
+fn listening_line(address: &impl std::fmt::Display) -> String {
+    let former = std::env::args_os()
+        .next()
+        .is_some_and(|program| called_by_former_name(Path::new(&program)));
+    let name = if former { "Haarness" } else { "Pengby" };
+    format!("{name} server listening on http://{address}")
+}
+
+/// Whether `program`, what this process was started as, is the command's former
+/// name: then `--version` answers with that name. Whoever asks for `haarness`
+/// expects it, and the installer of an earlier version refuses anything else
+/// from the program it has downloaded, which it runs as
+/// `.haarness-install.<id>/payload` before putting it in place.
+fn called_by_former_name(program: &Path) -> bool {
+    let named = |path: Option<&std::ffi::OsStr>, start: &str| {
+        path.is_some_and(|name| name.to_string_lossy().starts_with(start))
+    };
+    named(program.file_name(), brand::FORMER_COMMAND)
+        || named(
+            program.parent().and_then(Path::file_name),
+            ".haarness-install",
+        )
+}
+
 /// The parser, with each command's help limited to the global options it
 /// uses (see `GLOBAL_SCOPES`).
 fn cli_command() -> clap::Command {
@@ -2579,7 +2628,34 @@ fn cli_command() -> clap::Command {
             hide(subcommand, ignored);
         }
     }
+    /// An option read from a `PENGBY_*` variable takes its value from the
+    /// variable's former name when only that one is set.
+    fn read_former_names(command: &mut clap::Command) {
+        *command = std::mem::take(command).mut_args(|argument| {
+            let former = argument
+                .get_env()
+                .and_then(|name| name.to_str())
+                .filter(|name| std::env::var_os(name).is_none_or(|value| value.is_empty()))
+                .and_then(brand::former_env_name)
+                .filter(|former| std::env::var_os(former).is_some());
+            match former {
+                // Kept for the life of the process, like every other name here.
+                Some(former) => argument.env(&*former.leak()),
+                None => argument,
+            }
+        });
+        for subcommand in command.get_subcommands_mut() {
+            read_former_names(subcommand);
+        }
+    }
     let mut command = Cli::command();
+    if std::env::args_os()
+        .next()
+        .is_some_and(|program| called_by_former_name(Path::new(&program)))
+    {
+        command = command.display_name(brand::FORMER_COMMAND);
+    }
+    read_former_names(&mut command);
     // Build first: that copies global options into every subcommand.
     command.build();
     for subcommand in command.get_subcommands_mut() {
@@ -2600,7 +2676,7 @@ fn cli_command() -> clap::Command {
 /// Whether `name` is a subcommand or alias the parser accepts. Read from
 /// the clap definition rather than a hand-kept list, which fell behind when
 /// `remote`, `extension`, `marketplace` and `capability` were added and
-/// turned `haarness remote enable` into a one-shot prompt.
+/// turned `pengby remote enable` into a one-shot prompt.
 fn is_cli_subcommand(name: &str) -> bool {
     use clap::CommandFactory;
     name == "help"
@@ -2647,7 +2723,7 @@ async fn models_command(
     )
     .await;
     let listed = providers.list();
-    // `haarness models together` lists Together AI (`togetherai`).
+    // `pengby models together` lists Together AI (`togetherai`).
     let filter = provider_filter.map(|filter| {
         haarness_providers::listed_provider_id(
             haarness_protocol::provider_storage_id(filter.trim()),
@@ -2836,7 +2912,7 @@ async fn provider_command(
             }
             if section.requires_auth && section.api_key_env.is_none() && section.headers.is_empty()
             {
-                println!("Connect it with `haarness auth set {id}` before use.");
+                println!("Connect it with `pengby auth set {id}` before use.");
             }
             if project && !trust {
                 println!("Note: project configuration is turned off for this invocation.");
@@ -2851,7 +2927,7 @@ async fn provider_command(
             write_provider_entry(&target, &scope, &id, None)?;
             println!("Removed custom provider '{id}' from {}.", target.display());
             println!(
-                "Stored credentials were retained; use `haarness auth logout {id}` to remove them."
+                "Stored credentials were retained; use `pengby auth logout {id}` to remove them."
             );
             reload_notice(paths);
             Ok(())
@@ -2892,7 +2968,7 @@ fn valid_provider_url(value: &str) -> bool {
 }
 
 /// What keeps `value` from being a custom provider's address, in words that
-/// say what to change; `None` for an address Haarness can use. Cleartext
+/// say what to change; `None` for an address Pengby can use. Cleartext
 /// `http://` is for this computer and the local network (a runtime on
 /// another computer at home, a server on the office network or a Tailscale
 /// address), where the key does not cross the internet unencrypted.
@@ -3175,7 +3251,7 @@ fn command_manage_command(
         CommandManageCommand::List => {
             let commands = asset_layers(paths, workspace, trust).commands;
             if commands.is_empty() {
-                println!("No commands. Create one with `haarness command create <name>`.");
+                println!("No commands. Create one with `pengby command create <name>`.");
             }
             for command in commands {
                 println!("{}\t{}", command.name, command.description);
@@ -3242,7 +3318,7 @@ async fn skill_manage_command(
         SkillManageCommand::List => {
             let skills = registry.discover().await?;
             if skills.is_empty() {
-                println!("No skills. Create one with `haarness skill create <name>`.");
+                println!("No skills. Create one with `pengby skill create <name>`.");
             }
             for skill in skills {
                 println!("{}\t{}\t{}", skill.name, skill.description, skill.path);
@@ -3264,7 +3340,7 @@ async fn skill_manage_command(
             validate_asset_name(&name, "skill")?;
             let body = asset_body(instructions, file, "skill instructions", "--instructions")?;
             let root = if project {
-                workspace.join(".haarness/skills")
+                brand::project_folder(workspace).join("skills")
             } else {
                 paths.skills.clone()
             };
@@ -3281,7 +3357,7 @@ async fn skill_manage_command(
         }
         SkillManageCommand::Remove { name, project } => {
             let root = if project {
-                workspace.join(".haarness/skills")
+                project_asset_root(workspace, "skills", &name)
             } else {
                 paths.skills.clone()
             };
@@ -3440,7 +3516,7 @@ fn managed_asset_path(
     extension: &str,
 ) -> Result<PathBuf> {
     let root = if project {
-        workspace.join(".haarness").join(kind)
+        project_asset_root(workspace, kind, &format!("{name}.{extension}"))
     } else {
         paths.config.parent().unwrap_or(Path::new(".")).join(kind)
     };
@@ -3570,7 +3646,7 @@ fn printed_title(title: &str) -> String {
     one_line_metadata(&haarness_protocol::clean_chat_title(title))
 }
 
-/// A schedule's row in `haarness schedule list`, `add` and `update`. An
+/// A schedule's row in `pengby schedule list`, `add` and `update`. An
 /// agent can name a schedule, so its name is printed as a title is.
 fn schedule_line(schedule: &haarness_scheduler::Schedule) -> String {
     format!(
@@ -3627,7 +3703,7 @@ fn remove_managed_asset(path: &Path, directory: bool, what: &str) -> Result<()> 
 /// needs no restart (and a restart would cancel a running turn).
 fn reload_notice(paths: &Paths) {
     if read_runtime(paths).is_ok() {
-        println!("The running Haarness server picks this up once no turn is running.");
+        println!("The running Pengby server picks this up once no turn is running.");
     }
 }
 
@@ -3782,7 +3858,7 @@ async fn session_command(
                 .any(|capability| capability == SESSION_ARCHIVE_CAPABILITY)
             {
                 anyhow::bail!(
-                    "the connected Haarness server does not support {SESSION_ARCHIVE_CAPABILITY}"
+                    "the connected Pengby server does not support {SESSION_ARCHIVE_CAPABILITY}"
                 );
             }
             let archive = client
@@ -3820,7 +3896,7 @@ async fn session_command(
                 .any(|capability| capability == SESSION_ARCHIVE_CAPABILITY)
             {
                 anyhow::bail!(
-                    "the connected Haarness server does not support {SESSION_ARCHIVE_CAPABILITY}"
+                    "the connected Pengby server does not support {SESSION_ARCHIVE_CAPABILITY}"
                 );
             }
             let payload = fs::read(&file)
@@ -4024,7 +4100,7 @@ async fn workflow_command(
     // left to approve for it.
     if yolo && matches!(command, WorkflowCommand::Run { detach: true, .. }) {
         anyhow::bail!(
-            "--yolo approves a workflow's requests only while `haarness workflow run` waits for it; leave out --detach, or allow its tools with permission rules"
+            "--yolo approves a workflow's requests only while `pengby workflow run` waits for it; leave out --detach, or allow its tools with permission rules"
         );
     }
     // Read-only workflow discovery reads the filesystem directly without
@@ -4034,7 +4110,7 @@ async fn workflow_command(
             let catalog = build_workflow_catalog(paths, workspace, trust).list();
             if catalog.workflows.is_empty() {
                 println!(
-                    "No workflows. Save one in .haarness/workflows/ in this project, for example .haarness/workflows/audit.ts."
+                    "No workflows. Save one in .pengby/workflows/ in this project, for example .pengby/workflows/audit.ts."
                 );
             }
             for definition in catalog.workflows {
@@ -4072,7 +4148,7 @@ async fn workflow_command(
     if paths.workspace_id.is_none() {
         match command {
             WorkflowCommand::Runs { .. } => {
-                println!("No workflow runs yet. Start one with `haarness workflow run <name>`.");
+                println!("No workflow runs yet. Start one with `pengby workflow run <name>`.");
                 return Ok(());
             }
             WorkflowCommand::Inspect { run_id, .. }
@@ -4101,7 +4177,7 @@ async fn workflow_command(
         WorkflowCommand::Runs { limit } => {
             let runs = client.workflow_runs(limit.clamp(1, 500)).await?;
             if runs.is_empty() {
-                println!("No workflow runs yet. Start one with `haarness workflow run <name>`.");
+                println!("No workflow runs yet. Start one with `pengby workflow run <name>`.");
             }
             for run in runs {
                 println!(
@@ -4158,7 +4234,7 @@ async fn workflow_command(
                     }
                     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                         anyhow::bail!(
-                            "workflow wait timed out; {} continues on the Haarness server (run {})",
+                            "workflow wait timed out; {} continues on the Pengby server (run {})",
                             run.workflow_name,
                             run.id
                         );
@@ -4203,7 +4279,7 @@ async fn schedule_command(
     ) && haarness_core::process_tree::this_process_for_agent()
     {
         anyhow::bail!(
-            "Only you can set up a schedule or switch one on: its runs approve their own requests, and this command runs for an agent (in its command, a hook or another program Haarness started). Run it yourself."
+            "Only you can set up a schedule or switch one on: its runs approve their own requests, and this command runs for an agent (in its command, a hook or another program Pengby started). Run it yourself."
         );
     }
     let scheduler = Scheduler::discover(std::env::current_exe()?, paths.root.clone())?;
@@ -4469,12 +4545,12 @@ async fn check_schedule_model(
     });
     let Some(provider) = listed.iter().find(|provider| provider.id == listed_id) else {
         anyhow::bail!(
-            "no provider named '{provider_id}' for --model {model}; run `haarness providers` to see the provider ids"
+            "no provider named '{provider_id}' for --model {model}; run `pengby providers` to see the provider ids"
         );
     };
     if !provider.models.is_empty() && !provider.models.iter().any(|known| known.id == model_id) {
         eprintln!(
-            "Warning: {} does not list {model_id}; check `haarness models {provider_id}`. The schedule fails when it runs if the model is not offered.",
+            "Warning: {} does not list {model_id}; check `pengby models {provider_id}`. The schedule fails when it runs if the model is not offered.",
             provider.name
         );
     }
@@ -5724,7 +5800,7 @@ async fn ensure_run_work_stops(
 ) -> Result<()> {
     if !work.can_stop(client).await? {
         anyhow::bail!(
-            "The server is older than this haarness and cannot stop a scheduled run's work, so it was left running: {}.",
+            "The server is older than this pengby and cannot stop a scheduled run's work, so it was left running: {}.",
             going.join(", ")
         );
     }
@@ -5812,12 +5888,12 @@ impl RunWork {
 const SCHEDULE_BACKGROUND_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// [`SCHEDULE_BACKGROUND_LIMIT`], or, with the test provider on, the
-/// milliseconds `HAARNESS_SCHEDULE_BACKGROUND_LIMIT_MS` gives, so the
+/// milliseconds `PENGBY_SCHEDULE_BACKGROUND_LIMIT_MS` gives, so the
 /// end-to-end scripts can reach it.
 fn schedule_background_limit() -> Duration {
     schedule_background_limit_from(
-        std::env::var_os("HAARNESS_TEST_PROVIDER").is_some(),
-        std::env::var("HAARNESS_SCHEDULE_BACKGROUND_LIMIT_MS")
+        haarness_protocol::brand::env_os("PENGBY_TEST_PROVIDER").is_some(),
+        haarness_protocol::brand::env("PENGBY_SCHEDULE_BACKGROUND_LIMIT_MS")
             .ok()
             .as_deref(),
     )
@@ -5832,11 +5908,11 @@ fn schedule_background_limit_from(testing: bool, value: Option<&str>) -> Duratio
 const SCHEDULE_RUN_CEILING: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// [`SCHEDULE_RUN_CEILING`], or, with the test provider on, the
-/// milliseconds `HAARNESS_SCHEDULE_CEILING_MS` gives.
+/// milliseconds `PENGBY_SCHEDULE_CEILING_MS` gives.
 fn schedule_run_ceiling() -> Duration {
     test_milliseconds(
-        std::env::var_os("HAARNESS_TEST_PROVIDER").is_some(),
-        std::env::var("HAARNESS_SCHEDULE_CEILING_MS")
+        haarness_protocol::brand::env_os("PENGBY_TEST_PROVIDER").is_some(),
+        haarness_protocol::brand::env("PENGBY_SCHEDULE_CEILING_MS")
             .ok()
             .as_deref(),
     )
@@ -5892,7 +5968,7 @@ impl RunCut {
 /// How a scheduled run ended once nothing it started is left going: failed
 /// when its wait stopped work at a limit (`cut` says so), when its last
 /// turn failed or was stopped, or when a subagent it ran in the background
-/// failed (as `haarness run --wait-background` fails); otherwise a success.
+/// failed (as `pengby run --wait-background` fails); otherwise a success.
 /// The error is a line for the run's record.
 fn schedule_outcome(
     cut: Option<&str>,
@@ -6113,7 +6189,7 @@ async fn interactive(
         approvals.mode = None;
     }
 }
-/// `haarness serve` listens here unless `--port` says otherwise.
+/// `pengby serve` listens here unless `--port` says otherwise.
 const DEFAULT_SERVE_PORT: u16 = 4096;
 
 /// The port of an `http://host:port` server URL.
@@ -6130,7 +6206,7 @@ async fn serve_command(
 ) -> Result<()> {
     if args.stop {
         if paths.workspace_id.is_none() {
-            println!("No Haarness server is running for {}.", workspace.display());
+            println!("No Pengby server is running for {}.", workspace.display());
             return Ok(());
         }
         stop_workspace_server(paths, &workspace).await?;
@@ -6146,7 +6222,7 @@ async fn serve_command(
             .authentication
             .username
             .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "haarness".into());
+            .unwrap_or_else(|| brand::COMMAND.into());
         let _ = haarness_tui::api::ServerAuth::basic(&username, &password)?;
         haarness_server::auth::ServerAccess::Password {
             username: username.trim().into(),
@@ -6173,7 +6249,7 @@ async fn serve_command(
         )
         .await?;
         println!(
-            "Haarness server {} is running at {} for {}",
+            "Pengby server {} is running at {} for {}",
             discovery.pid,
             discovery.url,
             workspace.display()
@@ -6182,7 +6258,7 @@ async fn serve_command(
             && url_port(&discovery.url).is_some_and(|port| port != requested)
         {
             println!(
-                "This folder already had a server on another port, so it was reused instead of starting one on {requested}. Run `haarness serve --stop` first to move it."
+                "This folder already had a server on another port, so it was reused instead of starting one on {requested}. Run `pengby serve --stop` first to move it."
             );
         }
         return Ok(());
@@ -6201,14 +6277,14 @@ async fn serve_command(
             if let Some(live) = live {
                 let discovery = live.discovery;
                 anyhow::bail!(
-                    "Haarness server {} is already running at {} for {}",
+                    "Pengby server {} is already running at {} for {}",
                     discovery.pid,
                     discovery.url,
                     workspace.display()
                 );
             }
             anyhow::bail!(
-                "Another Haarness server is starting for this project. Wait a moment, or stop it with `haarness serve --stop`."
+                "Another Pengby server is starting for this project. Wait a moment, or stop it with `pengby serve --stop`."
             );
         }
         return serve_through(
@@ -6232,7 +6308,7 @@ async fn serve_command(
         bind_serve_listener(args.host, args.port, DEFAULT_SERVE_PORT).await?;
     if took_free_port && !args.background_child {
         eprintln!(
-            "haarness: port {DEFAULT_SERVE_PORT} on {} is in use, so this server took a free port.",
+            "pengby: port {DEFAULT_SERVE_PORT} on {} is in use, so this server took a free port.",
             args.host
         );
     }
@@ -6307,7 +6383,7 @@ async fn serve_command(
         log.close();
     }
     if !args.background_child {
-        println!("Haarness server listening on http://{}", handle.address);
+        println!("{}", listening_line(&handle.address));
     }
     let shutdown = handle.shutdown_signal();
     wait_for_shutdown(shutdown.clone()).await?;
@@ -6339,13 +6415,13 @@ async fn serve_through(
     if yolo {
         let running = match inspect_workspace_server(paths, &workspace).await? {
             Some(live) => format!(
-                "Haarness server {} is already running at {}",
+                "Pengby server {} is already running at {}",
                 live.discovery.pid, live.discovery.url
             ),
-            None => "Another Haarness server is starting".to_owned(),
+            None => "Another Pengby server is starting".to_owned(),
         };
         anyhow::bail!(
-            "{running} for {}, and --yolo cannot change how it approves requests. Stop it with `haarness --workspace '{}' serve --stop`, then start `haarness serve --yolo` again.",
+            "{running} for {}, and --yolo cannot change how it approves requests. Stop it with `pengby --workspace '{}' serve --stop`, then start `pengby serve --yolo` again.",
             workspace.display(),
             workspace.display()
         );
@@ -6364,15 +6440,15 @@ async fn serve_through(
     let front = haarness_server::front::serve(listener, token, access, upstream)?;
     if took_free_port {
         eprintln!(
-            "haarness: port {DEFAULT_SERVE_PORT} on {host} is in use, so this server took a free port."
+            "pengby: port {DEFAULT_SERVE_PORT} on {host} is in use, so this server took a free port."
         );
     }
     eprintln!(
-        "haarness: Haarness server {} already runs {}; this address serves it too, and stopping this command leaves that server running.",
+        "pengby: Pengby server {} already runs {}; this address serves it too, and stopping this command leaves that server running.",
         discovery.pid,
         workspace.display()
     );
-    println!("Haarness server listening on http://{}", front.address);
+    println!("{}", listening_line(&front.address));
     let shutdown = front.shutdown_signal();
     wait_for_shutdown(shutdown.clone()).await?;
     shutdown.cancel();
@@ -6477,7 +6553,7 @@ fn check_network_access(
         && !anonymous
     {
         anyhow::bail!(
-            "Refusing to listen on {host} without a password: anyone who can reach port {port} could run commands as you. Set HAARNESS_SERVER_PASSWORD (or --password), or pass --anonymous to accept unauthenticated access."
+            "Refusing to listen on {host} without a password: anyone who can reach port {port} could run commands as you. Set PENGBY_SERVER_PASSWORD (or --password), or pass --anonymous to accept unauthenticated access."
         );
     }
     Ok(())
@@ -6512,7 +6588,7 @@ const STARTING_SERVER_WAIT: Duration = Duration::from_secs(10);
 /// Stop the discovered workspace owner. A reachable server gets its normal
 /// authenticated drain. Explicit `serve --stop` also recovers the narrower
 /// failure mode where discovery and the workspace lease still belong to a
-/// Haarness process whose listener has already disappeared.
+/// Pengby process whose listener has already disappeared.
 async fn stop_workspace_server(paths: &Paths, workspace: &Path) -> Result<()> {
     stop_workspace_server_with(
         paths,
@@ -6541,7 +6617,7 @@ async fn stop_workspace_server_with(
                     .downcast_ref::<io::Error>()
                     .is_some_and(|error| error.kind() == io::ErrorKind::NotFound) =>
             {
-                println!("No Haarness server is running for {}.", workspace.display());
+                println!("No Pengby server is running for {}.", workspace.display());
                 return Ok(());
             }
             Err(error) => return Err(error).context("cannot read stale runtime discovery"),
@@ -6575,14 +6651,14 @@ async fn stop_workspace_server_with(
                 // metadata, so never signal a potentially reused PID.
                 remove_runtime_if_owner(paths, discovery.pid);
                 println!(
-                    "Removed stale Haarness discovery for {}.",
+                    "Removed stale Pengby discovery for {}.",
                     workspace.display()
                 );
                 return Ok(());
             }
             Err(error) if lock_busy(&error) => {}
             Err(error) => {
-                return Err(error).context("cannot inspect the Haarness workspace lease");
+                return Err(error).context("cannot inspect the Pengby workspace lease");
             }
         }
         // A server that was starting may have recorded itself while the
@@ -6602,7 +6678,7 @@ async fn stop_workspace_server_with(
             {
                 Terminated::Ended => {
                     remove_runtime_if_owner(paths, discovery.pid);
-                    println!("Stopped unresponsive Haarness server {}.", discovery.pid);
+                    println!("Stopped unresponsive Pengby server {}.", discovery.pid);
                     Ok(())
                 }
                 Terminated::Unconfirmed => Err(unconfirmed_server(discovery.pid, workspace)),
@@ -6615,7 +6691,7 @@ async fn stop_workspace_server_with(
             if !waiting {
                 waiting = true;
                 eprintln!(
-                    "Waiting up to {} seconds for the Haarness server that is starting for {}…",
+                    "Waiting up to {} seconds for the Pengby server that is starting for {}…",
                     wait.as_secs(),
                     workspace.display()
                 );
@@ -6625,7 +6701,7 @@ async fn stop_workspace_server_with(
         }
         if found == RecordedProcess::Other {
             anyhow::bail!(
-                "Haarness server {} has ended, and the new server for {} is still not listening after {} seconds, so nothing was stopped. Its log may say why: `haarness logs --tail 50`.",
+                "Pengby server {} has ended, and the new server for {} is still not listening after {} seconds, so nothing was stopped. Its log may say why: `pengby logs --tail 50`.",
                 discovery.pid,
                 workspace.display(),
                 wait.as_secs()
@@ -6644,7 +6720,7 @@ fn unconfirmed_server(pid: u32, workspace: &Path) -> anyhow::Error {
         format!("end it with `kill {pid}`")
     };
     anyhow::anyhow!(
-        "Haarness server {pid} for {} does not answer, and Haarness cannot confirm that process {pid} is still that server, so nothing was stopped. If it is Haarness, {remedy}.",
+        "Pengby server {pid} for {} does not answer, and Pengby cannot confirm that process {pid} is still that server, so nothing was stopped. If it is Pengby, {remedy}.",
         workspace.display()
     )
 }
@@ -6663,7 +6739,7 @@ async fn stop_answering_server(
             // The listener closes just before the server process finishes
             // its final drain and drops the workspace lease.
             tokio::time::sleep(Duration::from_millis(100)).await;
-            println!("Stopped Haarness server {}.", discovery.pid);
+            println!("Stopped Pengby server {}.", discovery.pid);
             return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -6740,7 +6816,7 @@ async fn terminate_unreachable_server(
     _now: impl Fn() -> RecordedProcess,
 ) -> Result<Terminated> {
     anyhow::bail!(
-        "Haarness server {pid} owns the workspace lease but is unreachable; stop that process with the platform task manager"
+        "Pengby server {pid} owns the workspace lease but is unreachable; stop that process with the platform task manager"
     )
 }
 async fn tui_command(
@@ -7212,7 +7288,7 @@ async fn require_shared_approval_modes(
             && !has(haarness_protocol::APPROVAL_YOLO_CAPABILITY))
     {
         anyhow::bail!(
-            "This Haarness server cannot keep a chat in {}; update it, or pass --yolo to approve this run's requests",
+            "This Pengby server cannot keep a chat in {}; update it, or pass --yolo to approve this run's requests",
             mode_name(mode)
         );
     }
@@ -7417,7 +7493,7 @@ async fn discard_refused_chat<T>(
     started
 }
 
-const NO_MODEL_CONNECTED: &str = "No model is connected yet. Connect one with `haarness auth login openai` (or another provider, or `haarness login` for Haarness Cloud), or pick one with -m provider/model; `haarness models` lists them.";
+const NO_MODEL_CONNECTED: &str = "No model is connected yet. Connect one with `pengby auth login openai` (or another provider, or `pengby login` for Pengby Cloud), or pick one with -m provider/model; `pengby models` lists them.";
 
 /// The model a new chat gets when the command line names none, chosen the way
 /// the terminal UI chooses: the configured default (left to the server, so
@@ -7444,7 +7520,7 @@ async fn default_run_model_client(
 }
 
 /// The model a run takes when nothing names one: the terminal UI's choice,
-/// passing over a Haarness Cloud account that cannot pay (every request
+/// passing over a Pengby Cloud account that cannot pay (every request
 /// would be refused) while another connected provider can answer. Whether
 /// it can pay is asked only when that choice depends on it.
 async fn automatic_run_model<F: std::future::Future<Output = bool>>(
@@ -7459,7 +7535,7 @@ async fn automatic_run_model<F: std::future::Future<Output = bool>>(
     Some(chosen)
 }
 
-/// Whether the signed-in Haarness Cloud account can pay, from its billing
+/// Whether the signed-in Pengby Cloud account can pay, from its billing
 /// summary; signed out, or with billing unreadable within 5 s, it counts as
 /// able, as before.
 async fn cloud_can_pay() -> bool {
@@ -7535,7 +7611,7 @@ fn requested_run_model(
             .or_else(|| first_model(&listed_id(model)))
             .with_context(|| {
                 format!(
-                    "No provider offers a model called {model}. Pass -m provider/model; `haarness models` lists them."
+                    "No provider offers a model called {model}. Pass -m provider/model; `pengby models` lists them."
                 )
             })?,
         (Some(provider), None) => {
@@ -7591,18 +7667,18 @@ fn not_connected_provider(
             first.to_lowercase().chain(letters).collect()
         });
         return format!(
-            "{} is not connected here: {reason} Connect it with `haarness auth login {}` in this project, then run this again.",
+            "{} is not connected here: {reason} Connect it with `pengby auth login {}` in this project, then run this again.",
             info.name, info.id
         );
     }
     if info.id == "haarness" {
         format!(
-            "{} is not connected. Sign in with `haarness login`, then run this again.",
+            "{} is not connected. Sign in with `pengby login`, then run this again.",
             info.name
         )
     } else {
         format!(
-            "{} is not connected. Connect it with `haarness auth login {}`, then run this again.",
+            "{} is not connected. Connect it with `pengby auth login {}`, then run this again.",
             info.name, info.id
         )
     }
@@ -7630,7 +7706,7 @@ fn unavailable_provider(id: &str) -> String {
             );
         }
     }
-    format!("Provider {id} is not available. `haarness providers` lists the ones you can use.")
+    format!("Provider {id} is not available. `pengby providers` lists the ones you can use.")
 }
 
 /// Whether something accepts a connection at `url`'s host and port.
@@ -7995,7 +8071,7 @@ async fn transcript_successes(
 /// call succeeding in between: the agent is not getting anywhere.
 const REFUSALS_IN_A_ROW: u32 = 5;
 
-/// `haarness run` finished, but refused requests that needed a person.
+/// `pengby run` finished, but refused requests that needed a person.
 #[derive(Debug)]
 struct RunRefused(u32);
 
@@ -8016,7 +8092,7 @@ impl std::error::Error for RunRefused {}
 const EXIT_REFUSED: i32 = 3;
 
 /// What the agent reads when `--auto` refuses a request with nobody to ask:
-/// why, in Haarness's words, never as if a person had answered it.
+/// why, in Pengby's words, never as if a person had answered it.
 fn refusal_feedback(review: Option<&haarness_protocol::PermissionReview>) -> String {
     let Some(review) = review else {
         return "A permission rule leaves this to a person and nobody can answer in this run"
@@ -8048,12 +8124,12 @@ fn refusal_feedback(review: Option<&haarness_protocol::PermissionReview>) -> Str
 }
 
 impl RunWatch {
-    /// A `haarness run`. Someone at a terminal sees progress and is asked
+    /// A `pengby run`. Someone at a terminal sees progress and is asked
     /// for approvals; a script's or CI job's prompts are refused.
     fn new(yolo: bool) -> Self {
         let terminal = io::stderr().is_terminal();
         Self {
-            // Piped context (`git diff | haarness run …`) still leaves the
+            // Piped context (`git diff | pengby run …`) still leaves the
             // person at the terminal to ask.
             approver: if terminal && (io::stdin().is_terminal() || answer_terminal().is_ok()) {
                 Approver::Terminal
@@ -8236,7 +8312,7 @@ impl RunWatch {
                     review_note,
                 );
                 // Nobody's answer: it refuses this request alone, and the
-                // server frames the note as its own ("Haarness refused this
+                // server frames the note as its own ("Pengby refused this
                 // request for an unattended run: <note>"). A server older
                 // than `refuse` takes a rejection, worded for the agent.
                 if let Err(error) = client
@@ -9093,7 +9169,7 @@ async fn settle_cli_subagents_client(
                 );
             } else {
                 eprintln!(
-                    "{} background subagent{} continue{} on the Haarness server.",
+                    "{} background subagent{} continue{} on the Pengby server.",
                     count,
                     if count == 1 { "" } else { "s" },
                     if count == 1 { "s" } else { "" }
@@ -9109,7 +9185,7 @@ async fn settle_cli_subagents_client(
                 );
             } else {
                 eprintln!(
-                    "{} background command{} keep{} running on the Haarness server.",
+                    "{} background command{} keep{} running on the Pengby server.",
                     count,
                     if count == 1 { "" } else { "s" },
                     if count == 1 { "s" } else { "" }
@@ -9134,7 +9210,7 @@ async fn settle_cli_subagents_client(
             let mut parts = Vec::new();
             if !tasks.is_empty() {
                 parts.push(format!(
-                    "{} subagent{} continue{} on the Haarness server",
+                    "{} subagent{} continue{} on the Pengby server",
                     tasks.len(),
                     if tasks.len() == 1 { "" } else { "s" },
                     if tasks.len() == 1 { "s" } else { "" }
@@ -9323,7 +9399,7 @@ async fn settle_cli_workflows_client(
             );
         } else {
             eprintln!(
-                "{} background workflow{} continue{} on the Haarness server.",
+                "{} background workflow{} continue{} on the Pengby server.",
                 active.len(),
                 if active.len() == 1 { "" } else { "s" },
                 if active.len() == 1 { "s" } else { "" }
@@ -9343,7 +9419,7 @@ async fn settle_cli_workflows_client(
             }
             if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 anyhow::bail!(
-                    "background wait timed out; workflow {} continues on the Haarness server (run {})",
+                    "background wait timed out; workflow {} continues on the Pengby server (run {})",
                     current.workflow_name,
                     current.id
                 );
@@ -9403,11 +9479,11 @@ fn goal_idle_timeout_from(value: Option<&str>) -> Duration {
 
 fn goal_idle_timeout() -> Duration {
     let configured = [
-        "HAARNESS_RUN_GOAL_IDLE_TIMEOUT_MS",
+        "PENGBY_RUN_GOAL_IDLE_TIMEOUT_MS",
         "OPENCODE_RUN_GOAL_IDLE_TIMEOUT_MS",
     ]
     .into_iter()
-    .find_map(|name| std::env::var(name).ok());
+    .find_map(|name| haarness_protocol::brand::env(name).ok());
     goal_idle_timeout_from(configured.as_deref())
 }
 
@@ -9698,11 +9774,14 @@ fn load_output_style(
         .collect::<Vec<_>>();
     candidates.push(config_dir.join("output-styles").join(format!("{id}.md")));
     if trust {
-        candidates.push(
-            workspace
-                .join(".haarness/output-styles")
-                .join(format!("{id}.md")),
-        );
+        for folder in brand::PROJECT_FOLDERS {
+            candidates.push(
+                workspace
+                    .join(folder)
+                    .join("output-styles")
+                    .join(format!("{id}.md")),
+            );
+        }
     }
     let instructions = candidates
         .into_iter()
@@ -9838,7 +9917,7 @@ impl HotReloadController {
         // Its model lists load once it is live, as at start (see below). A
         // provider defined as before is the live one, lists and all: a
         // reload (an instructions edit, a hook added) no longer forgets every
-        // list, which left Haarness Cloud with none until it was fetched again.
+        // list, which left Pengby Cloud with none until it was fetched again.
         let mut registry = NativeProviderRegistry::with_providers_and_store(
             instances,
             &disabled_providers,
@@ -10184,9 +10263,11 @@ fn runtime_source_fingerprint(controller: &HotReloadController) -> Result<Source
     )
 }
 
-/// What Haarness reads from the system folder, which hot reload watches as it
+/// What Pengby reads from the system folder, which hot reload watches as it
 /// does the global folder's.
-const SYSTEM_CONFIG_ENTRIES: [&str; 14] = [
+const SYSTEM_CONFIG_ENTRIES: [&str; 16] = [
+    "pengby.json",
+    "pengby.jsonc",
     "haarness.json",
     "haarness.jsonc",
     "opencode.json",
@@ -10270,10 +10351,6 @@ fn runtime_source_fingerprint_for(
         memory_root.to_path_buf(),
         paths.data.join("plugins/installed.json"),
         paths.data.join("plugins/local"),
-        config_dir.join("haarness.json"),
-        config_dir.join("haarness.jsonc"),
-        config_dir.join("opencode.json"),
-        config_dir.join("opencode.jsonc"),
         config_dir.join("AGENTS.md"),
         config_dir.join("commands"),
         config_dir.join("command"),
@@ -10283,22 +10360,17 @@ fn runtime_source_fingerprint_for(
         config_dir.join("extensions.json"),
         config_dir.join("extensions"),
     ];
+    roots.extend(layout::CONFIG_JSON.map(|name| config_dir.join(name)));
     if let Some(base) = crate::layout::system_config_dir() {
         roots.extend(SYSTEM_CONFIG_ENTRIES.iter().map(|name| base.join(name)));
     }
     roots.extend(capability_state::sources(paths, workspace, trust));
-    for name in [
-        "haarness.json",
-        "haarness.jsonc",
-        "opencode.json",
-        "opencode.jsonc",
-        "AGENTS.md",
-    ] {
-        roots.push(workspace.join(name));
-    }
-    for name in [".haarness", ".opencode", ".agents"] {
-        roots.push(workspace.join(name));
-    }
+    let project_entries: Vec<&str> = layout::CONFIG_JSON
+        .into_iter()
+        .chain(brand::PROJECT_FOLDERS)
+        .chain([".opencode", ".agents", "AGENTS.md"])
+        .collect();
+    roots.extend(project_entries.iter().map(|name| workspace.join(name)));
     if let Some(home) = haarness_protocol::home_dir() {
         roots.extend([
             home.join(".agents/skills"),
@@ -10328,18 +10400,7 @@ fn runtime_source_fingerprint_for(
         workspace,
     ));
     for directory in layout::project_directories(workspace) {
-        for name in [
-            "haarness.json",
-            "haarness.jsonc",
-            "opencode.json",
-            "opencode.jsonc",
-            ".haarness",
-            ".opencode",
-            ".agents",
-            "AGENTS.md",
-        ] {
-            roots.push(directory.join(name));
-        }
+        roots.extend(project_entries.iter().map(|name| directory.join(name)));
     }
     roots.sort();
     roots.dedup();
@@ -10723,9 +10784,9 @@ async fn application_at(
     );
     let browser_global = paths.config_dir().to_path_buf();
     let browser_workspace = workspace.to_path_buf();
-    // Both browsers' settings, read live: `browser.policy` for the Haarness
+    // Both browsers' settings, read live: `browser.policy` for the Pengby
     // browser and the global `browser.chrome` for the user's Chrome. Chrome's
-    // settings are read leniently, so they never break the Haarness browser.
+    // settings are read leniently, so they never break the Pengby browser.
     let browser = haarness_server::browser::BrowserBroker::with_policy(Arc::new(move || {
         browser_settings::load(trust, &browser_global, &browser_workspace).map_err(|error| {
             haarness_core::CoreError::Tool(format!("Cannot read browser settings: {error}"))
@@ -10981,7 +11042,7 @@ fn compose_mcp(
             Err(error) => eprintln!("MCP {name}: {error}"),
         }
     }
-    // Clients tag the system folder's servers, which Haarness never changes.
+    // Clients tag the system folder's servers, which Pengby never changes.
     for name in &config.base_mcp {
         registry.set_scope(name, Some("system".into()));
     }
@@ -11130,7 +11191,7 @@ async fn auth_command(
         AuthCommand::Logout { provider } => {
             if matches!(
                 provider.to_ascii_lowercase().as_str(),
-                "haarness" | "haarness-cloud"
+                "haarness" | "haarness-cloud" | "pengby" | "pengby-cloud"
             ) {
                 return account::logout(paths).await;
             }
@@ -11149,7 +11210,7 @@ async fn auth_command(
     Ok(())
 }
 
-/// The provider a credential is stored for: one Haarness ships (a preset's
+/// The provider a credential is stored for: one Pengby ships (a preset's
 /// alias becomes its id) or one the configuration adds. A key stored under
 /// any other name would sit unused while the provider stays disconnected.
 fn known_auth_provider(paths: &Paths, workspace: &Path, trust: bool, id: &str) -> Result<String> {
@@ -11164,7 +11225,7 @@ fn known_auth_provider(paths: &Paths, workspace: &Path, trust: bool, id: &str) -
         return Ok(id.to_owned());
     }
     anyhow::bail!(
-        "Unknown provider {id}. `haarness providers` lists them; add your own endpoint with `haarness provider add`."
+        "Unknown provider {id}. `pengby providers` lists them; add your own endpoint with `pengby provider add`."
     )
 }
 
@@ -11493,7 +11554,7 @@ async fn mcp_command(
                         target.display()
                     );
                     eprintln!(
-                        "Fix it and run `haarness mcp reconnect {name}`, or remove it with `haarness mcp remove {name}`."
+                        "Fix it and run `pengby mcp reconnect {name}`, or remove it with `pengby mcp remove {name}`."
                     );
                 }
             }
@@ -11634,7 +11695,7 @@ fn mcp_arguments(arguments: &str) -> Result<serde_json::Value> {
     Ok(arguments)
 }
 
-/// Waits for the browser's return from `authorization_url` (the page Haarness
+/// Waits for the browser's return from `authorization_url` (the page Pengby
 /// opened) to `redirect_uri`, and hands back the callback URL. Any web page
 /// can reach the port too: only a request to the callback path carrying the
 /// `state` of that authorization URL ends the wait, with a code or an error
@@ -11705,7 +11766,7 @@ where
 }
 
 /// Reads one connection to the MCP OAuth callback port and answers it: the
-/// callback's `?query` when it is the authorization Haarness opened.
+/// callback's `?query` when it is the authorization Pengby opened.
 async fn answer_mcp_oauth_callback(
     mut stream: tokio::net::TcpStream,
     state: String,
@@ -11719,7 +11780,7 @@ async fn answer_mcp_oauth_callback(
         McpOAuthCallback::Elsewhere => ("404 Not Found", "Not found.\n".to_owned(), None),
         McpOAuthCallback::Foreign => (
             "400 Bad Request",
-            "This is not the authorization Haarness started.\n".to_owned(),
+            "This is not the authorization Pengby started.\n".to_owned(),
             None,
         ),
         McpOAuthCallback::Ours(query) => {
@@ -11771,12 +11832,12 @@ enum McpOAuthCallback {
     Elsewhere,
     /// The callback path without the authorization's state.
     Foreign,
-    /// The callback for the authorization Haarness opened: its `?query`.
+    /// The callback for the authorization Pengby opened: its `?query`.
     Ours(String),
 }
 
 /// The page the browser shows on its return from the provider: whether the
-/// provider let the sign-in through, worded for whichever Haarness app
+/// provider let the sign-in through, worded for whichever Pengby app
 /// started it. How the token exchange that follows went, that app reports.
 /// The provider's own description of a refusal is shown as plain text, on
 /// one line and cut short.
@@ -11795,7 +11856,7 @@ fn mcp_oauth_callback_page(query: &str) -> (&'static str, String) {
     if given("error").is_none() && given("code").is_some() {
         return (
             "200 OK",
-            "Authorization received. Haarness is finishing the sign-in; you can close this page.\n"
+            "Authorization received. Pengby is finishing the sign-in; you can close this page.\n"
                 .to_owned(),
         );
     }
@@ -11819,7 +11880,7 @@ fn mcp_oauth_callback_page(query: &str) -> (&'static str, String) {
     (
         "400 Bad Request",
         format!(
-            "The sign-in did not finish: {reason}\nYou can close this page and try again from Haarness.\n"
+            "The sign-in did not finish: {reason}\nYou can close this page and try again from Pengby.\n"
         ),
     )
 }
@@ -11975,33 +12036,17 @@ fn scoped_config_files(paths: &Paths, workspace: &Path, project: bool) -> Vec<Pa
     let mut files = Vec::new();
     if project {
         for directory in layout::project_directories(workspace) {
-            files.push(directory.join(".haarness/cloud/haarness.json"));
-            files.push(directory.join(".haarness/config.toml"));
-            for root in [
-                directory.clone(),
-                directory.join(".opencode"),
-                directory.join(".haarness"),
-            ] {
-                for name in [
-                    "opencode.jsonc",
-                    "opencode.json",
-                    "haarness.jsonc",
-                    "haarness.json",
-                ] {
-                    files.push(root.join(name));
-                }
+            files.extend(brand::cloud_settings(&directory));
+            files.extend(
+                brand::PROJECT_FOLDERS.map(|folder| directory.join(folder).join("config.toml")),
+            );
+            for root in layout::config_json_roots(&directory) {
+                files.extend(layout::CONFIG_JSON.map(|name| root.join(name)));
             }
         }
     } else {
         files.push(paths.config.clone());
-        for name in [
-            "opencode.jsonc",
-            "opencode.json",
-            "haarness.jsonc",
-            "haarness.json",
-        ] {
-            files.push(paths.config_dir().join(name));
-        }
+        files.extend(layout::CONFIG_JSON.map(|name| paths.config_dir().join(name)));
     }
     files
 }
@@ -12011,13 +12056,13 @@ fn scoped_config_target(paths: &Paths, workspace: &Path, project: bool) -> PathB
         .rev()
         .find(|path| {
             path.exists()
-                && path
-                    .file_name()
-                    .is_some_and(|name| name.to_string_lossy().starts_with("haarness."))
+                && path.file_name().is_some_and(|name| {
+                    brand::SETTINGS_FILES.contains(&name.to_string_lossy().as_ref())
+                })
         })
         .or_else(|| {
             let path = if project {
-                workspace.join(".haarness/config.toml")
+                brand::project_file(workspace, "config.toml")
             } else {
                 paths.config.clone()
             };
@@ -12025,9 +12070,9 @@ fn scoped_config_target(paths: &Paths, workspace: &Path, project: bool) -> PathB
         })
         .unwrap_or_else(|| {
             if project {
-                workspace.join("haarness.json")
+                workspace.join("pengby.json")
             } else {
-                paths.config_dir().join("haarness.json")
+                paths.config_dir().join("pengby.json")
             }
         })
 }
@@ -12071,7 +12116,7 @@ fn refuse_base_mcp_removal(
         .any(|path| read_mcp_entry(path, name).is_ok());
     if let Some((source, _)) = system_mcp_entry(workspace, name).filter(|_| !defined) {
         anyhow::bail!(
-            "MCP server '{name}' comes from the system folder ({}), which Haarness does not change. Turn it off instead: haarness mcp disable {name}",
+            "MCP server '{name}' comes from the system folder ({}), which Pengby does not change. Turn it off instead: pengby mcp disable {name}",
             source.display()
         );
     }
@@ -12082,19 +12127,15 @@ fn refuse_base_mcp_removal(
 /// reads last, and the entry as written there.
 fn system_mcp_entry(workspace: &Path, name: &str) -> Option<(PathBuf, McpConfigureRequest)> {
     let base = layout::SystemFolder::for_workspace(workspace)?;
-    [
-        "haarness.json",
-        "haarness.jsonc",
-        "opencode.json",
-        "opencode.jsonc",
-    ]
-    .into_iter()
-    .filter_map(|file| base.entry(file))
-    .find_map(|path| {
-        read_mcp_entry(&path, name)
-            .ok()
-            .map(|entry| (path.clone(), entry))
-    })
+    layout::CONFIG_JSON
+        .into_iter()
+        .rev()
+        .filter_map(|file| base.entry(file))
+        .find_map(|path| {
+            read_mcp_entry(&path, name)
+                .ok()
+                .map(|entry| (path.clone(), entry))
+        })
 }
 
 /// Whether a layer above the system folder (global or project) defines MCP
@@ -12110,7 +12151,7 @@ fn mcp_defined_above_system(paths: &Paths, workspace: &Path, name: &str) -> bool
 /// Before an edit of MCP server `name` in the global (or, with `project`,
 /// the project) configuration: when only the system folder defines it, copy
 /// the system folder's entry in effect, as written, into the layer's file,
-/// which then overrides it. Haarness never changes the system folder, so an
+/// which then overrides it. Pengby never changes the system folder, so an
 /// edit of its server is the person's own version.
 fn adopt_system_mcp_entry(
     paths: &Paths,
@@ -12231,7 +12272,7 @@ fn write_entry_fields(
 /// what changed is written, under the entry's own keys and in its own
 /// shape, so an entry another tool reads (an `opencode.json` one with
 /// `type`, a `command` list and `environment`) stays one it can read, and
-/// keys Haarness does not know stay.
+/// keys Pengby does not know stay.
 fn write_mcp_changes(
     path: &Path,
     scope: &jsonconfig::SaveScope,
@@ -12636,7 +12677,7 @@ fn system_certificate_count() -> usize {
 fn require_system_certificates() -> Result<()> {
     if system_certificate_count() == 0 {
         anyhow::bail!(
-            "No trusted CA certificates were found on this system, so Haarness cannot make HTTPS connections. \
+            "No trusted CA certificates were found on this system, so Pengby cannot make HTTPS connections. \
              Install your distribution's ca-certificates package (for example `sudo apt install ca-certificates`), \
              or point SSL_CERT_FILE at a certificate bundle."
         );
@@ -12646,7 +12687,7 @@ fn require_system_certificates() -> Result<()> {
 
 fn doctor(paths: &Paths, workspace: &Path, project_config: bool) -> Result<()> {
     let report = haarness_opentui::doctor()?;
-    println!("Haarness {}", env!("CARGO_PKG_VERSION"));
+    println!("Pengby {}", env!("CARGO_PKG_VERSION"));
     println!("OpenTUI {} ({})", report.version, report.target);
     println!("native: {}", report.path.display());
     println!("sha256: {}", report.sha256);
@@ -12700,7 +12741,7 @@ fn doctor(paths: &Paths, workspace: &Path, project_config: bool) -> Result<()> {
     Ok(())
 }
 
-/// Which model Auto's reviewer asks, as `haarness doctor` names it.
+/// Which model Auto's reviewer asks, as `pengby doctor` names it.
 fn auto_review_line(layers: &jsonconfig::JsonLayers) -> String {
     let review = &layers.auto_review;
     if !review.enabled {
@@ -12925,7 +12966,7 @@ impl ProviderSection {
             && (self.stream_idle_timeout.is_some() || self.request_timeout.is_some())
     }
 
-    /// Whether it tunes a provider Haarness has without a definition (a
+    /// Whether it tunes a provider Pengby has without a definition (a
     /// built-in one, or a local runtime it detects) instead of defining one.
     fn tunes_builtin(&self, id: &str) -> bool {
         self.tunes()
@@ -12959,7 +13000,7 @@ impl Default for ProviderSection {
     }
 }
 
-/// A project's configuration may add providers and tune the ones Haarness
+/// A project's configuration may add providers and tune the ones Pengby
 /// ships or the user configured globally, but not move them to another
 /// address: requests to a provider id carry the credential stored for that
 /// id. Such an entry falls back to the global definition (or to none), and
@@ -12998,7 +13039,7 @@ fn guard_project_providers(
 }
 
 /// The providers of `merged` that only a project's configuration defines:
-/// none Haarness ships and none the person's own configuration (`global`,
+/// none Pengby ships and none the person's own configuration (`global`,
 /// the system folder's included) names.
 fn project_defined_providers(
     global: &BTreeMap<String, ProviderSection>,
@@ -13662,7 +13703,7 @@ fn apply_json_goal_config(config: &mut FileConfig, layers: &jsonconfig::JsonLaye
 /// catch-all reads before its neighbours, as reading the table sorted by name
 /// always put it: `"*" = "allow"` written after `"git push*" = "deny"` never
 /// overrides that deny. [`compile_permissions`] and the migration to
-/// `haarness.json` both read it so.
+/// `pengby.json` both read it so.
 fn ordered_permissions(map: &toml::Table) -> Vec<(&String, &toml::Value)> {
     let strings = catch_all_first(map.iter().filter(|(_, value)| !value.is_table()));
     let tables = catch_all_first(map.iter().filter(|(_, value)| value.is_table()));
@@ -13831,7 +13872,7 @@ fn marketplace_refresh_lines(refresh: &plugins::MarketplaceRefresh) -> Vec<Strin
     let mut lines = vec![match refresh.status {
         "unchanged" => format!("{name} is up to date (commit {}).", short(&refresh.commit)),
         "updated" => format!("{name} updated to commit {}.", short(&refresh.commit)),
-        "folder" => format!("{name} is a folder on this computer, which Haarness reads as it is."),
+        "folder" => format!("{name} is a folder on this computer, which Pengby reads as it is."),
         _ => format!(
             "Could not update {name}: {}",
             refresh.error.as_deref().unwrap_or("unknown error")
@@ -13839,7 +13880,7 @@ fn marketplace_refresh_lines(refresh: &plugins::MarketplaceRefresh) -> Vec<Strin
     }];
     if !refresh.plugins.is_empty() {
         lines.push(format!(
-            "  Updated plugins: {}. A running Haarness server will reload them when active work is idle.",
+            "  Updated plugins: {}. A running Pengby server will reload them when active work is idle.",
             refresh.plugins.join(", ")
         ));
     } else if refresh.status == "updated"
@@ -13859,7 +13900,7 @@ fn marketplace_refresh_lines(refresh: &plugins::MarketplaceRefresh) -> Vec<Strin
             format!("  {} has local edits, so it was not updated.", held.plugin)
         } else {
             format!(
-                "  {} was not updated: it {}. `haarness plugin update {}` installs it.",
+                "  {} was not updated: it {}. `pengby plugin update {}` installs it.",
                 held.plugin, held.reason, held.plugin
             )
         });
@@ -13877,7 +13918,7 @@ fn marketplace_refresh_lines(refresh: &plugins::MarketplaceRefresh) -> Vec<Strin
             "."
         };
         lines.push(format!(
-            "  Could not update {}: {error}{stop} `haarness plugin update {}` tries again.",
+            "  Could not update {}: {error}{stop} `pengby plugin update {}` tries again.",
             failure.plugin, failure.plugin
         ));
     }
@@ -13904,7 +13945,7 @@ fn plugin_command(
                     };
                     if refreshed.is_empty() {
                         println!(
-                            "No marketplaces registered (haarness plugin marketplace <source>)."
+                            "No marketplaces registered (pengby plugin marketplace <source>)."
                         );
                     }
                     let mut failed = false;
@@ -13923,11 +13964,11 @@ fn plugin_command(
                     plugins::marketplace_auto_update(&paths.data, name, !off)?;
                     if *off {
                         println!(
-                            "{name} stays as it is until you run `haarness plugin marketplace update {name}`."
+                            "{name} stays as it is until you run `pengby plugin marketplace update {name}`."
                         );
                     } else {
                         println!(
-                            "{name} now follows its repository: Haarness fetches new commits in the background."
+                            "{name} now follows its repository: Pengby fetches new commits in the background."
                         );
                     }
                     return Ok(());
@@ -13951,7 +13992,7 @@ fn plugin_command(
             let added = plugins::marketplace_add(&paths.data, source)?;
             let name = &added.name;
             println!(
-                "Marketplace '{name}' registered. Install with: haarness plugin install <plugin>@{name}"
+                "Marketplace '{name}' registered. Install with: pengby plugin install <plugin>@{name}"
             );
             // It took the place of a clone of the same name: what its
             // installed plugins did, under the line above.
@@ -13965,7 +14006,7 @@ fn plugin_command(
                 .is_some_and(|source| source.auto_update)
             {
                 println!(
-                    "It updates automatically; `haarness plugin marketplace auto-update {name} --off` stops that."
+                    "It updates automatically; `pengby plugin marketplace auto-update {name} --off` stops that."
                 );
             }
             if added
@@ -13979,14 +14020,14 @@ fn plugin_command(
         PluginCommand::Install { spec } => {
             let plugin = plugins::install(&paths.data, spec)?;
             println!(
-                "Installed {spec} → {} (enabled). A running Haarness server will reload it when active work is idle.",
+                "Installed {spec} → {} (enabled). A running Pengby server will reload it when active work is idle.",
                 plugin.path.display()
             );
         }
         PluginCommand::Update { name } => {
             let plugin = plugins::update(&paths.data, name)?;
             println!(
-                "Updated {name} → {}. A running Haarness server will reload it when active work is idle.",
+                "Updated {name} → {}. A running Pengby server will reload it when active work is idle.",
                 plugin.path.display()
             );
         }
@@ -13994,7 +14035,7 @@ fn plugin_command(
             let marketplaces = plugins::marketplace_catalog(&paths.data);
             let marketplaces = marketplaces.as_array().cloned().unwrap_or_default();
             if marketplaces.is_empty() {
-                println!("No marketplaces registered (haarness plugin marketplace <source>).");
+                println!("No marketplaces registered (pengby plugin marketplace <source>).");
             } else {
                 println!("Marketplaces:");
                 for marketplace in marketplaces {
@@ -14046,7 +14087,7 @@ fn plugin_command(
                 println!("Declared in configuration but not installed:");
                 for plugin in pending {
                     println!(
-                        "  ○  {}  ({})  run: haarness plugin install {}",
+                        "  ○  {}  ({})  run: pengby plugin install {}",
                         plugin.spec,
                         plugin.file.display(),
                         plugin.spec
@@ -14057,7 +14098,7 @@ fn plugin_command(
         PluginCommand::Enable { name } => {
             plugins::set_any_enabled(&paths.data, paths.config_dir(), workspace, name, true)?;
             println!(
-                "Enabled {name}. A running Haarness server will reload it when active work is idle."
+                "Enabled {name}. A running Pengby server will reload it when active work is idle."
             );
         }
         PluginCommand::Disable { name } => {
@@ -14107,7 +14148,7 @@ impl Drop for TelemetryGuard {
         {
             tracing::warn!("{notice}");
             if self.interactive {
-                eprintln!("haarness: {notice}");
+                eprintln!("pengby: {notice}");
             }
         }
     }
@@ -14244,7 +14285,7 @@ impl tracing_subscriber::fmt::time::FormatTime for ProcessStamp {
 }
 
 /// A log writer that shows every URL in a line the way
-/// `haarness_core::redact::url` does. Haarness's own lines already hide
+/// `haarness_core::redact::url` does. Pengby's own lines already hide
 /// credentials; this catches libraries (rmcp, reqwest) that log the address
 /// they could not reach with its query, which can hold an API key.
 struct RedactUrls<M>(M);
@@ -14313,7 +14354,7 @@ fn urls_between_escapes(text: &str) -> String {
 /// Rotating file logging (daily, under `<data>/logs/`), optional stderr
 /// streaming, and opt-in OTLP/HTTP trace export. The returned guard must live
 /// for the whole process so both asynchronous pipelines flush on shutdown.
-/// The log filters follow `haarness logs level` (see [`logs::watch`]).
+/// The log filters follow `pengby logs level` (see [`logs::watch`]).
 fn init_logging(
     paths: &Paths,
     level: Option<&str>,
@@ -14327,13 +14368,13 @@ fn init_logging(
     use tracing_subscriber::filter::FilterExt as _;
     use tracing_subscriber::layer::SubscriberExt as _;
     use tracing_subscriber::util::SubscriberInitExt as _;
-    // Kept as text too: a raised level (`haarness logs level`) is laid over
+    // Kept as text too: a raised level (`pengby logs level`) is laid over
     // these directives.
     let directives = level.map(haarness_filter).unwrap_or_else(|| {
-        ["HAARNESS_LOG", "RUST_LOG"]
+        ["PENGBY_LOG", "RUST_LOG"]
             .into_iter()
             .find_map(|key| {
-                std::env::var(key)
+                haarness_protocol::brand::env(key)
                     .ok()
                     .filter(|value| EnvFilter::try_new(value).is_ok())
             })
@@ -14406,8 +14447,10 @@ fn init_logging(
         notices,
     } = otel::tracer_provider(role);
     if let Some(provider) = &tracer_provider {
-        let telemetry_filter = EnvFilter::try_from_env("HAARNESS_OTEL_FILTER")
-            .unwrap_or_else(|_| EnvFilter::new(haarness_filter("info")));
+        let telemetry_filter = haarness_protocol::brand::env("PENGBY_OTEL_FILTER")
+            .ok()
+            .and_then(|filter| EnvFilter::try_new(filter).ok())
+            .unwrap_or_else(|| EnvFilter::new(haarness_filter("info")));
         // Spans follow the filter; only events written for traces become span
         // events (see `haarness_core::TRACE_EVENT_TARGET`).
         let exported = tracing_subscriber::filter::filter_fn(|metadata| {
@@ -14438,7 +14481,7 @@ fn init_logging(
     for notice in &notices {
         tracing::warn!("{notice}");
         if interactive {
-            eprintln!("haarness: {notice}");
+            eprintln!("pengby: {notice}");
         }
     }
     Ok(TelemetryGuard {
@@ -14449,7 +14492,7 @@ fn init_logging(
     })
 }
 
-/// `warn` globally, the chosen level for every haarness crate.
+/// `warn` globally, the chosen level for every pengby crate.
 fn haarness_filter(level: &str) -> String {
     use std::fmt::Write as _;
     let mut filter = String::from("warn");
@@ -14459,8 +14502,10 @@ fn haarness_filter(level: &str) -> String {
     filter
 }
 
-/// The log targets of the Haarness crates.
+/// The log targets of the Pengby crates.
 const HAARNESS_TARGETS: &[&str] = &[
+    // This program, and the helper of its former name.
+    "pengby",
     "haarness",
     "haarness_cli",
     "haarness_core",
@@ -14483,7 +14528,7 @@ fn plural(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-/// `haarness logs`: show the log directory and files, or tail the newest.
+/// `pengby logs`: show the log directory and files, or tail the newest.
 fn logs_command(paths: &Paths, tail: Option<usize>) -> Result<()> {
     let logs = paths.data.join("logs");
     let mut files: Vec<_> = fs::read_dir(&logs)
@@ -14522,14 +14567,14 @@ fn logs_command(paths: &Paths, tail: Option<usize>) -> Result<()> {
 }
 
 /// This process's computer use service: one helper and one screen per
-/// process, whatever number of projects it serves. `HAARNESS_MAC_HELPER`
+/// process, whatever number of projects it serves. `PENGBY_MAC_HELPER`
 /// (an absolute path) runs another helper, such as a development build.
 fn computer_use(paths: &Paths) -> Arc<haarness_computer::Computer> {
     haarness_computer::Computer::shared(haarness_computer::Config {
         config_dir: paths.config_dir().to_path_buf(),
         data_dir: paths.data.clone(),
         cache_dir: paths.cache.clone(),
-        helper: std::env::var_os("HAARNESS_MAC_HELPER")
+        helper: haarness_protocol::brand::env_os("PENGBY_MAC_HELPER")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute()),
         console: None,
@@ -14584,7 +14629,7 @@ impl Paths {
             .map(PathBuf::from)
             .or_else(|| directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf()))
             .context("home directory unavailable")?;
-        let root = std::env::var_os("HAARNESS_HOME")
+        let root = haarness_protocol::brand::env_os("PENGBY_HOME")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from);
         let layout = layout::Layout::resolve(&home, root.as_deref(), |key| {
@@ -14645,12 +14690,19 @@ impl Paths {
     /// Tell the permission engine where this process keeps sign-ins and
     /// tokens: a model-run read of one asks a person every time.
     fn record_credential_stores(&self) {
+        // Each under the other name of the folder it is in as well: that one
+        // may be a link here, or hold what another version signed in with.
         for (store, folder) in self.credential_stores() {
+            if let Some(other) = brand::under_other_name(&store) {
+                haarness_core::record_credential_store(other, folder);
+            }
             haarness_core::record_credential_store(store, folder);
         }
         // The server's address and bearer token, which answer its approvals:
         // the cache folder's and each project's below it.
-        haarness_core::record_credential_files_below(&self.cache, "runtime.json");
+        for cache in std::iter::once(self.cache.clone()).chain(brand::other_name(&self.cache)) {
+            haarness_core::record_credential_files_below(&cache, "runtime.json");
+        }
     }
 
     /// The file that lists the registered workspaces.
@@ -14829,7 +14881,11 @@ async fn attached_endpoint(
 ) -> Result<(String, haarness_tui::api::ServerAuth)> {
     let auth = if let Some(password) = authentication.password.filter(|value| !value.is_empty()) {
         haarness_tui::api::ServerAuth::basic(
-            authentication.username.as_deref().unwrap_or("haarness"),
+            // The default a server of any version takes.
+            authentication
+                .username
+                .as_deref()
+                .unwrap_or(brand::FORMER_COMMAND),
             &password,
         )?
     } else {
@@ -14842,10 +14898,10 @@ async fn attached_endpoint(
     let client = haarness_tui::api::ApiClient::with_auth(server, auth.clone())?;
     let info = tokio::time::timeout(Duration::from_secs(4), client.info())
         .await
-        .with_context(|| format!("timed out connecting to Haarness server {server}"))?
-        .with_context(|| format!("cannot attach to Haarness server {server}"))?;
+        .with_context(|| format!("timed out connecting to Pengby server {server}"))?
+        .with_context(|| format!("cannot attach to Pengby server {server}"))?;
     if let Some(reason) = server_compatibility_error(&info) {
-        anyhow::bail!("Haarness server at {server} is incompatible with this client ({reason})");
+        anyhow::bail!("Pengby server at {server} is incompatible with this client ({reason})");
     }
     Ok((server.trim_end_matches('/').to_owned(), auth))
 }
@@ -14909,7 +14965,7 @@ fn workspace_server_restarter(
 }
 
 fn current_executable_fingerprint() -> Result<String> {
-    let path = std::env::current_exe().context("cannot locate the Haarness executable")?;
+    let path = std::env::current_exe().context("cannot locate the Pengby executable")?;
     rendezvous::executable_fingerprint(&path)
 }
 
@@ -15025,7 +15081,7 @@ async fn inspect_discovered_server(
         let expected = comparable_workspace(expected_workspace);
         if actual != expected {
             anyhow::bail!(
-                "Haarness server {} is already running for {}; stop it with `haarness --workspace '{}' serve --stop` before using {} with the same data directory",
+                "Pengby server {} is already running for {}; stop it with `pengby --workspace '{}' serve --stop` before using {} with the same data directory",
                 discovery.pid,
                 actual.display(),
                 actual.display(),
@@ -15037,7 +15093,7 @@ async fn inspect_discovered_server(
 }
 
 fn server_compatibility_error(info: &ServerInfo) -> Option<String> {
-    if info.name != "haarness" {
+    if !brand::is_own_server(&info.name) {
         return Some(format!("unexpected server identity '{}'", info.name));
     }
     if info.schema_version != SCHEMA_VERSION {
@@ -15084,7 +15140,7 @@ async fn discover_workspace_server(
     };
     if let Some(reason) = local_server_compatibility_error(&live) {
         anyhow::bail!(
-            "Haarness server {} is incompatible with this client ({reason}); restart it with `haarness --workspace '{}' serve --stop`",
+            "Pengby server {} is incompatible with this client ({reason}); restart it with `pengby --workspace '{}' serve --stop`",
             live.discovery.pid,
             expected_workspace.display()
         );
@@ -15235,7 +15291,7 @@ async fn replace_incompatible_workspace_server(
         Ok(Ok(activity)) => activity,
         Ok(Err(error)) => {
             return Err(error.context(busy).context(format!(
-                "cannot safely replace Haarness server {} ({reason}) because its activity endpoint is unavailable; stop it explicitly with `haarness --workspace '{}' serve --stop`",
+                "cannot safely replace Pengby server {} ({reason}) because its activity endpoint is unavailable; stop it explicitly with `pengby --workspace '{}' serve --stop`",
                 live.discovery.pid,
                 expected_workspace.display()
             )));
@@ -15244,7 +15300,7 @@ async fn replace_incompatible_workspace_server(
         // says it works.
         Err(elapsed) => {
             return Err(anyhow::Error::new(elapsed).context(busy).context(format!(
-                "cannot safely replace Haarness server {} ({reason}) because it did not say in time whether it still works; wait for it or stop it explicitly with `haarness --workspace '{}' serve --stop`",
+                "cannot safely replace Pengby server {} ({reason}) because it did not say in time whether it still works; wait for it or stop it explicitly with `pengby --workspace '{}' serve --stop`",
                 live.discovery.pid,
                 expected_workspace.display()
             )));
@@ -15253,7 +15309,7 @@ async fn replace_incompatible_workspace_server(
     if !activity.idle() {
         return Err(
             anyhow::Error::new(busy).context(format!(
-                "Haarness server {} needs an upgrade ({reason}) but still has {activity}; finish or close them, or stop it explicitly with `haarness --workspace '{}' serve --stop`",
+                "Pengby server {} needs an upgrade ({reason}) but still has {activity}; finish or close them, or stop it explicitly with `pengby --workspace '{}' serve --stop`",
                 live.discovery.pid,
                 expected_workspace.display()
             )),
@@ -15263,11 +15319,11 @@ async fn replace_incompatible_workspace_server(
     tracing::info!(
         pid = live.discovery.pid,
         %reason,
-        "restarting incompatible Haarness workspace server"
+        "restarting incompatible Pengby workspace server"
     );
     client.shutdown_server().await.with_context(|| {
         format!(
-            "could not stop incompatible Haarness server {}",
+            "could not stop incompatible Pengby server {}",
             live.discovery.pid
         )
     })?;
@@ -15287,7 +15343,7 @@ async fn replace_incompatible_workspace_server(
         }
         if Instant::now() >= deadline {
             anyhow::bail!(
-                "incompatible Haarness server {} did not stop within 5 seconds",
+                "incompatible Pengby server {} did not stop within 5 seconds",
                 live.discovery.pid
             );
         }
@@ -15302,9 +15358,9 @@ async fn replace_incompatible_workspace_server(
 /// A client's `--yolo` never reaches this server: it outlives the client and
 /// serves every chat in the folder, so it would keep approving for all of
 /// them until `serve --stop`. `run`, ACP and the TUI approve their own
-/// requests instead; only `haarness serve --yolo` makes a yolo server.
+/// requests instead; only `pengby serve --yolo` makes a yolo server.
 ///
-/// A server of another Haarness build that is still busy (a turn, an open
+/// A server of another Pengby build that is still busy (a turn, an open
 /// terminal, a waiting approval) is used as it is, with a notice, when it
 /// speaks this build's API and runs with the same project configuration
 /// setting; the next client to find it idle replaces it.
@@ -15327,7 +15383,7 @@ async fn ensure_workspace_server(
     .await
 }
 
-/// [`ensure_workspace_server`] for requests that arrive through Haarness
+/// [`ensure_workspace_server`] for requests that arrive through Pengby
 /// Cloud. A busy server of another build is used as it is, as it is for the
 /// person at the computer, when it speaks this build's API and keeps a
 /// published chat's requests to that chat; only one that cannot is refused
@@ -15389,17 +15445,17 @@ fn warn_trace_endpoint_mismatch(discovery: &RuntimeDiscovery) {
         |endpoint| format!("exports traces to {endpoint}"),
     );
     let notice = format!(
-        "the Haarness server already running for this project (pid {}) {current}, so its spans will not reach {wanted}. Stop it with `haarness serve --stop` and run again to apply your OTEL settings.",
+        "the Pengby server already running for this project (pid {}) {current}, so its spans will not reach {wanted}. Stop it with `pengby serve --stop` and run again to apply your OTEL settings.",
         discovery.pid
     );
     tracing::warn!("{notice}");
     if notices_on_stderr(io::stderr().is_terminal(), haarness_tui::owns_terminal()) {
-        eprintln!("haarness: {notice}");
+        eprintln!("pengby: {notice}");
     }
 }
 
 /// How a reused server's system folder differs from the one this client
-/// names (`HAARNESS_SYSTEM_CONFIG_DIR`): "reads no system folder" or "reads the
+/// names (`PENGBY_SYSTEM_CONFIG_DIR`): "reads no system folder" or "reads the
 /// system folder …"; `None` when they are the same folder, compared where they
 /// really are, or when this client names none. Only a client with the
 /// variable acts on a difference: Desktop opened from the Dock never has it,
@@ -15429,13 +15485,13 @@ fn notice_system_folder_change(discovery: &RuntimeDiscovery, current: &str, reme
         return;
     };
     let notice = format!(
-        "the Haarness server running for this project (pid {}) {current}, so {} is not applied yet; {remedy}",
+        "the Pengby server running for this project (pid {}) {current}, so {} is not applied yet; {remedy}",
         discovery.pid,
         wanted.display()
     );
     tracing::warn!("{notice}");
     if notices_on_stderr(io::stderr().is_terminal(), haarness_tui::owns_terminal()) {
-        eprintln!("haarness: {notice}");
+        eprintln!("pengby: {notice}");
     }
 }
 
@@ -15522,7 +15578,7 @@ async fn ensure_workspace_server_at(
                     notice_system_folder_change(
                         &discovery,
                         base_change.as_deref().unwrap_or_default(),
-                        "it applies once that server's work is done and Haarness connects again",
+                        "it applies once that server's work is done and Pengby connects again",
                     );
                     warn_trace_endpoint_mismatch(&discovery);
                     return Ok(discovery);
@@ -15545,7 +15601,7 @@ async fn ensure_workspace_server_at(
                     tracing::warn!("{notice}");
                     if notices_on_stderr(io::stderr().is_terminal(), haarness_tui::owns_terminal())
                     {
-                        eprintln!("haarness: {notice}");
+                        eprintln!("pengby: {notice}");
                     }
                     warn_trace_endpoint_mismatch(&discovery);
                     return Ok(discovery);
@@ -15559,12 +15615,12 @@ async fn ensure_workspace_server_at(
     }
 
     let access = access.unwrap_or_default();
-    let executable = std::env::current_exe().context("cannot locate the Haarness executable")?;
+    let executable = std::env::current_exe().context("cannot locate the Pengby executable")?;
     let start_log = prepare_start_log(&paths.data);
     let start_id = random_token();
     let mut command = ProcessCommand::new(executable);
-    // A client that an agent's command started (`haarness run` in it, say)
-    // has Haarness's own markers; this server outlives that command and
+    // A client that an agent's command started (`pengby run` in it, say)
+    // has Pengby's own markers; this server outlives that command and
     // serves a person's own `!` commands and terminals too.
     for name in haarness_core::own_agent_markers(std::env::var_os("AI_AGENT").as_deref()) {
         command.env_remove(name);
@@ -15576,10 +15632,10 @@ async fn ensure_workspace_server_at(
         .arg("--workspace")
         .arg(workspace)
         .args((!trust).then_some("--disable-project-config"))
-        .env(
-            "HAARNESS_DISABLE_PROJECT_CONFIG",
+        .envs(haarness_protocol::brand::env_pairs(
+            "PENGBY_DISABLE_PROJECT_CONFIG",
             if trust { "0" } else { "1" },
-        )
+        ))
         .args(yolo.then_some("--yolo"))
         .args(
             REQUESTED_LOG_LEVEL
@@ -15604,14 +15660,20 @@ async fn ensure_workspace_server_at(
             ]
         }))
         .args(matches!(access, haarness_server::auth::ServerAccess::Open).then_some("--anonymous"))
-        .env("HAARNESS_SERVER_TOKEN", token)
+        .envs(haarness_protocol::brand::env_pairs(
+            "PENGBY_SERVER_TOKEN",
+            token,
+        ))
+        .env_remove("PENGBY_SERVER_USERNAME")
         .env_remove("HAARNESS_SERVER_USERNAME")
+        .env_remove("PENGBY_SERVER_PASSWORD")
         .env_remove("HAARNESS_SERVER_PASSWORD")
         .envs(match &access {
-            haarness_server::auth::ServerAccess::Password { username, password } => vec![
-                ("HAARNESS_SERVER_USERNAME", username),
-                ("HAARNESS_SERVER_PASSWORD", password),
-            ],
+            haarness_server::auth::ServerAccess::Password { username, password } => [
+                haarness_protocol::brand::env_pairs("PENGBY_SERVER_USERNAME", username),
+                haarness_protocol::brand::env_pairs("PENGBY_SERVER_PASSWORD", password),
+            ]
+            .concat(),
             _ => vec![],
         })
         .current_dir(dunce::simplified(workspace))
@@ -15621,13 +15683,22 @@ async fn ensure_workspace_server_at(
     // The server reads exactly the system folder this client resolved, never a
     // value it would read again from another folder.
     match crate::layout::system_config_dir() {
-        Some(base) => command.env(haarness_protocol::SYSTEM_CONFIG_DIR_ENV, base),
-        None => command.env_remove(haarness_protocol::SYSTEM_CONFIG_DIR_ENV),
-    };
+        Some(base) => {
+            command.envs(haarness_protocol::brand::env_pairs(
+                haarness_protocol::SYSTEM_CONFIG_DIR_ENV,
+                base,
+            ));
+        }
+        None => {
+            for name in
+                haarness_protocol::brand::env_names(haarness_protocol::SYSTEM_CONFIG_DIR_ENV)
+            {
+                command.env_remove(name);
+            }
+        }
+    }
     detach_from_caller(&mut command);
-    let mut child = command
-        .spawn()
-        .context("cannot start the Haarness server")?;
+    let mut child = command.spawn().context("cannot start the Pengby server")?;
     let deadline = Instant::now() + SERVER_START_WAIT;
     loop {
         if let Some(discovery) = discover_workspace_server(paths, workspace).await? {
@@ -15644,11 +15715,11 @@ async fn ensure_workspace_server_at(
                 .as_deref()
                 .and_then(|path| start_failure(path, &start_id))
                 .map_or_else(String::new, |reason| format!(": {reason}"));
-            anyhow::bail!("Haarness server exited during startup ({status}){reason}");
+            anyhow::bail!("Pengby server exited during startup ({status}){reason}");
         }
         if Instant::now() >= deadline {
             anyhow::bail!(
-                "Haarness server did not become ready within {} seconds",
+                "Pengby server did not become ready within {} seconds",
                 SERVER_START_WAIT.as_secs()
             );
         }
@@ -15945,8 +16016,8 @@ mod tests {
             super::marketplace_refresh_lines(&refresh),
             [
                 "team updated to commit 0123456789ab.",
-                "  Could not update kit: could not reach the repository. `haarness plugin update kit` tries again.",
-                "  Could not update docs: its folder is in use. `haarness plugin update docs` tries again.",
+                "  Could not update kit: could not reach the repository. `pengby plugin update kit` tries again.",
+                "  Could not update docs: its folder is in use. `pengby plugin update docs` tries again.",
             ]
         );
     }
@@ -15959,7 +16030,7 @@ mod tests {
     #[test]
     fn a_panic_on_a_server_with_a_queued_stderr_neither_waits_for_nor_loses_its_reader() {
         use std::io::Write as _;
-        if let Some(mode) = std::env::var_os("HAARNESS_PANIC_STDERR_PROBE") {
+        if let Some(mode) = haarness_protocol::brand::env_os("PENGBY_PANIC_STDERR_PROBE") {
             let (queue, _guard) = super::logs::stderr_queue(
                 std::io::stderr(),
                 super::logs::STDERR_QUEUE_LIMIT,
@@ -15988,7 +16059,7 @@ mod tests {
                     "tests::a_panic_on_a_server_with_a_queued_stderr_neither_waits_for_nor_loses_its_reader",
                     "--nocapture",
                 ])
-                .env("HAARNESS_PANIC_STDERR_PROBE", mode)
+                .envs(haarness_protocol::brand::env_pairs("PENGBY_PANIC_STDERR_PROBE", mode))
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
                 .spawn()
@@ -16063,7 +16134,7 @@ mod tests {
         for vars in cases {
             let env = |name: &str| vars.get(name).cloned();
             // Where the CLI itself reads it: the data folder's `Paths`, or
-            // the layout from HOME, HAARNESS_HOME and XDG_CONFIG_HOME.
+            // the layout from HOME, PENGBY_HOME and XDG_CONFIG_HOME.
             let expected = match env("HAARNESS_DATA_DIR") {
                 Some(data) => super::Paths::new(Some(Path::new(&data)))
                     .unwrap()
@@ -16184,7 +16255,7 @@ mod tests {
         };
         std::fs::write(
             memory.join("settings.json"),
-            r#"{"enabled": false, "summaryModel": "from a newer Haarness"}"#,
+            r#"{"enabled": false, "summaryModel": "from a newer Pengby"}"#,
         )
         .unwrap();
         assert_eq!(compose(), Ok(Some(false)));
@@ -16862,7 +16933,7 @@ mod tests {
     }
 
     /// Serve `runtime` in-process, so tests drive the same HTTP client
-    /// functions `haarness run` uses rather than a copy of them.
+    /// functions `pengby run` uses rather than a copy of them.
     /// Chats start in Auto; these cases watch what a person in Review sees.
     async fn in_review(client: &haarness_tui::api::ApiClient, chat: ThreadId) {
         client
@@ -17229,7 +17300,7 @@ mod tests {
             assert_eq!(
                 page,
                 format!(
-                    "The sign-in did not finish: {reason}\nYou can close this page and try again from Haarness.\n"
+                    "The sign-in did not finish: {reason}\nYou can close this page and try again from Pengby.\n"
                 ),
                 "{query}"
             );
@@ -17376,7 +17447,7 @@ mod tests {
             "{response}"
         );
         assert!(
-            response.ends_with("\r\n\r\nThe sign-in did not finish: Access was denied\nYou can close this page and try again from Haarness.\n"),
+            response.ends_with("\r\n\r\nThe sign-in did not finish: Access was denied\nYou can close this page and try again from Pengby.\n"),
             "{response}"
         );
     }
@@ -17607,7 +17678,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// `haarness mcp enable/disable` write back the entry as read, so the
+    /// `pengby mcp enable/disable` write back the entry as read, so the
     /// file keeps `${TOKEN}`; only what is sent to the server is resolved.
     #[test]
     fn mcp_json_write_back_keeps_references_and_resolves_only_for_the_server() {
@@ -17696,7 +17767,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// Two `haarness mcp add` at once against a TOML file both land: each
+    /// Two `pengby mcp add` at once against a TOML file both land: each
     /// save reads the file under the folder's lock and replaces it whole.
     /// The file keeps its permissions and a link to it stays a link.
     #[test]
@@ -18576,7 +18647,7 @@ request_timeout = 0
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// A record from 0.1.23 or older names no start time. When a Haarness
+    /// A record from 0.1.23 or older names no start time. When a Pengby
     /// process that started after it was written has its pid, its server has
     /// most likely ended and its port may be another program's: the token
     /// stays here.
@@ -18645,7 +18716,7 @@ request_timeout = 0
     }
 
     /// Nothing the local clients do (the launch Desktop, the terminal UI and
-    /// `haarness run` make, an open TUI finding its server again, `serve` over
+    /// `pengby run` make, an open TUI finding its server again, `serve` over
     /// a running server, `serve --stop`) sends the token of a server that has
     /// ended to its port, which another program may have by now.
     #[cfg(unix)]
@@ -20325,7 +20396,7 @@ request_timeout = 0
         assert_eq!(
             chosen(None, Some("nope/x")),
             Err(
-                "Provider nope is not available. `haarness providers` lists the ones you can use."
+                "Provider nope is not available. `pengby providers` lists the ones you can use."
                     .into()
             )
         );
@@ -20346,7 +20417,7 @@ request_timeout = 0
         let mut together = provider("togetherai", true, &["zai-org/GLM-5.1"]);
         together.name = "Together AI".into();
         let mut cloud = provider("haarness", false, &["openai/gpt-6-sol"]);
-        cloud.name = "Haarness Cloud".into();
+        cloud.name = "Pengby Cloud".into();
         let mut openai = provider("openai", false, &["gpt-5.6"]);
         openai.name = "OpenAI".into();
         let providers = [
@@ -20395,15 +20466,15 @@ request_timeout = 0
         );
         assert_eq!(
             chosen(Some("together"), Some("openai/gpt-5.6")),
-            Err("OpenAI is not connected. Connect it with `haarness auth login openai`, then run this again.".into())
+            Err("OpenAI is not connected. Connect it with `pengby auth login openai`, then run this again.".into())
         );
         assert_eq!(
             chosen(Some("openai"), None),
-            Err("OpenAI is not connected. Connect it with `haarness auth login openai`, then run this again.".into())
+            Err("OpenAI is not connected. Connect it with `pengby auth login openai`, then run this again.".into())
         );
         assert_eq!(
             chosen(None, Some("gpt-5.6")),
-            Err("OpenAI is not connected. Connect it with `haarness auth login openai`, then run this again.".into())
+            Err("OpenAI is not connected. Connect it with `pengby auth login openai`, then run this again.".into())
         );
         // Where the project points a provider away from its saved key's
         // address, the refusal says so.
@@ -20414,7 +20485,7 @@ request_timeout = 0
         assert_eq!(
             requested_run_model(Some("openai"), None, &providers, &withheld)
                 .map_err(|error| error.to_string()),
-            Err("OpenAI is not connected here: the saved key is for https://a.example/v1, so it was not sent to https://b.example/v1. Connect it with `haarness auth login openai` in this project, then run this again.".into())
+            Err("OpenAI is not connected here: the saved key is for https://a.example/v1, so it was not sent to https://b.example/v1. Connect it with `pengby auth login openai` in this project, then run this again.".into())
         );
         assert_eq!(
             requested_run_model(
@@ -20427,15 +20498,21 @@ request_timeout = 0
                 &BTreeMap::new(),
             )
             .map_err(|error| error.to_string()),
-            Err("Haarness Cloud is not connected. Sign in with `haarness login`, then run this again.".into())
+            Err(
+                "Pengby Cloud is not connected. Sign in with `pengby login`, then run this again."
+                    .into()
+            )
         );
         assert_eq!(
             chosen(None, Some("haarness-cloud/openai/gpt-6-sol")),
-            Err("Haarness Cloud is not connected. Sign in with `haarness login`, then run this again.".into())
+            Err(
+                "Pengby Cloud is not connected. Sign in with `pengby login`, then run this again."
+                    .into()
+            )
         );
     }
 
-    /// A run's automatic model passes over a Haarness Cloud account that
+    /// A run's automatic model passes over a Pengby Cloud account that
     /// cannot pay for another connected provider, asks about billing only
     /// when the choice depends on it, and keeps Cloud when nothing else can
     /// answer.
@@ -24456,7 +24533,7 @@ request_timeout = 0
         let error = super::end_run_work(&client, &mut work).await.unwrap_err();
         assert_eq!(
             error.to_string(),
-            "The server is older than this haarness and cannot stop a scheduled run's work, so it was left running: subagent \u{201c}Background check\u{201d}."
+            "The server is older than this pengby and cannot stop a scheduled run's work, so it was left running: subagent \u{201c}Background check\u{201d}."
         );
         assert_eq!(client.background_tasks(thread).await.unwrap().len(), 1);
         client

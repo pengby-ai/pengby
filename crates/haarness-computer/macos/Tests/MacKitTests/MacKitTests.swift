@@ -99,15 +99,15 @@ final class MacKitTests: XCTestCase {
     }
 
     func testBarTextKeepsEnglishForMissingOrUnsafeWords() {
-        let text = BarText(["usingApp": "Haarness verwendet %@", "pause": "Pausieren", "stop": ""])
-        XCTAssertEqual(text.label(for: "Notizen"), "Haarness verwendet Notizen")
+        let text = BarText(["usingApp": "Pengby verwendet %@", "pause": "Pausieren", "stop": ""])
+        XCTAssertEqual(text.label(for: "Notizen"), "Pengby verwendet Notizen")
         XCTAssertEqual(text.pause, "Pausieren")
         XCTAssertEqual(text.stop, "Stop")
         XCTAssertEqual(BarText(["usingApp": "%@ %@"]).usingApp, BarText.english.usingApp)
         XCTAssertEqual(BarText(["usingApp": "no placeholder"]).usingApp, BarText.english.usingApp)
-        XCTAssertEqual(BarText(nil).label(for: nil), "Haarness is working on this Mac")
+        XCTAssertEqual(BarText(nil).label(for: nil), "Pengby is working on this Mac")
         // An app name with a percent sign is printed as it is.
-        XCTAssertEqual(BarText.english.label(for: "100%@ App"), "Haarness is working in 100%@ App")
+        XCTAssertEqual(BarText.english.label(for: "100%@ App"), "Pengby is working in 100%@ App")
     }
 
     func testPositionsAreTheVisiblePartOfAnElement() {

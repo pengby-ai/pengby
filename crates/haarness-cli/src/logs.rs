@@ -1,12 +1,12 @@
 //! A log level raised for a while, and logs packed to share.
 //!
-//! `haarness logs level debug --for 30m` writes a small control file in the
-//! data folder; every Haarness process using that folder (the TUI, the
+//! `pengby logs level debug --for 30m` writes a small control file in the
+//! data folder; every Pengby process using that folder (the TUI, the
 //! workspace servers behind it and Desktop, one-shot commands) reads it about
 //! every two seconds and swaps its log filter, so a running server logs more
 //! without a restart that would stop its turns. The level goes back by itself
-//! when the time is up; `--until-stopped` keeps it until `haarness logs level
-//! stop`. `haarness logs export` packs the log files into a zip with known
+//! when the time is up; `--until-stopped` keeps it until `pengby logs level
+//! stop`. `pengby logs export` packs the log files into a zip with known
 //! secret shapes removed.
 
 use std::{
@@ -22,7 +22,7 @@ use chrono::{DateTime, Local, Utc};
 use serde::{Deserialize, Serialize};
 use tracing_subscriber::{EnvFilter, Registry, filter::LevelFilter, reload};
 
-/// The levels a window can raise every Haarness crate to.
+/// The levels a window can raise every Pengby crate to.
 pub const LEVELS: [&str; 5] = ["trace", "debug", "info", "warn", "error"];
 /// How long a raised level lasts without `--for`.
 pub const DEFAULT_WINDOW: Duration = Duration::from_secs(30 * 60);
@@ -96,7 +96,7 @@ fn level_for(directives: &[(Option<&str>, LevelFilter)], target: &str) -> LevelF
         .unwrap_or(LevelFilter::ERROR)
 }
 
-/// A process's filter raised to `level` for Haarness's own `targets`: its
+/// A process's filter raised to `level` for Pengby's own `targets`: its
 /// own directives, with each target that logs less than `level` raised. A
 /// target the process already logs at that level or more keeps its level,
 /// as do directives for other crates (`hyper=trace`). None when no target
@@ -136,7 +136,7 @@ fn raised_directives(base: &str, level: &str, targets: &[&str]) -> Option<String
 }
 
 /// Swaps the log filters of this process whenever the control file asks for
-/// a level louder than its own for Haarness's `targets`, and back to `base`
+/// a level louder than its own for Pengby's `targets`, and back to `base`
 /// (the filter the process started with, from `directives`) once no such
 /// window is in force. Runs for the life of the process.
 pub fn watch(
@@ -271,7 +271,7 @@ fn level_status(data: &Path, now: DateTime<Utc>) -> LevelStatus {
     }
 }
 
-/// `haarness logs level [LEVEL|stop] [--for D | --until-stopped] [--json]`.
+/// `pengby logs level [LEVEL|stop] [--for D | --until-stopped] [--json]`.
 pub fn level_command(
     data: &Path,
     level: Option<&str>,
@@ -364,18 +364,18 @@ pub fn level_command(
     }
     match until {
         Some(until) => println!(
-            "{level} until {} (running Haarness processes follow within about 2 seconds)",
+            "{level} until {} (running Pengby processes follow within about 2 seconds)",
             until.with_timezone(&Local).format("%H:%M:%S")
         ),
         None => println!(
-            "{level} until `haarness logs level stop` (running Haarness processes follow within about 2 seconds)"
+            "{level} until `pengby logs level stop` (running Pengby processes follow within about 2 seconds)"
         ),
     }
     println!("A process that already logs at {level} or more keeps its own level.");
     Ok(())
 }
 
-/// Known secret shapes removed from one log line, as Haarness's own log
+/// Known secret shapes removed from one log line, as Pengby's own log
 /// lines and hook output get them.
 fn scrub(line: &str) -> String {
     haarness_core::redact::text(&haarness_core::redact::urls_in(&without_private_keys(line)))
@@ -441,7 +441,7 @@ fn starts_log_line(line: &str) -> bool {
 /// The most lines a private key block whose end is missing swallows.
 const KEY_LINES: usize = 100;
 
-/// `haarness logs export [--output PATH] [--full] [--json]`.
+/// `pengby logs export [--output PATH] [--full] [--json]`.
 pub fn export_command(data: &Path, output: Option<PathBuf>, full: bool, json: bool) -> Result<()> {
     let logs = data.join("logs");
     let mut files = fs::read_dir(&logs)
@@ -457,7 +457,7 @@ pub fn export_command(data: &Path, output: Option<PathBuf>, full: bool, json: bo
     files.sort_by(|a, b| b.0.file_name().cmp(&a.0.file_name()));
     let output = output.unwrap_or_else(|| {
         PathBuf::from(format!(
-            "haarness-logs-{}.zip",
+            "pengby-logs-{}.zip",
             Local::now().format("%Y%m%d-%H%M%S")
         ))
     });
@@ -568,7 +568,7 @@ fn export(files: &[(PathBuf, u64)], output: &Path, full: bool) -> Result<(usize,
     }
     zip.start_file("README.txt", options)?;
     let mut readme = format!(
-        "Haarness logs exported {} by haarness {}.\n\n",
+        "Pengby logs exported {} by pengby {}.\n\n",
         Local::now().to_rfc3339(),
         env!("CARGO_PKG_VERSION")
     );
@@ -717,7 +717,7 @@ impl std::io::Write for &StderrQueue {
         let skipped = state.skipped.swap(0, Ordering::AcqRel);
         if skipped > 0 {
             let notice = format!(
-                "haarness: {skipped} log lines were left out here while this output was not read; {} has them all\n",
+                "pengby: {skipped} log lines were left out here while this output was not read; {} has them all\n",
                 state.logs
             );
             state.queued.fetch_add(notice.len(), Ordering::AcqRel);
@@ -913,7 +913,7 @@ mod tests {
     }
 
     /// The targets these tests' events have.
-    const TEST_TARGETS: &[&str] = &["haarness"];
+    const TEST_TARGETS: &[&str] = &["pengby"];
 
     #[test]
     fn a_raised_level_reaches_haarness_past_a_louder_directive_for_another_crate() {
@@ -1136,7 +1136,7 @@ mod tests {
         let notice = lines[kept];
         assert!(notice.ends_with("/data/logs has them all"), "{notice}");
         let skipped: usize = notice
-            .trim_start_matches("haarness: ")
+            .trim_start_matches("pengby: ")
             .split(' ')
             .next()
             .unwrap()

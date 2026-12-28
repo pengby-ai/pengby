@@ -142,15 +142,15 @@ async fn invoke(config: &StatusLineConfig, context: &Context) -> Result<String, 
         }
     };
     command
-        .env(
-            "HAARNESS_STATUS_CONTEXT",
+        .envs(haarness_protocol::brand::env_pairs(
+            "PENGBY_STATUS_CONTEXT",
             String::from_utf8_lossy(&input).as_ref(),
-        )
+        ))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    // In a process group of its own, like every program Haarness starts for someone else's code.
+    // In a process group of its own, like every program Pengby starts for someone else's code.
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command.spawn().map_err(|error| error.to_string())?;

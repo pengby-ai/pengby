@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from e2e_tmux import pane_command  # noqa: E402
 
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 EVIDENCE = Path(os.environ.get("TUI_NAVIGATION_EVIDENCE", "/tmp/haarness-tui-navigation"))
 EVIDENCE.mkdir(parents=True, exist_ok=True)
 SOCKET = f"haarness-navigation-{os.getpid()}"
@@ -282,7 +282,7 @@ with tempfile.TemporaryDirectory(prefix="haarness-navigation-") as directory:
             config.parent.mkdir(parents=True, exist_ok=True)
             config.write_text(base + f'\n[tui]\ntheme = "haarness"\nvariant = "{variant}"\nbackground_mode = "theme"\nlanguage = "{language}"\n')
             tmux("respawn-pane", "-k", "-t", session, tui)
-            until(lambda: "haarness" in pane().replace(" ", ""), f"TUI did not reopen ({name})")
+            until(lambda: "pengby" in pane().replace(" ", ""), f"TUI did not reopen ({name})")
             time.sleep(1)
             keys("C-l")
             until(lambda: len([line for line in pane().splitlines() if "Echo 1" in line]) >= 5, f"the session list did not open ({name})")
@@ -290,7 +290,7 @@ with tempfile.TemporaryDirectory(prefix="haarness-navigation-") as directory:
             keys("Escape")
         config.write_text(base)
         tmux("respawn-pane", "-k", "-t", session, tui)
-        until(lambda: "haarness" in pane().replace(" ", ""), "TUI did not reopen in English")
+        until(lambda: "pengby" in pane().replace(" ", ""), "TUI did not reopen in English")
         time.sleep(1)
 
         # Answered elsewhere (here: through the API), a chat goes back to its place.
@@ -309,7 +309,7 @@ with tempfile.TemporaryDirectory(prefix="haarness-navigation-") as directory:
 
         # A person's own shortcut on a new default's key wins without a word;
         # what really did not apply is named once at launch, by its label;
-        # what a newer Haarness left in tui-state.toml is neither named nor lost.
+        # what a newer Pengby left in tui-state.toml is neither named nor lost.
         state = root / "data" / "config" / "tui-state.toml"
 
         def notice():
@@ -355,7 +355,7 @@ with tempfile.TemporaryDirectory(prefix="haarness-navigation-") as directory:
         assert notice() == "frobnicate", notice()
         screen("shortcuts-settled")
         config.write_text(base)
-        checks.append("A shortcut from config.toml wins over a new default quietly; what did not apply is named by label, /keybinds settles it, keeps a newer Haarness's entry and saves only the change")
+        checks.append("A shortcut from config.toml wins over a new default quietly; what did not apply is named by label, /keybinds settles it, keeps a newer Pengby's entry and saves only the change")
 
         # A chat whose history cannot be read, through a proxy that fails that
         # one read: the TUI stays where it was, its draft too, and the other

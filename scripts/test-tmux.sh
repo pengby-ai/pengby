@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
+. "$(dirname "$0")/e2e_env.sh"
 
-binary=${HAARNESS_BIN:-"$PWD/target/debug/haarness"}
+binary=${HAARNESS_BIN:-"$PWD/target/debug/pengby"}
 session="haarness-e2e-$$"
 # The gate checks what a local truecolor UTF-8 terminal renders, so it sets
 # that environment instead of inheriting the caller's: without COLORTERM
@@ -146,7 +147,7 @@ printf -- '[dark]\nbg = "#102030"\n' > "$test_root/config/themes/e2e.toml"
 # prompt flow, so tighten via config exactly as a cautious user would, in
 # Review (chats otherwise start in Auto, where the reviewer answers).
 printf -- '[defaults]\napproval_mode = "review"\n[permissions]\nbash = "ask"\nwrite = "ask"\n' > "$test_root/config/config.toml"
-# Haarness-owned command fixture; Claude Code project settings are never imported.
+# Pengby-owned command fixture; Claude Code project settings are never imported.
 mkdir -p "$test_root/ws/.haarness/commands"
 printf -- '---\ndescription: Greet someone\nargument-hint: "[name]"\n---\nSay hello to $ARGUMENTS with enthusiasm.\n' > "$test_root/ws/.haarness/commands/hello.md"
 printf -- '{"permission":{"bash":{"rm *":"deny"}}}\n' > "$test_root/ws/haarness.json"
@@ -165,7 +166,7 @@ env HAARNESS_DATA_DIR="$test_root" "$binary" plugin install demo@fixture-market 
 # change so `/diff git`, `/diff branch`, and `/diff last` exercise distinct
 # sources through the running server and terminal UI.
 git -C "$test_root/ws" init -q
-git -C "$test_root/ws" config user.name "Haarness E2E"
+git -C "$test_root/ws" config user.name "Pengby E2E"
 git -C "$test_root/ws" config user.email "haarness-e2e@example.invalid"
 git -C "$test_root/ws" add .
 git -C "$test_root/ws" commit -qm "fixture baseline"
@@ -191,13 +192,13 @@ tmux new-session -d -x 100 -y 30 -s "$session" "$pane_env HAARNESS_DATA_DIR='$te
 attempt=0
 while [ "$attempt" -lt 80 ]; do
   pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
-  echo "$pane" | grep -q "h a a r n e s s" && break
+  echo "$pane" | grep -q "p e n g b y" && break
   attempt=$((attempt + 1))
   sleep 0.1
 done
-if ! echo "$pane" | grep -q "h a a r n e s s"; then
+if ! echo "$pane" | grep -q "p e n g b y"; then
   echo "$pane" >&2
-  echo "TUI did not render the Haarness header" >&2
+  echo "TUI did not render the Pengby header" >&2
   exit 1
 fi
 # Home screen: the masthead settles onto the composer and carries the key
@@ -207,7 +208,7 @@ if ! echo "$pane" | grep -q "/ commands" || echo "$pane" | grep -q "ctrl+o tasks
   echo "Home screen key legend did not render" >&2
   exit 1
 fi
-if ! echo "$pane" | grep -q "h a a r n e s s" || ! echo "$pane" | grep -Eq "v[0-9]+\.[0-9]+\.[0-9]+"; then
+if ! echo "$pane" | grep -q "p e n g b y" || ! echo "$pane" | grep -Eq "v[0-9]+\.[0-9]+\.[0-9]+"; then
   echo "$pane" >&2
   echo "Home screen identity line did not render" >&2
   exit 1
@@ -226,7 +227,7 @@ if echo "$styled_pane" | grep -q "48;2;0;0;255m"; then
   exit 1
 fi
 
-# Agent cycling follows Haarness: Tab advances and the terminal's real
+# Agent cycling follows Pengby: Tab advances and the terminal's real
 # back-tab sequence (Shift+Tab) returns to the previous agent.
 tmux send-keys -t "$session":0.0 Tab
 attempt=0
@@ -282,7 +283,7 @@ if ! echo "$suspend_pane" | grep -q "/ commands"; then
 fi
 suspend_pgid="$(ps -o tpgid= -p "$suspend_shell_pid" 2>/dev/null | tr -d ' ')"
 if [ -z "$suspend_pgid" ] || [ "$suspend_pgid" = "$suspend_shell_pid" ]; then
-  echo "Could not resolve the foreground Haarness job for Ctrl+Z testing" >&2
+  echo "Could not resolve the foreground Pengby job for Ctrl+Z testing" >&2
   exit 1
 fi
 tmux send-keys -t "$suspend_target" C-z
@@ -299,7 +300,7 @@ done
 case "$suspend_state" in
   T*) ;;
   *)
-    echo "Ctrl+Z did not stop the Haarness process group (state=$suspend_state)" >&2
+    echo "Ctrl+Z did not stop the Pengby process group (state=$suspend_state)" >&2
     exit 1
     ;;
 esac
@@ -327,7 +328,7 @@ while [ "$attempt" -lt 100 ]; do
 done
 if ! echo "$suspend_pane" | grep -q "Echo: suspend resumed"; then
   echo "$suspend_pane" >&2
-  echo "Haarness did not redraw and accept input after fg" >&2
+  echo "Pengby did not redraw and accept input after fg" >&2
   exit 1
 fi
 tmux send-keys -t "$suspend_target" C-c C-c
@@ -339,7 +340,7 @@ while [ "$attempt" -lt 50 ]; do
   sleep 0.1
 done
 if [ "$shell_tpgid" != "$suspend_shell_pid" ]; then
-  echo "Haarness did not return control to the interactive shell on exit" >&2
+  echo "Pengby did not return control to the interactive shell on exit" >&2
   exit 1
 fi
 tmux send-keys -l -t "$suspend_target" "printf 'SUSPEND_SHELL_OK\\n'"
@@ -348,7 +349,7 @@ sleep 0.2
 suspend_pane="$(tmux capture-pane -p -t "$suspend_target" 2>/dev/null || true)"
 if ! echo "$suspend_pane" | grep -q "SUSPEND_SHELL_OK"; then
   echo "$suspend_pane" >&2
-  echo "Terminal state was not usable after Haarness exited" >&2
+  echo "Terminal state was not usable after Pengby exited" >&2
   exit 1
 fi
 tmux kill-window -t "$suspend_target"
@@ -926,7 +927,7 @@ if ! echo "$pane" | grep -q "Copied selection"; then
 fi
 
 # Preserve the provider's semantic stream order in the actual terminal: prose
-# introducing a tool must render above that tool, matching Haarness's
+# introducing a tool must render above that tool, matching Pengby's
 # text-start/tool-start part ordering. This also protects reopened transcripts
 # because the runtime now persists the same boundary order.
 tmux send-keys -l -t "$session":0.0 ' !preface grep {"pattern":"haarness","path":"README.md"}'
@@ -1037,7 +1038,7 @@ fi
 tmux send-keys -t "$session":0.0 Escape
 tmux send-keys -t "$session":0.0 C-u
 
-# Haarness parity: one Ctrl+C clears a non-empty draft, does not interrupt or
+# Pengby parity: one Ctrl+C clears a non-empty draft, does not interrupt or
 # quit, and says in the status line how to bring it back. Ambient feedback
 # never pops a card.
 tmux send-keys -l -t "$session":0.0 'clear this draft once'
@@ -1949,7 +1950,7 @@ fi
 # repeats it over the conversation, and the prompt below it says how to type.
 sleep 0.5
 pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
-if echo "$pane" | grep -q "Haarness needs approval" \
+if echo "$pane" | grep -q "Pengby needs approval" \
   || ! echo "$pane" | grep -q "Answer the approval above"; then
   echo "$pane" >&2
   echo "An approval toast covered the conversation while the card was visible" >&2
@@ -1961,7 +1962,7 @@ tmux send-keys -t "$session":0.0 "a"
 attempt=0
 while [ "$attempt" -lt 40 ]; do
   pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
-  echo "$pane" | grep -q "until the Haarness server stops" && break
+  echo "$pane" | grep -q "until the Pengby server stops" && break
   attempt=$((attempt + 1))
   sleep 0.1
 done
@@ -1982,8 +1983,8 @@ while [ "$attempt" -lt 60 ]; do
     && echo "$pane" | grep -Eq "[Gg]eneral.*bash.*[0-9]+ tools?" \
     && echo "$pane" | grep -q "running in background" \
     && ! echo "$pane" | grep -Eq "needs approval|waiting for approval|Run a shell command: sleep" \
-    && ! echo "$pane" | grep -q "until the Haarness server stops" \
-    && ! echo "$pane" | grep -q "Haarness needs approval" \
+    && ! echo "$pane" | grep -q "until the Pengby server stops" \
+    && ! echo "$pane" | grep -q "Pengby needs approval" \
     && break
   attempt=$((attempt + 1))
   sleep 0.1
@@ -1993,8 +1994,8 @@ if ! echo "$pane" | grep -q "▾ agents" \
   || ! echo "$pane" | grep -Eq "[Gg]eneral.*bash.*[0-9]+ tools?" \
   || ! echo "$pane" | grep -q "running in background" \
   || echo "$pane" | grep -Eq "needs approval|waiting for approval|Run a shell command: sleep" \
-  || echo "$pane" | grep -q "until the Haarness server stops" \
-  || echo "$pane" | grep -q "Haarness needs approval"; then
+  || echo "$pane" | grep -q "until the Pengby server stops" \
+  || echo "$pane" | grep -q "Pengby needs approval"; then
   echo "$pane" >&2
   echo "Live child rows did not settle after the permission resolution" >&2
   exit 1
@@ -2356,7 +2357,7 @@ if ! echo "$pane" | grep -q "Echo: inspect pdf"; then
   exit 1
 fi
 if [ "${HAARNESS_TMUX_MEDIA_ONLY:-0}" = "1" ]; then
-  echo "Haarness tmux media e2e passed"
+  echo "Pengby tmux media e2e passed"
   exit 0
 fi
 
@@ -2372,10 +2373,10 @@ while [ "$attempt" -lt 80 ]; do
 done
 if ! echo "$pane" | grep -q "Say hello to world with enthusiasm"; then
   echo "$pane" >&2
-  echo "Haarness project command did not expand" >&2
+  echo "Pengby project command did not expand" >&2
   exit 1
 fi
-# The Haarness permission rule blocks rm without prompting.
+# The Pengby permission rule blocks rm without prompting.
 tmux send-keys -t "$session":0.0 C-u
 tmux send-keys -l -t "$session":0.0 ' !tool bash {"command":"rm -rf /tmp/haarness-e2e-shouldnotexist"}'
 tmux send-keys -t "$session":0.0 Enter
@@ -2388,7 +2389,7 @@ while [ "$attempt" -lt 80 ]; do
 done
 if ! echo "$pane" | grep -q "configured policy"; then
   echo "$pane" >&2
-  echo "Haarness permission deny rule was not enforced" >&2
+  echo "Pengby permission deny rule was not enforced" >&2
   exit 1
 fi
 
@@ -2427,11 +2428,11 @@ tmux new-session -d -x 100 -y 30 -s "$session" "$pane_env HAARNESS_DATA_DIR='$te
 attempt=0
 while [ "$attempt" -lt 100 ]; do
   pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
-  echo "$pane" | grep -q "h a a r n e s s" && echo "$pane" | grep -Eq "v[0-9]+\.[0-9]+\.[0-9]+" && break
+  echo "$pane" | grep -q "p e n g b y" && echo "$pane" | grep -Eq "v[0-9]+\.[0-9]+\.[0-9]+" && break
   attempt=$((attempt + 1))
   sleep 0.1
 done
-if ! echo "$pane" | grep -q "h a a r n e s s" || ! echo "$pane" | grep -Eq "v[0-9]+\.[0-9]+\.[0-9]+"; then
+if ! echo "$pane" | grep -q "p e n g b y" || ! echo "$pane" | grep -Eq "v[0-9]+\.[0-9]+\.[0-9]+"; then
   echo "$pane" >&2
   echo "Plain reopening did not render a fresh home session" >&2
   exit 1
@@ -2485,17 +2486,17 @@ tmux send-keys -t "$session":0.0 Enter
 attempt=0
 while [ "$attempt" -lt 80 ]; do
   pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
-  echo "$pane" | grep -q "h a a r n e s s" && echo "$pane" | grep -q "Haarness finished:" && break
+  echo "$pane" | grep -q "p e n g b y" && echo "$pane" | grep -q "Pengby finished:" && break
   attempt=$((attempt + 1))
   sleep 0.05
 done
-if ! echo "$pane" | grep -q "h a a r n e s s" || ! echo "$pane" | grep -q "Haarness finished:"; then
+if ! echo "$pane" | grep -q "p e n g b y" || ! echo "$pane" | grep -q "Pengby finished:"; then
   echo "$pane" >&2
   echo "/new hid the detached turn's background completion" >&2
   exit 1
 fi
 
-# Haarness app-exit parity: Ctrl+D exits once from an empty composer even while
+# Pengby app-exit parity: Ctrl+D exits once from an empty composer even while
 # a task is streaming. It must not be swallowed as delete-forward, and the
 # persistent server must finish the turn so --continue can reattach later.
 tmux send-keys -l -t "$session":0.0 '::mdslow'

@@ -22,7 +22,7 @@ function billing(): BillingState {
   return state();
 }
 
-/** Providers on this computer whose account cannot pay now: Haarness Cloud,
+/** Providers on this computer whose account cannot pay now: Pengby Cloud,
  * while the signed-in account has no credit that can pay. A remote server's
  * Cloud provider is its own account's, which this one says nothing about.
  * Follows billing, so a trial started in the browser puts Cloud back. */

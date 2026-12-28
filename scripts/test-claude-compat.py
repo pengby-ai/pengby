@@ -7,13 +7,13 @@ import json, os, pathlib, subprocess, tempfile, urllib.request, urllib.error, sy
 import e2e_scratch
 from e2e_env import clean_env
 repo=pathlib.Path(__file__).resolve().parents[1]
-# Resolved: Haarness names a project by its real path, and macOS reaches the
+# Resolved: Pengby names a project by its real path, and macOS reaches the
 # temporary folder through a link (/var is /private/var).
 root=pathlib.Path(tempfile.mkdtemp(prefix='haarness-claude-compat-')).resolve()
 workspace=root/'workspace';workspace.mkdir();state=root/'state';home=root/'home';home.mkdir()
 env=clean_env()
 env.update(HAARNESS_DATA_DIR=str(state),HAARNESS_HOME=str(home),HOME=str(home),HAARNESS_TEST_PROVIDER='1',HAARNESS_DEFAULT_PROVIDER='echo',HAARNESS_DEFAULT_MODEL='echo-1')
-binary=os.environ.get('HAARNESS_BIN',str(repo/'target/debug/haarness'))
+binary=os.environ.get('HAARNESS_BIN',str(repo/'target/debug/pengby'))
 results={};connection={}
 def write(path,content):path.parent.mkdir(parents=True,exist_ok=True);path.write_text(content)
 def cli(*args,timeout=60):
@@ -139,7 +139,7 @@ try:
   check('manifest-free public plugin skills qualified','plugin-dev:plugin-structure' in skills)
   response=api('/manage/assets',{'kind':'skill','action':'customize','name':'Plugin Structure','scope':'local','description':'Edited structure','instructions':'EDITED_PUBLIC_SKILL'})
   check('public legacy skill customize',not response.get('http'),response)
- print('Haarness plugin compatibility E2E passed.',flush=True)
+ print('Pengby plugin compatibility E2E passed.',flush=True)
 finally:
  print('Server cleanup:',cli('serve','--stop')['code'],flush=True)
  for folder in [odd,odd_snippet]:

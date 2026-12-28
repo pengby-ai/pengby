@@ -9,13 +9,13 @@ outputs, one per line. Then the model loads
 the `quiet` skill, whose inline command and fenced block would each ask: no card appears, the turn
 ends, and the skill's text names each command in a note instead of its output, so nothing ran.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-skill-blocks-tmux.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-skill-blocks-tmux.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import json, os, pathlib, subprocess, tempfile, time, urllib.request, uuid
 import e2e_scratch, e2e_tmux
 
-binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/haarness')).resolve()
+binary = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 root = pathlib.Path(tempfile.mkdtemp(prefix='haarness-skill-blocks-', dir=os.environ.get('HAARNESS_E2E_DIR'))).resolve()
 project = root/'project'; state = root/'state'; home = root/'home'
 for folder in (project/'.haarness/commands', project/'.haarness/skills/quiet', state, home):

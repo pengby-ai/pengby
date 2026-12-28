@@ -21,7 +21,7 @@ impl Fixture {
         Self { root, workspaces }
     }
     fn command(&self, workspace: &Path, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_haarness"))
+        Command::new(env!("CARGO_BIN_EXE_pengby"))
             .args([
                 "--data-dir",
                 self.root.to_str().unwrap(),
@@ -257,7 +257,7 @@ fn exercise_tui(fixture: &Fixture, base: &str, token: &str) {
             "HAARNESS_TEST_PROVIDER=1",
             "HAARNESS_DEFAULT_PROVIDER=echo",
             "HAARNESS_DEFAULT_MODEL=echo-1",
-            env!("CARGO_BIN_EXE_haarness"),
+            env!("CARGO_BIN_EXE_pengby"),
             "--workspace",
             fixture.workspaces[0].to_str().unwrap(),
             "attach",

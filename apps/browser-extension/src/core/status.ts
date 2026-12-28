@@ -1,5 +1,5 @@
 /**
- * The connection to Haarness as the user sees it, and how often to retry it.
+ * The connection to Pengby as the user sees it, and how often to retry it.
  */
 
 export type Connection =
@@ -44,5 +44,5 @@ export function reconnectDelay(watching: boolean, attempt: number): number {
   return Math.min(60_000, 1_000 * 2 ** Math.min(attempt, 6));
 }
 
-/** Failed attempts after which the popup suggests that Chrome's policy may block Haarness. */
+/** Failed attempts after which the popup suggests that Chrome's policy may block Pengby. */
 export const MANAGED_HINT_AFTER = 3;

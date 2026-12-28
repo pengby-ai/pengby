@@ -12,12 +12,12 @@ export type ScreenshotListing =
       items: { name: string; modified: number; thumbnail: string }[];
     };
 export interface ProjectLocation {
-  /** A Haarness Cloud workspace's ID. */
+  /** A Pengby Cloud workspace's ID. */
   cloudWorkspace?: string;
   cloudAccount?: string;
   cloudApiUrl?: string;
   remoteWorkspace?: string;
-  /** Another of your computers, opened through Haarness Cloud's relay: its
+  /** Another of your computers, opened through Pengby Cloud's relay: its
    * Cloud host id. `remoteWorkspace` names the folder there. */
   remoteHost?: string;
   project?: { id: string; name: string; root: string; git: boolean };
@@ -72,11 +72,11 @@ export interface Preferences {
    * of the character the layout composes; macOS only, off by default. */
   terminalOptionAsMeta: "off" | "left" | "both";
   shortcuts: Record<string, string>;
-  /** Shows and hides Haarness from any app; off by default. */
+  /** Shows and hides Pengby from any app; off by default. */
   globalShortcut: GlobalShortcut;
   language: string;
   /** Downloads a newer version in the background, ready to install on
-   * restart; on by default. Off, Haarness still checks and says so. */
+   * restart; on by default. Off, Pengby still checks and says so. */
   autoUpdate: boolean;
 }
 export type ThinkingDisplay = "compact" | "show" | "hide";
@@ -271,12 +271,12 @@ export interface SavedServer {
   id: string;
   label: string;
   url?: string;
-  /** Haarness Cloud workspaces of one account, derived from saved locations. */
+  /** Pengby Cloud workspaces of one account, derived from saved locations. */
   cloud?: boolean;
-  /** Another of your computers, opened through Haarness Cloud: its host id. */
+  /** Another of your computers, opened through Pengby Cloud: its host id. */
   host?: string;
 }
-/** One of your other computers, as the account lists it (`haarness remote enable`). */
+/** One of your other computers, as the account lists it (`pengby remote enable`). */
 export interface Computer {
   id: string;
   name: string;
@@ -424,7 +424,7 @@ export interface Bridge {
     label?: string;
     trust?: boolean;
     recent?: string;
-    /** From a haarness:// link: an unsaved folder is confirmed and opens untrusted. */
+    /** From a pengby:// link: an unsaved folder is confirmed and opens untrusted. */
     deepLink?: boolean;
     /** The chat home ("This computer"), created when it is missing. */
     chatHome?: boolean;
@@ -501,9 +501,9 @@ export interface Bridge {
   openArchive(): Promise<unknown | null>;
   pick(kind: "file" | "directory"): Promise<string | null>;
   openExternal(url: string): Promise<void>;
-  /** Runs `haarness browser setup|status --json` on this computer. */
+  /** Runs `pengby browser setup|status --json` on this computer. */
   chromeSetup(action: "setup" | "status"): Promise<import("./chrome").ChromeSetupInfo>;
-  /** Shows the unpacked Haarness for Chrome folder the last report named. */
+  /** Shows the unpacked Pengby for Chrome folder the last report named. */
   chromeReveal(): Promise<void>;
   /** The raised log level on this computer, or Detailed logging turned on or off. */
   logLevel(action: "status" | "detail-on" | "detail-off"): Promise<import("./diagnostics").LogLevelStatus>;

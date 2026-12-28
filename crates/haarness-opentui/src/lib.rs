@@ -47,26 +47,27 @@ pub enum OpenTuiError {
     Initialization,
 }
 
-/// Haarness's cache folder, resolved as the CLI resolves it:
-/// `HAARNESS_DATA_DIR` or `HAARNESS_HOME` keep everything under one folder,
-/// then `XDG_CACHE_HOME`, then `~/.cache/haarness`.
+/// Pengby's cache folder, resolved as the CLI resolves it:
+/// `PENGBY_DATA_DIR` or `PENGBY_HOME` keep everything under one folder,
+/// then `XDG_CACHE_HOME`, then `~/.cache/pengby`.
 fn cache_root() -> Option<PathBuf> {
     let absolute = |key| {
         std::env::var_os(key)
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
     };
-    if let Some(root) = std::env::var_os("HAARNESS_DATA_DIR")
+    if let Some(root) = haarness_protocol::brand::env_os("PENGBY_DATA_DIR")
         .filter(|root| !root.is_empty())
         .map(PathBuf::from)
-        .or_else(|| absolute("HAARNESS_HOME"))
+        .or_else(|| absolute("PENGBY_HOME"))
     {
         return Some(root.join("cache"));
     }
     if let Some(root) = absolute("XDG_CACHE_HOME") {
-        return Some(root.join("haarness"));
+        return Some(haarness_protocol::brand::app_folder(&root));
     }
-    directories::BaseDirs::new().map(|dirs| dirs.home_dir().join(".cache/haarness"))
+    directories::BaseDirs::new()
+        .map(|dirs| haarness_protocol::brand::app_folder(&dirs.home_dir().join(".cache")))
 }
 
 pub fn extracted_library_path() -> Result<PathBuf, OpenTuiError> {
@@ -341,7 +342,7 @@ impl Renderer {
         if handle == 0 {
             return Err(OpenTuiError::Initialization);
         }
-        // Haarness draws its own input and nested-PTY cursors as cells. The
+        // Pengby draws its own input and nested-PTY cursors as cells. The
         // native renderer otherwise restores a visible white cursor at (1, 1)
         // after each frame, overriding TerminalGuard's initial cursor hide.
         unsafe { set_cursor(handle, 1, 1, false) };

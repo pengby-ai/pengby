@@ -124,12 +124,12 @@ export function ProjectHome() {
                 </h1>
                 <p>
                   {app.currentServer().cloud
-                    ? t("Start or open a workspace from your Haarness account.")
+                    ? t("Start or open a workspace from your Pengby account.")
                     : host()
                       ? t("Prompts, tools and terminals run on {computer}.", { computer: computer() })
                       : app.currentServer().url
-                        ? t("Choose the folder where Haarness should work on this server.")
-                        : t("Choose the folder where Haarness should work.")}
+                        ? t("Choose the folder where Pengby should work on this server.")
+                        : t("Choose the folder where Pengby should work.")}
                 </p>
               </>
             }

@@ -59,13 +59,13 @@ pub fn masthead(app: &App, width: usize, identity_in_panel: bool) -> Vec<Line> {
                 "/connect",
             ));
         } else if let Some(summary) = app.cloud_without_credits() {
-            // The same for a new Haarness account: every Cloud model refuses
+            // The same for a new Pengby account: every Cloud model refuses
             // its first prompt until the trial, a plan or credits come in.
             let language = app.language;
             lines.push(missing_line(
                 app,
                 width,
-                language.text("no Haarness Cloud credits"),
+                language.text("no Pengby Cloud credits"),
                 if summary.trial_available {
                     language.text("/billing to start the free trial or choose a plan")
                 } else {
@@ -165,7 +165,7 @@ fn heading(app: &App, width: usize, meta: &str) -> Line {
 /// spaced form. The plain form is the fallback for a narrow terminal or panel,
 /// where letter spacing would wrap.
 pub fn wordmark(available: usize) -> String {
-    let spaced = "haarness"
+    let spaced = "pengby"
         .chars()
         .map(|character| character.to_string())
         .collect::<Vec<_>>()
@@ -173,7 +173,7 @@ pub fn wordmark(available: usize) -> String {
     if available >= spaced.width() {
         spaced
     } else {
-        "haarness".to_owned()
+        "pengby".to_owned()
     }
 }
 
@@ -208,15 +208,15 @@ fn legend(app: &App, width: usize) -> Line {
     Line::new(spans)
 }
 
-/// A newer Haarness, and the command that installs it, where the eye lands
+/// A newer Pengby, and the command that installs it, where the eye lands
 /// before a first prompt. There is no slash command for it: updating
 /// replaces the program this screen runs in.
 fn update_line(app: &App, width: usize, version: &str) -> Line {
-    const COMMAND: &str = "haarness --update";
+    const COMMAND: &str = "pengby --update";
     let theme = &app.theme;
     let sentence = app
         .language
-        .format("Haarness {version} is available.", &[("version", version)]);
+        .format("Pengby {version} is available.", &[("version", version)]);
     let mut spans = vec![
         Span::new(" ".repeat(INSET), theme.muted),
         Span::new("↑ ", theme.accent).with_attributes(attr::BOLD),

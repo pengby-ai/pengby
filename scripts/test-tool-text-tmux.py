@@ -10,7 +10,7 @@ a right-to-left file name shows its direction mark as one code on its row.
 Pane captures, with their colours, go to TOOL_TEXT_EVIDENCE; TOOL_TEXT_THEME=light or dark draws
 them in that variant of the editorial theme.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-tool-text-tmux.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-tool-text-tmux.py
 Set HAARNESS_E2E_DIR to keep the run's state under a chosen folder.
 """
 import json
@@ -28,7 +28,7 @@ from e2e_env import clean_env  # noqa: E402
 from e2e_tmux import pane_command  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/haarness")).resolve()
+BINARY = Path(os.environ.get("HAARNESS_BIN", ROOT / "target/debug/pengby")).resolve()
 THEME = os.environ.get("TOOL_TEXT_THEME", "")
 SOCKET = f"haarness-tool-text-{os.getpid()}"
 SESSION = "text"

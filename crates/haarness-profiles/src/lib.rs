@@ -24,6 +24,8 @@ const MAX_EXPANDED: usize = 64 * 1024 * 1024;
 const MAX_MANIFEST: u64 = 2 * 1024 * 1024;
 const CONFIG_FILES: &[&str] = &[
     "config.toml",
+    "pengby.json",
+    "pengby.jsonc",
     "haarness.json",
     "haarness.jsonc",
     "opencode.json",
@@ -47,7 +49,7 @@ const CONFIG_DIRS: &[&str] = &[
     "themes",
     "extensions",
 ];
-const PROJECT_DIRS: &[&str] = &[".haarness", ".agents", ".opencode"];
+const PROJECT_DIRS: &[&str] = &[".pengby", ".haarness", ".agents", ".opencode"];
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -228,7 +230,9 @@ fn allowed(path: &str, scope: Scope) -> bool {
         return CONFIG_FILES.contains(&path)
             || path.split_once('/').is_some_and(|(first, rest)| {
                 PROJECT_DIRS.contains(&first)
-                    && (config_path(rest) || (first == ".haarness" && rest.starts_with("plugins/")))
+                    && (config_path(rest)
+                        || (matches!(first, ".pengby" | ".haarness")
+                            && rest.starts_with("plugins/")))
             });
     }
     false
@@ -280,7 +284,10 @@ impl Archive {
             serde_json::from_slice(&data).context("invalid profile manifest")?
         };
         ensure!(
-            manifest.format == "haarness.profile" && manifest.version == 1,
+            matches!(
+                manifest.format.as_str(),
+                "haarness.profile" | "pengby.profile"
+            ) && manifest.version == 1,
             "unsupported profile format/version"
         );
         validate_name(&manifest.name)?;
@@ -687,7 +694,10 @@ impl Archive {
 fn is_machine_settings(path: &str) -> bool {
     matches!(
         path,
-        "global/config/haarness.json" | "global/config/haarness.jsonc"
+        "global/config/pengby.json"
+            | "global/config/pengby.jsonc"
+            | "global/config/haarness.json"
+            | "global/config/haarness.jsonc"
     )
 }
 

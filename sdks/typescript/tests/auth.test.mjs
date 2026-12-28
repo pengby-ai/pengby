@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { Haarness, authorizationHeaders } from "../dist/index.js";
+import { Pengby, authorizationHeaders } from "../dist/index.js";
 
 test("server credentials encode UTF-8, default usernames, and reject ambiguous usernames", () => {
   assert.deepEqual(authorizationHeaders({type:"none"}), {});
@@ -32,7 +32,7 @@ test("explicit anonymous and password connections override ambient bearer creden
       {auth:{type:"basic",username:"sam",password:"secret"}},
       {token:"legacy"},
     ]) {
-      const client=new Haarness({baseUrl,...options});
+      const client=new Pengby({baseUrl,...options});
       try {await client.info();} finally {client.close();}
     }
     assert.deepEqual(requests,[undefined,"Basic c2FtOnNlY3JldA==","Basic c2FtOnNlY3JldA==","Bearer legacy"]);
@@ -46,7 +46,7 @@ test("explicit anonymous and password connections override ambient bearer creden
 test("rotating runtime credentials are resolved for every request and failure sends nothing", async () => {
   const requests=[];
   let token="ticket-one", calls=0;
-  const client=new Haarness({baseUrl:"http://127.0.0.1:1/ws/workspace",resolveAuth:async()=>{
+  const client=new Pengby({baseUrl:"http://127.0.0.1:1/ws/workspace",resolveAuth:async()=>{
     calls++;
     if(!token)throw new Error("Sign in again");
     return {type:"bearer",token};

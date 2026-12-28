@@ -155,7 +155,7 @@ struct Settled {
     /// unknown action or a key that cannot be bound in config.toml, or a key
     /// two of the person's own shortcuts share. Never a default the person's
     /// own key displaced (they chose that key), nor what tui-state.toml holds
-    /// that this version cannot apply (a newer Haarness wrote it; a save
+    /// that this version cannot apply (a newer Pengby wrote it; a save
     /// keeps it).
     unapplied: Vec<String>,
 }
@@ -233,11 +233,11 @@ fn settle(config: BTreeMap<String, Option<String>>, state: BTreeMap<String, Stri
 /// What a /keybinds save keeps in tui-state.toml, from the form's `bindings`
 /// and what was `loaded` before it:
 /// - the shortcuts that differ from what config.toml and the defaults give,
-///   so an older Haarness meets an action it does not know only when that one
+///   so an older Pengby meets an action it does not know only when that one
 ///   was changed, and a later default is not pinned to today's;
 /// - every action whose config.toml line did not apply, so the value set here
 ///   settles it and the launch notice goes;
-/// - what this version cannot apply from the file (a newer Haarness's action
+/// - what this version cannot apply from the file (a newer Pengby's action
 ///   or key), unless that action was edited here.
 fn saved_state(
     bindings: &BTreeMap<String, String>,

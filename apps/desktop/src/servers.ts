@@ -27,13 +27,13 @@ export function serverKey(location: {
   return location.id;
 }
 
-/** The Haarness Cloud entries implied by opened Cloud workspaces, one per account. */
+/** The Pengby Cloud entries implied by opened Cloud workspaces, one per account. */
 export function cloudServers(recent: Recent[]): SavedServer[] {
   const servers = new Map<string, SavedServer>();
   for (const location of recent)
     if (location.remote && location.cloudAccount) {
       const id = serverKey(location);
-      if (!servers.has(id)) servers.set(id, { id, label: "Haarness Cloud", cloud: true });
+      if (!servers.has(id)) servers.set(id, { id, label: "Pengby Cloud", cloud: true });
     }
   return [...servers.values()];
 }

@@ -1,4 +1,5 @@
 /target
+/.pengby
 /.haarness
 *.db
 *.db-shm
@@ -14,6 +15,10 @@ node_modules/
 /apps/browser-extension/test-results/
 /apps/browser-extension/playwright-report/
 /dist/releases/
+
+# Drawn by brand/build_pengby_brand.py for other projects and for checking by eye
+/brand/android/
+/brand/qa-contact-sheet.png
 
 # Python bytecode
 __pycache__/

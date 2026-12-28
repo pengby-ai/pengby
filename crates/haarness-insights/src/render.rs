@@ -47,7 +47,7 @@ pub(crate) fn money(usd: f64) -> String {
 pub fn render_text(report: &Report) -> String {
     let m = &report.total;
     let mut text = format!(
-        "Haarness · Usage stats\n{} · {} · {}\n{} input + {} output tokens · cache read {} / write {}\nKnown cost {} · {} · {} without usage\n{} · {} · {} (+{} / -{})\n",
+        "Pengby · Usage stats\n{} · {} · {}\n{} input + {} output tokens · cache read {} / write {}\nKnown cost {} · {} · {} without usage\n{} · {} · {} (+{} / -{})\n",
         noun(report.projects.len() as u64, "project", "projects"),
         noun(m.sessions, "chat", "chats"),
         noun(m.turns, "turn", "turns"),

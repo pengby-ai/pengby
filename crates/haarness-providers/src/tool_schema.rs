@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 /// properties with these names are accepted.
 const ROOT_COMBINERS: [&str; 3] = ["oneOf", "anyOf", "allOf"];
 
-/// The newest Haiku Haarness has seen, which still takes a forced tool choice.
+/// The newest Haiku Pengby has seen, which still takes a forced tool choice.
 const NEWEST_HAIKU: (u32, u32) = (5, 5);
 
 static WARNED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
@@ -24,7 +24,7 @@ static WARNED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 /// tool), under any vendor prefix: `claude-opus-5-5`, `anthropic/claude-sonnet-5.5`,
 /// `us.anthropic.claude-fable-5-1-v1:0`. Structured output then relies on the
 /// runtime's request to call the tool and its corrective retry, so a release
-/// newer than any Haarness knows is treated as refusing: unforced, it still
+/// newer than any Pengby knows is treated as refusing: unforced, it still
 /// answers in the schema's shape. Fable and Mythos refuse from 5.1, the
 /// other families from 5.5; Haiku 5.5 still takes a forced choice.
 pub(crate) fn refuses_forced_tool_choice(model: &str) -> bool {

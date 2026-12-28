@@ -13,7 +13,7 @@ import {
 import { IMAGE_POLICY, cloudImageOrigins, withCloudImages } from "../src/image-policy";
 
 test("a view's icon loads only from an https address", () => {
-  assert.equal(iconSource("https://haarness.ai/icons/a.png"), "https://haarness.ai/icons/a.png");
+  assert.equal(iconSource("https://pengby.com/icons/a.png"), "https://pengby.com/icons/a.png");
   for (const refused of [
     undefined,
     null,
@@ -21,7 +21,7 @@ test("a view's icon loads only from an https address", () => {
     42,
     "/icons/a.png",
     "icons/a.png",
-    "http://haarness.ai/icons/a.png",
+    "http://pengby.com/icons/a.png",
     "data:image/png;base64,AAAA",
     "javascript:alert(1)",
     "file:///etc/hosts",
@@ -30,20 +30,20 @@ test("a view's icon loads only from an https address", () => {
 });
 
 test("an icon that failed to load is not tried again", () => {
-  const icon = "https://haarness.ai/icons/broken.png";
+  const icon = "https://pengby.com/icons/broken.png";
   assert.equal(iconSource(icon), icon);
   iconFailed(icon);
   assert.equal(iconSource(icon), undefined);
-  assert.equal(iconSource("https://haarness.ai/icons/other.png"), "https://haarness.ai/icons/other.png");
+  assert.equal(iconSource("https://pengby.com/icons/other.png"), "https://pengby.com/icons/other.png");
 });
 
 test("a list keeps an icon's width only when a row has one to show", () => {
   assert.equal(rowsHaveIcons([]), false);
   assert.equal(rowsHaveIcons([{}, { icon: null }]), false);
-  assert.equal(rowsHaveIcons([{}, { icon: "https://haarness.ai/icons/list.png" }]), true);
-  iconFailed("https://haarness.ai/icons/list.png");
+  assert.equal(rowsHaveIcons([{}, { icon: "https://pengby.com/icons/list.png" }]), true);
+  iconFailed("https://pengby.com/icons/list.png");
   // Its one icon failed: the rows close up again.
-  assert.equal(rowsHaveIcons([{}, { icon: "https://haarness.ai/icons/list.png" }]), false);
+  assert.equal(rowsHaveIcons([{}, { icon: "https://pengby.com/icons/list.png" }]), false);
 });
 
 /** An RGBA square of `size` with every pixel at `alpha`, and `corner` alphas at the corners. */
@@ -67,9 +67,9 @@ test("an image fills its tile only when its corners are opaque", () => {
 });
 
 test("a measured icon is remembered, and one that cannot be read keeps its margin", () => {
-  const avatar = "https://haarness.ai/icons/avatar.png";
-  const logo = "https://haarness.ai/icons/logo.png";
-  const unreadable = "https://haarness.ai/icons/unreadable.png";
+  const avatar = "https://pengby.com/icons/avatar.png";
+  const logo = "https://pengby.com/icons/logo.png";
+  const unreadable = "https://pengby.com/icons/unreadable.png";
   for (const icon of [avatar, logo, unreadable]) assert.equal(iconUnmeasured(icon), true);
   assert.equal(iconFills(avatar), false);
   iconMeasured(avatar, true);
@@ -89,18 +89,18 @@ const directives = (html: string) =>
       .map(([name, ...values]) => [name, values]),
   );
 
-test("the page loads images from Haarness Cloud and nothing else new", async () => {
+test("the page loads images from Pengby Cloud and nothing else new", async () => {
   const html = await readFile(page, "utf8");
   assert.ok(html.includes(IMAGE_POLICY + ";"));
   const policy = directives(html);
-  assert.deepEqual(policy.get("img-src"), ["'self'", "data:", "blob:", "https://haarness.ai"]);
+  assert.deepEqual(policy.get("img-src"), ["'self'", "data:", "blob:", "https://pengby.com", "https://haarness.ai"]);
   assert.deepEqual(policy.get("connect-src"), ["'none'"]);
   assert.deepEqual(policy.get("script-src"), ["'self'"]);
   assert.deepEqual(policy.get("default-src"), ["'self'"]);
   // Production alone, when no other Cloud is named.
-  assert.deepEqual(cloudImageOrigins({}), ["https://haarness.ai"]);
+  assert.deepEqual(cloudImageOrigins({}), ["https://pengby.com", "https://haarness.ai"]);
   assert.equal(withCloudImages(html, {}), html);
-  assert.equal(withCloudImages(html, { HAARNESS_CLOUD_API_URL: "https://haarness.ai/" }), html);
+  assert.equal(withCloudImages(html, { HAARNESS_CLOUD_API_URL: "https://pengby.com/" }), html);
 });
 
 test("a build for another https Cloud adds its origins to img-src only", async () => {

@@ -274,7 +274,7 @@ test("a file chooser the page opens during an action is held back, and the actio
       return {};
     };
     const result = await click();
-    assert.match(note(result) ?? "", /^The page opened a file chooser, which Haarness kept from appearing.*browser\.files\.upload/);
+    assert.match(note(result) ?? "", /^The page opened a file chooser, which Pengby kept from appearing.*browser\.files\.upload/);
     assert.equal((result.value as { dispatched: boolean }).dispatched, true);
     // A click that opens nothing says nothing, and holding continues across it without asking twice.
     cdp.handlers["Input.dispatchMouseEvent"] = () => ({});

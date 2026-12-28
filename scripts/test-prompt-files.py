@@ -15,7 +15,7 @@ that hold prompt files, the script proves that:
    log names the files in effect and the stale one;
 4. without prompt files the request carries the built-in prompt exactly as `prompt show` prints it.
 
-Usage: HAARNESS_BIN=target/debug/haarness python3 scripts/test-prompt-files.py
+Usage: HAARNESS_BIN=target/debug/pengby python3 scripts/test-prompt-files.py
 """
 import http.server
 import json
@@ -32,7 +32,7 @@ import e2e_scratch
 from e2e_env import ISOLATED
 
 repo = Path(__file__).resolve().parents[1]
-binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/haarness")).resolve()
+binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/pengby")).resolve()
 root = Path(tempfile.mkdtemp(prefix="haarness-prompt-files-")).resolve()
 evidence = Path(os.environ.get("HAARNESS_E2E_EVIDENCE", root / "evidence"))
 evidence.mkdir(parents=True, exist_ok=True)
@@ -137,7 +137,7 @@ try:
     subprocess.run(["git", "init", "-q", str(project)], check=True)
     write(project / ".haarness/config.toml", f'[defaults]\nprovider="anthropic"\nmodel="{MODEL}"\n[lsp]\nenabled=false\n')
     builtin = cli("prompt", "show", "system").stdout
-    check("Without prompt files `prompt show` prints the built-in prompt", builtin.startswith("You are Haarness, a local agentic coding harness."))
+    check("Without prompt files `prompt show` prints the built-in prompt", builtin.startswith("You are Pengby, a local agentic coding harness."))
     listing = cli("prompt", "list").stdout
     prompts = ["system", "plan", "review", "explore", "compaction", "title", "preview", "ultracode", "max-steps",
                "goal", "auto-review", "computer-use"]
@@ -157,9 +157,9 @@ try:
     text = file.read_text()
     based = json.loads(cli("prompt", "list", "--json").stdout)["prompts"][0]["builtin"]
     check("`prompt customize` writes mode: replace and written-from with the built-in text",
-          "Wrote" in customized and text.startswith(f"---\nmode: replace\nwritten-from: {based}\n---\nYou are Haarness"))
+          "Wrote" in customized and text.startswith(f"---\nmode: replace\nwritten-from: {based}\n---\nYou are Pengby"))
     check("`prompt customize` will not overwrite without --force", "Pass --force" in cli("prompt", "customize", "system", ok=False).stderr)
-    write(file, text.replace("You are Haarness, a local agentic coding harness. Work autonomously",
+    write(file, text.replace("You are Pengby, a local agentic coding harness. Work autonomously",
                              "You are Acme's coding agent. Work autonomously"))
     write(team / "prompts/system.md", "TEAM_BASE_LINE: follow the team checklist.\n")
     write(team / "prompts/compaction.md", "---\nmode: prepend\nwritten-from: sha256:000000000000\n---\nTEAM_SUMMARY_LINE\n")
@@ -198,7 +198,7 @@ try:
     write(file, "---\nmode: replace\n---\nYou are Acme's coding agent.\n\n{{builtin}}\n")
     shown = cli("prompt", "show", "system", environment=based_env).stdout
     check("{{builtin}} wraps what the lower folders made of the prompt",
-          shown.startswith("You are Acme's coding agent.\n\nYou are Haarness") and "TEAM_BASE_LINE" in shown)
+          shown.startswith("You are Acme's coding agent.\n\nYou are Pengby") and "TEAM_BASE_LINE" in shown)
 
     # 2. On the wire.
     connection = json.loads(subprocess.run([str(binary), "--workspace", str(project), "desktop"], input='{"action":"connect"}',
@@ -216,7 +216,7 @@ try:
     offset = len(REQUESTS)
     api(f"/threads/{thread}/compact", {})
     summary = REQUESTS[offset]
-    check("The summary request uses the system folder's compaction file", system(summary).startswith("TEAM_SUMMARY_LINE\n\nYou are Haarness"))
+    check("The summary request uses the system folder's compaction file", system(summary).startswith("TEAM_SUMMARY_LINE\n\nYou are Pengby"))
     plan = turn(chat("plan"), "PLAN turn")
     check("The plan agent sends its own prompt with the global plan file",
           "Explore first, do not mutate files" in system(plan).split("\n\nYou are powered by")[0]

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
-import { HaarnessCloud, ApiError } from "../dist/index.js";
+import { PengbyCloud, ApiError } from "../dist/index.js";
 
 const operations = JSON.parse(
   await readFile(
@@ -14,7 +14,7 @@ const operations = JSON.parse(
 const camel = (name) => name.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 test("billing account queries retain the original request-options call shape", async () => {
   const seen = [];
-  const client = new HaarnessCloud({baseUrl:"http://localhost:12345", fetch:async (url, init) => {
+  const client = new PengbyCloud({baseUrl:"http://localhost:12345", fetch:async (url, init) => {
     seen.push({url:new URL(url), headers:init.headers});
     return new Response("{}");
   }});
@@ -33,7 +33,7 @@ test("billing account queries retain the original request-options call shape", a
 test("every documented Cloud HTTP operation preserves method, path, auth and wire encoding", async () => {
   let current;
   let calls = 0;
-  const client = new HaarnessCloud({
+  const client = new PengbyCloud({
     baseUrl: "http://localhost:12345",
     token: "account-fixture",
     fetch: async (url, init) => {
@@ -104,7 +104,7 @@ test("Cloud WebSocket reconnect renews auth, emits resync and closes promptly", 
     );
     if (seen.length === 1) socket.close();
   });
-  const client = new HaarnessCloud({
+  const client = new PengbyCloud({
     baseUrl: `http://127.0.0.1:${server.address().port}`,
     resolveAuth: async () => ({
       type: "bearer",
@@ -131,7 +131,7 @@ test("Cloud WebSocket reconnect renews auth, emits resync and closes promptly", 
 test("Cloud errors preserve details and never use the local server credential", async () => {
   const old = process.env.HAARNESS_SERVER_TOKEN;
   process.env.HAARNESS_SERVER_TOKEN = "local-secret";
-  const client = new HaarnessCloud({
+  const client = new PengbyCloud({
     baseUrl: "http://localhost:12345",
     token: "",
     fetch: async (url, init) => {
@@ -201,7 +201,7 @@ test("runtime attachment has one bearer and renews on a flat generation error", 
     res.end();
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const client = new HaarnessCloud({
+  const client = new PengbyCloud({
     baseUrl: `http://127.0.0.1:${server.address().port}`,
     token: "account-fixture",
   });
@@ -229,7 +229,7 @@ test("unified API key environment takes precedence without a runtime-token fallb
   try {
     process.env.HAARNESS_API_KEY="hck_unified";process.env.HAARNESS_CLOUD_TOKEN="old-oauth";process.env.HAARNESS_SERVER_TOKEN="local-only";
     for(const explicit of [undefined,"explicit-key"]){
-      const c=new HaarnessCloud({baseUrl:"http://localhost:12345",token:explicit,fetch:async (url,init)=>{
+      const c=new PengbyCloud({baseUrl:"http://localhost:12345",token:explicit,fetch:async (url,init)=>{
         assert.equal(init.headers.Authorization,"Bearer "+(explicit ?? "hck_unified"));return Response.json({});
       }});
       await c.apiKeyContext();c.close();
@@ -241,7 +241,7 @@ test("unified API key environment takes precedence without a runtime-token fallb
 
 test("remote host and project adapters resolve current Cloud auth and never replay writes", async () => {
   const seen=[]; let token="first";
-  const client=new HaarnessCloud({baseUrl:"http://localhost:12345", resolveAuth:async()=>({type:"bearer",token}),fetch:async(url,init)=>{
+  const client=new PengbyCloud({baseUrl:"http://localhost:12345", resolveAuth:async()=>({type:"bearer",token}),fetch:async(url,init)=>{
     seen.push([new URL(url).pathname,init.method,init.headers.Authorization]);
     return new Response(JSON.stringify(init.method==="GET"?{}:{error:{code:"offline",message:"offline"}}),{status:init.method==="GET"?200:409});
   }});
@@ -265,7 +265,7 @@ test("a workspace's runtime and a host workspace use the client's own fetch and 
     if (url.endsWith("/runtime/v1/info")) return reply({ name: "haarness" });
     return new Response("{}", { status: 404 });
   };
-  const cloud = new HaarnessCloud({ baseUrl: "http://127.0.0.1:9", token: "account", fetch: fetcher, timeoutMs: 1234 });
+  const cloud = new PengbyCloud({ baseUrl: "http://127.0.0.1:9", token: "account", fetch: fetcher, timeoutMs: 1234 });
   const workspace = cloud.workspace("workspace");
   try {
     const runtime = await workspace.connect();
@@ -283,16 +283,16 @@ test("the Cloud address defaults like the CLI's, and newWorkspace keeps where th
   const saved = process.env.HAARNESS_CLOUD_API_URL;
   try {
     delete process.env.HAARNESS_CLOUD_API_URL;
-    assert.equal(new HaarnessCloud({ token: "account" }).baseUrl, "https://haarness.ai");
+    assert.equal(new PengbyCloud({ token: "account" }).baseUrl, "https://pengby.com");
     process.env.HAARNESS_CLOUD_API_URL = "http://127.0.0.1:18080";
-    assert.equal(new HaarnessCloud({ token: "account" }).baseUrl, "http://127.0.0.1:18080");
-    assert.equal(new HaarnessCloud({ baseUrl: "https://staging.haarness.ai", token: "account" }).baseUrl, "https://staging.haarness.ai");
+    assert.equal(new PengbyCloud({ token: "account" }).baseUrl, "http://127.0.0.1:18080");
+    assert.equal(new PengbyCloud({ baseUrl: "https://staging.pengby.com", token: "account" }).baseUrl, "https://staging.pengby.com");
   } finally {
     if (saved === undefined) delete process.env.HAARNESS_CLOUD_API_URL;
     else process.env.HAARNESS_CLOUD_API_URL = saved;
   }
   const created = { operation: { id: "op" }, workspace: { id: "workspace", launch: { chatId: "chat-1", status: "pending" } } };
-  const cloud = new HaarnessCloud({
+  const cloud = new PengbyCloud({
     baseUrl: "http://127.0.0.1:9",
     token: "account",
     fetch: async () => new Response(JSON.stringify(created), { headers: { "Content-Type": "application/json" } }),

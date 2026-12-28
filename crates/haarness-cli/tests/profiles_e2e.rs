@@ -24,8 +24,8 @@ impl Fixture {
         Self { root, server: None }
     }
     fn command(&self, name: &str) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_haarness"));
-        // `--data-dir` holds Haarness's own folders. The home holds the rest
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pengby"));
+        // `--data-dir` holds Pengby's own folders. The home holds the rest
         // a run reads (the Cloud sign-in, `~/.claude`, global skills), so
         // the person's own never reach the test, and usage statistics stay
         // off with Cloud out of reach.
@@ -37,9 +37,13 @@ impl Fixture {
                 "--workspace",
                 self.root.join(name).join("workspace").to_str().unwrap(),
             ])
+            .env_remove("PENGBY_PROFILE_URL")
             .env_remove("HAARNESS_PROFILE_URL")
+            .env_remove("PENGBY_PROFILE_TOKEN")
             .env_remove("HAARNESS_PROFILE_TOKEN")
+            .env_remove("PENGBY_DATA_DIR")
             .env_remove("HAARNESS_DATA_DIR")
+            .env_remove("PENGBY_CLOUD_CONFIG_DIR")
             .env_remove("HAARNESS_CLOUD_CONFIG_DIR")
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", home.join(".config"))

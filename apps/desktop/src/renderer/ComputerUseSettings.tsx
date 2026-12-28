@@ -77,7 +77,7 @@ export function ComputerUseSettings() {
 
   const host = () => {
     const value = status()?.host;
-    return value?.haarness ? "Haarness" : (value?.name ?? value?.bundle ?? "");
+    return value?.haarness ? "Pengby" : (value?.name ?? value?.bundle ?? "");
   };
   const allowPermission = (pane: "accessibility" | "screen-recording") => {
     const first = !asked();
@@ -129,7 +129,7 @@ export function ComputerUseSettings() {
           <p class="muted computer-quiet" data-testid="computer-use-unavailable">
             {!local()
               ? t("Computer use is set on the Mac a server runs on. Open a project on this computer to change it.")
-              : t("This Haarness server has no computer use. Update Haarness to use it.")}
+              : t("This Pengby server has no computer use. Update Pengby to use it.")}
           </p>
         }
       >
@@ -139,7 +139,7 @@ export function ComputerUseSettings() {
               when={current().supported}
               fallback={
                 <p class="muted computer-quiet" data-testid="computer-use-unavailable">
-                  {t("Computer use needs macOS and a build of Haarness that includes it.")}
+                  {t("Computer use needs macOS and a build of Pengby that includes it.")}
                 </p>
               }
             >
@@ -172,8 +172,8 @@ export function ComputerUseSettings() {
               <Show when={host()}>
                 <p class="muted computer-lead">
                   {current().host?.haarness
-                    ? t("macOS asks for these for Haarness.")
-                    : t("macOS asks for these for {app}, the app Haarness runs in. Everything started from it shares them.", { app: host() })}
+                    ? t("macOS asks for these for Pengby.")
+                    : t("macOS asks for these for {app}, the app Pengby runs in. Everything started from it shares them.", { app: host() })}
                 </p>
               </Show>
               <Row
@@ -219,7 +219,7 @@ export function ComputerUseSettings() {
                 <div class="computer-apps-head">
                   <strong>{t("App rules")}</strong>
                   <p>
-                    {t("Password managers and Haarness itself are never used, and agents never type into terminals. In Auto, apps set to ask every time still ask you.")}
+                    {t("Password managers and Pengby itself are never used, and agents never type into terminals. In Auto, apps set to ask every time still ask you.")}
                   </p>
                 </div>
                 <Show when={current().settings.apps.length}>

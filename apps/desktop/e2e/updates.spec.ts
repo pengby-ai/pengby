@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { stopChatHome } from "./fixtures/chat-home";
 
-// Desktop finds a newer version on a stand-in for the Haarness release
+// Desktop finds a newer version on a stand-in for the Pengby release
 // service, downloads and verifies it, offers the restart in the sidebar, and
 // restarting replaces a stand-in for the installed app (a signed macOS
 // bundle, or an AppImage) and opens it again. Failures say why in Settings →
@@ -16,7 +16,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 test.describe.configure({ mode: "serial" });
 test.skip(process.platform === "win32", "the Windows setup is not run in tests");
 
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const shots = process.env.HAARNESS_DIAGNOSTICS_SCREENSHOTS;
 const os = process.platform === "darwin" ? "macos" : "linux";
 const arch = process.arch === "arm64" ? "arm64" : "x64";
@@ -52,10 +52,10 @@ async function macApp(folder: string, version: string) {
   await rm(bundle, { recursive: true, force: true });
   await mkdir(join(bundle, "Contents", "MacOS"), { recursive: true });
   await withArchive(bundle);
-  await copyFile("/usr/bin/true", join(bundle, "Contents", "MacOS", "Haarness"));
+  await copyFile("/usr/bin/true", join(bundle, "Contents", "MacOS", "Pengby"));
   await writeFile(
     join(bundle, "Contents", "Info.plist"),
-    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Haarness</string><key>CFBundleIdentifier</key><string>dev.haarness.update-test</string><key>CFBundleShortVersionString</key><string>${version}</string></dict></plist>`,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Pengby</string><key>CFBundleIdentifier</key><string>dev.haarness.update-test</string><key>CFBundleShortVersionString</key><string>${version}</string></dict></plist>`,
   );
   execFileSync("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
   return bundle;
@@ -79,7 +79,7 @@ function manifest(port: number) {
       products: {
         desktop: {
           version: NEW,
-          notes_url: "https://haarness.ai/docs",
+          notes_url: "https://pengby.com/docs",
           artifacts: [
             {
               id: "a1",
@@ -227,13 +227,13 @@ test("a failed check says why in About, not in the sidebar; once the service is 
   await launch();
   const updates = await about();
   await updates.getByRole("button", { name: "Check for updates" }).click();
-  await expect(updates.getByText("The update service gave an unexpected answer. Haarness will try again.")).toBeVisible();
+  await expect(updates.getByText("The update service gave an unexpected answer. Pengby will try again.")).toBeVisible();
   await expect(updateRow()).toHaveCount(0);
   await shoot("updates-failed", settings());
   // The service is back: a check finds the release, which downloads by itself.
   behaviour.mode = "ok";
   await updates.getByRole("button", { name: "Check for updates" }).click();
-  await expect(updates.getByText(`Haarness ${NEW} is ready to install.`)).toBeVisible({ timeout: 60_000 });
+  await expect(updates.getByText(`Pengby ${NEW} is ready to install.`)).toBeVisible({ timeout: 60_000 });
   await expect(updates.getByText("The update service gave an unexpected answer.", { exact: false })).toHaveCount(0);
   await expect(updates.getByRole("link", { name: "Release notes" })).toBeVisible();
   await expect(settings().getByRole("switch", { name: "Download updates automatically" })).toBeChecked();
@@ -243,7 +243,7 @@ test("a failed check says why in About, not in the sidebar; once the service is 
   await shoot("updates-ready-sidebar", page.locator(".sidebar-footer"));
   // The staged app is verified and waiting; the installed one is untouched.
   expect(await installed()).toBe("0.1.5");
-  // Restart: Haarness quits, the stand-in app is replaced, and opened again.
+  // Restart: Pengby quits, the stand-in app is replaced, and opened again.
   const process = app!.process();
   const exited = new Promise((resolve) => process.once("exit", resolve));
   await updateRow().click();
@@ -291,7 +291,7 @@ test("with automatic downloads off the sidebar offers the update and shows its d
   const updates = await about();
   await expect(settings().getByRole("switch", { name: "Download updates automatically" })).not.toBeChecked();
   await updates.getByRole("button", { name: "Check for updates" }).click();
-  await expect(updates.getByText(`Haarness ${NEW} is available.`)).toBeVisible();
+  await expect(updates.getByText(`Pengby ${NEW} is available.`)).toBeVisible();
   await expect(updates.getByRole("button", { name: `Download ${NEW}` })).toBeVisible();
   await closeSettings();
   // Nothing downloads until asked.
@@ -303,7 +303,7 @@ test("with automatic downloads off the sidebar offers the update and shows its d
   await expect(page.locator(".sidebar-footer .update-progress")).toBeVisible();
   await shoot("updates-downloading-sidebar", page.locator(".sidebar-footer"));
   await expect(updateRow()).toHaveText("Restart to update", { timeout: 60_000 });
-  // A plain quit installs it, without opening Haarness again.
+  // A plain quit installs it, without opening Pengby again.
   await quit();
   await expect.poll(installed, { timeout: 30_000 }).toBe(NEW);
   await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -318,7 +318,7 @@ test("a download damaged from every source is not installed; the sidebar offers 
   await launch();
   const updates = await about();
   await updates.getByRole("button", { name: "Check for updates" }).click();
-  await expect(updates.getByText("The download was damaged. Haarness will try again.")).toBeVisible({ timeout: 60_000 });
+  await expect(updates.getByText("The download was damaged. Pengby will try again.")).toBeVisible({ timeout: 60_000 });
   await expect(updates.getByRole("button", { name: `Download ${NEW}` })).toBeVisible();
   await closeSettings();
   await expect(updateRow()).toHaveText(`Update to ${NEW}`);

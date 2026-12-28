@@ -18,19 +18,19 @@ function problem(update: UpdateState) {
     case undefined:
       return "";
     case "offline":
-      return t("Couldn’t reach the update service. Haarness will try again.");
+      return t("Couldn’t reach the update service. Pengby will try again.");
     case "service":
-      return t("The update service gave an unexpected answer. Haarness will try again.");
+      return t("The update service gave an unexpected answer. Pengby will try again.");
     case "damaged":
-      return t("The download was damaged. Haarness will try again.");
+      return t("The download was damaged. Pengby will try again.");
     case "space":
       return t("There isn’t enough free disk space for the update.");
     case "write":
-      return t("Haarness couldn’t save the update.");
+      return t("Pengby couldn’t save the update.");
     case "signature":
       return t("The update’s signature didn’t verify, so it wasn’t installed.");
     case "install":
-      return t("The last update couldn’t be installed. Haarness stayed on this version.");
+      return t("The last update couldn’t be installed. Pengby stayed on this version.");
     default:
       return t("The update failed.");
   }
@@ -106,7 +106,7 @@ export function UpdateRow() {
         class="nav-row update-row"
         classList={{ ready: update().status === "ready", failed: failed() }}
         disabled={busy()}
-        title={problem(update()) || t("Haarness {version} is available.", { version: update().version ?? "" })}
+        title={problem(update()) || t("Pengby {version} is available.", { version: update().version ?? "" })}
         onClick={click}
       >
         <Icon name={failed() ? "alert" : "update"} size="md" />
@@ -145,20 +145,20 @@ export function UpdateSettings() {
         return t("Downloading {percent}%", { percent: value.percent ?? 0 });
       case "ready":
         return value.method === "restart"
-          ? t("Haarness {version} is ready to install.", { version })
-          : t("Haarness {version} is available.", { version });
+          ? t("Pengby {version} is ready to install.", { version })
+          : t("Pengby {version} is available.", { version });
       case "available":
-        return t("Haarness {version} is available.", { version });
+        return t("Pengby {version} is available.", { version });
     }
     if (value.checking) return t("Checking for updates…");
-    if (value.method === "move") return t("Move Haarness to Applications to install updates.");
+    if (value.method === "move") return t("Move Pengby to Applications to install updates.");
     return value.checkedAt ? t("You are up to date.") : "";
   };
   const hint = (): string => {
     const value = update();
-    if (value.method === "move" && value.version) return t("Move Haarness to Applications to install updates.");
+    if (value.method === "move" && value.version) return t("Move Pengby to Applications to install updates.");
     if (value.method === "installer" && value.version)
-      return t("This copy of Haarness can’t replace itself, so updates come as an installer.");
+      return t("This copy of Pengby can’t replace itself, so updates come as an installer.");
     return "";
   };
   const next = () => primary(update());
@@ -223,7 +223,7 @@ export function UpdateSettings() {
       <Show when={update().method === "restart"}>
         <Row
           title="Download updates automatically"
-          description="New versions download in the background and install when Haarness restarts."
+          description="New versions download in the background and install when Pengby restarts."
         >
           <input
             type="checkbox"

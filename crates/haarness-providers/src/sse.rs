@@ -323,13 +323,13 @@ impl<'a> Route<'a> {
 
 /// A redirect that came back as the answer: a provider a project defines is
 /// redirected only below its own address (see `covered_redirect_client`),
-/// and Haarness Cloud's router not at all.
+/// and Pengby Cloud's router not at all.
 pub(crate) struct Unfollowed {
     /// Where it led, as scheme, host, port and path: a user name, password,
     /// query or fragment there can carry a credential, so they are left
     /// out, and so is anything in the path that looks like one.
     pub(crate) target: String,
-    /// It leads off the address the request was sent below, which Haarness
+    /// It leads off the address the request was sent below, which Pengby
     /// refuses on purpose. Unknown (false) without the request's route.
     pub(crate) away: bool,
     /// The base URL from which the provider would build the very address it
@@ -406,13 +406,13 @@ impl Unfollowed {
         let target = &self.target;
         match (self.away, &self.base_url) {
             (true, Some(base_url)) => format!(
-                "the provider redirected this request to {target}. Haarness doesn't follow a provider's redirect away from its address, so nothing was sent there. If you trust that server, set the provider's base URL to {base_url}."
+                "the provider redirected this request to {target}. Pengby doesn't follow a provider's redirect away from its address, so nothing was sent there. If you trust that server, set the provider's base URL to {base_url}."
             ),
             (true, None) => format!(
-                "the provider redirected this request to {target}. Haarness doesn't follow a provider's redirect away from its address, so nothing was sent there."
+                "the provider redirected this request to {target}. Pengby doesn't follow a provider's redirect away from its address, so nothing was sent there."
             ),
             (false, _) => format!(
-                "the provider redirected this request to {target}, which Haarness didn't follow, so nothing was sent there."
+                "the provider redirected this request to {target}, which Pengby didn't follow, so nothing was sent there."
             ),
         }
     }
@@ -451,14 +451,14 @@ pub(crate) fn unfollowed_listing(
             status,
             to = %to,
             suggested_base_url = redirect.base_url.as_deref().map(tracing::field::display),
-            "the provider redirected its model list away from its address, which Haarness doesn't follow"
+            "the provider redirected its model list away from its address, which Pengby doesn't follow"
         );
     } else {
         tracing::warn!(
             provider,
             status,
             to = %to,
-            "the provider redirected its model list, which Haarness didn't follow"
+            "the provider redirected its model list, which Pengby didn't follow"
         );
     }
     true
@@ -1036,7 +1036,7 @@ mod tests {
 
     /// A redirect that came back as the answer names where it led, without
     /// the credentials a `Location` may carry, and leaves its body out.
-    /// Away from the provider's address it says Haarness doesn't follow
+    /// Away from the provider's address it says Pengby doesn't follow
     /// that, and names the base URL that would reach the same API there
     /// when the provider builds that very address from it.
     #[test]
@@ -1062,7 +1062,7 @@ mod tests {
         );
         assert_eq!(
             said,
-            "provider error: HTTP 307 Temporary Redirect: the provider redirected this request to https://other.example/v2/chat/completions. Haarness doesn't follow a provider's redirect away from its address, so nothing was sent there. If you trust that server, set the provider's base URL to https://other.example/v2."
+            "provider error: HTTP 307 Temporary Redirect: the provider redirected this request to https://other.example/v2/chat/completions. Pengby doesn't follow a provider's redirect away from its address, so nothing was sent there. If you trust that server, set the provider's base URL to https://other.example/v2."
         );
         for secret in ["u:p", "k=s", "part", "Redirecting"] {
             assert!(!said.contains(secret), "{secret}: {said}");
@@ -1083,7 +1083,7 @@ mod tests {
             assert_eq!(
                 error(StatusCode::FOUND, Some(location), route, ""),
                 format!(
-                    "provider error: HTTP 302 Found: the provider redirected this request to {target}. Haarness doesn't follow a provider's redirect away from its address, so nothing was sent there."
+                    "provider error: HTTP 302 Found: the provider redirected this request to {target}. Pengby doesn't follow a provider's redirect away from its address, so nothing was sent there."
                 )
             );
         }
@@ -1124,12 +1124,12 @@ mod tests {
             "",
         );
         assert!(!said.contains("base URL"), "{said}");
-        // Where the address can't be set (Haarness Cloud's router), or the
+        // Where the address can't be set (Pengby Cloud's router), or the
         // redirect stays where the provider's address covers (the same over
         // https, below it), it is no more than not followed.
         let neutral = |target: &str| {
             format!(
-                "the provider redirected this request to {target}, which Haarness didn't follow, so nothing was sent there."
+                "the provider redirected this request to {target}, which Pengby didn't follow, so nothing was sent there."
             )
         };
         for (location, route, target) in [

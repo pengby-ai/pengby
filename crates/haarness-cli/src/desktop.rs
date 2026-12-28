@@ -82,7 +82,7 @@ pub async fn run(
     disable_project_config: bool,
     for_agent: bool,
 ) -> Result<()> {
-    // Typed at a terminal, `haarness desktop` opens Haarness Desktop. Desktop
+    // Typed at a terminal, `pengby desktop` opens Pengby Desktop. Desktop
     // itself runs it with a request on standard input, which never is one.
     if std::io::stdin().is_terminal() {
         return open_desktop();
@@ -95,7 +95,7 @@ pub async fn run(
     let live_agent = for_agent && super::targets_live_registry(base_paths, false);
     if live_agent && mutates_control_plane(&request) {
         bail!(
-            "Only you or Haarness Desktop can change settings, credentials, or projects; this command runs for an agent. Run it yourself."
+            "Only you or Pengby Desktop can change settings, credentials, or projects; this command runs for an agent. Run it yourself."
         );
     }
     let (paths, trust) = match &request {
@@ -414,16 +414,26 @@ async fn execute(paths: &Paths, workspace: &Path, trust: bool, request: Request)
 }
 
 fn configuration_files(paths: &Paths, workspace: &Path) -> Vec<(String, PathBuf)> {
+    use haarness_protocol::brand;
     let global = paths.config.parent().unwrap_or(Path::new("."));
+    // Each the file of that kind the folder already has, under either name. A
+    // link counts even while what it leads to is not there.
+    let named = |folder: &Path, extension: &str| {
+        [brand::COMMAND, brand::FORMER_COMMAND]
+            .into_iter()
+            .map(|name| folder.join(format!("{name}.{extension}")))
+            .find(|path| path.symlink_metadata().is_ok())
+            .unwrap_or_else(|| folder.join(format!("{}.{extension}", brand::COMMAND)))
+    };
     vec![
-        ("global-json".into(), global.join("haarness.json")),
-        ("global-jsonc".into(), global.join("haarness.jsonc")),
+        ("global-json".into(), named(global, "json")),
+        ("global-jsonc".into(), named(global, "jsonc")),
         ("global-toml".into(), paths.config.clone()),
-        ("project-json".into(), workspace.join("haarness.json")),
-        ("project-jsonc".into(), workspace.join("haarness.jsonc")),
+        ("project-json".into(), named(workspace, "json")),
+        ("project-jsonc".into(), named(workspace, "jsonc")),
         (
             "project-toml".into(),
-            workspace.join(".haarness/config.toml"),
+            brand::project_file(workspace, "config.toml"),
         ),
         ("extensions".into(), super::extensions::config_path(paths)),
         ("project-instructions".into(), workspace.join("AGENTS.md")),
@@ -465,30 +475,31 @@ fn read(path: &Path) -> Result<String> {
     Ok(text)
 }
 
-/// Open the installed Haarness Desktop, installing it first (as the
+/// Open the installed Pengby Desktop, installing it first (as the
 /// installer would) when it is missing.
 fn open_desktop() -> Result<()> {
     #[cfg(all(unix, not(target_os = "macos")))]
     ensure!(
         std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some(),
-        "Haarness Desktop needs a graphical session: DISPLAY and WAYLAND_DISPLAY are not set"
+        "Pengby Desktop needs a graphical session: DISPLAY and WAYLAND_DISPLAY are not set"
     );
     let app = match installed_desktop() {
         Some(app) => app,
         None if open_registered_desktop() => {
-            println!("Opening Haarness Desktop");
+            println!("Opening Pengby Desktop");
             return Ok(());
         }
         None => {
             install_desktop()?;
-            installed_desktop().context("Haarness Desktop was installed but cannot be found")?
+            installed_desktop().context("Pengby Desktop was installed but cannot be found")?
         }
     };
-    println!("Opening Haarness Desktop: {}", app.display());
+    println!("Opening Pengby Desktop: {}", app.display());
     launch_desktop(&app)
 }
 
-/// Where the installers and packages put Desktop, the usual place first.
+/// Where the installers and packages put Desktop, the usual place first, and
+/// where they put it under its former name.
 fn desktop_candidates(
     home: &Path,
     search_path: Option<&OsStr>,
@@ -497,28 +508,46 @@ fn desktop_candidates(
 ) -> Vec<PathBuf> {
     let _ = (home, search_path, local_app_data, program_files);
     #[cfg(target_os = "macos")]
-    return vec![
-        PathBuf::from("/Applications/Haarness.app"),
-        home.join("Applications/Haarness.app"),
-    ];
-    #[cfg(all(unix, not(target_os = "macos")))]
-    return search_path
+    return ["Pengby.app", "Haarness.app"]
         .into_iter()
-        .flat_map(|value| std::env::split_paths(value))
-        .map(|directory| directory.join("haarness-desktop"))
-        .chain([
-            home.join(".local/bin/haarness-desktop"),
-            PathBuf::from("/opt/Haarness/haarness-desktop"),
-        ])
+        .flat_map(|app| {
+            [
+                Path::new("/Applications").join(app),
+                home.join("Applications").join(app),
+            ]
+        })
         .collect();
-    #[cfg(windows)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     return [
-        local_app_data.map(|root| root.join("Programs").join("Haarness").join("Haarness.exe")),
-        program_files.map(|root| root.join("Haarness").join("Haarness.exe")),
+        ("pengby-desktop", "/opt/Pengby/pengby-desktop"),
+        ("haarness-desktop", "/opt/Haarness/haarness-desktop"),
     ]
     .into_iter()
-    .flatten()
+    .flat_map(|(program, packaged)| {
+        search_path
+            .into_iter()
+            .flat_map(std::env::split_paths)
+            .map(|directory| directory.join(program))
+            .chain([
+                home.join(".local/bin").join(program),
+                PathBuf::from(packaged),
+            ])
+            .collect::<Vec<_>>()
+    })
     .collect();
+    #[cfg(windows)]
+    return ["Pengby", "Haarness"]
+        .into_iter()
+        .flat_map(|name| {
+            [
+                local_app_data.map(|root| root.join("Programs").join(name)),
+                program_files.map(|root| root.join(name)),
+            ]
+            .into_iter()
+            .flatten()
+            .map(move |folder| folder.join(format!("{name}.exe")))
+        })
+        .collect();
 }
 
 fn find_desktop(candidates: Vec<PathBuf>) -> Option<PathBuf> {
@@ -573,12 +602,12 @@ fn launch_desktop(app: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The installer `haarness upgrade` also embeds, asked for Desktop only, in
+/// The installer `pengby upgrade` also embeds, asked for Desktop only, in
 /// its default place, where [`installed_desktop`] looks.
 fn install_desktop() -> Result<()> {
-    let release_url =
-        std::env::var("HAARNESS_RELEASE_URL").unwrap_or_else(|_| "https://haarness.ai".to_string());
-    println!("Haarness Desktop is not installed yet; installing it from {release_url}.");
+    let release_url = haarness_protocol::brand::env("PENGBY_RELEASE_URL")
+        .unwrap_or_else(|_| "https://pengby.com".to_string());
+    println!("Pengby Desktop is not installed yet; installing it from {release_url}.");
     #[cfg(unix)]
     let mut command = {
         let mut command = ProcessCommand::new("sh");
@@ -597,13 +626,20 @@ fn install_desktop() -> Result<()> {
         command
     };
     let status = command
-        .env("HAARNESS_PRODUCT", "desktop")
-        .env("HAARNESS_RELEASE_URL", &release_url)
+        .envs(haarness_protocol::brand::env_pairs(
+            "PENGBY_PRODUCT",
+            "desktop",
+        ))
+        .envs(haarness_protocol::brand::env_pairs(
+            "PENGBY_RELEASE_URL",
+            &release_url,
+        ))
+        .env_remove("PENGBY_INSTALL_DIR")
         .env_remove("HAARNESS_INSTALL_DIR")
         .status()?;
     ensure!(
         status.success(),
-        "Installing Haarness Desktop failed; see the installer output above"
+        "Installing Pengby Desktop failed; see the installer output above"
     );
     Ok(())
 }
@@ -751,7 +787,7 @@ mod tests {
             );
         }
         assert_eq!(
-            read(&paths.config.with_file_name("haarness.json")).unwrap(),
+            read(&paths.config.with_file_name("pengby.json")).unwrap(),
             saved["text"]
         );
         fs::remove_dir_all(root).unwrap();
@@ -767,7 +803,7 @@ mod tests {
             uuid::Uuid::now_v7()
         ));
         let paths = Paths::new(Some(&root)).unwrap();
-        let file = paths.config.with_file_name("haarness.json");
+        let file = paths.config.with_file_name("pengby.json");
         let held = fs::File::open(paths.config_dir()).unwrap();
         fs2::FileExt::lock_exclusive(&held).unwrap();
         let editor = {
@@ -962,11 +998,11 @@ mod tests {
         let programs = root.join("programs");
         let candidates = || desktop_candidates(&home, None, Some(&local), Some(&programs));
         let user_install = if cfg!(target_os = "macos") {
-            home.join("Applications/Haarness.app")
+            home.join("Applications/Pengby.app")
         } else if cfg!(windows) {
-            local.join("Programs").join("Haarness").join("Haarness.exe")
+            local.join("Programs").join("Pengby").join("Pengby.exe")
         } else {
-            home.join(".local/bin/haarness-desktop")
+            home.join(".local/bin/pengby-desktop")
         };
         // Nothing in the per-user place (macOS still looks in /Applications).
         assert!(find_desktop(candidates()).is_none_or(|found| found != user_install));

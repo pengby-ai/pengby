@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Open terminals survive a client of another Haarness build.
+"""Open terminals survive a client of another Pengby build.
 
-  scripts/test-server-replace-terminals.py [state-folder]   (HAARNESS_BIN picks the binary, default target/debug/haarness)
+  scripts/test-server-replace-terminals.py [state-folder]   (HAARNESS_BIN picks the binary, default target/debug/pengby)
 
 Two copies of one binary at different paths count as different builds, as
 Desktop's bundled binary and an installed CLI do. Build A starts the project
@@ -29,7 +29,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 
 def main() -> None:
     root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="haarness-replace-terminals-")).resolve()
-    source = pathlib.Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/haarness")).resolve()
+    source = pathlib.Path(os.environ.get("HAARNESS_BIN", REPO / "target/debug/pengby")).resolve()
     shutil.rmtree(root, ignore_errors=True)
     workspace, data, home = root / "workspace", root / "data", root / "home"
     for folder in (workspace, data, home, root / "a", root / "b"):

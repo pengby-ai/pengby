@@ -5,7 +5,7 @@ import {
   type ElectronApplication,
   type Page,
 } from "@playwright/test";
-import { Haarness, type Thread } from "@haarness/sdk";
+import { Pengby, type Thread } from "@haarness/sdk";
 import { mkdtemp, mkdir, rm, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -19,7 +19,7 @@ import { stopChatHome } from "./fixtures/chat-home";
 // network changed, a proxy froze. Desktop notices it and connects again by
 // itself, and leaves a healthy one alone.
 
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 let app: ElectronApplication;
 let page: Page;
 let temporary: string;
@@ -146,14 +146,14 @@ async function endpoint(
   return { url: result.url as string, token: result.token as string, secret };
 }
 
-async function chat(client: Haarness, title: string) {
+async function chat(client: Pengby, title: string) {
   const thread = await client.createThread({ title, provider: "echo", model: "echo-1" });
   const turn = await client.startTurn(thread.id, { requestId: crypto.randomUUID(), text: title + " start" });
   await client.waitTurn(turn.id);
   return thread;
 }
 
-async function turn(client: Haarness, thread: Thread, text: string) {
+async function turn(client: Pengby, thread: Thread, text: string) {
   const started = await client.startTurn(thread.id, { requestId: crypto.randomUUID(), text });
   return client.waitTurn(started.id);
 }
@@ -199,7 +199,7 @@ test("a frozen event stream is noticed and a reply sent afterwards shows up, whi
   test.setTimeout(150000);
   const remote = await endpoint("frozen");
   const front = await proxy(remote.url);
-  const client = new Haarness({ baseUrl: remote.url, token: remote.token });
+  const client = new Pengby({ baseUrl: remote.url, token: remote.token });
   try {
     const thread = await chat(client, "Frozen stream chat");
     await launch();
@@ -257,7 +257,7 @@ test("a wake ends the backoff of a notification stream that is trying again", as
   test.setTimeout(150000);
   const remote = await endpoint("wake");
   const front = await proxy(remote.url);
-  const client = new Haarness({ baseUrl: remote.url, token: remote.token });
+  const client = new Pengby({ baseUrl: remote.url, token: remote.token });
   try {
     const shown = await chat(client, "Shown chat");
     const background = await chat(client, "Background chat");
@@ -304,7 +304,7 @@ test("a wake follows a notification stream again that still looks open but died 
   test.setTimeout(150000);
   const remote = await endpoint("asleep");
   const front = await proxy(remote.url);
-  const client = new Haarness({ baseUrl: remote.url, token: remote.token });
+  const client = new Pengby({ baseUrl: remote.url, token: remote.token });
   try {
     const shown = await chat(client, "Shown chat");
     const background = await chat(client, "Background chat");
@@ -348,7 +348,7 @@ test("a wake follows a notification stream again that still looks open but died 
 test("a read that reaches a connection already closed shows no dialog, nor does a server stopped under live streams, while any other error still shows Electron's", async () => {
   test.setTimeout(150000);
   const remote = await endpoint("closed");
-  const client = new Haarness({ baseUrl: remote.url, token: remote.token });
+  const client = new Pengby({ baseUrl: remote.url, token: remote.token });
   try {
     const thread = await chat(client, "Closed connection chat");
     await launch();
@@ -441,7 +441,7 @@ test("a read that reaches a connection already closed shows no dialog, nor does 
 test("quitting in the middle of an event stream's read ends that stream after the read, and nothing is thrown", async () => {
   test.setTimeout(150000);
   const remote = await endpoint("quit");
-  const client = new Haarness({ baseUrl: remote.url, token: remote.token });
+  const client = new Pengby({ baseUrl: remote.url, token: remote.token });
   try {
     const thread = await chat(client, "Quit chat");
     await launch();
@@ -492,7 +492,7 @@ test("quitting in the middle of an event stream's read ends that stream after th
 test("quitting with no window open ends the event streams before the app exits", async () => {
   test.setTimeout(150000);
   const remote = await endpoint("windowless");
-  const client = new Haarness({ baseUrl: remote.url, token: remote.token });
+  const client = new Pengby({ baseUrl: remote.url, token: remote.token });
   try {
     const thread = await chat(client, "Windowless chat");
     await launch();
@@ -606,7 +606,7 @@ async function lateModels() {
 test("a project whose model list is slow opens at once, and a message sent meanwhile goes to the model that list offers", async () => {
   test.setTimeout(150000);
   const models = await lateModels();
-  let client: Haarness | undefined;
+  let client: Pengby | undefined;
   try {
     await launch();
     // The server's list is in about 8 s after it starts.
@@ -616,7 +616,7 @@ test("a project whose model list is slow opens at once, and a message sent meanw
         `[providers.slowlist]\nprotocol="anthropic-messages"\nname="Slow list"\nbase_url="${models.url}"\napi_key_env="SLOWLIST_KEY"\n`,
       { SLOWLIST_KEY: "fixture-key" },
     );
-    client = new Haarness({ baseUrl: remote.url, token: remote.token });
+    client = new Pengby({ baseUrl: remote.url, token: remote.token });
     await addServer("Slow models", remote.url, remote.secret);
     const ready = Date.now();
     const pill = page.locator(".composer-model");
@@ -644,7 +644,7 @@ test("a project whose model list is slow opens at once, and a message sent meanw
 test("a message waiting for a slow model list is given up when another chat is shown meanwhile, and nothing is sent from that chat", async () => {
   test.setTimeout(150000);
   const models = await lateModels();
-  let client: Haarness | undefined;
+  let client: Pengby | undefined;
   try {
     await launch();
     const remote = await endpoint(
@@ -653,7 +653,7 @@ test("a message waiting for a slow model list is given up when another chat is s
         `[providers.slowlist]\nprotocol="anthropic-messages"\nname="Slow list"\nbase_url="${models.url}"\napi_key_env="SLOWLIST_KEY"\n`,
       { SLOWLIST_KEY: "fixture-key" },
     );
-    client = new Haarness({ baseUrl: remote.url, token: remote.token });
+    client = new Pengby({ baseUrl: remote.url, token: remote.token });
     const existing = await chat(client, "Existing chat");
     await addServer("Slow models", remote.url, remote.secret);
     const pill = page.locator(".composer-model");

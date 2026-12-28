@@ -32,7 +32,7 @@ test("how a copy updates follows where it runs and what it may write", { skip: p
   const root = await temporary();
   const bundle = join(root, "Applications", "Haarness.app");
   await mkdir(join(bundle, "Contents", "MacOS"), { recursive: true });
-  const exec = join(bundle, "Contents", "MacOS", "Haarness");
+  const exec = join(bundle, "Contents", "MacOS", "Pengby");
   const mac = (execPath: string, packaged = true) => detectInstall({ platform: "darwin", execPath, packaged, env: {} });
   assert.deepEqual(await mac(exec), { method: "restart", kind: "zip", target: bundle });
   assert.deepEqual(await mac(exec, false), { method: "off" });
@@ -65,10 +65,10 @@ test("how a copy updates follows where it runs and what it may write", { skip: p
   await rm(root, { recursive: true, force: true });
 });
 
-test("the install helper swaps the app once Haarness exits, and reopens it", { skip: process.platform === "win32" }, async () => {
+test("the install helper swaps the app once Pengby exits, and reopens it", { skip: process.platform === "win32" }, async () => {
   const root = await temporary();
   const target = join(root, "Haarness.app");
-  const staged = join(root, "updates", "9.9.9", "Haarness.app");
+  const staged = join(root, "updates", "9.9.9", "Pengby.app");
   await mkdir(target, { recursive: true });
   await mkdir(staged, { recursive: true });
   await writeFile(join(target, "version"), "0.1.5");
@@ -102,7 +102,7 @@ test("a failed install keeps the running app and the staged one, says why, and d
   assert.equal(outcome.ok, false);
   assert.match(outcome.reason, /new version/);
   assert.deepEqual((await readdir(root)).sort(), ["Haarness.app", "result.json"]);
-  // A folder Haarness may not write: nothing moves.
+  // A folder Pengby may not write: nothing moves.
   if (process.getuid?.() !== 0) {
     const locked = join(root, "locked");
     const app = join(locked, "Haarness.app");
@@ -120,7 +120,7 @@ test("a failed install keeps the running app and the staged one, says why, and d
   await rm(root, { recursive: true, force: true });
 });
 
-test("the install helper waits for Haarness to exit first", { skip: process.platform === "win32" }, async () => {
+test("the install helper waits for Pengby to exit first", { skip: process.platform === "win32" }, async () => {
   const root = await temporary();
   const target = join(root, "Haarness.AppImage");
   const staged = join(root, ".Haarness.AppImage.haarness-update");
@@ -155,12 +155,12 @@ test("a macOS update is unpacked and checked before anything uses it", { skip: p
   async function app(version: string) {
     const bundle = join(root, "build", version, "Haarness.app");
     await mkdir(join(bundle, "Contents", "MacOS"), { recursive: true });
-    await copyFile("/usr/bin/true", join(bundle, "Contents", "MacOS", "Haarness"));
+    await copyFile("/usr/bin/true", join(bundle, "Contents", "MacOS", "Pengby"));
     await writeFile(
       join(bundle, "Contents", "Info.plist"),
       `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>Haarness</string>
+<key>CFBundleExecutable</key><string>Pengby</string>
 <key>CFBundleIdentifier</key><string>dev.haarness.test</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
 </dict></plist>`,
@@ -177,13 +177,13 @@ test("a macOS update is unpacked and checked before anything uses it", { skip: p
   await mkdir(folder, { recursive: true });
   const good = await app("9.9.9");
   const staged = await stageMacApp({ file: zip(good, "good.zip"), version: "9.9.9", folder });
-  assert.equal(staged, join(folder, "Haarness.app"));
-  assert.deepEqual(await readdir(folder), ["Haarness.app"]);
+  assert.equal(staged, join(folder, "Pengby.app"));
+  assert.deepEqual(await readdir(folder), ["Pengby.app"]);
   // Another version than the release names.
   await assert.rejects(stageMacApp({ file: zip(await app("9.9.8"), "old.zip"), version: "9.9.9", folder }), (error: { code?: string }) => error.code === "damaged");
   // Changed after it was signed.
   const tampered = await app("9.9.7");
-  await writeFile(join(tampered, "Contents", "MacOS", "Haarness"), "#!/bin/sh\necho owned\n");
+  await writeFile(join(tampered, "Contents", "MacOS", "Pengby"), "#!/bin/sh\necho owned\n");
   await assert.rejects(stageMacApp({ file: zip(tampered, "tampered.zip"), version: "9.9.7", folder }), (error: { code?: string }) => error.code === "signature");
   // Signed, but not by the team that signed the running app.
   await assert.rejects(
@@ -232,9 +232,9 @@ test("Windows runs its install helper through Windows PowerShell, with every inp
   assert.equal(Buffer.from(encoded, "base64").toString("utf16le"), WINDOWS_HELPER);
   // Windows caps a command line at 32,767 characters.
   assert.ok(command.args.join(" ").length < 20_000);
-  assert.equal(command.env.HAARNESS_UPDATE_PID, "4242");
-  assert.equal(command.env.HAARNESS_UPDATE_VERSION, "9.9.9");
-  assert.equal(command.env.HAARNESS_UPDATE_BIN, "C:\\Programs\\Haarness\\resources\\bin");
+  assert.equal(command.env.PENGBY_UPDATE_PID, "4242");
+  assert.equal(command.env.PENGBY_UPDATE_VERSION, "9.9.9");
+  assert.equal(command.env.PENGBY_UPDATE_BIN, "C:\\Programs\\Haarness\\resources\\bin");
   assert.equal(command.env.PATH, "x");
   // The helper names the flags electron-updater uses and the graceful stop it asks for first.
   assert.match(WINDOWS_HELPER, /'--updated', '\/S', '--force-run'/);

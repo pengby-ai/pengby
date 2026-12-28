@@ -1,10 +1,11 @@
 #!/bin/sh
 # Full SDK gate; no publication, no user credentials, private server fixtures.
 set -eu
+. "$(dirname "$0")/e2e_env.sh"
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 if [ -z "${HAARNESS_BIN:-}" ]; then
   cargo build -p haarness-cli
-  export HAARNESS_BIN="$PWD/target/debug/haarness"
+  export HAARNESS_BIN="$PWD/target/debug/pengby"
 fi
 npm --prefix sdks/typescript ci --ignore-scripts
 uv sync --project sdks/python --frozen

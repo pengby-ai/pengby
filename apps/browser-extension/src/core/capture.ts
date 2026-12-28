@@ -1,6 +1,6 @@
 /**
  * Chrome paints only the visible tab of each window, so a screenshot of a
- * background tab needs that tab shown first. Haarness never takes the screen
+ * background tab needs that tab shown first. Pengby never takes the screen
  * from the user: it shows the tab only in a window the user is not using, and
  * puts the window's previous tab back right after the capture.
  */

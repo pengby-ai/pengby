@@ -2,10 +2,10 @@
   "name": "@haarness/desktop",
   "version": "0.1.29",
   "private": true,
-  "description": "Haarness Desktop",
-  "author": "Haarness",
-  "homepage": "https://haarness.ai",
-  "desktopName": "haarness-desktop.desktop",
+  "description": "Pengby Desktop",
+  "author": "Pengby",
+  "homepage": "https://pengby.com",
+  "desktopName": "pengby-desktop.desktop",
   "license": "Apache-2.0",
   "type": "module",
   "main": "out/main/index.js",
@@ -60,8 +60,8 @@
   },
   "build": {
     "appId": "dev.haarness.desktop",
-    "productName": "Haarness",
-    "artifactName": "Haarness-${version}-${os}-${arch}.${ext}",
+    "productName": "Pengby",
+    "artifactName": "Pengby-${version}-${os}-${arch}.${ext}",
     "directories": {
       "output": "release",
       "buildResources": "assets"
@@ -96,14 +96,14 @@
       "identity": "-",
       "entitlements": "assets/entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Haarness uses the microphone when you start dictation to turn your voice into message text.",
-        "NSSpeechRecognitionUsageDescription": "Haarness uses macOS speech recognition to turn your voice into editable message text.",
-        "NSCameraUsageDescription": "Haarness lets commands you run, in its terminal or through the agent, use a camera once you allow it.",
-        "NSCalendarsUsageDescription": "Haarness lets commands you run, in its terminal or through the agent, use your calendars once you allow it.",
-        "NSCalendarsFullAccessUsageDescription": "Haarness lets commands you run, in its terminal or through the agent, use your calendars once you allow it.",
-        "NSRemindersUsageDescription": "Haarness lets commands you run, in its terminal or through the agent, use your reminders once you allow it.",
-        "NSRemindersFullAccessUsageDescription": "Haarness lets commands you run, in its terminal or through the agent, use your reminders once you allow it.",
-        "NSAppleEventsUsageDescription": "Haarness lets commands you run, in its terminal or through the agent, control other apps with AppleScript once you allow it."
+        "NSMicrophoneUsageDescription": "Pengby uses the microphone when you start dictation to turn your voice into message text.",
+        "NSSpeechRecognitionUsageDescription": "Pengby uses macOS speech recognition to turn your voice into editable message text.",
+        "NSCameraUsageDescription": "Pengby lets commands you run, in its terminal or through the agent, use a camera once you allow it.",
+        "NSCalendarsUsageDescription": "Pengby lets commands you run, in its terminal or through the agent, use your calendars once you allow it.",
+        "NSCalendarsFullAccessUsageDescription": "Pengby lets commands you run, in its terminal or through the agent, use your calendars once you allow it.",
+        "NSRemindersUsageDescription": "Pengby lets commands you run, in its terminal or through the agent, use your reminders once you allow it.",
+        "NSRemindersFullAccessUsageDescription": "Pengby lets commands you run, in its terminal or through the agent, use your reminders once you allow it.",
+        "NSAppleEventsUsageDescription": "Pengby lets commands you run, in its terminal or through the agent, control other apps with AppleScript once you allow it."
       },
       "entitlementsInherit": "assets/entitlements.mac.plist"
     },
@@ -124,14 +124,19 @@
       ],
       "category": "Development",
       "icon": "assets/linux-icons",
-      "executableName": "haarness-desktop",
+      "executableName": "pengby-desktop",
       "syncDesktopName": true,
-      "maintainer": "Haarness <admin@haarness.ai>",
-      "synopsis": "Haarness Desktop",
-      "description": "Desktop app for Haarness, a coding agent that works in your project folders."
+      "maintainer": "Pengby <admin@haarness.ai>",
+      "synopsis": "Pengby Desktop",
+      "description": "Desktop app for Pengby, a coding agent that works in your project folders."
     },
     "deb": {
-      "packageName": "haarness-desktop",
+      "packageName": "pengby-desktop",
+      "fpm": [
+        "--replaces=haarness-desktop",
+        "--conflicts=haarness-desktop",
+        "--provides=haarness-desktop"
+      ],
       "depends": [
         "libgtk-3-0t64 | libgtk-3-0",
         "libnotify4",
@@ -148,8 +153,9 @@
     },
     "protocols": [
       {
-        "name": "Haarness",
+        "name": "Pengby",
         "schemes": [
+          "pengby",
           "haarness"
         ]
       }

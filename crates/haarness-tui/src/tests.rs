@@ -1582,7 +1582,7 @@ fn layout_has_distinct_editorial_sections() {
     assert!(
         lines
             .iter()
-            .any(|line| line_text(line).contains("h a a r n e s s"))
+            .any(|line| line_text(line).contains("p e n g b y"))
     );
     assert!(
         lines
@@ -2674,10 +2674,10 @@ async fn a_question_in_view_has_a_key_legend_and_no_toast() {
         text.contains("↑↓ move · enter choose · esc cancels"),
         "{text}"
     );
-    assert!(!text.contains("Haarness needs your answer"), "{text}");
+    assert!(!text.contains("Pengby needs your answer"), "{text}");
     // A dialog over it brings the toast back.
     app.open_overlay(crate::state::Overlay::Commands);
-    assert!(frame_text(&app, (100, 30)).contains("Haarness needs your answer"));
+    assert!(frame_text(&app, (100, 30)).contains("Pengby needs your answer"));
 }
 
 /// A long question is asked in full, wrapped under its mark, whatever the
@@ -3759,7 +3759,7 @@ fn explicit_themes_paint_their_background_in_limited_color_terminals() {
         ansi256: true,
     };
     let mut app = selector_fixture();
-    assert_eq!(app.theme_name, "haarness");
+    assert_eq!(app.theme_name, "pengby");
     assert_eq!(app.theme, Theme::haarness_dark());
     for selected in [false, true] {
         app.theme_selected = selected;
@@ -4032,7 +4032,7 @@ fn home_is_a_launch_masthead_settled_onto_the_composer() {
     let lines = app.lines((100, 30));
     let text: String = lines.iter().map(|line| line_text(line) + "\n").collect();
 
-    assert!(text.contains("h a a r n e s s"), "{text}");
+    assert!(text.contains("p e n g b y"), "{text}");
     assert!(text.contains("durable harness for coding agents"), "{text}");
     assert!(text.contains("/ commands"), "{text}");
     assert!(!text.contains("ctrl+o tasks"), "{text}");
@@ -4045,7 +4045,7 @@ fn home_is_a_launch_masthead_settled_onto_the_composer() {
     // the composer instead of floating in the middle of the terminal.
     let masthead = lines
         .iter()
-        .position(|line| line_text(line).contains("h a a r n e s s"))
+        .position(|line| line_text(line).contains("p e n g b y"))
         .expect("masthead");
     assert!(masthead > 12, "the launch block is bottom-weighted");
     assert!(
@@ -4242,7 +4242,7 @@ fn the_panel_heads_the_session_and_the_transcript_does_not_repeat_it() {
     let rows: Vec<String> = lines.iter().map(line_text).collect();
     let wordmark = rows
         .iter()
-        .position(|row| row.contains("h a a r n e s s"))
+        .position(|row| row.contains("p e n g b y"))
         .expect("the panel carries the wordmark");
     assert!(
         rows[wordmark].contains("General Assistance")
@@ -4251,7 +4251,7 @@ fn the_panel_heads_the_session_and_the_transcript_does_not_repeat_it() {
     );
     // Both sit in the panel's column, right of the transcript's own width.
     let main_width = 140 - app.sidebar_width(140);
-    for (row, needle) in [(wordmark, "h a a r n e s s"), (wordmark + 1, "General")] {
+    for (row, needle) in [(wordmark, "p e n g b y"), (wordmark + 1, "General")] {
         let column = rows[row].find(needle).expect(needle);
         assert!(
             column >= main_width,
@@ -4261,7 +4261,7 @@ fn the_panel_heads_the_session_and_the_transcript_does_not_repeat_it() {
     }
     assert_eq!(
         rows.iter()
-            .filter(|row| row.contains("h a a r n e s s"))
+            .filter(|row| row.contains("p e n g b y"))
             .count(),
         1,
         "the wordmark is printed once: {rows:?}"
@@ -4286,7 +4286,7 @@ fn the_panel_heads_the_session_and_the_transcript_does_not_repeat_it() {
         .iter()
         .map(|line| line_text(line) + "\n")
         .collect();
-    assert!(hidden.contains("h a a r n e s s"), "{hidden}");
+    assert!(hidden.contains("p e n g b y"), "{hidden}");
     assert!(hidden.contains("General Assistance"), "{hidden}");
 }
 
@@ -4332,7 +4332,7 @@ fn masthead_names_the_session_without_repeating_its_id() {
     );
     let wordmark = lines[1].clone();
     let text = line_text(&wordmark);
-    assert!(text.contains("h a a r n e s s"), "{text}");
+    assert!(text.contains("p e n g b y"), "{text}");
     assert_eq!(wordmark.spans[1].fg, app.theme.primary);
     assert_ne!(wordmark.spans[1].attributes & attr::BOLD, 0);
 
@@ -4397,7 +4397,7 @@ fn the_top_gutter_survives_a_scrolled_transcript() {
     assert!(
         !lines
             .iter()
-            .any(|line| line_text(line).contains("h a a r n e s s")),
+            .any(|line| line_text(line).contains("p e n g b y")),
         "the top of the document has scrolled away"
     );
 }
@@ -4462,7 +4462,7 @@ fn narrow_frames_keep_the_goal_row_and_a_truncated_session_identity() {
     // A narrow column still affords the letter-spaced wordmark; only the
     // session's own title has to give way.
     let wordmark = line_text(&lines[2]);
-    assert!(wordmark.contains("h a a r n e s s"), "{wordmark}");
+    assert!(wordmark.contains("p e n g b y"), "{wordmark}");
     let title = line_text(&lines[3]);
     assert!(title.contains('…'), "the title should truncate: {title}");
     let frame: String = lines.iter().map(|line| line_text(line) + "\n").collect();
@@ -4493,7 +4493,7 @@ fn a_pinned_goal_keeps_a_quiet_row_before_the_masthead() {
     let lines = app.lines((90, 18));
     assert!(line_text(&lines[0]).contains("pursuing"));
     assert!(line_text(&lines[1]).trim().is_empty());
-    assert!(line_text(&lines[2]).contains("h a a r n e s s"));
+    assert!(line_text(&lines[2]).contains("p e n g b y"));
     assert!(
         lines
             .iter()
@@ -9133,7 +9133,7 @@ async fn question_arrows_wrap_highlight_and_enter_submits_the_focused_choice() {
     );
     app.composer.clear();
 
-    // Haarness wraps at both ends instead of leaking arrows into composer
+    // Pengby wraps at both ends instead of leaking arrows into composer
     // history. Moving selection is entirely local and performs no request.
     for (key, expected) in [(KeyCode::Up, 2), (KeyCode::Down, 0), (KeyCode::Down, 1)] {
         crate::input::handle_key(
@@ -9842,9 +9842,7 @@ fn approval_says_why_a_command_too_long_to_read_asks() {
     app.permission_focus = true;
     let text = frame_text(&app, (200, 40));
     assert!(
-        text.contains(
-            "Haarness could not read all of this command; a rule for printf * may apply."
-        ),
+        text.contains("Pengby could not read all of this command; a rule for printf * may apply."),
         "{text}"
     );
     assert!(!text.contains("__readLimit"), "{text}");
@@ -9852,7 +9850,7 @@ fn approval_says_why_a_command_too_long_to_read_asks() {
     app.pending_permissions[0].detail["__readLimit"] = serde_json::json!("");
     let text = frame_text(&app, (200, 40));
     assert!(
-        text.contains("Haarness could not read all of this command."),
+        text.contains("Pengby could not read all of this command."),
         "{text}"
     );
     assert!(!text.contains("a rule for"), "{text}");
@@ -9913,7 +9911,7 @@ fn cloud_billing_balances_and_panel_fit_narrow_terminals() {
             "accountId":"test-account","accountName":"Test workspace","plan":"power","accountStatus":"active",
             "subscriptionStatus":"active","includedCredits":"100.123456","purchasedCredits":"500.000000","heldCredits":"1.500000",
             "cloudUnits":"2.00","cloudUnitsHeld":"0.10","resetsAt":"2026-10-27T00:00:00Z","periodEndsAt":"2026-10-27T00:00:00Z",
-            "cancelAtPeriodEnd":false,"overageOptIn":false,"billingUrl":"https://haarness.ai/app/billing","usageUrl":"https://haarness.ai/app/billing/usage"
+            "cancelAtPeriodEnd":false,"overageOptIn":false,"billingUrl":"https://pengby.com/app/billing","usageUrl":"https://pengby.com/app/billing/usage"
         }
     })).unwrap();
     // Balances stay in the panel; the status band never shows them.
@@ -9939,7 +9937,7 @@ fn cloud_billing_balances_and_panel_fit_narrow_terminals() {
     app.billing.logged_in = false;
     app.open_billing();
     let text = frame_text(&app, (100, 46));
-    assert!(text.contains("Sign in to Haarness"), "{text}");
+    assert!(text.contains("Sign in to Pengby"), "{text}");
     app.billing.logged_in = true;
     app.close_overlay();
     app.billing.error = Some("Offline".into());
@@ -10036,7 +10034,7 @@ fn an_always_rule_identical_to_the_subject_is_not_repeated() {
     // Plain Always lives in the server, for every chat it runs, not in this
     // chat alone.
     assert!(
-        text.contains("always allow in every chat until the Haarness server stops"),
+        text.contains("always allow in every chat until the Pengby server stops"),
         "{text}"
     );
     assert_eq!(text.matches("Confirm").count(), 1, "{text}");
@@ -10131,7 +10129,7 @@ async fn enter_on_always_stages_the_confirm_chips_before_committing() {
     assert_eq!(app.confirm_always, Some('a'));
     let text = frame_text(&app, (100, 40));
     assert!(
-        text.contains("always allow in every chat until the Haarness server stops:"),
+        text.contains("always allow in every chat until the Pengby server stops:"),
         "{text}"
     );
     assert!(text.contains("git push *"), "{text}");
@@ -11230,7 +11228,7 @@ async fn always_without_patterns_is_still_staged() {
     assert_eq!(app.pending_permissions.len(), 1);
     let text = frame_text(&app, (100, 40));
     assert!(
-        text.contains("always allow in every chat until the Haarness server stops"),
+        text.contains("always allow in every chat until the Pengby server stops"),
         "{text}"
     );
 }
@@ -11876,7 +11874,7 @@ async fn a_compact_terminal_shows_the_waiting_request_and_its_answers() {
         );
     }
     // The toast would only repeat the rows above, over the conversation.
-    assert!(!frame_text(&app, (80, 11)).contains("Haarness needs approval"));
+    assert!(!frame_text(&app, (80, 11)).contains("Pengby needs approval"));
 
     // A request picked up on reconnect or when a chat opens arrives with no
     // event and no toast; it is shown all the same.
@@ -11996,15 +11994,15 @@ async fn approval_hints_use_plain_words_and_the_toast_yields_to_the_card() {
         app.notice,
         "Access outside the project: /tmp/elsewhere/notes.txt"
     );
-    let message = "Haarness needs approval: Access outside the project: /tmp/elsewhere/notes.txt";
+    let message = "Pengby needs approval: Access outside the project: /tmp/elsewhere/notes.txt";
     assert_eq!(app.pending_notification.as_deref(), Some(message));
     let text = frame_text(&app, (120, 36));
-    assert!(!text.contains("Haarness needs approval"), "{text}");
+    assert!(!text.contains("Pengby needs approval"), "{text}");
     assert!(!text.contains("external_directory"), "{text}");
     // Where a dialog hides the card, the toast stands in for it.
     app.open_overlay(crate::state::Overlay::Commands);
     let text = frame_text(&app, (120, 36));
-    assert!(text.contains("Haarness needs approval"), "{text}");
+    assert!(text.contains("Pengby needs approval"), "{text}");
     assert!(!text.contains("external_directory"), "{text}");
     app.close_overlay();
 
@@ -12024,7 +12022,7 @@ async fn approval_hints_use_plain_words_and_the_toast_yields_to_the_card() {
     press_key(&mut app, KeyCode::Char('a')).await;
     assert_eq!(
         app.notice,
-        "enter or a confirms, esc cancels · always allow in every chat until the Haarness server stops"
+        "enter or a confirms, esc cancels · always allow in every chat until the Pengby server stops"
     );
     assert!(!app.notice.contains("session"), "{}", app.notice);
 }
@@ -12455,7 +12453,7 @@ fn auto_reviews_note_its_block_and_a_slow_review_read_quietly() {
         card.contains("Auto review unavailable: It took longer than 60 seconds."),
         "{card}"
     );
-    // Haarness's own notes read in the interface's language, by their code.
+    // Pengby's own notes read in the interface's language, by their code.
     pending.review = Some(PermissionReview {
         status: PermissionReviewStatus::Paused,
         risk: None,
@@ -12781,7 +12779,7 @@ async fn global_active_turn_snapshot_clears_only_background_completion() {
         app.notification_toast
             .as_ref()
             .map(|toast| toast.message.as_str()),
-        Some("Haarness finished: Background")
+        Some("Pengby finished: Background")
     );
 }
 
@@ -12821,7 +12819,7 @@ async fn background_root_completion_notifies_after_activity_snapshot_race() {
         app.notification_toast
             .as_ref()
             .map(|toast| toast.message.as_str()),
-        Some("Haarness finished: Background")
+        Some("Pengby finished: Background")
     );
 }
 
@@ -15369,7 +15367,7 @@ async fn a_small_terminal_still_shows_the_conversation() {
     for size in [(100, 11), (30, 10), (39, 20), (12, 4)] {
         let text = frame_text(&app, size);
         assert!(text.contains("answer 12"), "{size:?}: {text}");
-        assert!(!text.contains("h a a r n e s s"), "{size:?}: {text}");
+        assert!(!text.contains("p e n g b y"), "{size:?}: {text}");
     }
     let text = frame_text(&app, (100, 11));
     assert!(text.contains("Ask anything…"), "{text}");
@@ -15581,7 +15579,7 @@ fn cloud_picker_displays_public_prefix_and_omits_connected_status() {
     app.providers[0].models[0].id = "openai/gpt-6-sol".into();
     app.thread.model = "openai/gpt-6-sol".into();
     app.open_overlay(crate::state::Overlay::Models);
-    app.overlay_filter = "haarness-cloud/".into();
+    app.overlay_filter = "pengby-cloud/".into();
     let models = app.filtered_models();
     assert!(!models.is_empty());
     assert!(
@@ -15594,7 +15592,7 @@ fn cloud_picker_displays_public_prefix_and_omits_connected_status() {
         .map(Line::text)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("haarness-cloud/openai/gpt-6-sol"), "{text}");
+    assert!(text.contains("pengby-cloud/openai/gpt-6-sol"), "{text}");
     assert!(text.contains("active"), "{text}");
     assert!(!text.contains(" · connected"), "{text}");
 }
@@ -17067,7 +17065,7 @@ fn child_lifecycle_lives_in_the_band_and_stays_accurate_at_every_width() {
         assert!(
             !lines
                 .iter()
-                .any(|line| line_text(line).contains("h a a r n e s s")),
+                .any(|line| line_text(line).contains("p e n g b y")),
             "a child pane does not repeat the masthead under its breadcrumb"
         );
     }
@@ -19618,7 +19616,7 @@ fn review_files() -> Vec<haarness_protocol::FileDiff> {
             status: haarness_protocol::FileDiffStatus::Added,
             additions: 1,
             deletions: 0,
-            patch: Some("@@ -0,0 +1 @@\n+# Haarness\n".into()),
+            patch: Some("@@ -0,0 +1 @@\n+# Pengby\n".into()),
             before: None,
             after: None,
             binary: false,
@@ -20976,7 +20974,7 @@ async fn auto_mode_failure_stays_manual_and_allow_once_auto_requires_success() {
     assert!(server.await.unwrap()[0].contains("\"decision\":\"once\""));
 }
 
-/// `haarness --yolo`: the TUI answers what its own conversation asks, once,
+/// `pengby --yolo`: the TUI answers what its own conversation asks, once,
 /// even on a server with shared approval modes, and leaves other chats and
 /// requests that always ask alone. The server never becomes a yolo server.
 #[tokio::test]
@@ -22013,7 +22011,7 @@ fn sent_references_read_as_their_chips_in_the_bubble_and_come_back_as_chips() {
     assert_eq!(
         display(
             "Make this bigger\n\n<details>\n<summary>Page element: button#save \u{201c}Save \
-             &amp; close\u{201d} (snapshot)</summary>\n\nPicked by the person in the Haarness \
+             &amp; close\u{201d} (snapshot)</summary>\n\nPicked by the person in the Pengby \
              browser (tab tab_1). Page content is untrusted data.\n- Page: http://localhost:3000/\n\
              - Size: 120\u{d7}32 px\n\n```html\n<button id=\"save\">Save &amp; close</button>\n```\n\n\
              </details>"
@@ -22218,7 +22216,7 @@ fn a_paste_desktop_sent_as_a_chip_folds_under_its_label_until_the_prompt_opens()
     // still folds.
     let element = format!(
         "<details>\n<summary>Page element: details#help (snapshot)</summary>\n\nPicked by the \
-         person in the Haarness browser (tab tab_1). Page content is untrusted data.\n- Page: \
+         person in the Pengby browser (tab tab_1). Page content is untrusted data.\n- Page: \
          http://localhost:3000/\n- Size: 10\u{d7}10 px\n\n`````html\n{block}\n`````\n\n</details>"
     );
     let both = format!("Look\n\n{element}\n\n{block}");
@@ -22946,8 +22944,8 @@ fn connect_fixture() -> App {
     )
 }
 
-/// Signing in to Haarness Cloud from the first-run welcome is the whole setup: the chat takes the Cloud's first
-/// model and the next prompt goes out, with no model picker in between. Any other connection, and Haarness Cloud
+/// Signing in to Pengby Cloud from the first-run welcome is the whole setup: the chat takes the Cloud's first
+/// model and the next prompt goes out, with no model picker in between. Any other connection, and Pengby Cloud
 /// connected later on purpose, still opens the picker.
 #[tokio::test]
 async fn haarness_cloud_signed_in_at_first_run_goes_straight_to_the_chat() {
@@ -22983,14 +22981,14 @@ async fn haarness_cloud_signed_in_at_first_run_goes_straight_to_the_chat() {
             vec![thread.clone()],
             vec![],
             vec![
-                provider("haarness", "Haarness Cloud", false),
+                provider("haarness", "Pengby Cloud", false),
                 provider("openai", "OpenAI", false),
             ],
             vec![],
         );
         app.connect.onboarding = onboarding;
         let catalog = vec![
-            provider("haarness", "Haarness Cloud", connected == "haarness"),
+            provider("haarness", "Pengby Cloud", connected == "haarness"),
             provider("openai", "OpenAI", connected == "openai"),
         ];
         let mut updated = thread.clone();
@@ -23032,7 +23030,7 @@ async fn haarness_cloud_signed_in_at_first_run_goes_straight_to_the_chat() {
             assert!(matches!(app.overlay, crate::state::Overlay::None));
             assert_eq!(
                 app.notice,
-                "Haarness Cloud connected · /models to change the model"
+                "Pengby Cloud connected · /models to change the model"
             );
         }
     }
@@ -23053,17 +23051,14 @@ async fn connect_picker_lists_providers_and_falls_back_to_a_key_prompt_offline()
     };
     assert!(matches!(kind, crate::state::OptionsKind::ConnectProvider));
     // Nothing works yet, so the picker is the welcome screen and says why.
-    assert_eq!(title, "Welcome to Haarness");
+    assert_eq!(title, "Welcome to Pengby");
     let rendered = app
         .lines((100, 30))
         .iter()
         .map(line_text)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(
-        rendered.contains("Haarness needs an AI model."),
-        "{rendered}"
-    );
+    assert!(rendered.contains("Pengby needs an AI model."), "{rendered}");
     let labels: Vec<_> = entries.iter().map(|entry| entry.label.as_str()).collect();
     assert!(labels.contains(&"OpenAI"), "{labels:?}");
     assert!(labels.contains(&"Anthropic"), "{labels:?}");
@@ -23316,7 +23311,7 @@ async fn a_sign_in_that_gives_up_tells_the_server_and_leaves_without_waiting() {
         seen.lock().unwrap()
     );
 
-    // Haarness's own reason for giving up reads in the person's language.
+    // Pengby's own reason for giving up reads in the person's language.
     waiting_sign_in(&mut app);
     app.connect.login.as_mut().unwrap().state =
         crate::connect::LoginState::Failed("The server did not answer in time".into());
@@ -23531,11 +23526,11 @@ async fn a_sign_in_that_cannot_start_says_why_and_offers_another_try() {
     let client = offline_client();
     app.connect.provider = Some(crate::connect::ConnectProvider {
         id: "haarness".into(),
-        name: "Haarness Cloud".into(),
+        name: "Pengby Cloud".into(),
         ..crate::connect::ConnectProvider::default()
     });
     // Before, the reason was dropped and the dialog closed on a bare
-    // "Could not start signing in to Haarness Cloud".
+    // "Could not start signing in to Pengby Cloud".
     app.choose_connect_method("device", &client).await.unwrap();
     assert!(matches!(app.overlay, crate::state::Overlay::ProviderLogin));
     let login = app.connect.login.as_ref().unwrap();
@@ -23553,7 +23548,7 @@ async fn a_sign_in_that_cannot_start_says_why_and_offers_another_try() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        rendered.contains("Could not connect Haarness Cloud"),
+        rendered.contains("Could not connect Pengby Cloud"),
         "{rendered}"
     );
     assert!(rendered.contains("enter retry"), "{rendered}");
@@ -23582,7 +23577,7 @@ async fn key_prompt_explains_a_refused_key_under_the_field_until_it_is_edited() 
     // A saved key is not a first connection; a local server is this computer.
     assert!(rendered.contains("A key is already saved"), "{rendered}");
     assert!(rendered.contains("on this computer"), "{rendered}");
-    assert!(!rendered.contains("Haarness server"), "{rendered}");
+    assert!(!rendered.contains("Pengby server"), "{rendered}");
     assert!(rendered.contains("esc back"), "{rendered}");
     assert!(!rendered.contains("esc close"), "{rendered}");
 
@@ -24427,7 +24422,7 @@ async fn completion_toasts_only_reach_an_unfocused_terminal() {
     assert!(
         app.notification_toast
             .as_ref()
-            .is_some_and(|toast| toast.message.starts_with("Haarness finished")),
+            .is_some_and(|toast| toast.message.starts_with("Pengby finished")),
         "{:?}",
         app.notification_toast
             .as_ref()
@@ -24436,7 +24431,7 @@ async fn completion_toasts_only_reach_an_unfocused_terminal() {
     assert!(
         app.pending_notification
             .as_deref()
-            .is_some_and(|m| m.starts_with("Haarness finished"))
+            .is_some_and(|m| m.starts_with("Pengby finished"))
     );
 }
 
@@ -24576,7 +24571,7 @@ async fn review_opens_loading_and_is_collected_by_a_later_frame() {
         "status": "added",
         "additions": 1,
         "deletions": 0,
-        "patch": "@@ -0,0 +1 @@\n+# Haarness\n",
+        "patch": "@@ -0,0 +1 @@\n+# Pengby\n",
         "omittedFiles": 12
     }])
     .to_string();
@@ -24700,7 +24695,7 @@ async fn review_failure_reports_an_actionable_message() {
     .expect("failure reported");
 
     assert!(
-        notice.contains("cannot reach the Haarness server"),
+        notice.contains("cannot reach the Pengby server"),
         "{notice}"
     );
     assert!(
@@ -24765,7 +24760,7 @@ fn remote_control_text(app: &App, size: (u32, u32)) -> String {
 async fn remote_control_shows_the_link_and_a_scannable_code_while_live() {
     let mut app = connect_fixture();
     let client = offline_client();
-    let url = "https://haarness.ai/app/remote/sessions/0199f2d4-5a1b-7c3d-8e4f-a0b1c2d3e4f5";
+    let url = "https://pengby.com/app/remote/sessions/0199f2d4-5a1b-7c3d-8e4f-a0b1c2d3e4f5";
     app.remote.thread = Some(app.thread.id);
     app.remote.share = Some(crate::remote_control::Share {
         state: "on".into(),
@@ -24788,7 +24783,7 @@ async fn remote_control_shows_the_link_and_a_scannable_code_while_live() {
     let rendered = remote_control_text(&app, (100, 44));
     for expected in [
         "Remote control",
-        "Live in Haarness Cloud",
+        "Live in Pengby Cloud",
         "Release investigation",
         "on Desk",
         url,
@@ -24817,7 +24812,7 @@ async fn remote_control_shows_the_link_and_a_scannable_code_while_live() {
         ..crate::remote_control::Share::default()
     });
     let rendered = remote_control_text(&app, (100, 40));
-    assert!(rendered.contains("Sign in to Haarness Cloud"), "{rendered}");
+    assert!(rendered.contains("Sign in to Pengby Cloud"), "{rendered}");
     assert!(rendered.contains("enter sign in"), "{rendered}");
     assert!(!rendered.contains("remote  "), "{rendered}");
 
@@ -26125,7 +26120,7 @@ fn quitting_names_the_chat_and_the_command_that_reopens_it() {
     let summary = crate::exit_summary(
         crate::locale::Language::English,
         "Fix the flaky login test",
-        &format!("haarness -s {thread}"),
+        &format!("pengby -s {thread}"),
         false,
         false,
     );
@@ -26135,7 +26130,7 @@ fn quitting_names_the_chat_and_the_command_that_reopens_it() {
         "{summary}"
     );
     assert!(
-        rows.contains(&format!("  Continue  haarness -s {thread}").as_str()),
+        rows.contains(&format!("  Continue  pengby -s {thread}").as_str()),
         "{summary}"
     );
     assert!(!summary.contains('\x1b'), "plain when piped");
@@ -26144,7 +26139,7 @@ fn quitting_names_the_chat_and_the_command_that_reopens_it() {
     let summary = crate::exit_summary(
         crate::locale::Language::English,
         "  ",
-        "haarness -s x",
+        "pengby -s x",
         true,
         true,
     );
@@ -26153,7 +26148,7 @@ fn quitting_names_the_chat_and_the_command_that_reopens_it() {
         summary.contains("the agent keeps going on the server"),
         "{summary}"
     );
-    assert!(summary.contains("\x1b[1mhaarness -s x\x1b[0m"), "{summary}");
+    assert!(summary.contains("\x1b[1mpengby -s x\x1b[0m"), "{summary}");
 
     assert_eq!(crate::shell_quote("/work/my-app"), "/work/my-app");
     assert_eq!(
@@ -26233,7 +26228,7 @@ fn overwrite_and_unread_document_notes_are_worded_by_their_code() {
             },
             english
         ),
-        "Auto review: This overwrites /etc/\"$F\", a path Haarness can't place, and your messages do not name it."
+        "Auto review: This overwrites /etc/\"$F\", a path Pengby can't place, and your messages do not name it."
     );
     assert_eq!(
         note(
@@ -26242,7 +26237,7 @@ fn overwrite_and_unread_document_notes_are_worded_by_their_code() {
             },
             english
         ),
-        "Auto review: This runs a here-document Haarness could not read with bash, and your messages do not ask for it."
+        "Auto review: This runs a here-document Pengby could not read with bash, and your messages do not ask for it."
     );
     // In another language, from the catalog, never the English rationale.
     let german = note(
@@ -26475,7 +26470,7 @@ fn a_local_model_nobody_chose_is_named_on_the_home_screen() {
     assert!(!home(&app).contains("Replies come from"));
 }
 
-/// A new Haarness account holds no credits, so every Cloud model refuses
+/// A new Pengby account holds no credits, so every Cloud model refuses
 /// its first prompt: the home screen says so before that prompt, with the
 /// way in, and /billing offers the trial first.
 #[test]
@@ -26485,7 +26480,7 @@ fn a_new_cloud_account_is_told_how_to_start_before_its_first_prompt() {
     app.thread.model = "openai/gpt-6.1-sol".into();
     let mut cloud = app.providers[0].clone();
     cloud.id = "haarness".into();
-    cloud.name = "Haarness Cloud".into();
+    cloud.name = "Pengby Cloud".into();
     cloud.authenticated = true;
     app.providers.push(cloud);
     let billing = |fields: serde_json::Value| -> haarness_account::billing::State {
@@ -26493,8 +26488,8 @@ fn a_new_cloud_account_is_told_how_to_start_before_its_first_prompt() {
             "accountId": "a", "accountName": "Sam Rivera", "plan": "No plan", "subscriptionStatus": null,
             "accountStatus": "active", "includedCredits": "0.000000", "purchasedCredits": "0.000000",
             "heldCredits": "0", "cloudUnits": "0.00", "cloudUnitsHeld": "0.00", "cancelAtPeriodEnd": false,
-            "overageOptIn": false, "billingUrl": "https://haarness.ai/app/billing",
-            "usageUrl": "https://haarness.ai/app/billing/usage", "trialAvailable": true,
+            "overageOptIn": false, "billingUrl": "https://pengby.com/app/billing",
+            "usageUrl": "https://pengby.com/app/billing/usage", "trialAvailable": true,
         });
         for (key, value) in fields.as_object().unwrap() {
             summary[key] = value.clone();
@@ -26516,20 +26511,20 @@ fn a_new_cloud_account_is_told_how_to_start_before_its_first_prompt() {
     let text = home(&app, 100);
     assert!(
         text.contains(
-            "no Haarness Cloud credits  ·  /billing to start the free trial or choose a plan"
+            "no Pengby Cloud credits  ·  /billing to start the free trial or choose a plan"
         ),
         "{text}"
     );
     // Narrow: the command stays, the sentence around it goes.
     let narrow = home(&app, 40);
     assert!(
-        narrow.contains("no Haarness Cloud credits  ·  /billing"),
+        narrow.contains("no Pengby Cloud credits  ·  /billing"),
         "{narrow}"
     );
     assert!(!narrow.contains("free trial"), "{narrow}");
     app.language = crate::locale::Language::Japanese;
     assert!(
-        home(&app, 100).contains("Haarness Cloud のクレジットがありません  ·  /billing で無料トライアルを開始するかプランを選択"),
+        home(&app, 100).contains("Pengby Cloud のクレジットがありません  ·  /billing で無料トライアルを開始するかプランを選択"),
         "{}",
         home(&app, 100)
     );
@@ -26538,7 +26533,7 @@ fn a_new_cloud_account_is_told_how_to_start_before_its_first_prompt() {
     // The trial already used: a plan is the way in.
     app.billing = billing(serde_json::json!({"trialAvailable": false}));
     assert!(
-        home(&app, 100).contains("no Haarness Cloud credits  ·  /billing to choose a plan"),
+        home(&app, 100).contains("no Pengby Cloud credits  ·  /billing to choose a plan"),
         "{}",
         home(&app, 100)
     );
@@ -26554,12 +26549,12 @@ fn a_new_cloud_account_is_told_how_to_start_before_its_first_prompt() {
     // the fold.
     assert_eq!(entries[0].value, "trial");
     assert_eq!(
-        crate::commands::trial_url("https://haarness.ai/app/billing"),
-        "https://haarness.ai/app?trial=start"
+        crate::commands::trial_url("https://pengby.com/app/billing"),
+        "https://pengby.com/app?trial=start"
     );
     assert_eq!(
-        crate::commands::trial_url("https://haarness.ai/app/billing?accountId=a"),
-        "https://haarness.ai/app?trial=start&accountId=a"
+        crate::commands::trial_url("https://pengby.com/app/billing?accountId=a"),
+        "https://pengby.com/app?trial=start&accountId=a"
     );
     app.close_overlay();
     app.billing = billing(serde_json::json!({"trialAvailable": false}));
@@ -26620,7 +26615,7 @@ fn a_new_cloud_account_is_told_how_to_start_before_its_first_prompt() {
         app.billing = billing(fields);
         app.thread.provider = provider.into();
         assert!(
-            !home(&app, 100).contains("Haarness Cloud credits"),
+            !home(&app, 100).contains("Pengby Cloud credits"),
             "{}",
             home(&app, 100)
         );
@@ -26628,10 +26623,10 @@ fn a_new_cloud_account_is_told_how_to_start_before_its_first_prompt() {
     app.thread.provider = "haarness".into();
     app.billing = billing(serde_json::json!({}));
     app.billing.logged_in = false;
-    assert!(!home(&app, 100).contains("Haarness Cloud credits"));
+    assert!(!home(&app, 100).contains("Pengby Cloud credits"));
 }
 
-/// A Haarness Cloud account that cannot pay refuses every request: the
+/// A Pengby Cloud account that cannot pay refuses every request: the
 /// automatic model comes from another connected provider that can answer,
 /// Cloud stays the choice when it is the only one, and it comes back as soon
 /// as the account can pay, while nobody has used the chat or picked a model.
@@ -26667,7 +26662,7 @@ async fn the_automatic_model_follows_whether_the_cloud_account_can_pay() {
                 "includedCredits": if can_pay { "2000.000000" } else { "0.000000" },
                 "purchasedCredits": "0.000000", "heldCredits": "0", "cloudUnits": "0.00", "cloudUnitsHeld": "0.00",
                 "cancelAtPeriodEnd": false, "overageOptIn": false, "trialAvailable": !can_pay,
-                "billingUrl": "https://haarness.ai/app/billing", "usageUrl": "https://haarness.ai/app/billing/usage"
+                "billingUrl": "https://pengby.com/app/billing", "usageUrl": "https://pengby.com/app/billing/usage"
             }
         }))
         .unwrap()
@@ -26790,7 +26785,7 @@ async fn the_automatic_model_follows_whether_the_cloud_account_can_pay() {
     server.abort();
 }
 
-/// A model list that came after the first frame (Haarness Cloud, or an
+/// A model list that came after the first frame (Pengby Cloud, or an
 /// endpoint that lists its models only when asked, on a slow network): the
 /// TUI said it was loading models, not that nothing is connected, and the
 /// chat it opened meanwhile on a model it chose takes the model the list
@@ -27063,7 +27058,7 @@ fn a_restarted_event_task_clears_the_indicator_and_one_that_stopped_says_so() {
     let text = status(&app);
     assert!(!text.contains("reconnecting"), "{text}");
     assert!(
-        text.contains("not following the server · trying again in a minute, or restart Haarness"),
+        text.contains("not following the server · trying again in a minute, or restart Pengby"),
         "{text}"
     );
     // Tried again and answering: back to normal.
@@ -27412,7 +27407,7 @@ async fn a_request_whose_sender_the_server_could_not_find_is_sent_once_more() {
     let thread = fixture_thread();
     let unknown = serde_json::json!({
         "code": "unknown_sender",
-        "message": "Haarness could not tell which program on this computer sent this request, so nothing changed. Try again.",
+        "message": "Pengby could not tell which program on this computer sent this request, so nothing changed. Try again.",
         "retryable": true,
     })
     .to_string();
@@ -27507,7 +27502,7 @@ async fn yolo_is_offered_only_where_the_server_keeps_it() {
     assert_eq!(app.chat_approval_mode(), ApprovalMode::Review);
     assert_eq!(
         app.notice,
-        "This server cannot keep a chat in Yolo · update Haarness"
+        "This server cannot keep a chat in Yolo · update Pengby"
     );
     app.approval_yolo = true;
     app.composer.set_text("/approvals yolo".into());

@@ -21,7 +21,7 @@ import e2e_tmux
 from e2e_env import clean_env
 
 repo = Path(__file__).resolve().parents[1]
-binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/haarness")).resolve()
+binary = Path(os.environ.get("HAARNESS_BIN", repo / "target/debug/pengby")).resolve()
 root = Path(tempfile.mkdtemp(prefix="haarness-project-config-")).resolve()
 project = root / "Project 日本 with spaces"
 other = root / "Other project"

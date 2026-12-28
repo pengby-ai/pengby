@@ -997,7 +997,7 @@ fn discovered_model_for(entry: &Value, require_claude_prefix: bool) -> Option<Mo
         }
     }
     // Haiku and Sonnet 4.5 take no `effort` but do take a thinking budget,
-    // which Haarness derives from the same low/medium/high levels.
+    // which Pengby derives from the same low/medium/high levels.
     let budget_thinking = entry
         .pointer("/capabilities/thinking/types/enabled/supported")
         .and_then(Value::as_bool)
@@ -1322,7 +1322,7 @@ pub(crate) mod tests {
         let Err(error) = provider.stream(request, CancellationToken::new()).await else {
             panic!("a provider without a key cannot stream");
         };
-        // The same text reaches the TUI, Desktop and `haarness run`, so it
+        // The same text reaches the TUI, Desktop and `pengby run`, so it
         // names no client's command; Desktop's e2e matches the middle clause.
         assert_eq!(
             error.to_string(),
@@ -1539,7 +1539,7 @@ pub(crate) mod tests {
         ([(CONTENT_TYPE, "text/event-stream")], stream)
     }
 
-    /// Haarness keeps the words before a call as their own message; Anthropic
+    /// Pengby keeps the words before a call as their own message; Anthropic
     /// joins them with the call's turn. Claude 5.5 refuses (or, asked to,
     /// retires) a thinking block that ends up after words it was written
     /// before, so each block goes back where Claude wrote it.

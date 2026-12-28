@@ -1,8 +1,8 @@
-//! Text Haarness wraps in tags of its own before the model reads it: a
+//! Text Pengby wraps in tags of its own before the model reads it: a
 //! command's output in the background, a subagent's reply, a workflow's
 //! result, what hooks say. That text comes from programs, pages and other
 //! agents. Were it to hold the closing tag of the block it sits in, what
-//! followed would read as Haarness's own words: a notice, a reminder, the
+//! followed would read as Pengby's own words: a notice, a reminder, the
 //! person's message. Only those closing tags are broken: the text is often
 //! code, which a model may copy into a file, so every other character
 //! reaches it as written.

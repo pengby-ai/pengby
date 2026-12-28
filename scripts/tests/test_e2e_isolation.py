@@ -1,4 +1,4 @@
-"""The end-to-end harnesses keep a test run away from the person's home and from Haarness Cloud: no usage
+"""The end-to-end harnesses keep a test run away from the person's home and from Pengby Cloud: no usage
 statistics are reported, and the harnesses that pass only `--data-dir` give the run a home of its own."""
 import ast
 import os
@@ -49,13 +49,54 @@ class UsageStatisticsTests(unittest.TestCase):
 
         env = e2e_env.clean_env(
             "AWS_",
-            base={"PATH": "/bin", "HAARNESS_HOME": "/real", "HAARNESS_TELEMETRY": "1", "AWS_PROFILE": "p"},
+            base={
+                "PATH": "/bin",
+                "HAARNESS_HOME": "/real",
+                "HAARNESS_TELEMETRY": "1",
+                "PENGBY_DATA_DIR": "/real",
+                "PENGBY_TELEMETRY": "1",
+                "AWS_PROFILE": "p",
+            },
         )
         self.assertEqual(env, {"PATH": "/bin", **e2e_env.ISOLATED})
         self.assertEqual(e2e_env.ISOLATED["HAARNESS_TELEMETRY"], "0")
 
-    def test_every_script_that_starts_haarness_turns_usage_statistics_off_for_itself(self):
-        # Run one at a time, outside scripts/test-all.sh, a script that hands Haarness a copy of its own
+    def test_a_setting_under_its_new_name_is_taken_over_and_never_left_beside_a_runs_own(self):
+        # Left in the environment, PENGBY_DATA_DIR would count before the HAARNESS_DATA_DIR a script sets.
+        env = {name: value for name, value in os.environ.items() if not name.startswith(("PENGBY_", "HAARNESS_"))}
+        env.update({"PENGBY_BIN": "/build/pengby", "PENGBY_DATA_DIR": "/real data", "PENGBY_TELEMETRY": "1"})
+        script = (
+            "import e2e_env, os; "
+            "print(sorted((k, v) for k, v in os.environ.items() if k[:7] == 'PENGBY_' or k in ('HAARNESS_BIN', "
+            "'HAARNESS_DATA_DIR', 'HAARNESS_TELEMETRY')))"
+        )
+        said = subprocess.run([sys.executable, "-c", script], cwd=ROOT / "scripts", env=env, capture_output=True, text=True)
+        self.assertEqual(
+            ast.literal_eval(said.stdout),
+            [("HAARNESS_BIN", "/build/pengby"), ("HAARNESS_DATA_DIR", "/real data"), ("HAARNESS_TELEMETRY", "0")],
+            said.stderr,
+        )
+        said = subprocess.run(
+            ["sh", "-c", 'set -eu; . ./e2e_env.sh; printf "%s|%s|%s" "$HAARNESS_BIN" "$HAARNESS_DATA_DIR" "${PENGBY_DATA_DIR:-}"'],
+            cwd=ROOT / "scripts", env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(said.stdout, "/build/pengby|/real data|", said.stderr)
+        # The pane of a tmux server the person started has their settings: both names are cleared from it.
+        pane = subprocess.run(
+            e2e_tmux.pane_command({"HAARNESS_DATA_DIR": "/run"}, ["env"]),
+            shell=True, env=env, capture_output=True, text=True,
+        ).stdout.splitlines()
+        self.assertEqual(
+            sorted(line for line in pane if line.startswith(("PENGBY_", "HAARNESS_"))),
+            ["HAARNESS_DATA_DIR=/run", "HAARNESS_TELEMETRY=0"],
+        )
+        for path in sorted((ROOT / "scripts").glob("*.sh")):
+            text = path.read_text()
+            if "HAARNESS_BIN" in text and path.name != "e2e_env.sh":
+                self.assertIn('. "$(dirname "$0")/e2e_env.sh"', text, path.name)
+
+    def test_every_script_that_starts_pengby_turns_usage_statistics_off_for_itself(self):
+        # Run one at a time, outside scripts/test-all.sh, a script that hands Pengby a copy of its own
         # environment would report the run as a person's install when HAARNESS_BIN is a release build. Importing
         # e2e_env (directly, or through e2e_scratch or e2e_tmux) turns usage statistics off in the script's process.
         import e2e_env
@@ -65,7 +106,7 @@ class UsageStatisticsTests(unittest.TestCase):
         for helper in ("e2e_scratch", "e2e_tmux"):
             tree = ast.parse((ROOT / "scripts" / f"{helper}.py").read_text())
             self.assertIn("e2e_env", imports_of(tree), helper)
-        starts = re.compile(r"HAARNESS_BIN|target/(?:release|debug)/haarness")
+        starts = re.compile(r"HAARNESS_BIN|target/(?:release|debug)/(?:pengby|haarness)")
         checked = 0
         for path in sorted((ROOT / "scripts").glob("*.py")):
             text = path.read_text()
@@ -76,13 +117,13 @@ class UsageStatisticsTests(unittest.TestCase):
         self.assertGreater(checked, 50)
         self.assertIsNotNone(e2e_env.ISOLATED)
 
-    def test_no_harness_leaves_out_every_haarness_setting_without_putting_isolation_back(self):
-        # Dropping every HAARNESS_* variable also drops HAARNESS_TELEMETRY=0 and a closed
+    def test_no_harness_leaves_out_every_setting_without_putting_isolation_back(self):
+        # Dropping every PENGBY_* and HAARNESS_* variable also drops HAARNESS_TELEMETRY=0 and a closed
         # HAARNESS_CLOUD_API_URL, so a script uses e2e_env.clean_env (a spec, isolated-env.ts) instead.
         drop = re.compile(
-            # A filter or a loop that leaves out every HAARNESS_* variable.
-            r"not\s+\w+\.startswith\(\s*\(?\s*['\"]HAARNESS_"
-            r"|startswith\(\s*\(?\s*['\"]HAARNESS_['\"].*(?:\bdel\b|\.pop\(|\bnot\s+in\b)"
+            # A filter or a loop that leaves out every variable of either name.
+            r"not\s+\w+\.startswith\(\s*\(?\s*(?:['\"]PENGBY_['\"],\s*)?['\"]HAARNESS_"
+            r"|startswith\(\s*\(?\s*(?:['\"]PENGBY_['\"],\s*)?['\"]HAARNESS_['\"].*(?:\bdel\b|\.pop\(|\bnot\s+in\b)"
             # Taking the isolation values out again.
             r"|(?:\bdel\s+\w+\[|\.pop\()\s*['\"]HAARNESS_(?:TELEMETRY|CLOUD_API_URL)['\"]"
         )
@@ -108,7 +149,7 @@ class UsageStatisticsTests(unittest.TestCase):
         specs = sorted((ROOT / "apps/desktop/e2e").rglob("*.ts"))
         self.assertGreater(len(specs), 30)
         ts_drop = re.compile(
-            r"startsWith\(\s*['\"]HAARNESS_['\"]\s*\)"
+            r"startsWith\(\s*['\"]HAARNESS_['\"]\s*\)|\^\(\?:PENGBY\|HAARNESS\)_"
             r"|delete\s+\w+(?:\.HAARNESS_(?:TELEMETRY|CLOUD_API_URL)|\[\s*['\"]HAARNESS_(?:TELEMETRY|CLOUD_API_URL))"
         )
         for path in specs:
@@ -122,13 +163,13 @@ class UsageStatisticsTests(unittest.TestCase):
 
 
 class OwnHomeTests(unittest.TestCase):
-    def test_the_session_archive_script_runs_haarness_with_a_home_of_its_own(self):
+    def test_the_session_archive_script_runs_pengby_with_a_home_of_its_own(self):
         with tempfile.TemporaryDirectory(prefix="haarness-isolation-test-") as temp:
             temp = Path(temp).resolve()
             person = temp / "person"
             person.mkdir()
             seen = temp / "seen.txt"
-            # Stands in for haarness: says which home and data folder it was given, then fails, which ends the
+            # Stands in for pengby: says which home and data folder it was given, then fails, which ends the
             # script after its first command.
             binary = temp / "haarness"
             binary.write_text(
@@ -142,6 +183,7 @@ class OwnHomeTests(unittest.TestCase):
                 **os.environ,
                 "HOME": str(person),
                 "HAARNESS_DATA_DIR": str(person / "data"),
+                "PENGBY_DATA_DIR": str(person / "data"),
                 "HAARNESS_BIN": str(binary),
                 "TMPDIR": str(temp),
             }
@@ -163,7 +205,7 @@ class LeftoverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="haarness-isolation-test-") as temp:
             project = Path(temp).resolve() / "project"
             project.mkdir()
-            # Stands in for haarness: `serve --stop` stops nothing.
+            # Stands in for pengby: `serve --stop` stops nothing.
             binary = Path(temp) / "haarness"
             binary.write_text("#!/bin/sh\nexit 0\n")
             binary.chmod(0o755)

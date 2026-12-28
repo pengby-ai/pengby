@@ -17,7 +17,7 @@ import { tmpdir, homedir } from "node:os";
 import { join, resolve, relative } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { Haarness, type Thread, type Item } from "@haarness/sdk";
+import { Pengby, type Thread, type Item } from "@haarness/sdk";
 import { browserLab } from "./fixtures/browser-lab";
 import { stopChatHome } from "./fixtures/chat-home";
 
@@ -31,13 +31,13 @@ let app: ElectronApplication,
   root: string,
   workspace: string,
   siteURL: string;
-let client: Haarness,
+let client: Pengby,
   endpoint: { url: string; token: string },
   env: Record<string, string>,
   connection: string;
 const model = process.env.HAARNESS_BROWSER_MODEL ?? "gpt-5.6-luna";
 const sourceBinary = resolve(
-  process.env.HAARNESS_BIN ?? "../../target/debug/haarness",
+  process.env.HAARNESS_BIN ?? "../../target/debug/pengby",
 );
 let binary = sourceBinary;
 const evidence = resolve(
@@ -562,7 +562,7 @@ test.beforeAll(async () => {
   await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
   siteURL = "http://127.0.0.1:" + (site.address() as any).port;
   app = await electron.launch({ args: ["."], env, timeout: 120000 });
-  // Leave native page dialogs for Haarness; Playwright otherwise auto-dismisses them.
+  // Leave native page dialogs for Pengby; Playwright otherwise auto-dismisses them.
   app.context().on("dialog", () => {});
   page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => {
@@ -587,7 +587,7 @@ test.beforeAll(async () => {
       { env, input: '{"action":"connect"}', encoding: "utf8", timeout: 30000 },
     ),
   );
-  client = new Haarness({ baseUrl: endpoint.url, token: endpoint.token });
+  client = new Pengby({ baseUrl: endpoint.url, token: endpoint.token });
   connection = "local:" + workspace;
 });
 test.afterAll(async () => {

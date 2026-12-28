@@ -46,7 +46,7 @@ TOOLS = {
         {'type': 'resource', 'resource': {'uri': 'files://pack.zip', 'mimeType': 'application/zip',
                                           'blob': base64.b64encode(bytes(300)).decode()}},
     ]},
-    # Audio of a type Haarness does not carry, beside an image it does.
+    # Audio of a type Pengby does not carry, beside an image it does.
     'odd_media': {'content': [{'type': 'audio', 'data': 'GkXfo0AAAA==', 'mimeType': 'audio/webm'},
                               {'type': 'image', 'data': PIXEL, 'mimeType': 'image/png'}]},
     # 120 KB of JSON on one line, as JSON.stringify gives it.

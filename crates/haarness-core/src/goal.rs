@@ -40,7 +40,7 @@ fn truncate_goal(goal: &str) -> String {
 }
 
 /// Upgrade the original plain-text goal without rejecting data written by an
-/// older Haarness. New writes use bounded truncation.
+/// older Pengby. New writes use bounded truncation.
 #[must_use]
 pub fn legacy_goal_state(goal: String) -> GoalState {
     goal_state_unchecked(goal, None, false)

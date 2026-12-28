@@ -4,7 +4,7 @@
 //!
 //! The stored error is the transcript's words for the failure
 //! ([`turn_failure_words`](super::turn_failure_words)), so the kind is read
-//! from Haarness's own wording first and from the provider's words it keeps
+//! from Pengby's own wording first and from the provider's words it keeps
 //! after that. The tests below fail the turns these words come from, so a
 //! change of wording that loses its kind shows.
 
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::CoreError;
 
 /// Why a turn failed. The wire names ([`FailureKind::as_str`]) are the list
-/// Haarness Cloud's usage report takes; a kind added here is one Cloud should
+/// Pengby Cloud's usage report takes; a kind added here is one Cloud should
 /// learn first (until then it counts there as `other`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -56,7 +56,7 @@ pub enum FailureKind {
     Compaction,
     /// A hook refused the prompt.
     Hook,
-    /// Haarness's own fault.
+    /// Pengby's own fault.
     Internal,
     /// Anything else.
     Other,
@@ -127,7 +127,7 @@ impl FailureKind {
         let says = |phrases: &[&str]| phrases.iter().any(|phrase| lower.contains(phrase));
         let begins = |phrases: &[&str]| phrases.iter().any(|phrase| lower.starts_with(phrase));
 
-        // Haarness's own failures, which aren't a provider's answer: what
+        // Pengby's own failures, which aren't a provider's answer: what
         // they quote (a hook's reason, a panic's message) says nothing more.
         if super::prompt_blocked(text).is_some() || lower.starts_with(super::PROMPT_BLOCKED) {
             return Self::Hook;
@@ -135,16 +135,17 @@ impl FailureKind {
         if text.starts_with(super::retained::MESSAGE_TOO_LONG) {
             return Self::ContextOverflow;
         }
-        if says(&["haarness stopped this turn after an internal error"])
-            || begins(&[
-                "invalid request: ",
-                "not found: ",
-                "conflict: ",
-                "permission denied: ",
-                "storage error: ",
-                "tool error: ",
-            ])
-        {
+        if says(&[
+            "pengby stopped this turn after an internal error",
+            "haarness stopped this turn after an internal error",
+        ]) || begins(&[
+            "invalid request: ",
+            "not found: ",
+            "conflict: ",
+            "permission denied: ",
+            "storage error: ",
+            "tool error: ",
+        ]) {
             return Self::Internal;
         }
         // Its words now, and as older builds stored them.
@@ -440,7 +441,7 @@ mod tests {
                 "internal",
                 "other",
             ],
-            "Haarness Cloud's usage report lists the same kinds"
+            "Pengby Cloud's usage report lists the same kinds"
         );
         for kind in FailureKind::ALL {
             assert_eq!(
@@ -526,7 +527,7 @@ mod tests {
                 Quota,
             ),
             (
-                "Your included Haarness Cloud credits can't cover this request. Add credits or turn on overage.",
+                "Your included Pengby Cloud credits can't cover this request. Add credits or turn on overage.",
                 &anthropic,
                 "claude-sonnet-5-5",
                 Quota,
@@ -831,7 +832,7 @@ mod tests {
             ),
             (
                 CoreError::ProviderUnavailable(
-                    "Your ChatGPT Free plan doesn't include Codex, which Haarness uses when you sign in with ChatGPT. Upgrade the plan at chatgpt.com/pricing, or connect OpenAI with an API key instead.".into(),
+                    "Your ChatGPT Free plan doesn't include Codex, which Pengby uses when you sign in with ChatGPT. Upgrade the plan at chatgpt.com/pricing, or connect OpenAI with an API key instead.".into(),
                 ),
                 ModelUnavailable,
             ),

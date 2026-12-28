@@ -116,7 +116,7 @@ enum Screenshot {
 
     private static func refusal(_ error: Error?) -> HelperFailure {
         if !CGPreflightScreenCaptureAccess() {
-            return HelperFailure("permission", "Screen Recording has not been granted to the app running Haarness.")
+            return HelperFailure("permission", "Screen Recording has not been granted to the app running Pengby.")
         }
         return HelperFailure("failed", "Capturing the screen failed: \(error?.localizedDescription ?? "no reason given").")
     }

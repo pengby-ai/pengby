@@ -479,7 +479,7 @@ async fn a_stopped_compaction_summary_keeps_the_turn_and_says_why() {
             stops[0].0.starts_with(if whole_request {
                 "Echo refused the summary of this chat: its safety check flagged it"
             } else {
-                "Stopped by the provider's safety check (refusal). That is the summary Haarness writes"
+                "Stopped by the provider's safety check (refusal). That is the summary Pengby writes"
             }) && stops[0].0.ends_with("start a new chat, or pick another model."),
             "{stops:?}"
         );

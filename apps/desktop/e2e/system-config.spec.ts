@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, relative } from "node:path";
 import { stopChatHome } from "./fixtures/chat-home";
 
-const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/haarness");
+const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 
 /** Every file under `folder` with its contents, to prove nothing was written. */
 async function snapshot(folder: string): Promise<Record<string, string>> {
