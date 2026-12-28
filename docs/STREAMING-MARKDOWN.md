@@ -25,7 +25,7 @@ npm run test:e2e -- --grep 'incremental Markdown|streaming respects upward|conve
 
 Tests compare streaming output against whole-document Marked output at every character boundary, in both modes, including mixed block sequences and late reference definitions. Transport tests cover coalescing, stale replies, owner disposal, recovery, and idle worker teardown.
 
-Electron tests use a real isolated Haarness daemon and a controlled HTTP streaming provider. They cover a 500-paragraph reply with 40 tail updates, selected-text and node retention, worker loading from the production bundle, incomplete/completed fences, tables, reference links, HTML sanitization, code copying, reload, and worker-failure recovery. Existing scrolling and conversation-search tests cover interaction with the transcript.
+Electron tests use a real isolated Pengby daemon and a controlled HTTP streaming provider. They cover a 500-paragraph reply with 40 tail updates, selected-text and node retention, worker loading from the production bundle, incomplete/completed fences, tables, reference links, HTML sanitization, code copying, reload, and worker-failure recovery. Existing scrolling and conversation-search tests cover interaction with the transcript.
 
 On September 13, 2026, the long-reply probe retained its selected text with zero removed DOM nodes and no observed long tasks during the 40 updates. A separate parser-only comparison over 200 updates to a 43,394-character document took 30–50 ms incrementally versus 817–1,151 ms for repeated full parsing across five runs. These are local fixture measurements, not a general speed guarantee or an end-to-end rendering speedup.
 

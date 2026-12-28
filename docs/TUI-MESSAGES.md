@@ -2,7 +2,7 @@
 
 How the terminal UI's message browser (Alt+M, `/messages`), message-to-message movement (Alt+Up/Down) and its cards and status line behave, in detail. It is for contributors changing the TUI and for anyone testing it.
 
-> **User guides:** [Find messages and ask side questions](https://haarness.ai/docs/tui/messages), [Keyboard shortcuts](https://haarness.ai/docs/tui/keyboard-shortcuts).
+> **User guides:** [Find messages and ask side questions](https://pengby.com/docs/tui/messages), [Keyboard shortcuts](https://pengby.com/docs/tui/keyboard-shortcuts).
 
 Press **Alt+M** or run **`/messages`** to browse the current conversation's
 prompts and assistant replies. You can also start with a search:
@@ -76,7 +76,7 @@ shortcuts share) is left out on its own while the rest apply, and the status
 line names it once at launch, by its label; setting that shortcut in
 `/keybinds` settles it. `/keybinds` saves only the shortcuts that differ from
 config.toml and the defaults, plus any it was told to settle, and keeps what a
-newer Haarness wrote there, so a TUI from before these keys still reads the
+newer Pengby wrote there, so a TUI from before these keys still reads the
 file unless you changed one of the message keys.
 
 Alt with an arrow reaches the TUI wherever Option or Alt reaches the terminal
@@ -93,8 +93,8 @@ Ctrl+Down for Mission Control.
 ```sh
 cargo test -p haarness-tui
 cargo build -p haarness-cli
-HAARNESS_BIN="$PWD/target/debug/haarness" python3 scripts/test-message-browser-tmux.py
-HAARNESS_BIN="$PWD/target/debug/haarness" python3 scripts/test-tui-navigation-tmux.py
+HAARNESS_BIN="$PWD/target/debug/pengby" python3 scripts/test-message-browser-tmux.py
+HAARNESS_BIN="$PWD/target/debug/pengby" python3 scripts/test-tui-navigation-tmux.py
 ```
 
 The terminal test creates a private Git repository and server data directory. It
@@ -129,7 +129,7 @@ brought an event; until then its retries keep backing off, up to 5 seconds.
 If the task that follows the events ends by itself (a fault in the TUI), it
 is started again from a fresh snapshot and clears the indicator once the server
 answers; if it keeps ending (three times in a minute), the status line says
-**not following the server · trying again in a minute, or restart Haarness**
+**not following the server · trying again in a minute, or restart Pengby**
 and nothing claims to be reconnecting until it tries again.
 
 "Finished" means the turn completed. A **finished** card and banner wait half a
@@ -138,7 +138,7 @@ starts the next queued prompt as a new turn moments after the last one ends; if
 the conversation starts another turn inside that grace, nothing is announced,
 and the last turn of a queue is judged by how long the whole queue took (work
 of 20 seconds or more in the open conversation earns one). A failed turn says
-**Haarness failed: …** at once (a card only while unfocused, or for another
+**Pengby failed: …** at once (a card only while unfocused, or for another
 session), and a stopped turn says nothing. A turn that completes or fails while
 work it started in the background (a child agent, a workflow run) still owes
 the conversation a result says nothing either and drops a held card: that work

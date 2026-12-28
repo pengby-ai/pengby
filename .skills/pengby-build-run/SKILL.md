@@ -1,9 +1,9 @@
 ---
-name: haarness-build-run
-description: Build, run, prototype, and test Haarness CLI, TUI, server, and Electron Desktop while keeping rebuilds fast and build storage controlled. Use for local build/run work and artifact cleanup in this repository.
+name: pengby-build-run
+description: Build, run, prototype, and test Pengby CLI, TUI, server, and Electron Desktop while keeping rebuilds fast and build storage controlled. Use for local build/run work and artifact cleanup in this repository.
 ---
 
-# Haarness build and run
+# Pengby build and run
 
 Run commands from the repository containing `Cargo.toml` and `apps/desktop`, not its parent directory. Preserve existing uncommitted work. Match the build to the changed surface; a renderer edit should not rebuild Rust or create an installer.
 
@@ -15,7 +15,7 @@ Run commands from the repository containing `Cargo.toml` and `apps/desktop`, not
 | Electron main/preload | Use the same dev process; restart its Electron instance when needed |
 | TypeScript SDK | Build `sdks/typescript`, then use Desktop dev; reinstall only if dependencies changed |
 | Rust CLI/TUI/server | `cargo build -p haarness-cli`, then run the new binary; restart the affected development daemon if backend code changed |
-| Remote hosts/published chats/Cloud relay | Use the [remote-access testing skill](../../skills/haarness-remote-access/SKILL.md) with matching native/Cloud versions; include Chrome, tmux and reconnect proof for user-facing changes |
+| Remote hosts/published chats/Cloud relay | Use the [remote-access testing skill](../../skills/pengby-remote-access/SKILL.md) with matching native/Cloud versions; include Chrome, tmux and reconnect proof for user-facing changes |
 | One Rust library | `cargo check -p` or `cargo test -p` for that crate before building the app if needed |
 | Installer/release requested | Follow [Desktop packaging](../../docs/DESKTOP.md#package-and-launch) using the correct binaries and Bun version |
 
@@ -41,26 +41,26 @@ Build the SDK if absent or its source/API contract changed, then launch Desktop:
 
 ```sh
 npm --prefix sdks/typescript run build
-HAARNESS_BIN="$PWD/target/debug/haarness" npm --prefix apps/desktop run dev
+HAARNESS_BIN="$PWD/target/debug/pengby" npm --prefix apps/desktop run dev
 ```
 
-Development builds (`target/debug/haarness`, and Desktop dev through it) sign in to the local Cloud stack at `http://127.0.0.1:18080`; release builds use production. Build with `HAARNESS_CLOUD_DEV_API_URL`/`HAARNESS_CLOUD_DEV_WEB_ORIGIN` to bake in another local stack, or set `HAARNESS_CLOUD_API_URL` per run (see [account docs](../../docs/HAARNESS-ACCOUNT.md#session-storage-and-development)). Package only release binaries; `apps/desktop/scripts/prepare.mjs` refuses a `target/debug` one.
+Development builds (`target/debug/pengby`, and Desktop dev through it) sign in to the local Cloud stack at `http://127.0.0.1:18080`; release builds use production. Build with `PENGBY_CLOUD_DEV_API_URL`/`PENGBY_CLOUD_DEV_WEB_ORIGIN` to bake in another local stack, or set `PENGBY_CLOUD_API_URL` per run (see [account docs](../../docs/PENGBY-ACCOUNT.md#session-storage-and-development)). Package only release binaries; `apps/desktop/scripts/prepare.mjs` refuses a `target/debug` one.
 
-Keep the dev process running for renderer hot reload. `HAARNESS_BIN` must point to the intended current binary; it does not replace an already-running daemon. When backend code changes, identify the daemon for the development workspace, stop that daemon gracefully, then reconnect/relaunch. Do not stop unrelated user work or every process named Haarness.
+Keep the dev process running for renderer hot reload. `HAARNESS_BIN` must point to the intended current binary; it does not replace an already-running daemon. When backend code changes, identify the daemon for the development workspace, stop that daemon gracefully, then reconnect/relaunch. Do not stop unrelated user work or every process named Pengby.
 
 For TUI/server work, set `project_dir` to the requested project or an isolated fixture:
 
 ```sh
 project_dir="$PWD"
 # Interactive TUI, using the workspace's daemon:
-target/debug/haarness --workspace "$project_dir"
+target/debug/pengby --workspace "$project_dir"
 # Or a foreground server (choose an unused port):
-target/debug/haarness --workspace "$project_dir" serve --host 127.0.0.1 --port 4096
+target/debug/pengby --workspace "$project_dir" serve --host 127.0.0.1 --port 4096
 # Graceful shutdown of the development workspace daemon when needed:
-target/debug/haarness --workspace "$project_dir" serve --stop
+target/debug/pengby --workspace "$project_dir" serve --stop
 ```
 
-Check `/healthz` on the server you launched; attach using `haarness attach <url>` and that server's configured authentication. Do not silently add project trust or bypass approvals just to launch. For disposable Desktop tests, isolate both `HAARNESS_DESKTOP_DATA` (UI preferences) and `HAARNESS_DATA_DIR` (server state); keep their directories until the fixture's processes have stopped. Prefer existing E2E fixtures, which own their cleanup.
+Check `/healthz` on the server you launched; attach using `pengby attach <url>` and that server's configured authentication. Do not silently add project trust or bypass approvals just to launch. For disposable Desktop tests, isolate both `PENGBY_DESKTOP_DATA` (UI preferences) and `PENGBY_DATA_DIR` (server state); keep their directories until the fixture's processes have stopped. Prefer existing E2E fixtures, which own their cleanup.
 
 ## Verify the changed surface
 
@@ -72,7 +72,7 @@ npm --prefix apps/desktop test
 # Renderer/main production build, without packaging or rebuilding Rust:
 npm --prefix apps/desktop run build
 # Example focused Electron workflow against the selected backend:
-HAARNESS_BIN="$PWD/target/debug/haarness" npm --prefix apps/desktop run test:e2e -- --grep 'deferred input queue'
+HAARNESS_BIN="$PWD/target/debug/pengby" npm --prefix apps/desktop run test:e2e -- --grep 'deferred input queue'
 ```
 
 Choose the E2E filter for the actual change. TUI changes need a relevant real tmux workflow; Desktop changes need the relevant Electron flow and visual inspection. For protocol changes, regenerate and build the SDKs and run relevant SDK integration checks. Broad scripts such as `scripts/test-all.sh`, `scripts/test-desktop.sh`, and `scripts/test-sdks.sh` are full gates, not the inner edit loop; some reinstall dependencies or build release artifacts. Inspect them before running. Never run dependency installation while another test/build uses the same `node_modules`.

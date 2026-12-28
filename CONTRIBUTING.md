@@ -1,4 +1,4 @@
-# Contributing to Haarness
+# Contributing to Pengby
 
 Thanks for helping. This file explains how to get a change merged.
 
@@ -22,11 +22,11 @@ npm, and packaging bundles Bun (see [Desktop](docs/DESKTOP.md)).
 
 ```sh
 cargo build -p haarness-cli
-./target/debug/haarness doctor
+./target/debug/pengby doctor
 ```
 
 The shortest loop for each surface (CLI/TUI/server, SDKs, Desktop) is described in
-[`.skills/haarness-build-run/SKILL.md`](.skills/haarness-build-run/SKILL.md). Please keep
+[`.skills/pengby-build-run/SKILL.md`](.skills/pengby-build-run/SKILL.md). Please keep
 the `target/` cache warm rather than cleaning it between builds.
 
 ## Checks
@@ -63,7 +63,7 @@ Also, depending on the change:
 - Update the documentation when behaviour changes: `README.md` (the short tour),
   [docs/REFERENCE.md](docs/REFERENCE.md) (the long form) and the pages in `docs/`
   (indexed in [docs/README.md](docs/README.md)). Write what is true of the shipped build.
-  The user guides at <https://haarness.ai/docs> are published from the Haarness Cloud
+  The user guides at <https://pengby.com/docs> are published from the Pengby Cloud
   repository; say in the pull request when one of them needs to change too.
 - Put dated verification reports and fix write-ups in [docs/records/](docs/records/README.md),
   named `YYYY-MM-DD-topic.md`, rather than next to the living docs.
@@ -71,7 +71,7 @@ Also, depending on the change:
 
 ## Licensing of contributions
 
-Haarness is licensed under the [Apache License 2.0](LICENSE). Unless you state otherwise,
+Pengby is licensed under the [Apache License 2.0](LICENSE). Unless you state otherwise,
 any contribution you intentionally submit for inclusion is licensed under the same terms,
 without any additional terms or conditions (section 5 of the license).
 

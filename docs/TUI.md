@@ -1,12 +1,12 @@
 # Terminal UI internals
 
-> **User guides:** [Terminal UI](https://haarness.ai/docs/tui/tour), its
-> [slash commands](https://haarness.ai/docs/tui/slash-commands) and
-> [keyboard shortcuts](https://haarness.ai/docs/tui/keyboard-shortcuts). What each command and key
+> **User guides:** [Terminal UI](https://pengby.com/docs/tui/tour), its
+> [slash commands](https://pengby.com/docs/tui/slash-commands) and
+> [keyboard shortcuts](https://pengby.com/docs/tui/keyboard-shortcuts). What each command and key
 > does is in the [reference](REFERENCE.md#terminal-ui); this page is how the TUI is built and tested.
 
-The terminal UI is a client of the folder's Haarness server, like Desktop. `haarness`, `haarness tui`
-and `haarness attach <url>` start or find a server, then hand the TUI an API client; everything it
+The terminal UI is a client of the folder's Pengby server, like Desktop. `pengby`, `pengby tui`
+and `pengby attach <url>` start or find a server, then hand the TUI an API client; everything it
 shows comes from that server over REST and SSE, and quitting it never stops the server's work.
 
 ## Crates
@@ -75,7 +75,7 @@ shows comes from that server over REST and SSE, and quitting it never stops the 
 
 ## Files the TUI keeps
 
-In the global configuration folder (`~/.config/haarness/` unless `HAARNESS_HOME` or
+In the global configuration folder (`~/.config/pengby/` unless `PENGBY_HOME` or
 `XDG_CONFIG_HOME` says otherwise): `tui-state.toml` (thinking display, sidebar, theme, saved
 `/keybinds`), `tui-history-v2.json` (prompt history), `tui-stash.json` (stashed drafts),
 `tui-servers.json` and `tui-server-drafts.json` (saved servers), `tui-resource-picks.json` (MCP
@@ -88,15 +88,15 @@ the TUI draws on the terminal, or the editor it handed the terminal to does, not
 
 - `cargo test -p haarness-tui`: headless tests that reduce events, press keys and read the rendered
   lines, without a terminal; where a test needs the API it answers from a small local HTTP stub, not
-  a Haarness server. They keep their files in a temporary folder of their own.
+  a Pengby server. They keep their files in a temporary folder of their own.
 - Real terminals: `scripts/test-tmux.sh` and the `scripts/test-*-tmux.*` scripts start an isolated
   server and drive the TUI in tmux, reading the screen; `test-tmux.sh` runs a tmux server of its
   own, so your own tmux and its paste buffers are left alone. `scripts/e2e_tmux.py` makes a tmux
   pane run with the script's environment instead of the tmux server's. `scripts/test-tui-cursor.py`
   runs in CI. `scripts/test-tui-open-file-tmux.py` clicks paths in an answer, with stand-in editors
   that log their arguments.
-- Useful environment: `HAARNESS_DATA_DIR` or `HAARNESS_HOME` for an isolated install,
-  `HAARNESS_TEST_PROVIDER=1` for the deterministic `echo` provider, `HAARNESS_SCHEDULE_SKIP_INSTALL=1`
+- Useful environment: `PENGBY_DATA_DIR` or `PENGBY_HOME` for an isolated install,
+  `PENGBY_TEST_PROVIDER=1` for the deterministic `echo` provider, `PENGBY_SCHEDULE_SKIP_INSTALL=1`
   so no schedule reaches the operating system, and `HAARNESS_E2E_KEEP=1` to keep a passing Python
   script's temporary folder.
 

@@ -77,7 +77,7 @@ builds. API and router must share the stable `HAARNESS_CLOUD_AGENT_SECRETS_KEY`.
 Retain that encryption key across restarts. Both Caddy configurations must route
 `/routers/*` to cloud-router. Old `/v1` clients use the account default.
 
-See `skills/haarness-native-billing-router/SKILL.md` for repeatable API, SDK,
+See `skills/pengby-native-billing-router/SKILL.md` for repeatable API, SDK,
 Chrome, tmux and Electron scenarios, including negative paths and accounting
 assertions. Every test skill now explicitly encourages relevant undocumented
 testing, investigation of unexpected results, and recording validated discoveries.

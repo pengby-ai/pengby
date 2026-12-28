@@ -1,11 +1,11 @@
 ---
-name: haarness-email-sendgrid
-description: Validate Haarness Cloud email authentication and delivery through SendGrid, Cloudflare DNS, account signup and password reset, and queued operational notifications.
+name: pengby-email-sendgrid
+description: Validate Pengby Cloud email authentication and delivery through SendGrid, Cloudflare DNS, account signup and password reset, and queued operational notifications.
 ---
 
-# Haarness email and SendGrid
+# Pengby email and SendGrid
 
-Use the active Cloud checkout beside the native repository. Preserve dirty checkouts and reuse their build cache when working in an isolated checkout. `haarness.ai` is the public domain.
+Use the active Cloud checkout beside the native repository. Preserve dirty checkouts and reuse their build cache when working in an isolated checkout. `pengby.com` is the public domain.
 
 ## Discover the actual email surface
 
@@ -23,7 +23,7 @@ Read only the required values from the private local environment; never print cr
 
 When browser setup is requested, use Chrome control for Cloudflare, SendGrid, and Gmail. If control reports `User unavailable`, report that concrete blocker; continue independent code/API diagnostics. Do not claim to have visited or configured those pages.
 
-Use SendGrid's authenticated-domain list to find the existing `haarness.ai` entry before creating one. Read and use exactly the provider-generated DNS records. Cloudflare email CNAMEs must be DNS-only, not proxied. Preserve Google/other mail MX and SPF records; automated SendGrid security uses a return-path subdomain and DKIM CNAMEs, so it does not require replacing the root SPF record. Inspect existing DKIM selectors and DMARC before changing them. Avoid changing defaults for other products in a shared SendGrid account.
+Use SendGrid's authenticated-domain list to find the existing `pengby.com` entry before creating one. Read and use exactly the provider-generated DNS records. Cloudflare email CNAMEs must be DNS-only, not proxied. Preserve Google/other mail MX and SPF records; automated SendGrid security uses a return-path subdomain and DKIM CNAMEs, so it does not require replacing the root SPF record. Inspect existing DKIM selectors and DMARC before changing them. Avoid changing defaults for other products in a shared SendGrid account.
 
 After DNS changes, resolve each record publicly and run SendGrid's domain validation. Record the domain ID and per-record result without credentials. A created domain whose `valid` is false is unfinished. Do not create duplicate domain entries on retry.
 
@@ -45,7 +45,7 @@ Use the existing lifecycle suites when changing notification producers, and bill
 
 ## Live browser and inbox proof
 
-Use only the mailbox explicitly authorized by the user. Identify it in their Gmail session instead of guessing from Git metadata. Use a disposable Haarness test account or authorized plus alias so a password-reset test does not change their normal account. Keep synthetic test credentials separate from real credentials; follow the browser tool's handoff rules for password entry.
+Use only the mailbox explicitly authorized by the user. Identify it in their Gmail session instead of guessing from Git metadata. Use a disposable Pengby test account or authorized plus alias so a password-reset test does not change their normal account. Keep synthetic test credentials separate from real credentials; follow the browser tool's handoff rules for password entry.
 
 Run an isolated API/worker fixture or an explicitly selected test environment with the real notifier. Do not switch a shared fixture stack to SendGrid while it has queued `example.invalid` or fixture-user recipients. For queued tests, scope every send to the authorized recipient and stop the owned worker afterward. A notification's `sent` state and SendGrid HTTP 202 mean provider acceptance, not confirmed delivery.
 
@@ -68,6 +68,6 @@ account before deleting that schema; never sweep unrelated `test_*` schemas. Sto
 
 Exercise signup from the web, inspect the arriving message and its original headers in Gmail, follow the unchanged verification link, finish signup, sign in, request reset, follow that message, and prove the old password no longer works. Check expired/reused links and provider rejection using the hermetic suite rather than repeatedly sending real emails. Per-address mail requests are limited to five per 15 minutes.
 
-For each operational kind, exercise the producer in a disposable funded/unfunded session fixture where feasible; otherwise identify the narrower queue-only proof explicitly. Inspect subject/body and confirm arrival. In Gmail's original headers require aligned DKIM and DMARC/SPF results for `haarness.ai`; a message in spam or merely accepted by SendGrid is not an inbox-delivery success. Inspect SendGrid activity for rejected, bounced, or deferred messages before retrying.
+For each operational kind, exercise the producer in a disposable funded/unfunded session fixture where feasible; otherwise identify the narrower queue-only proof explicitly. Inspect subject/body and confirm arrival. In Gmail's original headers require aligned DKIM and DMARC/SPF results for `pengby.com`; a message in spam or merely accepted by SendGrid is not an inbox-delivery success. Inspect SendGrid activity for rejected, bounced, or deferred messages before retrying.
 
 Report separately: code tests, DNS records published, provider validation, actual sends accepted, inbox/header proof, and visible browser journeys. Never erase an unverified step with a blanket end-to-end success claim.

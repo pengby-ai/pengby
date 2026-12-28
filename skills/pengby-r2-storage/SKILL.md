@@ -1,9 +1,9 @@
 ---
-name: haarness-r2-storage
-description: Provision and validate Haarness Cloud private R2 storage, environment-specific credentials, marketplace and profile archives, releases, snapshots, exports, and cleanup.
+name: pengby-r2-storage
+description: Provision and validate Pengby Cloud private R2 storage, environment-specific credentials, marketplace and profile archives, releases, snapshots, exports, and cleanup.
 ---
 
-# Haarness R2 storage
+# Pengby R2 storage
 
 Use the active Cloud checkout beside the native repository. Discover all current `ObjectStorage` consumers
 before choosing coverage: marketplace artifacts, profile archives, release artifacts, local-provider
@@ -38,7 +38,7 @@ of Git; do not print expanded Compose configuration. The primary Cloud checkout 
 configuration in `.local/r2/dev.env` and `.local/r2/prod.env`; `.env` uses the development key. Check the
 selected bucket and credential scope before reuse, without printing secrets. A saved production file is
 not evidence that a production runtime has been configured. Do not enable wildcard CORS speculatively: current
-web uploads go through Haarness's API. Add narrowly scoped CORS only if an actual browser consumer needs it.
+web uploads go through Pengby's API. Add narrowly scoped CORS only if an actual browser consumer needs it.
 Keep the default rule aborting abandoned multipart uploads after seven days.
 
 ## Real storage acceptance
@@ -55,7 +55,7 @@ cargo test -p cloud-api --test releases live_r2_release_lifecycle -- --ignored -
 ```
 
 For complete marketplace delivery, use the `marketplace_r2` worker integration test described in
-[marketplace capabilities](../haarness-marketplace-capabilities/SKILL.md). It combines real R2, the HTTP API,
+[marketplace capabilities](../pengby-marketplace-capabilities/SKILL.md). It combines real R2, the HTTP API,
 durable validation jobs, the native binary and Python SDK rather than stopping after upload/queueing.
 
 `tests/support/live_r2.rs` puts each run beneath its own `tests/<uuid>/` prefix, tracks attempted writes,
@@ -69,7 +69,7 @@ live data, valid snapshot restore, export checksums and extracted content, marke
 profile tenant isolation, release checksum rejection, immutable publication, rollback and withdrawn releases.
 The API scenarios use an isolated database, so they do not publish releases to the production application.
 
-After provisioning a scoped credential, set `HAARNESS_R2_FORBIDDEN_BUCKET` to the *other Haarness environment*
+After provisioning a scoped credential, set `HAARNESS_R2_FORBIDDEN_BUCKET` to the *other Pengby environment*
 and run this dedicated check. HEAD, GET, PUT and DELETE must each receive explicit 403/Forbidden permission
 denial; a timeout, network error or not-found response is not isolation proof. The positive tests above
 must succeed in the intended bucket. Do not target another application's bucket.

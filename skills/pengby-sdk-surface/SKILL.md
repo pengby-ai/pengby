@@ -1,11 +1,11 @@
 ---
-name: haarness-sdk-surface
-description: Verify Haarness Python sync/async and TypeScript SDK coverage of runtime and Cloud APIs, including remote hosts/published chats, billing, rented workspaces, schedules, files, marketplace and WebSocket events.
+name: pengby-sdk-surface
+description: Verify Pengby Python sync/async and TypeScript SDK coverage of runtime and Cloud APIs, including remote hosts/published chats, billing, rented workspaces, schedules, files, marketplace and WebSocket events.
 ---
 
 # SDK contract and end-to-end coverage
 
-The native repository contains `sdks/`; Cloud contracts generate `haarness-cloud/docs/openapi.json`. Read `haarness/docs/records/2026-09-27-cloud-sdk-verification.md` and the native build skill. Regenerate from the matching Cloud checkout, not a stale sibling primary checkout:
+The native repository contains `sdks/`; Cloud contracts generate `pengby-cloud/docs/openapi.json`. Read `haarness/docs/records/2026-09-27-cloud-sdk-verification.md` and the native build skill. Regenerate from the matching Cloud checkout, not a stale sibling primary checkout:
 
 ```sh
 # Cloud checkout
@@ -33,15 +33,15 @@ Capture exact source SHAs, generated-contract checks, test results, real provide
 
 ## Remote host and published-chat adapters
 
-Follow the [remote-access skill](../haarness-remote-access/SKILL.md) and its live connector test. Python sync/async use `cloud.remote_host(host_id).workspace(project_id)` or `cloud.remote_session(publication_id)`; TypeScript uses `cloud.remoteHost(hostId).workspace(projectId)` or `cloud.remoteSession(publicationId)`. Rented compute uses the separate `cloud.workspace(workspace_id)` adapter (`cloud.workspace(workspaceId)` in TypeScript); `new_workspace`/`newWorkspace` creates one and returns that handle. Resolve project IDs from the host catalog; publication records contain the native `threadId` used for chat operations.
+Follow the [remote-access skill](../pengby-remote-access/SKILL.md) and its live connector test. Python sync/async use `cloud.remote_host(host_id).workspace(project_id)` or `cloud.remote_session(publication_id)`; TypeScript uses `cloud.remoteHost(hostId).workspace(projectId)` or `cloud.remoteSession(publicationId)`. Rented compute uses the separate `cloud.workspace(workspace_id)` adapter (`cloud.workspace(workspaceId)` in TypeScript); `new_workspace`/`newWorkspace` creates one and returns that handle. Resolve project IDs from the host catalog; publication records contain the native `threadId` used for chat operations.
 
 Test both registry APIs and nested runtime HTTP, SSE and PTY behavior, including dynamic credential refresh/revocation, cancellation, binary files, reconnect and account boundaries. Published adapters allow the selected chat tree and shared project files while denying siblings and host/terminal controls. The native CLI implements the low-level connector WebSocket protocol; a generated JSON method for its upgrade endpoint is not connector coverage. `scripts/test-remote-live.py` orchestrates Python sync/async plus `sdks/tests/remote_e2e.mjs` and owns fixture cleanup. Browser/real-model proof is separate.
 
 ## Unified API keys
 
-`HAARNESS_API_KEY` authenticates Cloud API requests and model inference according to the key's capabilities. An explicit SDK token takes precedence; the environment key takes precedence over the older `HAARNESS_CLOUD_TOKEN`. It must never fall back to OAuth or `HAARNESS_SERVER_TOKEN` after rejection.
+`PENGBY_API_KEY` authenticates Cloud API requests and model inference according to the key's capabilities. An explicit SDK token takes precedence; the environment key takes precedence over the older `PENGBY_CLOUD_TOKEN`. It must never fall back to OAuth or `PENGBY_SERVER_TOKEN` after rejection.
 
-Run the opt-in `sdks/tests/api_keys_e2e.py` with the SDK Python environment, a freshly built router/API, `HAARNESS_KEY_E2E=1`, the loopback `HAARNESS_CLOUD_API_URL`, and `HAARNESS_E2E_OAUTH_FILE` pointing to private fixture OAuth JSON. It invokes `api_keys_ts_e2e.mjs` too. It creates/revokes its own keys and deletes its workspace. It covers real inference, model allowlists, sync/async chats, shared file uploads, Cloud schedules, denied payment/key administration, permission edits, old attach-ticket invalidation, rotation without budget reset, and actual expiry. Do not print the credential JSON.
+Run the opt-in `sdks/tests/api_keys_e2e.py` with the SDK Python environment, a freshly built router/API, `HAARNESS_KEY_E2E=1`, the loopback `PENGBY_CLOUD_API_URL`, and `HAARNESS_E2E_OAUTH_FILE` pointing to private fixture OAuth JSON. It invokes `api_keys_ts_e2e.mjs` too. It creates/revokes its own keys and deletes its workspace. It covers real inference, model allowlists, sync/async chats, shared file uploads, Cloud schedules, denied payment/key administration, permission edits, old attach-ticket invalidation, rotation without budget reset, and actual expiry. Do not print the credential JSON.
 
 In the Cloud checkout, `scripts/test-api-keys-cli-live.py` uses the same opt-in, API URL and fresh fixture OAuth file plus `HAARNESS_CLOUD_BIN`. It exercises create/list/edit/rotate/revoke through the CLI and proves that denied or revoked API keys do not fall back to saved OAuth. Credits serialize as decimal strings; compare their numeric decimal value, not a fixed number of trailing zeroes.
 
@@ -57,7 +57,7 @@ Run `sdks/tests/releases_e2e.mjs` and `releases_e2e.py` against an owned local C
 stack with `RELEASE_TEST_URL` and an environment-only `HAARNESS_RELEASE_TOKEN`.
 These publish a disposable preview, verify binary/text downloads, withdraw it and
 restore the prior publication in `finally`. Never point this mutation test at production.
-See [release testing](../haarness-release/SKILL.md) for real packages and quarantine.
+See [release testing](../pengby-release/SKILL.md) for real packages and quarantine.
 
 The native scenario now exercises 128 non-account operations in each of TypeScript,
 Python sync and Python async, including actual browser-host WebSockets, TCP tunnels,

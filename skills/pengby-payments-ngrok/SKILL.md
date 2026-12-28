@@ -1,11 +1,11 @@
 ---
-name: haarness-payments-ngrok
-description: Configure and test Haarness Cloud Stripe sandbox payments through ngrok, including checkout, trials, automatic top-ups, yearly and per-seat Team plans, portal, refunds, subscription changes, webhook recovery and ledger proof.
+name: pengby-payments-ngrok
+description: Configure and test Pengby Cloud Stripe sandbox payments through ngrok, including checkout, trials, automatic top-ups, yearly and per-seat Team plans, portal, refunds, subscription changes, webhook recovery and ledger proof.
 ---
 
 # Stripe and ngrok payment verification
 
-Run from the Haarness workspace root, which contains `haarness/`, `haarness-cloud/`, and `haarness-router/`. Use a clean checkout or worktree for source changes; preserve any existing Cloud UI work. Read the native `.skills/haarness-build-run/SKILL.md` before rebuilding native binaries.
+Run from the Pengby workspace root, which contains the harness, `pengby-cloud` and `pengby-router` checkouts. Use a clean checkout or worktree for source changes; preserve any existing Cloud UI work. Read the native `.skills/pengby-build-run/SKILL.md` before rebuilding native binaries.
 
 Stripe delivers webhooks to a public HTTPS URL, so a local stack only receives them through the ngrok tunnel below: no tunnel, no grants. Checkout's success redirect goes back to the local web origin in the browser and needs no tunnel, but it never grants anything on its own.
 
@@ -13,7 +13,7 @@ Use an isolated Stripe sandbox, local database, ports and fixture user. Never ru
 
 ## Configure the complete path
 
-1. In Chrome, select/create the intended Stripe sandbox. Products and prices must match `haarness-cloud/config/plans.v1.json`; rerun the helper after every catalog change. It reuses matching products and prices, creates missing ones (monthly and yearly plans, Team with an adjustable quantity, every top-up pack), rewrites product descriptions from the catalog (Checkout and invoices show them, so a stale one advertises old allowances) and writes `prices.json`. Run the following commands from the selected Cloud checkout (or worktree). Use the repeatable setup helper:
+1. In Chrome, select/create the intended Stripe sandbox. Products and prices must match `pengby-cloud/config/plans.v1.json`; rerun the helper after every catalog change. It reuses matching products and prices, creates missing ones (monthly and yearly plans, Team with an adjustable quantity, every top-up pack), rewrites product descriptions from the catalog (Checkout and invoices show them, so a stale one advertises old allowances) and writes `prices.json`. Run the following commands from the selected Cloud checkout (or worktree). Use the repeatable setup helper:
 
    ```sh
    python3 scripts/stripe-sandbox.py --help
@@ -57,7 +57,7 @@ A successful delivery is HTTP 2xx in Stripe and the ngrok inspector, a processed
 
 For a fixed handler, replay an already stored, signature-verified event with `cloud-worker --replay-stripe-event EVENT_ID` using the same isolated environment. Replay it twice and compare balances/ledger counts. Never fabricate a production webhook or edit a production balance to make a test pass.
 
-Run Cloud store billing tests, API billing/event tests, integration signature/parser tests, frontend tests and the ten-step fixture journey (`scripts/e2e.sh`; step 10 covers the trial, a refused reused card, automatic top-up charge and decline, yearly and Team seats with fixture Stripe) against a separate fixture stack; add `HAARNESS_CLOUD_E2E_BROWSER=1` for the Playwright suite. Fixture card fingerprints and login hints must be unique per run, because the database outlives runs and a card claims one trial forever. Keep the real Stripe stack available for Chrome checks. Record source SHAs, sandbox ID, endpoint/domain, invoice/event IDs, before/after balances, test results and screenshots, without secrets. See `haarness-cloud/docs/BILLING-VERIFICATION-2026-09-27.md` and `BILLING-VERIFICATION-2026-10-05.md` for worked runs.
+Run Cloud store billing tests, API billing/event tests, integration signature/parser tests, frontend tests and the ten-step fixture journey (`scripts/e2e.sh`; step 10 covers the trial, a refused reused card, automatic top-up charge and decline, yearly and Team seats with fixture Stripe) against a separate fixture stack; add `HAARNESS_CLOUD_E2E_BROWSER=1` for the Playwright suite. Fixture card fingerprints and login hints must be unique per run, because the database outlives runs and a card claims one trial forever. Keep the real Stripe stack available for Chrome checks. Record source SHAs, sandbox ID, endpoint/domain, invoice/event IDs, before/after balances, test results and screenshots, without secrets. See `pengby-cloud/docs/BILLING-VERIFICATION-2026-09-27.md` and `BILLING-VERIFICATION-2026-10-05.md` for worked runs.
 
 ## Driving Stripe pages
 

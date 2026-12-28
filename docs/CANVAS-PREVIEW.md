@@ -2,9 +2,9 @@
 
 How the `preview` tool, Desktop's sandboxed HTML previews and their saved versions work, with the API, SDK methods and tests behind them. For contributors and for client authors who show previews.
 
-> **User guide:** [Preview pages and use the browser](https://haarness.ai/docs/desktop/previews-and-browser).
+> **User guide:** [Preview pages and use the browser](https://pengby.com/docs/desktop/previews-and-browser).
 
-Ask Haarness Desktop to create a dashboard, demo or report inside your project. The agent calls `preview` after writing the file, and the Files panel opens beside your conversation. It refreshes when the agent calls `preview` again.
+Ask Pengby Desktop to create a dashboard, demo or report inside your project. The agent calls `preview` after writing the file, and the Files panel opens beside your conversation. It refreshes when the agent calls `preview` again.
 
 Try: “Create an interactive sales dashboard in `sales.html` using embedded sample data and inline JavaScript, then preview it.”
 
@@ -15,22 +15,22 @@ Try: “Create an interactive sales dashboard in `sales.html` using embedded sam
 
 HTML runs in opaque sandboxed frames, without the app's storage, Electron bridge, network APIs, popups, form submissions or external navigation. Inline JavaScript and CSS work. Libraries can load from `https://unpkg.com`; jsDelivr npm, cdnjs and D3 URLs are rewritten to that public CDN. Check library URLs because package layouts can differ. Embed images/data and use system fonts. Navigation attempts can leave Chromium's blocked page; the panel reports the failure without automatically rerunning the page.
 
-`preview` accepts `filePath` (workspace-relative or absolute inside the workspace), optional `mode` (`preview` or `code`) and `title`. It supports HTML, Markdown, SVG and common images, with a 5 MiB version limit. Files outside the workspace and symlinks escaping it are rejected. Restoring symlinks is unsupported. Versions live in Haarness's data directory (`<data dir>/data/preview` with `--data-dir` or `HAARNESS_DATA_DIR`), scoped to the canonical workspace, with the newest 500 retained; a cargo test binary keeps them in a folder of its own under the system temp folder, never in the home of the person running it. They do not modify project Git history. Older, pruned versions are shown as unavailable.
+`preview` accepts `filePath` (workspace-relative or absolute inside the workspace), optional `mode` (`preview` or `code`) and `title`. It supports HTML, Markdown, SVG and common images, with a 5 MiB version limit. Files outside the workspace and symlinks escaping it are rejected. Restoring symlinks is unsupported. Versions live in Pengby's data directory (`<data dir>/data/preview` with `--data-dir` or `PENGBY_DATA_DIR`), scoped to the canonical workspace, with the newest 500 retained; a cargo test binary keeps them in a folder of its own under the system temp folder, never in the home of the person running it. They do not modify project Git history. Older, pruned versions are shown as unavailable.
 
 Desktop opts in with `tools.preview=true` on turns and commands; queued input preserves its `preview` capability through storage and restart. Clients that omit it retain their existing tool catalog and prompt. The server advertises `files.preview.v1`. TypeScript and Python SDKs expose `previewVersion`/`preview_version`, `currentPreview`/`current_preview` and `restorePreview`/`restore_preview` for authenticated, workspace-scoped version access.
 
 
 ## Verification
 
-From the repository root, after following `.skills/haarness-build-run/SKILL.md`:
+From the repository root, after following `.skills/pengby-build-run/SKILL.md`:
 
 ```sh
 cargo build -p haarness-cli
-HAARNESS_BIN="$PWD/target/debug/haarness" python3 scripts/test-canvas-preview.py
+HAARNESS_BIN="$PWD/target/debug/pengby" python3 scripts/test-canvas-preview.py
 npm --prefix apps/desktop run build
-HAARNESS_BIN="$PWD/target/debug/haarness" npm --prefix apps/desktop run test:e2e -- --grep 'canvas preview'
+HAARNESS_BIN="$PWD/target/debug/pengby" npm --prefix apps/desktop run test:e2e -- --grep 'canvas preview'
 # Include the real public-CDN integration check when network access is available:
-HAARNESS_LIVE_PREVIEW_CDN=1 HAARNESS_BIN="$PWD/target/debug/haarness" npm --prefix apps/desktop run test:e2e -- --grep 'canvas preview'
+HAARNESS_LIVE_PREVIEW_CDN=1 HAARNESS_BIN="$PWD/target/debug/pengby" npm --prefix apps/desktop run test:e2e -- --grep 'canvas preview'
 ```
 
 The API fixture exercises the actual server and deterministic provider. Electron tests exercise tool results over the event stream, executable previews, Code/Preview, immutable history, comparison, restore/undo, unsaved drafts, history replay, and a local HTTP receiver proving blocked requests are never sent.

@@ -1,17 +1,17 @@
 # Marketplace and capabilities
 
-> **User guides:** [Marketplace](https://haarness.ai/docs/cloud/marketplace) and
-> [Plugins](https://haarness.ai/docs/cli/plugins). This page is the engineering view.
+> **User guides:** [Marketplace](https://pengby.com/docs/cloud/marketplace) and
+> [Plugins](https://pengby.com/docs/cli/plugins). This page is the engineering view.
 
-Haarness can install five kinds of resource on a machine: **skills**, **agents**, **MCP servers**,
+Pengby can install five kinds of resource on a machine: **skills**, **agents**, **MCP servers**,
 **Claude Code plugins** and **extensions**. Two catalogs feed them, and one switchboard turns
 installed ones on and off:
 
 | | What it is | CLI |
 | --- | --- | --- |
-| **Haarness marketplace** | Haarness Cloud's catalog of public and account-private resources, with versions, collections and checksummed artifacts | `haarness marketplace` |
-| **Claude Code plugin marketplaces** | Git repositories or folders with `.claude-plugin/marketplace.json`, registered on this machine | `haarness plugin` (see [Plugins, skills and tools](REFERENCE.md#plugins-skills-and-tools)) |
-| **Capabilities** | What is installed (from either catalog or written by hand) and whether each one is on | `haarness capability` |
+| **Pengby marketplace** | Pengby Cloud's catalog of public and account-private resources, with versions, collections and checksummed artifacts | `pengby marketplace` |
+| **Claude Code plugin marketplaces** | Git repositories or folders with `.claude-plugin/marketplace.json`, registered on this machine | `pengby plugin` (see [Plugins, skills and tools](REFERENCE.md#plugins-skills-and-tools)) |
+| **Capabilities** | What is installed (from either catalog or written by hand) and whether each one is on | `pengby capability` |
 
 Every client reaches the same code, `ManagementService` in `crates/haarness-cli/src/management/`:
 the CLI calls it directly; the TUI (`/marketplace`, alias `/market`), Desktop
@@ -21,26 +21,26 @@ the model uses the intent-gated `marketplace_manage` and `capability_manage` too
 `configuration.reload_queued` event and take effect in the next configuration generation, once active
 turns are idle. Nothing needs a restart.
 
-## The Haarness marketplace
+## The Pengby marketplace
 
 ```sh
-haarness marketplace search --kind skill --q review
-haarness marketplace detail acme/code-review          # a resource UUID or publisher/slug
-haarness marketplace versions acme/code-review
-haarness marketplace install skill acme/code-review   # --local for this project, --version N
-haarness marketplace install mcp acme/docs --values '{"API_TOKEN":"…"}'
-haarness marketplace installed                        # --json for the receipts
-haarness marketplace update acme/code-review
-haarness marketplace auto-update acme/code-review     # --off to stay on this version
-haarness marketplace check-updates                    # install what is new now
-haarness marketplace disable acme/code-review         # enable, remove
-haarness marketplace request '{"action":"installed"}' # the machine-readable form the SDK uses
+pengby marketplace search --kind skill --q review
+pengby marketplace detail acme/code-review          # a resource UUID or publisher/slug
+pengby marketplace versions acme/code-review
+pengby marketplace install skill acme/code-review   # --local for this project, --version N
+pengby marketplace install mcp acme/docs --values '{"API_TOKEN":"…"}'
+pengby marketplace installed                        # --json for the receipts
+pengby marketplace update acme/code-review
+pengby marketplace auto-update acme/code-review     # --off to stay on this version
+pengby marketplace check-updates                    # install what is new now
+pengby marketplace disable acme/code-review         # enable, remove
+pengby marketplace request '{"action":"installed"}' # the machine-readable form the SDK uses
 ```
 
 **Catalog.** Reads go to the Cloud API (`api/v1/marketplace/resources`, `…/collections`,
 `…/resources/{id}`, `…/versions`, `…/install-manifest`). Signed in, the request carries the account,
 so account-private resources are listed; signed out, only public ones. Inside a Cloud workspace the
-runtime reads its owning account's catalog through `HAARNESS_CLOUD_MARKETPLACE_URL` with the workspace's
+runtime reads its owning account's catalog through `PENGBY_CLOUD_MARKETPLACE_URL` with the workspace's
 token.
 
 **Install.** `crates/haarness-cli/src/marketplace.rs` fetches the install manifest, downloads the
@@ -51,9 +51,9 @@ refused. The result is validated for its kind, then moved into place in one rena
 
 | Kind | Installed at (global / `--local`) |
 | --- | --- |
-| skill | `~/.config/haarness/skills/<name>/` / `.haarness/skills/<name>/` (must hold `SKILL.md`) |
-| agent | `~/.config/haarness/agents/<name>.md` / `.haarness/agents/<name>.md` |
-| plugin | `~/.config/haarness/plugins/local/<name>/` / `.haarness/plugins/<name>/` (needs `.claude-plugin/plugin.json`) |
+| skill | `~/.config/pengby/skills/<name>/` / `.pengby/skills/<name>/` (must hold `SKILL.md`) |
+| agent | `~/.config/pengby/agents/<name>.md` / `.pengby/agents/<name>.md` |
+| plugin | `~/.config/pengby/plugins/local/<name>/` / `.pengby/plugins/<name>/` (needs `.claude-plugin/plugin.json`) |
 | mcp | a plugin bundle `mcp-<name>` in the same place, with the server in its `.mcp.json` and any support files beside it |
 | extension | `<data>/extensions/packages/…`, through the extension installer (see [Extensions](EXTENSIONS.md)) |
 
@@ -61,8 +61,8 @@ An MCP resource's `values` fill its configuration placeholders as plain text (ne
 a `cwd` in its configuration is refused, and it reaches its support files as `${CLAUDE_PLUGIN_ROOT}`.
 `--local` needs project configuration on (not `--disable-project-config`).
 
-**Receipts.** Each install writes `<id>.json` under `~/.config/haarness/marketplace/` (or
-`.haarness/marketplace/` for `--local`) with the resource, version, lock and a digest of the installed
+**Receipts.** Each install writes `<id>.json` under `~/.config/pengby/marketplace/` (or
+`.pengby/marketplace/` for `--local`) with the resource, version, lock and a digest of the installed
 tree. A receipt is honoured only if its path is exactly where its kind installs, so a hand-edited
 receipt cannot point an update or removal anywhere else. Update and remove refuse when the installed
 files no longer match the digest ("Resource was modified locally; preserve your edits…"), and an
@@ -76,8 +76,8 @@ resources** shows it on the resource's first row without asking the catalog. Des
 small rounded near-white tile in both themes, since many vendor logos are dark marks on a
 transparent ground: such a logo keeps a margin inside the tile, and an image whose corners are
 opaque fills it. It draws nothing when there is no icon or it does not load. Its page loads images
-only from `https://haarness.ai` and the https Cloud named in `HAARNESS_CLOUD_API_URL` or
-`HAARNESS_CLOUD_WEB_ORIGIN` when it is built. The TUI shows the same rows without icons.
+only from `https://pengby.com` and the https Cloud named in `PENGBY_CLOUD_API_URL` or
+`PENGBY_CLOUD_WEB_ORIGIN` when it is built. The TUI shows the same rows without icons.
 
 **Automatic updates.** A receipt's `autoUpdate` says whether the install follows new versions. An
 install of the latest version gets `true`; one that names its version (`--version`, or the version
@@ -106,10 +106,10 @@ meanwhile, and an update by hand keeps a switch turned off meanwhile. Removal ho
 the receipt is gone. An update of a marketplace extension leaves the extensions switch as it was; only
 a first install turns it on.
 
-**In the background.** A long-running server (`haarness serve`, so the server the TUI and Desktop
-start, and Cloud workspace runtimes; never a one-shot command such as `haarness run`) runs a round
-about two minutes after it starts and then every `HAARNESS_AUTO_UPDATE_INTERVAL_SECS` seconds (1800 by
-default, at least 60; a shorter interval brings the first round forward too). `HAARNESS_AUTO_UPDATE=0`
+**In the background.** A long-running server (`pengby serve`, so the server the TUI and Desktop
+start, and Cloud workspace runtimes; never a one-shot command such as `pengby run`) runs a round
+about two minutes after it starts and then every `PENGBY_AUTO_UPDATE_INTERVAL_SECS` seconds (1800 by
+default, at least 60; a shorter interval brings the first round forward too). `PENGBY_AUTO_UPDATE=0`
 turns the rounds off. Several servers run on one computer, one per folder, so a stamp decides which of
 them does a round: `.auto-update-checked` in the data folder for installs for all projects and the Git
 plugin marketplaces below, and `<data>/auto-update/<digest of the project's path>.checked` for a
@@ -122,7 +122,7 @@ the runtime with the next idle configuration reload.
 versions read. Beside it, `<data>/plugins/marketplace-sources.json` records where each Git clone came
 from: `name → {source, autoUpdate, commit, updatedAt}`. When the address named a branch or tag,
 `source` ends in that `#<ref>` (`https://github.com/team/plugins.git#release`). The ref lives inside
-`source` on purpose: a Haarness from before refs reads an address it cannot fetch, so it reports a
+`source` on purpose: a Pengby from before refs reads an address it cannot fetch, so it reports a
 failed update instead of moving the marketplace to the default branch, and the ref stays when it
 rewrites the file. The ref is kept by its short name and looked up branch first, so a marketplace
 that follows a tag, even one added as `#refs/tags/<name>` (refused while a branch of that name
@@ -132,7 +132,7 @@ it is read as it is. Registering one again under the
 same name, at another ref or none, keeps the `autoUpdate` it had and swaps in the new clone as an update
 does; when the new clone holds another commit it then updates its installed plugins the same way, and
 on the same commit it leaves them alone, as an update that finds nothing new does.
-`haarness plugin marketplace update [name]` (the `update_plugin_marketplace` request, or plugin
+`pengby plugin marketplace update [name]` (the `update_plugin_marketplace` request, or plugin
 action `marketplace_update`) asks the repository with `git ls-remote` for the commit of the ref it
 follows (the default branch when there is none) and does nothing more when the clone and the record
 already hold it; a ref the repository no longer has fails the update and keeps the clone. Otherwise
@@ -141,15 +141,15 @@ now gives itself another name, swaps the folders (the old one comes back if the 
 left aside by a swap that stopped halfway is put back next time) and then updates each installed
 plugin of that marketplace whose files would change. A plugin the marketplace no longer lists stays
 installed as it is and is reported. One that could not be updated is reported with the error and the
-command that tries again (`haarness plugin update <name>`, `/plugin update <name>` in the TUI). A
+command that tries again (`pengby plugin update <name>`, `/plugin update <name>` in the TUI). A
 marketplace registered before sources were recorded has no entry and is not refreshed in the
 background; updating it by hand works when its clone has an `origin`, and
-records an entry with `autoUpdate: false`. `haarness plugin marketplace auto-update <name> [--off]`
+records an entry with `autoUpdate: false`. `pengby plugin marketplace auto-update <name> [--off]`
 (the `plugin_marketplace_auto_update` request with `name` and `enabled`, or plugin action
 `marketplace_auto_update` with `name`, `name:on` or `name:off`) changes that setting.
 
 These automatic plugin updates are careful about what they replace. `installed.json` keeps a digest of
-each plugin Haarness installs (records from before have none and are updated as before), so an
+each plugin Pengby installs (records from before have none and are updated as before), so an
 installed copy with local edits is never replaced: its update waits with `has local edits`, and a
 `plugin update` by hand refuses until the edits are kept elsewhere and the plugin is removed and
 installed again, as marketplace installs do. The edits are looked at again just before the new files
@@ -159,7 +159,7 @@ move in, so edits made while they were fetched count too. A new version that wou
 waits too, with the reason (`asks for more: new hooks`). So does any change, addition or removal of a
 file other than Markdown in a plugin that runs code of its own (hooks, MCP servers or extensions, in
 either version), since that code may be what changed: `asks for more: changed files in a plugin that
-runs code`. A plugin of commands, agents and skills alone updates as it is. `haarness plugin update
+runs code`. A plugin of commands, agents and skills alone updates as it is. `pengby plugin update
 <name>` installs any of these. A plugin's record keeps the reason (`held`) until it is updated or
 nothing waits any more. Every change to `installed.json` is a read, change and write under one editor
 lock, and the new files are fetched before it is taken: a plugin turned off while its update is fetched
@@ -184,14 +184,14 @@ with why) for each one. Desktop's **Settings → Plugins** lists them under **Ma
 ## Capabilities
 
 ```sh
-haarness capability                                       # {"action":"list"}
-haarness capability '{"action":"disable","kind":"skill","name":"release-check"}'
-haarness capability '{"action":"enable","kind":"mcp","name":"docs","scope":"global"}'
+pengby capability                                       # {"action":"list"}
+pengby capability '{"action":"disable","kind":"skill","name":"release-check"}'
+pengby capability '{"action":"enable","kind":"mcp","name":"docs","scope":"global"}'
 ```
 
 `list` returns skills, agents, plugins, MCP servers, extensions and marketplace receipts, each with
 `enabled`. Turning a skill, agent or MCP server off never deletes its files: the override is stored in
-`capabilities.json` (`~/.config/haarness/capabilities.json`, or `.haarness/capabilities.json` in the
+`capabilities.json` (`~/.config/pengby/capabilities.json`, or `.pengby/capabilities.json` in the
 project, which is the default scope) and read by the runtime when it builds the next generation.
 Plugins and marketplace MCP bundles are turned off with a `.haarness-disabled` marker in their folder,
 which survives version updates; extensions use their own registry. `plugin` and `extension` requests
@@ -203,11 +203,11 @@ are forwarded to those services. The state lives in `crates/haarness-cli/src/cap
   update, archives that try to escape, and automatic updates against a stand-in catalog (new, pinned,
   edited, yanked and unreachable resources). `cargo test -p haarness-cli plugins` refreshes Git
   marketplaces from local repositories that get new commits; `auto_update` covers the stamp.
-- `HAARNESS_BIN=target/debug/haarness python3 scripts/test-marketplace.py` runs a fixture catalog
+- `HAARNESS_BIN=target/debug/pengby python3 scripts/test-marketplace.py` runs a fixture catalog
   through the CLI, API and tools to a live runtime, with real ZIP and npm installs and hot reload, then
-  publishes new versions and waits for a server with `HAARNESS_AUTO_UPDATE_INTERVAL_SECS=60` to install
+  publishes new versions and waits for a server with `PENGBY_AUTO_UPDATE_INTERVAL_SECS=60` to install
   them and to fetch a Git plugin marketplace's new commit (about a minute).
 - `scripts/test-real-plugins.sh` installs real plugins from Anthropic's public Claude Code marketplace
   (networked, optional).
 - Cloud-side catalog, review and storage checks are in the
-  [marketplace testing skill](../skills/haarness-marketplace-capabilities/SKILL.md).
+  [marketplace testing skill](../skills/pengby-marketplace-capabilities/SKILL.md).

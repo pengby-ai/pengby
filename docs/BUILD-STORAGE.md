@@ -1,8 +1,8 @@
 # Keeping local builds small
 
-The Cargo profile settings that keep a Haarness checkout's `target/` small, and how to clean it safely. It is for contributors building Haarness locally.
+The Cargo profile settings that keep a Pengby checkout's `target/` small, and how to clean it safely. It is for contributors building Pengby locally.
 
-Routine Haarness builds and tests use line-table debug information and retain incremental compilation for fast edits. The sibling Haarness Router workspace uses the same settings. File/line backtraces remain available; inspecting local variables in a native debugger requires the explicit `debugger` profile.
+Routine Pengby builds and tests use line-table debug information and retain incremental compilation for fast edits. The sibling Pengby Router workspace uses the same settings. File/line backtraces remain available; inspecting local variables in a native debugger requires the explicit `debugger` profile.
 
 ```sh
 cargo build -p haarness-cli
@@ -19,7 +19,7 @@ For an intentionally space-constrained build session, use `CARGO_INCREMENTAL=0 c
 
 ## Safe cleanup
 
-From the Haarness repository, preview rebuildable debug intermediates:
+From the Pengby repository, preview rebuildable debug intermediates:
 
 ```sh
 python3 scripts/clean-build-artifacts.py

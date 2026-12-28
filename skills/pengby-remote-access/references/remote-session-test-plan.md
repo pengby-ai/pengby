@@ -43,15 +43,15 @@ Keep host, project, publication and thread IDs distinct. Runtime chat methods st
 
 Through each applicable adapter, test history/turns, files and event cancellation; full-host mode also supports PTYs and host project operations. Python sync/async and TypeScript must preserve dynamic Cloud auth on nested HTTP, SSE and PTY clients. A rejected Cloud key must not fall back to saved OAuth/local server auth. Close clients and iterators so capacity is released.
 
-Follow the [files skill](../../haarness-files-uploads/SKILL.md): show `.haarness`, `.git` and nested dotfiles, compare uploaded/downloaded binary bytes, and verify an SDK-created file appears in Chrome without a reload. Publication events must carry shared `files.updated`/`assets.updated` invalidations while excluding unrelated chat data.
+Follow the [files skill](../../pengby-files-uploads/SKILL.md): show `.pengby`, `.git` and nested dotfiles, compare uploaded/downloaded binary bytes, and verify an SDK-created file appears in Chrome without a reload. Publication events must carry shared `files.updated`/`assets.updated` invalidations while excluding unrelated chat data.
 
-For real-provider proof, upload a file containing a fresh marker known only from its contents. Ask the model to read it, then inspect the actual file-read tool result and completed turn. Ask chat B to read the same file: the project filesystem is shared, histories are separate. Use the host's configured provider; the Cloud control key alone does not grant model access. Billing assertions, when in scope, use the [native billing/router skill](../../haarness-native-billing-router/SKILL.md).
+For real-provider proof, upload a file containing a fresh marker known only from its contents. Ask the model to read it, then inspect the actual file-read tool result and completed turn. Ask chat B to read the same file: the project filesystem is shared, histories are separate. Use the host's configured provider; the Cloud control key alone does not grant model access. Billing assertions, when in scope, use the [native billing/router skill](../../pengby-native-billing-router/SKILL.md).
 
 Test the physical Chrome file picker separately. A blocked extension file-URL permission is a browser test limitation, not an API upload failure or a passed picker test. Respect browser-tool permissions and record the boundary. At narrow widths, close a file overlay before sending; confirm the user message entered history and a turn started instead of treating a successful click as proof.
 
 ## 3. Prove Chrome and tmux control the same chat
 
-Create a disposable tmux session and use the same fixture environment. Set `HAARNESS_SERVER_TOKEN` privately for the currently discovered local runtime; never put it in command arguments, screenshots or captured logs. In the pane:
+Create a disposable tmux session and use the same fixture environment. Set `PENGBY_SERVER_TOKEN` privately for the currently discovered local runtime; never put it in command arguments, screenshots or captured logs. In the pane:
 
 ```sh
 "$haarness_bin" --workspace "$fixture_workspace" --thread "$thread_id" attach "$runtime_url"
@@ -108,7 +108,7 @@ Run Cloud `cargo test -p cloud-api --test remote` with a real test datasystem co
 
 Close owned SDK streams/clients and PTYs, stop the fixture TUI/tmux session, unpublish test chats and revoke owned hosts. Exercise `remote disable HOST_ID`, then `remote forget HOST_ID` for a stopped identity; forget revokes before removing its local identity. A later explicit enable creates a fresh host ID. Verify old IDs remain inaccessible and original local files/history remain.
 
-Stop only the fixture daemon after connector/terminal cleanup. Keep its directory until owned processes stop and evidence is saved. Do not use rented-workspace worker cleanup, delete user projects, kill all Haarness processes or remove another host's registration. If a manual demo remains running at the user's request, report its URL, lifecycle and how to stop it, without secrets.
+Stop only the fixture daemon after connector/terminal cleanup. Keep its directory until owned processes stop and evidence is saved. Do not use rented-workspace worker cleanup, delete user projects, kill all Pengby processes or remove another host's registration. If a manual demo remains running at the user's request, report its URL, lifecycle and how to stop it, without secrets.
 
 Report source SHAs/binary, fixture/provider mode, executed checks and counts, Chrome/tmux observed effects, stress/recovery results, cleanup IDs/status and limitations. Automated echo, real-provider turns, browser picker, SDKs and production deployment are separate verdicts.
 

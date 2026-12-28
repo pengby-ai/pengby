@@ -1,12 +1,12 @@
 # Schedules
 
-> **User guides:** [Schedules](https://haarness.ai/docs/cli/schedules) on your computer, and
-> [Cloud schedules](https://haarness.ai/docs/cloud/schedules) that run while it is off. This page is
+> **User guides:** [Schedules](https://pengby.com/docs/cli/schedules) on your computer, and
+> [Cloud schedules](https://pengby.com/docs/cloud/schedules) that run while it is off. This page is
 > the engineering view of local schedules.
 
-A local schedule is a prompt that runs in a project folder on a timetable. Haarness keeps no
+A local schedule is a prompt that runs in a project folder on a timetable. Pengby keeps no
 scheduler process of its own: each enabled schedule is registered with the operating system's
-scheduler, which starts the `haarness` executable at the right time. That run starts or reuses the
+scheduler, which starts the `pengby` executable at the right time. That run starts or reuses the
 folder's server and creates an ordinary chat, so the result appears in the TUI, Desktop and the API
 like any other chat.
 
@@ -16,20 +16,20 @@ chat sees and changes it; see [A chat's own folder](PERMISSIONS-AND-EXECUTION.md
 ## Managing schedules
 
 ```sh
-haarness schedule add --name morning-review --cron '0 9 * * 1-5' --model openai/gpt-5.6 \
+pengby schedule add --name morning-review --cron '0 9 * * 1-5' --model openai/gpt-5.6 \
   --prompt 'Review this workspace and summarize urgent work'
-haarness schedule add --natural 'every day at 8am to summarize the repo'
-haarness schedule add --every 2h --prompt 'Check the release status'   # 30m, 2h, 1d; at least 1 minute
-haarness schedule add --at 2026-12-01T09:00:00+01:00 --prompt 'Draft the release notes'
-haarness schedule list                      # get NAME, update NAME, enable/disable NAME, remove NAME
-haarness schedule run morning-review        # now, waiting for the answer
-haarness schedule history morning-review    # recent runs, newest first
-haarness schedule logs morning-review       # where its log is
+pengby schedule add --natural 'every day at 8am to summarize the repo'
+pengby schedule add --every 2h --prompt 'Check the release status'   # 30m, 2h, 1d; at least 1 minute
+pengby schedule add --at 2026-12-01T09:00:00+01:00 --prompt 'Draft the release notes'
+pengby schedule list                      # get NAME, update NAME, enable/disable NAME, remove NAME
+pengby schedule run morning-review        # now, waiting for the answer
+pengby schedule history morning-review    # recent runs, newest first
+pengby schedule logs morning-review       # where its log is
 ```
 
 `--cron` takes five numeric fields (minute hour day month weekday, Sunday is 0). `--natural` reads
 one phrase with the timing and the prompt: "every day at 8am to …", "every Monday at 9am to …",
-"in 10 minutes to …" or "on 2026-12-01 to …". `--model` is `provider/model`; a provider Haarness does
+"in 10 minutes to …" or "on 2026-12-01 to …". `--model` is `provider/model`; a provider Pengby does
 not know is refused when the schedule is created, and a model the provider does not list is only a
 warning, since some providers serve more than they list. `--directory` picks the project (default: the
 current folder), `--agent` and `--variant` the agent and reasoning, `--timezone` the zone for cron
@@ -42,7 +42,7 @@ A schedule's runs approve their own requests, so setting one up, changing it, sw
 starting a run are the person's to approve. The `schedule` tool's create, update, enable and run
 wait for an answer in the chat, which neither Auto's reviewer nor a hook gives. Yolo gives it, as it
 does for computer use, since choosing Yolo is approving everything; so do a `--yolo` run and a
-scheduled run, which approve their own requests. From an agent's shell, `haarness schedule
+scheduled run, which approve their own requests. From an agent's shell, `pengby schedule
 add|update|enable` and the server's requests to set up or start a schedule are refused
 ([Automatic approvals](AUTO-APPROVALS.md#the-server-keeps-the-mode)).
 
@@ -56,16 +56,16 @@ add|update|enable` and the server's requests to set up or start a schedule are r
 | Run logs | `<state>/logs/scheduler/<id>.jsonl` |
 | macOS | `~/Library/LaunchAgents/dev.haarness.schedule.<id>.plist` (launchd) |
 | Linux | `haarness-schedule-<id>.service` and `.timer` in `~/.config/systemd/user/` (`systemd --user`) |
-| Windows | Task Scheduler task `Haarness\Schedule\<id>`, its XML in `<config>/scheduler/tasks/` |
+| Windows | Task Scheduler task `Pengby\Schedule\<id>`, its XML in `<config>/scheduler/tasks/` |
 
-`<config>` and `<state>` are the operating system's application folders for Haarness
-(`~/Library/Application Support/dev.haarness.haarness` on macOS; `~/.config/haarness` and
-`~/.local/share/haarness` on Linux); `$HAARNESS_HOME/config` and `$HAARNESS_HOME/state` when
-`HAARNESS_HOME` is set, and `config/` and `data/` under `HAARNESS_DATA_DIR` when that is set, so an
+`<config>` and `<state>` are the operating system's application folders for Pengby
+(`~/Library/Application Support/dev.haarness.haarness` on macOS; `~/.config/pengby` and
+`~/.local/share/pengby` on Linux); `$PENGBY_HOME/config` and `$PENGBY_HOME/state` when
+`PENGBY_HOME` is set, and `config/` and `data/` under `PENGBY_DATA_DIR` when that is set, so an
 isolated install never shares the person's schedules. The native entry carries the storage variables
-it was created with (`HAARNESS_HOME`, `HAARNESS_DATA_DIR`, the `XDG_*` folders). `HAARNESS_HOME` and
-`HAARNESS_DATA_DIR` do not move the launchd and systemd folders, which the operating system reads.
-Setting `HAARNESS_SCHEDULE_SKIP_INSTALL=1` writes definitions without registering them with the
+it was created with (`PENGBY_HOME`, `PENGBY_DATA_DIR`, the `XDG_*` folders). `PENGBY_HOME` and
+`PENGBY_DATA_DIR` do not move the launchd and systemd folders, which the operating system reads.
+Setting `PENGBY_SCHEDULE_SKIP_INSTALL=1` writes definitions without registering them with the
 operating system (the run a definition starts carries the variable too, so a run a test starts
 natively registers nothing either), and puts the launchd and systemd ones in `<config>/scheduler/launchd/` and
 `<config>/scheduler/systemd/` instead, where neither loads them at the next login. This is how the
@@ -78,7 +78,7 @@ that it did.
 ## What a run does
 
 Every native entry runs the hidden command
-`haarness --workspace <folder> [--disable-project-config] schedule trigger <id> --source <backend>`
+`pengby --workspace <folder> [--disable-project-config] schedule trigger <id> --source <backend>`
 (`crates/haarness-cli/src/main.rs`, `execute_schedule`):
 
 1. A disabled schedule, or one whose previous run still holds its lock, records a **skipped** run
@@ -128,18 +128,18 @@ Every native entry runs the hidden command
    ended. The times are wall-clock time, so the time a computer spends asleep counts. Questions
    asked in the run's own turns and subagents are declined, since nobody is there to answer; a
    person's question in the chat, or in a chat under it, is left for them. A server older than the
-   `haarness` running the schedule cannot stop a run's work: the run is recorded as **failed** when
+   `pengby` running the schedule cannot stop a run's work: the run is recorded as **failed** when
    it has work to stop, and that work goes on.
 6. It records **success** or **failed** with the chat and turn ids and the agent's answer: what it
    said in the run's own turns. The run fails, with the reason as its error, when its first or last
    turn failed or was stopped, or when a subagent it ran in the background failed, as
-   `haarness run --wait-background` does. When the first turn fails, what it had started is stopped
+   `pengby run --wait-background` does. When the first turn fails, what it had started is stopped
    and named in the error. A one-shot schedule then disables itself.
 
 A run writes its lock again every minute, so however long it runs, the next run does not take the
 lock for an abandoned one.
 
-Credentials are read from the normal `haarness auth` store or the environment when the run starts;
+Credentials are read from the normal `pengby auth` store or the environment when the run starts;
 none are written into the native entry.
 
 ## Code and tests

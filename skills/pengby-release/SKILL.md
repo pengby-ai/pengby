@@ -1,18 +1,18 @@
 ---
-name: haarness-release
-description: Build, verify, publish and present Haarness CLI, Electron Desktop and Haarness Router releases for macOS, Linux and Windows through the Cloud release API, and deploy the matching Haarness Cloud (web app, API, worker, router, gateway, workspace image) to staging then prod — per-platform builds (glibc-pinned Linux, static-CRT Windows), DMG/ZIP, AppImage/deb and NSIS packages, the router binaries and their GitHub release, Haarness for Chrome on the Chrome Web Store, curl and PowerShell installers (install.sh/ps1 and install-router.sh/ps1), checksums, quarantine, the download page, README/profile/docs install sections, SDK proof, rollback and a final proof report. Use when building, publishing, shipping or install-testing a release; excludes npm and Docker publication.
+name: pengby-release
+description: Build, verify, publish and present Pengby CLI, Electron Desktop and Pengby Router releases for macOS, Linux and Windows through the Cloud release API, and deploy the matching Pengby Cloud (web app, API, worker, router, gateway, workspace image) to staging then prod — per-platform builds (glibc-pinned Linux, static-CRT Windows), DMG/ZIP, AppImage/deb and NSIS packages, the router binaries and their GitHub release, Pengby for Chrome on the Chrome Web Store, curl and PowerShell installers (install.sh/ps1 and install-router.sh/ps1), checksums, quarantine, the download page, README/profile/docs install sections, SDK proof, rollback and a final proof report. Use when building, publishing, shipping or install-testing a release; excludes npm and Docker publication.
 ---
 
-# Haarness binary releases
+# Pengby binary releases
 
 ## Ground rules
 
 - Start in the native repository (Cargo.toml and apps/desktop) and read
-  [build/run guidance](../../.skills/haarness-build-run/SKILL.md). Preserve existing work and
+  [build/run guidance](../../.skills/pengby-build-run/SKILL.md). Preserve existing work and
   unrelated app instances. Use an isolated Cloud checkout if its primary is dirty.
-- One version for the CLI, Desktop and Haarness Router (Cargo workspace = `apps/desktop/package.json` =
-  haarness-router's `[workspace.package] version`). The router is the release's fourth product (`router`, beside
-  `cli`, `desktop` and `chrome-extension`), built from haarness-router's tag `v<version>`; see "The router's version
+- One version for the CLI, Desktop and Pengby Router (Cargo workspace = `apps/desktop/package.json` =
+  pengby-router's `[workspace.package] version`). The router is the release's fourth product (`router`, beside
+  `cli`, `desktop` and `chrome-extension`), built from pengby-router's tag `v<version>`; see "The router's version
   and tag" below. Uploaded
   filenames and published versions are immutable: use a fresh preview version per attempt. The
   service keys an upload by version, product and file name on **every** channel: once any
@@ -26,10 +26,10 @@ description: Build, verify, publish and present Haarness CLI, Electron Desktop a
   missing from it answers "release platform not found" instead of falling back to an older one.
   The router is part of every platform: `publish` refuses a CLI whose platform has no router
   (`--without-router` is for local proof only), router builds of different router commits, and
-  files without a CLI (the router or Haarness for Chrome added later) unless the channel's current
+  files without a CLI (the router or Pengby for Chrome added later) unless the channel's current
   release is their version and commit.
 - The installers live twice: `install.sh`/`install.ps1` here and
-  `haarness-cloud/assets/install.{sh,ps1}`, which the Cloud serves. Keep them identical. The Cloud
+  `pengby-cloud/assets/install.{sh,ps1}`, which the Cloud serves. Keep them identical. The Cloud
   also serves them as `/install-router.sh` and `/install-router.ps1` with one line changed, the
   default product (`default_product=all` → `router`, `$DefaultProduct = 'all'` → `'router'`;
   `releases.rs`, tested on both sides): never edit or duplicate that line.
@@ -46,9 +46,9 @@ description: Build, verify, publish and present Haarness CLI, Electron Desktop a
 
 | Platform | CLI and router build | Desktop | Published files | Platform checks |
 | --- | --- | --- | --- | --- |
-| macOS arm64, x64 | `cargo build --release --target <triple>` | DMG, ZIP | `haarness-macos-<arch>`, `haarness-router-macos-<arch>`, `Haarness-<v>-mac-<arch>.{dmg,zip}` | package, quarantine, packaged Electron tests, router `--version` and `/healthz` |
-| Linux x64, arm64 | `cargo zigbuild --release --target <triple>.2.17` | AppImage, deb | `haarness-linux-<arch>`, `haarness-router-linux-<arch>`, `Haarness-<v>-linux-<arch>.{AppImage,deb}` | `test-release-linux.py`, router on Ubuntu 22.04 |
-| Windows x64, arm64 | `cargo build --release --target <triple>` (static CRT) | NSIS EXE | `haarness-windows-<arch>.exe`, `haarness-router-windows-<arch>.exe`, `Haarness-<v>-win-<arch>.exe` | `test-release-install-ps1.py`, package, router under Wine (x64) |
+| macOS arm64, x64 | `cargo build --release --target <triple>` | DMG, ZIP | `pengby-macos-<arch>`, `pengby-router-macos-<arch>`, `Pengby-<v>-mac-<arch>.{dmg,zip}` | package, quarantine, packaged Electron tests, router `--version` and `/healthz` |
+| Linux x64, arm64 | `cargo zigbuild --release --target <triple>.2.17` | AppImage, deb | `pengby-linux-<arch>`, `pengby-router-linux-<arch>`, `Pengby-<v>-linux-<arch>.{AppImage,deb}` | `test-release-linux.py`, router on Ubuntu 22.04 |
+| Windows x64, arm64 | `cargo build --release --target <triple>` (static CRT) | NSIS EXE | `pengby-windows-<arch>.exe`, `pengby-router-windows-<arch>.exe`, `Pengby-<v>-win-<arch>.exe` | `test-release-install-ps1.py`, package, router under Wine (x64) |
 
 Every later step reads the one CLI binary through `HAARNESS_BIN`; Desktop packaging copies it
 (`apps/desktop/scripts/prepare.mjs`) and `collect` publishes it. The router binary goes through
@@ -56,19 +56,19 @@ Every later step reads the one CLI binary through `HAARNESS_BIN`; Desktop packag
 
 ### The router's version and tag
 
-Before building, in haarness-router's main (its own repository, MIT, public):
+Before building, in pengby-router's main (its own repository, MIT, public):
 
 ```sh
 v=X.Y.Z
 sed -i '' -E "s/^version = \"[^\"]+\"/version = \"$v\"/" Cargo.toml                         # [workspace.package]
 sed -i '' -E "s/(router-[a-z]+ = \{ version = \")[^\"]+/\1$v/" crates/*/Cargo.toml     # its own path dependencies
-cargo update --workspace --offline && cargo build --locked --bin haarness-router
-target/debug/haarness-router --version        # haarness-router X.Y.Z
-git commit -am "Version $v, released with Haarness $v" && git tag v$v && git push origin main v$v
+cargo update --workspace --offline && cargo build --locked --bin pengby-router
+target/debug/pengby-router --version        # pengby-router X.Y.Z
+git commit -am "Version $v, released with Pengby $v" && git tag v$v && git push origin main v$v
 ```
 
 The path dependencies carry versions too: a pre-release or a new minor no longer matches the old
-requirement. haarness-cloud builds the router crates by path from haarness-router's pushed `main`
+requirement. pengby-cloud builds the router crates by path from pengby-router's pushed `main`
 with `--locked`, so the bump changes its `Cargo.lock` too, and every `--locked` cargo command there
 fails until it is updated (proven 2026-10-29 with a throwaway bump). With the bumped router beside it:
 
@@ -76,7 +76,7 @@ fails until it is updated (proven 2026-10-29 with a throwaway bump). With the bu
 cd ~/work/haarness/haarness-cloud
 cargo update -p router-protocol -p router-core -p router-providers --offline   # five lines of Cargo.lock
 cargo build --locked -p cloud-router
-git commit -am "Cargo.lock follows Haarness Router $v" && git push   # before build-local.sh cloud
+git commit -am "Cargo.lock follows Pengby Router $v" && git push   # before build-local.sh cloud
 ```
 
 ## 1. Pre-build gate
@@ -88,7 +88,7 @@ git commit -am "Cargo.lock follows Haarness Router $v" && git push   # before bu
    retired it is what a new chat there starts on, and fails.
    In the Cloud checkout: `cargo test --locked --workspace` with
    `HAARNESS_CLOUD_TEST_DATABASE_URL` set (a missing database skips the store, worker, api,
-   router and gateway tests, which is not proof) and `npm test --prefix web`. In haarness-router
+   router and gateway tests, which is not proof) and `npm test --prefix web`. In pengby-router
    at its tag: `cargo test --locked --workspace` and its `sh scripts/check-commercial-boundary.sh`.
    (`cargo clippy -- -D warnings` has failed on main since the first commit on pedantic lints;
    check that a change adds no new finding instead of reading the total.)
@@ -104,8 +104,8 @@ Rust from rust-toolchain.toml, Node 22+, **Bun 1.4.3** (never whatever Bun is fi
 First, on every platform, the JavaScript the CLI embeds and Desktop bundles, in `release.yml`'s
 order: the extension's typecheck needs the built SDK (`@haarness/sdk` is a `file:` dependency)
 and the driver's dependencies, and `prepare.mjs` builds the SDK again. Without
-`HAARNESS_EMBED_BROWSER_EXTENSION` (absolute path) the CLI builds fine but ships no Haarness for
-Chrome; only `test-release-package.py` notices. `HAARNESS_RELEASE_BUILD=1` makes a build from a
+`PENGBY_EMBED_BROWSER_EXTENSION` (absolute path) the CLI builds fine but ships no Pengby for
+Chrome; only `test-release-package.py` notices. `PENGBY_RELEASE_BUILD=1` makes a build from a
 clean checkout name its release, so the CLI's copy and Desktop's are one build that uses the
 other's project servers; without it each install replaces the other's idle servers.
 
@@ -113,15 +113,15 @@ other's project servers; without it each install replaces the other's idle serve
 npm --prefix sdks/typescript ci && npm --prefix sdks/typescript run build
 npm --prefix packages/browser-driver ci
 npm --prefix apps/browser-extension ci && npm --prefix apps/browser-extension run build
-export HAARNESS_EMBED_BROWSER_EXTENSION="$PWD/apps/browser-extension/dist/chrome"
-export HAARNESS_RELEASE_BUILD=1
+export PENGBY_EMBED_BROWSER_EXTENSION="$PWD/apps/browser-extension/dist/chrome"
+export PENGBY_RELEASE_BUILD=1
 ```
 
 ```sh
-# macOS (and Windows, with --win and haarness.exe)
+# macOS (and Windows, with --win and pengby.exe)
 cargo build --release -p haarness-cli --target aarch64-apple-darwin
-export HAARNESS_BIN="$PWD/target/aarch64-apple-darwin/release/haarness"
-HAARNESS_BUN=/absolute/path/to/bun npm --prefix apps/desktop run package -- --mac --arm64
+export HAARNESS_BIN="$PWD/target/aarch64-apple-darwin/release/pengby"
+PENGBY_BUN=/absolute/path/to/bun npm --prefix apps/desktop run package -- --mac --arm64
 ```
 
 **Linux** never ships a binary linked against the build machine's glibc (an ubuntu-24.04
@@ -131,8 +131,8 @@ OpenTUI and Bun do, and bundle Bun's baseline build on x64 (it runs without AVX2
 ```sh
 python3 -m pip install ziglang==0.14.1 cargo-zigbuild==0.23.4
 cargo zigbuild --release -p haarness-cli --target x86_64-unknown-linux-gnu.2.17
-export HAARNESS_BIN="$PWD/target/x86_64-unknown-linux-gnu/release/haarness"
-HAARNESS_BUN=/absolute/path/to/bun-linux-x64-baseline/bun \
+export HAARNESS_BIN="$PWD/target/x86_64-unknown-linux-gnu/release/pengby"
+PENGBY_BUN=/absolute/path/to/bun-linux-x64-baseline/bun \
   npm --prefix apps/desktop run package -- --linux --x64
 ```
 
@@ -142,20 +142,20 @@ system; `test-release-linux.py` refuses it. Desktop's `package.json` therefore s
 `build.toolsets.appimage: "1.0.3"` (a static type2 runtime), which starts on a stock Ubuntu 22.04
 arm64; a Linux desktop session has not run it yet.
 
-**Windows** links the C runtime statically (`.cargo/config.toml`), so `haarness.exe` starts on a
+**Windows** links the C runtime statically (`.cargo/config.toml`), so `pengby.exe` starts on a
 clean machine without the Visual C++ Redistributable, and x64 bundles Bun's baseline build as
 Linux does. Check it:
-`llvm-readobj --coff-imports haarness.exe` lists only system DLLs (no `VCRUNTIME140.dll`,
+`llvm-readobj --coff-imports pengby.exe` lists only system DLLs (no `VCRUNTIME140.dll`,
 no `api-ms-win-crt-*`). Always pass `--target`: the `windows-11-arm` runner's host toolchain
 need not match the architecture it publishes.
 
-**The router**, on every platform, from a clean checkout of haarness-router's tag with the CLI's
+**The router**, on every platform, from a clean checkout of pengby-router's tag with the CLI's
 toolchain (`RUSTUP_TOOLCHAIN` from this repository's `rust-toolchain.toml`; the router pins none)
-and its own lock file: `cargo build --release --locked --bin haarness-router --target <triple>`,
+and its own lock file: `cargo build --release --locked --bin pengby-router --target <triple>`,
 `cargo zigbuild … --target <triple>.2.17` on Linux, `cargo xwin build …` for Windows with the static
 C runtime (the router's `.cargo/config.toml`, or `CARGO_TARGET_<TRIPLE>_RUSTFLAGS='-C
 target-feature=+crt-static'` when its tag has none; the same import check applies). Its
-`--version` must say `haarness-router <v>` wherever it can run. It needs CA certificates to start
+`--version` must say `pengby-router <v>` wherever it can run. It needs CA certificates to start
 its server: where there are none (a stock `ubuntu:22.04` container) it stops with `Error: builder
 error` before it listens, so the Docker checks run `--version` on stock Ubuntu 22.04 and serve
 `/healthz` in the check image, which has them (CentOS 7 ships them and serves too).
@@ -166,9 +166,9 @@ When the workflow cannot run (a blocked billing account), a Mac covers all six p
 natively, the rest in Docker), or a Mac and one Linux x64 machine. Same tag, same Bun 1.4.3 per
 target (checked against Bun's `SHASUMS256.txt`), same steps as above:
 
-- Both scripts also build the router, from a clean worktree of haarness-router's `v<v>` (`ROUTER_REPO`,
+- Both scripts also build the router, from a clean worktree of pengby-router's `v<v>` (`ROUTER_REPO`,
   default `~/work/haarness/haarness-router` after `git fetch --tags`; `ROUTER_REF` for another ref) at
-  `release-<v>/haarness-router`, where `collect --router-source` looks by default. `ROUTER_ONLY=1` builds,
+  `release-<v>/pengby-router`, where `collect --router-source` looks by default. `ROUTER_ONLY=1` builds,
   checks and collects only the router, into `dist/router-<platform>`, to add it to a release already
   published from the tag (publish those indexes alone; the service adds the product).
 - **A Mac** builds both macOS architectures with `VERSION=<v>
@@ -229,8 +229,8 @@ target (checked against Bun's `SHASUMS256.txt`), same steps as above:
 ```sh
 python3 scripts/test-release-package.py              # bundled CLI, Bun, Chrome extension
 python3 scripts/release.py collect --binary "$HAARNESS_BIN" --router-binary "$HAARNESS_ROUTER_BIN" \
-  --router-source ../haarness-router                 # the router checkout at its v<version> tag
-python3 scripts/release.py collect-extension         # Haarness for Chrome: zip + signed CRX (release key needed)
+  --router-source ../haarness-router               # the router checkout at its v<version> tag
+python3 scripts/release.py collect-extension         # Pengby for Chrome: zip + signed CRX (release key needed)
 python3 scripts/test-release-extension.py            # its packaging and every refusal
 python3 scripts/test-release-install.py              # install.sh faults (macOS, Linux); HAARNESS_ROUTER_BIN installs the router build
 python3 scripts/test-release-install-ps1.py          # install.ps1 under pwsh, every OS; on Windows HAARNESS_ROUTER_BIN too
@@ -240,36 +240,36 @@ python3 scripts/test-release-quarantine.py           # macOS only
 
 - `collect` stages checksummed artifacts and one platform index under `dist/releases`; keep it
   unchanged for idempotent retries. With `--router-binary` the index also carries
-  `haarness-router-<os>-<arch>` (`.exe` on Windows) with the router's own commit as its
+  `pengby-router-<os>-<arch>` (`.exe` on Windows) with the router's own commit as its
   `sourceRevision`; collect refuses a dirty router checkout (`--allow-dirty` marks the index dirty),
   one whose workspace version is not the release's, and a router that runs here but reports another
   version. `--router-only` writes an index with the router alone.
-- `collect-extension` packages Haarness for Chrome once per release (one build for every
-  platform, product `chrome-extension`, `os`/`arch` `any`): `haarness-chrome-<v>.zip`, the folder
-  people load unpacked, and `haarness-chrome-<v>.crx`, the same zip signed with the release key
+- `collect-extension` packages Pengby for Chrome once per release (one build for every
+  platform, product `chrome-extension`, `os`/`arch` `any`): `pengby-chrome-<v>.zip`, the folder
+  people load unpacked, and `pengby-chrome-<v>.crx`, the same zip signed with the release key
   (`../.chrome-extension-key/key.pem`, never in a repository) for policy installs through
   `/api/v1/releases/<channel>/chrome-extension/updates.xml`. It refuses a folder of another
   version, a manifest key that is not the signing key's, or source files. Publish its
   `index-chrome-extension.json` with the platform indexes. To add it to a release already
-  published, package the folder the released CLI writes (`haarness browser setup` with an
-  isolated `HAARNESS_DATA_DIR` and `--manifest-dir`) with `--revision <the release's commit>` and
+  published, package the folder the released CLI writes (`pengby browser setup` with an
+  isolated `PENGBY_DATA_DIR` and `--manifest-dir`) with `--revision <the release's commit>` and
   publish that index alone: the service adds a product to the channel's current release of the
   same commit and changes nothing else. GitHub releases are immutable, so skip `release.py
   github` for such an addition. electron-builder names Linux packages `linux-x86_64.AppImage`
   and `linux-amd64.deb`; `collect` publishes both as `linux-x64`. Windows reports `ARM64`.
 - `test-release-linux.py`: glibc floor and linked libraries; both packages carry the release
-  CLI, package `haarness-desktop` with maintainer/homepage, a launcher entry owning
-  `haarness://`, icons at listed sizes; `install.sh` installs the CLI and the AppImage with its
-  `haarness-desktop` command, menu entry and icon; in Docker, the CLI loads OpenTUI and answers
+  CLI, package `pengby-desktop` with maintainer/homepage, a launcher entry owning
+  `pengby://`, icons at listed sizes; `install.sh` installs the CLI and the AppImage with its
+  `pengby-desktop` command, menu entry and icon; in Docker, the CLI loads OpenTUI and answers
   a turn on CentOS 7, Amazon Linux 2, Rocky 8, Debian 11 and Ubuntu 22.04 (no Git anywhere; the
   Debian family lacks ca-certificates and must get a plain message, not a startup failure).
 - `test-release-install-ps1.py`: corrupt/missing checksum, plain-HTTP origin, unknown channel and
   a download that cannot run are all refused with the folder untouched; on Windows with
   `HAARNESS_BIN` the real binary installs over a previous copy.
-- Both installer tests cover the router: `HAARNESS_PRODUCT=router` and the router variant (made with
+- Both installer tests cover the router: `PENGBY_PRODUCT=router` and the router variant (made with
   the Cloud's one-line substitution, which the tests check) fetch `/router/download?…&kind=binary`;
   a corrupt, unchecked, unpublished, mismatched (another version, or the CLI) or broken download leaves
-  a previous `haarness-router` and a clean folder; `--help` of each variant describes what it installs;
+  a previous `pengby-router` and a clean folder; `--help` of each variant describes what it installs;
   the installed router names how to start it, the dashboard and, when needed, the PATH line.
 - Both installer tests cover the release domain: the file comes from the `Content-Location` the
   service names to `HEAD` (resuming there too, for install.sh) and must match the service's
@@ -301,15 +301,15 @@ a Gatekeeper prompt. The script then signs the DMG (`codesign --timestamp`), not
 final SHA-256. The gate, per architecture, before collect:
 
 ```sh
-spctl -a -vv -t open --context context:primary-signature Haarness-<v>-mac-<arch>.dmg
-xcrun stapler validate Haarness-<v>-mac-<arch>.dmg
+spctl -a -vv -t open --context context:primary-signature Pengby-<v>-mac-<arch>.dmg
+xcrun stapler validate Pengby-<v>-mac-<arch>.dmg
 # and the app inside the mounted DMG and inside the extracted ZIP:
-spctl -a -vv -t exec Haarness.app && xcrun stapler validate Haarness.app
+spctl -a -vv -t exec Pengby.app && xcrun stapler validate Pengby.app
 ```
 
 Each `spctl` must say `accepted`, `source=Notarized Developer ID` and the team `J63GND4Q8A`.
 
-The standalone CLI (`haarness-macos-<arch>`) is a download of its own. Linked, it carries only
+The standalone CLI (`pengby-macos-<arch>`) is a download of its own. Linked, it carries only
 the linker's ad-hoc signature, which Gatekeeper rejects for a browser-downloaded binary (curl
 installs add no quarantine, so `install.sh` never noticed). The script signs it with the
 Developer ID, hardened runtime, a secure timestamp and one entitlement,
@@ -324,14 +324,14 @@ with the lookup Gatekeeper makes instead (`FOUND` with a `signedTicket` field; a
 gives `NOT_FOUND`):
 
 ```sh
-h=$(codesign -dvvv haarness-macos-arm64 2>&1 | sed -n 's/^CDHash=//p')
+h=$(codesign -dvvv pengby-macos-arm64 2>&1 | sed -n 's/^CDHash=//p')
 curl -sS -X POST -H 'Content-Type: application/json' -d "{\"records\":[{\"recordName\":\"2/2/$h\"}]}" \
   https://api.apple-cloudkit.com/database/1/com.apple.gk.ticket-delivery/production/public/records/lookup
 ```
 
 Releases up to 0.1.3 shipped an ad-hoc CLI; their bytes are fixed.
 
-The router (`haarness-router-macos-<arch>`) gets the same treatment: Developer ID, hardened runtime,
+The router (`pengby-router-macos-<arch>`) gets the same treatment: Developer ID, hardened runtime,
 secure timestamp, identifier `dev.haarness.router`, no entitlements (it loads no library of its own),
 checked to start (`--version`, and `/healthz` with the router repository's `tests/config.mock.toml`; x64
 through Rosetta), notarized as a zip, and the same ticket lookup in the gate. `install.sh` signs it ad
@@ -363,13 +363,13 @@ RFC 3161 timestamp from `timestamp.acs.microsoft.com` so signatures outlive the 
 certificates):
 
 - the CLI, before packaging, so the installer carries it byte for byte, and the router
-  (`haarness-router.exe`), which `check-windows` checks and `collect` records beside the CLI;
+  (`pengby-router.exe`), which `check-windows` checks and `collect` records beside the CLI;
 - the plugin DLLs the NSIS installer loads while it runs (`windows-sign.sh nsis` signs copies of both
   bundles electron-builder takes them from, NSIS's own `System`, `nsDialogs`, `nsExec`… and
   `nsis-resources`' `StdUtils`, `UAC`, `nsis7z`…, used through `ELECTRON_BUILDER_NSIS_DIR` and
   `ELECTRON_BUILDER_NSIS_RESOURCES_DIR`);
 - through `electron-builder-win-signed.cjs` (package.json's `build` plus a sign hook,
-  `forceCodeSigning`): `Haarness.exe`, Electron's DLLs, `elevate.exe`, the uninstaller and the
+  `forceCodeSigning`): `Pengby.exe`, Electron's DLLs, `elevate.exe`, the uninstaller and the
   installer.
 
 A file already signed is left alone: Bun ships signed by its maker ("Codeblog CORP", DigiCert) and
@@ -429,12 +429,12 @@ the same team's as the running app's, so publish only Developer ID builds signed
 accepts its signature, `Get-AuthenticodeSignature` Valid, by the same publisher: certificate name and
 organisation; an unsigned copy, 0.1.15 and earlier, compares nothing); the .deb and a copy that may not write
 itself get the installer. The TUI's home screen reads `/api/v1/releases/<channel>/cli` and offers
-`haarness --update` when a binary for its platform is newer. So a release missing a platform's
+`pengby --update` when a binary for its platform is newer. So a release missing a platform's
 file is simply not offered there, a published file that does not match its index is refused, and
 withdrawing a release makes copies that staged it drop it. After publishing, prove an update: a
 copy of the previous Desktop shows **Restart to update** within a check (Settings → About →
-Check for updates is immediate), restarting opens the new version, and `haarness --version`
-after `haarness --update` names it. On macOS, launch the previous Desktop as a person does,
+Check for updates is immediate), restarting opens the new version, and `pengby --version`
+after `pengby --update` names it. On macOS, launch the previous Desktop as a person does,
 through LaunchServices (`open -n … --args --remote-debugging-port=<port>` and drive it over that
 port): a notarized app Gatekeeper has seen is protected by App Management, and an app started
 directly by a test (Playwright's `executablePath`) answers to the test's terminal, which may not
@@ -448,7 +448,7 @@ have no updater: their users install once by hand.
 
 ## 5. Deploy the Cloud
 
-Everything the release is served by comes from `haarness-cloud` (web app, `cloud-api`,
+Everything the release is served by comes from `pengby-cloud` (web app, `cloud-api`,
 `cloud-worker`, `cloud-gateway`, `cloud-router`) and from this repository's runtime in the Fly
 workspace image. Deploy both from the pushed commits before publishing the binaries, so the
 download page, the served installers (`assets/install.{sh,ps1}`) and Cloud workspaces carry the
@@ -462,7 +462,7 @@ cd ~/work/haarness/haarness-deploy
 scripts/build-local.sh cloud     VERSION=<YYYYMMDD>-<cloud sha7>     # api(+web), worker, gateway, router
 CORE_REF=v<x.y.z> scripts/build-local.sh workspace VERSION=<YYYYMMDD>-<core sha7>   # when the runtime changed
 
-# Staging first; then check https://staging.haarness.ai (download page, sign-in, a Cloud workspace).
+# Staging first; then check https://staging.pengby.com (download page, sign-in, a Cloud workspace).
 #   environments/staging/version.yml: version (cloud) and workspace_version (workspace image)
 ansible-playbook -i environments/staging/hosts playbooks/deploy.yml
 # Then prod with environments/prod/version.yml.
@@ -504,19 +504,19 @@ python3 scripts/release.py publish --index dist/releases/index-*.json \
 The publisher streams each upload with length and SHA-256, publishes the set atomically, then
 downloads every public artifact and verifies hash and size.
 
-Production (haarness.ai): `~/work/haarness/haarness-deploy/scripts/publish-release.sh <channel>
+Production (pengby.com): `~/work/haarness/haarness-deploy/scripts/publish-release.sh <channel>
 ~/work/haarness/haarness <dist>/*/index-*.json` opens the SSH tunnel, reads the internal token
 from the vault and runs the same `publish`; the receipt lands next to the indexes. To prove one
 platform's packages end to end without touching stable, publish them to `preview` (only with
-the final bytes, see Ground rules), then install with `HAARNESS_CHANNEL=preview`.
+the final bytes, see Ground rules), then install with `PENGBY_CHANNEL=preview`.
 
-**Uploads bypass Cloudflare.** haarness.ai is proxied by Cloudflare, whose Free and Pro plans
+**Uploads bypass Cloudflare.** pengby.com is proxied by Cloudflare, whose Free and Pro plans
 cap request bodies at 100 MB (documented; larger uploads get 413 or a reset); Desktop packages
 are larger. Publish to an
 origin that reaches the Cloud API directly, such as an SSH tunnel to its in-cluster service
 (`--url http://127.0.0.1:<local port>`; loopback HTTP is allowed). Downloads have no such limit,
-so the public verification still goes through `https://haarness.ai`. The same applies to the
-workflow's `HAARNESS_RELEASE_URL`: pointing it at `https://haarness.ai` fails the publish job.
+so the public verification still goes through `https://pengby.com`. The same applies to the
+workflow's `PENGBY_RELEASE_URL`: pointing it at `https://pengby.com` fails the publish job.
 
 - Public: `/api/v1/releases?channel=preview`, `/api/v1/releases/history?channel=preview`,
   `/api/v1/releases/artifacts/{id}`, and
@@ -531,20 +531,20 @@ product and file on every channel, `publish` answers "Published versions are imm
 version", the GitHub releases are immutable, and a channel serves one release, so a release carrying
 one platform alone would take the other platforms' downloads away. A fix to one platform's packages
 (0.1.16 signed Windows) is therefore a new version cut from the last release's tag: a `release-<v>`
-branch with the version bump and the fix only, in this repository and in haarness-router (its `v<v>`
+branch with the version bump and the fix only, in this repository and in pengby-router (its `v<v>`
 tag on its own `release-<v>` branch, so neither `main` moves and the Cloud's lock stays as it is), every
 platform rebuilt with the last release's `BUN_VERSION`. The Cloud that serves the last release serves
 it unchanged. `main` keeps the older version number, so the next release from `main` takes the number
 after; merge the fix itself into `main`.
 
-**GitHub release.** After haarness.ai, the same indexes go to the tags' GitHub releases: the CLI,
-Desktop and Haarness for Chrome on `haarness/haarness`, the router's files on
-`haarness/haarness-router`'s release of the same tag (named "Haarness Router <v>", with the install
+**GitHub release.** After pengby.com, the same indexes go to the tags' GitHub releases: the CLI,
+Desktop and Pengby for Chrome on `haarness/haarness`, the router's files on
+`pengby-ai/pengby-router`'s release of the same tag (named "Pengby Router <v>", with the install
 commands in its notes):
 
 ```sh
 python3 scripts/release.py github --index dist/releases/index-*.json --channel stable
-# --only haarness | --only router mirrors one of them (the workflow, whose token reaches only this repository)
+# --only pengby | --only router mirrors one of them (the workflow, whose token reaches only this repository)
 ```
 
 It refuses unless each tag on GitHub is its commit (the indexes' `sourceRevision`, and the router
@@ -553,20 +553,20 @@ bytes, uploads every artifact plus `SHA256SUMS`, and publishes only once GitHub'
 and size of every asset match. Stable becomes Latest, preview a prerelease (a later stable run
 promotes it without uploading). A published release is never changed: different bytes fail.
 `publish-release.sh` runs it after `publish`, the workflow's publish job too (the router's with
-`HAARNESS_ROUTER_RELEASE_TOKEN`, contents: write on haarness-router); `gh`'s login needs contents:
+`HAARNESS_ROUTER_RELEASE_TOKEN`, contents: write on pengby-router); `gh`'s login needs contents:
 write on both repositories. Release immutability (repository settings) must be on in both, so a
 published release's tag and assets cannot change; the command warns otherwise (on 2026-10-29 it was
-on for haarness, off for haarness-router). Both repositories are public; haarness.ai stays the main
+on for pengby, off for pengby-router). Both repositories are public; pengby.com stays the main
 download.
 
-**Chrome Web Store.** Haarness for Chrome is also a Chrome Web Store item ("Haarness", ID
+**Chrome Web Store.** Pengby for Chrome is also a Chrome Web Store item ("Pengby", ID
 `coiilnhkjenilclbmdkmommknamllbde`, `WEB_STORE_EXTENSION_ID`; setup sends people to it first). The
 store copy updates only through the store, so every release uploads its extension there, after
-haarness.ai. The store manages the item's key and refuses a manifest with a `key` field, so upload a
-copy of the release zip without it (the zip on haarness.ai keeps its key; never change it):
+pengby.com. The store manages the item's key and refuses a manifest with a `key` field, so upload a
+copy of the release zip without it (the zip on pengby.com keeps its key; never change it):
 
 ```sh
-python3 -I - dist/releases/haarness-chrome-<v>.zip haarness-chrome-<v>-store.zip <<'EOF'
+python3 -I - dist/releases/pengby-chrome-<v>.zip pengby-chrome-<v>-store.zip <<'EOF'
 import json, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as zin, zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as zout:
     for info in zin.infolist():
@@ -577,7 +577,7 @@ with zipfile.ZipFile(sys.argv[1]) as zin, zipfile.ZipFile(sys.argv[2], "w", zipf
             data = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode()
         zout.writestr(info, data)
 EOF
-unzip -p haarness-chrome-<v>-store.zip manifest.json   # version <v>.1000, version_name <v>, no key
+unzip -p pengby-chrome-<v>-store.zip manifest.json   # version <v>.1000, version_name <v>, no key
 ```
 
 Upload it in the Chrome Web Store Developer Dashboard, signed in as the release owner: the item ›
@@ -586,7 +586,7 @@ justifications and privacy answers as they are unless the permissions changed (d
 lists them). Chrome does not let extensions script Web Store pages, so a browser agent cannot do the
 upload through the owner's Chrome; the owner does it, or use the Chrome Web Store API (upload, then
 publish) with the owner's OAuth client. Review can take days (the `debugger` permission draws a longer
-one), so the store copy may trail haarness.ai for a while; the extension–bridge protocol is versioned
+one), so the store copy may trail pengby.com for a while; the extension–bridge protocol is versioned
 (`protocol: 1`), so a store copy one release behind still works. Prove it once review passes: the
 public listing names the new version
 (`curl -s 'https://chromewebstore.google.com/detail/coiilnhkjenilclbmdkmommknamllbde?hl=en' | grep -o
@@ -596,9 +596,9 @@ public listing names the new version
 ## 7. Install and run the downloaded bytes, per platform
 
 ```sh
-curl -fsSL http://127.0.0.1:19080/install.sh | HAARNESS_RELEASE_URL=http://127.0.0.1:19080 \
-  HAARNESS_CHANNEL=preview HAARNESS_INSTALL_DIR="$PWD/dist/releases/installed-cli" \
-  HAARNESS_DESKTOP_DIR="$PWD/dist/releases/installed-desktop" sh
+curl -fsSL http://127.0.0.1:19080/install.sh | PENGBY_RELEASE_URL=http://127.0.0.1:19080 \
+  PENGBY_CHANNEL=preview PENGBY_INSTALL_DIR="$PWD/dist/releases/installed-cli" \
+  PENGBY_DESKTOP_DIR="$PWD/dist/releases/installed-desktop" sh
 ./dist/releases/installed-cli/haarness --version
 ./dist/releases/installed-cli/haarness upgrade --channel preview --release-url http://127.0.0.1:19080
 ```
@@ -606,59 +606,59 @@ curl -fsSL http://127.0.0.1:19080/install.sh | HAARNESS_RELEASE_URL=http://127.0
 The router, from the same service:
 
 ```sh
-curl -fsSL http://127.0.0.1:19080/install-router.sh | HAARNESS_RELEASE_URL=http://127.0.0.1:19080 \
-  HAARNESS_CHANNEL=preview HAARNESS_INSTALL_DIR="$PWD/dist/releases/installed-cli" sh
-./dist/releases/installed-cli/haarness-router --version   # haarness-router <v>; then start it, /healthz, /ui
+curl -fsSL http://127.0.0.1:19080/install-router.sh | PENGBY_RELEASE_URL=http://127.0.0.1:19080 \
+  PENGBY_CHANNEL=preview PENGBY_INSTALL_DIR="$PWD/dist/releases/installed-cli" sh
+./dist/releases/installed-cli/pengby-router --version   # pengby-router <v>; then start it, /healthz, /ui
 ```
 
 and in Ubuntu 22.04 containers (amd64, arm64; the installer allows plain HTTP only on loopback, so
 forward the service's port into the container, e.g. `socat TCP-LISTEN:19080,fork,bind=127.0.0.1
 TCP:host.docker.internal:19080`), and `irm …/install-router.ps1 | iex` on Windows.
 
-By default the installers put in the CLI, then Desktop (`--no-desktop` / `HAARNESS_NO_DESKTOP=1`
-skip it, `HAARNESS_PRODUCT=cli|desktop|router` installs one; `haarness upgrade` passes `cli`;
+By default the installers put in the CLI, then Desktop (`--no-desktop` / `PENGBY_NO_DESKTOP=1`
+skip it, `PENGBY_PRODUCT=cli|desktop|router` installs one; `pengby upgrade` passes `cli`;
 `install-router.sh`/`.ps1` default to `router`); a Desktop
 failure is a warning, not a failed CLI install, and Linux without `DISPLAY`/`WAYLAND_DISPLAY`
-skips Desktop. Destinations: CLI `~/.local/bin` (`HAARNESS_INSTALL_DIR`); macOS Desktop
+skips Desktop. Destinations: CLI `~/.local/bin` (`PENGBY_INSTALL_DIR`); macOS Desktop
 `/Applications` when writable, else `~/Applications` (an app already there is updated in place;
-`HAARNESS_DESKTOP_DIR`); Linux Desktop `~/.local/bin/Haarness.AppImage` plus a `haarness-desktop`
-command, menu entry and icon under `~/.local/share`; the router `haarness-router` in the CLI's folder
-on every OS; Windows CLI `%LOCALAPPDATA%\Haarness\bin`,
-added to the user PATH unless `HAARNESS_NO_MODIFY_PATH=1` (`haarness upgrade` sets it), and
+`PENGBY_DESKTOP_DIR`); Linux Desktop `~/.local/bin/Pengby.AppImage` plus a `pengby-desktop`
+command, menu entry and icon under `~/.local/share`; the router `pengby-router` in the CLI's folder
+on every OS; Windows CLI `%LOCALAPPDATA%\Pengby\bin`,
+added to the user PATH unless `PENGBY_NO_MODIFY_PATH=1` (`pengby upgrade` sets it), and
 Desktop through its NSIS setup wizard, which the script waits for (`/S` exited 2 without
 installing under Wine; prove it on real Windows before switching to it). The installer checks SHA-256
 before replacing or running anything; macOS clears quarantine (`/usr/bin/xattr -dr`) only on the
 verified staged copy and signs it ad hoc only if its signature does not verify, so an unsigned
 release opens without a Gatekeeper prompt (a browser-downloaded DMG still gets one); Windows
 unblocks verified bytes. On a terminal each download is named and shows curl's progress bar.
-`haarness desktop` at a terminal opens the installed Desktop, installing it first if missing.
+`pengby desktop` at a terminal opens the installed Desktop, installing it first if missing.
 
 - **macOS**: launch the installed app (not a mounted DMG, not the development Electron) and run
-  `HAARNESS_DESKTOP_EXECUTABLE=…/Haarness.app/Contents/MacOS/Haarness npm --prefix apps/desktop
+  `HAARNESS_DESKTOP_EXECUTABLE=…/Pengby.app/Contents/MacOS/Pengby npm --prefix apps/desktop
   run test:e2e -- e2e/desktop.spec.ts --grep 'real workspace: conversations, files, review and terminal'`.
   Then do what a browser does: download the DMG from the public URL, mark it
-  (`xattr -w com.apple.quarantine "0083;<hex time>;Safari;<uuid>" Haarness.dmg`) and run the
+  (`xattr -w com.apple.quarantine "0083;<hex time>;Safari;<uuid>" Pengby.dmg`) and run the
   Signing gate on it and on the app inside. After `install.sh`, `codesign -dvv` on the installed
   app must still name the Developer ID: the installer signs ad hoc only when a signature fails
   to verify.
-- **Linux** (a real machine, not only containers): `sudo apt install ./Haarness-<v>-linux-x64.deb`
-  (dependencies resolve; `/usr/bin/haarness-desktop`; `xdg-mime query default
-  x-scheme-handler/haarness` names `haarness-desktop.desktop`). Run Electron tests as a non-root
+- **Linux** (a real machine, not only containers): `sudo apt install ./Pengby-<v>-linux-x64.deb`
+  (dependencies resolve; `/usr/bin/pengby-desktop`; `xdg-mime query default
+  x-scheme-handler/haarness` names `pengby-desktop.desktop`). Run Electron tests as a non-root
   user in a desktop session: `scripts/linux-desktop-session.sh` (D-Bus, unlocked gnome-keyring,
-  `XDG_CURRENT_DESKTOP`, Xvfb) with `HAARNESS_DESKTOP_EXECUTABLE=/opt/Haarness/haarness-desktop`
+  `XDG_CURRENT_DESKTOP`, Xvfb) with `HAARNESS_DESKTOP_EXECUTABLE=/opt/Pengby/pengby-desktop`
   and `loginctl enable-linger <user>` so schedules reach `systemctl --user`. Playwright's loader
   forces `--password-store=basic` on the development Electron; the session script exports
-  `HAARNESS_DESKTOP_PASSWORD_STORE=gnome-libsecret`, which test runs apply, so remote-server specs
+  `PENGBY_DESKTOP_PASSWORD_STORE=gnome-libsecret`, which test runs apply, so remote-server specs
   use the keyring there too (outside the script they fail on `basic_text`, as Desktop refuses
-  plain-text credentials). Start the AppImage without libfuse2 through `haarness-desktop`.
+  plain-text credentials). Start the AppImage without libfuse2 through `pengby-desktop`.
 - **Windows** (a real machine or VM): `irm …/install.ps1 | iex` in Windows PowerShell 5.1 and in
-  PowerShell 7; PATH added; `haarness doctor`; `$x = haarness run --model echo/echo-1 hi`
+  PowerShell 7; PATH added; `pengby doctor`; `$x = pengby run --model echo/echo-1 hi`
   returns (a background server must not hold the caller's pipe); the NSIS installer, Start menu
-  entry, a `haarness://` link with the app closed, and `haarness upgrade` replacing a running
+  entry, a `pengby://` link with the app closed, and `pengby upgrade` replacing a running
   binary. Without Windows: Wine runs `--version` and `doctor` (it does not model handle
   inheritance or cmd.exe quoting), `pwsh` on Linux/macOS runs the installer tests, and the NSIS
   installer builds in a Wine container with the resources staged by hand (`prepare.mjs` stages
-  the host's): `resources/haarness.exe` from `cargo xwin build`, `resources/bun.exe` from
+  the host's): `resources/pengby.exe` from `cargo xwin build`, `resources/bun.exe` from
   `bun-windows-x64-baseline.zip`, then `npx electron-builder --win --x64 --publish never`.
 
 Run the SDK server scenarios against the **installed CLI** (`HAARNESS_BIN=…`) and an owned tmux
@@ -674,12 +674,12 @@ commands and file kinds:
 - `haarness/.github` `profile/README.md` (public): the same commands and file kinds; no links to
   private repositories before launch.
 - Cloud `/download`: each OS tab shows the right hero logo and file (DMG, AppImage before .deb,
-  EXE), the CLI command (sh or PowerShell), the Desktop command, and the Haarness Router panel
+  EXE), the CLI command (sh or PowerShell), the Desktop command, and the Pengby Router panel
   with its binary and `install-router` command. Check it against a real
   manifest, or locally with a mock API: run vite with `HAARNESS_CLOUD_API_ORIGIN` pointing at a
   server that returns a six-platform manifest shaped like `release.py publish`.
 - Docs: `docs/public/start/02-install.md` and `docs/public/desktop/01-install.md`; the router's
-  install in `docs/ROUTER.md` here, the README's Install section, haarness-router's README and the
+  install in `docs/ROUTER.md` here, the README's Install section, pengby-router's README and the
   site's router pages (no `cargo run` as the way to get it).
 - Preview README rendering before pushing: `gh api -X POST /markdown` (mode gfm, repo context)
   wrapped in github-markdown-css, opened in the browser.
@@ -690,7 +690,7 @@ Cloud: `cargo test -p cloud-contracts --test openapi_paths` and `cargo test -p c
 releases` with a disposable test database (a missing database skips them; that is not proof):
 concurrent publishing, bad checksums, changed artifacts/versions, unpublished download denial,
 invalid platforms, withdrawal and rollback, signed-manifest preservation. Re-export OpenAPI and
-regenerate both SDKs after route changes. Run the [SDK release tests](../haarness-sdk-surface/SKILL.md).
+regenerate both SDKs after route changes. Run the [SDK release tests](../pengby-sdk-surface/SKILL.md).
 Clean up test keys, hosts, temporary channels and processes; restore the prior publication on
 failure. Never delete unrelated sessions, apps or build caches.
 
@@ -701,14 +701,14 @@ Report, in this order:
 - Version, source commit, channel, receipt/release ID.
 - Cloud: the `version` and `workspace_version` tags deployed to staging and prod, their source
   commits, and the `version.yml` commit in haarness-deploy.
-- Per platform: file names, SHA-256 and sizes, the router's among them with haarness-router's commit
+- Per platform: file names, SHA-256 and sizes, the router's among them with pengby-router's commit
   and its GitHub release URL; how each was proven (native machine, CI run, container/Wine/cross-compile,
   or not at all).
 - Installer results per OS (sh, PowerShell 5.1/7), upgrade, quarantine/unblock, and the router's
   installers (`install-router.sh`, `install-router.ps1`) with the installed router started.
 - Desktop test results per OS, with known environment failures named and why.
 - Download page, README, profile and docs checks (screenshots or rendered previews).
-- Haarness for Chrome on the Chrome Web Store: the version uploaded and its review state (or the
+- Pengby for Chrome on the Chrome Web Store: the version uploaded and its review state (or the
   version the public listing shows once it passed).
 - Signing and notarization state, CI state, and anything left unverified or skipped. For macOS,
   the gate's `spctl` verdicts on the DMG, the app in the DMG and the app in the ZIP, from the

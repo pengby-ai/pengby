@@ -1,10 +1,10 @@
 # Server API v1
 
-The HTTP, SSE and WebSocket API of a Haarness server (`haarness serve`, and the server the TUI and Desktop
+The HTTP, SSE and WebSocket API of a Pengby server (`pengby serve`, and the server the TUI and Desktop
 start for each folder): authentication, every resource group, events, capabilities and the contracts behind
 them. It is for developers building clients or integrations and for contributors changing the server.
 
-> **User guides:** [Your first API call](https://haarness.ai/docs/server/api), [Connect safely](https://haarness.ai/docs/server/authentication), [TypeScript and Python SDKs](https://haarness.ai/docs/server/sdks).
+> **User guides:** [Your first API call](https://pengby.com/docs/server/api), [Connect safely](https://pengby.com/docs/server/authentication), [TypeScript and Python SDKs](https://pengby.com/docs/server/sdks).
 
 The unpublished [TypeScript and Python SDKs](../sdks/README.md) expose all
 registered API operations. Their [complete operation inventory](../sdks/OPERATIONS.md)
@@ -20,29 +20,30 @@ report; `GET /v1/insights` returns a text summary and standalone HTML. Both acce
 `days`, `project`, `currentProject` and `limit`, cover the server's shared data root,
 and publish schemas in OpenAPI. See [Insights](INSIGHTS.md) for accounting rules.
 
-The server binds loopback by default: `haarness serve` listens on `127.0.0.1:4096`
+The server binds loopback by default: `pengby serve` listens on `127.0.0.1:4096`
 (a free port while another program holds 4096; `--port 0` always picks one).
-Explicit `haarness serve` accepts anonymous
+Explicit `pengby serve` accepts anonymous
 requests unless a password or legacy token is configured. On a network address
 (`--host 0.0.0.0`) it refuses to start without a password or token unless
 `--anonymous` says that unauthenticated access is intended. Password servers use
 `Authorization: Basic <base64(username:password)>`, with UTF-8 credentials and the
-default username `haarness`. All protected routes, event streams, management APIs,
+default username `pengby`. All protected routes, event streams, management APIs,
 remote project gateway requests and terminal upgrades use the same authentication
 policy. Failed password authentication returns `401` and a Basic challenge.
-A token (`--token` or `HAARNESS_SERVER_TOKEN`) makes the server require
+A token (`--token` or `PENGBY_SERVER_TOKEN`) makes the server require
 `Authorization: Bearer <token>`. The folder servers the TUI, Desktop and
-`haarness run` start for themselves (on a free loopback port) get a random
+`pengby run` start for themselves (on a free loopback port) get a random
 private token, kept in the folder's private runtime discovery record where
 local clients find it; that token also lets a password-protected host route
 internally.
 
-A `haarness serve` started while the folder's server runs is a front for it: it
+A `pengby serve` started while the folder's server runs is a front for it: it
 judges Host, Origin and credentials for its own address, then forwards `/v1` requests
 with the server's token (and the paths that need none without it). `POST /v1/shutdown`
 at a front closes the front only. A request a front admitted without credentials
-reaches the server with `x-haarness-anonymous: 1`, and the server treats it as
-anonymous; any client may send that header to give up access.
+reaches the server with `x-pengby-anonymous: 1` (and `x-haarness-anonymous: 1`, the
+name it had first), and the server treats a request with either as anonymous; any
+client may send one to give up access.
 
 Every mode retains Host/Origin validation, judged before credentials (a browser
 sends a saved password, and an open server needs none). Loopback listeners require
@@ -61,14 +62,14 @@ likes for them. Not covered: a browser that sends no `Sec-Fetch-Site` (Safari be
 16.4, Firefox before 90) makes a same-origin GET without an Origin, so after DNS
 rebinding a page in it can still read GET responses from a `--anonymous` network
 server. Requiring an IP address in Host for every request would close that, but would
-break `haarness attach` to a LAN host by name; use a password on network listeners.
+break `pengby attach` to a LAN host by name; use a password on network listeners.
 `/healthz` and `/openapi.json` remain public diagnostics. Use HTTPS or an SSH tunnel
 when connecting Desktop to a remote host. Passwords are optional configuration,
 not a login/account service, and the server never accepts a password as a bearer token.
 
 Primary resources:
 
-- CLI-hosted daemons also expose authenticated remote project discovery and routing: `GET /v1/host/projects`, `GET /v1/host/directories?path=...`, `POST /v1/host/open`, `DELETE /v1/host/projects/{workspaceId}` (closes a project for remote access), and `/v1/host/workspaces/{workspaceId}/v1/...`. Both take the catalog's workspace id (`workspaces[].id`), not `projects[].id`. `GET /v1/host/directories` takes `path`, `prefix`, `hidden`, `limit` and `after`. The four host routes are in the SDKs and the generated OpenAPI (`hostProjects`, `hostDirectories`, `hostOpen`, `hostClose`); the forwarded `/v1/host/workspaces/{workspaceId}/…` API is the ordinary project API, which the SDKs' `workspace(id)` helper binds every method to. A request forwarded to a project whose running server is another Haarness build reaches that server as it is while it is busy, when it speaks this API and keeps a published chat's requests to that chat; a busy server too old for that is answered `409` with code `project_busy`. See [remote host architecture](DESKTOP-PROJECT-MODEL.md#remote-hosts-with-multiple-projects).
+- CLI-hosted daemons also expose authenticated remote project discovery and routing: `GET /v1/host/projects`, `GET /v1/host/directories?path=...`, `POST /v1/host/open`, `DELETE /v1/host/projects/{workspaceId}` (closes a project for remote access), and `/v1/host/workspaces/{workspaceId}/v1/...`. Both take the catalog's workspace id (`workspaces[].id`), not `projects[].id`. `GET /v1/host/directories` takes `path`, `prefix`, `hidden`, `limit` and `after`. The four host routes are in the SDKs and the generated OpenAPI (`hostProjects`, `hostDirectories`, `hostOpen`, `hostClose`); the forwarded `/v1/host/workspaces/{workspaceId}/…` API is the ordinary project API, which the SDKs' `workspace(id)` helper binds every method to. A request forwarded to a project whose running server is another Pengby build reaches that server as it is while it is busy, when it speaks this API and keeps a published chat's requests to that chat; a busy server too old for that is answered `409` with code `project_busy`. See [remote host architecture](DESKTOP-PROJECT-MODEL.md#remote-hosts-with-multiple-projects).
 
 - `POST /v1/providers/refresh` refreshes connected model catalogs (same response as `GET /v1/providers`; `providers.refresh.v1` capability). See [Model catalogs](MODELS.md).
 - `GET /v1/info`, `/v1/providers`, `/v1/agents`, `/v1/commands`, `/v1/skills`, `/v1/skills/{name}` (a skill's instructions), `/v1/plugins`, `/v1/mcp[?threadId=...&agent=...]`, `/v1/tools[?threadId=...]`; a `/v1/mcp` server of the [system folder](CONFIGURATION-SCOPES.md#system-folder) has `scope: "system"` (absent otherwise). Each `/v1/tools` entry carries its functional `group` and `groupTitle` (`core`, `agents`, `planning`, `memory`, `goals`, `cloud`, `sessions`, `automation`, `web`, `media` or `extensions`), its `source` (`native`, `extension:<name>` or `mcp:<server>`), and whether it is `enabled`, `essential`, `advertised` on the next round and `loaded`, with token estimates for the list; Desktop's Settings → Tools groups by source from these
@@ -83,9 +84,9 @@ Primary resources:
 - `GET /v1/threads/{id}/archive[?sanitize=true]`; `POST /v1/session-archives/import`
 - `GET|POST /v1/ptys`; `GET|PATCH|DELETE /v1/ptys/{id}`; WebSocket `GET /v1/ptys/{id}/connect?cursor=N`
 - `POST /v1/threads/{id}/fork`, `/turns`, `/commands`, `/compact`
-  A turn needs text or an attachment: `/turns` refuses text that is empty or only whitespace with neither an attachment nor a `command` (`400`, "text or an attachment is required"), as queued input always did, and the `task` tool refuses a blank `prompt`. Claude refuses whitespace-only text, and a blank message kept in the chat would fail every later turn. For the same reason, a reply that is only whitespace (the line breaks a model can stream before a tool call) is kept in the chat but never sent back to a model, and the Anthropic and Bedrock adapters leave out blank text next to an image or a document (Bedrock, which needs text beside a document, gets `(document attached)`, and an empty tool result reads `(no output)`). A chat that already runs a turn refuses `/turns` with `409 conflict` and the message "This chat already has a turn running, started in another window or run. It takes a new message once that turn finishes or is stopped." (`haarness run --session` and editors over ACP show it as it is); `/input` steers a message into the running turn instead. A turn that `GET /v1/turns/{id}` or `turn.finished` already gives as ended no longer counts: a `/turns` sent while it finishes up (a `StopFailure` hook still running, say) waits up to 10 s for it to let the chat go, and starts then; after 10 s it answers the same `409`. It answers that `409` instead of going ahead of what was sent before it: a queued message, unless the queue is paused, or the answer to steering the turn was stopped with. When several wait together one starts, and the others answer `409`.
+  A turn needs text or an attachment: `/turns` refuses text that is empty or only whitespace with neither an attachment nor a `command` (`400`, "text or an attachment is required"), as queued input always did, and the `task` tool refuses a blank `prompt`. Claude refuses whitespace-only text, and a blank message kept in the chat would fail every later turn. For the same reason, a reply that is only whitespace (the line breaks a model can stream before a tool call) is kept in the chat but never sent back to a model, and the Anthropic and Bedrock adapters leave out blank text next to an image or a document (Bedrock, which needs text beside a document, gets `(document attached)`, and an empty tool result reads `(no output)`). A chat that already runs a turn refuses `/turns` with `409 conflict` and the message "This chat already has a turn running, started in another window or run. It takes a new message once that turn finishes or is stopped." (`pengby run --session` and editors over ACP show it as it is); `/input` steers a message into the running turn instead. A turn that `GET /v1/turns/{id}` or `turn.finished` already gives as ended no longer counts: a `/turns` sent while it finishes up (a `StopFailure` hook still running, say) waits up to 10 s for it to let the chat go, and starts then; after 10 s it answers the same `409`. It answers that `409` instead of going ahead of what was sent before it: a queued message, unless the queue is paused, or the answer to steering the turn was stopped with. When several wait together one starts, and the others answer `409`.
   A `requestId` is taken once per chat, so a client that lost an answer sends the same request again. `/turns` with the `requestId` of one of the chat's turns returns that turn and starts nothing. With the `requestId` of a message `/input` steered into a turn, it returns the turn the message joined (`202`), while that turn runs and once the model has answered after the message reached it; the message does not run twice. If that turn ended before the model read the message (the turn failed, was stopped without `resume=true`, or the server stopped or restarted under it), the message runs once, as a turn of its own made from the copy the chat holds (mentions read then included), when it is sent again through `/turns` or `/input` while nothing runs; later repeats return that turn. While another turn runs, `/turns` answers `409` as for any message and `/input` answers `queued: true`, as that turn's model reads the message already. A message still queued is taken off the queue and runs as the turn; one delivered from the queue into a turn, or removed from it, answers `409`, as does a steer a server before 2026-11-12 recorded.
-  A client that shows the conversation to a person with a Stop control sends `attended: true` with `/turns`, `/input` (kept with a queued message until it runs) and `/commands`, as Desktop, the terminal UI and an editor over ACP do: a command's or skill's `` !`…` `` snippet in the turn that starts, and in the subagents it starts, then runs until it finishes or the turn is stopped. Without it (a script, `haarness run`, an SDK call, Haarness Cloud, an older client) a snippet ends at `execution.shell_timeout_ms` as a model's shell call does; a scheduled run keeps that deadline whatever is sent, and so do turns Haarness starts itself (a background result, a goal's next step, a workflow's agent, a `/loop` prompt). The field is optional and changes nothing else; servers before it ignore it.
+  A client that shows the conversation to a person with a Stop control sends `attended: true` with `/turns`, `/input` (kept with a queued message until it runs) and `/commands`, as Desktop, the terminal UI and an editor over ACP do: a command's or skill's `` !`…` `` snippet in the turn that starts, and in the subagents it starts, then runs until it finishes or the turn is stopped. Without it (a script, `pengby run`, an SDK call, Pengby Cloud, an older client) a snippet ends at `execution.shell_timeout_ms` as a model's shell call does; a scheduled run keeps that deadline whatever is sent, and so do turns Pengby starts itself (a background result, a goal's next step, a workflow's agent, a `/loop` prompt). The field is optional and changes nothing else; servers before it ignore it.
 - `POST /v1/threads/{id}/input` steers a message into the running turn, or with `delivery: "queue"` keeps it for after; revisioned `GET|POST /v1/threads/{id}/input/queue` lists and changes what is queued (`input-queue.v1`; see [Steer and Queue](INPUT-QUEUE.md#api-and-sdks) for delivery, retries, events and SDK usage)
 - `POST /v1/threads/{id}/btw` asks a side question about the chat without adding to it; `POST /v1/threads/{id}/btw/stream` streams its answer as SSE (`btw.stream.v1`; see [side questions](SIDE-QUESTIONS.md#api))
 - `GET|POST /v1/threads/{id}/loop`: `{prompt, intervalSeconds}` (default 300, kept between 30 and 86,400) starts a recurring prompt in the chat, which expires after 7 days; `{stop: true}` ends it
@@ -98,14 +99,14 @@ Primary resources:
 - `GET /v1/threads/{id}/diff/review[?summary=true|path=FILE]` for deferred last-turn review; see [large-diff review](LARGE-DIFF-REVIEW.md)
 - Project files, every path resolved inside the project: `GET /v1/files/list?path=…[&hidden=true]`; `GET /v1/files/content?path=…` (`content`, `encoding`, `mime`, `revision`, `size`; at most 10 MiB) and `PUT` with `{path, content, revision, encoding?}` (`utf8` or `base64`; a new file uses the empty content's SHA-256 as its revision, and a stale revision is `409`); `POST /v1/files/action` with `mkdir`, `rename` (`target`) or `delete` (`confirm`). Changes publish `files.updated`. `GET /v1/files/search?q=…[&limit=N]` (default 8, at most 50) is the `@` mention search. A query that is `~`, `.` or `..`, or starts with `/`, `~/`, `./` or `../`, browses the one folder it names instead: folders first, each ending in `/`. The server takes each entry's type from the folder listing and follows only links, four at a time. It waits 1.5 s for the folder and then half a second for its links: a folder still silent then gives `[]`, and a link still unresolved shows without its `/`. A folder or link that answers after that serves the searches of the next 10 s, and one still being looked up is not looked up again meanwhile, so an offline network volume never holds up the answer and holds one lookup per path
 - `GET /v1/files/preview`, `/v1/files/preview/current` and `POST /v1/files/preview/restore` serve the saved versions of [canvas previews](CANVAS-PREVIEW.md) (`files.preview.v1`)
-- Browser hosts: `GET /v1/browser/hosts`, the host sockets `GET /v1/threads/{id}/browser/host`, `/v1/browser/drafts/{id}/host` and `/v1/browser/extension/host`, `POST /v1/threads/{id}/browser/tool`, the `…/tunnel/{action}` routes and `POST /v1/browser/drafts/{id}/adopt` (`browser.v1`, `browser-drafts.v1`, `browser-extension.v1`); see [Browser](BROWSER.md) and [Haarness for Chrome](CHROME-EXTENSION.md)
-- `POST /v1/cloud/agents`, `/v1/cloud/workspaces`, `/v1/cloud/chats` and `/v1/cloud/schedules` act on Haarness Cloud with this computer's signed-in account, through the same intents as the model's Cloud tools
+- Browser hosts: `GET /v1/browser/hosts`, the host sockets `GET /v1/threads/{id}/browser/host`, `/v1/browser/drafts/{id}/host` and `/v1/browser/extension/host`, `POST /v1/threads/{id}/browser/tool`, the `…/tunnel/{action}` routes and `POST /v1/browser/drafts/{id}/adopt` (`browser.v1`, `browser-drafts.v1`, `browser-extension.v1`); see [Browser](BROWSER.md) and [Pengby for Chrome](CHROME-EXTENSION.md)
+- `POST /v1/cloud/agents`, `/v1/cloud/workspaces`, `/v1/cloud/chats` and `/v1/cloud/schedules` act on Pengby Cloud with this computer's signed-in account, through the same intents as the model's Cloud tools
 
 Scheduled thread creation accepts optional `schedule: {id, name}`. The scheduler sets this durable origin on each new run; thread responses, live events, reloads and session archives retain it independently of the editable title. The schedule ID, rather than its name, is the grouping identity. Forks omit it. Sanitized archives redact the schedule name while retaining its ID. Existing threads without this additive field are unchanged.
 
-Thread creation also accepts an optional client-chosen `id` (a UUID), so a create that is retried after a lost response cannot make a second chat. When a chat with that `id` already exists, `POST /v1/threads` returns it unchanged with the same `201` response, ignores the rest of the request, and publishes no second `thread.created`. Concurrent creates with one new `id` make one chat. Haarness Cloud uses this to deliver a workspace's first prompt into the chat it named in advance. Servers advertise it as `thread-create-id.v1` in `/v1/info.capabilities`; older servers ignore `id` and choose their own, so check the capability or compare the returned `id`.
+Thread creation also accepts an optional client-chosen `id` (a UUID), so a create that is retried after a lost response cannot make a second chat. When a chat with that `id` already exists, `POST /v1/threads` returns it unchanged with the same `201` response, ignores the rest of the request, and publishes no second `thread.created`. Concurrent creates with one new `id` make one chat. Pengby Cloud uses this to deliver a workspace's first prompt into the chat it named in advance. Servers advertise it as `thread-create-id.v1` in `/v1/info.capabilities`; older servers ignore `id` and choose their own, so check the capability or compare the returned `id`.
 
-A chat can also be created with a folder of its own: `directory`, as `<date>/<name>` relative to the server's project folder (`YYYY-MM-DD`, then a name of at most 255 bytes with no `\`, `:`, control character or space at either end, not starting with `-` or `.`). The server makes it one part at a time, never through a link, and answers `400 invalid_request` with a plain message when the name has another shape, would lead out of the project folder, or a link stands in for a part. When another chat (archived ones too) already works in it, or a file or link has its name, the server takes `<name>-2`, `-3`, … instead; a folder that exists but no chat uses is taken as it is. Given instead as the absolute folder another chat reports, `directory` shares that folder as it is (a schedule's runs work in the chat it was made in this way). The chat's `Thread` then carries `directory`, the folder canonical and absolute, in every answer and event; chats without one leave it out. Its tools work there, with the folder as their project (see [Permissions and execution](PERMISSIONS-AND-EXECUTION.md#a-chats-own-folder)), so the paths of its tool calls, diffs and last-turn review are relative to it. Chats created under it (`parentId` without a `directory`: workflow chats and their agents, task subagents) and its forks carry the same folder. Session archives carry none: an imported chat works in the importing server's project folder, or in the chat home in a new folder of its own. On the chat home's server every chat has a folder: a create that names none and has no parent (from any client, a workflow started on its own, `haarness run`, ACP, the terminal UI) gets `<today>/chat-<last four characters of its id>`, and a chat stored without one gets one the first time it is used (a turn, a tool call, a review, a side question; its parent's folder when that has one), with `thread.updated`. `GET /v1/commands` and `GET /v1/workflows` take `?threadId=` to list what that chat can run too: a chat with a folder of its own also gets the workflows in its folder's `.haarness/workflows` (a `400` when a link stands in for that folder; a published chat may ask only for chats of its own tree). The file APIs take the same `?threadId=` (`GET /v1/files/search`, its `./…` and `../…` completion included, `GET /v1/files/list`, `GET|PUT /v1/files/content`, `POST /v1/files/action`): for a chat with a folder of its own they work inside that folder, confined to it as they are to the project folder (a link out of it, to another chat's folder too, is refused like an outside path), every path they take and return is relative to it, and a listing or a file says which folder in `directory`; a `files.updated` event then carries `threadId` and `directory` too. An unknown chat answers `404`, a malformed id `400`; without `threadId`, or for a chat without a folder, the project folder as before. Servers advertise it as `thread-directory.v1`; older ones ignore `directory` and create an ordinary chat.
+A chat can also be created with a folder of its own: `directory`, as `<date>/<name>` relative to the server's project folder (`YYYY-MM-DD`, then a name of at most 255 bytes with no `\`, `:`, control character or space at either end, not starting with `-` or `.`). The server makes it one part at a time, never through a link, and answers `400 invalid_request` with a plain message when the name has another shape, would lead out of the project folder, or a link stands in for a part. When another chat (archived ones too) already works in it, or a file or link has its name, the server takes `<name>-2`, `-3`, … instead; a folder that exists but no chat uses is taken as it is. Given instead as the absolute folder another chat reports, `directory` shares that folder as it is (a schedule's runs work in the chat it was made in this way). The chat's `Thread` then carries `directory`, the folder canonical and absolute, in every answer and event; chats without one leave it out. Its tools work there, with the folder as their project (see [Permissions and execution](PERMISSIONS-AND-EXECUTION.md#a-chats-own-folder)), so the paths of its tool calls, diffs and last-turn review are relative to it. Chats created under it (`parentId` without a `directory`: workflow chats and their agents, task subagents) and its forks carry the same folder. Session archives carry none: an imported chat works in the importing server's project folder, or in the chat home in a new folder of its own. On the chat home's server every chat has a folder: a create that names none and has no parent (from any client, a workflow started on its own, `pengby run`, ACP, the terminal UI) gets `<today>/chat-<last four characters of its id>`, and a chat stored without one gets one the first time it is used (a turn, a tool call, a review, a side question; its parent's folder when that has one), with `thread.updated`. `GET /v1/commands` and `GET /v1/workflows` take `?threadId=` to list what that chat can run too: a chat with a folder of its own also gets the workflows in its folder's `.pengby/workflows` (a `400` when a link stands in for that folder; a published chat may ask only for chats of its own tree). The file APIs take the same `?threadId=` (`GET /v1/files/search`, its `./…` and `../…` completion included, `GET /v1/files/list`, `GET|PUT /v1/files/content`, `POST /v1/files/action`): for a chat with a folder of its own they work inside that folder, confined to it as they are to the project folder (a link out of it, to another chat's folder too, is refused like an outside path), every path they take and return is relative to it, and a listing or a file says which folder in `directory`; a `files.updated` event then carries `threadId` and `directory` too. An unknown chat answers `404`, a malformed id `400`; without `threadId`, or for a chat without a folder, the project folder as before. Servers advertise it as `thread-directory.v1`; older ones ignore `directory` and create an ordinary chat.
 
 - `POST /v1/threads/{id}/background[?childThreadId=...]` to promote running foreground subagents
 - `GET /v1/threads/{id}/commands`, `GET /v1/threads/{id}/commands/{command}`, `GET …/commands/{command}/output`, `POST …/commands/{command}/stop`, `POST /v1/threads/{id}/commands/background[?commandId=...]` and `GET /v1/commands/active` for the agents' shell commands (`background-commands.v1`; see [agent commands in the background](#agent-commands-in-the-background))
@@ -219,7 +220,7 @@ text the person did not write (a tool result, a background command's or a
 task's notice, a reminder, an earlier summary), the person's own words sit
 between markers of their own, and the request to summarize says that only
 those words are theirs and that the rest is data. Every marker's name ends in
-a key of 16 random hex digits that Haarness makes for that one request, so no
+a key of 16 random hex digits that Pengby makes for that one request, so no
 text it quotes was written knowing it, and the request says that only markers
 with that key open or close anything: a lookalike without it, whatever its
 characters, is part of the text around it. Everything the request quotes is
@@ -276,7 +277,7 @@ removes an unmanaged/local checkout. Each workspace server exposes only that
 workspace's sessions because its SQLite database, discovery record, token, and
 lease are namespaced by durable workspace ID. `projects.v1` and `workspaces.v1`
 in `/v1/info.capabilities` advertise this contract. The chat home
-(`haarness --chat-home`, the folder of chats without a project) is no project:
+(`pengby --chat-home`, the folder of chats without a project) is no project:
 `GET /v1/projects`, `GET /v1/workspaces` and the host catalog leave it and its
 own project out (`currentWorkspaceId` still names it on its own server), and
 its `WorkspaceInfo`, where one is read, has `chatHome: true`; other workspaces
@@ -367,28 +368,28 @@ of the project is offered its tools. How long it lives depends on `owner`:
   until a client configures it again with `enabled: false`, which removes it
   at once with its process and its tools.
 - Configured with one (`{"pid", "started"}`, the process that uses it, as
-  `haarness acp` sends), it lives while it has an owner. Each configure adds
+  `pengby acp` sends), it lives while it has an owner. Each configure adds
   its owner, and one with the settings the server already runs with leaves
   it running rather than starting it again; one with other settings starts
   it again with those, for every owner, and they stay after that owner has
   gone (the last configure wins). A configure with `enabled: false` from an
   owner takes that owner off, and the server goes with its last owner. An owner whose process runs on the server's computer
   (its pid and start time found there when it configured the server) is
-  also taken off once that process has ended: Haarness looks when a server
+  also taken off once that process has ended: Pengby looks when a server
   is configured or listed, on every reload, and every 30 seconds, so a
   process that was killed and said nothing is noticed within that time. An
-  owner Haarness cannot find there stays until it lets the server go: one on
+  owner Pengby cannot find there stays until it lets the server go: one on
   another computer, one in another pid namespace (an editor in a Flatpak
-  sandbox), and any on Windows, where Haarness does not read a process's
+  sandbox), and any on Windows, where Pengby does not read a process's
   start time. A server turned off without an owner is not created again,
   while the project's server runs, for an owner that sets it up again after
-  a restart (`"rejoin": true`, as `haarness acp` sends then): that configure
+  a restart (`"rejoin": true`, as `pengby acp` sends then): that configure
   answers `disabled`. A configure without `rejoin` still creates it.
 
 One configured under the name of a server in the configuration keeps that
 name while the configuration's entry stays as it was; configured off, it
-stays off there (as `haarness mcp disable` does); once the entry is edited
-or removed, the configuration's entry applies again. `haarness acp` names
+stays off there (as `pengby mcp disable` does); once the entry is edited
+or removed, the configuration's entry applies again. `pengby acp` names
 itself as the owner of its sessions' servers (see below).
 
 Such a server holds up no turn while it starts: its client waits for it. ACP
@@ -413,13 +414,13 @@ person disconnected is still listed and stays disconnected; one turned off
 a later restart included. A server's name is the chat's
 (`acp-<chat id prefix>-<name>`), so sessions made within a minute or so
 share a server of the same name, which is set up once for them and waited
-for by each, and an answer that allows one of its tools while Haarness runs
+for by each, and an answer that allows one of its tools while Pengby runs
 still holds in the agent process an editor starts for the chat later. Two
 agent processes on one chat (the same session open in two windows) share
 its servers: the server keeps them while either process uses them. ACP lets
 a session's servers go when the editor closes the session
 (`session/close`), unless another open session shares them, and lets every
-one go when the editor closes the connection or stops `haarness acp` with
+one go when the editor closes the connection or stops `pengby acp` with
 SIGTERM, SIGINT or SIGHUP. An editor that kills the process with SIGKILL (as
 Zed does when it quits or opens another thread) gives it no chance to: the
 project's server lets its servers go once it sees the process has ended (see
@@ -430,10 +431,10 @@ Every start runs on its own: a client that gives up on `configure` or
 less than 30 seconds waits for that start instead of beginning another; one
 that has run longer may be hung, so `reconnect` stops it and starts the
 server again, and turns waiting for the first start wait for the new one
-(`haarness mcp reconnect` and Desktop's Reconnect do the same).
+(`pengby mcp reconnect` and Desktop's Reconnect do the same).
 `disconnect` stops a start on its way, its process included, and ends the
 waits for it at once; so does the server being configured again or removed
-by a reload, and Haarness stopping. A server that failed holds up nothing: a
+by a reload, and Pengby stopping. A server that failed holds up nothing: a
 reload tries it again in the background without making turns wait, and its
 tools then reach a turn already running from its next request, as after a
 `reconnect`, with an extension's `tool.definition` rewrite from the next
@@ -477,10 +478,10 @@ is not resumed, but the chat that launched it is told on the next start, once.
 Nothing starts by itself after a restart, in any chat, scheduled ones
 included: the result is recorded as a hidden user message the model reads
 with the next message the person sends, `<task id="…" state="error">` saying
-Haarness restarted before the task finished and that it can be continued with
+Pengby restarted before the task finished and that it can be continued with
 its `task_id` once what it changed has been checked (`state="completed"` with
 the result for a subagent that finished before its result was delivered).
-Beside it an `error` item tells the person, in every app: “Haarness restarted
+Beside it an `error` item tells the person, in every app: “Pengby restarted
 before the background task “…” finished. It was not resumed; your next
 message tells the agent, which can continue it.” Both are written in the
 same database step as the task's final checkpoint, so a crash or an error
@@ -504,15 +505,15 @@ background subagent, which starts a turn when the chat is idle:
 with a `<summary>`, the last 40 lines of its output (at most 8 KiB) in
 `<command_output>` and, when its output is more than the server keeps in
 memory, the file that keeps it in `<output_file>`, readable by you alone and
-removed ten minutes after the command ended, or by the next Haarness that
-starts when Haarness stopped before then (while the command ran, or within
+removed ten minutes after the command ended, or by the next Pengby that
+starts when Pengby stopped before then (while the command ran, or within
 those ten minutes). A
 foreground command moves to the background while it runs when a person sends
 it there, or by itself after `execution.shell_move_after_ms` in a turn whose
 client sent `followsBackground: true` with `/turns`, `/input` (kept with a
 queued message until it runs) or `/commands`; the turns its background results
 start keep it. Desktop, the terminal UI and the phone and web apps send it.
-Without it (an SDK script, an editor over ACP, `haarness run`, a scheduled
+Without it (an SDK script, an editor over ACP, `pengby run`, a scheduled
 run, an older client) a foreground command never moves by itself and keeps
 its deadline, as before, and a command the agent starts in the background is
 stopped `execution.shell_timeout_ms` after it started, also when the agent
@@ -523,8 +524,8 @@ message when its turn ends. A person's own `!` command and a workflow's
 the chat's commands or waits for one with the `bash_output` tool and stops one
 with `bash_stop`; both are offered wherever `bash` is.
 
-What these hidden messages quote cannot end the tags Haarness wrote around it,
-so nothing in it reads as Haarness's own words or the person's: a closing tag
+What these hidden messages quote cannot end the tags Pengby wrote around it,
+so nothing in it reads as Pengby's own words or the person's: a closing tag
 that could end its block, in any case and also spelled with invisible or
 full-width characters, starts with `&lt;` instead of `<`. That is
 `</command_output>` or `</command>` in a command's output, and `</summary>`
@@ -612,7 +613,7 @@ SDKs keep them apart by name (`commands` and `executeCommand` beside
 `GET /v1/threads/{id}/activity` adds `backgroundCommands`, the commands of the
 chat tree running in the background. They are not in `background`: a dev
 server may run for hours, and the chat is done meanwhile; each one's end
-arrives as a turn of its own. `haarness run --wait-background` and scheduled
+arrives as a turn of its own. `pengby run --wait-background` and scheduled
 runs wait for them too.
 
 Events, with the envelope's `threadId`, `rootThreadId` and `turnId` set:
@@ -631,7 +632,7 @@ answers with an error instead; its command is still listed), and
 and run on; any `bash` call, a person's too, no longer waits for those. Once a command
 has ended, `deliversNotice` says whether its end was told to its chat: not for
 one the agent stopped itself, or one stopped with its chat, its subagent's turn
-or Haarness. Hooks get `Notification` events `command_moved` (with
+or Pengby. Hooks get `Notification` events `command_moved` (with
 `command_id`, `reason`: `person` or `limit`, and `elapsed_ms`) and
 `command_time_limit` (a command in the background ran out of time), never its
 output. A command in the background also leaves
@@ -640,7 +641,7 @@ ends: `{call_id, command_id, state, exit_code?, signal?, tail, started_at,
 ended_at?, moved_by?}`, `tail` being the end of its output (at most 4 KiB).
 After a restart a command the last such item shows running reads
 `interrupted`: the chat gets a hidden notice and an `error` item saying so,
-and no turn starts by itself. `interrupted` means only that: Haarness
+and no turn starts by itself. `interrupted` means only that: Pengby
 stopped while the command ran. A fork and an imported session archive leave
 out the checkpoint of a command still running (the copied `bash` result
 still names it), and keep those of ended ones.
@@ -666,9 +667,9 @@ active turns/workflows into durable terminal states after a bounded drain.
 From the moment it begins, the server starts no turn: a message sent then, or
 one that was waiting while a turn's input closed, is refused with `503`
 `server_stopping` (`retryable: true`, `details.reason` `server_stopping`,
-"Haarness is shutting down. Send it again in a moment.") and can be sent again under its `requestId` once the server is back. A message for
+"Pengby is shutting down. Send it again in a moment.") and can be sent again under its `requestId` once the server is back. A message for
 the queue stays queued, and a background command's or subagent's result that
-arrives then is kept as one its chat refused (see above), "(Haarness is shutting
+arrives then is kept as one its chat refused (see above), "(Pengby is shutting
 down)" in its notice.
 Startup recovery marks orphaned queued/running turns interrupted and appends a
 retryable transcript notice while preserving prior items; provider streams and
@@ -677,14 +678,14 @@ took that no model request received gets a `queue_consumed` item, which puts
 each message in the history where the turn stopped, so later requests read it
 there once instead of each ending with it (`item.created` once the server is
 up). When one of them is the person's, the restart notice says so in place of
-a notice of its own: "Haarness restarted while this turn was running, before
+a notice of its own: "Pengby restarted while this turn was running, before
 the agent read what you sent while it worked; send that again. …". A turn
 that outlives a graceful shutdown's wait is settled the same way when the
-shutdown marks it interrupted, its notice saying the same ("Haarness stopped
+shutdown marks it interrupted, its notice saying the same ("Pengby stopped
 before the agent read …"); so is one that stops within the wait. A failed turn,
 or one a plain stop ended, keeps its own notice, "Queued input could not be
 delivered before the turn failed; retry it: …", given only when a person's
-message is among them: messages Haarness steered in (a background result, a
+message is among them: messages Pengby steered in (a background result, a
 stop's continuation) get the marker alone. Nothing runs any of them by itself;
 a person's, sent again under its `requestId`, runs once (see `/turns`). A
 database an older server left with such steering in a turn it no longer runs
@@ -790,7 +791,7 @@ state/message envelope.
 and optional localized completion-action state. Goal timestamps are epoch
 milliseconds on the wire (legacy RFC 3339 state remains readable), and paired
 `goal.logical_turn.started` / `goal.logical_turn.finished` events expose every
-provider-facing pursuit boundary even though Haarness retains one durable user
+provider-facing pursuit boundary even though Pengby retains one durable user
 turn. Active root turns receive the goal as a hidden user-role doctrine and may
 use `get_goal`, `update_goal`, and `propose_goal_criteria`; the runtime owns
 token/time budgets, continuation limits, multi-select/custom criteria approval,
@@ -823,7 +824,7 @@ measured have none.
 
 An `assistant_message` marked `note: true` is the short line Claude 5.5 and
 later, Fable and Mythos 5 write for the person just before a tool call, which
-those models send as a thinking block of its own; Haarness tells it from
+those models send as a thinking block of its own; Pengby tells it from
 reasoning by the block's signature, and treats the block as reasoning when
 that signature does not read as one it knows. Clients
 show a note as reply text between the tool rows. It is not the turn's answer:
@@ -831,7 +832,7 @@ the SDKs' `chat()` text, a subagent's or workflow agent's reply, a scheduled
 run's response and `/copy` leave it out. The model gets the note back only
 inside its thinking block, with the call it preceded, never as text. Every
 other message has no `note`, so an older client draws a note as ordinary
-text; `haarness run` prints it as a reply line, and `--format json` adds
+text; `pengby run` prints it as a reply line, and `--format json` adds
 `"note": true` to its `assistant` record. A server from before notes (0.1.22
 and earlier) that runs a later turn of such a chat sends each note to the
 model as words as well as inside its thinking block: nothing fails, the model
@@ -848,7 +849,7 @@ provider do not wait.
 
 A `usage` item records one model request: `input_tokens`, `output_tokens`,
 `cache_read_tokens`, `cache_write_tokens`, `cost_usd` (null when unpriced),
-`estimated` when the provider reported no usage and the counts are Haarness's
+`estimated` when the provider reported no usage and the counts are Pengby's
 estimate, and, for a request that finished cleanly after streaming something,
 `first_token_ms` (from sending it to its first text, reasoning or tool call,
 a tool call counting from when it starts streaming, not when its arguments
@@ -856,7 +857,7 @@ are whole), `stream_ms` (the span the output streamed across) and
 `stream_tokens` (the tokens that streamed). A stopped or failed request
 records none of the three, and a retry runs its own clock. When the provider
 had reported usage before a request was stopped or broke off mid-reply, the
-record keeps that report and adds Haarness's estimate of what streamed after
+record keeps that report and adds Pengby's estimate of what streamed after
 it (Anthropic reports a single output token until the reply ends, Gemini
 counts with every chunk); `estimated` stays unset then, though part of the
 output is estimated. A request with no report by then is estimated whole.
@@ -919,9 +920,9 @@ entry; edits leave the key and its unit as written. It does not bound tool
 calls or the Streamable HTTP response streams that carry their results; a
 timed-out connection names its limit ("MCP connection timed out after 30 s").
 Tool descriptions are capped at 2048 characters, ending in `… [truncated]`;
-set `HAARNESS_MAX_MCP_DESCRIPTION_LENGTH` to a positive character count to
+set `PENGBY_MAX_MCP_DESCRIPTION_LENGTH` to a positive character count to
 change the budget. A tool schema without a root `type` gets `"object"`, as MCP
-requires. Requests to Claude (Anthropic Messages, Bedrock, and Haarness Cloud
+requires. Requests to Claude (Anthropic Messages, Bedrock, and Pengby Cloud
 routers) omit any tool whose root input schema has `oneOf`, `anyOf`, or `allOf`,
 or a root `type` other than `object`, which Claude rejects for the whole
 request. A WARN line names each such tool once per process.
@@ -1018,7 +1019,7 @@ audio and video together (text files do not count), the most providers take
 inline. Since a stored message is sent again with every later request of its
 chat, turn and queued-input requests refuse more with `400` naming the size and
 the limit ("scan.pdf is 21 MiB, over the 20 MiB limit for media in one
-message"). A server reached through Haarness Cloud's relay is sent less: Cloud
+message"). A server reached through Pengby Cloud's relay is sent less: Cloud
 carries at most 16 MiB in a request (`413` beyond it) and the media go in base64,
 so Desktop and a terminal UI attached through Cloud hold a message's media to
 11 MiB, as the phone apps do, and say so as a file is attached. That includes a message queued to run later (`delivery: "queue"`)
@@ -1039,12 +1040,12 @@ a provider refused (below) takes no room.
 A long chat can hold more media than a provider takes in one request: many
 screenshots, or a few large PDFs. Before each request the runtime counts what it
 would send, as the base64 the provider receives, against two limits. The images
-alone are held to 25 MiB (Anthropic and Haarness Cloud take 32 MB in a request;
+alone are held to 25 MiB (Anthropic and Pengby Cloud take 32 MB in a request;
 OpenAI, the Gemini API and Gemini on Vertex AI take more), 15 MiB on Bedrock,
-and for Claude models, directly, on Bedrock or through Haarness Cloud, also to
+and for Claude models, directly, on Bedrock or through Pengby Cloud, also to
 100 images in a request to a model with a 200K-token context window and 600 to a
 larger one; only images are replaced for these. Where the provider states what
-it takes in one request (Anthropic 32 MB, Bedrock 20 MB, Haarness Cloud 32 MiB,
+it takes in one request (Anthropic 32 MB, Bedrock 20 MB, Pengby Cloud 32 MiB,
 and 32 MB for Anthropic's models through it), every attachment (images, PDFs,
 audio and video) and the text of the messages together are held to that too,
 less 1 MiB for the system prompt and tools. That measure is close, not exact:
@@ -1069,7 +1070,7 @@ an attachment the person sent to ask them to attach it again, if it is needed.
 The cut moves only when the attachments kept pass a limit again, not with each
 new one, so the requests between two cuts carry the same history and the
 provider's prompt cache holds. The person's own attachments are those they
-attached to their messages (steers included, not what Haarness adds or a tool
+attached to their messages (steers included, not what Pengby adds or a tool
 read); when those alone pass the limit the request is sent as it is. Which turn
 an attachment belongs to is read from the history, not from the turn now
 running, so a new turn's first request repeats every earlier cut and reads the
@@ -1178,7 +1179,7 @@ treats a missing one as an older server.
 | `turn-work-stop.v1` | `POST /v1/threads/{id}/work/stop`; a scheduled run on a server without it fails when it has work to stop, and leaves that work running |
 | `workspace-history.v1` | Git review and undo/redo; the CLI and TUI use a running folder server only when it has this and `pty.v1` |
 | `browser.v1`, `browser-drafts.v1` | The browser host routes (servers with a browser broker) |
-| `browser-extension.v1` | Haarness for Chrome: the extension host route and its settings |
+| `browser-extension.v1` | Pengby for Chrome: the extension host route and its settings |
 | `background-commands.v1` | Shell commands in the background: `run_in_background`, `bash_output`, `bash_stop`, the `/commands` routes and events, `followsBackground` and `backgroundCommands` |
 | `input-settings.v1`, `browser-settings.v1`, `usage-statistics.v1` | The management resources of those names |
 | `computer-use.v1` | The `computer-use` management resource: computer use settings, status and `resume` on macOS, and the `computer_use.updated` event when the person pauses an agent (see [Computer use](COMPUTER-USE.md#settings-and-api)) |

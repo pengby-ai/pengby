@@ -2,7 +2,7 @@
 
 How Desktop's Review and the TUI's `/diff` stay fast on very large diffs, the review API's bounds, what Git may run during a review, and the scaling tests. For contributors working on Review, the VCS endpoints or clients that page through diffs.
 
-> **User guide:** [Review what changed](https://haarness.ai/docs/desktop/projects-and-panels#review-what-changed).
+> **User guide:** [Review what changed](https://pengby.com/docs/desktop/projects-and-panels#review-what-changed).
 
 Desktop loads the changed-file list before requesting patch bodies. Selecting a
 file loads its changes; **Show every file at once** loads files near the visible
@@ -84,7 +84,7 @@ A review only reads, but Git runs programs a repository's own configuration
 names (`crates/haarness-server/src/vcs.rs`). What Review lets run depends on
 whether the project's configuration is trusted, as for project hooks and
 extensions ([project trust](CONFIGURATION-SCOPES.md); `--disable-project-config`
-or `HAARNESS_DISABLE_PROJECT_CONFIG=1` turns it off, and Desktop opens a folder
+or `PENGBY_DISABLE_PROJECT_CONFIG=1` turns it off, and Desktop opens a folder
 from a link untrusted).
 
 - **Always, trusted or not:** no hooks (`core.hooksPath` is the null device; a
@@ -158,7 +158,7 @@ TypeScript exposes `vcsDiff({summary: true})`, `vcsDiff({path})` and
 ## Verification
 
 The dedicated Electron suite creates real temporary Git repositories and runs
-the real Haarness server. API responses are not stubbed. Only the operating
+the real Pengby server. API responses are not stubbed. Only the operating
 system's folder picker is replaced to select the test directories.
 
 ```sh
@@ -186,7 +186,7 @@ assertions, for comparison against an earlier Desktop/backend build.
 
 ### Local measurements, September 13, 2026
 
-Observed on macOS with the production Electron renderer and debug Haarness
+Observed on macOS with the production Electron renderer and debug Pengby
 server. Each fixture also contains a 10,000-line replacement and four additional
 changed files; these are individual runs, not portable performance guarantees.
 

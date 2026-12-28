@@ -1,8 +1,8 @@
 # Projects, worktrees, and conversations
 
-How Haarness Desktop models projects, Git worktrees and chats: how locations are identified and routed, where drafts and tabs belong, how local and remote servers are started and reused, and the host API behind remote projects. For contributors changing Desktop's sidebar, routing or runtime lifecycle.
+How Pengby Desktop models projects, Git worktrees and chats: how locations are identified and routed, where drafts and tabs belong, how local and remote servers are started and reused, and the host API behind remote projects. For contributors changing Desktop's sidebar, routing or runtime lifecycle.
 
-> **User guides:** [Work in a separate worktree](https://haarness.ai/docs/desktop/projects-and-panels#work-in-a-separate-worktree), [Organise projects and chats](https://haarness.ai/docs/desktop/projects-and-panels#organise-projects-and-chats).
+> **User guides:** [Work in a separate worktree](https://pengby.com/docs/desktop/projects-and-panels#work-in-a-separate-worktree), [Organise projects and chats](https://pengby.com/docs/desktop/projects-and-panels#organise-projects-and-chats).
 
 **Project** is the sidebar group. **Project folder** is its main checkout. A **Worktree** is an additional Git checkout belonging to that project. An ordinary non-Git folder is also a project. “Workspace” remains an internal API/storage term for a concrete working directory; it is not another desktop navigation concept.
 
@@ -36,7 +36,7 @@ Local servers start automatically in the background. Opening a directory and sav
 
 Reset and removal execute through the owning project folder. The desktop serializes them against opens of that checkout, refuses active turns, pending permissions/questions, running or paused workflows, and running terminals, and closes an idle server before the backend acquires its lease. Dirty checkout protection remains in the backend; discarding tracked edits or both tracked and untracked files are separate explicit reset choices. Reset retains ignored files. Removal leaves conversation data intact and removes only the checkout registration from desktop navigation. A worktree whose link to its repository broke (its `.git` names a Git folder that is gone, as after the repository moved) cannot start a server or be checked by Git: removing it forgets it and leaves its folder on disk untouched, and the notice says so (“Worktree forgotten. Its folder no longer links to its repository, so it was left on disk.”; **Select chats** → **Remove worktrees** counts such worktrees apart from those removed). For a repository that moved, the notice on opening such a worktree says to run `git worktree repair` in the repository, after which the worktree works again. One whose repository is on a disk that is not connected is kept, with a notice to connect the disk.
 
-A rebuild or an upgrade can change the executable while an earlier daemon is busy: it runs a turn, holds a terminal open, waits on an approval or question, or runs (or holds paused) a workflow. Desktop, the TUI and CLI commands reuse that daemon when authenticated identity, directory, capabilities, and trust are compatible, preserving its work, pending approvals and terminals; the TUI and CLI say so on stderr, naming what keeps it busy (for example `1 open terminal (npm run dev)`). A build is the executable a daemon was started from, so a development rebuild is a new build. A release build also carries its release (`HAARNESS_BUILD_ID`, see `crates/haarness-cli/build.rs`), and every copy of one release is one build: Desktop's own copy and the CLI's take over each other's daemons without replacing them. Copies of different builds keep each other's work as above, so opening a project in one while the other has a terminal open there keeps that terminal. An executable updated in place under a running client is another build than that client, which then compares daemons by file alone. The first client to find the daemon idle replaces it. Incompatible protocols and explicit trust changes retain their lifecycle guards: a busy daemon is then refused with the same list, and a client never stops it. Closing Electron detaches clients; it does not stop tasks or answer permissions.
+A rebuild or an upgrade can change the executable while an earlier daemon is busy: it runs a turn, holds a terminal open, waits on an approval or question, or runs (or holds paused) a workflow. Desktop, the TUI and CLI commands reuse that daemon when authenticated identity, directory, capabilities, and trust are compatible, preserving its work, pending approvals and terminals; the TUI and CLI say so on stderr, naming what keeps it busy (for example `1 open terminal (npm run dev)`). A build is the executable a daemon was started from, so a development rebuild is a new build. A release build also carries its release (`PENGBY_BUILD_ID`, see `crates/haarness-cli/build.rs`), and every copy of one release is one build: Desktop's own copy and the CLI's take over each other's daemons without replacing them. Copies of different builds keep each other's work as above, so opening a project in one while the other has a terminal open there keeps that terminal. An executable updated in place under a running client is another build than that client, which then compares daemons by file alone. The first client to find the daemon idle replaces it. Incompatible protocols and explicit trust changes retain their lifecycle guards: a busy daemon is then refused with the same list, and a client never stops it. Closing Electron detaches clients; it does not stop tasks or answer permissions.
 
 ## Practical scale
 
@@ -48,7 +48,7 @@ Byte budgets still bound previews, diff output, IPC payloads, and archive expans
 
 ## Reference implementations and compatibility
 
-Haarness uses separate ownership for project navigation, draft state, and directory execution.
+Pengby uses separate ownership for project navigation, draft state, and directory execution.
 
 The preferred CLI/TUI management command is `worktree` / `/worktree`. Existing `workspace`, `workspaces`, and API `/v1/workspaces` remain compatible aliases/contracts; database and runtime directory names are unchanged. This naming change does not migrate or copy live conversation databases.
 
@@ -67,7 +67,7 @@ and then goes. The top **New chat** starts where you are:
 in the open chat's project, or without a folder when This computer's chat (or
 nothing) is open. A project's own New chat starts in that project.
 
-Each such chat works in a folder of its own that Haarness makes when the chat
+Each such chat works in a folder of its own that Pengby makes when the chat
 is created: `<Desktop userData>/Chat folders/<YYYY-MM-DD>/<name>`, named from
 up to six words of the first message folded to lowercase ASCII (40 characters
 at most; `chat-` and four letters when the message gives no name), with `-2`,
@@ -83,17 +83,17 @@ All of these folders live in one **chat home**, `Chat folders` in Desktop's
 app data (never Documents, which a cloud drive may sync; never `Chats`, which
 on a case-insensitive disk is the older general-chat folder). One daemon
 serves it: Desktop starts it with
-`haarness --workspace "<userData>/Chat folders" --chat-home desktop`, which
+`pengby --workspace "<userData>/Chat folders" --chat-home desktop`, which
 marks the folder as [the chat home](REFERENCE.md#the-chat-home) and keeps
-project configuration off (no ancestor `.haarness`, `AGENTS.md` or repository
+project configuration off (no ancestor `.pengby`, `AGENTS.md` or repository
 approvals). It is saved once
 among the desktop's locations. Its chats are followed live (running and
 waiting marks, notifications) from launch when work may be going on there:
 its daemon already runs, which Desktop reads from the daemon's own record
 (`<cache>/workspaces/*/runtime.json`: its process alive, and the server at its
-address, asked without following a redirect, calling itself Haarness with the
+address, asked without following a redirect, calling itself Pengby with the
 record's process and folder) without starting anything, or one of its chats
-was running or waiting for an answer when Haarness last quit (read once: that
+was running or waiting for an answer when Pengby last quit (read once: that
 launch tries it, and only what is busy then marks it again, so a chat home
 that cannot open is not tried at every launch). Otherwise its daemon starts
 only when This computer is used: its new chat or one of its chats is shown,
@@ -120,7 +120,7 @@ unsaved edits wait for it while another of This computer's chats is open), a new
 there (each chat has its own terminals), `@` and Search find the files in it,
 a reply's relative image or file link (`![](chart.png)`) starts there and may
 not leave it (every file read and write asks the server for that chat's folder,
-which names files from it and follows no link out of it), `/` offers the workflows in its `.haarness/workflows` (and no
+which names files from it and follows no link out of it), `/` offers the workflows in its `.pengby/workflows` (and no
 other chat's), and Review treats it as a folder without Git. Before its first message there
 is no folder yet, and those panels say so. Search lists these chats with
 **This computer** and the chat's folder.
@@ -135,7 +135,7 @@ Projects list as such.
 Startup and server switching restore an explicitly remembered project (This
 computer counts as one), never the first saved project. An unavailable
 project offers Retry and Choose another project. Opening a project or an
-existing conversation shows a centered Haarness mark until the selected
+existing conversation shows a centered Pengby mark until the selected
 history is loaded, without flashing the new-chat screen or Home. The mark
 fades in only after about a third of a second (`.chat-loading` in
 `project-home.css`), so a quick load shows none. A newer chat selection
@@ -144,13 +144,13 @@ respects reduced-motion preferences.
 
 ## Remote hosts with multiple projects
 
-An authenticated host exposes `/v1/host/projects`, `/v1/host/directories?path=...`, and `POST /v1/host/open` with `{ "path": "/absolute/folder" }`. The catalog uses `WorkspaceListResponse`; opening returns the canonical registered `WorkspaceInfo`. Listing looks at every registered folder at once for whether it still exists and its branch (read from the repository's `HEAD` file), and waits at most a second: a folder that has not answered by then, such as one on a network volume that went away or behind a privacy prompt nobody is there to answer, shows as last recorded, or as it answered a later look, and is not looked at again until that look returns. The same applies to `GET /v1/workspaces` and the project lists of the TUI and Desktop; Desktop's list also registers each sidebar folder (and the project of a linked checkout) the same way, so a sidebar folder that has not answered within a second is left as registered before instead of holding the list; a detached `haarness desktop` process registers it however long it takes, one such process per folder at a time. Registering and opening a folder run git before taking the registry lock, so a folder whose git stalls never holds up the registry for anything else. The `.git` pointer and `HEAD` are read only when they are regular files of at most 4 KB, so a `.git` linked to a device or a FIFO cannot block or fill a listing. Directory listings contain canonical `path`, optional `parent`, `directories` (`name`, `path`), and optional `nextCursor`. The folder explorer uses this endpoint alone, without fetching the project catalog. Browsing is read-only; opening an existing directory registers it and ensures its normal daemon. Invalid/unavailable paths return an error without changing the desktop selection. `DELETE /v1/host/projects/{workspaceId}` closes a project for remote access (it leaves the catalog and its routes refuse until the folder is opened again); despite the path, it takes the workspace id (`workspaces[].id`), like the routes below.
+An authenticated host exposes `/v1/host/projects`, `/v1/host/directories?path=...`, and `POST /v1/host/open` with `{ "path": "/absolute/folder" }`. The catalog uses `WorkspaceListResponse`; opening returns the canonical registered `WorkspaceInfo`. Listing looks at every registered folder at once for whether it still exists and its branch (read from the repository's `HEAD` file), and waits at most a second: a folder that has not answered by then, such as one on a network volume that went away or behind a privacy prompt nobody is there to answer, shows as last recorded, or as it answered a later look, and is not looked at again until that look returns. The same applies to `GET /v1/workspaces` and the project lists of the TUI and Desktop; Desktop's list also registers each sidebar folder (and the project of a linked checkout) the same way, so a sidebar folder that has not answered within a second is left as registered before instead of holding the list; a detached `pengby desktop` process registers it however long it takes, one such process per folder at a time. Registering and opening a folder run git before taking the registry lock, so a folder whose git stalls never holds up the registry for anything else. The `.git` pointer and `HEAD` are read only when they are regular files of at most 4 KB, so a `.git` linked to a device or a FIFO cannot block or fill a listing. Directory listings contain canonical `path`, optional `parent`, `directories` (`name`, `path`), and optional `nextCursor`. The folder explorer uses this endpoint alone, without fetching the project catalog. Browsing is read-only; opening an existing directory registers it and ensures its normal daemon. Invalid/unavailable paths return an error without changing the desktop selection. `DELETE /v1/host/projects/{workspaceId}` closes a project for remote access (it leaves the catalog and its routes refuse until the folder is opened again); despite the path, it takes the workspace id (`workspaces[].id`), like the routes below.
 
-`/v1/host/workspaces/{workspaceId}/v1/...` routes directory APIs to that daemon, including event streams and terminal upgrades. A daemon another Haarness build started is replaced when it is idle; while it is busy (a turn, an open terminal, a pending approval or question, a running or paused workflow, or no answer within 750 ms on whether it is) it is used as it is, as the TUI and Desktop use it, when it speaks this API version and keeps a published chat's requests to that chat (`remote-chat-scope.v1`): reads, new chats and messages, answers and terminals reach it, and the first request that finds it idle replaces it. Only a busy daemon too old for that is answered `409` `{"error":{"code":"project_busy","message":"This project is busy on a different version of Haarness. Open it on the computer, or wait until its work finishes.","retryable":true}}`, every request alike. The gateway uses a running daemon with the project configuration setting it was started with. Other host failures are `400` `remote_project`. Every gateway request uses the host’s configured authentication (optional username/password, or a legacy saved bearer credential) and normal Origin validation. The host resolves registry IDs, never client-supplied upstream URLs, and replaces authorization internally. Streams are detached when the gateway shuts down; other directory daemons keep their own work.
+`/v1/host/workspaces/{workspaceId}/v1/...` routes directory APIs to that daemon, including event streams and terminal upgrades. A daemon another Pengby build started is replaced when it is idle; while it is busy (a turn, an open terminal, a pending approval or question, a running or paused workflow, or no answer within 750 ms on whether it is) it is used as it is, as the TUI and Desktop use it, when it speaks this API version and keeps a published chat's requests to that chat (`remote-chat-scope.v1`): reads, new chats and messages, answers and terminals reach it, and the first request that finds it idle replaces it. Only a busy daemon too old for that is answered `409` `{"error":{"code":"project_busy","message":"This project is busy on a different version of Pengby. Open it on the computer, or wait until its work finishes.","retryable":true}}`, every request alike. The gateway uses a running daemon with the project configuration setting it was started with. Other host failures are `400` `remote_project`. Every gateway request uses the host’s configured authentication (optional username/password, or a legacy saved bearer credential) and normal Origin validation. The host resolves registry IDs, never client-supplied upstream URLs, and replaces authorization internally. Streams are detached when the gateway shuts down; other directory daemons keep their own work.
 
 New remote connections are keyed by server origin plus opaque workspace ID. The existing origin-only default connection is retained when reopening its canonical folder. Server identity, credentials and last-project state remain separate from each location's drafts, event cursor and conversation state. Removing one desktop project preserves the host connection and server-side history.
 
-Your other computers, opened through Haarness Cloud's relay ([Desktop](DESKTOP.md#servers-and-projects)), use the same host API under `/api/v1/remote-hosts/{hostId}/runtime`. Their server is `host:{hostId}` and each folder is keyed `host:{hostId}/workspaces/{workspaceId}`, whichever Cloud address relays it; the saved location keeps the Cloud address it came from, and the folder's project from the host's catalog as `host-project:{hostId}:{projectId}`, so linked checkouts of one repository group as they do locally. No credential is saved: Electron main asks the account for the current sign-in when it needs one.
+Your other computers, opened through Pengby Cloud's relay ([Desktop](DESKTOP.md#servers-and-projects)), use the same host API under `/api/v1/remote-hosts/{hostId}/runtime`. Their server is `host:{hostId}` and each folder is keyed `host:{hostId}/workspaces/{workspaceId}`, whichever Cloud address relays it; the saved location keeps the Cloud address it came from, and the folder's project from the host's catalog as `host-project:{hostId}:{projectId}`, so linked checkouts of one repository group as they do locally. No credential is saved: Electron main asks the account for the current sign-in when it needs one.
 
 Opening and routing inspect only the selected workspace. Startup reads registry metadata for migration and snapshot policy without probing every saved folder. The full catalog refresh is reserved for listing projects. Desktop reuses the connection's verified server information and loads chat state and model choices concurrently; it becomes ready only after both complete. Opening failures preserve the path and distinguish slow servers, access problems and missing folders in plain language.
 

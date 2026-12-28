@@ -10,7 +10,7 @@ Report it privately, by either:
   (**Security → Report a vulnerability**), or
 - email to **admin@haarness.ai**.
 
-Include what you need us to reproduce it: the Haarness version (`haarness --version`),
+Include what you need us to reproduce it: the Pengby version (`pengby --version`),
 the platform, the configuration involved (redact secrets), and the steps or a proof of
 concept. Tell us how you would like to be credited.
 
@@ -29,22 +29,22 @@ access or modify other people's data, and give us reasonable time to fix before 
 
 ## Supported versions
 
-Haarness is pre-1.0. Security fixes land on the default branch and ship in the next
+Pengby is pre-1.0. Security fixes land on the default branch and ship in the next
 release; only the latest release is supported.
 
 ## Scope
 
-In scope: the `haarness` executable (CLI, TUI, server, ACP agent), Haarness Desktop, the
+In scope: the `pengby` executable (CLI, TUI, server, ACP agent), Pengby Desktop, the
 SDKs in `sdks/`, the install scripts, and the release artifacts built from this repository.
 
 Things that are **by design** and not vulnerabilities on their own:
 
-- Haarness permissions are application-level policy, **not an operating-system sandbox**.
+- Pengby permissions are application-level policy, **not an operating-system sandbox**.
   A tool you approved, or allowed by rule, runs with your user's privileges. A way to run a
   tool *without* the approval the policy requires is in scope.
 - A model or MCP server you configured returning malicious content. Prompt-injection that
   bypasses a permission check or an approval prompt is in scope.
 - Exposing the server beyond loopback without authentication after explicitly opting in.
 
-Haarness Cloud (the hosted service at haarness.ai) has its own disclosure policy at
-<https://haarness.ai/security>.
+Pengby Cloud (the hosted service at pengby.com) has its own disclosure policy at
+<https://pengby.com/security>.

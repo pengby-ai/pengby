@@ -2,7 +2,7 @@
 
 How messages sent while the agent works are steered into the running turn or queued after it, in Desktop, the TUI, the server API and the SDKs, with the shared setting and its tests. For contributors and for client authors using the input API.
 
-> **User guide:** [Send more while it works](https://haarness.ai/docs/desktop/the-conversation#send-more-while-it-works).
+> **User guide:** [Send more while it works](https://pengby.com/docs/desktop/the-conversation#send-more-while-it-works).
 
 Use **Steer** to correct the task the agent is doing now. Use **Queue** to give it another task after the current work finishes.
 
@@ -39,15 +39,15 @@ Both Desktop and TUI support these commands, including during active work:
 
 In Desktop, `/settings` opens the full settings pane without changing input mode. TUI has no built-in `/settings` command.
 
-The shared preference lives on the connected Haarness server in JSON/JSONC configuration:
+The shared preference lives on the connected Pengby server in JSON/JSONC configuration:
 
 ```json
 {"input": {"delivery": "steer"}}
 ```
 
-Global `~/.config/haarness/haarness.json{,c}` loads first, then native project `haarness.json{,c}` and `.haarness/haarness.json{,c}` from the Git worktree root down to the selected project directory. Hidden configuration wins over root configuration, and JSON wins over JSONC. With no value, delivery is Steer. This non-executable preference is readable even when project code is not trusted.
+Global `~/.config/pengby/pengby.json{,c}` loads first, then native project `pengby.json{,c}` and `.pengby/pengby.json{,c}` from the Git worktree root down to the selected project directory. Hidden configuration wins over root configuration, and JSON wins over JSONC. With no value, delivery is Steer. This non-executable preference is readable even when project code is not trusted.
 
-Project edits preserve an existing `.haarness/haarness.jsonc` or `.json` and otherwise create `.haarness/haarness.json` in the **selected project directory**. They never change an ancestor or global file. Reset removes delivery overrides from that directory's native JSON/JSONC files, restoring ancestor/global inheritance. Unrelated fields and comments are preserved. Global paths respect Haarness's configured storage locations.
+Project edits preserve an existing `.pengby/pengby.jsonc` or `.json` and otherwise create `.pengby/pengby.json` in the **selected project directory**. They never change an ancestor or global file. Reset removes delivery overrides from that directory's native JSON/JSONC files, restoring ancestor/global inheritance. Unrelated fields and comments are preserved. Global paths respect Pengby's configured storage locations.
 
 The clients resolve the setting when submitting, so changes from another client or hand edits take effect on the next message without restarting or waiting for an active turn to finish. Existing pending messages retain their delivery choice. Slash commands execute immediately regardless of the selected default. Older servers retain ordinary steering and advertise no input-settings control.
 
@@ -127,12 +127,12 @@ The regression suite covers steering priority, intermediate tool boundaries, one
 ```sh
 cargo test -p haarness-core -p haarness-store -p haarness-protocol -p haarness-server -p haarness-tui
 cargo build -p haarness-cli
-HAARNESS_BIN="$PWD/target/debug/haarness" python3 scripts/test-input-queue-api.py
-HAARNESS_BIN="$PWD/target/debug/haarness" python3 scripts/test-input-queue-tmux.py
-HAARNESS_BIN="$PWD/target/debug/haarness" sh scripts/test-sdks.sh
+HAARNESS_BIN="$PWD/target/debug/pengby" python3 scripts/test-input-queue-api.py
+HAARNESS_BIN="$PWD/target/debug/pengby" python3 scripts/test-input-queue-tmux.py
+HAARNESS_BIN="$PWD/target/debug/pengby" sh scripts/test-sdks.sh
 npm --prefix apps/desktop test
 npm --prefix apps/desktop run build
-HAARNESS_BIN="$PWD/target/debug/haarness" npm --prefix apps/desktop run test:e2e -- --grep 'deferred input queue|Stop answers steering|SSE chat fabric'
+HAARNESS_BIN="$PWD/target/debug/pengby" npm --prefix apps/desktop run test:e2e -- --grep 'deferred input queue|Stop answers steering|SSE chat fabric'
 ```
 
 The HTTP test kills and restarts its own daemon with persisted data. The tmux and Electron tests exercise actual client controls against isolated daemons. Tests use deterministic providers and do not require external model credentials.
@@ -143,6 +143,6 @@ Additional setting checks:
 
 ```sh
 cargo test -p haarness-cli input_settings
-HAARNESS_BIN="$PWD/target/debug/haarness" python3 scripts/test-input-settings-tmux.py
-HAARNESS_BIN="$PWD/target/debug/haarness" npm --prefix apps/desktop run test:e2e -- --grep 'shared input settings|deferred input queue'
+HAARNESS_BIN="$PWD/target/debug/pengby" python3 scripts/test-input-settings-tmux.py
+HAARNESS_BIN="$PWD/target/debug/pengby" npm --prefix apps/desktop run test:e2e -- --grep 'shared input settings|deferred input queue'
 ```

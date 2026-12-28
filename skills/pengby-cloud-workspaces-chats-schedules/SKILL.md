@@ -1,19 +1,19 @@
 ---
-name: haarness-cloud-workspaces-chats-schedules
-description: Verify Haarness Cloud agents, independent workspaces, multiple chats and Cloud schedules through API, SDK, LLM tools and Chrome, including cleanup and reconnection.
+name: pengby-cloud-workspaces-chats-schedules
+description: Verify Pengby Cloud agents, independent workspaces, multiple chats and Cloud schedules through API, SDK, LLM tools and Chrome, including cleanup and reconnection.
 ---
 
 # Workspaces, chats and Cloud schedules
 
-Read `haarness-cloud/docs/CLOUD-SCHEDULES.md`, `haarness/docs/records/2026-09-27-cloud-sdk-verification.md` and the native build skill. Use disposable names/IDs and keep a cleanup manifest. A rented Cloud workspace owns the machine and filesystem. Chats own conversation histories and turns inside that workspace. An agent is an optional reusable template. Local schedules and Cloud worker schedules are separate products.
+Read `pengby-cloud/docs/CLOUD-SCHEDULES.md`, `haarness/docs/records/2026-09-27-cloud-sdk-verification.md` and the native build skill. Use disposable names/IDs and keep a cleanup manifest. A rented Cloud workspace owns the machine and filesystem. Chats own conversation histories and turns inside that workspace. An agent is an optional reusable template. Local schedules and Cloud worker schedules are separate products.
 
-For user-owned machines, remote hosts or published native chats, use the [remote-access skill](../haarness-remote-access/SKILL.md). A shared chat (a remote-session record in the API) is a sharing record for a native chat tree, not rented compute. Its publication ID differs from its native thread ID. Remote project close/unpublish/revoke retains local files and history; the worker/storage deletion procedure below applies only to rented test workspaces. Native schedules reached through a remote runtime remain native schedules.
+For user-owned machines, remote hosts or published native chats, use the [remote-access skill](../pengby-remote-access/SKILL.md). A shared chat (a remote-session record in the API) is a sharing record for a native chat tree, not rented compute. Its publication ID differs from its native thread ID. Remote project close/unpublish/revoke retains local files and history; the worker/storage deletion procedure below applies only to rented test workspaces. Native schedules reached through a remote runtime remain native schedules.
 
 ## API/SDK lifecycle
 
 Create a workspace with no cloudAgentId and another from a listed template. Confirm template snapshots and overrides, start/attach, stop/restart, independent chats, separate turns/histories and shared workspace files. Use explicit workspaceId/chatId/turnId; don't silently choose an arbitrary chat in a workspace. Assert account isolation, expected version conflicts and idempotent retries. Every `{id}` route also accepts the id a workspace had as a Cloud session before the rename; cover one old id.
 
-Exercise `haarness-cloud/scripts/test-cloud-parity.py`, the native `sdks/tests/cloud_e2e.py` and `sdks/tests/cloud_ts_e2e.mjs` after reading their flags/environment. Use actual local runtime or approved test provider; label which was used. `scripts/e2e.sh` runs the baseline nine-step fixture journey with cleanup.
+Exercise `pengby-cloud/scripts/test-cloud-parity.py`, the native `sdks/tests/cloud_e2e.py` and `sdks/tests/cloud_ts_e2e.mjs` after reading their flags/environment. Use actual local runtime or approved test provider; label which was used. `scripts/e2e.sh` runs the baseline nine-step fixture journey with cleanup.
 
 ## Ask the LLM and inspect real actions
 

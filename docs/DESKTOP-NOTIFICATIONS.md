@@ -1,16 +1,16 @@
 # Notifications that open the conversation
 
-How Haarness Desktop's system notifications are raised, held, suppressed and routed back to the chat they are about, and how that is tested. For contributors working on `src/main/notifications.ts` and the notification settings.
+How Pengby Desktop's system notifications are raised, held, suppressed and routed back to the chat they are about, and how that is tested. For contributors working on `src/main/notifications.ts` and the notification settings.
 
-> **User guide:** [Get notified](https://haarness.ai/docs/desktop/settings#get-notified).
+> **User guide:** [Get notified](https://pengby.com/docs/desktop/settings#get-notified).
 
-Turn on **Task notifications** in **Settings → General** (on by default). While Haarness is in the background, a notification identifies the conversation and project when a task finishes (**Task finished**), fails (**Task failed**), needs approval (**Approval needed**), or asks a question (**Answer needed**). Click it to bring Haarness forward and open that conversation, including switching to its saved server and exact remote project or worktree. The chat's unsent draft stays with it.
+Turn on **Task notifications** in **Settings → General** (on by default). While Pengby is in the background, a notification identifies the conversation and project when a task finishes (**Task finished**), fails (**Task failed**), needs approval (**Approval needed**), or asks a question (**Answer needed**). Click it to bring Pengby forward and open that conversation, including switching to its saved server and exact remote project or worktree. The chat's unsent draft stays with it.
 
-The banner's text names the chat, then where it runs: `Fix the parser · api`. A project on another computer (one of your computers reached through Haarness Cloud, or a server added by its address) also names that computer, as the phone apps' alerts do: `Fix the parser · api · Studio`. The name is the one **Settings → Servers** shows for it, read as each banner goes out, so a rename there reaches the next banner. Projects on this computer and Haarness Cloud workspaces name the project alone.
+The banner's text names the chat, then where it runs: `Fix the parser · api`. A project on another computer (one of your computers reached through Pengby Cloud, or a server added by its address) also names that computer, as the phone apps' alerts do: `Fix the parser · api · Studio`. The name is the one **Settings → Servers** shows for it, read as each banner goes out, so a rename there reaches the next banner. Projects on this computer and Pengby Cloud workspaces name the project alone.
 
-Notifications keep working for projects opened during the current app run even when their sidebar group is collapsed. They survive renderer reloads; on macOS, where closing the last window leaves Haarness running, clicking a notification creates a window again. Quitting the application stops notification monitoring. OS notification permissions and Focus settings still control whether banners appear.
+Notifications keep working for projects opened during the current app run even when their sidebar group is collapsed. They survive renderer reloads; on macOS, where closing the last window leaves Pengby running, clicking a notification creates a window again. Quitting the application stops notification monitoring. OS notification permissions and Focus settings still control whether banners appear.
 
-By default, Haarness suppresses system notifications while any of its windows has focus. Turn completion notifications can also be set to Always or Never in Settings → General. Interrupted turns do not produce a success alert. Delegated agent completions stay quiet; their approval requests and questions open the parent conversation containing the controls.
+By default, Pengby suppresses system notifications while any of its windows has focus. Turn completion notifications can also be set to Always or Never in Settings → General. Interrupted turns do not produce a success alert. Delegated agent completions stay quiet; their approval requests and questions open the parent conversation containing the controls.
 
 An approval request is announced once. In a chat in Auto, a request the reviewer is still deciding raises nothing; it raises **Approval needed** only when the reviewer leaves it to a person, and a request announced again (Auto turned on while its card was shown) does not raise a second one.
 
@@ -26,12 +26,12 @@ From the repository root, with dependencies already installed:
 npm --prefix apps/desktop run typecheck
 npm --prefix apps/desktop test
 (cd apps/desktop && npx electron-vite build)
-HAARNESS_BIN="$PWD/target/debug/haarness" npm --prefix apps/desktop run test:e2e -- e2e/notifications.spec.ts
+HAARNESS_BIN="$PWD/target/debug/pengby" npm --prefix apps/desktop run test:e2e -- e2e/notifications.spec.ts
 ```
 
 The Electron suite creates three disposable Git repositories, including an authenticated remote project. Real server events drive real Electron `Notification` instances and the production click/IPC/navigation path. It exercises project switches, separate drafts, collapsed groups, foreground/muted suppression, interruption, a queue of prompts announcing one completion, actionable approvals/questions, delegated agents, reload, minimization, failed/archived conversations, rapid clicks, event replay, and macOS window recreation. `tests/notifications.test.ts` drives the completion grace with fake timers.
 
-Only folder selection and OS banner delivery are substituted. This verifies the app's notification callback end to end; it does not assert that macOS displayed or delivered a physical banner. That last boundary requires a packaged-app check with notifications allowed: background Haarness, finish a task, click its system banner, and confirm the correct conversation opens.
+Only folder selection and OS banner delivery are substituted. This verifies the app's notification callback end to end; it does not assert that macOS displayed or delivered a physical banner. That last boundary requires a packaged-app check with notifications allowed: background Pengby, finish a task, click its system banner, and confirm the correct conversation opens.
 
 Verified on 2026-09-13: 120 Desktop unit tests, all 9 notification Electron scenarios, the existing conversations/files/review/terminal Electron regression, TypeScript checking, and the renderer/main production build passed. The final Electron run completed all 10 tests in 48.6 seconds.
 

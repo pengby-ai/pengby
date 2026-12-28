@@ -1,6 +1,6 @@
 # Architecture
 
-How the Haarness code is put together: the crates and apps in this repository, the dependency rules the build enforces, the runtime invariants every change has to keep, and the native and extension boundaries. It is for contributors; building, running and testing are in [CONTRIBUTING.md](../CONTRIBUTING.md) and the [build and run skill](../.skills/haarness-build-run/SKILL.md).
+How the Pengby code is put together: the crates and apps in this repository, the dependency rules the build enforces, the runtime invariants every change has to keep, and the native and extension boundaries. It is for contributors; building, running and testing are in [CONTRIBUTING.md](../CONTRIBUTING.md) and the [build and run skill](../.skills/pengby-build-run/SKILL.md).
 
 ## Repository map
 
@@ -12,10 +12,10 @@ How the Haarness code is put together: the crates and apps in this repository, t
 | `crates/haarness-providers` | Native model provider adapters; provider wire payloads stay inside this crate |
 | `crates/haarness-mcp` | MCP configuration, transports, capability discovery and tool calls |
 | `crates/haarness-server` | The REST, SSE and WebSocket API: authentication, files, previews, hooks, the browser broker, remote access |
-| `crates/haarness-cli` | The `haarness` executable and the only composition root: commands, the daemon, ACP, account, the Chrome bridge |
+| `crates/haarness-cli` | The `pengby` executable and the only composition root: commands, the daemon, ACP, account, the Chrome bridge |
 | `crates/haarness-tui` | The terminal UI, a client of the server API |
 | `crates/haarness-opentui` | The OpenTUI FFI, the only place `unsafe` is allowed (see [Native boundary](#native-boundary)) |
-| `crates/haarness-account` | Haarness account sign-in shared by the terminal, Desktop and the Cloud CLI |
+| `crates/haarness-account` | Pengby account sign-in shared by the terminal, Desktop and the Cloud CLI |
 | `crates/haarness-extensions` | TypeScript/JavaScript extensions in Bun subprocesses |
 | `crates/haarness-workflows`, `crates/haarness-workflow-catalog` | Workflow execution, and static workflow discovery that runs nothing |
 | `crates/haarness-scheduler` | Schedules registered with launchd, systemd user timers or Windows Task Scheduler |
@@ -26,8 +26,8 @@ How the Haarness code is put together: the crates and apps in this repository, t
 | `crates/haarness-computer` | Computer use on macOS: the embedded native helper, its settings, the screen lease and the `mac_*` tools |
 | `crates/haarness-pty` | Server-owned terminal sessions |
 | `crates/haarness-ripgrep` | The embedded, checksummed ripgrep |
-| `apps/desktop` | Haarness Desktop (Electron and SolidJS), see [DESKTOP.md](DESKTOP.md) |
-| `apps/browser-extension` | Haarness for Chrome, see [CHROME-EXTENSION.md](CHROME-EXTENSION.md) |
+| `apps/desktop` | Pengby Desktop (Electron and SolidJS), see [DESKTOP.md](DESKTOP.md) |
+| `apps/browser-extension` | Pengby for Chrome, see [CHROME-EXTENSION.md](CHROME-EXTENSION.md) |
 | `packages/browser-driver` | The page driver Desktop's browser and the Chrome extension share |
 | `sdks/` | The generated TypeScript and Python SDKs, see [sdks/README.md](../sdks/README.md) |
 | `locales/` | Interface strings for the TUI, Desktop and the Chrome extension, see [locales/README.md](../locales/README.md) |
@@ -40,7 +40,7 @@ How the Haarness code is put together: the crates and apps in this repository, t
 
 The core must never depend on `axum`, `rusqlite`, `reqwest`, `rmcp`, `clap`, `crossterm`, or `haarness-opentui`. `haarness-protocol` must not depend on the same libraries (apart from `haarness-opentui`) or on `haarness-core`. The TUI must never depend on `haarness-core`, `haarness-store`, `haarness-providers`, `haarness-mcp` or `haarness-server`. `cargo run -p xtask -- architecture` (run by CI and `scripts/test-all.sh`) rejects those edges and any `unsafe` outside `haarness-opentui`.
 
-`haarness-insights` is a query-only history adapter shared by CLI analytics and
+`pengby-insights` is a query-only history adapter shared by CLI analytics and
 authenticated server endpoints. It reads registry metadata and per-workspace
 SQLite snapshots without composing a runtime. The TUI consumes those endpoints
 and writes reports locally; it never opens the server's databases directly.
@@ -105,7 +105,7 @@ and writes reports locally; it never opens the server's databases directly.
   after a compaction summarized it away; `The durable project memory index is
   now empty.` when it was cleared), and the turn's `UserPromptSubmit` and
   command hook context. Where the tools lazy loading defers come from (each
-  MCP server and extension with its count, then Haarness's own groups), when
+  MCP server and extension with its count, then Pengby's own groups), when
   that is not what the model last saw, is a hidden message of its own stored
   just before those, and requests send it just before the prompt that opened
   its turn, so the person's words stay the last of it. What the model last
@@ -114,7 +114,7 @@ and writes reports locally; it never opens the server's databases directly.
   logic lives in `crates/haarness-core/src/turn_context.rs`. A compaction
   summary request has its own system prompt and no tools, so it shares no
   cached prefix and nothing reads its prefix back: providers that mark cache
-  breakpoints (Anthropic, Claude behind a Haarness router) send it without
+  breakpoints (Anthropic, Claude behind a Pengby router) send it without
   them, so it writes no cache entry.
 
 ## Native boundary
@@ -138,9 +138,9 @@ the server provides authenticated catalog transport without applying profiles.
 Profiles never depend on or copy the runtime's conversation databases.
 
 The stable extension surfaces are REST/OpenAPI/SSE, ACP v1 over stdio, MCP,
-Agent Skills, agent profiles, and JSON/JSONC configuration (`haarness.json`; an
+Agent Skills, agent profiles, and JSON/JSONC configuration (`pengby.json`; an
 existing `config.toml` is still read). Workspace Rust crates are
-private `0.x` implementation details. Haarness deliberately has no Rust
+private `0.x` implementation details. Pengby deliberately has no Rust
 dynamic-plugin ABI.
 
 Server attachment preserves the same ownership boundary locally and over the
@@ -156,7 +156,7 @@ MCP media, and optional generation results use persisted tool-result attachment
 metadata, which the core replays through the provider-neutral message layer.
 
 The ACP adapter is also a strict client of the canonical workspace server, not
-a second runtime owner. ACP session IDs are durable Haarness thread IDs;
+a second runtime owner. ACP session IDs are durable Pengby thread IDs;
 session updates are projected from the authenticated SSE stream, permission
 responses return through the REST API, and closing the editor-side stdio bridge
 does not stop the workspace server. The adapter accepts only the workspace it

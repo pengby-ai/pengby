@@ -1,23 +1,23 @@
 # Cross-project analytics
 
-How `haarness stats`, `haarness insights`, the TUI's `/stats` and `/insights` and the
+How `pengby stats`, `pengby insights`, the TUI's `/stats` and `/insights` and the
 `/v1/stats` and `/v1/insights` routes read local history, what they count and what a
 report contains. For contributors changing the analytics and anyone checking a figure.
 
-> **User guide:** [See your usage and cost](https://haarness.ai/docs/cli/stats-and-insights).
+> **User guide:** [See your usage and cost](https://pengby.com/docs/cli/stats-and-insights).
 
-`haarness stats` and `haarness insights` read session history across every workspace
+`pengby stats` and `pengby insights` read session history across every workspace
 in the current local data root. Servers can be running or stopped. Analytics do not
 start servers, register projects, migrate databases, load credentials or call providers.
 
 ```sh
-haarness stats
-haarness stats --days 7 --json
-haarness stats --here
-haarness stats --project PROJECT_ID
-haarness insights --days 30 --limit 200
-haarness insights --here --open
-haarness insights --output-dir ./reports --json
+pengby stats
+pengby stats --days 7 --json
+pengby stats --here
+pengby stats --project PROJECT_ID
+pengby insights --days 30 --limit 200
+pengby insights --here --open
+pengby insights --output-dir ./reports --json
 ```
 
 With no filters, all recorded history is included. `--days N` selects turns started
@@ -25,7 +25,7 @@ within a rolling UTC window, including all recorded events of those turns.
 `--limit N` selects the most recently active matching sessions across projects.
 `--project` accepts an ID, unique name or root path; `--here` includes
 the project's other registered workspaces. The hidden global `--data-dir` (or
-`HAARNESS_DATA_DIR`) selects an isolated installation.
+`PENGBY_DATA_DIR`) selects an isolated installation.
 
 JSON and HTML contain project, model, tool, file, day and session breakdowns.
 The HTML report also includes deterministic findings. `insights` writes a unique
@@ -34,7 +34,7 @@ opens the browser; `--no-open` and `--no-llm` explicitly describe the defaults.
 `--output-dir` selects another directory. Existing reports are never replaced.
 
 In the TUI, `/stats` shows a summary panel. `/insights` also saves HTML on the
-**client's machine**, as `haarness-insights-<id>.html` (owner-only on Unix) in the system
+**client's machine**, as `pengby-insights-<id>.html` (owner-only on Unix) in the system
 temporary folder, and copies its path; with `--open` it also opens the report,
 except over SSH. Both accept `--days N`, `--limit N`, `--here` and
 `--project ID`. Attached clients analyze the server's history. Desktop has no
@@ -86,7 +86,7 @@ execution status; they do not infer task quality or developer productivity.
 ## Verification
 
 ```sh
-cargo test -p haarness-insights
+cargo test -p pengby-insights
 cargo test -p haarness-cli --test insights_e2e
 HAARNESS_TEST_TMUX=1 cargo test -p haarness-cli --test insights_e2e
 ```
