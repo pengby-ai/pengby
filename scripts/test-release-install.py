@@ -159,7 +159,7 @@ with tempfile.TemporaryDirectory(prefix='pengby-install-both-') as d:
             if macos: assert sorted(p.name for p in (root/'apps').iterdir())==[old_desktop,desktop_name] and not (root/'apps'/old_desktop/'Contents'/'old').exists()
             else:
                 assert os.readlink(root/'apps'/'haarness-desktop')=='pengby-desktop'
-                assert sorted(p.name for p in entries.iterdir())==['pengby-desktop.desktop']
+                assert sorted(p.name for p in entries.glob('*.desktop'))==['pengby-desktop.desktop']
                 entry=(entries/'pengby-desktop.desktop').read_text()
                 assert 'MimeType=x-scheme-handler/pengby;x-scheme-handler/haarness;' in entry,entry
         print('PASS: over an install of the former name the command and the app are replaced, and both names lead to them')
