@@ -10,18 +10,24 @@ ROOT = Path(__file__).resolve().parents[1]
 # sent what it forwards.
 INTERNAL = {"forwarding_key"}
 
+# Routes for other programs than an API client: the front, and the MCP server
+# an engine reaches with the token of its session.
+NOT_CLIENTS = {"front.rs", "host_mcp.rs"}
+
 
 def routes():
     result = []
-    filenames = ("api.rs", "profiles.rs", "files.rs", "preview.rs", "browser.rs", "remote.rs", "sharing.rs")
-    for source in (ROOT / "crates/haarness-server/src").glob("*.rs"):
+    filenames = ("api.rs", "profiles.rs", "files.rs", "preview.rs", "browser.rs", "remote.rs", "sharing.rs", "engines/routes.rs")
+    root = ROOT / "crates/haarness-server/src"
+    for source in root.rglob("*.rs"):
+        module = source.relative_to(root).as_posix()
         # The front (`front.rs`) is another address of a project's running
         # server: it hands every request to that server, whose routes are
         # covered here; its own `/v1/shutdown` stops only the front.
-        if source.name == "front.rs":
+        if module in NOT_CLIENTS:
             continue
         if re.search(r'\.route\(\s*"', source.read_text().split("#[cfg(test)]")[0]):
-            assert source.name in filenames, f"New route module needs SDK coverage: {source.name}"
+            assert module in filenames, f"New route module needs SDK coverage: {module}"
     for filename in filenames:
         text = (ROOT / "crates/haarness-server/src" / filename).read_text()
         for m in re.finditer(r'\.route\(\s*"([^"]+)",', text):

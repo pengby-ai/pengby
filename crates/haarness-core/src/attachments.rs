@@ -91,6 +91,32 @@ pub fn is_supported_media_mime(mime_type: &str) -> bool {
     )
 }
 
+/// The image `source` (a data URL, or a file by path or URL) holds, its bytes
+/// in base64; none when it is something else or cannot be read.
+#[must_use]
+pub fn inline_image(source: &str) -> Option<crate::ExternalImage> {
+    use base64::Engine as _;
+    if let Some(data) = source.strip_prefix("data:") {
+        let (kind, data) = data.split_once(',')?;
+        let mut parts = kind.split(';');
+        let media_type = parts.next().filter(|kind| kind.starts_with("image/"))?;
+        return parts
+            .any(|part| part.eq_ignore_ascii_case("base64"))
+            .then(|| crate::ExternalImage {
+                media_type: media_type.to_owned(),
+                data: data.to_owned(),
+            });
+    }
+    let path = file_path(source)?;
+    let bytes = std::fs::read(&path).ok()?;
+    // What the bytes are, not what the file is called.
+    let media_type = crate::images::sniff(&bytes)?;
+    Some(crate::ExternalImage {
+        media_type: media_type.to_string(),
+        data: base64::engine::general_purpose::STANDARD.encode(bytes),
+    })
+}
+
 /// Checks a new message's attachments. Images are made into ones every
 /// provider reads, other media stays as sent; a text file named by path is
 /// carried as a text data URL, so the message keeps it even if the file

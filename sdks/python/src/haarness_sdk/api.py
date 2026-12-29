@@ -535,6 +535,42 @@ class Api(Transport):
         """GET /s/{token}."""
         return cast("str", self.request('GET', f'/s/{self.segment(token)}', text_response=True, binary_body=False, binary_response=False, options=options))
 
+    def list_engines(self, *, options: RequestOptions | None = None) -> list[T.EngineInfo]:
+        """GET /v1/engines."""
+        return cast("list[T.EngineInfo]", self.request('GET', f'/v1/engines', binary_body=False, binary_response=False, options=options))
+
+    def add_engine(self, body: T.CreateEngineRequest, *, options: RequestOptions | None = None) -> T.EngineInfo:
+        """POST /v1/engines."""
+        return cast("T.EngineInfo", self.request('POST', f'/v1/engines', body=body, binary_body=False, binary_response=False, options=options))
+
+    def engine_registry(self, query: T.EngineRegistryQuery | None = None, *, options: RequestOptions | None = None) -> T.EngineRegistryResponse:
+        """GET /v1/engines/registry."""
+        return cast("T.EngineRegistryResponse", self.request('GET', f'/v1/engines/registry', query=query, binary_body=False, binary_response=False, options=options))
+
+    def install_engine(self, id: str, body: T.InstallRegistryEngineRequest, *, options: RequestOptions | None = None) -> T.InstallRegistryEngineResponse:
+        """POST /v1/engines/registry/{id}/install."""
+        return cast("T.InstallRegistryEngineResponse", self.request('POST', f'/v1/engines/registry/{self.segment(id)}/install', body=body, binary_body=False, binary_response=False, options=options))
+
+    def update_engine(self, id: str, body: T.UpdateEngineRequest, *, options: RequestOptions | None = None) -> T.EngineInfo:
+        """PATCH /v1/engines/{id}."""
+        return cast("T.EngineInfo", self.request('PATCH', f'/v1/engines/{self.segment(id)}', body=body, binary_body=False, binary_response=False, options=options))
+
+    def remove_engine(self, id: str, *, options: RequestOptions | None = None) -> None:
+        """DELETE /v1/engines/{id}."""
+        return cast("None", self.request('DELETE', f'/v1/engines/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    def probe_engine(self, id: str, body: T.ProbeEngineRequest, *, options: RequestOptions | None = None) -> T.EngineInfo:
+        """POST /v1/engines/{id}/probe."""
+        return cast("T.EngineInfo", self.request('POST', f'/v1/engines/{self.segment(id)}/probe', body=body, binary_body=False, binary_response=False, options=options))
+
+    def handoff_thread(self, id: str, body: T.HandoffThreadRequest, *, options: RequestOptions | None = None) -> T.HandoffThreadResponse:
+        """POST /v1/threads/{id}/handoff."""
+        return cast("T.HandoffThreadResponse", self.request('POST', f'/v1/threads/{self.segment(id)}/handoff', body=body, binary_body=False, binary_response=False, options=options))
+
+    def promote_thread(self, id: str, body: T.PromoteThreadRequest, *, options: RequestOptions | None = None) -> T.PromoteThreadResponse:
+        """POST /v1/threads/{id}/promote."""
+        return cast("T.PromoteThreadResponse", self.request('POST', f'/v1/threads/{self.segment(id)}/promote', body=body, binary_body=False, binary_response=False, options=options))
+
 class AsyncApi(AsyncTransport):
     async def manage_resource(self, resource: str, body: T.JsonValue, *, options: RequestOptions | None = None) -> T.JsonValue:
         """POST /v1/manage/{resource}."""
@@ -1067,3 +1103,39 @@ class AsyncApi(AsyncTransport):
     async def read_shared_session(self, token: str, *, options: RequestOptions | None = None) -> str:
         """GET /s/{token}."""
         return cast("str", await self.request('GET', f'/s/{self.segment(token)}', text_response=True, binary_body=False, binary_response=False, options=options))
+
+    async def list_engines(self, *, options: RequestOptions | None = None) -> list[T.EngineInfo]:
+        """GET /v1/engines."""
+        return cast("list[T.EngineInfo]", await self.request('GET', f'/v1/engines', binary_body=False, binary_response=False, options=options))
+
+    async def add_engine(self, body: T.CreateEngineRequest, *, options: RequestOptions | None = None) -> T.EngineInfo:
+        """POST /v1/engines."""
+        return cast("T.EngineInfo", await self.request('POST', f'/v1/engines', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def engine_registry(self, query: T.EngineRegistryQuery | None = None, *, options: RequestOptions | None = None) -> T.EngineRegistryResponse:
+        """GET /v1/engines/registry."""
+        return cast("T.EngineRegistryResponse", await self.request('GET', f'/v1/engines/registry', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def install_engine(self, id: str, body: T.InstallRegistryEngineRequest, *, options: RequestOptions | None = None) -> T.InstallRegistryEngineResponse:
+        """POST /v1/engines/registry/{id}/install."""
+        return cast("T.InstallRegistryEngineResponse", await self.request('POST', f'/v1/engines/registry/{self.segment(id)}/install', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def update_engine(self, id: str, body: T.UpdateEngineRequest, *, options: RequestOptions | None = None) -> T.EngineInfo:
+        """PATCH /v1/engines/{id}."""
+        return cast("T.EngineInfo", await self.request('PATCH', f'/v1/engines/{self.segment(id)}', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def remove_engine(self, id: str, *, options: RequestOptions | None = None) -> None:
+        """DELETE /v1/engines/{id}."""
+        return cast("None", await self.request('DELETE', f'/v1/engines/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    async def probe_engine(self, id: str, body: T.ProbeEngineRequest, *, options: RequestOptions | None = None) -> T.EngineInfo:
+        """POST /v1/engines/{id}/probe."""
+        return cast("T.EngineInfo", await self.request('POST', f'/v1/engines/{self.segment(id)}/probe', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def handoff_thread(self, id: str, body: T.HandoffThreadRequest, *, options: RequestOptions | None = None) -> T.HandoffThreadResponse:
+        """POST /v1/threads/{id}/handoff."""
+        return cast("T.HandoffThreadResponse", await self.request('POST', f'/v1/threads/{self.segment(id)}/handoff', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def promote_thread(self, id: str, body: T.PromoteThreadRequest, *, options: RequestOptions | None = None) -> T.PromoteThreadResponse:
+        """POST /v1/threads/{id}/promote."""
+        return cast("T.PromoteThreadResponse", await self.request('POST', f'/v1/threads/{self.segment(id)}/promote', body=body, binary_body=False, binary_response=False, options=options))

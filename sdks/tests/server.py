@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import queue
 import re
 import secrets
@@ -96,6 +97,28 @@ class Fixture:
             subprocess.run(
                 ["git", *args], cwd=self.workspace, check=True, capture_output=True
             )
+        # The public list of engines, as if downloaded a moment ago.
+        engines = self.data / "data" / "engines"
+        engines.mkdir(parents=True)
+        (engines / "registry.json").write_text(
+            json.dumps(
+                {
+                    "fetchedAt": datetime.now(timezone.utc).isoformat(),
+                    "published": {
+                        "version": "1.0.0",
+                        "agents": [
+                            {
+                                "id": "sdk-listed",
+                                "name": "Listed",
+                                "version": "2.0.0",
+                                "description": "An engine of the registry",
+                                "distribution": {"npx": {"package": "sdk-listed@2.0.0"}},
+                            }
+                        ],
+                    },
+                }
+            )
+        )
         self.token = secrets.token_hex(24)
         self.env["HAARNESS_SERVER_TOKEN"] = self.token
         self.process = None

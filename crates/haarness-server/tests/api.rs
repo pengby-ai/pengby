@@ -2037,6 +2037,7 @@ async fn detached_sse_client_and_thread_switch_leave_turn_owned_by_server_until_
             workspace: std::env::temp_dir(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -2494,6 +2495,7 @@ async fn workflow_catalog_rest_is_read_only_and_never_executes_source() {
             workspace: workspace.clone(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -2615,6 +2617,7 @@ return { ok: true, input: args.input }
             workspace: workspace.clone(),
             project_trusted: true,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -2793,6 +2796,7 @@ return {{ workflow: "{name}", input: args.input }}
             workspace: workspace.clone(),
             project_trusted: true,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -3168,6 +3172,7 @@ async fn authenticated_rest_turn_runs_end_to_end() {
             workspace: std::env::temp_dir(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -3308,6 +3313,7 @@ async fn creating_a_chat_with_a_chosen_id_twice_returns_the_first_chat() {
             workspace: std::env::temp_dir(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -3857,6 +3863,7 @@ async fn info_reports_the_configured_effort_and_turns_accept_the_model_default()
                 workspace: std::env::temp_dir(),
                 project_trusted: false,
                 language: None,
+                engines: None,
             },
         )
         .await
@@ -4652,6 +4659,7 @@ async fn namespaced_mutations_still_wait_for_permission() {
                 haarness_protocol::PermissionReply {
                     decision: haarness_protocol::PermissionReplyDecision::Once,
                     feedback: None,
+                    option_id: None,
                 },
             )
             .await
@@ -4691,6 +4699,7 @@ async fn mutating_tools_prompt_and_approval_executes_them() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -4732,6 +4741,7 @@ async fn rejected_permissions_surface_feedback_and_write_nothing() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Reject,
                 feedback: Some("use the docs directory instead".into()),
+                option_id: None,
             },
         )
         .await
@@ -4766,6 +4776,7 @@ async fn always_workspace_approval_persists_and_stops_prompting() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::AlwaysWorkspace,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -6375,6 +6386,7 @@ async fn rest_compaction_rejects_active_turn_and_preserves_queued_steering() {
             workspace: std::env::temp_dir(),
             project_trusted: true,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -7683,6 +7695,7 @@ async fn undo_server(
             workspace: workspace.to_path_buf(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -8418,6 +8431,7 @@ async fn parallel_child_questions_hydrate_and_resolve_independently_over_rest() 
             workspace,
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -9907,6 +9921,7 @@ async fn activity_server(
             workspace: workspace.to_path_buf(),
             project_trusted: true,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -10236,6 +10251,7 @@ async fn a_refused_background_result_is_not_kept_in_an_archived_chat() {
                 provider: None,
                 model: None,
                 ultracode: None,
+                engine: None,
             },
         )
         .await
@@ -11033,6 +11049,7 @@ async fn running_foreground_subagent_can_be_promoted_without_restart() {
             workspace: workspace.clone(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -11222,6 +11239,7 @@ async fn child_bash_permission_surfaces_globally_and_answer_unblocks() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -11262,6 +11280,7 @@ async fn always_reply_resolves_all_matching_sibling_permissions() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Always,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -11323,6 +11342,7 @@ async fn reject_cascades_to_sibling_permissions_and_turn_survives() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Reject,
                 feedback: Some("do not run shell commands".into()),
+                option_id: None,
             },
         )
         .await
@@ -11690,6 +11710,7 @@ async fn always_answer_generalizes_to_the_command_prefix() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Always,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -11756,6 +11777,7 @@ async fn command_chains_prompt_once_with_a_pattern_per_command() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -11805,6 +11827,7 @@ async fn redirects_outside_the_workspace_ask_even_when_bash_is_allowed() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -11857,6 +11880,7 @@ async fn new_files_outside_the_workspace_ask_like_existing_ones() {
                 haarness_protocol::PermissionReply {
                     decision: haarness_protocol::PermissionReplyDecision::Reject,
                     feedback: None,
+                    option_id: None,
                 },
             )
             .await
@@ -11910,6 +11934,7 @@ async fn external_list_asks_then_executes_after_allow_once() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -11975,6 +12000,7 @@ async fn env_reads_ask_while_env_example_stays_silent() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -13452,6 +13478,7 @@ async fn server_goal_command_rejects_an_active_turn_before_mutating_state() {
             workspace: std::env::temp_dir(),
             project_trusted: true,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -14067,6 +14094,7 @@ async fn workspace_rest_lifecycle_uses_real_git_and_enforces_activity_leases() {
             workspace: repository.clone(),
             project_trusted: true,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -16090,6 +16118,7 @@ async fn workspace_file_routes_answer_a_missing_file_with_404_in_plain_words() {
             workspace: workspace.clone(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -16248,6 +16277,7 @@ async fn a_preview_whose_folder_was_removed_is_restored_into_a_new_folder() {
             workspace: workspace.clone(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -16346,6 +16376,7 @@ async fn a_reply_image_is_read_only_from_inside_the_project_wherever_its_links_l
             workspace: workspace.clone(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -16451,6 +16482,7 @@ async fn published_remote_chat_cannot_read_or_control_other_conversations() {
             workspace: workspace.clone(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -16913,6 +16945,7 @@ async fn auto_approves_once_without_a_prompt_and_review_asks() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Reject,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -17015,6 +17048,7 @@ async fn a_configuration_file_edit_waits_for_a_person_even_in_auto() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Reject,
                 feedback: None,
+                option_id: None,
             },
         )
         .await

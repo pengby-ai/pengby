@@ -21,6 +21,7 @@ Pengby separates user configuration, project overrides, persistent runtime data,
 | Daemon discovery, leases and other disposable caches | `~/.cache/pengby/` | Workspace-specific subdirectories |
 | Application state plane | `~/.local/state/pengby/` | Presentation state remains separate from agent configuration |
 | Terminal UI client files: `tui-state.toml` (language, theme, thinking display, sidebar), prompt history (`tui-history-v2.json`), stash, saved servers and their drafts, `@` resource picks, themes | `~/.config/pengby/` | — |
+| Other coding agents Pengby may run (`engines`) | `~/.config/pengby/pengby.json` or `.jsonc` | Never read: dropped with a warning ([engines](ENGINES.md)) |
 | Chrome settings (`browser.chrome`) | `~/.config/pengby/pengby.json` or `.jsonc` | Can only tighten the global value; see below |
 | Pengby for Chrome: host wrapper, copied binary, unpacked extension, opt-out marker (and the host manifest on Windows) | `~/.local/share/pengby/browser/chrome/` | — |
 | Chrome upload staging | `~/.cache/pengby/browser/uploads/` | — |

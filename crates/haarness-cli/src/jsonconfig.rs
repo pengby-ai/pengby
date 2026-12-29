@@ -86,6 +86,9 @@ pub struct JsonLayers {
     /// `auto_review` from every layer: the base and global layers set it,
     /// a project's only add `block` entries (kept apart) and lower `timeout`.
     pub auto_review: haarness_core::AutoReviewSettings,
+    /// The external engines the person set up (`engines`), by id: what the
+    /// system folder and the global files say, and never a project's.
+    pub engines: BTreeMap<String, haarness_protocol::EngineInstanceConfig>,
     /// The project layers are loading.
     pub(crate) project: bool,
 }
@@ -1275,12 +1278,64 @@ fn drop_project_yolo(layers: &mut JsonLayers, config: &mut super::FileConfig, pa
     }
 }
 
+/// One file's `engines` onto what the files below it set, key by key within
+/// an engine. An entry names a program to run on this computer and what it
+/// may do unasked, so only the person's own files and the system folder's
+/// count: a project's are left out whole, whatever they say, with a warning.
+fn merge_engines(layers: &mut JsonLayers, section: Option<&Value>, path: &Path) {
+    let Some(section) = section else {
+        return;
+    };
+    if layers.project {
+        layers.warnings.push(format!(
+            "{}: ignored engines: a project cannot set up, change or turn on an engine. Only your own settings can.",
+            path.display()
+        ));
+        return;
+    }
+    let Some(entries) = section.as_object() else {
+        layers.warnings.push(format!(
+            "{}: ignored engines: it must be an object with an entry for each engine",
+            path.display()
+        ));
+        return;
+    };
+    for (id, entry) in entries {
+        let mut merged = layers
+            .engines
+            .get(id)
+            .and_then(|known| serde_json::to_value(known).ok())
+            .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+        if let (Some(merged), Some(entry)) = (merged.as_object_mut(), entry.as_object()) {
+            merged.extend(entry.clone());
+        } else {
+            merged = entry.clone();
+        }
+        match serde_json::from_value(merged) {
+            Ok(config) => {
+                layers.engines.insert(id.clone(), config);
+            }
+            // The other engines, and every other setting, still count.
+            Err(error) => layers
+                .warnings
+                .push(format!("{}: ignored engines.{id}: {error}", path.display())),
+        }
+    }
+}
+
 fn apply_toml(layers: &mut JsonLayers, path: &Path) {
     if !path.exists() {
         return;
     }
     let result = (|| -> anyhow::Result<()> {
-        let mut config: super::FileConfig = toml::from_str(&fs::read_to_string(path)?)?;
+        let text = fs::read_to_string(path)?;
+        let mut config: super::FileConfig = toml::from_str(&text)?;
+        let engines = toml::from_str::<toml::Table>(&text)?.remove("engines");
+        merge_engines(
+            layers,
+            engines.map(serde_json::to_value).transpose()?.as_ref(),
+            path,
+        );
         merge_auto_review(layers, config.auto_review.take(), path);
         drop_project_yolo(layers, &mut config, path);
         if let Some(small) = config
@@ -1415,6 +1470,7 @@ fn apply_json_layer(layers: &mut JsonLayers, path: &Path, trusted: bool, base: b
         return;
     };
     layers.notices.push(format!("loaded {}", path.display()));
+    merge_engines(layers, value.get("engines"), path);
     // Shared native fields (providers, tools, compaction, language services,
     // snapshots) obey the same scopes as model, permission and MCP settings.
     if trusted {

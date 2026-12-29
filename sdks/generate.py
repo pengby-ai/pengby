@@ -285,6 +285,7 @@ def specification():
         "InterruptQuery": obj({"resume": B}),
         "WaitQuery": obj({"timeout_ms": N}),
         "Filters": obj({"query": S, "offset": N, "limit": N}),
+        "EngineRegistryQuery": obj({"refresh": B}),
     }
     schemas.update(queries)
     overrides = {

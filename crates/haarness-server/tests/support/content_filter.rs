@@ -107,7 +107,7 @@ async fn filtered_turn_preserves_partial_output_and_usage_without_tools_or_queue
         }
     )));
     assert!(items.iter().any(|item| matches!(&item.data, ItemData::ToolResult { call_id, is_error: true, .. } if call_id == "blocked-call")));
-    assert!(items.iter().any(|item| matches!(&item.data, ItemData::Error { message, retryable: false, turn_left_out: true } if message.starts_with("Stopped by the provider's safety check (content_filter). The model won't see this request again"))));
+    assert!(items.iter().any(|item| matches!(&item.data, ItemData::Error { message, retryable: false, turn_left_out: true, reset_at: None } if message.starts_with("Stopped by the provider's safety check (content_filter). The model won't see this request again"))));
     std::fs::remove_dir_all(workspace).unwrap();
 }
 

@@ -520,6 +520,7 @@ impl Service {
                             provider: Some(provider.to_owned()),
                             model: Some(model.to_owned()),
                             ultracode: None,
+                            engine: None,
                         },
                     )
                     .await
@@ -1515,6 +1516,7 @@ impl Service {
                 PermissionReply {
                     decision,
                     feedback: None,
+                    option_id: None,
                 },
             )
             .await

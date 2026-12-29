@@ -1700,6 +1700,7 @@ mod tests {
                     message: "Stopped by the provider's safety check (refusal).".into(),
                     retryable: false,
                     turn_left_out: true,
+                    reset_at: None,
                 },
             ),
             item(4, user("Clean it another way")),

@@ -395,6 +395,11 @@ impl Detector {
             enabled: instance.config.is_enabled(),
             auto_delegate: instance.config.takes_work_unasked(),
             direct_enabled: instance.config.runs_chats(),
+            delegate_enabled: instance.config.takes_delegated_work(),
+            host_mcp: instance.config.offers_host_tools(),
+            aliases: instance.names(),
+            config_dir: instance.config.config_dir.clone(),
+            removable: instance.removable(),
             binary: seen
                 .program
                 .as_ref()

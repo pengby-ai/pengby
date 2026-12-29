@@ -84,6 +84,7 @@ axum.workspace = true
 opentelemetry-proto.workspace = true
 prost.workspace = true
 reqwest.workspace = true
+tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 close_fds = { workspace = true }

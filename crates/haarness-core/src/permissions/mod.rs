@@ -663,6 +663,9 @@ impl PermissionEngine {
             // writes a workspace artifact. Keep it opt-in even under the
             // otherwise permissive default profile.
             rule("media_generate:*", PermissionDecision::Ask),
+            // Another engine spends the person's own plan with its vendor and
+            // works under its own sandbox instead of these rules.
+            rule("delegate_harness:*", PermissionDecision::Ask),
             rule("doom_loop:*", PermissionDecision::Ask),
             rule("external_directory:*", PermissionDecision::Ask),
             rule("browser_site:*", PermissionDecision::Ask),
@@ -1876,6 +1879,8 @@ pub fn plan_ceiling() -> Vec<PermissionRule> {
         // Trusted extension tools may perform arbitrary effects; never expose
         // them as a way around the planning agent's write ceiling.
         rule("ext__*:*", PermissionDecision::Deny),
+        // Nor another engine, which works under its own rules.
+        rule("delegate_harness:*", PermissionDecision::Deny),
         rule("browser:*", PermissionDecision::Deny),
         rule("browser:tabs_list:*", PermissionDecision::Allow),
         rule("browser:frames:*", PermissionDecision::Allow),

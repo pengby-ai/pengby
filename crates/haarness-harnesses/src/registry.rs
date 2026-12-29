@@ -16,9 +16,9 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use haarness_protocol::{
-    EngineInstanceConfig, EngineProtocol, EngineRegistryEntry, EngineRegistryResponse,
-    InstallRegistryEngineRequest, InstallRegistryEngineResponse, RegistryDistributionInfo,
-    RegistryDistributionKind,
+    EngineInstanceConfig, EngineProtocol, EngineRegistryResponse, InstallRegistryEngineRequest,
+    InstallRegistryEngineResponse, RegistryDistributionInfo, RegistryDistributionKind,
+    RegistryEngineInfo,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -166,7 +166,7 @@ impl Registry {
         };
         let entries = agents
             .into_iter()
-            .map(|agent| EngineRegistryEntry {
+            .map(|agent| RegistryEngineInfo {
                 distributions: offers(&agent.distribution, &platforms, tools),
                 installed_version: self.installed(&agent.id).map(|installed| installed.version),
                 id: agent.id,
@@ -279,14 +279,15 @@ impl Registry {
     /// switched off: only the person turns an engine on.
     pub async fn install(
         &self,
+        id: &str,
         request: &InstallRegistryEngineRequest,
     ) -> HarnessResult<InstallRegistryEngineResponse> {
         let _one = self.installing.lock().await;
         let (agents, ..) = self.agents(false).await?;
         let agent = agents
             .into_iter()
-            .find(|agent| agent.id == request.id)
-            .ok_or_else(|| failed(format!("The registry has no engine \"{}\".", request.id)))?;
+            .find(|agent| agent.id == id)
+            .ok_or_else(|| failed(format!("The registry has no engine \"{id}\".")))?;
         // Both become names of folders.
         if !is_plain_name(&agent.id) || !is_plain_name(&agent.version) {
             return Err(failed("The registry's entry for this engine is not valid."));
@@ -1084,15 +1085,6 @@ mod tests {
         })
     }
 
-    fn ask(id: &str) -> InstallRegistryEngineRequest {
-        InstallRegistryEngineRequest {
-            id: id.into(),
-            version: None,
-            distribution: None,
-            allow_unverified: false,
-        }
-    }
-
     #[tokio::test]
     async fn an_engine_is_listed_installed_and_kept_when_the_registry_is_away() {
         let archive = gzip(&tar(&[Item::File("agent", "program", 0o755)]));
@@ -1119,7 +1111,8 @@ mod tests {
         assert!(!listed.entries[2].distributions[0].checksum);
         assert_eq!(listed.entries[0].installed_version, None);
 
-        let installed = store.install(&ask("some-agent")).await.unwrap();
+        let ask = InstallRegistryEngineRequest::default();
+        let installed = store.install("some-agent", &ask).await.unwrap();
         assert!(installed.verified);
         let config = &installed.config;
         assert!(!config.is_enabled());
@@ -1134,24 +1127,24 @@ mod tests {
         }
 
         // Pengby knows this one, and adds the arguments itself.
-        let known = store.install(&ask("kiro")).await.unwrap();
+        let known = store.install("kiro", &ask).await.unwrap();
         assert_eq!((known.id.as_str(), &known.config.args), ("kiro", &None));
 
-        let wrong = store.install(&ask("wrong")).await.unwrap_err();
+        let wrong = store.install("wrong", &ask).await.unwrap_err();
         assert!(wrong.to_string().contains("checksum"), "{wrong}");
         assert!(!data.path().join("engines/wrong/1.2.3+4").exists());
-        assert!(store.install(&ask("unlisted")).await.is_err());
+        assert!(store.install("unlisted", &ask).await.is_err());
         let anyway = InstallRegistryEngineRequest {
             allow_unverified: true,
-            ..ask("unlisted")
+            ..ask.clone()
         };
-        assert!(!store.install(&anyway).await.unwrap().verified);
+        assert!(!store.install("unlisted", &anyway).await.unwrap().verified);
         let outdated = InstallRegistryEngineRequest {
             version: Some("1.0.0".into()),
-            ..ask("some-agent")
+            ..ask.clone()
         };
-        assert!(store.install(&outdated).await.is_err());
-        assert!(store.install(&ask("nothing")).await.is_err());
+        assert!(store.install("some-agent", &outdated).await.is_err());
+        assert!(store.install("nothing", &ask).await.is_err());
 
         serving.abort();
         serving_files.abort();

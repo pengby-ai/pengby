@@ -102,6 +102,72 @@ class Runner:
         self.process.stderr.close()
 
 
+def engines(c, tid):
+    """Another agent on this computer: set up, given work, given a chat."""
+    known = {engine["id"]: engine for engine in c("list_engines")}
+    assert not any(engine["enabled"] for engine in known.values()), known
+    python = os.environ.get("SDK_PYTHON", str(ROOT / "sdks/python/.venv/bin/python"))
+    added = c(
+        "add_engine",
+        {
+            "id": "sdk-engine",
+            "config": {
+                "name": "SDK engine",
+                "protocol": "acp",
+                "command": python,
+                "args": [str(ROOT / "sdks/tests/engine.py")],
+            },
+        },
+    )
+    assert added["enabled"] is False and added["available"] is True, added
+    assert c("update_engine", "sdk-engine", {"enabled": True})["enabled"] is True
+    probed = c("probe_engine", "sdk-engine", {"refresh": True})
+    assert probed.get("error") is None and probed["models"][0]["id"] == "tiny", probed
+
+    call = {"engine": "sdk-engine", "prompt": "Look at the fixture"}
+    work = c(
+        "start_turn",
+        tid,
+        {
+            "requestId": str(uuid4()),
+            "text": "!tool delegate_harness " + json.dumps(call),
+            "autoApprove": True,
+        },
+    )
+    c("wait_turn", work["id"], {"timeout_ms": 20000})
+    result = [
+        item["data"]
+        for item in c("list_items", tid)
+        if item["data"]["type"] == "tool_result"
+        and item["data"]["name"] == "delegate_harness"
+    ][-1]
+    assert "Engine: Look at the fixture" in result["output"], result
+    child = result["metadata"]["childThreadId"]
+    promoted = c("promote_thread", child, {"title": "Fixture review"})["thread"]
+    assert promoted["isSubagent"] is False, promoted
+    assert promoted["engine"]["instanceId"] == "sdk-engine", promoted
+
+    chat = c(
+        "create_thread",
+        {"title": "Handed over", "provider": "echo", "model": "echo-1"},
+    )
+    engine = {"type": "external", "instanceId": "sdk-engine", "driverId": "acp"}
+    engine["driverId"] = promoted["engine"]["driverId"]
+    moved = c("handoff_thread", chat["id"], {"targetEngine": engine})["thread"]
+    assert moved["engine"] == engine, moved
+    said = c("chat", chat["id"], "Hello engine")
+    assert said["text"] == "Engine: Hello engine", said
+    assert c("list_items", chat["id"])[0]["data"]["type"] == "handoff"
+
+    listed = c("engine_registry", {})["entries"]
+    assert [entry["id"] for entry in listed] == ["sdk-listed"], listed
+    installed = c("install_engine", "sdk-listed", {"version": "2.0.0"})
+    c("remove_engine", installed["id"])
+    c("remove_engine", "codex", error=409)
+    c("remove_engine", "sdk-engine")
+    assert {engine["id"] for engine in c("list_engines")} == set(known)
+
+
 def scenario(mode):
     with Fixture() as fixture:
         runner = Runner(mode, fixture)
@@ -623,6 +689,7 @@ def scenario(mode):
                 c("get_mcp_prompt", "fixture", "review", {"target": "SDK"})
             )
             c("disconnect_mcp", "fixture")
+            engines(c, tid)
             # Plugin lifecycle operates only on temporary local fixtures.
             c("plugin_action", {"action": "marketplace", "target": str(fixture.market)})
             c("plugin_action", {"action": "install", "target": str(fixture.plugin)})

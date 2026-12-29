@@ -27,6 +27,7 @@ futures.workspace = true
 socket2.workspace = true
 glob.workspace = true
 haarness-core = { path = "../haarness-core" }
+haarness-harnesses = { path = "../haarness-harnesses" }
 haarness-insights = { path = "../haarness-insights" }
 haarness-profiles = { path = "../haarness-profiles" }
 haarness-language = { path = "../haarness-language" }
@@ -73,4 +74,5 @@ fs2.workspace = true
 haarness-store = { path = "../haarness-store" }
 reqwest.workspace = true
 rusqlite.workspace = true
+tempfile = "3"
 tracing-subscriber.workspace = true

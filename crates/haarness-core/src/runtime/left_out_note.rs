@@ -62,7 +62,7 @@ pub(super) fn ran(items: &[&Item], changes: impl Fn(&str) -> bool) -> Ran {
                 match *name {
                     "bash" => ran.commands += 1,
                     "batch" => ran.commands += batch_commands(arguments, metadata),
-                    "task" => {}
+                    "task" | crate::DELEGATE_TOOL => {}
                     name if FILE_TOOLS.contains(&name) || name.starts_with("bash_") => {}
                     name if changes(name) => ran.other_tools += 1,
                     _ => {}

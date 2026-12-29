@@ -162,6 +162,7 @@ async fn parity_definition_shell_asks_then_expands_stdout_and_preserves_failure(
             PermissionReply {
                 decision: Reply::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -234,6 +235,7 @@ async fn parity_installed_helpers_are_readable_but_secrets_and_symlink_escapes_s
                 PermissionReply {
                     decision: Reply::Reject,
                     feedback: None,
+                    option_id: None,
                 },
             )
             .await
@@ -297,6 +299,7 @@ async fn parity_secret_reads_follow_the_file_really_opened_and_spare_node_module
                 PermissionReply {
                     decision: Reply::Reject,
                     feedback: None,
+                    option_id: None,
                 },
             )
             .await
@@ -328,6 +331,7 @@ async fn parity_secret_reads_follow_the_file_really_opened_and_spare_node_module
             PermissionReply {
                 decision: Reply::Reject,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -428,6 +432,7 @@ async fn parity_hooks_judge_the_file_a_link_really_opens() {
                 PermissionReply {
                     decision: Reply::Reject,
                     feedback: None,
+                    option_id: None,
                 },
             )
             .await
@@ -461,6 +466,7 @@ async fn parity_hooks_judge_the_file_a_link_really_opens() {
                     PermissionReply {
                         decision: Reply::Reject,
                         feedback: None,
+                        option_id: None,
                     },
                 )
                 .await
@@ -530,6 +536,7 @@ async fn parity_a_link_out_of_the_project_asks_although_a_hook_allowed_its_name(
             PermissionReply {
                 decision: Reply::Reject,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -648,6 +655,7 @@ async fn parity_repository_grants_cross_worktrees_and_preserve_other_repositorie
             PermissionReply {
                 decision: Reply::AlwaysRepository,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -705,7 +713,8 @@ async fn parity_invalid_repository_reply_keeps_prompt_available() {
                 &id,
                 PermissionReply {
                     decision: Reply::AlwaysRepository,
-                    feedback: None
+                    feedback: None,
+                    option_id: None,
                 }
             )
             .await
@@ -718,6 +727,7 @@ async fn parity_invalid_repository_reply_keeps_prompt_available() {
             PermissionReply {
                 decision: Reply::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -841,6 +851,7 @@ async fn parity_browser_upload_combines_all_gates_and_denies_before_asking() {
             PermissionReply {
                 decision: Reply::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -900,6 +911,7 @@ async fn parity_forced_browser_ask_is_not_skipped_by_default_allow_or_always() {
                 PermissionReply {
                     decision: Reply::Always,
                     feedback: None,
+                    option_id: None,
                 },
             )
             .await
@@ -1155,6 +1167,7 @@ async fn parity_a_request_names_the_call_that_asks() {
                 PermissionReply {
                     decision: Reply::Once,
                     feedback: None,
+                    option_id: None,
                 },
             )
             .await
@@ -1288,6 +1301,7 @@ async fn parity_a_snippet_is_judged_with_its_folders_filled_in() {
             PermissionReply {
                 decision: Reply::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -1330,6 +1344,7 @@ async fn parity_a_snippet_is_judged_with_its_folders_filled_in() {
             PermissionReply {
                 decision: Reply::Reject,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -1363,6 +1378,7 @@ async fn answer(runtime: &AgentRuntime, id: &str, decision: Reply) {
             PermissionReply {
                 decision,
                 feedback: None,
+                option_id: None,
             },
         )
         .await

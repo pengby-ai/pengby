@@ -44,6 +44,9 @@ const EXTRA_LIMIT: Duration = Duration::from_secs(5);
 const OUTPUT_SHOWN: usize = 16 * 1024;
 const OUTPUT_KEPT: usize = 1024 * 1024;
 
+/// How long Codex waits for one of Pengby's own tools; its default is a minute.
+const HOST_TOOL_SECONDS: u64 = 60 * 60;
+
 pub struct CodexAppServerDriver;
 
 /// What one of the catalog's modes means to Codex. The policy is never
@@ -247,6 +250,8 @@ impl Session {
                 format!("mcp_servers.{HOST_MCP_NAME}.http_headers"): {
                     "Authorization": format!("Bearer {}", server.token),
                 },
+                // A call may wait for the person to approve it.
+                format!("mcp_servers.{HOST_MCP_NAME}.tool_timeout_sec"): HOST_TOOL_SECONDS,
             });
         }
         let method = match &self.options.resume {

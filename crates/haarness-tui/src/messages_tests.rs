@@ -431,6 +431,8 @@ async fn message_keys_leave_the_draft_word_motion_and_a_waiting_card_alone() {
             turn_id: None,
             call_id: None,
             created_at: chrono::Utc::now(),
+            engine_name: None,
+            subagent_title: None,
         });
     app.question_selection = 1;
     key(&mut app, KeyCode::Down, KeyModifiers::ALT).await;

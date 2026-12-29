@@ -229,6 +229,7 @@ async fn start_server(
             workspace,
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await

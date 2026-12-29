@@ -9,10 +9,11 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use futures::Stream;
 use haarness_protocol::{
-    CompactRequest, CreateThreadRequest, EngineRef, GoalState, Item, ItemData, ItemId,
-    McpConfigureRequest, McpServerInfo, ModelInfo, ProviderInfo, SessionArchive,
-    SessionArchiveImportResult, SkillInfo, StartTurnRequest, Thread, ThreadId, Turn, TurnId,
-    TurnStatus, UnrestoredFile, UnrestoredReason, UpdateThreadRequest,
+    ApprovalMode, CompactRequest, CreateThreadRequest, EngineRef, FileDiff, GoalState, Item,
+    ItemData, ItemId, McpConfigureRequest, McpServerInfo, ModelInfo, PermissionOptionInfo,
+    ProviderInfo, SessionArchive, SessionArchiveImportResult, SkillInfo, StartTurnRequest, Thread,
+    ThreadCapabilities, ThreadId, TodoEntry, Turn, TurnId, TurnStatus, UnrestoredFile,
+    UnrestoredReason, UpdateThreadRequest, UsageBillingKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1632,4 +1633,344 @@ mod tests {
             assert!(!ProviderEvent::dropped_tool_call(reason), "{reason}");
         }
     }
+}
+
+/// Another vendor's coding agent on this computer, as the settings and the
+/// machine have it now.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent facts about one engine
+pub struct ExternalEngine {
+    /// The id its settings are under, which chats name it by.
+    pub instance_id: String,
+    pub driver_id: String,
+    /// The name to show.
+    pub name: String,
+    /// What a person may call it, its id first, in lowercase.
+    pub names: Vec<String>,
+    pub description: String,
+    /// What stands between it and this computer, in one sentence.
+    pub sandbox: String,
+    pub capabilities: ThreadCapabilities,
+    /// Engines sharing this value can go on with each other's sessions.
+    pub continuation_group: String,
+    pub default_model: Option<String>,
+    pub enabled: bool,
+    /// Its program is on this computer.
+    pub available: bool,
+    /// Chats can run on it.
+    pub direct: bool,
+    /// Pengby's agent may hand it work a person asked it to have.
+    pub delegate: bool,
+    /// Pengby's agent may hand it work by its own choice.
+    pub auto_delegate: bool,
+}
+
+impl ExternalEngine {
+    #[must_use]
+    pub fn reference(&self) -> EngineRef {
+        EngineRef::External {
+            instance_id: self.instance_id.clone(),
+            driver_id: self.driver_id.clone(),
+        }
+    }
+
+    /// Whether Pengby's agent can hand it work now.
+    #[must_use]
+    pub fn takes_work(&self) -> bool {
+        self.enabled && self.available && self.delegate
+    }
+}
+
+/// An earlier session of an engine to go on from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExternalResume {
+    pub session_id: String,
+    /// Go on in a copy, leaving the original as it is.
+    pub fork: bool,
+    /// Copy only up to and including this turn, named by the engine's own id.
+    pub fork_after_turn: Option<String>,
+}
+
+/// The session a turn needs: whose it is and how it runs.
+#[derive(Debug, Clone)]
+pub struct ExternalSessionSetup {
+    pub thread_id: ThreadId,
+    pub instance_id: String,
+    pub folder: PathBuf,
+    pub resume: Option<ExternalResume>,
+    /// None leaves the engine's own default.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The engine only reads and plans.
+    pub plan: bool,
+    pub approval_mode: ApprovalMode,
+    /// Added to the engine's own instructions.
+    pub instructions: Option<String>,
+}
+
+/// An image that goes with a message, its bytes in base64.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalImage {
+    pub media_type: String,
+    pub data: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExternalInput {
+    pub text: String,
+    pub images: Vec<ExternalImage>,
+}
+
+/// Tokens as Pengby counts them: `input_tokens` holds the cached part too.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ExternalUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub cost_usd: Option<f64>,
+    pub billing_kind: UsageBillingKind,
+    pub model: Option<String>,
+    /// Tokens the engine's conversation takes up now.
+    pub context_tokens: Option<u64>,
+    pub context_window: Option<u64>,
+}
+
+/// How an engine's turn came to its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalStop {
+    Completed,
+    Cancelled,
+    /// It ran into a limit on length or steps.
+    Limit,
+    /// Its model declined.
+    Refused,
+    Failed,
+}
+
+/// What an engine reports while it works. The last event of a turn is
+/// [`ExternalEvent::Done`], and every call that started has ended by then.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExternalEvent {
+    /// The session is open under this id of the engine's.
+    Session {
+        id: String,
+    },
+    Text(String),
+    Reasoning(String),
+    CallStarted {
+        call_id: String,
+        /// Pengby's name for the tool, where it has one.
+        tool: String,
+        /// The engine's name for it.
+        raw_tool: String,
+        title: String,
+        input: Value,
+        locations: Vec<String>,
+        /// The call whose subagent makes this one.
+        parent_call_id: Option<String>,
+    },
+    /// Replaces what an earlier one said about the call.
+    CallProgress {
+        call_id: String,
+        title: Option<String>,
+        output: Option<String>,
+    },
+    CallEnded {
+        call_id: String,
+        tool: String,
+        title: String,
+        output: String,
+        /// Why it failed or did not run.
+        error: Option<String>,
+        diffs: Vec<FileDiff>,
+        metadata: Value,
+    },
+    /// The whole plan, in place of the one before.
+    Plan(Vec<TodoEntry>),
+    AgentStarted {
+        id: String,
+        title: String,
+        description: String,
+    },
+    AgentProgress {
+        id: String,
+        text: String,
+    },
+    AgentEnded {
+        id: String,
+        summary: String,
+        failed: bool,
+    },
+    /// The engine took in the message steered to it under this id.
+    SteerTaken {
+        message_id: String,
+    },
+    /// The turn's usage so far, in place of the one before.
+    Usage(ExternalUsage),
+    /// The engine's account is at a limit, or close to one.
+    Limit {
+        message: String,
+        reset_at: Option<DateTime<Utc>>,
+        window: Option<String>,
+    },
+    /// With `retrying`, the engine tries again by itself.
+    Problem {
+        message: String,
+        retrying: bool,
+        /// Signing in would help.
+        sign_in: bool,
+    },
+    Done {
+        /// Its closing message.
+        text: String,
+        session_id: Option<String>,
+        /// The engine's id for the turn, where undo or a fork can name it.
+        turn_id: Option<String>,
+        usage: Option<ExternalUsage>,
+        stop: ExternalStop,
+    },
+}
+
+/// An engine asks whether it may do something.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExternalApproval {
+    pub call_id: Option<String>,
+    /// Pengby's name for the tool, where it has one.
+    pub tool: String,
+    pub raw_tool: String,
+    pub title: String,
+    pub input: Value,
+    pub locations: Vec<String>,
+    pub diffs: Vec<FileDiff>,
+    /// The engine's own explanation.
+    pub reason: Option<String>,
+    /// Why a person is asked although the chat approves by itself.
+    pub override_reason: Option<String>,
+    /// The answers the engine offers, in its words.
+    pub options: Vec<PermissionOptionInfo>,
+    /// What the engine's subagent that asks is working on.
+    pub subagent_title: Option<String>,
+    /// The tool is Pengby's own, which asks for itself.
+    pub host_tool: bool,
+    /// It only reads the project, or edits it in a chat that does not ask
+    /// for edits. A rule of the person's still stands against it.
+    pub routine: bool,
+}
+
+/// What an engine that asked is told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExternalApprovalAnswer {
+    AllowOnce,
+    /// Allow it and what the engine takes to be like it.
+    AllowAlways,
+    /// The engine's own answer with this id, and what goes with it.
+    Choice {
+        id: String,
+        message: Option<String>,
+    },
+    Reject {
+        message: Option<String>,
+    },
+    /// Refused, and the work ends.
+    Stop,
+}
+
+/// One question an engine has for the person.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExternalQuestion {
+    /// The key of its answer.
+    pub id: String,
+    pub header: String,
+    pub text: String,
+    /// Each answer to choose, and what it means.
+    pub choices: Vec<(String, String)>,
+    pub multiple: bool,
+    pub free_text: bool,
+    /// The answer is a password or a key.
+    pub secret: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExternalQuestions {
+    pub call_id: Option<String>,
+    /// What they are about, where they do not say it themselves.
+    pub message: Option<String>,
+    pub questions: Vec<ExternalQuestion>,
+}
+
+/// The chat a turn runs in, as its engine reaches it. A request the engine
+/// takes back is a future it drops: its card goes with it.
+#[async_trait]
+pub trait ExternalTurnHost: Send + Sync + 'static {
+    async fn approve(&self, request: ExternalApproval) -> ExternalApprovalAnswer;
+    /// The answers by question id; none when the person did not answer.
+    async fn ask(&self, request: ExternalQuestions) -> Option<BTreeMap<String, Vec<String>>>;
+    /// Pengby's tools this chat may use now. The caller picks those it
+    /// offers to engines.
+    fn tools(&self) -> Vec<ToolDefinition>;
+    /// Runs one of them for the engine as a call of Pengby's own agent would
+    /// run: under its rules, with its approvals.
+    async fn call_tool(&self, name: &str, arguments: Value) -> CoreResult<ToolOutput>;
+}
+
+/// A turn an engine is working on.
+#[async_trait]
+pub trait ExternalTurnControl: Send + Sync {
+    /// Adds a message to the turn. [`ExternalEvent::SteerTaken`] follows once
+    /// the engine has read it.
+    async fn steer(&self, message_id: &str, input: ExternalInput) -> CoreResult<()>;
+    /// Stops the turn, and the engine itself when it does not listen.
+    async fn interrupt(&self);
+}
+
+/// The tool Pengby's own agent hands work to an external engine with.
+pub const DELEGATE_TOOL: &str = "delegate_harness";
+
+pub type ExternalEvents = tokio::sync::mpsc::UnboundedReceiver<ExternalEvent>;
+
+/// Dropping the events of a turn that has not ended stops it.
+pub struct ExternalTurn {
+    pub control: Arc<dyn ExternalTurnControl>,
+    pub events: ExternalEvents,
+}
+
+/// Runs chats on other vendors' coding agents. A runtime without one runs
+/// every chat on Pengby's own agent.
+#[async_trait]
+pub trait ExternalEnginePort: Send + Sync {
+    /// Every engine set up, switched on or not.
+    fn engines(&self) -> Vec<ExternalEngine>;
+    fn engine(&self, instance_id: &str) -> Option<ExternalEngine> {
+        self.engines()
+            .into_iter()
+            .find(|engine| engine.instance_id == instance_id)
+    }
+    /// Opens or takes up the chat's session and gives it `input`.
+    /// [`CoreError::NotFound`] when the engine no longer has the session to
+    /// resume.
+    async fn start_turn(
+        &self,
+        setup: ExternalSessionSetup,
+        input: ExternalInput,
+        host: Arc<dyn ExternalTurnHost>,
+    ) -> CoreResult<ExternalTurn>;
+    /// Has the engine shorten its conversation, as a turn of its own.
+    async fn compact(
+        &self,
+        setup: ExternalSessionSetup,
+        host: Arc<dyn ExternalTurnHost>,
+    ) -> CoreResult<ExternalTurn>;
+    /// Takes the engine's turn `first` and the ones after it, `turns` in
+    /// all, out of its conversation.
+    async fn rollback(
+        &self,
+        setup: ExternalSessionSetup,
+        first: &str,
+        turns: u32,
+    ) -> CoreResult<()>;
+    /// Closes the session kept open for a chat, if there is one.
+    async fn release(&self, thread: ThreadId);
+    /// Closes every session, for good.
+    async fn shutdown(&self);
 }

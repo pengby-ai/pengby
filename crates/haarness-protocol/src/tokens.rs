@@ -435,11 +435,13 @@ fn opens_turn(data: &ItemData) -> bool {
 }
 
 fn compacted_view(items: &[Item]) -> Vec<&Item> {
-    let Some(index) = items
-        .iter()
-        .rposition(|item| matches!(item.data, ItemData::Compaction { .. }))
-    else {
-        return items.iter().collect();
+    let Some(index) = items.iter().rposition(|item| {
+        matches!(item.data, ItemData::Compaction { .. }) && !item.data.is_engine_compaction()
+    }) else {
+        return items
+            .iter()
+            .filter(|item| !item.data.is_engine_compaction())
+            .collect();
     };
     let (tail_start, kept) = match &items[index].data {
         ItemData::Compaction {
@@ -455,7 +457,11 @@ fn compacted_view(items: &[Item]) -> Vec<&Item> {
             && (tail_start.is_some_and(|start| item.sequence >= start)
                 || kept.contains(&item.sequence))
     }));
-    visible.extend(&items[index + 1..]);
+    visible.extend(
+        items[index + 1..]
+            .iter()
+            .filter(|item| !item.data.is_engine_compaction()),
+    );
     visible
 }
 
@@ -476,6 +482,7 @@ impl OutputCut {
     /// The newest compaction's cut, when it made one.
     pub fn of(items: &[Item]) -> Option<Self> {
         items.iter().rev().find_map(|item| match &item.data {
+            data if data.is_engine_compaction() => None,
             ItemData::Compaction {
                 tool_output_chars, ..
             } => Some(tool_output_chars.map(|chars| Self {
@@ -627,10 +634,16 @@ pub fn context(items: &[Item], tokenizer: Tokenizer) -> ContextEstimate {
     let visible = visible_items(items);
     let compacted_at = items
         .iter()
-        .rfind(|item| matches!(item.data, ItemData::Compaction { .. }))
+        .rfind(|item| {
+            matches!(
+                item.data,
+                ItemData::Compaction { .. } | ItemData::Handoff { .. }
+            )
+        })
         .map(|item| item.sequence);
     // A report kept in the retained tail measured the history before it was
     // summarized; only one made after the compaction anchors the estimate.
+    // One from before a handoff counts another engine's requests.
     let anchor = visible.iter().rposition(|item| {
         reported_usage(&item.data) && compacted_at.is_none_or(|sequence| item.sequence > sequence)
     });
@@ -680,7 +693,7 @@ pub fn calibration(items: &[Item]) -> f64 {
     let mut latest: Option<(&PromptUsage, u64)> = None;
     for item in items.iter().rev() {
         let (prompt, input) = match &item.data {
-            ItemData::Compaction { .. } => break,
+            ItemData::Compaction { .. } | ItemData::Handoff { .. } => break,
             // Older records counted attachments without estimating them.
             ItemData::Usage {
                 prompt: Some(prompt),
@@ -1125,6 +1138,7 @@ mod tests {
             message: "Stopped by the provider's safety check (refusal).".into(),
             retryable: false,
             turn_left_out,
+            reset_at: None,
         }
     }
 

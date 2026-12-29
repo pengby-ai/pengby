@@ -141,3 +141,12 @@
 | `host_open` | `hostOpen` | `POST /v1/host/open` |
 | `host_close` | `hostClose` | `DELETE /v1/host/projects/{workspace_id}` |
 | `read_shared_session` | `readSharedSession` | `GET /s/{token}` |
+| `list_engines` | `listEngines` | `GET /v1/engines` |
+| `add_engine` | `addEngine` | `POST /v1/engines` |
+| `engine_registry` | `engineRegistry` | `GET /v1/engines/registry` |
+| `install_engine` | `installEngine` | `POST /v1/engines/registry/{id}/install` |
+| `update_engine` | `updateEngine` | `PATCH /v1/engines/{id}` |
+| `remove_engine` | `removeEngine` | `DELETE /v1/engines/{id}` |
+| `probe_engine` | `probeEngine` | `POST /v1/engines/{id}/probe` |
+| `handoff_thread` | `handoffThread` | `POST /v1/threads/{id}/handoff` |
+| `promote_thread` | `promoteThread` | `POST /v1/threads/{id}/promote` |

@@ -881,6 +881,7 @@ async fn a_permission_request_hook_allowing_other_input_leaves_the_prompt_to_the
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Reject,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -1245,6 +1246,7 @@ async fn a_hooks_refusal_reads_as_the_hooks_and_a_persons_reject_as_theirs() {
                 haarness_protocol::PermissionReply {
                     decision: haarness_protocol::PermissionReplyDecision::Reject,
                     feedback: feedback.map(str::to_owned),
+                    option_id: None,
                 },
             )
             .await
@@ -1320,6 +1322,7 @@ async fn a_permission_request_hook_cannot_answer_always_for_an_edit_of_haarness_
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Reject,
                 feedback: None,
+                option_id: None,
             },
         )
         .await

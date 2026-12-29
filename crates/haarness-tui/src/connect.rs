@@ -883,6 +883,7 @@ impl App {
                     provider: Some(chosen_provider),
                     model: Some(chosen_model),
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await

@@ -65,6 +65,9 @@ pub struct ServerState {
     pub workspace: std::path::PathBuf,
     pub project_trusted: bool,
     pub language: Option<Arc<LanguageService>>,
+    /// Other coding agents on this computer; none where Pengby runs only its
+    /// own, as in a Pengby Cloud workspace.
+    pub engines: Option<Arc<crate::engines::EngineHub>>,
 }
 
 pub struct ServerHandle {
@@ -106,6 +109,10 @@ impl ServerHandle {
             && *count > 0
         {
             tracing::info!(count, "interrupted active turns before shutdown");
+        }
+        // Before the server drains: a call an engine waits on would hold it.
+        if let Some(engines) = self.runtime.engine_port() {
+            engines.shutdown().await;
         }
         let server_result = self.task.await?;
         if let Some(language) = &self.language {
@@ -163,6 +170,9 @@ pub async fn serve_with_access(
     let address = listener.local_addr()?;
     // What its host gateway forwards to this address, it vouches for with its own key.
     crate::request_origin::note_own_listener(address);
+    if let Some(engines) = &state.engines {
+        engines.listening_on(address);
+    }
     let workflow_coordinator = state.workflows.clone();
     // A background workflow run is owed to the chat that launched it until
     // its result is delivered there; the runtime counts it through this.
@@ -350,6 +360,8 @@ pub async fn serve_with_access(
         .route("/files/search", get(search_files))
         .merge(crate::files::routes())
         .merge(crate::browser::routes())
+        .merge(crate::engines::routes())
+        .merge(crate::engines::handoff_routes())
         .route("/session-archives/import", post(import_session_archive))
         .route("/turns/active", get(active_turns))
         .route("/commands/active", get(active_shell_commands))
@@ -370,7 +382,10 @@ pub async fn serve_with_access(
             state.clone(),
             crate::remote_scope::enforce,
         ))
-        .route_layer(middleware::from_fn_with_state(auth, require_auth));
+        .route_layer(middleware::from_fn_with_state(auth, require_auth))
+        // Added after the sign-in, so not behind it: an engine never has the
+        // server's token, only its session's own.
+        .merge(crate::host_mcp::routes());
     let runtime = Arc::clone(&state.runtime);
     let mut app = Router::new()
         .merge(crate::sharing::routes())
@@ -538,6 +553,7 @@ fn openapi_document() -> Value {
     document.merge(crate::files::FilesApi::openapi());
     document.merge(crate::preview::PreviewApi::openapi());
     document.merge(crate::browser::BrowserApi::openapi());
+    document.merge(crate::engines::EnginesApi::openapi());
     document.merge(ManagementApi::openapi());
     document.merge(crate::remote::HostApi::openapi());
     let mut document = serde_json::to_value(document).expect("OpenAPI serializes");
@@ -907,6 +923,12 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
                 .runtime
                 .auto_review_enabled()
                 .then(|| haarness_protocol::APPROVAL_REVIEW_CAPABILITY.into()),
+        )
+        .chain(
+            state
+                .engines
+                .as_ref()
+                .map(|_| haarness_protocol::ENGINES_CAPABILITY.into()),
         )
         .chain(state.management.as_ref().into_iter().flat_map(|_| {
             [
@@ -1589,10 +1611,49 @@ async fn list_threads(
 ) -> ApiResult<Json<Vec<Thread>>> {
     Ok(Json(state.runtime.list_threads(query.archived).await?))
 }
+/// What an agent is told that starts work on another engine by itself: it
+/// has `delegate_harness`, which holds to what the person asked for.
+const ENGINE_WORK_REFUSAL: &str = "Only you can write to a chat that runs on another engine, or start one. This request came from a program Pengby started, such as an agent's command or another engine.";
+
+/// Refuses a message to chat `id` from an agent when another engine runs it.
+async fn guard_engine_chat(
+    state: &ServerState,
+    id: ThreadId,
+    headers: &HeaderMap,
+    connection: &crate::request_origin::Connection,
+) -> Result<(), ApiFailure> {
+    if state.runtime.engine_port().is_some()
+        && state
+            .runtime
+            .get_thread(id)
+            .await?
+            .engine
+            .is_some_and(|engine| !engine.is_native())
+    {
+        guard(
+            crate::request_origin::sender(connection, headers).await,
+            ENGINE_WORK_REFUSAL,
+        )?;
+    }
+    Ok(())
+}
+
 async fn create_thread(
     State(state): State<ServerState>,
+    headers: HeaderMap,
+    connection: crate::request_origin::Connection,
     Json(request): Json<CreateThreadRequest>,
 ) -> ApiResult<(StatusCode, Json<Thread>)> {
+    if request
+        .engine
+        .as_ref()
+        .is_some_and(|engine| !engine.is_native())
+    {
+        guard(
+            crate::request_origin::sender(&connection, &headers).await,
+            ENGINE_WORK_REFUSAL,
+        )?;
+    }
     Ok((
         StatusCode::CREATED,
         Json(state.runtime.create_thread(request).await?),
@@ -1781,6 +1842,7 @@ async fn start_turn(
             haarness_core::AUTO_APPROVE_REFUSAL,
         )?;
     }
+    guard_engine_chat(&state, id, &headers, &connection).await?;
     // Levels are an open set: a provider can list one this release has never
     // seen, and the runtime fits any level to the levels the model lists.
     if let Some(effort) = request.reasoning_effort.as_deref()
@@ -1837,8 +1899,10 @@ async fn execute_command(
     State(state): State<ServerState>,
     Path(id): Path<ThreadId>,
     headers: HeaderMap,
+    connection: crate::request_origin::Connection,
     Json(mut request): Json<ExecuteCommandRequest>,
 ) -> ApiResult<(StatusCode, Json<CommandExecutionResponse>)> {
+    guard_engine_chat(&state, id, &headers, &connection).await?;
     let resources = std::mem::take(&mut request.resources);
     let mut text = None;
     if !resources.is_empty() {
@@ -3264,8 +3328,10 @@ async fn queue_input(
     State(state): State<ServerState>,
     Path(id): Path<ThreadId>,
     headers: HeaderMap,
+    connection: crate::request_origin::Connection,
     Json(mut request): Json<QueueInputRequest>,
 ) -> ApiResult<(StatusCode, Json<QueueInputResponse>)> {
+    guard_engine_chat(&state, id, &headers, &connection).await?;
     let resources = std::mem::take(&mut request.resources);
     // Steered, it joins the running turn; queued (or steered as that turn
     // ends) it runs as a turn of its own under the chat's agent. Both must

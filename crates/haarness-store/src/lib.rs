@@ -1317,10 +1317,13 @@ impl ThreadRepository for SqliteStore {
         if let Some(value) = request.ultracode {
             current.ultracode = value;
         }
+        if let Some(value) = request.engine {
+            current.engine = (!value.is_native()).then_some(value);
+        }
         current.updated_at = Utc::now();
         self.connection.lock().execute(
-            "UPDATE threads SET title=?2,archived=?3,agent=?4,provider=?5,model=?6,updated_at=?7,ultracode=?8 WHERE id=?1",
-            params![id.to_string(), current.title, current.archived, current.agent, current.provider, current.model, time(current.updated_at), current.ultracode],
+            "UPDATE threads SET title=?2,archived=?3,agent=?4,provider=?5,model=?6,updated_at=?7,ultracode=?8,engine_json=?9 WHERE id=?1",
+            params![id.to_string(), current.title, current.archived, current.agent, current.provider, current.model, time(current.updated_at), current.ultracode, external_sessions::encode_engine(current.engine.as_deref())?],
         ).map_err(storage)?;
         Ok(current)
     }
@@ -2283,6 +2286,7 @@ impl ThreadRepository for SqliteStore {
                 message: recovered_turn_message(person),
                 retryable: true,
                 turn_left_out: false,
+                reset_at: None,
             });
             for (index, data) in ended.into_iter().enumerate() {
                 let item = Item {
@@ -3366,6 +3370,7 @@ mod tests {
                 message: command.command_id.clone(),
                 retryable: false,
                 turn_left_out: false,
+                reset_at: None,
             }]
         };
         let written = store.recover_interrupted_commands(&report).await.unwrap();
@@ -3449,6 +3454,7 @@ mod tests {
                     provider: None,
                     model: None,
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await
@@ -3481,6 +3487,7 @@ mod tests {
                 message: format!("{} {}", command.command_id, command.command),
                 retryable: false,
                 turn_left_out: false,
+                reset_at: None,
             }]
         };
         let written = store.recover_interrupted_commands(&report).await.unwrap();
@@ -3712,6 +3719,7 @@ mod tests {
                     agent: None,
                     provider: None,
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await
@@ -3870,6 +3878,7 @@ mod tests {
                     provider: None,
                     model: None,
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await
@@ -4139,6 +4148,7 @@ mod tests {
                     provider: None,
                     model: None,
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await
@@ -4250,6 +4260,7 @@ mod tests {
                     provider: None,
                     model: None,
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await
@@ -4946,6 +4957,7 @@ mod tests {
                 message: format!("NOTICE {}", task.description),
                 retryable: false,
                 turn_left_out: false,
+                reset_at: None,
             }]
         };
         let (stopped, written) = store.recover_interrupted_tasks(&report).await.unwrap();
@@ -5094,6 +5106,7 @@ mod tests {
                     provider: None,
                     model: None,
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await
@@ -5106,6 +5119,7 @@ mod tests {
                 message: "NOTICE".into(),
                 retryable: false,
                 turn_left_out: false,
+                reset_at: None,
             }]
         };
         let (_, written) = store.recover_interrupted_tasks(&report).await.unwrap();

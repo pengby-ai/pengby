@@ -489,6 +489,14 @@ fn sanitize_item(item: &mut Item) {
             *reason = redact(reason, "omitted-media-reason", item.id);
         }
         ItemData::Todo { items } => sanitize_todos(items, item.id),
+        ItemData::Handoff {
+            summary,
+            instructions,
+            ..
+        } => {
+            *summary = redact(summary, "handoff", item.id);
+            *instructions = redact_option("handoff-instructions", item.id, instructions.as_deref());
+        }
         ItemData::QueueConsumed { .. }
         | ItemData::TaskLink { .. }
         | ItemData::TaskState { .. }

@@ -520,6 +520,43 @@ pub fn forget_terminal(pid: u32) {
     let _ = pid;
 }
 
+/// The coding agents this process runs as engines (see [`mark_engine`]).
+#[cfg(unix)]
+static ENGINES: std::sync::LazyLock<Mutex<BTreeSet<u32>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Notes that this process just started `pid` as another vendor's coding agent. It, all it starts and all that runs in
+/// its process group is an agent's, whatever terminal or helper it opens for itself. [`forget_engine`] once it has
+/// ended, before its id can come back.
+pub fn mark_engine(pid: u32) {
+    #[cfg(unix)]
+    ENGINES.lock().insert(pid);
+    #[cfg(not(unix))]
+    let _ = pid;
+}
+
+/// Forgets an engine [`mark_engine`] noted, once it has ended.
+pub fn forget_engine(pid: u32) {
+    #[cfg(unix)]
+    ENGINES.lock().remove(&pid);
+    #[cfg(not(unix))]
+    let _ = pid;
+}
+
+/// Whether `pid` is a running engine [`mark_engine`] noted.
+#[must_use]
+pub fn is_engine(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        ENGINES.lock().contains(&pid)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// How many Pengby programs deep a terminal is judged: one opened in a server a person started in a terminal of
 /// another, and so on.
 #[cfg(unix)]
@@ -532,6 +569,7 @@ struct View<'a> {
     rows: &'a [Process],
     started: BTreeSet<i32>,
     terminals: BTreeSet<u32>,
+    engines: BTreeSet<u32>,
     own_pid: u32,
     own: Option<String>,
 }
@@ -544,6 +582,7 @@ impl<'a> View<'a> {
             rows,
             started: STARTED.lock().clone(),
             terminals: TERMINALS.lock().clone(),
+            engines: ENGINES.lock().clone(),
             own_pid,
             own: rows
                 .iter()
@@ -565,11 +604,18 @@ impl<'a> View<'a> {
     fn inside(&self, pid: u32) -> bool {
         below_program(self.rows, pid, self.own.as_deref())
             || in_haarness_group(self.rows, pid, &self.started, self.own.as_deref())
+            || self.engine(pid)
     }
 
     /// Whether `pid` runs inside Pengby other than in a terminal a person opened.
     fn for_agent(&self, pid: u32, depth: usize) -> bool {
-        self.inside(pid) && !self.in_person_terminal(pid, depth)
+        self.engine(pid) || self.inside(pid) && !self.in_person_terminal(pid, depth)
+    }
+
+    /// Whether `pid` is an engine this process started ([`mark_engine`]), runs below one, or runs in the process
+    /// group of one, itself or by an ancestor.
+    fn engine(&self, pid: u32) -> bool {
+        !self.engines.is_empty() && below_pids(self.rows, pid, true, &self.engines)
     }
 
     /// Whether `pid` runs in a terminal a person opened in Pengby. The nearest process at or above it that a
@@ -622,6 +668,7 @@ impl<'a> View<'a> {
     /// started for a command.
     fn helper(&self, pid: u32, helpers: &BTreeSet<u32>) -> bool {
         helpers.contains(&pid)
+            && !self.engines.contains(&pid)
             && self
                 .row(pid)
                 .is_some_and(|row| row.parent == self.own_pid && !self.started.contains(&row.group))
@@ -969,9 +1016,37 @@ mod tests {
             rows,
             started: started.iter().copied().collect(),
             terminals: terminals.iter().copied().collect(),
+            engines: BTreeSet::new(),
             own_pid,
             own: None,
         }
+    }
+
+    #[test]
+    fn an_engine_and_all_it_starts_is_an_agents() {
+        // The server (602) runs an engine (603), which left a program behind in its group (610) and one in a session
+        // of its own (611). The person's terminal (640) stays the person's.
+        let rows = parse_table(TABLE);
+        let mut view = view(&rows, 602, &[], &[640]);
+        assert!(!view.for_agent(620, 0) && !view.for_agent(642, 0));
+        view.engines.insert(603);
+        for pid in [603, 604, 610, 611] {
+            assert!(view.inside(pid) && view.for_agent(pid, 0), "{pid}");
+        }
+        assert!(!view.for_agent(620, 0) && !view.for_agent(642, 0));
+        // An engine that opened a terminal for its command, or was taken for a helper, is no person.
+        view.engines.insert(640);
+        assert!(view.for_agent(642, 0));
+        assert!(!view.helper(603, &BTreeSet::from([603])));
+    }
+
+    #[test]
+    fn an_engine_is_known_while_it_runs() {
+        let pid = u32::MAX - 7;
+        mark_engine(pid);
+        assert!(is_engine(pid));
+        forget_engine(pid);
+        assert!(!is_engine(pid));
     }
 
     /// What `look` finds, looked for again while it reads as unknown: on a busy computer (a whole test run starting

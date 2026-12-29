@@ -896,7 +896,13 @@ impl Session {
             input: call.input,
             locations: call.locations,
             diffs: call.diffs,
-            override_reason: override_reason(&self.engine, approval, why.as_deref()),
+            // Only an engine working in a mode of its own for this has let
+            // things pass by itself; any other asks for all it asks for.
+            override_reason: self
+                .instance
+                .entry
+                .and_then(|entry| entry.mode_for(approval))
+                .and_then(|_| override_reason(&self.engine, approval, why.as_deref())),
             reason,
             options: options.clone(),
             subagent_title: None,

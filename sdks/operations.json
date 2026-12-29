@@ -1744,5 +1744,122 @@
       "type": "string"
     },
     "textResponse": true
+  },
+  {
+    "name": "list_engines",
+    "method": "GET",
+    "path": "/v1/engines",
+    "pathParams": [],
+    "response": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/EngineInfo"
+      }
+    }
+  },
+  {
+    "name": "add_engine",
+    "method": "POST",
+    "path": "/v1/engines",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/EngineInfo"
+    },
+    "body": {
+      "$ref": "#/components/schemas/CreateEngineRequest"
+    }
+  },
+  {
+    "name": "engine_registry",
+    "method": "GET",
+    "path": "/v1/engines/registry",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/EngineRegistryResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/EngineRegistryQuery"
+    }
+  },
+  {
+    "name": "install_engine",
+    "method": "POST",
+    "path": "/v1/engines/registry/{id}/install",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/InstallRegistryEngineResponse"
+    },
+    "body": {
+      "$ref": "#/components/schemas/InstallRegistryEngineRequest"
+    }
+  },
+  {
+    "name": "update_engine",
+    "method": "PATCH",
+    "path": "/v1/engines/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/EngineInfo"
+    },
+    "body": {
+      "$ref": "#/components/schemas/UpdateEngineRequest"
+    }
+  },
+  {
+    "name": "remove_engine",
+    "method": "DELETE",
+    "path": "/v1/engines/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    }
+  },
+  {
+    "name": "probe_engine",
+    "method": "POST",
+    "path": "/v1/engines/{id}/probe",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/EngineInfo"
+    },
+    "body": {
+      "$ref": "#/components/schemas/ProbeEngineRequest"
+    }
+  },
+  {
+    "name": "handoff_thread",
+    "method": "POST",
+    "path": "/v1/threads/{id}/handoff",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/HandoffThreadResponse"
+    },
+    "body": {
+      "$ref": "#/components/schemas/HandoffThreadRequest"
+    }
+  },
+  {
+    "name": "promote_thread",
+    "method": "POST",
+    "path": "/v1/threads/{id}/promote",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/PromoteThreadResponse"
+    },
+    "body": {
+      "$ref": "#/components/schemas/PromoteThreadRequest"
+    }
   }
 ]

@@ -31,11 +31,7 @@ pub enum EngineProtocol {
 
 /// The engine a chat or turn runs on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
-#[serde(
-    tag = "type",
-    rename_all = "kebab-case",
-    rename_all_fields = "camelCase"
-)]
+#[serde(tag = "type", rename_all = "kebab-case")]
 pub enum EngineRef {
     /// Pengby's own agent and providers.
     #[default]
@@ -44,8 +40,11 @@ pub enum EngineRef {
     External {
         /// The configured engine (`claude-work`). It is the driver's id for
         /// an engine used as it comes.
+        // Named one by one: the OpenAPI schema leaves out `rename_all_fields`.
+        #[serde(rename = "instanceId")]
         instance_id: String,
         /// The catalog entry that drives it (`claude-code`).
+        #[serde(rename = "driverId")]
         driver_id: String,
     },
 }
@@ -343,6 +342,21 @@ pub struct EngineInfo {
     pub auto_delegate: bool,
     /// Chats can run on it directly.
     pub direct_enabled: bool,
+    /// Pengby's agent can hand it work when a person asks for that.
+    #[serde(default)]
+    pub delegate_enabled: bool,
+    /// Pengby offers it its own tools (browser, previews, project memory).
+    #[serde(default)]
+    pub host_mcp: bool,
+    /// The names a person can call it by after `@`, its id first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    /// The folder of the account it uses, when the settings name one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_dir: Option<String>,
+    /// It exists only in the settings, so it can be removed there.
+    #[serde(default)]
+    pub removable: bool,
     /// The program found, or the one looked for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binary: Option<String>,
@@ -529,12 +543,117 @@ pub struct EngineListResponse {
     pub engines: Vec<EngineInfo>,
 }
 
-/// Body of `PUT /v1/engines/{id}`: the engine's whole settings entry. The
-/// server writes it to the person's global settings, never a project's.
+/// Body of `POST /v1/engines`: add an engine of the person's own, or another
+/// account of one Pengby knows (`driver` and `configDir` in `config`). It is
+/// written to the person's global settings, never a project's.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct UpdateEngineRequest {
+pub struct CreateEngineRequest {
+    /// The new engine's id, not in use yet: only a-z, 0-9 and `-`.
+    pub id: String,
     pub config: EngineInstanceConfig,
+}
+
+/// Body of `PATCH /v1/engines/{id}`: the settings to change; what is left out
+/// stays as it is. An empty text clears a setting. The server writes it to
+/// the person's global settings, never a project's.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateEngineRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegate: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_delegate: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_mcp: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// The program to run instead of the one found on this machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Replaces every argument the engine has; `[]` leaves none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_dir: Option<String>,
+    /// Variables to set, or to remove with `null`. The others stay, since a
+    /// client is never shown their values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<BTreeMap<String, Option<String>>>,
+}
+
+impl UpdateEngineRequest {
+    /// `config` with these changes made.
+    #[must_use]
+    pub fn applied_to(&self, mut config: EngineInstanceConfig) -> EngineInstanceConfig {
+        fn text(change: Option<&String>, setting: &mut Option<String>) {
+            if let Some(change) = change {
+                let change = change.trim();
+                *setting = (!change.is_empty()).then(|| change.to_owned());
+            }
+        }
+        for (change, setting) in [
+            (self.enabled, &mut config.enabled),
+            (self.direct, &mut config.direct),
+            (self.delegate, &mut config.delegate),
+            (self.auto_delegate, &mut config.auto_delegate),
+            (self.host_mcp, &mut config.host_mcp),
+        ] {
+            if change.is_some() {
+                *setting = change;
+            }
+        }
+        text(self.name.as_ref(), &mut config.name);
+        text(self.model.as_ref(), &mut config.model);
+        text(self.mode.as_ref(), &mut config.mode);
+        text(self.command.as_ref(), &mut config.command);
+        text(self.config_dir.as_ref(), &mut config.config_dir);
+        if let Some(args) = &self.args {
+            config.args = (!args.is_empty()).then(|| args.clone());
+        }
+        if let Some(changes) = &self.env {
+            let mut env = config.env.take().unwrap_or_default();
+            for (name, value) in changes {
+                match value {
+                    Some(value) => env.insert(name.clone(), value.clone()),
+                    None => env.remove(name),
+                };
+            }
+            config.env = (!env.is_empty()).then_some(env);
+        }
+        config
+    }
+}
+
+/// Leaves out the values in `env` and `args`, which often hold keys.
+impl fmt::Debug for UpdateEngineRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UpdateEngineRequest")
+            .field("enabled", &self.enabled)
+            .field("direct", &self.direct)
+            .field("delegate", &self.delegate)
+            .field("auto_delegate", &self.auto_delegate)
+            .field("host_mcp", &self.host_mcp)
+            .field("name", &self.name)
+            .field("model", &self.model)
+            .field("mode", &self.mode)
+            .field("command", &self.command)
+            .field("args", &self.args.as_ref().map(Vec::len))
+            .field("config_dir", &self.config_dir)
+            .field(
+                "env",
+                &self.env.as_ref().map(|env| env.keys().collect::<Vec<_>>()),
+            )
+            .finish()
+    }
 }
 
 /// Body of `POST /v1/engines/{id}/probe`, which starts the engine briefly to
@@ -566,19 +685,37 @@ pub struct EngineSignInResponse {
     pub command: Option<String>,
 }
 
-/// Body of `POST /v1/threads/{id}/handoff`: continue this work in a new chat
-/// on another engine. The original chat stays as it is.
+/// Where a handoff goes on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HandoffMode {
+    /// In this chat: a divider marks where the engines changed.
+    #[default]
+    InPlace,
+    /// In a copy of the chat; this one stays as it is, on its own engine.
+    Fork,
+}
+
+/// Body of `POST /v1/threads/{id}/handoff`: go on with this work on another
+/// engine. It gets a short account of the chat so far, and reads the rest
+/// with `pengby_thread_read` when it needs it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HandoffThreadRequest {
-    pub engine: EngineRef,
+    pub target_engine: EngineRef,
+    /// The engine's model; omitted, its default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider: Option<String>,
+    pub target_model: Option<String>,
+    /// For Pengby's own agent, the provider of `targetModel`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
+    pub target_provider: Option<String>,
+    #[serde(default)]
+    pub mode: HandoffMode,
+    /// The new chat's title, for a fork.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// What the next engine should do first. Omitted, it is told to carry on.
+    /// What the next engine should know or do first, told to it along with
+    /// the account of the chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
 }
@@ -586,6 +723,7 @@ pub struct HandoffThreadRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HandoffThreadResponse {
+    /// The chat that goes on: the same one, or the fork.
     pub thread: Thread,
 }
 
@@ -634,7 +772,7 @@ pub struct RegistryDistributionInfo {
 /// An engine the public ACP registry lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct EngineRegistryEntry {
+pub struct RegistryEngineInfo {
     pub id: String,
     pub name: String,
     pub version: String,
@@ -657,7 +795,7 @@ pub struct EngineRegistryEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineRegistryResponse {
-    pub entries: Vec<EngineRegistryEntry>,
+    pub entries: Vec<RegistryEngineInfo>,
     /// When this copy of the registry was downloaded.
     pub fetched_at: DateTime<Utc>,
     /// The registry could not be reached, so this is an earlier copy.
@@ -665,12 +803,11 @@ pub struct EngineRegistryResponse {
     pub stale: bool,
 }
 
-/// Body of `POST /v1/engines/registry/install`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// Body of `POST /v1/engines/registry/{id}/install`, where `id` is the
+/// [`RegistryEngineInfo::id`] to install.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallRegistryEngineRequest {
-    /// The [`EngineRegistryEntry::id`] to install.
-    pub id: String,
     /// The version the person saw. The install stops if the registry has
     /// moved on since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -684,11 +821,11 @@ pub struct InstallRegistryEngineRequest {
     pub allow_unverified: bool,
 }
 
-/// Answer of `POST /v1/engines/registry/install`.
+/// Answer of `POST /v1/engines/registry/{id}/install`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallRegistryEngineResponse {
-    /// The id to put `config` under in the settings. It differs from the
+    /// The id `config` is under in the settings. It differs from the
     /// registry's where Pengby has an engine of that name itself.
     pub id: String,
     pub version: String,
@@ -866,14 +1003,113 @@ mod tests {
             env: Some(BTreeMap::from([("API_KEY".into(), "hunter2".into())])),
             ..EngineInstanceConfig::default()
         };
+        let change = UpdateEngineRequest {
+            args: config.args.clone(),
+            env: Some(BTreeMap::from([("API_KEY".into(), Some("hunter2".into()))])),
+            ..UpdateEngineRequest::default()
+        };
         let printed = format!(
-            "{:?}",
-            UpdateEngineRequest {
-                config: config.clone()
+            "{change:?} {:?}",
+            CreateEngineRequest {
+                id: "mine".into(),
+                config
             }
         );
         assert!(printed.contains("API_KEY"), "{printed}");
         assert!(!printed.contains("hunter2"), "{printed}");
+    }
+
+    #[test]
+    fn a_change_leaves_everything_it_does_not_name() {
+        let before = EngineInstanceConfig {
+            enabled: Some(true),
+            model: Some("opus".into()),
+            config_dir: Some("~/.claude-work".into()),
+            env: Some(BTreeMap::from([
+                ("KEPT".into(), "1".into()),
+                ("DROPPED".into(), "2".into()),
+            ])),
+            ..EngineInstanceConfig::default()
+        };
+        assert_eq!(
+            UpdateEngineRequest::default().applied_to(before.clone()),
+            before
+        );
+        let change: UpdateEngineRequest = serde_json::from_value(json!({
+            "autoDelegate": true,
+            "model": "",
+            "env": {"DROPPED": null, "ADDED": "3"}
+        }))
+        .unwrap();
+        let after = change.applied_to(before);
+        assert_eq!(after.auto_delegate, Some(true));
+        assert_eq!(after.enabled, Some(true));
+        assert_eq!(after.model, None);
+        assert_eq!(after.config_dir.as_deref(), Some("~/.claude-work"));
+        assert_eq!(
+            after.env.unwrap().into_iter().collect::<Vec<_>>(),
+            [
+                ("ADDED".to_owned(), "3".to_owned()),
+                ("KEPT".to_owned(), "1".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_handoff_goes_on_in_the_same_chat_unless_told_to_fork() {
+        let request: HandoffThreadRequest = serde_json::from_value(json!({
+            "targetEngine": {"type": "external", "instanceId": "codex", "driverId": "codex"}
+        }))
+        .unwrap();
+        assert_eq!(request.mode, HandoffMode::InPlace);
+        assert_eq!(request.target_engine.instance_id(), Some("codex"));
+        let fork: HandoffThreadRequest = serde_json::from_value(json!({
+            "targetEngine": {"type": "native"}, "mode": "fork"
+        }))
+        .unwrap();
+        assert_eq!(fork.mode, HandoffMode::Fork);
+        assert!(fork.target_engine.is_native());
+    }
+
+    #[test]
+    fn a_handoff_item_reads_as_a_divider_between_two_engines() {
+        let item = ItemData::Handoff {
+            from_engine: EngineRef::External {
+                instance_id: "claude-code".into(),
+                driver_id: "claude-code".into(),
+            },
+            to_engine: EngineRef::Native,
+            from_name: "Claude Code".into(),
+            to_name: "Pengby".into(),
+            to_model: None,
+            summary: "Fix the parser".into(),
+            instructions: None,
+            thread_read_available: true,
+        };
+        let written = serde_json::to_value(&item).unwrap();
+        assert_eq!(
+            written,
+            json!({
+                "type": "handoff",
+                "from_engine": {
+                    "type": "external",
+                    "instanceId": "claude-code",
+                    "driverId": "claude-code"
+                },
+                "to_engine": {"type": "native"},
+                "from_name": "Claude Code",
+                "to_name": "Pengby",
+                "summary": "Fix the parser",
+                "thread_read_available": true
+            })
+        );
+        assert!(matches!(
+            serde_json::from_value::<ItemData>(written).unwrap(),
+            ItemData::Handoff {
+                thread_read_available: true,
+                ..
+            }
+        ));
     }
 
     #[test]

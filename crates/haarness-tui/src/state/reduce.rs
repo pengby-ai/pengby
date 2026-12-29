@@ -173,6 +173,7 @@ impl App {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         );
         if matches!(
@@ -207,6 +208,7 @@ impl App {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         );
         let approved = matches!(
@@ -776,6 +778,8 @@ impl App {
                         turn_id: event.turn_id,
                         call_id: event.payload["callId"].as_str().map(str::to_owned),
                         created_at: event.created_at,
+                        engine_name: None,
+                        subagent_title: None,
                     });
                     if was_empty {
                         prompt.clone_into(&mut self.notice);

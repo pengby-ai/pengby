@@ -298,7 +298,10 @@ pub async fn require_auth(
 /// The CLI, TUI, Desktop (whose main process makes every request) and the
 /// Cloud relay send neither Origin nor Sec-Fetch-Site, so only Host applies
 /// to them.
-fn refuse_browser_request(headers: &HeaderMap, loopback_only: bool) -> Option<&'static str> {
+pub(crate) fn refuse_browser_request(
+    headers: &HeaderMap,
+    loopback_only: bool,
+) -> Option<&'static str> {
     let origin = headers.get(header::ORIGIN);
     let site = headers.get(SEC_FETCH_SITE).map(HeaderValue::as_bytes);
     // An image, link, frame or no-cors fetch from another site carries no

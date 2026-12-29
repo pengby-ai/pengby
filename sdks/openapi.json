@@ -1339,6 +1339,23 @@
         ],
         "type": "object"
       },
+      "CreateEngineRequest": {
+        "description": "Body of `POST /v1/engines`: add an engine of the person's own, or another\naccount of one Pengby knows (`driver` and `configDir` in `config`). It is\nwritten to the person's global settings, never a project's.",
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/EngineInstanceConfig"
+          },
+          "id": {
+            "description": "The new engine's id, not in use yet: only a-z, 0-9 and `-`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "config"
+        ],
+        "type": "object"
+      },
       "CreateThreadRequest": {
         "description": "Unset fields resolve to configured defaults on the server, falling back to\nthe built-in `build` agent and the current default OpenAI model.",
         "properties": {
@@ -1674,6 +1691,13 @@
       "EngineInfo": {
         "description": "An engine as Settings and the model picker show it.",
         "properties": {
+          "aliases": {
+            "description": "The names a person can call it by after `@`, its id first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "authMethods": {
             "items": {
               "$ref": "#/components/schemas/EngineAuthMethod"
@@ -1705,6 +1729,13 @@
           "capabilities": {
             "$ref": "#/components/schemas/ThreadCapabilities"
           },
+          "configDir": {
+            "description": "The folder of the account it uses, when the settings name one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "continuationGroup": {
             "description": "Engines sharing this value can continue each other's sessions (two\nentries on one account).",
             "type": "string"
@@ -1720,6 +1751,10 @@
               "string",
               "null"
             ]
+          },
+          "delegateEnabled": {
+            "description": "Pengby's agent can hand it work when a person asks for that.",
+            "type": "boolean"
           },
           "description": {
             "type": "string"
@@ -1740,6 +1775,10 @@
               "string",
               "null"
             ]
+          },
+          "hostMcp": {
+            "description": "Pengby offers it its own tools (browser, previews, project memory).",
+            "type": "boolean"
           },
           "id": {
             "description": "The configured engine's id: `instanceId` of an [`EngineRef`].",
@@ -1774,6 +1813,10 @@
               "$ref": "#/components/schemas/EngineQuotaWindow"
             },
             "type": "array"
+          },
+          "removable": {
+            "description": "It exists only in the settings, so it can be removed there.",
+            "type": "boolean"
           },
           "sandboxDescription": {
             "description": "What stands between the engine and this machine, in one sentence.",
@@ -2079,11 +2122,11 @@
           {
             "description": "A program on this machine.",
             "properties": {
-              "driver_id": {
+              "driverId": {
                 "description": "The catalog entry that drives it (`claude-code`).",
                 "type": "string"
               },
-              "instance_id": {
+              "instanceId": {
                 "description": "The configured engine (`claude-work`). It is the driver's id for\nan engine used as it comes.",
                 "type": "string"
               },
@@ -2095,68 +2138,21 @@
               }
             },
             "required": [
-              "instance_id",
-              "driver_id",
+              "instanceId",
+              "driverId",
               "type"
             ],
             "type": "object"
           }
         ]
       },
-      "EngineRegistryEntry": {
-        "description": "An engine the public ACP registry lists.",
+      "EngineRegistryQuery": {
         "properties": {
-          "description": {
-            "type": "string"
-          },
-          "distributions": {
-            "description": "The ways it installs here; empty when it has none for this machine.",
-            "items": {
-              "$ref": "#/components/schemas/RegistryDistributionInfo"
-            },
-            "type": "array"
-          },
-          "id": {
-            "type": "string"
-          },
-          "installedVersion": {
-            "description": "The version Pengby installed, if it did.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "license": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "name": {
-            "type": "string"
-          },
-          "repository": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "version": {
-            "type": "string"
-          },
-          "website": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "refresh": {
+            "type": "boolean"
           }
         },
-        "required": [
-          "id",
-          "name",
-          "version",
-          "description"
-        ],
+        "required": [],
         "type": "object"
       },
       "EngineRegistryResponse": {
@@ -2164,7 +2160,7 @@
         "properties": {
           "entries": {
             "items": {
-              "$ref": "#/components/schemas/EngineRegistryEntry"
+              "$ref": "#/components/schemas/RegistryEngineInfo"
             },
             "type": "array"
           },
@@ -3397,32 +3393,46 @@
         ],
         "type": "object"
       },
+      "HandoffMode": {
+        "description": "Where a handoff goes on.",
+        "enum": [
+          "in_place",
+          "fork"
+        ],
+        "type": "string"
+      },
       "HandoffThreadRequest": {
-        "description": "Body of `POST /v1/threads/{id}/handoff`: continue this work in a new chat\non another engine. The original chat stays as it is.",
+        "description": "Body of `POST /v1/threads/{id}/handoff`: go on with this work on another\nengine. It gets a short account of the chat so far, and reads the rest\nwith `pengby_thread_read` when it needs it.",
         "properties": {
-          "engine": {
+          "instructions": {
+            "description": "What the next engine should know or do first, told to it along with\nthe account of the chat.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/HandoffMode"
+          },
+          "targetEngine": {
             "$ref": "#/components/schemas/EngineRef"
           },
-          "instructions": {
-            "description": "What the next engine should do first. Omitted, it is told to carry on.",
+          "targetModel": {
+            "description": "The engine's model; omitted, its default.",
             "type": [
               "string",
               "null"
             ]
           },
-          "model": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "provider": {
+          "targetProvider": {
+            "description": "For Pengby's own agent, the provider of `targetModel`.",
             "type": [
               "string",
               "null"
             ]
           },
           "title": {
+            "description": "The new chat's title, for a fork.",
             "type": [
               "string",
               "null"
@@ -3430,14 +3440,15 @@
           }
         },
         "required": [
-          "engine"
+          "targetEngine"
         ],
         "type": "object"
       },
       "HandoffThreadResponse": {
         "properties": {
           "thread": {
-            "$ref": "#/components/schemas/Thread"
+            "$ref": "#/components/schemas/Thread",
+            "description": "The chat that goes on: the same one, or the fork."
           }
         },
         "required": [
@@ -3615,7 +3626,7 @@
         ]
       },
       "InstallRegistryEngineRequest": {
-        "description": "Body of `POST /v1/engines/registry/install`.",
+        "description": "Body of `POST /v1/engines/registry/{id}/install`, where `id` is the\n[`RegistryEngineInfo::id`] to install.",
         "properties": {
           "allowUnverified": {
             "description": "Install a program the registry lists without a checksum. The person\nmust have agreed to it.",
@@ -3632,10 +3643,6 @@
               }
             ]
           },
-          "id": {
-            "description": "The [`EngineRegistryEntry::id`] to install.",
-            "type": "string"
-          },
           "version": {
             "description": "The version the person saw. The install stops if the registry has\nmoved on since.",
             "type": [
@@ -3644,20 +3651,17 @@
             ]
           }
         },
-        "required": [
-          "id"
-        ],
         "type": "object"
       },
       "InstallRegistryEngineResponse": {
-        "description": "Answer of `POST /v1/engines/registry/install`.",
+        "description": "Answer of `POST /v1/engines/registry/{id}/install`.",
         "properties": {
           "config": {
             "$ref": "#/components/schemas/EngineInstanceConfig",
             "description": "The settings entry that runs it, switched off until the person turns\nit on."
           },
           "id": {
-            "description": "The id to put `config` under in the settings. It differs from the\nregistry's where Pengby has an engine of that name itself.",
+            "description": "The id `config` is under in the settings. It differs from the\nregistry's where Pengby has an engine of that name itself.",
             "type": "string"
           },
           "verified": {
@@ -4270,6 +4274,14 @@
               "message": {
                 "type": "string"
               },
+              "reset_at": {
+                "description": "When the usage limit that stopped the turn ends, where the engine\nthat ran it said so.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "retryable": {
                 "type": "boolean"
               },
@@ -4455,6 +4467,58 @@
             },
             "required": [
               "items",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The chat went on with another engine here (`POST\n/v1/threads/{id}/handoff`). Clients draw it as a divider between the\ntwo; what follows ran on `to_engine`.",
+            "properties": {
+              "from_engine": {
+                "$ref": "#/components/schemas/EngineRef"
+              },
+              "from_name": {
+                "description": "The engines' names to show, as they were at the time.",
+                "type": "string"
+              },
+              "instructions": {
+                "description": "What the person asked the next engine to know or do first.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "summary": {
+                "description": "The start of the account of the chat the next engine was given.",
+                "type": "string"
+              },
+              "thread_read_available": {
+                "description": "The next engine can read the whole chat with `pengby_thread_read`.",
+                "type": "boolean"
+              },
+              "to_engine": {
+                "$ref": "#/components/schemas/EngineRef"
+              },
+              "to_model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "to_name": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "handoff"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from_name",
+              "to_name",
+              "summary",
               "type"
             ],
             "type": "object"
@@ -5470,6 +5534,13 @@
           "custom": {
             "type": "boolean"
           },
+          "engineName": {
+            "description": "The engine that asks, by the name to show; none for Pengby's own\nagent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "multiple": {
             "type": "boolean"
           },
@@ -5487,6 +5558,13 @@
               {
                 "$ref": "#/components/schemas/ThreadId"
               }
+            ]
+          },
+          "subagentTitle": {
+            "description": "What the engine's subagent that asks is working on; none when the\nmain agent asks.",
+            "type": [
+              "string",
+              "null"
             ]
           },
           "threadId": {
@@ -5557,6 +5635,13 @@
           },
           "feedback": {
             "description": "For `reject`, what the person said; for `refuse`, why nobody could\nanswer. Ignored for the allowing answers.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "optionId": {
+            "description": "The [`PermissionOptionInfo::id`] picked, when the request listed\n`options`: the engine gets exactly that answer. `decision` says what\nit amounts to, and is all that counts for a request without options\nor an id it does not list.",
             "type": [
               "string",
               "null"
@@ -6311,6 +6396,62 @@
           "uvx"
         ],
         "type": "string"
+      },
+      "RegistryEngineInfo": {
+        "description": "An engine the public ACP registry lists.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "distributions": {
+            "description": "The ways it installs here; empty when it has none for this machine.",
+            "items": {
+              "$ref": "#/components/schemas/RegistryDistributionInfo"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "installedVersion": {
+            "description": "The version Pengby installed, if it did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "license": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description"
+        ],
+        "type": "object"
       },
       "Report": {
         "properties": {
@@ -8219,15 +8360,96 @@
         "type": "string"
       },
       "UpdateEngineRequest": {
-        "description": "Body of `PUT /v1/engines/{id}`: the engine's whole settings entry. The\nserver writes it to the person's global settings, never a project's.",
+        "description": "Body of `PATCH /v1/engines/{id}`: the settings to change; what is left out\nstays as it is. An empty text clears a setting. The server writes it to\nthe person's global settings, never a project's.",
         "properties": {
-          "config": {
-            "$ref": "#/components/schemas/EngineInstanceConfig"
+          "args": {
+            "description": "Replaces every argument the engine has; `[]` leaves none.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "autoDelegate": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "command": {
+            "description": "The program to run instead of the one found on this machine.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "configDir": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delegate": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "direct": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "env": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "Variables to set, or to remove with `null`. The others stay, since a\nclient is never shown their values.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "hostMcp": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
-        "required": [
-          "config"
-        ],
         "type": "object"
       },
       "UpdateThreadRequest": {
@@ -8242,6 +8464,17 @@
             "type": [
               "boolean",
               "null"
+            ]
+          },
+          "engine": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EngineRef",
+                "description": "The engine the client believes the chat runs on. Naming another one\nis refused (409) unless both share an account: a chat changes engines\nthrough `POST /v1/threads/{id}/handoff`."
+              }
             ]
           },
           "model": {
@@ -9827,6 +10060,265 @@
                     "$ref": "#/components/schemas/ShellCommandInfo"
                   },
                   "type": "array"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/engines": {
+      "get": {
+        "operationId": "list_engines",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EngineInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "add_engine",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEngineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineInfo"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/engines/registry": {
+      "get": {
+        "operationId": "engine_registry",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineRegistryResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/engines/registry/{id}/install": {
+      "post": {
+        "operationId": "install_engine",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallRegistryEngineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallRegistryEngineResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/engines/{id}": {
+      "delete": {
+        "operationId": "remove_engine",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "update_engine",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEngineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineInfo"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/engines/{id}/probe": {
+      "post": {
+        "operationId": "probe_engine",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeEngineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineInfo"
                 }
               }
             },
@@ -13083,6 +13575,51 @@
         ]
       }
     },
+    "/v1/threads/{id}/handoff": {
+      "post": {
+        "operationId": "handoff_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoffThreadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoffThreadResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/v1/threads/{id}/input": {
       "post": {
         "operationId": "queue_input",
@@ -13399,6 +13936,51 @@
                       "type": "null"
                     }
                   ]
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/threads/{id}/promote": {
+      "post": {
+        "operationId": "promote_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromoteThreadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoteThreadResponse"
                 }
               }
             },

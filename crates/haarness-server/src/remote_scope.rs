@@ -184,7 +184,12 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
         ]
         | ["turns" | "commands", "active"]
         | ["skills" | "mcp", ..] => get,
-        ["threads", id, rest @ ..] => visible(id) && !rest.contains(&"fork"),
+        ["threads", id, rest @ ..] => {
+            visible(id)
+                && !["fork", "handoff", "promote"]
+                    .iter()
+                    .any(|step| rest.contains(step))
+        }
         ["turns", id, ..] => {
             if let Ok(id) = id.parse::<Uuid>() {
                 state
@@ -250,6 +255,7 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
                         || c.starts_with("mcp-resource-mentions")
                         || c.starts_with("session.archive")
                         || c.starts_with("browser-extension")
+                        || c.starts_with("engines")
                 })
             });
         }

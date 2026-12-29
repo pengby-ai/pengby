@@ -273,6 +273,7 @@ impl Lab {
                 PermissionReply {
                     decision,
                     feedback: None,
+                    option_id: None,
                 },
             )
             .await

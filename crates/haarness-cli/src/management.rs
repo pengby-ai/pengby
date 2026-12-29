@@ -1383,6 +1383,7 @@ impl ManagementService {
                     provider: None,
                     model: None,
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await
@@ -1600,6 +1601,7 @@ impl ManagementService {
                     provider: provider.clone(),
                     model: model.clone(),
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await

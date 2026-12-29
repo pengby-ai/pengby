@@ -898,6 +898,10 @@ impl ApiClient {
     pub async fn providers(&self) -> Result<Vec<haarness_protocol::ProviderInfo>> {
         self.get("/v1/providers").await
     }
+    /// `GET /v1/engines`: the other coding agents on the server's computer.
+    pub async fn engines(&self) -> Result<Vec<haarness_protocol::EngineInfo>> {
+        self.get("/v1/engines").await
+    }
     pub async fn refresh_providers(&self) -> Result<Vec<haarness_protocol::ProviderInfo>> {
         let response = self
             .request(reqwest::Method::POST, "/v1/providers/refresh")

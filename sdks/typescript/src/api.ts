@@ -539,4 +539,40 @@ export class Api extends Transport {
   readSharedSession(token: string, options: RequestOptions = {}): Promise<string> {
     return this.request("GET", `/s/${this.segment(token)}`, { textResponse: true, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /v1/engines */
+  listEngines(options: RequestOptions = {}): Promise<Array<T.EngineInfo>> {
+    return this.request("GET", `/v1/engines`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/engines */
+  addEngine(body: T.CreateEngineRequest, options: RequestOptions = {}): Promise<T.EngineInfo> {
+    return this.request("POST", `/v1/engines`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /v1/engines/registry */
+  engineRegistry(query: T.EngineRegistryQuery = {}, options: RequestOptions = {}): Promise<T.EngineRegistryResponse> {
+    return this.request("GET", `/v1/engines/registry`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/engines/registry/{id}/install */
+  installEngine(id: string, body: T.InstallRegistryEngineRequest, options: RequestOptions = {}): Promise<T.InstallRegistryEngineResponse> {
+    return this.request("POST", `/v1/engines/registry/${this.segment(id)}/install`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** PATCH /v1/engines/{id} */
+  updateEngine(id: string, body: T.UpdateEngineRequest, options: RequestOptions = {}): Promise<T.EngineInfo> {
+    return this.request("PATCH", `/v1/engines/${this.segment(id)}`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** DELETE /v1/engines/{id} */
+  removeEngine(id: string, options: RequestOptions = {}): Promise<void> {
+    return this.request("DELETE", `/v1/engines/${this.segment(id)}`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/engines/{id}/probe */
+  probeEngine(id: string, body: T.ProbeEngineRequest, options: RequestOptions = {}): Promise<T.EngineInfo> {
+    return this.request("POST", `/v1/engines/${this.segment(id)}/probe`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/threads/{id}/handoff */
+  handoffThread(id: string, body: T.HandoffThreadRequest, options: RequestOptions = {}): Promise<T.HandoffThreadResponse> {
+    return this.request("POST", `/v1/threads/${this.segment(id)}/handoff`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/threads/{id}/promote */
+  promoteThread(id: string, body: T.PromoteThreadRequest, options: RequestOptions = {}): Promise<T.PromoteThreadResponse> {
+    return this.request("POST", `/v1/threads/${this.segment(id)}/promote`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
 }

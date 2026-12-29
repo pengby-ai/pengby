@@ -690,7 +690,9 @@ async fn a_custom_agent_works_in_the_project_and_asks_beyond_it() {
     let asked = host.approvals.lock().clone();
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].engine_name, "My agent");
-    assert!(asked[0].override_reason.is_some());
+    // It has no mode that would let things pass, so its asking overrides
+    // nothing: the chat's mode and rules decide.
+    assert_eq!(asked[0].override_reason, None);
     session.shutdown().await;
 }
 

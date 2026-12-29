@@ -446,6 +446,7 @@ async fn a_person_s_own_command_still_asks_about_its_snippet() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await

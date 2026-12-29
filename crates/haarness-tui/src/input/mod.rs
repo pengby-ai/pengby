@@ -198,6 +198,7 @@ async fn reply_to_permission(
             PermissionReply {
                 decision,
                 feedback: None,
+                option_id: None,
             },
         )
         .await;

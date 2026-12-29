@@ -8,6 +8,8 @@ mod computer_cli;
 mod config_specs;
 mod desktop;
 mod desktop_hooks;
+mod engine_settings;
+mod engines_cli;
 mod extensions;
 mod input_settings;
 mod insights;
@@ -164,6 +166,11 @@ struct Cli {
         conflicts_with = "thread"
     )]
     continue_last: bool,
+    /// Run the new chat on another coding agent of this computer, such as
+    /// claude-code or codex (see `pengby engines list`), with its own
+    /// account and models.
+    #[arg(long, global = true, value_name = "ENGINE", conflicts_with_all = ["thread", "continue_last"])]
+    engine: Option<String>,
     /// Install the newest Pengby release in place, as `pengby upgrade`
     /// does (the terminal UI's home screen says when one is out).
     #[arg(long)]
@@ -405,6 +412,7 @@ fn workspace_need(command: Option<&Command>) -> WorkspaceNeed {
             | Command::Capability { .. }
             | Command::Plugin { .. }
             | Command::Schedule { .. }
+            | Command::Engines { .. }
             | Command::Models { .. }
             | Command::Doctor
             | Command::Upgrade(_)
@@ -541,6 +549,12 @@ enum Command {
     Tui(TuiArgs),
     /// Send one prompt without the terminal UI and print the answer.
     Run(RunArgs),
+    /// Use other coding agents on this computer, such as Claude Code or Codex.
+    #[command(alias = "engine")]
+    Engines {
+        #[command(subcommand)]
+        command: engines_cli::EnginesCommand,
+    },
     /// Store or remove provider credentials.
     Auth {
         #[command(subcommand)]
@@ -2067,6 +2081,11 @@ async fn cli_main() -> Result<()> {
             "haarness starting"
         );
         let approvals = cli.approval_launch();
+        if cli.engine.is_some()
+            && !matches!(cli.command, None | Some(Command::Run(_) | Command::Tui(_)))
+        {
+            anyhow::bail!("--engine starts a new chat: use it with pengby, pengby tui or pengby run");
+        }
         match cli.command {
         Some(Command::Remote(args)) => remote_cloud::run(&paths, &workspace, project_config, args).await,
         Some(Command::Desktop) => {
@@ -2089,6 +2108,7 @@ async fn cli_main() -> Result<()> {
                 approvals,
                 cli.thread,
                 cli.continue_last,
+                cli.engine.as_deref(),
             )
             .await
         }
@@ -2151,6 +2171,7 @@ async fn cli_main() -> Result<()> {
                 args,
                 cli.thread,
                 cli.continue_last,
+                cli.engine.as_deref(),
             )
             .await
         }
@@ -2163,6 +2184,7 @@ async fn cli_main() -> Result<()> {
                 approvals,
                 cli.thread,
                 cli.continue_last,
+                cli.engine.as_deref(),
                 args,
             ))
             .await
@@ -2237,6 +2259,7 @@ async fn cli_main() -> Result<()> {
         Some(Command::Schedule { command }) => {
             schedule_command(&paths, &workspace, project_config, project_config_override, command).await
         }
+        Some(Command::Engines { command }) => engines_cli::run(&paths, command).await,
         Some(Command::Models { provider, verbose }) => {
             models_command(
                 &paths,
@@ -2341,6 +2364,7 @@ impl Command {
             Self::Plugin { .. } => "plugin",
             Self::Workflow { .. } => "workflow",
             Self::Schedule { .. } => "schedule",
+            Self::Engines { .. } => "engines",
             Self::Models { .. } => "models",
             Self::Doctor => "doctor",
             Self::Logs { .. } => "logs",
@@ -4016,6 +4040,7 @@ async fn workspace_command(
                     approvals,
                     thread,
                     continue_last,
+                    None,
                 )
                 .await?;
             }
@@ -4086,6 +4111,7 @@ fn session_archive_request(archived: bool) -> UpdateThreadRequest {
         provider: None,
         model: None,
         ultracode: None,
+        engine: None,
     }
 }
 
@@ -6157,6 +6183,7 @@ async fn interactive(
     mut approvals: haarness_tui::ApprovalLaunch,
     thread: Option<Uuid>,
     continue_last: bool,
+    engine: Option<&str>,
 ) -> Result<()> {
     require_terminal()?;
     let manager = paths.workspace_manager()?;
@@ -6164,8 +6191,15 @@ async fn interactive(
     let mut active_workspace = workspace;
     let mut initial_thread = thread;
     let mut resume = continue_last;
+    let mut engine = engine;
     loop {
         let discovery = ensure_workspace_server(&active_paths, &active_workspace, trust).await?;
+        // Said of the chat this command opens, not of one in a workspace
+        // switched to from there.
+        if let Some(engine) = engine.take() {
+            let client = haarness_tui::api::ApiClient::new(&discovery.url, &discovery.token)?;
+            initial_thread = Some(engines_cli::new_chat(&client, engine).await?);
+        }
         let selected = haarness_tui::run_with_thread_and_resolver_switching(
             &discovery.url,
             &discovery.token,
@@ -6820,6 +6854,7 @@ async fn terminate_unreachable_server(
         "Pengby server {pid} owns the workspace lease but is unreachable; stop that process with the platform task manager"
     )
 }
+#[allow(clippy::too_many_arguments)]
 async fn tui_command(
     paths: &Paths,
     workspace: &Path,
@@ -6828,6 +6863,7 @@ async fn tui_command(
     args: TuiArgs,
     thread: Option<Uuid>,
     continue_last: bool,
+    mut engine: Option<&str>,
 ) -> Result<()> {
     if args.fork && thread.is_none() && !continue_last {
         anyhow::bail!("--fork requires --session/--thread or --continue");
@@ -6836,6 +6872,13 @@ async fn tui_command(
     if let Some(server) = args.connect {
         let (server, token) =
             attached_endpoint(paths, &server, args.token, args.authentication).await?;
+        let thread = match engine {
+            Some(engine) => {
+                let client = haarness_tui::api::ApiClient::with_auth(&server, token.clone())?;
+                Some(engines_cli::new_chat(&client, engine).await?)
+            }
+            None => thread,
+        };
         return haarness_tui::run_attached_with_auth(
             &server,
             token,
@@ -6854,6 +6897,10 @@ async fn tui_command(
     let mut fork = args.fork;
     loop {
         let discovery = ensure_workspace_server(&active_paths, &active_workspace, trust).await?;
+        if let Some(engine) = engine.take() {
+            let client = haarness_tui::api::ApiClient::new(&discovery.url, &discovery.token)?;
+            initial_thread = Some(engines_cli::new_chat(&client, engine).await?);
+        }
         let selected = haarness_tui::run_with_thread_and_resolver_fork_switching(
             &discovery.url,
             &discovery.token,
@@ -6899,6 +6946,7 @@ fn stdin_ready_now() -> bool {
     haarness_opentui::stdin_ready_now()
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_command(
     paths: &Paths,
     workspace: PathBuf,
@@ -6906,6 +6954,7 @@ async fn run_command(
     approvals: haarness_tui::ApprovalLaunch,
     requested_thread: Option<Uuid>,
     continue_last: bool,
+    engine: Option<&str>,
     args: RunArgs,
 ) -> Result<()> {
     let yolo = approvals.yolo;
@@ -6962,8 +7011,22 @@ async fn run_command(
         if let Some(mode) = approvals.mode {
             require_shared_approval_modes(&client, mode).await?;
         }
+        let engine = match engine {
+            Some(_) if args.workflow.is_some() => anyhow::bail!(
+                "--engine cannot be combined with --workflow: workflows run on Pengby's own agent"
+            ),
+            Some(_) if args.provider.is_some() => anyhow::bail!(
+                "--provider is for Pengby's own agent; name one of the engine's models with --model"
+            ),
+            Some(engine) => Some(engines_cli::chosen(&client, engine).await?),
+            None => None,
+        };
+        let on_engine = engine.as_ref().is_some_and(|engine| !engine.is_native());
         // Checked before a chat exists, so a typo leaves no empty chat behind.
-        let requested_model = if args.provider.is_some() || args.model.is_some() {
+        // An engine knows its models itself.
+        let requested_model = if on_engine {
+            None
+        } else if args.provider.is_some() || args.model.is_some() {
             let withheld = if args.attach.is_none() {
                 withheld_here(paths, &workspace, trust)
             } else {
@@ -6996,6 +7059,7 @@ async fn run_command(
                 None => {
                     let (provider, model) = match requested_model.clone() {
                         Some(chosen) => (Some(chosen.0), Some(chosen.1)),
+                        None if on_engine => (None, args.model.clone()),
                         None => default_run_model_client(&client).await?.unzip(),
                     };
                     let thread = client
@@ -7009,7 +7073,7 @@ async fn run_command(
                             model,
                             ultracode: None,
                             directory: None,
-                            engine: None,
+                            engine: engine.map(Box::new),
                         })
                         .await?;
                     (thread, true)
@@ -8262,6 +8326,7 @@ impl RunWatch {
             let reply = |decision| PermissionReply {
                 decision,
                 feedback: None,
+                option_id: None,
             };
             if self.approver == Approver::Nobody && pending.explicit {
                 // A site in the user's Chrome: neither a rule nor --yolo
@@ -8323,6 +8388,7 @@ impl RunWatch {
                         PermissionReply {
                             decision: PermissionReplyDecision::Refuse,
                             feedback: Some(why.clone()),
+                            option_id: None,
                         },
                     )
                     .await
@@ -8336,6 +8402,7 @@ impl RunWatch {
                             PermissionReply {
                                 decision: PermissionReplyDecision::Reject,
                                 feedback: Some(refusal_feedback(pending.review.as_ref())),
+                                option_id: None,
                             },
                         )
                         .await;
@@ -8502,6 +8569,7 @@ async fn approve_once(
     let reply = PermissionReply {
         decision: PermissionReplyDecision::Once,
         feedback: None,
+        option_id: None,
     };
     // Already answered elsewhere, or its turn stopped: nothing to do.
     if let Err(error) = client.reply_permission(&pending.permission_id, reply).await
@@ -8679,6 +8747,7 @@ fn describe_permission(pending: &haarness_protocol::PendingPermissionInfo) -> St
         "workflow" => "run a workflow".to_owned(),
         "agent_switch" => "switch agents".to_owned(),
         "media_generate" => "generate an image or video".to_owned(),
+        "delegate_harness" => "hand work to another engine".to_owned(),
         "doom_loop" => "keep repeating the same action".to_owned(),
         "" => "use a tool".to_owned(),
         other => format!("use {other}"),
@@ -9888,6 +9957,7 @@ struct HotReloadController {
     workflows: Arc<WorkflowCoordinator>,
     management: Arc<management::ManagementService>,
     language: Arc<haarness_language::LanguageService>,
+    engines: Option<Arc<haarness_server::engines::EngineHub>>,
     scheduler: Scheduler,
     /// The live generation's providers, by id, as [`provider_fingerprints`]
     /// tells them apart.
@@ -9968,6 +10038,11 @@ impl HotReloadController {
             .with_management(self.management.clone())
             .with_language(self.language.clone())
             .with_tools(computer_use(&self.paths).tools())
+            .with_tools(engine_tools(
+                self.engines.as_ref(),
+                &self.store,
+                &self.workspace,
+            ))
             .with_claude_instructions(claude_compat(&sources.file_config).project.instructions()),
         );
         let hooks = (!sources.json_layers.hooks.is_empty()).then(|| {
@@ -10164,7 +10239,13 @@ impl HotReloadController {
                     ))
                 });
                 match composed {
-                    Ok(candidate) => pending = Some(candidate),
+                    Ok(candidate) => {
+                        // They concern no turn that runs, so nothing waits.
+                        if let Some(engines) = &self.engines {
+                            engines.reload().await;
+                        }
+                        pending = Some(candidate);
+                    }
                     Err(error) => {
                         tracing::warn!(%error, "configuration hot reload rejected; retaining last-known-good generation");
                         self.runtime.events().publish(
@@ -10799,6 +10880,17 @@ async fn application_at(
     // turn holding it does, whichever runtime that turn ran in.
     let computer = computer_use(paths);
     computer.watch(&events);
+    // The person's other coding agents; never in a Cloud workspace.
+    let engines = engine_settings::available_here().then(|| {
+        haarness_server::engines::EngineHub::new(
+            Arc::new(engine_settings::GlobalEngineSettings::new(
+                paths.config_dir(),
+            )),
+            store.clone(),
+            events.clone(),
+            &paths.data,
+        )
+    });
     let tools: Arc<dyn ToolRegistry> = Arc::new(
         NativeToolRegistry::with_workflows_and_scheduler(
             workspace.to_path_buf(),
@@ -10813,6 +10905,7 @@ async fn application_at(
         .with_management(management.clone())
         .with_language(language.clone())
         .with_tools(computer.tools())
+        .with_tools(engine_tools(engines.as_ref(), &store, workspace))
         .with_claude_instructions(claude_compat(&file_config).project.instructions()),
     );
     let extensions = extensions::load(paths, workspace, trust).await?;
@@ -10831,6 +10924,9 @@ async fn application_at(
     if registered_workspace.chat_home {
         // Every chat there works in a folder of its own, whoever creates it.
         runtime = runtime.as_chat_home();
+    }
+    if let Some(engines) = &engines {
+        runtime = runtime.with_engines(engines.clone());
     }
     let hooks = (!json_layers.hooks.is_empty()).then(|| {
         Arc::new(haarness_server::ConfiguredHooks::new(
@@ -10962,6 +11058,7 @@ async fn application_at(
         workflows: workflows.clone(),
         management: management.clone(),
         language: language.clone(),
+        engines: engines.clone(),
         scheduler,
         provider_definitions: parking_lot::Mutex::new(provider_definitions),
     };
@@ -10985,9 +11082,28 @@ async fn application_at(
             workspace: workspace.to_path_buf(),
             project_trusted: trust,
             language: Some(language),
+            engines,
         },
         hot_reload,
     ))
+}
+
+/// The tool that hands work to `engines`, where there are any.
+fn engine_tools(
+    engines: Option<&Arc<haarness_server::engines::EngineHub>>,
+    store: &Arc<SqliteStore>,
+    workspace: &Path,
+) -> Vec<Arc<dyn haarness_core::Tool>> {
+    engines
+        .map(|engines| {
+            Arc::new(haarness_server::engines::DelegateTool::new(
+                engines.clone(),
+                store.clone(),
+                workspace.to_path_buf(),
+            )) as Arc<dyn haarness_core::Tool>
+        })
+        .into_iter()
+        .collect()
 }
 
 /// Test helper proving trusted MCP configuration composes identically to the
@@ -16974,6 +17090,7 @@ mod tests {
                 workspace: workspace.to_path_buf(),
                 project_trusted: false,
                 language: None,
+                engines: None,
             },
         )
         .await
@@ -24636,6 +24753,7 @@ request_timeout = 0
                 workspace: workspace.clone(),
                 project_trusted: true,
                 language: None,
+                engines: None,
             },
         )
         .await

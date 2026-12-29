@@ -432,6 +432,7 @@ async fn direct_tool_disabled_while_permission_is_pending_never_executes() {
             PermissionReply {
                 decision: PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -492,6 +493,7 @@ async fn provider_tool_disabled_while_permission_is_pending_never_executes() {
             PermissionReply {
                 decision: PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await

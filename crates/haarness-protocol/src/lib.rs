@@ -569,6 +569,10 @@ pub enum ItemData {
         /// stop is stored: older stops are still sent.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         turn_left_out: bool,
+        /// When the usage limit that stopped the turn ends, where the engine
+        /// that ran it said so.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reset_at: Option<DateTime<Utc>>,
     },
     /// Attachments a provider refused, left out of every later request of
     /// this thread so one bad image does not fail each turn. The attachments
@@ -639,6 +643,28 @@ pub enum ItemData {
     Todo {
         items: Vec<TodoEntry>,
     },
+    /// The chat went on with another engine here (`POST
+    /// /v1/threads/{id}/handoff`). Clients draw it as a divider between the
+    /// two; what follows ran on `to_engine`.
+    Handoff {
+        #[serde(default)]
+        from_engine: EngineRef,
+        #[serde(default)]
+        to_engine: EngineRef,
+        /// The engines' names to show, as they were at the time.
+        from_name: String,
+        to_name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_model: Option<String>,
+        /// The start of the account of the chat the next engine was given.
+        summary: String,
+        /// What the person asked the next engine to know or do first.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instructions: Option<String>,
+        /// The next engine can read the whole chat with `pengby_thread_read`.
+        #[serde(default)]
+        thread_read_available: bool,
+    },
     /// A workspace file snapshot captured before a turn's first mutation.
     Snapshot {
         snapshot_id: String,
@@ -652,6 +678,26 @@ pub enum ItemData {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         base_snapshot_id: Option<String>,
     },
+}
+
+/// `tailStartSequence` of a compaction another engine made of its own
+/// conversation. Sequences start at 1, so the chat keeps all its history: the
+/// item only tells that the engine now works from a shorter one.
+pub const ENGINE_COMPACTION: u64 = 0;
+
+impl ItemData {
+    /// Whether this is a compaction of an engine's own conversation (see
+    /// [`ENGINE_COMPACTION`]), which stands for none of the chat's items.
+    #[must_use]
+    pub fn is_engine_compaction(&self) -> bool {
+        matches!(
+            self,
+            Self::Compaction {
+                tail_start_sequence: Some(ENGINE_COMPACTION),
+                ..
+            }
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -828,6 +874,11 @@ pub struct UpdateThreadRequest {
     pub provider: Option<String>,
     pub model: Option<String>,
     pub ultracode: Option<bool>,
+    /// The engine the client believes the chat runs on. Naming another one
+    /// is refused (409) unless both share an account: a chat changes engines
+    /// through `POST /v1/threads/{id}/handoff`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<Box<EngineRef>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
@@ -977,6 +1028,12 @@ pub struct PermissionReply {
     /// For `reject`, what the person said; for `refuse`, why nobody could
     /// answer. Ignored for the allowing answers.
     pub feedback: Option<String>,
+    /// The [`PermissionOptionInfo::id`] picked, when the request listed
+    /// `options`: the engine gets exactly that answer. `decision` says what
+    /// it amounts to, and is all that counts for a request without options
+    /// or an id it does not list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub option_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1577,6 +1634,14 @@ pub struct PendingQuestionInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// The engine that asks, by the name to show; none for Pengby's own
+    /// agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_name: Option<String>,
+    /// What the engine's subagent that asks is working on; none when the
+    /// main agent asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent_title: Option<String>,
 }
 
 /// Process-local child-agent work associated with one parent conversation.
@@ -1914,17 +1979,19 @@ pub enum RefusalReason {
         PermissionOptionKind,
         PermissionOptionInfo,
         EngineListResponse,
+        CreateEngineRequest,
         UpdateEngineRequest,
         ProbeEngineRequest,
         EngineSignInRequest,
         EngineSignInResponse,
+        HandoffMode,
         HandoffThreadRequest,
         HandoffThreadResponse,
         PromoteThreadRequest,
         PromoteThreadResponse,
         RegistryDistributionKind,
         RegistryDistributionInfo,
-        EngineRegistryEntry,
+        RegistryEngineInfo,
         EngineRegistryResponse,
         InstallRegistryEngineRequest,
         InstallRegistryEngineResponse

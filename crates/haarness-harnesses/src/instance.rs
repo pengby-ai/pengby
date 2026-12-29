@@ -128,6 +128,33 @@ impl EngineInstance {
         self.entry.map_or(CUSTOM_DRIVER_ID, |entry| entry.driver_id)
     }
 
+    /// What a person can call it: its id and, for an engine used as it comes,
+    /// the names it is known by. Another account answers to its own id alone,
+    /// so "claude" never reaches it by accident.
+    pub fn names(&self) -> Vec<String> {
+        let known = self
+            .entry
+            .filter(|entry| entry.driver_id == self.id)
+            .map_or(&[][..], |entry| entry.aliases);
+        let mut names = vec![self.id.clone()];
+        for name in known
+            .iter()
+            .map(|name| (*name).to_owned())
+            .chain([self.name.to_lowercase()])
+        {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    }
+
+    /// Whether the settings alone make it exist: a person's own engine, or a
+    /// further account. One Pengby knows can only be switched off.
+    pub fn removable(&self) -> bool {
+        self.entry.is_none_or(|entry| entry.driver_id != self.id)
+    }
+
     pub fn engine_ref(&self) -> EngineRef {
         EngineRef::External {
             instance_id: self.id.clone(),
@@ -203,6 +230,40 @@ impl EngineInstance {
         args: impl IntoIterator<Item = String>,
     ) -> HarnessResult<Launch> {
         self.launch_from(std::env::vars_os(), program, cwd, args)
+    }
+
+    /// The engine's own sign-in on this entry's account, for the person's
+    /// terminal.
+    pub fn sign_in(&self) -> HarnessResult<std::process::Command> {
+        let words = self
+            .entry
+            .map(|entry| entry.auth_command)
+            .filter(|command| !command.is_empty())
+            .ok_or_else(|| HarnessError::Unsupported {
+                engine: self.name.clone(),
+                what: "Pengby does not know how to sign in to it",
+            })?;
+        let program = crate::detect::require_program(self)?;
+        let none = BTreeMap::new();
+        let (plan, account_args) = env::plan(
+            std::env::vars_os(),
+            Account {
+                entry: self.entry,
+                config_dir: self.config.config_dir.as_deref(),
+                env: self.config.env.as_ref().unwrap_or(&none),
+            },
+            &program,
+            haarness_protocol::home_dir().as_deref(),
+        )?;
+        let mut command = std::process::Command::new(program);
+        command
+            .args(account_args)
+            .args(words.split_whitespace().skip(1))
+            .envs(&plan.set);
+        for name in &plan.remove {
+            command.env_remove(name);
+        }
+        Ok(command)
     }
 
     fn launch_from(

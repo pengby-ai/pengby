@@ -2452,6 +2452,8 @@ fn new_item_kinds_render_in_the_transcript() {
             turn_id: None,
             call_id: None,
             created_at: chrono::Utc::now(),
+            engine_name: None,
+            subagent_title: None,
         });
     app.pending_permissions
         .push(haarness_protocol::PendingPermissionInfo {
@@ -9655,6 +9657,8 @@ fn question_hydration_filters_the_current_root_and_preserves_oldest_first() {
             turn_id: None,
             call_id: None,
             created_at: now,
+            engine_name: None,
+            subagent_title: None,
         },
         haarness_protocol::PendingQuestionInfo {
             question_id: "foreign".into(),
@@ -9667,6 +9671,8 @@ fn question_hydration_filters_the_current_root_and_preserves_oldest_first() {
             turn_id: None,
             call_id: None,
             created_at: now - chrono::Duration::seconds(2),
+            engine_name: None,
+            subagent_title: None,
         },
         haarness_protocol::PendingQuestionInfo {
             question_id: "older".into(),
@@ -9679,6 +9685,8 @@ fn question_hydration_filters_the_current_root_and_preserves_oldest_first() {
             turn_id: None,
             call_id: None,
             created_at: now - chrono::Duration::seconds(1),
+            engine_name: None,
+            subagent_title: None,
         },
     ]);
 
@@ -10763,6 +10771,8 @@ async fn a_staged_always_or_a_replaced_question_is_not_clicked() {
         turn_id: None,
         call_id: None,
         created_at: Utc::now(),
+        engine_name: None,
+        subagent_title: None,
     };
     for multiple in [true, false] {
         app.pending_questions = vec![question("q1", multiple)];
@@ -12070,6 +12080,7 @@ fn a_safety_stop_that_ended_the_latest_turn_points_to_undo() {
                 message: words.into(),
                 retryable: false,
                 turn_left_out,
+                reset_at: None,
             },
         )
     };
@@ -12210,6 +12221,7 @@ fn a_rejected_tool_and_a_stopped_turn_read_as_choices_not_failures() {
             message: "operation cancelled".into(),
             retryable: false,
             turn_left_out: false,
+            reset_at: None,
         },
     );
     let app = App::new(
@@ -12952,6 +12964,8 @@ async fn calls_waiting_on_an_approval_do_not_spin() {
         turn_id: Some(turn),
         call_id: None,
         created_at: Utc::now(),
+        engine_name: None,
+        subagent_title: None,
     }];
     app.reduce(status("waiting_question", None), &client)
         .await
@@ -13554,6 +13568,7 @@ fn provider_failure_text_wraps_instead_of_leaking_past_the_chat_pane() {
             message: "Provider rejected the request (cyber_policy): Rephrase the request or use an account authorized for this security work.".into(),
             retryable: false,
             turn_left_out: false,
+            reset_at: None,
         },
     )];
     let app = App::new(thread.clone(), vec![thread], items, vec![], vec![]);
@@ -13646,6 +13661,8 @@ async fn mouse_hover_paints_chrome_but_keeps_transcript_rows_quiet() {
             turn_id: None,
             call_id: None,
             created_at: Utc::now(),
+            engine_name: None,
+            subagent_title: None,
         });
     app.pending_permissions
         .push(haarness_protocol::PendingPermissionInfo {
@@ -16270,6 +16287,8 @@ async fn ctrl_z_suspends_over_the_session_list_an_approval_and_a_question() {
             turn_id: None,
             call_id: None,
             created_at: chrono::Utc::now(),
+            engine_name: None,
+            subagent_title: None,
         });
     app.composer.set_text("my own".into());
     assert!(suspends(&mut app, &client).await);
@@ -17875,6 +17894,8 @@ async fn session_list_leads_with_chats_that_wait_and_keeps_the_cursor_on_its_cha
             turn_id: None,
             call_id: None,
             created_at: now,
+            engine_name: None,
+            subagent_title: None,
         },
         haarness_protocol::PendingQuestionInfo {
             question_id: "current-question".into(),
@@ -17887,6 +17908,8 @@ async fn session_list_leads_with_chats_that_wait_and_keeps_the_cursor_on_its_cha
             turn_id: None,
             call_id: None,
             created_at: now,
+            engine_name: None,
+            subagent_title: None,
         },
     ]);
     app.hydrate_permissions(
@@ -25731,6 +25754,7 @@ async fn undo_without_checkpoints_still_brings_back_a_stopped_request() {
             message: "Stopped by the provider's safety check (refusal).".into(),
             retryable: false,
             turn_left_out: true,
+            reset_at: None,
         },
     ));
     let refused = r#"{"code":"invalid_request","message":"invalid request: snapshots are disabled","retryable":false}"#;
@@ -27479,6 +27503,7 @@ async fn a_request_whose_sender_the_server_could_not_find_is_sent_once_more() {
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await

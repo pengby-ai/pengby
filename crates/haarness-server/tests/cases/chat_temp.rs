@@ -219,6 +219,7 @@ async fn asks_outside(runtime: &AgentRuntime, thread: ThreadId, prompt: &str) {
             PermissionReply {
                 decision: Reply::Reject,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -266,6 +267,7 @@ async fn archive(runtime: &AgentRuntime, thread: ThreadId, archived: bool) {
                 provider: None,
                 model: None,
                 ultracode: None,
+                engine: None,
             },
         )
         .await

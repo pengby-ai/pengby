@@ -147,6 +147,7 @@ async fn fixture_with(provider: Arc<dyn ModelProvider>) -> Fixture {
             workspace: std::env::temp_dir(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await

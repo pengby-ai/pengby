@@ -523,6 +523,7 @@ pub(crate) fn interrupted_report(command: &crate::StrandedCommand) -> Vec<ItemDa
             ),
             retryable: false,
             turn_left_out: false,
+            reset_at: None,
         },
     ]
 }

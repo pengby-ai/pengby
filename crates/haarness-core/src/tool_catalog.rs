@@ -139,9 +139,15 @@ struct Classification {
 fn classify(name: &str) -> Classification {
     let group = if matches!(
         name,
-        "task" | "task_abort" | "agent_switch" | "agent_manage"
+        "task" | "task_abort" | "agent_switch" | "agent_manage" | crate::DELEGATE_TOOL
     ) {
-        ("agents", "Agents", matches!(name, "task"))
+        // Asked for by an engine's name, so its schema, which says which
+        // names those are, must be at hand.
+        (
+            "agents",
+            "Agents",
+            matches!(name, "task" | crate::DELEGATE_TOOL),
+        )
     } else if matches!(name, "todo" | "todowrite" | "todoread" | "question") {
         ("planning", "Planning", true)
     } else if name.starts_with("memory_") {

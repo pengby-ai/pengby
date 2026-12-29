@@ -222,6 +222,7 @@ fn archived() -> haarness_protocol::UpdateThreadRequest {
         provider: None,
         model: None,
         ultracode: None,
+        engine: None,
     }
 }
 
@@ -496,6 +497,7 @@ async fn the_api_refuses_a_folder_outside_the_project_and_says_it_takes_one() {
             workspace: fixture.workspace.clone(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -813,6 +815,7 @@ async fn a_chat_works_in_its_folder_and_a_sibling_s_folder_is_outside() {
             PermissionReply {
                 decision: PermissionReplyDecision::Reject,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -1335,6 +1338,7 @@ async fn served(
             workspace: fixture.workspace.clone(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await

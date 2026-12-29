@@ -488,6 +488,7 @@ impl WorkflowRuntimeAdapter {
                     provider: None,
                     model: None,
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await
@@ -557,6 +558,7 @@ impl WorkflowRuntimeAdapter {
                         provider: Some(provider.clone()),
                         model: Some(model.clone()),
                         ultracode: Some(ultracode),
+                        engine: None,
                     },
                 )
                 .await
@@ -821,6 +823,7 @@ impl WorkflowRuntimeHost for WorkflowRuntimeAdapter {
                         provider: None,
                         model: None,
                         ultracode: None,
+                        engine: None,
                     },
                 )
                 .await
@@ -1973,6 +1976,7 @@ mod tests {
                 haarness_protocol::PermissionReply {
                     decision: haarness_protocol::PermissionReplyDecision::Reject,
                     feedback: None,
+                    option_id: None,
                 },
             )
             .await

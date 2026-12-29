@@ -56,6 +56,7 @@ async fn answer(runtime: &AgentRuntime, id: &str, decision: Reply) {
             PermissionReply {
                 decision,
                 feedback: None,
+                option_id: None,
             },
         )
         .await

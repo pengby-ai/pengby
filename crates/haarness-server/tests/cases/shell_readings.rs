@@ -131,6 +131,7 @@ async fn an_ask_for_a_command_asks_through_an_assignment_and_shows_the_whole_com
             PermissionReply {
                 decision: Reply::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -188,6 +189,7 @@ async fn reply(runtime: &AgentRuntime, id: &str, decision: Reply) {
             PermissionReply {
                 decision,
                 feedback: None,
+                option_id: None,
             },
         )
         .await

@@ -723,6 +723,7 @@ mod tests {
                 message: "Queued input could not be delivered".into(),
                 retryable: true,
                 turn_left_out: false,
+                reset_at: None,
             },
         ] {
             store

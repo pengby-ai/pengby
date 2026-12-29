@@ -259,6 +259,7 @@ async fn still_asks(
             PermissionReply {
                 decision: Reply::Reject,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -334,6 +335,7 @@ async fn a_scheduled_run_refuses_a_request_that_always_asks_instead_of_waiting()
             PermissionReply {
                 decision: Reply::Once,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -411,6 +413,7 @@ async fn a_person_in_a_scheduled_chat_or_its_fork_is_asked() {
                 PermissionReply {
                     decision: Reply::Once,
                     feedback: None,
+                    option_id: None,
                 },
             )
             .await

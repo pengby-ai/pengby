@@ -717,8 +717,9 @@ timeout_ms = 5000
 # order written (tool-wide entries first, then the [permissions.<tool>] tables), except that
 # a "*" key reads first in each.
 # The defaults allow tools, while external directories, secret
-# `.env` reads, agent switches, generated media, repeated identical
-# calls (doom_loop) and websites in your Chrome (browser_site) ask. `edit` governs write, edit, and
+# `.env` reads, agent switches, generated media, work for another engine
+# (delegate_harness), repeated identical calls (doom_loop) and websites in
+# your Chrome (browser_site) ask. `edit` governs write, edit, and
 # apply_patch together; legacy write/apply_patch spellings remain aliases.
 edit = "ask"
 [permissions.external_directory]

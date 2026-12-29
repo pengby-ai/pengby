@@ -1842,6 +1842,7 @@ async fn reliability_an_empty_reply_after_a_person_rejected_the_call_ends_the_tu
             haarness_protocol::PermissionReply {
                 decision: haarness_protocol::PermissionReplyDecision::Reject,
                 feedback: None,
+                option_id: None,
             },
         )
         .await

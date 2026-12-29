@@ -67,6 +67,7 @@ impl Fixture {
                 workspace: std::env::temp_dir(),
                 project_trusted: true,
                 language: None,
+                engines: None,
             },
         )
         .await

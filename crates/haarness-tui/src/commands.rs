@@ -2834,6 +2834,7 @@ impl App {
                                 provider: None,
                                 model: None,
                                 ultracode: None,
+                                engine: None,
                             },
                         )
                         .await?;
@@ -3773,6 +3774,7 @@ impl App {
                         provider: None,
                         model: None,
                         ultracode: Some(false),
+                        engine: None,
                     },
                 )
                 .await?;
@@ -3792,6 +3794,7 @@ impl App {
                     provider: None,
                     model: None,
                     ultracode: Some(enabled),
+                    engine: None,
                 },
             )
             .await?;
@@ -3900,6 +3903,7 @@ impl App {
                 provider: None,
                 model: None,
                 ultracode: None,
+                engine: None,
             };
             if let Ok(thread) = client.update_thread(self.thread.id, request).await {
                 if let Some(listed) = self.threads.iter_mut().find(|t| t.id == thread.id) {
@@ -4879,6 +4883,7 @@ impl App {
                             provider: None,
                             model: None,
                             ultracode: None,
+                            engine: None,
                         },
                     )
                     .await?;
@@ -4914,6 +4919,7 @@ impl App {
                         provider: None,
                         model: None,
                         ultracode: None,
+                        engine: None,
                     },
                 )
                 .await?;
@@ -5066,6 +5072,7 @@ impl App {
                     provider: None,
                     model: None,
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await?;
@@ -5210,6 +5217,7 @@ impl App {
                     provider: Some(provider.into()),
                     model: Some(model.into()),
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await?;
@@ -5241,6 +5249,7 @@ impl App {
                     provider: None,
                     model: None,
                     ultracode: None,
+                    engine: None,
                 },
             )
             .await?;
@@ -5571,6 +5580,7 @@ pub(crate) async fn archive_untouched(
         provider: None,
         model: None,
         ultracode: None,
+        engine: None,
     };
     let archive = client.update_thread(id, request);
     if matches!(tokio::time::timeout(patience, archive).await, Ok(Ok(_))) {

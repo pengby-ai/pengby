@@ -18,7 +18,8 @@ included. Both packages can be built, packed and installed locally.
 - **Every registered native operation:** chats/turns, steering and the queue,
   side questions, commands, goals, loops, background work, permissions/questions,
   MCP, plugins, skills, workspaces, Git review, project files and previews, PTYs,
-  workflows, browser hosts, remote host routes, profile archives, analytics and shutdown.
+  workflows, browser hosts, other coding agents as engines and handoffs, remote host
+  routes, profile archives, analytics and shutdown.
 - Explicit owned local-server helpers, remote-safe attachments, `chat()`, a
   streamed side question (`btwStream` / `btw_stream`) and `workspace(id)` for a
   project behind a host gateway.

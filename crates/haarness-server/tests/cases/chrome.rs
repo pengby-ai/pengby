@@ -184,6 +184,7 @@ async fn answer(runtime: &AgentRuntime, id: &str, decision: Reply) {
             PermissionReply {
                 decision,
                 feedback: None,
+                option_id: None,
             },
         )
         .await
@@ -691,6 +692,7 @@ async fn a_published_chat_cannot_answer_chrome_sites() {
             workspace: fixture.workspace.0.clone(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
     )
     .await
@@ -871,6 +873,7 @@ async fn chrome_server(access: haarness_server::auth::ServerAccess) -> Server {
             workspace: workspace.0.clone(),
             project_trusted: false,
             language: None,
+            engines: None,
         },
         None,
         access,

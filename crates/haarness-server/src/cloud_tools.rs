@@ -559,6 +559,7 @@ mod tests {
                     PermissionReply {
                         decision: reply,
                         feedback: None,
+                        option_id: None,
                     },
                 )
                 .await

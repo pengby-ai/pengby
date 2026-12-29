@@ -300,6 +300,13 @@ struct ActiveTurn {
     /// reads (and delegations) run together, so the first call without a
     /// result is not the only one that began.
     started_calls: Mutex<HashSet<String>>,
+    /// Woken when a message for this turn is stored. Pengby's own agent
+    /// reads such messages between its rounds; an engine is handed them
+    /// while it works.
+    steered: Notify,
+    /// Whether the turn can read a message sent while it works. On an engine
+    /// that cannot, the message waits in the queue instead.
+    takes_steers: bool,
 }
 
 /// Model-facing prompt for the turn that answers steering the user sent
@@ -507,6 +514,36 @@ struct BackgroundTask {
     handed_off: AtomicBool,
     delivered: AtomicBool,
     delivery_done: Notify,
+}
+
+/// How a child agent's run stands when the call that started it returns.
+struct ChildResult {
+    task: Arc<BackgroundTask>,
+    info: BackgroundTaskInfo,
+    /// `completed`, `cancelled`, or `running` in the background.
+    state: &'static str,
+    text: String,
+}
+
+impl ChildResult {
+    fn of(
+        task: &Arc<BackgroundTask>,
+        info: BackgroundTaskInfo,
+        state: &'static str,
+        text: &str,
+    ) -> Self {
+        Self {
+            task: Arc::clone(task),
+            info,
+            state,
+            text: text.to_owned(),
+        }
+    }
+
+    /// The result as the model that called `task` reads it.
+    fn envelope(&self) -> String {
+        self.task.envelope(&self.info, self.state, &self.text)
+    }
 }
 
 impl BackgroundTask {
@@ -907,6 +944,12 @@ impl Drop for RoundTasks {
             }
         }
     }
+}
+
+/// Whether calls of `name` hand work to another agent: a round starts them
+/// all together.
+fn delegates(name: &str) -> bool {
+    name == "task" || name == crate::DELEGATE_TOOL
 }
 
 fn unconsumed_queued(items: &[Item], turn_id: TurnId) -> Vec<ItemId> {
@@ -3692,6 +3735,9 @@ pub struct AgentRuntime {
     /// Stores of the chats that work in a folder of their own: each such
     /// folder is checkpointed by itself instead of the project folder.
     folder_snapshots: Option<Arc<dyn crate::SnapshotFolders>>,
+    /// The engines of other vendors that chats here may run on. None where
+    /// only Pengby's own agent works, as in a cloud workspace.
+    engines: Option<Arc<dyn crate::ExternalEnginePort>>,
     /// Held while a new chat's folder is chosen and the chat stored, so two
     /// chats asking for one folder at once get two.
     folder_choice: Arc<AsyncMutex<()>>,
@@ -3932,6 +3978,7 @@ impl AgentRuntime {
             request_ceilings: Arc::default(),
             snapshots: None,
             folder_snapshots: None,
+            engines: None,
             folder_choice: Arc::new(AsyncMutex::new(())),
             chat_home: false,
             restore_gate: Arc::new(AsyncMutex::new(())),
@@ -3967,6 +4014,13 @@ impl AgentRuntime {
     #[must_use]
     pub fn with_folder_snapshots(mut self, folders: Arc<dyn crate::SnapshotFolders>) -> Self {
         self.folder_snapshots = Some(folders);
+        self
+    }
+
+    /// Let chats run on the engines `port` reaches.
+    #[must_use]
+    pub fn with_engines(mut self, port: Arc<dyn crate::ExternalEnginePort>) -> Self {
+        self.engines = Some(port);
         self
     }
 
@@ -4832,7 +4886,14 @@ impl AgentRuntime {
                 turn: Some(turn),
             });
         }
-        if request.delivery == haarness_protocol::InputDelivery::Queue {
+        // A message for an engine that reads none while it works waits for
+        // the turn to end, as a queued one does.
+        let waits = !request.synthetic
+            && self
+                .active
+                .get(&thread_id)
+                .is_some_and(|active| !active.takes_steers);
+        if waits || request.delivery == haarness_protocol::InputDelivery::Queue {
             return self.defer_input(thread_id, request).await;
         }
         let tools = request
@@ -5097,6 +5158,12 @@ impl AgentRuntime {
                         }
                         continue;
                     }
+                    // Its engine reads nothing while it works: the message
+                    // stays in the queue, and runs when the turn ends.
+                    if !active.takes_steers {
+                        drop(accepting);
+                        return self.input_queue(id).await;
+                    }
                     if let Some(item) = self
                         .repository
                         .promote_input(id, active.id, Some((key, revision)))
@@ -5112,6 +5179,7 @@ impl AgentRuntime {
                             Some(item.id),
                             json!(item),
                         );
+                        active.steered.notify_one();
                     }
                     return self.publish_input_queue(id).await;
                 }
@@ -5304,6 +5372,11 @@ impl AgentRuntime {
             Some(item.id),
             json!({"itemId": item.id, "turnId": turn_id, "synthetic": request.synthetic}),
         );
+        if let Some(active) = self.active.get(&thread.id)
+            && active.id == turn_id
+        {
+            active.steered.notify_one();
+        }
         Ok(QueueInputResponse {
             queued: true,
             item: Some(item),
@@ -5329,7 +5402,9 @@ impl AgentRuntime {
             }
         }
         let components = self.components();
-        if request.agent.is_none() {
+        // A chat on an engine takes its provider and model from there.
+        let on_engine = self.place_new_thread(&mut request)?;
+        if request.agent.is_none() && !on_engine {
             request.agent.clone_from(&components.config.default_agent);
         }
         if let Some(agent) = request.agent.as_deref()
@@ -5420,6 +5495,7 @@ impl AgentRuntime {
             (result, _) => result?,
         };
         drop(folder_choice);
+        let thread = self.described(thread);
         self.publish_created_thread(&thread).await;
         if thread.schedule.is_some() {
             self.run_stances.scheduled.insert(thread.id, ());
@@ -5460,14 +5536,19 @@ impl AgentRuntime {
             Some(root),
             None,
             None,
-            json!(thread),
+            json!(self.described(thread.clone())),
         );
     }
     pub async fn list_threads(&self, archived: bool) -> CoreResult<Vec<Thread>> {
-        self.repository.list_threads(archived).await
+        let threads = self.repository.list_threads(archived).await?;
+        Ok(threads
+            .into_iter()
+            .map(|thread| self.described(thread))
+            .collect())
     }
     pub async fn get_thread(&self, id: ThreadId) -> CoreResult<Thread> {
-        self.repository.get_thread(id).await
+        let thread = self.repository.get_thread(id).await?;
+        Ok(self.described(thread))
     }
     pub async fn export_session_archive(
         &self,
@@ -5543,9 +5624,10 @@ impl AgentRuntime {
             }
             request.title = Some(title);
         }
-        let archiving =
-            request.archived == Some(true) && !self.repository.get_thread(id).await?.archived;
-        let thread = self.repository.update_thread(id, request).await?;
+        let before = self.repository.get_thread(id).await?;
+        self.settle_update(&before, &mut request)?;
+        let archiving = request.archived == Some(true) && !before.archived;
+        let thread = self.described(self.repository.update_thread(id, request).await?);
         let root = self.resolve_root(&thread).await;
         self.events.publish_scoped(
             "thread.updated",
@@ -5556,6 +5638,10 @@ impl AgentRuntime {
             json!(thread),
         );
         if archiving && thread.archived {
+            // Its engine need not stay open; the session is there to resume.
+            if let Some(port) = &self.engines {
+                port.release(id).await;
+            }
             // An archived chat's commands stop, untold.
             if let Ok(threads) = self.thread_tree_ids(id).await {
                 self.stop_commands_of(
@@ -5631,11 +5717,15 @@ impl AgentRuntime {
             .request_ceilings
             .get(&thread.provider, &thread.model)
             .context_window(stated_window(model_metadata(&models, &thread.model)));
-        Ok(ContextUsage {
+        let measured = ContextUsage {
             estimate: tokens::context(&items, Tokenizer::for_model(&thread.model)),
             window,
             compact_at: self.compaction_input_limit_for(&thread.provider, &thread.model),
-        })
+        };
+        if engine_threads::engine_of(&thread).is_some() {
+            return self.engine_context(&thread, measured).await;
+        }
+        Ok(measured)
     }
     /// Current task-list state. During a pending revert this intentionally
     /// reads the last todo snapshot at the revert boundary, while the full
@@ -5690,7 +5780,8 @@ impl AgentRuntime {
                 "this side chat's earlier questions and answers are larger than 1 MiB; start a new side chat".into(),
             ));
         }
-        self.repository.get_thread(thread_id).await.map(|_| ())
+        let thread = self.repository.get_thread(thread_id).await?;
+        self.native_only(&thread, "Side questions work")
     }
 
     /// [`Self::btw`], telling `progress` the answer as it is written: `delta`
@@ -6373,6 +6464,7 @@ impl AgentRuntime {
                                 message: notice,
                                 retryable: false,
                                 turn_left_out: false,
+                                reset_at: None,
                             },
                         ],
                     )
@@ -6742,6 +6834,11 @@ impl AgentRuntime {
         id: ThreadId,
         request: haarness_protocol::CompactRequest,
     ) -> CoreResult<haarness_protocol::Item> {
+        // An engine writes its own summary, of a conversation only it has.
+        let thread = self.repository.get_thread(id).await?;
+        if engine_threads::engine_of(&thread).is_some() {
+            return self.compact_with_llm(id).await;
+        }
         // Share the same admission boundary as start_turn. Once the active
         // check succeeds, no turn can persist a prompt before the Compaction
         // item commits; a turn already in progress is rejected instead of
@@ -6820,6 +6917,9 @@ impl AgentRuntime {
             let items = self.repository.list_items(id, None).await?;
             (thread, items)
         };
+        if engine_threads::engine_of(&thread).is_some() {
+            return self.compact_on_engine(thread, stop).await;
+        }
         let provider = self
             .components()
             .providers
@@ -6935,8 +7035,12 @@ impl AgentRuntime {
             .map(|title| haarness_protocol::clean_chat_title(&title))
             .filter(|title| !title.is_empty());
         let fork = self.repository.fork_thread(id, title, limit).await?;
+        if let Err(error) = self.copy_engine_session(&thread, &fork, limit).await {
+            // The fork's engine is told of the chat instead.
+            warn!(%error, thread = %fork.id, "could not note the engine session a fork starts from");
+        }
         self.publish_created_thread(&fork).await;
-        Ok(fork)
+        Ok(self.described(fork))
     }
 
     /// Fork at a semantic user-message boundary. The legacy inclusive sequence
@@ -7002,7 +7106,9 @@ impl AgentRuntime {
                 "cannot revert while a turn is running".into(),
             ));
         }
-        let thread = self.repository.get_thread(id).await?;
+        let thread = self.reading_thread(id).await?;
+        let folder = self.thread_workspace(&thread, FolderAccess::Read).await?;
+        self.folder_is_free(&thread, &folder).await?;
         let mut items = self.repository.list_items(id, None).await?;
         let limit = sequence.unwrap_or(u64::MAX);
         let current_boundary = thread.revert.as_ref().map(|state| state.sequence);
@@ -7140,9 +7246,22 @@ impl AgentRuntime {
             } else {
                 (after, snapshots.capture(id).await?.id)
             };
-            let restored = snapshots
-                .restore_step(&backup_id, &expected, &before, crate::UndoStep::Undo)
+            // The engine's conversation first: should it not follow, no file
+            // has changed yet.
+            self.rewind_engine(&thread, &items, boundary, current_boundary)
                 .await?;
+            let restored = match snapshots
+                .restore_step(&backup_id, &expected, &before, crate::UndoStep::Undo)
+                .await
+            {
+                Ok(restored) => restored,
+                Err(error) => {
+                    // The files stayed, so the turns the engine let go of
+                    // are the chat's still: it is told of them anew.
+                    self.forget_after_redo(&thread).await;
+                    return Err(error);
+                }
+            };
             let plan = match planned
                 .filter(|plan| plan.boundary == boundary && plan.until == current_boundary)
             {
@@ -7164,6 +7283,7 @@ impl AgentRuntime {
                 )
                 .await
             {
+                self.forget_after_redo(&thread).await;
                 let compensation = snapshots
                     .restore_step(&backup_id, &before, &expected, crate::UndoStep::PutBack)
                     .await;
@@ -7212,6 +7332,8 @@ impl AgentRuntime {
                 .max()
                 .map_or(legacy.0.saturating_sub(1), |user| user.saturating_sub(1));
             let backup = snapshots.capture(id).await?;
+            self.rewind_engine(&thread, &items, boundary, current_boundary)
+                .await?;
             snapshots.restore(&legacy.1).await?;
             if let Err(error) = self
                 .repository
@@ -7233,7 +7355,7 @@ impl AgentRuntime {
             None,
             json!({"threadId": id, "todos": todos}),
         );
-        let thread = self.repository.get_thread(id).await?;
+        let thread = self.get_thread(id).await?;
         self.events.publish_scoped(
             "thread.updated",
             Some(id),
@@ -7257,10 +7379,13 @@ impl AgentRuntime {
             ));
         }
         let snapshots = &self.undo_snapshots(id, FolderAccess::Write).await?;
-        let thread = self.repository.get_thread(id).await?;
+        let thread = self.reading_thread(id).await?;
+        let folder = self.thread_workspace(&thread, FolderAccess::Read).await?;
+        self.folder_is_free(&thread, &folder).await?;
         let root = self.resolve_root(&thread).await;
         let state = thread
             .revert
+            .clone()
             .ok_or_else(|| CoreError::Invalid("thread is not reverted".into()))?;
         let items = self.repository.list_items(id, None).await?;
         let mut pairs = items
@@ -7302,6 +7427,7 @@ impl AgentRuntime {
             snapshots.restore(&desired).await?;
             crate::DeltaRestore::default()
         };
+        self.forget_after_redo(&thread).await;
         let todo_boundary = next_state.as_ref().map(|(boundary, _, _)| *boundary);
         let todos = latest_todos(&items, todo_boundary);
         // A step forward that could not bring a large file to its
@@ -7351,7 +7477,7 @@ impl AgentRuntime {
             None,
             json!({"threadId": id, "todos": todos}),
         );
-        let thread = self.repository.get_thread(id).await?;
+        let thread = self.get_thread(id).await?;
         self.events.publish_scoped(
             "thread.updated",
             Some(id),
@@ -8052,6 +8178,7 @@ impl AgentRuntime {
                     own_call: !agent_work,
                     hook_asked: hook_asks,
                     hook_reason: hook_reason.clone(),
+                    engine: None,
                 },
             );
             drop(approval_gate);
@@ -8406,6 +8533,14 @@ impl AgentRuntime {
             .permissions
             .remove_if(id, |_, pending| pending.announced)
             .ok_or_else(|| CoreError::NotFound(format!("permission {id}")))?;
+        // An engine's request is answered to the engine. A no may be to one
+        // step of its work, so it ends no other request.
+        if let Some(ask) = &pending.engine {
+            let resolution = ask.resolution(reply);
+            self.publish_permission_resolved(id, &pending, resolution.allowed);
+            let _ = pending.sender.send(resolution);
+            return Ok(());
+        }
         // What only a person may approve lasts for this chat at most: the
         // folder and repository choices act as "Allow in this chat", and only
         // its chat-scoped site rules are remembered.
@@ -8553,6 +8688,8 @@ impl AgentRuntime {
                 AnsweredBy::Person
             },
             once,
+            always: false,
+            choice: None,
         });
         Ok(())
     }
@@ -8793,7 +8930,13 @@ impl AgentRuntime {
         id: ThreadId,
         action: GoalActionRequest,
     ) -> CoreResult<GoalActionResponse> {
-        self.repository.get_thread(id).await?;
+        let thread = self.repository.get_thread(id).await?;
+        if matches!(
+            action,
+            GoalActionRequest::Set { .. } | GoalActionRequest::Resume
+        ) {
+            self.native_only(&thread, "Goals work")?;
+        }
         let action = match action {
             GoalActionRequest::Set {
                 goal,
@@ -9210,12 +9353,18 @@ impl AgentRuntime {
                 .await?;
         }
         self.apply_chat_turn_settings(thread_id, &mut request).await;
+        let target = self.repository.get_thread(thread_id).await?;
+        self.settle_turn(&target, &mut request)?;
+        // An engine's models are its own: no definition chooses one for it,
+        // and Pengby's ways of working do not apply.
+        let on_engine = engine_threads::engine_of(&target).is_some();
         let components = self.components();
         // A standalone `ultracode` in the user's current request is a one-turn
         // orchestration signal, without mutating the durable
         // session preference. Detect it before custom-command expansion so a
         // command template cannot activate Ultracode accidentally.
-        let keyword_ultracode = !request.synthetic && detects_ultracode_keyword(&request.text);
+        let keyword_ultracode =
+            !on_engine && !request.synthetic && detects_ultracode_keyword(&request.text);
         let mut prepared_command = None;
         // The store keeps the line a command was typed as; the runner
         // expands the command itself, so it no longer travels on `request`.
@@ -9235,10 +9384,10 @@ impl AgentRuntime {
             }
             // Keep the caller's arguments until the runner prepares the definition.
             prepared_command = Some(command.clone());
-            if request.agent.is_none() && !command.execution.fork {
+            if request.agent.is_none() && !command.execution.fork && !on_engine {
                 request.agent.clone_from(&command.agent);
             }
-            if request.model.is_none() {
+            if request.model.is_none() && !on_engine {
                 if !command.execution.fork {
                     if let Some(model) = &command.model {
                         if let Some((provider, model)) = resolve_definition_model(
@@ -9262,6 +9411,7 @@ impl AgentRuntime {
             id,
         });
         if request.model.is_none()
+            && !on_engine
             && let Some(model) = requested_agent
                 .as_ref()
                 .and_then(|agent| agent.custom.as_ref())
@@ -9450,6 +9600,8 @@ impl AgentRuntime {
             answer_steer: AtomicBool::new(false),
             agent: agent.clone(),
             started_calls: Mutex::new(HashSet::new()),
+            steered: Notify::new(),
+            takes_steers: self.takes_steers(&thread),
         });
         self.active.insert(thread_id, active.clone());
         // A shutdown that began after the check above may not have found
@@ -9535,6 +9687,7 @@ impl AgentRuntime {
                         message: message.clone(),
                         retryable: true,
                         turn_left_out: false,
+                        reset_at: None,
                     },
                 )
                 .await
@@ -9625,6 +9778,7 @@ impl AgentRuntime {
             runtime_workspace: self.workspace.clone(),
             runtime_snapshots: self.snapshots.clone(),
             folder_snapshots: self.folder_snapshots.clone(),
+            engines: self.engines.clone(),
             folder_choice: self.folder_choice.clone(),
             chat_home: self.chat_home,
             permissions: self.permissions.clone(),
@@ -9645,6 +9799,7 @@ impl AgentRuntime {
             output_schema,
             workflow_agent: self.run_stances.workflow_agents.contains_key(&thread_id),
             progress: Mutex::new(TaskProgress::default()),
+            engine_progress: Arc::default(),
             last_round: Mutex::new(None),
             status: Mutex::new(StatusState::default()),
             project_context: components.project_context.clone(),
@@ -10064,6 +10219,7 @@ impl AgentRuntime {
                         message: message.clone(),
                         retryable: true,
                         turn_left_out: false,
+                        reset_at: None,
                     },
                 )
                 .await
@@ -10147,6 +10303,9 @@ struct RunnerTask {
     runtime_workspace: PathBuf,
     runtime_snapshots: Option<Arc<dyn crate::SnapshotStore>>,
     folder_snapshots: Option<Arc<dyn crate::SnapshotFolders>>,
+    engines: Option<Arc<dyn crate::ExternalEnginePort>>,
+    /// What a turn on an engine tells about itself while it runs.
+    engine_progress: Arc<Mutex<external::EngineProgress>>,
     folder_choice: Arc<AsyncMutex<()>>,
     chat_home: bool,
     permissions: Arc<DashMap<String, PendingPermission>>,
@@ -10632,6 +10791,9 @@ struct PendingPermission {
     hook_asked: bool,
     /// Why the hook asked, as it said it.
     hook_reason: Option<String>,
+    /// Set when an engine asks: the answer is the engine's to act on, so it
+    /// makes no rule here and answers no other request.
+    engine: Option<external::EngineAsk>,
 }
 
 /// Where Auto's reviewer is with a waiting request.
@@ -10748,6 +10910,9 @@ struct PendingQuestion {
     call_id: String,
     created_at: DateTime<Utc>,
     sender: oneshot::Sender<String>,
+    /// The engine that asks; none for Pengby's own agent.
+    engine_name: Option<String>,
+    subagent_title: Option<String>,
 }
 
 impl PendingQuestion {
@@ -10763,6 +10928,8 @@ impl PendingQuestion {
             turn_id: Some(self.turn_id),
             call_id: Some(self.call_id.clone()),
             created_at: self.created_at,
+            engine_name: self.engine_name.clone(),
+            subagent_title: self.subagent_title.clone(),
         }
     }
 
@@ -10781,22 +10948,29 @@ impl PendingQuestion {
     }
 
     fn publish_requested(&self, events: &EventBus, id: &str) {
+        let mut payload = json!({
+            "questionId": id,
+            "prompt": self.prompt,
+            "choices": self.choices,
+            "multiple": self.multiple,
+            "custom": self.custom,
+            "threadId": self.thread_id,
+            "rootThreadId": self.root_thread_id,
+            "callId": self.call_id,
+        });
+        if let Some(name) = &self.engine_name {
+            payload["engineName"] = json!(name);
+        }
+        if let Some(title) = &self.subagent_title {
+            payload["subagentTitle"] = json!(title);
+        }
         events.publish_scoped(
             "question.requested",
             Some(self.thread_id),
             Some(self.root_thread_id),
             Some(self.turn_id),
             None,
-            json!({
-                "questionId": id,
-                "prompt": self.prompt,
-                "choices": self.choices,
-                "multiple": self.multiple,
-                "custom": self.custom,
-                "threadId": self.thread_id,
-                "rootThreadId": self.root_thread_id,
-                "callId": self.call_id,
-            }),
+            payload,
         );
     }
 }
@@ -11306,10 +11480,20 @@ impl PendingPermission {
             // hook asked too.
             hook_asked: self.hook_asked && !self.forced,
             hook_reason: self.hook_reason.clone(),
-            engine_name: None,
-            override_reason: None,
-            options: Vec::new(),
-            subagent_title: None,
+            engine_name: self.engine.as_ref().map(|ask| ask.engine_name.clone()),
+            override_reason: self
+                .engine
+                .as_ref()
+                .and_then(|ask| ask.override_reason.clone()),
+            options: self
+                .engine
+                .as_ref()
+                .map(|ask| ask.options.clone())
+                .unwrap_or_default(),
+            subagent_title: self
+                .engine
+                .as_ref()
+                .and_then(|ask| ask.subagent_title.clone()),
         }
     }
 
@@ -11317,6 +11501,9 @@ impl PendingPermission {
     /// one a hook asked about, which asks again (a Chrome site's Always, for
     /// this chat, stays).
     fn offers_always(&self) -> bool {
+        if let Some(ask) = &self.engine {
+            return ask.offers_always();
+        }
         !self.forced && (!self.explicit_operations.is_empty() || !self.hook_asked)
     }
     /// Every asked pattern is covered by some rule in `rules`. A line that
@@ -11324,7 +11511,8 @@ impl PendingPermission {
     /// `AskPlan::exact_rules`), by equality: another card's `bash:cat *`
     /// does not release a `cat` of another `.env`.
     fn covered_by(&self, rules: &[PermissionRule]) -> bool {
-        !self.forced
+        self.engine.is_none()
+            && !self.forced
             && !self.hook_asked
             && self.exact_rules.iter().all(|exact| {
                 rules.iter().any(|rule| {
@@ -11503,6 +11691,11 @@ struct PermissionResolution {
     /// through again without a card. Never set by Auto's reviewer, a
     /// refusal or a release.
     once: bool,
+    /// A person chose Always for an engine's request: the engine remembers
+    /// it, not Pengby.
+    always: bool,
+    /// The one of an engine's own answers a person picked, by its id.
+    choice: Option<String>,
 }
 
 impl PermissionResolution {
@@ -11513,6 +11706,8 @@ impl PermissionResolution {
             review: None,
             answered_by: AnsweredBy::Person,
             once: false,
+            always: false,
+            choice: None,
         }
     }
 
@@ -11523,6 +11718,8 @@ impl PermissionResolution {
             review: None,
             answered_by: AnsweredBy::Person,
             once: false,
+            always: false,
+            choice: None,
         }
     }
 
@@ -11608,6 +11805,9 @@ impl RunnerTask {
 
     /// The transcript's words for a failure of this turn, naming its provider.
     fn visible_error(&self, error: &CoreError) -> String {
+        if let Some(words) = self.engine_failure(error) {
+            return words;
+        }
         let info = self
             .providers
             .get(&self.turn.provider)
@@ -11672,10 +11872,73 @@ impl RunnerTask {
     /// nowhere.
     async fn run_contained(self: Arc<Self>) -> CoreResult<()> {
         use futures::FutureExt as _;
-        std::panic::AssertUnwindSafe(self.run_inner())
+        let turn = match self.executor()? {
+            external::TurnExecutor::Native => self.run_inner(),
+            external::TurnExecutor::External(seat) => self.run_external(*seat).boxed(),
+        };
+        std::panic::AssertUnwindSafe(turn)
             .catch_unwind()
             .await
             .unwrap_or_else(|panic| Err(turn_panicked(panic.as_ref())))
+    }
+
+    /// Ends the turn as done, whoever ran it. `accepting` is the gate a
+    /// message for the turn passes, still held since the turn was found to
+    /// have nothing left to read.
+    async fn complete_turn(
+        &self,
+        active: &ActiveTurn,
+        mut accepting: tokio::sync::MutexGuard<'_, bool>,
+    ) -> CoreResult<()> {
+        *accepting = false;
+        self.complete_snapshot().await?;
+        self.set_status("done", None);
+        if self.depth == 0 {
+            if let Some(hooks) = &self.hooks {
+                let call = self.hook_call(None);
+                let detail = json!({
+                    "turnId": self.turn.id,
+                    "agent": self.turn.agent,
+                    "provider": self.turn.provider,
+                    "model": self.turn.model,
+                    "finishReason": "stop",
+                });
+                tokio::select! {
+                    biased;
+                    () = self.cancel.cancelled() => return Err(CoreError::Cancelled),
+                    () = hooks.turn_end(&call, self.turn.id, &detail) => {}
+                }
+                let hooks = Arc::clone(hooks);
+                tokio::spawn(async move {
+                    hooks
+                        .notification(&call, "turn_completed", "Session completed")
+                        .await;
+                });
+            }
+        }
+        tracing::info!(
+            thread = %self.thread.id,
+            turn = %self.turn.id,
+            depth = self.depth,
+            "turn completed"
+        );
+        let turn = self
+            .repository
+            .set_turn_status(self.turn.id, TurnStatus::Completed, None)
+            .await?;
+        self.events.publish_scoped(
+            "turn.finished",
+            Some(self.thread.id),
+            Some(self.root_thread_id),
+            Some(self.turn.id),
+            None,
+            finished_payload(&turn, self.background_results_owed()),
+        );
+        self.active
+            .remove_if(&self.thread.id, |_, current| current.id == self.turn.id);
+        active.changed.notify_waiters();
+        drop(accepting);
+        Ok(())
     }
 
     async fn run_with_cleanup(self: Arc<Self>) -> CoreResult<()> {
@@ -11706,7 +11969,9 @@ impl RunnerTask {
                     CoreError::Cancelled | CoreError::ProviderBlocked(_)
                 ) && !is_provider_usage_limit(error_value)
             });
-            if retryable && self.has_unconsumed_queued().await {
+            // An engine keeps its session and may have worked for long: what
+            // it did not read is asked for again rather than sent by itself.
+            if retryable && !self.runs_on_engine() && self.has_unconsumed_queued().await {
                 let failed = result.as_ref().err().cloned();
                 result = Arc::clone(&self).run_contained().await;
                 // The calls the retry left open, or the first run's when
@@ -11839,6 +12104,7 @@ impl RunnerTask {
             if turn_left_out {
                 self.leave_note_of_changes().await;
             }
+            let reset_at = self.engine_progress.lock().reset_at;
             // Terminal failures are transcript items too: publish the durable
             // item before turn.finished so attached clients see the error live.
             let _ = self
@@ -11846,6 +12112,7 @@ impl RunnerTask {
                     message: message.clone(),
                     retryable: stop_reason.is_some(),
                     turn_left_out,
+                    reset_at,
                 })
                 .await;
             self.set_status("done", None);
@@ -12117,6 +12384,7 @@ impl RunnerTask {
                 ),
                 retryable: true,
                 turn_left_out: false,
+                reset_at: None,
             })
             .await;
         false
@@ -12588,21 +12856,23 @@ impl RunnerTask {
                 progress.started_at,
             )
         };
+        let mut payload = json!({
+            "callId": parent.call_id,
+            "childThreadId": self.thread.id,
+            "childTurnId": self.turn.id,
+            "state": state,
+            "toolCalls": tool_calls,
+            "lastTool": last_tool,
+            "startedAt": started_at,
+        });
+        self.engine_progress.lock().tell(&mut payload, started_at);
         self.events.publish_scoped(
             "task.updated",
             Some(parent.thread_id),
             Some(self.root_thread_id),
             Some(parent.turn_id),
             None,
-            json!({
-                "callId": parent.call_id,
-                "childThreadId": self.thread.id,
-                "childTurnId": self.turn.id,
-                "state": state,
-                "toolCalls": tool_calls,
-                "lastTool": last_tool,
-                "startedAt": started_at,
-            }),
+            payload,
         );
     }
 
@@ -14260,55 +14530,7 @@ impl RunnerTask {
                     // queue_input. A concurrent message now either appears in
                     // the snapshot above or observes `false` and starts a new
                     // turn after this one is completed.
-                    *accepting = false;
-                    self.complete_snapshot().await?;
-                    self.set_status("done", None);
-                    if self.depth == 0 {
-                        if let Some(hooks) = &self.hooks {
-                            let call = self.hook_call(None);
-                            let detail = json!({
-                                "turnId": self.turn.id,
-                                "agent": self.turn.agent,
-                                "provider": self.turn.provider,
-                                "model": self.turn.model,
-                                "finishReason": "stop",
-                            });
-                            tokio::select! {
-                                biased;
-                                () = self.cancel.cancelled() => return Err(CoreError::Cancelled),
-                                () = hooks.turn_end(&call, self.turn.id, &detail) => {}
-                            }
-                            let hooks = Arc::clone(hooks);
-                            tokio::spawn(async move {
-                                hooks
-                                    .notification(&call, "turn_completed", "Session completed")
-                                    .await;
-                            });
-                        }
-                    }
-                    tracing::info!(
-                        thread = %self.thread.id,
-                        turn = %self.turn.id,
-                        depth = self.depth,
-                        "turn completed"
-                    );
-                    let turn = self
-                        .repository
-                        .set_turn_status(self.turn.id, TurnStatus::Completed, None)
-                        .await?;
-                    self.events.publish_scoped(
-                        "turn.finished",
-                        Some(self.thread.id),
-                        Some(self.root_thread_id),
-                        Some(self.turn.id),
-                        None,
-                        finished_payload(&turn, self.background_results_owed()),
-                    );
-                    self.active
-                        .remove_if(&self.thread.id, |_, current| current.id == self.turn.id);
-                    active.changed.notify_waiters();
-                    drop(accepting);
-                    return Ok(());
+                    return self.complete_turn(&active, accepting).await;
                 }
                 tool_rounds = tool_rounds.saturating_add(1);
                 unexplained_failure = false;
@@ -14317,12 +14539,13 @@ impl RunnerTask {
                 // groups; mutations remain ordering barriers. Persist results in
                 // provider call order even when observations finish out of order.
                 let mut task_handles = RoundTasks::default();
-                if calls.iter().any(|(_, name, _)| name == "task") {
+                if calls.iter().any(|(_, name, _)| delegates(name)) {
                     self.set_status("child_tasks", None);
                 }
                 for (index, (call_id, name, arguments)) in calls.iter().enumerate() {
-                    if name == "task" {
+                    if delegates(name) {
                         let this = Arc::clone(&self);
+                        let name = name.clone();
                         let call_id = call_id.clone();
                         let arguments = arguments.clone();
                         let agent = agent.to_owned();
@@ -14334,7 +14557,7 @@ impl RunnerTask {
                             tokio::spawn(
                                 ROUND_ABANDONED
                                     .scope(abandoned, async move {
-                                        this.execute_call(&agent, &call_id, "task", arguments).await
+                                        this.execute_call(&agent, &call_id, &name, arguments).await
                                     })
                                     .in_current_span(),
                             ),
@@ -14458,7 +14681,7 @@ impl RunnerTask {
                             .await?;
                         }
                     }
-                    if name == "task" {
+                    if delegates(&name) {
                         self.release_task_delivery(&call_id);
                     }
                     // A command it started (in a batch or a code block too)
@@ -14695,7 +14918,10 @@ impl RunnerTask {
             .into_iter()
             .filter(|tool| {
                 self.tool_enabled(&tool.name)
-                    && !(self.depth >= self.config.execution.subagent_depth && tool.name == "task")
+                    && !(self.depth >= self.config.execution.subagent_depth
+                        && delegates(&tool.name))
+                    && (tool.name != crate::DELEGATE_TOOL
+                        || self.hands_work_out(agent, &permission_engine))
                     && !permission_engine.hides_tool(&tool.name)
                     && (goal || !is_goal_tool(&tool.name))
                     && (resources_open || !is_resource_tool(&tool.name))
@@ -14798,7 +15024,8 @@ impl RunnerTask {
         }
         if !self.tool_enabled(name)
             || engine.disables_tool(name)
-            || (self.depth >= self.config.execution.subagent_depth && name == "task")
+            || (self.depth >= self.config.execution.subagent_depth && delegates(name))
+            || (name == crate::DELEGATE_TOOL && !self.hands_work_out(agent, &engine))
         {
             return Err(CoreError::PermissionDenied(format!(
                 "tool {name} is disabled for this workflow agent turn or by permission policy. Do not retry it or try a different spelling."
@@ -15939,6 +16166,8 @@ impl RunnerTask {
             self.record_todo(&arguments).await.map(plain_tool_output)
         } else if matches!(name, "bash_output" | "bash_stop") {
             self.command_tool(name, &arguments).await
+        } else if name == crate::DELEGATE_TOOL {
+            self.delegate_to_engine(call_id, &arguments).await
         } else if name == "todoread" {
             let thread = self.repository.get_thread(self.thread.id).await?;
             let items = self.repository.list_items(self.thread.id, None).await?;
@@ -16478,6 +16707,7 @@ impl RunnerTask {
                     own_call: false,
                     hook_asked,
                     hook_reason: hook_reason.map(str::to_owned),
+                    engine: None,
                 },
             );
         }
@@ -16936,6 +17166,8 @@ impl RunnerTask {
                     call_id: call.1.to_owned(),
                     created_at: Utc::now(),
                     sender,
+                    engine_name: None,
+                    subagent_title: None,
                 },
             );
             self.questions
@@ -16974,6 +17206,20 @@ impl RunnerTask {
         call_id: &str,
         arguments: &serde_json::Value,
     ) -> CoreResult<String> {
+        self.run_child(call_id, arguments, None)
+            .await
+            .map(|child| child.envelope())
+    }
+
+    /// Runs a child agent for the call `call_id` and waits for it, unless it
+    /// works in the background. With `delegation` the child is another
+    /// vendor's engine rather than one of Pengby's agents.
+    async fn run_child(
+        &self,
+        call_id: &str,
+        arguments: &serde_json::Value,
+        delegation: Option<&external::Delegation>,
+    ) -> CoreResult<ChildResult> {
         // Ends the waits before the agent starts when this run fails first:
         // the run whose round started this call, taken when it did.
         let abandoned = ROUND_ABANDONED
@@ -17000,6 +17246,7 @@ impl RunnerTask {
         // a background result for it, since the subagent's answer is its
         // parent's tool result once it ends.
         let background = self.depth == 0
+            && delegation.is_none()
             && arguments
                 .get("background")
                 .and_then(serde_json::Value::as_bool)
@@ -17030,6 +17277,13 @@ impl RunnerTask {
                             "task.task_id must belong to the current parent thread".into(),
                         ));
                     }
+                    if engine_threads::engine_of(&child).is_some() {
+                        return Err(CoreError::Invalid(format!(
+                            "task_id {} is work of another engine. Continue it with {} and its session_id.",
+                            child.id,
+                            crate::DELEGATE_TOOL
+                        )));
+                    }
                     Some(child)
                 }
                 // A continuation is meaningful only when this UUID resolves to
@@ -17040,6 +17294,10 @@ impl RunnerTask {
             }
         } else {
             None
+        };
+        let resumed_child = match delegation {
+            Some(to) => self.delegated_child(to, arguments).await?,
+            None => resumed_child,
         };
         let named_agent = arguments
             .get("agent")
@@ -17060,7 +17318,11 @@ impl RunnerTask {
         }
         let agent = named_agent
             .or_else(|| resumed_child.as_ref().map(|child| child.agent.as_str()))
-            .unwrap_or("general")
+            .unwrap_or(if delegation.is_some() {
+                "build"
+            } else {
+                "general"
+            })
             .to_owned();
         // A dispatch admits the child's turn: its agent is read once, here,
         // and the child keeps that definition for its whole run.
@@ -17083,7 +17345,7 @@ impl RunnerTask {
         // provider is here, unless the call names one; otherwise it goes on
         // with the parent's, and says so.
         let recorded = match &resumed_child {
-            Some(child) if explicit_model.is_none() => {
+            Some(child) if explicit_model.is_none() && delegation.is_none() => {
                 let last = self.repository.last_turn(child.id).await?;
                 Some(last.map_or_else(
                     || (child.provider.clone(), child.model.clone()),
@@ -17092,7 +17354,12 @@ impl RunnerTask {
             }
             _ => None,
         };
+        let recorded = match delegation {
+            Some(to) => Some(to.model(explicit_model, resumed_child.as_ref())),
+            None => recorded,
+        };
         let ((provider, model), notice) = match recorded {
+            Some(model) if delegation.is_some() => (model, None),
             Some((provider, model)) if self.providers.get(&provider).is_some() => {
                 ((provider, model), None)
             }
@@ -17113,7 +17380,11 @@ impl RunnerTask {
             )?,
         };
 
-        let title = subagent_title(&prompt, &agent);
+        let title = if delegation.is_some() {
+            haarness_protocol::clean_chat_title(&shorten_title(&description, 80))
+        } else {
+            subagent_title(&prompt, &agent)
+        };
         let child = if let Some(child) = resumed_child {
             child
         } else {
@@ -17126,10 +17397,10 @@ impl RunnerTask {
                     agent: Some(agent.clone()),
                     provider: Some(provider.clone()),
                     model: Some(model.clone()),
-                    ultracode: Some(self.turn.ultracode),
+                    ultracode: Some(self.turn.ultracode && delegation.is_none()),
                     // A child agent works in its parent's folder.
                     directory: self.thread.directory.clone(),
-                    engine: None,
+                    engine: delegation.map(|to| Box::new(to.seat.engine.reference())),
                 })
                 .await?
         };
@@ -17192,8 +17463,9 @@ impl RunnerTask {
                     // A subagent's own child stays in the foreground: the
                     // call that started it still waits for its result.
                     if self.depth > 0 {
-                        return Ok(existing.envelope(
-                            &existing.info(),
+                        return Ok(ChildResult::of(
+                            &existing,
+                            existing.info(),
                             "running",
                             "The guidance joined the running subagent. Its result comes back to the task call that started it; do not duplicate its work.",
                         ));
@@ -17222,8 +17494,9 @@ impl RunnerTask {
                         "background",
                     )
                     .await?;
-                    return Ok(existing.envelope(
-                        &info,
+                    return Ok(ChildResult::of(
+                        &existing,
+                        info,
                         "running",
                         "Additional context was sent to the existing background subagent. Its result will be delivered automatically; do not poll or duplicate its work.",
                     ));
@@ -17263,13 +17536,16 @@ impl RunnerTask {
             Some(self.root_thread_id),
             None,
             None,
-            json!(child),
+            json!(self.runtime_handle().described(child.clone())),
         );
         self.publish_item(ItemData::TaskLink {
             call_id: call_id.to_owned(),
             child_thread_id: child.id,
         })
         .await?;
+        if let Some(to) = delegation {
+            to.report.lock().child = Some(child.id);
+        }
         let mut tools = self.request.tools.clone();
         if let Some(custom) = &definition.custom {
             merge_agent_tools(&mut tools, &custom.tools);
@@ -17284,7 +17560,10 @@ impl RunnerTask {
             agent: Some(agent.clone()),
             provider: Some(provider),
             model: Some(model),
-            reasoning_effort: if self.turn.ultracode {
+            reasoning_effort: if delegation.is_some() {
+                // The levels are another vendor's: it runs at its own.
+                None
+            } else if self.turn.ultracode {
                 Some("ultracode".into())
             } else {
                 self.request.reasoning_effort.clone()
@@ -17328,6 +17607,10 @@ impl RunnerTask {
             answer_steer: AtomicBool::new(false),
             agent: definition.clone(),
             started_calls: Mutex::new(HashSet::new()),
+            steered: Notify::new(),
+            // What the parent adds to its work has no queue to wait in: an
+            // engine that cannot read it now is sent it when it is done.
+            takes_steers: true,
         });
         self.active.insert(child.id, active.clone());
         let mut accepting = active.accepting.lock().await;
@@ -17383,6 +17666,7 @@ impl RunnerTask {
             runtime_workspace: self.runtime_workspace.clone(),
             runtime_snapshots: self.runtime_snapshots.clone(),
             folder_snapshots: self.folder_snapshots.clone(),
+            engines: self.engines.clone(),
             folder_choice: self.folder_choice.clone(),
             chat_home: self.chat_home,
             permissions: self.permissions.clone(),
@@ -17407,6 +17691,7 @@ impl RunnerTask {
             output_schema: None,
             workflow_agent: false,
             progress: Mutex::new(TaskProgress::default()),
+            engine_progress: delegation.map_or_else(Arc::default, |to| Arc::clone(&to.report)),
             last_round: Mutex::new(None),
             status: Mutex::new(StatusState::default()),
             project_context: self.project_context.clone(),
@@ -17543,7 +17828,10 @@ impl RunnerTask {
                                 &reason, partial, left_out,
                             )))
                         }
-                        error => Err(error),
+                        error => Err(match child_task.engine_failure(&error) {
+                            Some(words) => CoreError::Tool(words),
+                            None => error,
+                        }),
                     }
                 }
             };
@@ -17590,8 +17878,9 @@ impl RunnerTask {
             )
             .await?;
             self.launch_background_delivery(Arc::clone(&task));
-            return Ok(task.envelope(
-                &task.info(),
+            return Ok(ChildResult::of(
+                &task,
+                task.info(),
                 "running",
                 "The subagent is working in the background. Its result will be delivered automatically; do not poll or duplicate its work.",
             ));
@@ -17608,8 +17897,9 @@ impl RunnerTask {
                 )
                 .await?;
                 self.launch_background_delivery(Arc::clone(&task));
-                return Ok(task.envelope(
-                    &task.info(),
+                return Ok(ChildResult::of(
+                    &task,
+                    task.info(),
                     "running",
                     "The foreground subagent was moved to the background. Its result will be delivered automatically; do not poll or duplicate its work.",
                 ));
@@ -17621,9 +17911,10 @@ impl RunnerTask {
                     task.delivered.store(true, Ordering::SeqCst);
                     task.delivery_done.notify_waiters();
                     return match result {
-                        Ok(text) => Ok(task.envelope(&task.info(), "completed", &text)),
-                        Err(CoreError::Cancelled) => Ok(task.envelope(
-                            &task.info(),
+                        Ok(text) => Ok(ChildResult::of(&task, task.info(), "completed", &text)),
+                        Err(CoreError::Cancelled) => Ok(ChildResult::of(
+                            &task,
+                            task.info(),
                             "cancelled",
                             "The person stopped this subagent on purpose. Do not start it again or retry it.",
                         )),
@@ -17775,6 +18066,7 @@ impl RunnerTask {
             request_ceilings: self.request_ceilings.clone(),
             snapshots: self.runtime_snapshots.clone(),
             folder_snapshots: self.folder_snapshots.clone(),
+            engines: self.engines.clone(),
             folder_choice: self.folder_choice.clone(),
             chat_home: self.chat_home,
             restore_gate: self.restore_gate.clone(),
@@ -17897,6 +18189,7 @@ fn stranded_report(task: &StrandedTask) -> Vec<ItemData> {
             message: notice,
             retryable: false,
             turn_left_out: false,
+            reset_at: None,
         },
     ]
 }
@@ -18831,6 +19124,7 @@ fn provider_messages_with_origins(
         .iter()
         .rev()
         .find_map(|item| match &item.data {
+            data if data.is_engine_compaction() => None,
             ItemData::Compaction { kept_sequences, .. } => Some(kept_sequences.clone()),
             _ => None,
         })
@@ -19000,6 +19294,31 @@ fn provider_messages_with_origins(
                     &outstanding,
                     todo_checkpoint.as_ref(),
                 ),
+            }),
+            // What another engine did in this chat before it was handed over
+            // is told as text: its calls name tools this agent does not
+            // have, by ids another vendor made.
+            ItemData::ToolCall {
+                provider_metadata, ..
+            } if provider_metadata.get("engine").is_some() => None,
+            ItemData::ToolResult {
+                name,
+                output,
+                is_error,
+                metadata,
+                ..
+            } if metadata.get("engine").is_some() => Some(ProviderMessage::Text {
+                role: "user".into(),
+                content: brief::engine_step(&name, &metadata, &output, is_error),
+            }),
+            ItemData::Handoff {
+                from_name,
+                to_engine: haarness_protocol::EngineRef::Native,
+                instructions,
+                ..
+            } => Some(ProviderMessage::Text {
+                role: "user".into(),
+                content: brief::handed_back(&from_name, instructions.as_deref()),
             }),
             ItemData::ToolCall {
                 call_id,
@@ -21185,6 +21504,20 @@ fn chat_ask_plans_named(
 /// "always" rule, and touching paths outside the workspace raises a separate
 /// `external_directory` group.
 fn ask_plans(name: &str, arguments: &serde_json::Value, workspace: &Path) -> Vec<AskPlan> {
+    if name == crate::DELEGATE_TOOL {
+        // Always answers for one engine, not for every one.
+        let engine = arguments["engine"].as_str().unwrap_or("*").to_owned();
+        return vec![AskPlan {
+            permission: name.into(),
+            patterns: vec![engine.clone()],
+            always: vec![engine],
+            external_paths: Vec::new(),
+            resolved: Vec::new(),
+            shell: None,
+            globbed: HashMap::new(),
+            own_temp: false,
+        }];
+    }
     if name == "agent_switch" {
         // Hex keeps glob syntax in custom agent names literal. Session identity also
         // prevents a repository-level remembered answer from approving other chats.
@@ -22108,7 +22441,10 @@ fn rule_spelling(path: &Path) -> String {
     }
 }
 
+mod brief;
 mod commands;
+mod engine_threads;
+mod external;
 mod failure_kinds;
 mod left_out_note;
 mod retained;
@@ -22547,6 +22883,7 @@ mod shell_reading_tests {
             own_call: false,
             hook_asked: false,
             hook_reason: None,
+            engine: None,
         }
     }
 
@@ -24900,6 +25237,8 @@ mod tests {
                 call_id: "call-question".into(),
                 created_at: Utc::now(),
                 sender,
+                engine_name: None,
+                subagent_title: None,
             },
         );
         let ready = Arc::new(Barrier::new(2));
@@ -25882,6 +26221,7 @@ mod tests {
                 message: "operation cancelled".into(),
                 retryable: false,
                 turn_left_out: false,
+                reset_at: None,
             },
         ));
         stopped.push(at(5, second, user("something else", None)));
@@ -25925,6 +26265,7 @@ mod tests {
             ),
             retryable: false,
             turn_left_out,
+            reset_at: None,
         };
         let sent = |items: Vec<Item>| -> Vec<String> {
             provider_messages(items)
@@ -26234,6 +26575,7 @@ mod tests {
                     message: "restarted".into(),
                     retryable: true,
                     turn_left_out: false,
+                    reset_at: None,
                 },
             ),
             in_turn(6, next, person("and now?", false)),
@@ -28207,6 +28549,7 @@ mod tests {
                     message: "Pengby restarted".into(),
                     retryable: true,
                     turn_left_out: false,
+                    reset_at: None,
                 },
             ),
             at(next, 4, message("now the docs", false, false)),
@@ -30537,6 +30880,8 @@ mod tests {
             call_id: "call-question".into(),
             created_at: Utc::now(),
             sender: first_sender,
+            engine_name: None,
+            subagent_title: None,
         };
         let second = PendingQuestion {
             prompt: "Second?".into(),
@@ -30549,6 +30894,8 @@ mod tests {
             call_id: "call-question".into(),
             created_at: Utc::now(),
             sender: second_sender,
+            engine_name: None,
+            subagent_title: None,
         };
 
         let first_info = first.info("question-1");
