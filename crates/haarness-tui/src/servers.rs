@@ -570,6 +570,8 @@ mod tests {
             revert: None,
             schedule: None,
             directory: None,
+            engine: None,
+            capabilities: None,
         };
         let id = thread.id;
         let mut app = App::new(thread.clone(), vec![thread], vec![], vec![], vec![]);

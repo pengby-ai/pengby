@@ -796,6 +796,8 @@ mod tests {
             updated_at: chrono::Utc::now(),
             revert: None,
             directory: None,
+            engine: None,
+            capabilities: None,
         };
         App::new(thread.clone(), vec![thread], vec![], vec![], vec![])
     }
@@ -1275,6 +1277,8 @@ mod tests {
                         error: None,
                         created_at: now,
                         updated_at: now,
+                        engine: None,
+                        billing_kind: None,
                     })
                     .unwrap()
                 } else {

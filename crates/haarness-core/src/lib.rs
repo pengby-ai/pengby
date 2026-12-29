@@ -247,6 +247,13 @@ pub fn private_env_names() -> Vec<std::ffi::OsString> {
         .collect()
 }
 
+/// Whether a started process must not inherit the variable `name` (see
+/// [`private_env_names`]), for callers that build an environment of their own.
+#[must_use]
+pub fn private_env_name(name: &str) -> bool {
+    is_private_env_name(name, cfg!(windows))
+}
+
 /// Whether `name` is one of [`private_env_names`]. Windows finds a variable
 /// whatever the case of its name, so the server reads `pengby_server_token`
 /// as its token there, and that spelling is private too (`any_case`). Each is

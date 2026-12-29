@@ -6,6 +6,7 @@ pub mod brand;
 mod btw;
 mod cloud;
 mod control_text;
+mod engine;
 mod goal;
 mod home;
 mod input;
@@ -23,6 +24,7 @@ pub use archive::*;
 pub use btw::*;
 pub use cloud::*;
 pub use control_text::{clean_chat_title, readable_chat_title, without_escapes};
+pub use engine::*;
 pub use goal::*;
 pub use home::{
     SYSTEM_CONFIG_DIR_ENV, home_dir, system_config_dir, system_config_dir_from,
@@ -229,6 +231,15 @@ pub struct Thread {
     /// works in the server's project folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directory: Option<String>,
+    /// The engine the chat runs on. Absent for Pengby's own agent, and from
+    /// servers without `engines.v1`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<Box<EngineRef>>,
+    /// What the chat's engine can do. Clients offer an action by this alone,
+    /// never by the engine's name. Absent from servers without `engines.v1`,
+    /// where everything Pengby's own agent does applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<Box<ThreadCapabilities>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -334,6 +345,12 @@ pub struct Turn {
     pub error: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// The engine this turn ran on; absent for Pengby's own agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<Box<EngineRef>>,
+    /// Who paid for this turn; absent counts as `api_metered`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_kind: Option<UsageBillingKind>,
 }
 
 /// Estimates of the final prepared request, after request hooks, with the
@@ -614,6 +631,10 @@ pub enum ItemData {
         /// holds reasoning it never streamed, produced before the first token.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stream_tokens: Option<u64>,
+        /// Who pays for these tokens; absent counts as `api_metered`. Only
+        /// metered usage belongs in spending totals.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        billing_kind: Option<UsageBillingKind>,
     },
     Todo {
         items: Vec<TodoEntry>,
@@ -791,6 +812,11 @@ pub struct CreateThreadRequest {
     /// Servers that know it list `thread-directory.v1`; older ones ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directory: Option<String>,
+    /// The engine the chat runs on, for as long as it lives. Omitted, it is
+    /// Pengby's own agent. Servers that know it list `engines.v1`; older ones
+    /// ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<Box<EngineRef>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1471,6 +1497,22 @@ pub struct PendingPermissionInfo {
     /// no reason or no hook asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hook_reason: Option<String>,
+    /// The engine that asks, by the name to show; none for Pengby's own
+    /// agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_name: Option<String>,
+    /// Why a person is asked although the chat is in Auto or Yolo, in a
+    /// sentence the card can show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub override_reason: Option<String>,
+    /// The answers the engine offers, with its own labels. Empty when the
+    /// usual allow and deny apply.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<PermissionOptionInfo>,
+    /// What the engine's subagent that asks is working on; none when the
+    /// main agent asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent_title: Option<String>,
 }
 
 /// The script file a shell command runs, as the server read it when the
@@ -1851,7 +1893,41 @@ pub enum RefusalReason {
         PtyInfo,
         PtyCreateRequest,
         PtyUpdateRequest,
-        PtyCursor
+        PtyCursor,
+        EngineProtocol,
+        EngineRef,
+        UsageBillingKind,
+        PolicyEnforcement,
+        ThreadCapabilities,
+        EngineAuthStatus,
+        EngineAuthMethodKind,
+        EngineAuthMethod,
+        EngineAuthInfo,
+        EngineTraitOption,
+        EngineTraitDescriptor,
+        EngineModelOption,
+        EngineModeOption,
+        EngineQuotaWindow,
+        EngineInfo,
+        EngineStatus,
+        EngineInstanceConfig,
+        PermissionOptionKind,
+        PermissionOptionInfo,
+        EngineListResponse,
+        UpdateEngineRequest,
+        ProbeEngineRequest,
+        EngineSignInRequest,
+        EngineSignInResponse,
+        HandoffThreadRequest,
+        HandoffThreadResponse,
+        PromoteThreadRequest,
+        PromoteThreadResponse,
+        RegistryDistributionKind,
+        RegistryDistributionInfo,
+        EngineRegistryEntry,
+        EngineRegistryResponse,
+        InstallRegistryEngineRequest,
+        InstallRegistryEngineResponse
     ))
 )]
 pub struct ApiDoc;

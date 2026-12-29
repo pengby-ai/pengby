@@ -355,6 +355,8 @@ mod tests {
             updated_at: chrono::Utc::now(),
             revert: None,
             directory: None,
+            engine: None,
+            capabilities: None,
         };
         let agent = |id: &str, mode: &str| haarness_protocol::AgentProfile {
             id: id.into(),
@@ -452,6 +454,8 @@ mod tests {
                                 error: None,
                                 created_at: now,
                                 updated_at: now,
+                                engine: None,
+                                billing_kind: None,
                             })
                             .unwrap()
                         }

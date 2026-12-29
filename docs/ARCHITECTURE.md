@@ -11,6 +11,7 @@ How the Pengby code is put together: the crates and apps in this repository, the
 | `crates/haarness-store` | SQLite persistence, the durable source of truth |
 | `crates/haarness-providers` | Native model provider adapters; provider wire payloads stay inside this crate |
 | `crates/haarness-mcp` | MCP configuration, transports, capability discovery and tool calls |
+| `crates/haarness-harnesses` | Sessions with other coding agents installed on this machine, over the protocols they publish; finding them and installing them from the ACP registry |
 | `crates/haarness-server` | The REST, SSE and WebSocket API: authentication, files, previews, hooks, the browser broker, remote access |
 | `crates/haarness-cli` | The `pengby` executable and the only composition root: commands, the daemon, ACP, account, the Chrome bridge |
 | `crates/haarness-tui` | The terminal UI, a client of the server API |

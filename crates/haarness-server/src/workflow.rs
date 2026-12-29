@@ -579,6 +579,7 @@ impl WorkflowRuntimeAdapter {
                     model: Some(model.clone()),
                     ultracode: Some(ultracode),
                     directory: None,
+                    engine: None,
                 })
                 .await
                 .map_err(host_error)?
@@ -665,6 +666,7 @@ impl WorkflowRuntimeHost for WorkflowRuntimeAdapter {
                 model: inherited.as_ref().map(|thread| thread.model.clone()),
                 ultracode: inherited.as_ref().map(|thread| thread.ultracode),
                 directory: None,
+                engine: None,
             })
             .await
             .map(|thread| thread.id)
@@ -2603,6 +2605,7 @@ mod tests {
                 model: Some("fixture".into()),
                 ultracode: Some(false),
                 directory: None,
+                engine: None,
             })
             .await
             .unwrap();
@@ -2755,6 +2758,7 @@ mod tests {
                 model: Some("fixture".into()),
                 ultracode: Some(false),
                 directory: None,
+                engine: None,
             })
             .await
             .unwrap();
@@ -2872,6 +2876,7 @@ mod tests {
                 model: Some("fixture".into()),
                 ultracode: Some(false),
                 directory: None,
+                engine: None,
             })
             .await
             .unwrap();
@@ -2886,6 +2891,7 @@ mod tests {
                 model: Some("fixture".into()),
                 ultracode: Some(false),
                 directory: None,
+                engine: None,
             })
             .await
             .unwrap();
@@ -2962,6 +2968,7 @@ mod tests {
                 model: Some("fixture".into()),
                 ultracode: Some(false),
                 directory: None,
+                engine: None,
             })
             .await
             .unwrap();

@@ -5087,6 +5087,7 @@ impl App {
                 model: Some(self.thread.model.clone()),
                 ultracode: None,
                 directory: None,
+                engine: None,
             })
             .await?;
         let mut lost = None;

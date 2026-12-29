@@ -3,6 +3,7 @@
 mod approvals;
 pub use approvals::RepositoryApprovals;
 mod archive;
+mod external_sessions;
 mod input;
 mod snapshots;
 mod workflows;
@@ -17,11 +18,11 @@ use std::{
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use haarness_core::{
-    CoreError, CoreResult, SteeredInput, StrandedCommand, StrandedCommandReport, StrandedReport,
-    StrandedTask, ThreadRepository,
+    CoreError, CoreResult, ExternalSessionRecord, SteeredInput, StrandedCommand,
+    StrandedCommandReport, StrandedReport, StrandedTask, ThreadRepository,
 };
 use haarness_protocol::{
-    CompactRequest, CreateThreadRequest, GoalState, Item, ItemData, ItemId, RequestId,
+    CompactRequest, CreateThreadRequest, EngineRef, GoalState, Item, ItemData, ItemId, RequestId,
     SessionArchive, SessionArchiveImportResult, StartTurnRequest, Thread, ThreadId, Turn, TurnId,
     TurnStatus, UpdateThreadRequest,
 };
@@ -754,6 +755,9 @@ impl SqliteStore {
         if version < 13 {
             Self::settle_unread_steering(&mut connection)?;
         }
+        if version < 14 {
+            external_sessions::migrate(&mut connection)?;
+        }
         input::migrate(&connection)?;
         // A chat's own working folder. Checked rather than numbered, like the
         // runtime settings below: an older server opening this database again
@@ -884,7 +888,7 @@ impl SqliteStore {
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(storage)?;
         if let Some(raw_turn) = tx.query_row(
-            "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode
+            "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,engine_json,billing_kind
              FROM turns WHERE thread_id=?1 AND request_id=?2",
             params![id.to_string(), request.request_id.to_string()], raw_turn,
         ).optional().map_err(storage)? {
@@ -926,7 +930,7 @@ impl SqliteStore {
             request.attachments = input.attachments;
         }
         let thread_raw = tx.query_row(
-            "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json FROM threads WHERE id=?1",
+            "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json FROM threads WHERE id=?1",
             [id.to_string()], raw_thread,
         ).optional().map_err(storage)?.ok_or_else(|| CoreError::NotFound(format!("thread {id}")))?;
         let thread = decode_thread(thread_raw)?;
@@ -963,13 +967,19 @@ impl SqliteStore {
             error: None,
             created_at: now,
             updated_at: now,
+            billing_kind: thread
+                .engine
+                .as_deref()
+                .map(haarness_protocol::UsageBillingKind::assumed_for),
+            engine: thread.engine,
         };
         tx.execute(
-            "INSERT INTO turns(id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,app_version)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,NULL,?8,?9,?10,?11)",
+            "INSERT INTO turns(id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,app_version,engine_json,billing_kind)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,NULL,?8,?9,?10,?11,?12,?13)",
             params![turn.id.to_string(), id.to_string(), turn.request_id.to_string(), status(turn.status),
                 turn.agent, turn.provider, turn.model, time(now), time(now), turn.ultracode,
-                env!("CARGO_PKG_VERSION")],
+                env!("CARGO_PKG_VERSION"), external_sessions::encode_engine(turn.engine.as_deref())?,
+                turn.billing_kind.map(external_sessions::billing_text)],
         ).map_err(storage)?;
         let item = Item {
             id: ItemId::new(),
@@ -1018,7 +1028,7 @@ impl SqliteStore {
         // Sent again after it went unread, it ran as a turn of its own.
         if let Some(raw) = connection
             .query_row(
-                "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode
+                "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,engine_json,billing_kind
                  FROM turns WHERE thread_id=?1 AND request_id=?2",
                 params![thread.to_string(), request.to_string()],
                 raw_turn,
@@ -1045,7 +1055,7 @@ impl SqliteStore {
         };
         let Some(turn) = connection
             .query_row(
-                "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode
+                "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,engine_json,billing_kind
                  FROM turns WHERE id=?1",
                 [turn.to_string()],
                 raw_turn,
@@ -1213,14 +1223,17 @@ impl ThreadRepository for SqliteStore {
             revert: None,
             // The runtime resolved it to the folder's canonical absolute path.
             directory: request.directory,
+            engine: request.engine.filter(|engine| !engine.is_native()),
+            capabilities: None,
         };
         // A client-chosen id can name an existing chat: report the conflict
         // instead of overwriting it (the runtime then returns that chat).
         let inserted = self.connection.lock().execute(
-            "INSERT INTO threads(id,title,parent_id,archived,agent,provider,model,created_at,updated_at,ultracode,is_subagent,schedule_json,directory)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) ON CONFLICT(id) DO NOTHING",
+            "INSERT INTO threads(id,title,parent_id,archived,agent,provider,model,created_at,updated_at,ultracode,is_subagent,schedule_json,directory,engine_json)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14) ON CONFLICT(id) DO NOTHING",
             params![thread.id.to_string(), thread.title, thread.parent_id.map(|id| id.to_string()), false,
-                thread.agent, thread.provider, thread.model, time(thread.created_at), time(thread.updated_at), thread.ultracode, thread.is_subagent, thread.schedule.as_ref().map(serde_json::to_string).transpose().map_err(storage)?, thread.directory],
+                thread.agent, thread.provider, thread.model, time(thread.created_at), time(thread.updated_at), thread.ultracode, thread.is_subagent, thread.schedule.as_ref().map(serde_json::to_string).transpose().map_err(storage)?, thread.directory,
+                external_sessions::encode_engine(thread.engine.as_deref())?],
         ).map_err(storage)?;
         if inserted == 0 {
             return Err(CoreError::Conflict(format!(
@@ -1235,7 +1248,7 @@ impl ThreadRepository for SqliteStore {
         let connection = self.connection.lock();
         let mut statement = connection
             .prepare(
-                "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json
+                "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json
              FROM threads WHERE (?1 OR archived = 0) ORDER BY updated_at DESC",
             )
             .map_err(storage)?;
@@ -1270,7 +1283,7 @@ impl ThreadRepository for SqliteStore {
 
     async fn get_thread(&self, id: ThreadId) -> CoreResult<Thread> {
         let raw = self.connection.lock().query_row(
-            "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json FROM threads WHERE id=?1",
+            "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json FROM threads WHERE id=?1",
             [id.to_string()], raw_thread,
         ).optional().map_err(storage)?.ok_or_else(|| CoreError::NotFound(format!("thread {id}")))?;
         decode_thread(raw)
@@ -1337,7 +1350,7 @@ impl ThreadRepository for SqliteStore {
         };
         let raw = connection.query_row(
             "UPDATE threads SET title=?2,updated_at=?3 WHERE id=?1 AND title=?4
-             RETURNING id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json",
+             RETURNING id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json",
             params![id.to_string(), title, time(Utc::now()), stored], raw_thread,
         ).optional().map_err(storage)?;
         raw.map(decode_thread).transpose()
@@ -1399,7 +1412,7 @@ impl ThreadRepository for SqliteStore {
         self.connection
             .lock()
             .query_row(
-                "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode
+                "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,engine_json,billing_kind
                  FROM turns WHERE thread_id=?1 AND request_id=?2",
                 params![id.to_string(), request.to_string()],
                 raw_turn,
@@ -1515,7 +1528,7 @@ impl ThreadRepository for SqliteStore {
 
     async fn get_turn(&self, id: TurnId) -> CoreResult<Turn> {
         let raw = self.connection.lock().query_row(
-            "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode FROM turns WHERE id=?1",
+            "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,engine_json,billing_kind FROM turns WHERE id=?1",
             [id.to_string()], raw_turn,
         ).optional().map_err(storage)?.ok_or_else(|| CoreError::NotFound(format!("turn {id}")))?;
         decode_turn(raw)
@@ -1527,7 +1540,7 @@ impl ThreadRepository for SqliteStore {
             .connection
             .lock()
             .query_row(
-                "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode
+                "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,engine_json,billing_kind
                  FROM turns WHERE thread_id=?1 ORDER BY created_at DESC, id DESC LIMIT 1",
                 [id.to_string()],
                 raw_turn,
@@ -1749,6 +1762,9 @@ impl ThreadRepository for SqliteStore {
             revert: None,
             // A fork goes on working where its source works.
             directory: parent.directory,
+            // On its source's engine too, in a session of its own.
+            engine: parent.engine,
+            capabilities: None,
         };
         let limit =
             up_to_sequence.map_or(i64::MAX, |value| i64::try_from(value).unwrap_or(i64::MAX));
@@ -1762,10 +1778,11 @@ impl ThreadRepository for SqliteStore {
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(storage)?;
         tx.execute(
-            "INSERT INTO threads(id,title,parent_id,archived,agent,provider,model,created_at,updated_at,ultracode,is_subagent,directory)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            "INSERT INTO threads(id,title,parent_id,archived,agent,provider,model,created_at,updated_at,ultracode,is_subagent,directory,engine_json)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
             params![fork.id.to_string(), fork.title, id.to_string(), false,
-                fork.agent, fork.provider, fork.model, time(now), time(now), fork.ultracode, fork.is_subagent, fork.directory],
+                fork.agent, fork.provider, fork.model, time(now), time(now), fork.ultracode, fork.is_subagent, fork.directory,
+                external_sessions::encode_engine(fork.engine.as_deref())?],
         )
         .map_err(storage)?;
         {
@@ -2009,6 +2026,30 @@ impl ThreadRepository for SqliteStore {
             )
             .map_err(storage)?;
         Ok(())
+    }
+
+    async fn get_external_session(
+        &self,
+        id: ThreadId,
+    ) -> CoreResult<Option<ExternalSessionRecord>> {
+        external_sessions::get(&self.connection.lock(), id)
+    }
+
+    async fn upsert_external_session(&self, record: ExternalSessionRecord) -> CoreResult<()> {
+        external_sessions::upsert(&self.connection.lock(), &record)
+    }
+
+    async fn delete_external_session(&self, id: ThreadId) -> CoreResult<()> {
+        external_sessions::delete(&self.connection.lock(), id)
+    }
+
+    async fn promote_child_thread(
+        &self,
+        id: ThreadId,
+        engine: EngineRef,
+        title: Option<String>,
+    ) -> CoreResult<Thread> {
+        external_sessions::promote_child(&mut self.connection.lock(), id, &engine, title)
     }
 
     async fn thread_extras(
@@ -2528,6 +2569,7 @@ type RawThread = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
 );
 type RawTurn = (
     String,
@@ -2541,6 +2583,8 @@ type RawTurn = (
     String,
     String,
     bool,
+    Option<String>,
+    Option<String>,
 );
 type RawItem = (String, String, Option<String>, i64, String, String);
 
@@ -2564,6 +2608,7 @@ fn raw_thread(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawThread> {
         row.get(15)?,
         row.get(16)?,
         row.get(17)?,
+        row.get(18)?,
     ))
 }
 fn raw_turn(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawTurn> {
@@ -2579,6 +2624,8 @@ fn raw_turn(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawTurn> {
         row.get(8)?,
         row.get(9)?,
         row.get(10)?,
+        row.get(11)?,
+        row.get(12)?,
     ))
 }
 fn raw_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawItem> {
@@ -2666,6 +2713,8 @@ fn decode_thread(raw: RawThread) -> CoreResult<Thread> {
         updated_at: parse_time(&raw.8)?,
         revert,
         directory: raw.16,
+        engine: external_sessions::decode_engine(raw.18.as_deref())?,
+        capabilities: None,
     })
 }
 /// The files a pending undo left as they are, as `revert_unrestored_json`
@@ -2790,6 +2839,8 @@ fn decode_turn(raw: RawTurn) -> CoreResult<Turn> {
         error: raw.7,
         created_at: parse_time(&raw.8)?,
         updated_at: parse_time(&raw.9)?,
+        engine: external_sessions::decode_engine(raw.11.as_deref())?,
+        billing_kind: raw.12.as_deref().map(external_sessions::billing_kind),
     })
 }
 fn decode_item(raw: RawItem) -> CoreResult<Item> {
@@ -4553,7 +4604,10 @@ mod tests {
             let rows = statement.query_map([], |row| row.get(0)).unwrap();
             rows.map(Result::unwrap).collect()
         };
-        assert_eq!(versions, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+        assert_eq!(
+            versions,
+            vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        );
     }
 
     #[tokio::test]

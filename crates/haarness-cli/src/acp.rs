@@ -446,6 +446,7 @@ impl Service {
                 model: self.model.clone(),
                 ultracode: None,
                 directory: None,
+                engine: None,
             })
             .await
             .map_err(internal)?;

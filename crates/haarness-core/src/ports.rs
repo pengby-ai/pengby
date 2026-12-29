@@ -6,12 +6,13 @@ use std::{
 };
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use futures::Stream;
 use haarness_protocol::{
-    CompactRequest, CreateThreadRequest, GoalState, Item, ItemData, ItemId, McpConfigureRequest,
-    McpServerInfo, ModelInfo, ProviderInfo, SessionArchive, SessionArchiveImportResult, SkillInfo,
-    StartTurnRequest, Thread, ThreadId, Turn, TurnId, TurnStatus, UnrestoredFile, UnrestoredReason,
-    UpdateThreadRequest,
+    CompactRequest, CreateThreadRequest, EngineRef, GoalState, Item, ItemData, ItemId,
+    McpConfigureRequest, McpServerInfo, ModelInfo, ProviderInfo, SessionArchive,
+    SessionArchiveImportResult, SkillInfo, StartTurnRequest, Thread, ThreadId, Turn, TurnId,
+    TurnStatus, UnrestoredFile, UnrestoredReason, UpdateThreadRequest,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -184,6 +185,28 @@ pub enum SteeredInput {
     /// stopped, or the server restarted): the message as stored, and whether
     /// it already took its place in the history (`QueueConsumed`).
     Unread { message: Item, consumed: bool },
+}
+
+/// A chat's session in an external engine, kept so a later turn, or a restarted
+/// Pengby, continues it. It names a session on this computer, so it is not
+/// part of an exported chat.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExternalSessionRecord {
+    pub thread_id: ThreadId,
+    /// The configured engine that holds the session.
+    pub instance_id: String,
+    pub driver_id: String,
+    /// The engine's own id for the session.
+    pub external_session_id: String,
+    /// Only an engine with the same group can continue the session: another
+    /// account cannot see it.
+    pub continuation_group: String,
+    /// How far the engine's session has got, in the engine's own terms (its
+    /// last turn), for undo and forks.
+    pub external_cursor: Option<String>,
+    /// Anything else the engine's driver needs to continue.
+    pub metadata: Option<Value>,
+    pub updated_at: DateTime<Utc>,
 }
 
 #[async_trait]
@@ -458,6 +481,39 @@ pub trait ThreadRepository: Send + Sync {
     /// hide a single item say so.
     async fn discard_item(&self, _id: ThreadId, _item: ItemId) -> CoreResult<()> {
         Err(CoreError::Storage("hiding an item is unavailable".into()))
+    }
+    /// The session chat `id` has in its external engine; none when it runs on
+    /// Pengby's own agent or has not started one yet.
+    async fn get_external_session(
+        &self,
+        _id: ThreadId,
+    ) -> CoreResult<Option<ExternalSessionRecord>> {
+        Ok(None)
+    }
+    /// Remember a chat's session in its external engine, replacing the one
+    /// kept before.
+    async fn upsert_external_session(&self, _record: ExternalSessionRecord) -> CoreResult<()> {
+        Err(CoreError::Storage(
+            "keeping an engine session is unavailable".into(),
+        ))
+    }
+    /// Forget a chat's session in its external engine, so its next turn
+    /// starts a new one. Nothing happens when it has none.
+    async fn delete_external_session(&self, _id: ThreadId) -> CoreResult<()> {
+        Ok(())
+    }
+    /// Make the delegated chat `id` one of the person's own chats on
+    /// `engine`. Its items and its engine session stay as they are; `title`
+    /// replaces its title when given.
+    async fn promote_child_thread(
+        &self,
+        _id: ThreadId,
+        _engine: EngineRef,
+        _title: Option<String>,
+    ) -> CoreResult<Thread> {
+        Err(CoreError::Storage(
+            "promoting a delegated chat is unavailable".into(),
+        ))
     }
     /// Persist a workspace-scoped permission approval across restarts.
     async fn save_permission_rule(

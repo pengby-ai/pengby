@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    GoalState, Item, ItemData, ItemId, LoopConfig, PermissionReview, ReviewReason, Thread,
-    ThreadId, TodoCheckpoint, TodoEntry, Turn, TurnId,
+    EngineRef, GoalState, Item, ItemData, ItemId, LoopConfig, PermissionReview, ReviewReason,
+    Thread, ThreadId, TodoCheckpoint, TodoEntry, Turn, TurnId,
 };
 
 pub const SESSION_ARCHIVE_CAPABILITY: &str = "session-archive.v1";
@@ -259,7 +259,9 @@ impl SessionArchive {
             if let Some(origin) = &mut entry.thread.fork_origin {
                 origin.title = marker("fork-source-title", entry.thread.id);
             }
+            generic_engine(entry.thread.engine.as_deref_mut());
             for turn in &mut entry.turns {
+                generic_engine(turn.engine.as_deref_mut());
                 if turn.error.as_ref().is_some_and(|value| !value.is_empty()) {
                     turn.error = Some(marker("turn-error", turn.id));
                 }
@@ -302,6 +304,18 @@ impl SessionArchive {
             }
         }
         self
+    }
+}
+
+/// Drop the name a person gave an engine entry (`acme-work`), keeping which
+/// kind of engine it is.
+fn generic_engine(engine: Option<&mut EngineRef>) {
+    if let Some(EngineRef::External {
+        instance_id,
+        driver_id,
+    }) = engine
+    {
+        instance_id.clone_from(driver_id);
     }
 }
 
@@ -522,6 +536,8 @@ mod tests {
                         updated_at: now,
                         revert: None,
                         directory: None,
+                        engine: None,
+                        capabilities: None,
                     },
                     turns: Vec::new(),
                     items: Vec::new(),
@@ -545,6 +561,8 @@ mod tests {
                         updated_at: now,
                         revert: None,
                         directory: None,
+                        engine: None,
+                        capabilities: None,
                     },
                     turns: vec![Turn {
                         id: turn,
@@ -558,6 +576,8 @@ mod tests {
                         error: None,
                         created_at: now,
                         updated_at: now,
+                        engine: None,
+                        billing_kind: None,
                     }],
                     items: vec![Item {
                         id: item,

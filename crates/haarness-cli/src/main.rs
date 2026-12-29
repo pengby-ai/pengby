@@ -4691,6 +4691,7 @@ async fn execute_schedule(
                     .directory
                     .as_ref()
                     .map(|folder| folder.display().to_string()),
+                engine: None,
             })
             .await?;
         thread_id = Some(thread.id.0);
@@ -7008,6 +7009,7 @@ async fn run_command(
                             model,
                             ultracode: None,
                             directory: None,
+                            engine: None,
                         })
                         .await?;
                     (thread, true)
@@ -16926,6 +16928,7 @@ mod tests {
                 model: Some("test".into()),
                 ultracode: None,
                 directory: None,
+                engine: None,
             })
             .await
             .unwrap();
@@ -17012,6 +17015,7 @@ mod tests {
                 model: Some("question-test-1".into()),
                 ultracode: None,
                 directory: None,
+                engine: None,
             })
             .await
             .unwrap();
@@ -19042,6 +19046,8 @@ request_timeout = 0
             error: None,
             created_at: now,
             updated_at: now,
+            engine: None,
+            billing_kind: None,
         }])
         .unwrap()
     }
@@ -21426,6 +21432,10 @@ request_timeout = 0
             review: None,
             hook_asked: false,
             hook_reason: None,
+            engine_name: None,
+            override_reason: None,
+            options: Vec::new(),
+            subagent_title: None,
         };
         assert!(super::yolo_answers(&pending(None)));
         assert!(super::yolo_answers(&pending(Some(true))));
@@ -21478,6 +21488,10 @@ request_timeout = 0
             review: None,
             hook_asked: false,
             hook_reason: None,
+            engine_name: None,
+            override_reason: None,
+            options: Vec::new(),
+            subagent_title: None,
         };
         let replies = Arc::new(std::sync::Mutex::new(
             Vec::<(String, serde_json::Value)>::new(),
@@ -21688,6 +21702,10 @@ request_timeout = 0
             review: None,
             hook_asked: false,
             hook_reason: None,
+            engine_name: None,
+            override_reason: None,
+            options: Vec::new(),
+            subagent_title: None,
         };
         // The first listing is empty; the agent's request lands right after.
         let listings = Arc::new(AtomicUsize::new(0));
@@ -23201,6 +23219,8 @@ request_timeout = 0
             error: error.map(str::to_owned),
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
+            engine: None,
+            billing_kind: None,
         };
         let limit = Duration::from_secs(30 * 60);
         let completed = turn(TurnStatus::Completed, None);

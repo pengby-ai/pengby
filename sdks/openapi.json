@@ -1355,6 +1355,17 @@
               "null"
             ]
           },
+          "engine": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EngineRef",
+                "description": "The engine the chat runs on, for as long as it lives. Omitted, it is\nPengby's own agent. Servers that know it list `engines.v1`; older ones\nignore it."
+              }
+            ]
+          },
           "id": {
             "oneOf": [
               {
@@ -1563,6 +1574,743 @@
         "required": [
           "path",
           "directories"
+        ],
+        "type": "object"
+      },
+      "EngineAuthInfo": {
+        "description": "An engine's sign-in, without anything that identifies the person.",
+        "properties": {
+          "billingKind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UsageBillingKind",
+                "description": "Who pays for turns on this account."
+              }
+            ]
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/EngineAuthMethod"
+            },
+            "type": "array"
+          },
+          "plan": {
+            "description": "The plan the account is on, in the engine's words (`max`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/EngineAuthStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "EngineAuthMethod": {
+        "description": "One way to sign in to an engine.",
+        "properties": {
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "envName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EngineAuthMethodKind"
+          },
+          "label": {
+            "description": "The name to show.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label"
+        ],
+        "type": "object"
+      },
+      "EngineAuthMethodKind": {
+        "description": "How a sign-in method works.",
+        "enum": [
+          "terminal",
+          "environment",
+          "engine"
+        ],
+        "type": "string"
+      },
+      "EngineAuthStatus": {
+        "description": "Whether an engine's own account is signed in.",
+        "enum": [
+          "authenticated",
+          "signed_out",
+          "error",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "EngineInfo": {
+        "description": "An engine as Settings and the model picker show it.",
+        "properties": {
+          "authMethods": {
+            "items": {
+              "$ref": "#/components/schemas/EngineAuthMethod"
+            },
+            "type": "array"
+          },
+          "authStatus": {
+            "$ref": "#/components/schemas/EngineAuthStatus"
+          },
+          "autoDelegate": {
+            "description": "Pengby's agent may hand it work without being told to.",
+            "type": "boolean"
+          },
+          "available": {
+            "description": "Its program was found on this machine.",
+            "type": "boolean"
+          },
+          "binary": {
+            "description": "The program found, or the one looked for.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "builtin": {
+            "description": "Pengby knows this engine; false for one a person described themselves.",
+            "type": "boolean"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/ThreadCapabilities"
+          },
+          "continuationGroup": {
+            "description": "Engines sharing this value can continue each other's sessions (two\nentries on one account).",
+            "type": "string"
+          },
+          "defaultMode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "defaultModel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "directEnabled": {
+            "description": "Chats can run on it directly.",
+            "type": "boolean"
+          },
+          "driverId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "description": "Why it cannot be used right now.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The configured engine's id: `instanceId` of an [`EngineRef`].",
+            "type": "string"
+          },
+          "installHint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/EngineModelOption"
+            },
+            "type": "array"
+          },
+          "modes": {
+            "items": {
+              "$ref": "#/components/schemas/EngineModeOption"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/EngineProtocol"
+          },
+          "quotas": {
+            "items": {
+              "$ref": "#/components/schemas/EngineQuotaWindow"
+            },
+            "type": "array"
+          },
+          "sandboxDescription": {
+            "description": "What stands between the engine and this machine, in one sentence.",
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "driverId",
+          "name",
+          "description",
+          "protocol",
+          "builtin",
+          "available",
+          "enabled",
+          "autoDelegate",
+          "directEnabled",
+          "sandboxDescription",
+          "continuationGroup"
+        ],
+        "type": "object"
+      },
+      "EngineInstanceConfig": {
+        "description": "One engine's settings, under its id in the person's own `pengby.json`.\n\nPengby reads these from the global settings file only. A project's\nsettings must never supply one: `command`, `args` and `env` choose a\nprogram that runs on this machine, and a cloned repository has no say in\nthat.",
+        "properties": {
+          "args": {
+            "description": "For an engine Pengby knows, arguments added to the ones it passes\nanyway; for any other, all the arguments there are.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "autoDelegate": {
+            "description": "Pengby's agent may hand it work by its own choice. Off unless set.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "configDir": {
+            "description": "The folder the engine keeps this account's sign-in and settings in.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delegate": {
+            "description": "Pengby's agent can hand it work when asked to. On when the engine is\nenabled.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "direct": {
+            "description": "Chats can run on it. On when the engine is enabled.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "driver": {
+            "description": "The known engine this is another account of: `claude-work` with\n`\"driver\": \"claude-code\"`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "hostMcp": {
+            "description": "Offer Pengby's own tools to the engine. On unless set to false.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "protocol": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EngineProtocol",
+                "description": "How to talk to a program Pengby does not know; `acp` unless set."
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "EngineListResponse": {
+        "description": "Answer of `GET /v1/engines`.",
+        "properties": {
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/EngineInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "engines"
+        ],
+        "type": "object"
+      },
+      "EngineModeOption": {
+        "description": "A permission mode an engine offers under its own name.",
+        "properties": {
+          "approvalMode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ApprovalMode",
+                "description": "The approval mode it stands for; none for a mode without a match,\nsuch as planning."
+              }
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "EngineModelOption": {
+        "description": "A model an engine can run.",
+        "properties": {
+          "contextWindow": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "defaultReasoningEffort": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reasoningEfforts": {
+            "description": "Reasoning levels it accepts, weakest first; empty when it has none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "traits": {
+            "items": {
+              "$ref": "#/components/schemas/EngineTraitDescriptor"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "EngineProtocol": {
+        "description": "How Pengby talks to an engine's program.",
+        "enum": [
+          "claude-stream",
+          "codex-app-server",
+          "acp",
+          "pi-rpc"
+        ],
+        "type": "string"
+      },
+      "EngineQuotaWindow": {
+        "description": "How much of a plan's allowance is used.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "description": "The name to show (`Weekly`).",
+            "type": "string"
+          },
+          "resetsAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usedPercent": {
+            "description": "From 0 to 100.",
+            "format": "double",
+            "type": "number"
+          },
+          "windowMinutes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "usedPercent"
+        ],
+        "type": "object"
+      },
+      "EngineRef": {
+        "description": "The engine a chat or turn runs on.",
+        "oneOf": [
+          {
+            "description": "Pengby's own agent and providers.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "native"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A program on this machine.",
+            "properties": {
+              "driver_id": {
+                "description": "The catalog entry that drives it (`claude-code`).",
+                "type": "string"
+              },
+              "instance_id": {
+                "description": "The configured engine (`claude-work`). It is the driver's id for\nan engine used as it comes.",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "external"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "instance_id",
+              "driver_id",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "EngineRegistryEntry": {
+        "description": "An engine the public ACP registry lists.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "distributions": {
+            "description": "The ways it installs here; empty when it has none for this machine.",
+            "items": {
+              "$ref": "#/components/schemas/RegistryDistributionInfo"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "installedVersion": {
+            "description": "The version Pengby installed, if it did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "license": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description"
+        ],
+        "type": "object"
+      },
+      "EngineRegistryResponse": {
+        "description": "Answer of `GET /v1/engines/registry`.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EngineRegistryEntry"
+            },
+            "type": "array"
+          },
+          "fetchedAt": {
+            "description": "When this copy of the registry was downloaded.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "stale": {
+            "description": "The registry could not be reached, so this is an earlier copy.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entries",
+          "fetchedAt"
+        ],
+        "type": "object"
+      },
+      "EngineSignInRequest": {
+        "description": "Body of `POST /v1/engines/{id}/sign-in`.",
+        "properties": {
+          "methodId": {
+            "description": "The [`EngineAuthMethod::id`] to use.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "methodId"
+        ],
+        "type": "object"
+      },
+      "EngineSignInResponse": {
+        "description": "What signing in needs next.",
+        "properties": {
+          "auth": {
+            "$ref": "#/components/schemas/EngineAuthInfo"
+          },
+          "command": {
+            "description": "The command for the person to run in a terminal, when that is how the\nmethod works.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "auth"
+        ],
+        "type": "object"
+      },
+      "EngineStatus": {
+        "description": "The part of [`EngineInfo`] that changes while Pengby runs, cheap enough to\nask for at startup.",
+        "properties": {
+          "auth": {
+            "$ref": "#/components/schemas/EngineAuthInfo"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "checkedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "available",
+          "enabled",
+          "checkedAt"
+        ],
+        "type": "object"
+      },
+      "EngineTraitDescriptor": {
+        "description": "A setting a model offers besides its name (thinking level, speed), with\nthe engine's own words for it.",
+        "properties": {
+          "defaultValue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The id to send back when changing it.",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/EngineTraitOption"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "options"
+        ],
+        "type": "object"
+      },
+      "EngineTraitOption": {
+        "description": "One value of an [`EngineTraitDescriptor`].",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
         ],
         "type": "object"
       },
@@ -2649,6 +3397,54 @@
         ],
         "type": "object"
       },
+      "HandoffThreadRequest": {
+        "description": "Body of `POST /v1/threads/{id}/handoff`: continue this work in a new chat\non another engine. The original chat stays as it is.",
+        "properties": {
+          "engine": {
+            "$ref": "#/components/schemas/EngineRef"
+          },
+          "instructions": {
+            "description": "What the next engine should do first. Omitted, it is told to carry on.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "engine"
+        ],
+        "type": "object"
+      },
+      "HandoffThreadResponse": {
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/Thread"
+          }
+        },
+        "required": [
+          "thread"
+        ],
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -2817,6 +3613,68 @@
             "type": "object"
           }
         ]
+      },
+      "InstallRegistryEngineRequest": {
+        "description": "Body of `POST /v1/engines/registry/install`.",
+        "properties": {
+          "allowUnverified": {
+            "description": "Install a program the registry lists without a checksum. The person\nmust have agreed to it.",
+            "type": "boolean"
+          },
+          "distribution": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RegistryDistributionKind",
+                "description": "Omitted, the server takes a program over a package."
+              }
+            ]
+          },
+          "id": {
+            "description": "The [`EngineRegistryEntry::id`] to install.",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version the person saw. The install stops if the registry has\nmoved on since.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "InstallRegistryEngineResponse": {
+        "description": "Answer of `POST /v1/engines/registry/install`.",
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/EngineInstanceConfig",
+            "description": "The settings entry that runs it, switched off until the person turns\nit on."
+          },
+          "id": {
+            "description": "The id to put `config` under in the settings. It differs from the\nregistry's where Pengby has an engine of that name itself.",
+            "type": "string"
+          },
+          "verified": {
+            "description": "The download matched the registry's checksum.",
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "config",
+          "verified"
+        ],
+        "type": "object"
       },
       "InterruptQuery": {
         "properties": {
@@ -3487,6 +4345,17 @@
           },
           {
             "properties": {
+              "billing_kind": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UsageBillingKind",
+                    "description": "Who pays for these tokens; absent counts as `api_metered`. Only\nmetered usage belongs in spending totals."
+                  }
+                ]
+              },
               "cache_read_tokens": {
                 "format": "int64",
                 "minimum": 0,
@@ -4458,6 +5327,13 @@
             "type": "string"
           },
           "detail": {},
+          "engineName": {
+            "description": "The engine that asks, by the name to show; none for Pengby's own\nagent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "explicit": {
             "description": "Only a person may answer: Auto, Yolo, `--yolo`, hooks and configured\nrules never do, so clients must not answer it automatically. Its\n\"always\" lasts for this chat only (a Chrome site approval).",
             "type": "boolean"
@@ -4475,6 +5351,20 @@
           },
           "operation": {
             "type": "string"
+          },
+          "options": {
+            "description": "The answers the engine offers, with its own labels. Empty when the\nusual allow and deny apply.",
+            "items": {
+              "$ref": "#/components/schemas/PermissionOptionInfo"
+            },
+            "type": "array"
+          },
+          "overrideReason": {
+            "description": "Why a person is asked although the chat is in Auto or Yolo, in a\nsentence the card can show.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "patterns": {
             "description": "Exact things being asked about (command texts, paths, globs).",
@@ -4526,6 +5416,13 @@
                 "$ref": "#/components/schemas/PermissionScript",
                 "description": "For any request a shell command raises (`bash`, and under the\ndefault rules `external_directory`), the script the command runs\n(`bash x.sh`, `./x.sh`, `source ./env.sh`; a `source` name without a\nslash is not claimed), read when it asked, for the person who\nanswers. Display only: it changes no pattern or rule. An Allow once\ndoes not run the command if the file is no longer what was read."
               }
+            ]
+          },
+          "subagentTitle": {
+            "description": "What the engine's subagent that asks is working on; none when the\nmain agent asks.",
+            "type": [
+              "string",
+              "null"
             ]
           },
           "threadId": {
@@ -4613,6 +5510,44 @@
           "createdAt"
         ],
         "type": "object"
+      },
+      "PermissionOptionInfo": {
+        "description": "An answer the engine itself offers to a request, in its own words.",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PermissionOptionKind"
+          },
+          "label": {
+            "description": "The words to show. A client never shows `id` or `kind` instead.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "PermissionOptionKind": {
+        "description": "What choosing a [`PermissionOptionInfo`] does.",
+        "enum": [
+          "allow_once",
+          "allow_always",
+          "reject_once",
+          "reject_always",
+          "other"
+        ],
+        "type": "string"
       },
       "PermissionReply": {
         "properties": {
@@ -4793,6 +5728,14 @@
         ],
         "type": "object"
       },
+      "PolicyEnforcement": {
+        "description": "Who holds an engine to a chat's approval mode.",
+        "enum": [
+          "native",
+          "client-boundary"
+        ],
+        "type": "string"
+      },
       "PreviewCurrent": {
         "properties": {
           "revision": {
@@ -4851,6 +5794,16 @@
           "path",
           "hash"
         ],
+        "type": "object"
+      },
+      "ProbeEngineRequest": {
+        "description": "Body of `POST /v1/engines/{id}/probe`, which starts the engine briefly to\nread its version, models, modes and remaining allowance.",
+        "properties": {
+          "refresh": {
+            "description": "Ask again even when a recent answer is at hand.",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "ProfileRecord": {
@@ -4923,6 +5876,30 @@
           "root",
           "git",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "PromoteThreadRequest": {
+        "description": "Body of `POST /v1/threads/{id}/promote`: make a delegated chat one of the\nperson's own chats, with its history and engine session.",
+        "properties": {
+          "title": {
+            "description": "Omitted, it keeps the title it has.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "PromoteThreadResponse": {
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/Thread"
+          }
+        },
+        "required": [
+          "thread"
         ],
         "type": "object"
       },
@@ -5296,6 +6273,42 @@
           "no_undo_copy",
           "server_stopping",
           "other"
+        ],
+        "type": "string"
+      },
+      "RegistryDistributionInfo": {
+        "description": "One way to install a registry engine on this machine.",
+        "properties": {
+          "checksum": {
+            "description": "The registry lists a checksum the download is held to. Packages have\nnone; their own tool checks them.",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RegistryDistributionKind"
+          },
+          "ready": {
+            "description": "The tool it needs is on this machine.",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "The address of the archive, or the name of the package.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "checksum",
+          "ready"
+        ],
+        "type": "object"
+      },
+      "RegistryDistributionKind": {
+        "description": "How a registry engine is delivered.",
+        "enum": [
+          "binary",
+          "npx",
+          "uvx"
         ],
         "type": "string"
       },
@@ -6641,6 +7654,17 @@
           "archived": {
             "type": "boolean"
           },
+          "capabilities": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ThreadCapabilities",
+                "description": "What the chat's engine can do. Clients offer an action by this alone,\nnever by the engine's name. Absent from servers without `engines.v1`,\nwhere everything Pengby's own agent does applies."
+              }
+            ]
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -6650,6 +7674,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "engine": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EngineRef",
+                "description": "The engine the chat runs on. Absent for Pengby's own agent, and from\nservers without `engines.v1`."
+              }
             ]
           },
           "forkOrigin": {
@@ -6775,6 +7810,85 @@
           "background",
           "lastTurn"
         ],
+        "type": "object"
+      },
+      "ThreadCapabilities": {
+        "description": "What a chat's engine can do, as the server found it. A client shows an\naction only when its field allows it. A field an older server leaves out\nreads as \"cannot\".",
+        "properties": {
+          "approvalModes": {
+            "default": [
+              "review"
+            ],
+            "description": "The approval modes that hold for this chat.",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalMode"
+            },
+            "type": "array"
+          },
+          "btw": {
+            "default": false,
+            "description": "Side questions (`/btw`) work without touching the conversation.",
+            "type": "boolean"
+          },
+          "compact": {
+            "default": false,
+            "description": "The conversation can be shortened on request.",
+            "type": "boolean"
+          },
+          "customAgents": {
+            "default": false,
+            "description": "Pengby's agent profiles apply.",
+            "type": "boolean"
+          },
+          "forkAtItem": {
+            "default": false,
+            "description": "A fork can start from an earlier message, not only the latest.",
+            "type": "boolean"
+          },
+          "forkNative": {
+            "default": false,
+            "description": "A fork keeps the engine's own memory of the conversation.",
+            "type": "boolean"
+          },
+          "hostMcpBridge": {
+            "default": false,
+            "description": "Pengby's own tools can be offered to the engine over MCP.",
+            "type": "boolean"
+          },
+          "policyEnforcement": {
+            "default": "client-boundary",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PolicyEnforcement"
+              }
+            ]
+          },
+          "promoteToThread": {
+            "default": false,
+            "description": "A delegated chat on this engine can become a chat of its own.",
+            "type": "boolean"
+          },
+          "queue": {
+            "default": true,
+            "description": "Messages can wait for the running turn to end. Pengby keeps the queue,\nso every engine has it.",
+            "type": "boolean"
+          },
+          "rollbackConversation": {
+            "default": false,
+            "description": "Undo also rewinds the engine's own conversation. When false, undo puts\nfiles back and the next message starts a fresh engine session.",
+            "type": "boolean"
+          },
+          "steer": {
+            "default": false,
+            "description": "A message sent during a turn can join that turn.",
+            "type": "boolean"
+          },
+          "subagentApprovals": {
+            "default": false,
+            "description": "Approval requests from the engine's subagents reach the person.",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "ThreadId": {
@@ -6991,9 +8105,31 @@
           "agent": {
             "type": "string"
           },
+          "billingKind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UsageBillingKind",
+                "description": "Who paid for this turn; absent counts as `api_metered`."
+              }
+            ]
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "engine": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EngineRef",
+                "description": "The engine this turn ran on; absent for Pengby's own agent."
+              }
+            ]
           },
           "error": {
             "type": [
@@ -7082,6 +8218,18 @@
         ],
         "type": "string"
       },
+      "UpdateEngineRequest": {
+        "description": "Body of `PUT /v1/engines/{id}`: the engine's whole settings entry. The\nserver writes it to the person's global settings, never a project's.",
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/EngineInstanceConfig"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "type": "object"
+      },
       "UpdateThreadRequest": {
         "properties": {
           "agent": {
@@ -7122,6 +8270,15 @@
           }
         },
         "type": "object"
+      },
+      "UsageBillingKind": {
+        "description": "Who pays for a turn, so usage covered by a flat plan is never added to\nwhat API keys spent.",
+        "enum": [
+          "api_metered",
+          "subscription",
+          "unknown"
+        ],
+        "type": "string"
       },
       "UsageResponse": {
         "properties": {

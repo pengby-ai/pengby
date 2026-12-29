@@ -1379,6 +1379,7 @@ mod tests {
             first_token_ms: None,
             stream_ms: None,
             stream_tokens: None,
+            billing_kind: None,
         }
     }
 
@@ -1620,6 +1621,7 @@ mod tests {
             first_token_ms: None,
             stream_ms: None,
             stream_tokens: None,
+            billing_kind: None,
         };
         let items = vec![
             item(1, user("hello")),

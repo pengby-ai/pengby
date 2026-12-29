@@ -679,6 +679,10 @@ impl App {
                             review: serde_json::from_value(event.payload["review"].clone()).ok(),
                             hook_asked: event.payload["hookAsked"] == true,
                             hook_reason: event.payload["hookReason"].as_str().map(str::to_owned),
+                            engine_name: None,
+                            override_reason: None,
+                            options: Vec::new(),
+                            subagent_title: None,
                         });
                     }
                     // Nothing new to point at: no focus change, no toast.

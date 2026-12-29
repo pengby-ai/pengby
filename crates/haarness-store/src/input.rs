@@ -1144,7 +1144,7 @@ mod tests {
             for id in steers.iter().step_by(2) {
                 insert(ItemId::new(), ItemData::QueueConsumed { item_id: *id });
             }
-            tx.execute("DELETE FROM schema_migrations WHERE version=13", [])
+            tx.execute("DELETE FROM schema_migrations WHERE version>=13", [])
                 .unwrap();
             tx.commit().unwrap();
         }
@@ -1193,7 +1193,7 @@ mod tests {
         store
             .connection
             .lock()
-            .execute("DELETE FROM schema_migrations WHERE version=13", [])
+            .execute("DELETE FROM schema_migrations WHERE version>=13", [])
             .unwrap();
         drop(store);
         for _ in 0..2 {

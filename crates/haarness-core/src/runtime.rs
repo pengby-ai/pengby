@@ -11306,6 +11306,10 @@ impl PendingPermission {
             // hook asked too.
             hook_asked: self.hook_asked && !self.forced,
             hook_reason: self.hook_reason.clone(),
+            engine_name: None,
+            override_reason: None,
+            options: Vec::new(),
+            subagent_title: None,
         }
     }
 
@@ -14520,6 +14524,7 @@ impl RunnerTask {
             // holds reasoning it never streamed (hidden or summarised), made
             // before the first token, which would inflate the output speed.
             stream_tokens: timing.map(|_| Tokenizer::for_model(model).text(streamed)),
+            billing_kind: None,
         })
         .await?;
         Ok(usage)
@@ -17124,6 +17129,7 @@ impl RunnerTask {
                     ultracode: Some(self.turn.ultracode),
                     // A child agent works in its parent's folder.
                     directory: self.thread.directory.clone(),
+                    engine: None,
                 })
                 .await?
         };
@@ -25388,6 +25394,8 @@ mod tests {
             updated_at: Utc::now(),
             revert: None,
             directory: None,
+            engine: None,
+            capabilities: None,
         };
         let ids = super::descendant_thread_ids(
             &[
@@ -28868,6 +28876,7 @@ mod tests {
                     first_token_ms: None,
                     stream_ms: None,
                     stream_tokens: None,
+                    billing_kind: None,
                 },
             ),
             item(

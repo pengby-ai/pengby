@@ -116,6 +116,8 @@ fn fixture_thread() -> Thread {
         updated_at: Utc::now(),
         revert: None,
         directory: None,
+        engine: None,
+        capabilities: None,
     }
 }
 
@@ -2472,6 +2474,10 @@ fn new_item_kinds_render_in_the_transcript() {
             review: None,
             hook_asked: false,
             hook_reason: None,
+            engine_name: None,
+            override_reason: None,
+            options: Vec::new(),
+            subagent_title: None,
         });
     let text: String = app
         .lines((100, 40))
@@ -3218,6 +3224,7 @@ fn usage_totals_reach_the_composer_label() {
                 first_token_ms: None,
                 stream_ms: None,
                 stream_tokens: None,
+                billing_kind: None,
             },
         ),
         message_item(
@@ -3234,6 +3241,7 @@ fn usage_totals_reach_the_composer_label() {
                 first_token_ms: None,
                 stream_ms: None,
                 stream_tokens: None,
+                billing_kind: None,
             },
         ),
     ];
@@ -3286,6 +3294,7 @@ fn the_newest_timed_request_reaches_the_sidebar() {
         first_token_ms: timing.map(|timing| timing.0),
         stream_ms: timing.map(|timing| timing.1),
         stream_tokens: timing.map(|timing| timing.2),
+        billing_kind: None,
     };
     let items = vec![
         message_item(1, &thread, usage(Some((900, 4_000, 100)))),
@@ -4901,6 +4910,8 @@ async fn a_prompt_command_names_the_model_default_only_to_a_server_that_configur
             error: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
+            engine: None,
+            billing_kind: None,
         };
         let response_body =
             serde_json::to_string(&haarness_protocol::CommandExecutionResponse::Turn { turn })
@@ -5097,6 +5108,8 @@ fn fixture_running_turn(thread_id: ThreadId) -> haarness_protocol::Turn {
         error: None,
         created_at: Utc::now(),
         updated_at: Utc::now(),
+        engine: None,
+        billing_kind: None,
     }
 }
 
@@ -9732,6 +9745,10 @@ fn pending_permission_fixture(
         review: None,
         hook_asked: false,
         hook_reason: None,
+        engine_name: None,
+        override_reason: None,
+        options: Vec::new(),
+        subagent_title: None,
     }
 }
 
@@ -10014,6 +10031,10 @@ fn an_always_rule_identical_to_the_subject_is_not_repeated() {
             review: None,
             hook_asked: false,
             hook_reason: None,
+            engine_name: None,
+            override_reason: None,
+            options: Vec::new(),
+            subagent_title: None,
         });
     app.permission_focus = true;
 
@@ -11904,6 +11925,10 @@ async fn a_compact_terminal_shows_the_waiting_request_and_its_answers() {
             review: None,
             hook_asked: false,
             hook_reason: None,
+            engine_name: None,
+            override_reason: None,
+            options: Vec::new(),
+            subagent_title: None,
         }],
         &offline_client(),
     )
@@ -13643,6 +13668,10 @@ async fn mouse_hover_paints_chrome_but_keeps_transcript_rows_quiet() {
             review: None,
             hook_asked: false,
             hook_reason: None,
+            engine_name: None,
+            override_reason: None,
+            options: Vec::new(),
+            subagent_title: None,
         });
     app.children.insert(
         "task-hover".into(),
@@ -19222,6 +19251,8 @@ async fn configured_server_command_uses_tagged_command_turn_response() {
         error: None,
         created_at: Utc::now(),
         updated_at: Utc::now(),
+        engine: None,
+        billing_kind: None,
     };
     let turn_id = turn.id;
     let response_body =
@@ -21079,6 +21110,10 @@ async fn yolo_answers_its_own_conversation_once_and_leaves_the_rest() {
         review: None,
         hook_asked: false,
         hook_reason: None,
+        engine_name: None,
+        override_reason: None,
+        options: Vec::new(),
+        subagent_title: None,
     };
     let hook_asked = haarness_protocol::PendingPermissionInfo {
         allow_always: Some(false),

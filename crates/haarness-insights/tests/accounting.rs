@@ -75,6 +75,7 @@ async fn turn(
                 first_token_ms: None,
                 stream_ms: None,
                 stream_tokens: None,
+                billing_kind: None,
             },
         )
         .await
@@ -369,6 +370,7 @@ async fn a_subagent_s_outcome_and_thread_count_within_the_chat_that_started_it()
                     first_token_ms: None,
                     stream_ms: None,
                     stream_tokens: None,
+                    billing_kind: None,
                 },
             )
             .await

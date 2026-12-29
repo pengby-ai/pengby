@@ -19,7 +19,7 @@ impl SqliteStore {
         let connection = self.connection.lock();
         let mut statement = connection
             .prepare(
-                "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json
+                "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json
                  FROM threads ORDER BY created_at,id",
             )
             .map_err(super::storage)?;
@@ -89,7 +89,7 @@ impl SqliteStore {
                 .collect::<HashSet<_>>();
             let mut turn_statement = connection
                 .prepare(
-                    "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode
+                    "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,engine_json,billing_kind
                      FROM turns WHERE thread_id=?1 ORDER BY created_at,id",
                 )
                 .map_err(super::storage)?;
@@ -198,7 +198,7 @@ impl SqliteStore {
                 .ok_or_else(|| CoreError::Invalid(format!("archive thread {id} is missing")))?;
             let current = tx
                 .query_row(
-                    "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json
+                    "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json
                      FROM threads WHERE id=?1",
                     [id.to_string()],
                     raw_thread,
@@ -230,8 +230,8 @@ impl SqliteStore {
                 continue;
             }
             tx.execute(
-                "INSERT INTO threads(id,title,parent_id,archived,agent,provider,model,created_at,updated_at,ultracode,is_subagent,fork_origin_json,schedule_json,directory)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                "INSERT INTO threads(id,title,parent_id,archived,agent,provider,model,created_at,updated_at,ultracode,is_subagent,fork_origin_json,schedule_json,directory,engine_json)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
                 params![
                     id.to_string(),
                     entry.thread.title,
@@ -248,6 +248,7 @@ impl SqliteStore {
                     entry.thread.schedule.as_ref().map(serde_json::to_string).transpose().map_err(super::storage)?,
                     // The runtime names the folder an imported chat works in.
                     entry.thread.directory,
+                    super::external_sessions::encode_engine(entry.thread.engine.as_deref())?,
                 ],
             )
             .map_err(super::storage)?;
@@ -298,8 +299,8 @@ impl SqliteStore {
                     )));
                 }
                 tx.execute(
-                    "INSERT INTO turns(id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode)
-                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                    "INSERT INTO turns(id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,engine_json,billing_kind)
+                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
                     params![
                         turn.id.to_string(),
                         id.to_string(),
@@ -312,6 +313,8 @@ impl SqliteStore {
                         super::time(turn.created_at),
                         super::time(turn.updated_at),
                         turn.ultracode,
+                        super::external_sessions::encode_engine(turn.engine.as_deref())?,
+                        turn.billing_kind.map(super::external_sessions::billing_text),
                     ],
                 )
                 .map_err(super::storage)?;
@@ -422,7 +425,7 @@ impl SqliteStore {
         for id in order {
             let raw = connection
                 .query_row(
-                    "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json
+                    "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json
                      FROM threads WHERE id=?1",
                     [id.to_string()],
                     raw_thread,

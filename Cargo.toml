@@ -16,6 +16,7 @@ members = [
     "crates/haarness-workflows",
     "crates/haarness-providers",
     "crates/haarness-mcp",
+    "crates/haarness-harnesses",
     "crates/haarness-pty",
     "crates/haarness-ripgrep",
     "crates/haarness-server",
