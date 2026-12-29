@@ -102,13 +102,13 @@ tmux new-session -d -x 110 -y 34 -s "$session" "$launch"
 
 # 1. First run: the picker is the welcome screen, says why, shelves the
 #    popular providers first, and the home hint names it.
-wait_for "The connect picker did not open on first run" "Welcome to Pengby" "Pengby needs an AI model" "Popular" "More providers" "OpenAI" "Anthropic"
+wait_for "The connect picker did not open on first run" "Welcome to Pengby Agent" "Pengby needs an AI model" "Popular" "More providers" "OpenAI" "Anthropic"
 tmux send-keys -t "$session":0.0 Escape
 wait_for "Home did not explain how to connect" "no provider connected" "/connect" "files · agents"
 # Sending anyway reopens the picker, keeps the draft and blames no provider.
 tmux send-keys -l -t "$session":0.0 "hello there"
 tmux send-keys -t "$session":0.0 Enter
-wait_for "Sending with nothing connected did not reopen the picker" "Welcome to Pengby" "Connect a provider to send your message" "hello there"
+wait_for "Sending with nothing connected did not reopen the picker" "Welcome to Pengby Agent" "Connect a provider to send your message" "hello there"
 pane="$(tmux capture-pane -p -t "$session":0.0)"
 if echo "$pane" | grep -Fq "OpenAI is not connected"; then
   echo "$pane" >&2

@@ -14,8 +14,8 @@ pub const CALLBACK_PATH: &str = "/callback";
 /// The page's look: Pengby's palette in dark and light, with no external requests.
 macro_rules! page_css {
     () => {
-        ":root{color-scheme:dark;--page:#151413;--surface:#232120;--raised:#2c2a27;--text:#eae5dd;--muted:#a9a298;--line:#ffffff16;--accent:#dba273;--danger:#ef8078}\
-@media (prefers-color-scheme:light){:root{color-scheme:light;--page:#fdfcfa;--surface:#f6f3ee;--raised:#ebe7df;--text:#232120;--muted:#635c53;--line:#00000016;--accent:#a8622c;--danger:#b3382f}}\
+        ":root{color-scheme:dark;--page:#0b0e14;--surface:#161c2a;--raised:#1e2638;--text:#e8edf5;--muted:#9ba7ba;--line:#dbe8ff1a;--accent:#f59252;--danger:#f2857f}\
+@media (prefers-color-scheme:light){:root{color-scheme:light;--page:#fafcff;--surface:#eaf0f8;--raised:#dee7f2;--text:#131924;--muted:#4f5b6d;--line:#1326421c;--accent:#a8420a;--danger:#b8322f}}\
 *{box-sizing:border-box}html,body{margin:0}\
 body{min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--page);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Inter,Roboto,\"Helvetica Neue\",Arial,sans-serif;-webkit-font-smoothing:antialiased}\
 main{width:min(380px,100%);padding:28px;border:1px solid var(--line);border-radius:20px;background:var(--surface);text-align:center}\

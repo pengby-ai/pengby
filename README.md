@@ -2,7 +2,7 @@
   <a href="https://pengby.com">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
-      <img alt="Pengby — Open-source AI coding agent." src=".github/assets/banner-light.png" width="100%">
+      <img alt="Pengby Agent — open-source AI agent." src=".github/assets/banner-light.png" width="100%">
     </picture>
   </a>
 </p>
@@ -12,16 +12,17 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-dba273?style=flat-square&labelColor=232120"></a>
-  <img alt="Platforms: macOS, Linux, Windows" src="https://img.shields.io/badge/macOS_·_Linux_·_Windows-eae5dd?style=flat-square&labelColor=232120&label=runs%20on">
-  <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-1.94-eae5dd?style=flat-square&labelColor=232120&logo=rust&logoColor=eae5dd">
-  <a href="locales/README.md"><img alt="17 interface languages" src="https://img.shields.io/badge/languages-17-eae5dd?style=flat-square&labelColor=232120"></a>
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-f59252?style=flat-square&labelColor=161c2a"></a>
+  <img alt="Platforms: macOS, Linux, Windows" src="https://img.shields.io/badge/macOS_·_Linux_·_Windows-e8edf5?style=flat-square&labelColor=161c2a&label=runs%20on">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-1.94-e8edf5?style=flat-square&labelColor=161c2a&logo=rust&logoColor=e8edf5">
+  <a href="locales/README.md"><img alt="17 interface languages" src="https://img.shields.io/badge/languages-17-e8edf5?style=flat-square&labelColor=161c2a"></a>
 </p>
 
-**Pengby is an open-source AI coding agent that works with any model.** Bring your ChatGPT or
-GitHub Copilot plan, a key for Claude, GPT, Gemini and more, or a model on your own machine. It reads
-your code, makes the change, runs your tests and shows every step. One agent works in your project from a
-terminal UI, a desktop app, your editor, scripts and CI, and keeps going in
+**Pengby Agent is an open-source AI agent for code, research and everyday work, with any model.** Bring
+your ChatGPT or GitHub Copilot plan, a key for Claude, GPT, Gemini and more, or a model on your own
+machine. It keeps a memory, learns new skills, works in your Chrome, goes through your files,
+runs on a schedule, and reads, changes and tests your code, and it shows every step. The same agent is in
+your terminal, on your desktop, in your editor, in scripts and on your phone, and keeps going in
 [Pengby Cloud](https://pengby.com) when you close the lid.
 
 A local server owns every chat, turn and tool call and keeps them durable: closing a window or losing a
@@ -35,7 +36,7 @@ are one Rust executable.
   </picture>
 </p>
 
-## Why Pengby
+## Why Pengby Agent
 
 <table>
 <tr>
@@ -57,6 +58,20 @@ Anthropic, Gemini, OpenRouter and dozens more, run Ollama or LM Studio locally, 
 
 **You stay in charge.** Each chat is in Review or Auto. Rules are plain text you can read, and every
 file read, command run and edit sits in the transcript, in order, with what it cost.
+
+</td>
+<td valign="top">
+
+**More than code.** Research with sources, tasks in your own signed-in Chrome, documents and files. A
+chat needs no project: with no folder chosen, it works in one of its own.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**It remembers and learns.** Memory keeps what matters about a project for later chats, and Agent Skills
+teach it how you want a job done.
 
 </td>
 <td valign="top">
@@ -152,7 +167,7 @@ Provider variables such as `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` work as well
 work on the server; `pengby -c` continues the last chat. Full guide:
 [Your first chat](https://pengby.com/docs/start/first-session).
 
-Desktop opens ready to chat: the **Welcome to Pengby** dialog connects Pengby Cloud or a
+Desktop opens ready to chat: the **Welcome to Pengby Agent** dialog connects Pengby Cloud or a
 provider, then type in the message box and press Enter. A chat with **No folder** works in a folder
 of its own under **This computer**; pick a project in the message box's folder chip (or **Open
 folder…**) to work in your code instead. See the

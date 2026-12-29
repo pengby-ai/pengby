@@ -73,7 +73,7 @@ test("a new person's first message on Pengby Cloud is answered after one sign-in
         (globalThis as any).openedUrls.push(url);
       };
     });
-    const welcome = page.getByRole("dialog", { name: "Welcome to Pengby", exact: true });
+    const welcome = page.getByRole("dialog", { name: "Welcome to Pengby Agent", exact: true });
     await expect(welcome).toBeVisible({ timeout: 60000 });
     const cloud = welcome.getByRole("button", { name: /Use Pengby Cloud/ });
     // The way in says what it gives. Free credits are named for the official

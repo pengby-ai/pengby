@@ -86,7 +86,7 @@ try:
     (root/'two-terminals.txt').write_text(capture())
     keys('Escape')
     models.clear();keys('Escape');time.sleep(1.1);command('/models')
-    until(lambda:'Welcome to Pengby' in capture() and 'Pengby needs an AI model' in capture(),'Empty catalog did not offer provider setup')
+    until(lambda:'Welcome to Pengby Agent' in capture() and 'Pengby needs an AI model' in capture(),'Empty catalog did not offer provider setup')
     (root/'empty.txt').write_text(capture())
     print('PASS real TUI: friendly name, connected-only picker, refresh keeping a retired chat model in view, selection, two terminals keep both favorites and recents, empty catalog.',flush=True)
 finally:

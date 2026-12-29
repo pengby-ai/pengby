@@ -13,7 +13,7 @@ export function Tile(props: { size: number; class?: string }) {
       viewBox="0 0 64 64"
       aria-hidden="true"
     >
-      <rect width="64" height="64" rx="15" fill="var(--tile, #151413)" />
+      <rect width="64" height="64" rx="15" fill="var(--tile, #0b0e14)" />
       <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5" />
       <g transform="translate(6.4 4.4) scale(0.8)" fill="#ffffff">
         <path

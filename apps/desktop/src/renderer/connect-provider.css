@@ -24,6 +24,10 @@
   font-size: var(--ui-sm);
   line-height: 1.5;
 }
+/* What Pengby Agent is, on a first launch: read before the choice under it. */
+.connect-dialog > header p.connect-intro {
+  font-size: var(--ui-lg);
+}
 .connect-back svg {
   transform: rotate(180deg);
 }

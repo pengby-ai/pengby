@@ -148,7 +148,7 @@ def main():
     command = pane_command(env, [binary, "--workspace", workspace])
     subprocess.run(["tmux", "new-session", "-d", "-x", "120", "-y", "40", "-s", session, command], check=True)
     try:
-        wait_for("The welcome picker did not open", "Welcome to Pengby")
+        wait_for("The welcome picker did not open", "Welcome to Pengby Agent")
         keys("Escape")
         keys("/providers", literal=True)
         keys("Enter")

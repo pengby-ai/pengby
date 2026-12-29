@@ -94,8 +94,8 @@ use uuid::Uuid;
 #[command(
     name = "pengby",
     version,
-    about = "A coding agent for your terminal, editor and desktop",
-    long_about = "Pengby is a coding agent that works in your project folder. Run it with no command to open the terminal UI here, or `pengby run \"...\"` to ask once without it."
+    about = "Pengby Agent — open-source AI agent for code, research and everyday work",
+    long_about = "Pengby Agent is an open-source AI agent for code, research and everyday work, with memory, skills, a browser and schedules. It works in the folder you start it in. Run it with no command to open the terminal UI here, or `pengby run \"...\"` to ask once without it."
 )]
 #[allow(clippy::struct_excessive_bools)] // independent global CLI switches, not state flags
 struct Cli {

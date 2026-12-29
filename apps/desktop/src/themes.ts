@@ -19,8 +19,8 @@ export const themes: {
   {
     id: "haarness",
     name: "Pengby",
-    description: "Warm charcoal and paper, the way the brand is drawn",
-    swatch: ["#151413", "#232120", "#eae5dd"],
+    description: "Midnight slate, snow and tangerine",
+    swatch: ["#0b0e14", "#1e2638", "#f59252"],
   },
   {
     id: "graphite",
@@ -66,8 +66,8 @@ export const themes: {
   },
 ];
 type Colors = Record<string, string>;
-// Warm, low-saturation neutrals carry the Pengby identity: paper and ink in
-// light, lamplight charcoal in dark. Every palette below layers on top of these.
+// Warm, low-saturation neutrals: the ground every palette below layers on, for
+// the roles it does not name. Pengby's own palette names all of them.
 const dark: Colors = {
   page: "#151413",
   sidebar: "#1c1a19",
@@ -77,8 +77,6 @@ const dark: Colors = {
   line: "#ffffff16",
   text: "#eae5dd",
   muted: "#a9a298",
-  // The identity is monochrome, so the default palette's accent is the
-  // letterform colour itself. Status keeps its own roles below.
   primary: "#eae5dd",
   "primary-hover": "#ffffff",
   accent: "#dba273",
@@ -119,7 +117,59 @@ const light: Colors = {
   "syntax-property": "#25599c",
 };
 const palettes: Record<ThemeId, [Colors, Colors]> = {
-  haarness: [{}, {}],
+  // Pengby: midnight and snow, with the beak's tangerine as the one warm colour.
+  // The website, iPhone and Android carry the same values, role for role. The
+  // id is the saved setting's, from the product's former name.
+  haarness: [
+    {
+      page: "#0b0e14",
+      sidebar: "#111622",
+      surface: "#161c2a",
+      raised: "#1e2638",
+      hover: "#dbe8ff0d",
+      line: "#dbe8ff1a",
+      text: "#e8edf5",
+      muted: "#9ba7ba",
+      primary: "#f1f5fb",
+      "primary-hover": "#ffffff",
+      accent: "#f59252",
+      selected: "#dbe8ff14",
+      user: "#c3ccda",
+      danger: "#f2857f",
+      green: "#74cf9a",
+      "diff-add": "#12291f",
+      "diff-remove": "#331b22",
+      "word-change": "#dbe8ff24",
+      "syntax-keyword": "#c4a7f5",
+      "syntax-string": "#9ad8ae",
+      "syntax-number": "#f0be86",
+      "syntax-property": "#8cc4f2",
+    },
+    {
+      page: "#fafcff",
+      sidebar: "#f2f6fb",
+      surface: "#eaf0f8",
+      raised: "#dee7f2",
+      hover: "#1326420b",
+      line: "#1326421c",
+      text: "#131924",
+      muted: "#4f5b6d",
+      primary: "#161c29",
+      "primary-hover": "#000000",
+      accent: "#a8420a",
+      selected: "#13264212",
+      user: "#3a4556",
+      danger: "#b8322f",
+      green: "#1f7349",
+      "diff-add": "#dcf1e5",
+      "diff-remove": "#fae3e4",
+      "word-change": "#1326421a",
+      "syntax-keyword": "#6a3fb0",
+      "syntax-string": "#1f7049",
+      "syntax-number": "#9a4f14",
+      "syntax-property": "#1f5fa6",
+    },
+  ],
   graphite: [
     {
       page: "#151515",

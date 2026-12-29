@@ -32,6 +32,24 @@ test("every desktop palette preserves readable text in light and dark modes", ()
     }
 });
 
+test("Pengby's own palette is midnight, snow and tangerine: the first paint matches it, and its accent and status colours read as text", () => {
+  const css = readFileSync(new URL("../src/renderer/theme.css", import.meta.url), "utf8");
+  const dark = themeColors("haarness", "dark");
+  assert.equal(Object.keys(dark).length, 22);
+  for (const [role, value] of Object.entries(dark)) assert.ok(css.includes(`  --${role}: ${value};`), `--${role} in theme.css is not ${value}`);
+  assert.deepEqual([dark.page, dark.surface, dark.accent], ["#0b0e14", "#161c2a", "#f59252"]);
+  for (const mode of ["light", "dark"] as const) {
+    const colors = themeColors("haarness", mode);
+    for (const surface of ["page", "sidebar", "surface", "raised"])
+      for (const role of ["accent", "danger", "green", "user"]) {
+        const a = luminance(colors[surface]),
+          b = luminance(colors[role]);
+        const contrast = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        assert.ok(contrast >= 4.5, `${mode}: ${role} on ${surface} has contrast ${contrast.toFixed(2)}`);
+      }
+  }
+});
+
 test("terminal black is dark and white light in every palette, so black text stays readable on a light page", () => {
   const contrast = (x: string, y: string) => {
     const a = luminance(x),

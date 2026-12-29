@@ -36,7 +36,7 @@ export function createManifest(version: string) {
   return {
     manifest_version: 3,
     name: "Pengby",
-    description: "Let Pengby agents use Chrome — with your permission.",
+    description: "Let Pengby Agent, the open-source AI agent, use Chrome for research, everyday work and code — with your permission.",
     key: EXTENSION_KEY,
     version: manifestVersion(version),
     version_name: version,

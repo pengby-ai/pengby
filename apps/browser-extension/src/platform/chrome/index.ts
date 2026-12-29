@@ -165,8 +165,8 @@ export function createChromePlatform() {
     badge(text, kind) {
       void chrome.action.setBadgeText({ text });
       if (!text) return;
-      void chrome.action.setBadgeBackgroundColor({ color: kind === "waiting" ? "#dba273" : "#2c2a27" });
-      void chrome.action.setBadgeTextColor?.({ color: kind === "waiting" ? "#151413" : "#eae5dd" });
+      void chrome.action.setBadgeBackgroundColor({ color: kind === "waiting" ? "#f59252" : "#1e2638" });
+      void chrome.action.setBadgeTextColor?.({ color: kind === "waiting" ? "#0b0e14" : "#e8edf5" });
     },
     title(text) {
       void chrome.action.setTitle({ title: text });

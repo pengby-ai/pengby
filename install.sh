@@ -324,7 +324,7 @@ LAUNCHER
 [Desktop Entry]
 Type=Application
 Name=Pengby
-Comment=Desktop app for Pengby, a coding agent that works in your project folders.
+Comment=Pengby Agent, the open-source AI agent for code, research and everyday work.
 Exec="$exec_path" %U
 Icon=$icon
 Terminal=false

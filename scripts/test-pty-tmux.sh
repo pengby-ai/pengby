@@ -25,7 +25,7 @@ esac
 mkdir -p "$test_root/workspace" "$test_root/home"
 # The commands run in the tmux server's environment, not this shell's, when a
 # tmux server is already running: say what they need. The echo provider keeps
-# the TUI on its chat instead of the first-run "Welcome to Pengby" picker,
+# the TUI on its chat instead of the first-run "Welcome to Pengby Agent" picker,
 # which would take the keys typed below.
 run_env="env HAARNESS_TEST_PROVIDER=1 HAARNESS_HOME='$test_root/home'"
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"

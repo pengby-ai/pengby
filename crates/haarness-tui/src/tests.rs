@@ -4033,7 +4033,10 @@ fn home_is_a_launch_masthead_settled_onto_the_composer() {
     let text: String = lines.iter().map(|line| line_text(line) + "\n").collect();
 
     assert!(text.contains("p e n g b y"), "{text}");
-    assert!(text.contains("open-source AI coding agent"), "{text}");
+    assert!(
+        text.contains("Pengby Agent — open-source AI agent"),
+        "{text}"
+    );
     assert!(text.contains("/ commands"), "{text}");
     assert!(!text.contains("ctrl+o tasks"), "{text}");
     assert!(text.contains("Ask anything"), "{text}");
@@ -23051,7 +23054,7 @@ async fn connect_picker_lists_providers_and_falls_back_to_a_key_prompt_offline()
     };
     assert!(matches!(kind, crate::state::OptionsKind::ConnectProvider));
     // Nothing works yet, so the picker is the welcome screen and says why.
-    assert_eq!(title, "Welcome to Pengby");
+    assert_eq!(title, "Welcome to Pengby Agent");
     let rendered = app
         .lines((100, 30))
         .iter()

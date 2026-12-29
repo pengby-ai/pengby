@@ -2672,6 +2672,9 @@ export function Session() {
                   {(name) => <>{projectHeading(t("What should we work on in {project}?"), name, chooseFolder)}</>}
                 </Show>
               </h2>
+              {/* What it can be asked for, in one quiet line; the message box
+                  is the only thing to press. */}
+              <p>{t("Ask for research, a task in your browser, work on your files, a schedule or code.")}</p>
               <Show when={project() && !localHintDismissed() && localModel()}>
                 {(local) => (
                   <p class="local-model-hint">

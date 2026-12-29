@@ -1,4 +1,4 @@
-//! Color themes. Pengby shares Desktop's warm charcoal and paper identity.
+//! Color themes. Pengby shares Desktop's midnight, snow and tangerine.
 //! The original editorial palette remains available, alongside TOML themes.
 
 use haarness_opentui::Color;

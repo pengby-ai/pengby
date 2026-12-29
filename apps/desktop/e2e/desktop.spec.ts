@@ -3864,7 +3864,7 @@ test("connected models refresh live, preserve metadata, and guide provider setup
     // First run: nothing can answer a prompt, so the welcome dialog is the
     // onboarding. It lists the fixture provider and can be dismissed.
     const welcome = page.getByRole("dialog", {
-      name: "Welcome to Pengby",
+      name: "Welcome to Pengby Agent",
       exact: true,
     });
     await expect(welcome).toBeVisible();

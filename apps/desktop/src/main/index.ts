@@ -2262,6 +2262,12 @@ function menu() {
     const win = target instanceof BrowserWindow ? target : BrowserWindow.getFocusedWindow();
     if (win) send(win, { kind: "menu", data: name });
   };
+  // The About panel names the product and says what it is; the version and
+  // the copyright are the bundle's.
+  app.setAboutPanelOptions({
+    applicationName: "Pengby Agent",
+    credits: t("An open-source AI agent for research, the web, files, schedules and code."),
+  });
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(process.platform === "darwin"

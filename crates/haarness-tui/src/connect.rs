@@ -337,7 +337,7 @@ impl App {
             title: if self.any_provider_connected() {
                 "Connect a provider"
             } else {
-                "Welcome to Pengby"
+                "Welcome to Pengby Agent"
             }
             .into(),
             kind: OptionsKind::ConnectProvider,

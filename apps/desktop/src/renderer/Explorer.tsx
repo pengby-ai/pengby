@@ -869,7 +869,7 @@ export function Explorer() {
             when={file()}
             fallback={
               <Empty
-                title={t("Your code, close at hand.")}
+                title={t("Your files, close at hand.")}
                 detail={t("Open a file from the explorer to read, edit, or review it.")}
               />
             }

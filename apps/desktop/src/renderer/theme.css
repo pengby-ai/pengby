@@ -67,28 +67,28 @@
   --titlebar: 46px;
 
   /* First-paint palette (Pengby, dark). */
-  --page: #151413;
-  --sidebar: #1c1a19;
-  --surface: #232120;
-  --raised: #2c2a27;
-  --hover: #ffffff0d;
-  --line: #ffffff16;
-  --text: #eae5dd;
-  --muted: #a9a298;
-  --primary: #eae5dd;
+  --page: #0b0e14;
+  --sidebar: #111622;
+  --surface: #161c2a;
+  --raised: #1e2638;
+  --hover: #dbe8ff0d;
+  --line: #dbe8ff1a;
+  --text: #e8edf5;
+  --muted: #9ba7ba;
+  --primary: #f1f5fb;
   --primary-hover: #ffffff;
-  --accent: #dba273;
-  --selected: #ffffff12;
-  --user: #c8c2b8;
-  --danger: #ef8078;
-  --green: #82c78f;
-  --diff-add: #1a2c20;
-  --diff-remove: #331f1f;
-  --word-change: #ffffff1f;
-  --syntax-keyword: #c9a6f0;
-  --syntax-string: #a7d3a3;
-  --syntax-number: #e6bd8a;
-  --syntax-property: #8fbfe8;
+  --accent: #f59252;
+  --selected: #dbe8ff14;
+  --user: #c3ccda;
+  --danger: #f2857f;
+  --green: #74cf9a;
+  --diff-add: #12291f;
+  --diff-remove: #331b22;
+  --word-change: #dbe8ff24;
+  --syntax-keyword: #c4a7f5;
+  --syntax-string: #9ad8ae;
+  --syntax-number: #f0be86;
+  --syntax-property: #8cc4f2;
 
   /* Roles derived from the palette so every theme gets them for free. */
   --hairline: color-mix(in srgb, var(--line) 70%, transparent);
@@ -119,5 +119,5 @@
   color-scheme: light;
   --shadow-1: 0 1px 2px #0000000f, 0 6px 18px -8px #00000021;
   --shadow-2: 0 2px 8px #00000014, 0 26px 60px -16px #0000002e;
-  --scrim: color-mix(in srgb, var(--page) 55%, #2b2825);
+  --scrim: color-mix(in srgb, var(--page) 55%, #1b2434);
 }

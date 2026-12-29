@@ -277,7 +277,7 @@ export function ConnectProvider(props: {
   const title = createMemo(() => {
     const current = step();
     if (current.kind === "pick")
-      return props.onboarding ? t("Welcome to Pengby") : t("Connect a provider");
+      return props.onboarding ? t("Welcome to Pengby Agent") : t("Connect a provider");
     if (current.kind === "login")
       return t("Sign in to {name}", { name: current.provider.name });
     return t("Connect {name}", { name: current.provider.name });
@@ -335,6 +335,10 @@ export function ConnectProvider(props: {
         </Show>
         <div>
           <h2>{title()}</h2>
+          {/* A first launch says what this is before asking for a model. */}
+          <Show when={props.onboarding && step().kind === "pick"}>
+            <p class="connect-intro">{t("An open-source AI agent for research, the web, files, schedules and code.")}</p>
+          </Show>
           <Show when={subtitle()}>
             <p class="muted">{subtitle()}</p>
           </Show>
