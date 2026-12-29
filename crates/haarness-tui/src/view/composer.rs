@@ -41,6 +41,11 @@ pub fn queued_strip(app: &App, width: usize) -> TaggedLines {
     let theme = &app.theme;
     let language = app.language;
     let mut strip = TaggedLines::default();
+    if let Some(limit) = app.engine_limit() {
+        for row in limit_rows(app, limit, width) {
+            strip.push(row);
+        }
+    }
 
     let steers: Vec<&str> = app
         .pending_follow_ups()
@@ -203,6 +208,42 @@ pub fn queued_strip(app: &App, width: usize) -> TaggedLines {
     strip
 }
 
+/// An engine out of allowance, said once and calmly: whose, what it told and
+/// when it is over, then what can be done about it now.
+fn limit_rows(app: &App, limit: &crate::engines::EngineLimit, width: usize) -> [Line; 2] {
+    let theme = &app.theme;
+    let engine = limit.engine();
+    let resets = limit
+        .resets(app.language)
+        .map_or_else(String::new, |resets| format!(" · {resets}"));
+    // When it is over is what the person plans by, so what the engine said is
+    // cut to leave it its room.
+    let room = width.saturating_sub(RAIL.width() + engine.width() + resets.width() + 4);
+    let said = single_line(&limit.said(), room.max(MIN_NOTICE));
+    let hint = app
+        .language
+        .text("/model picks another model · /handoff moves this chat to another engine");
+    [
+        strip_row(
+            theme.accent,
+            header(&engine, format!(" · {said}{resets}"), theme.accent, theme),
+            theme.surface,
+            width,
+            theme,
+        ),
+        strip_row(
+            theme.accent,
+            vec![Span::new(
+                single_line(hint, width.saturating_sub(RAIL.width() + 1)),
+                theme.muted,
+            )],
+            theme.surface,
+            width,
+            theme,
+        ),
+    ]
+}
+
 fn header(label: &str, detail: String, tone: Color, theme: &Theme) -> Vec<Span> {
     vec![
         Span::new(label.to_owned(), tone).with_attributes(attr::BOLD),
@@ -324,7 +365,20 @@ fn attachment_row(app: &App, width: usize) -> Option<Line> {
 fn activity_rule(app: &App, width: usize) -> Line {
     let theme = &app.theme;
     let (glyph, color) = rule_state(app, theme);
-    Line::new(vec![Span::new(glyph.to_string().repeat(width), color)])
+    let rule = |cells: usize| Span::new(glyph.to_string().repeat(cells), color);
+    // What Enter does while an engine works that takes nothing until it is
+    // done. The prompt says so while it is empty; this stays while one types.
+    if app.active_turn.is_some() && app.only_queues() && !app.is_child_view() {
+        let label = format!(" {} ", app.language.text("Queue"));
+        if let Some(lead) = width.checked_sub(label.width() + INSET + 8) {
+            return Line::new(vec![
+                rule(lead + 8),
+                Span::new(label, theme.muted),
+                rule(INSET),
+            ]);
+        }
+    }
+    Line::new(vec![rule(width)])
 }
 
 /// The same hairline under another box: breathing in the agent color while
@@ -407,7 +461,7 @@ fn status_band(app: &App, width: usize) -> Line {
             haarness_protocol::ApprovalMode::Review => ("approvals: review", "review"),
         }
     };
-    let mode_style = if app.yolo || chat_mode == haarness_protocol::ApprovalMode::Yolo {
+    let mode_style = if approves_everything(app) {
         theme.danger
     } else if answering {
         theme.accent
@@ -503,6 +557,20 @@ fn status_band(app: &App, width: usize) -> Line {
         }
     }
     let (left, right) = fitted.or_else(|| cut_beside(0, true)).unwrap_or_default();
+    // A chat that approves everything says so at every width: what is
+    // happening is cut for it, and the model gives way.
+    let (left, right) = if approves_everything(app)
+        && kept_mode.is_none()
+        && measure(&left) + measure(&right) + mode.width() + 3 > width
+    {
+        let short = format!("  {short}");
+        let chip = identity.last().cloned().unwrap_or_default();
+        let room = width.saturating_sub(measure(&chip) + short.width() + 3);
+        kept_mode = Some(short);
+        (chip, cut(right, room))
+    } else {
+        (left, right)
+    };
     let mut left = left;
     let mut left_width = measure(&left);
     let right_width = measure(&right);
@@ -533,6 +601,11 @@ fn status_band(app: &App, width: usize) -> Line {
     band(spans, width, theme)
 }
 
+/// Whether requests in the open chat are approved without anyone looking.
+pub(crate) fn approves_everything(app: &App) -> bool {
+    app.yolo || app.chat_approval_mode() == haarness_protocol::ApprovalMode::Yolo
+}
+
 fn measure(spans: &[Span]) -> usize {
     spans.iter().map(Span::width).sum()
 }
@@ -557,6 +630,7 @@ fn cut(spans: Vec<Span>, room: usize) -> Vec<Span> {
 fn left_variants(app: &App) -> Vec<Vec<Span>> {
     let theme = &app.theme;
     let child = app.is_child_view();
+    let engine = app.chat_engine_name();
     // Modes take the chip over: it is the one place that always answers
     // "what will this keystroke do?".
     let label = if app.permission_focus && !app.pending_permissions.is_empty() {
@@ -565,6 +639,9 @@ fn left_variants(app: &App) -> Vec<Vec<Span>> {
         app.language.text("child").to_owned()
     } else if app.shell_mode {
         app.language.text("shell").to_owned()
+    } else if let Some(engine) = engine.as_ref().filter(|_| !app.chooses_agents()) {
+        // An engine that is one agent of its own answers as itself.
+        engine.clone()
     } else {
         app.agent().to_owned()
     };
@@ -585,7 +662,22 @@ fn left_variants(app: &App) -> Vec<Vec<Span>> {
     // With nothing connected, the configured default is a model nobody can
     // use yet; naming it would read as if the session were ready. An empty
     // catalog only means it has not loaded, so the model stays named then.
-    let model = if app.providers.is_empty() || app.any_provider_connected() {
+    let model = if let Some(engine) = &engine {
+        // The engine once: on the chip, or before its model.
+        let mut spans = vec![chip.clone()];
+        let model = app.engine_model_name();
+        if label != *engine {
+            spans.push(Span::new(format!("  {engine}"), theme.muted).on(theme.surface));
+            if model.is_some() {
+                spans.push(Span::new(" ·", theme.muted).on(theme.surface));
+            }
+        }
+        if let Some(model) = model {
+            let gap = if label == *engine { "  " } else { " " };
+            spans.push(Span::new(format!("{gap}{model}"), theme.text).on(theme.surface));
+        }
+        spans
+    } else if app.providers.is_empty() || app.any_provider_connected() {
         vec![
             chip.clone(),
             Span::new(
@@ -836,7 +928,14 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
     // Feedback and ambient state share the slot: the notice answers what you
     // just did, the counters answer what the session has cost. Neither one is
     // worth hiding the other, so they only compete for room.
-    let notice = app.language.text(app.notice.trim()).to_owned();
+    let mut notice = app.language.text(app.notice.trim()).to_owned();
+    // A finished task on an engine can go on as a chat of its own, which only
+    // its own view offers by key.
+    if app.can_promote() && !app.notice_is_fresh(std::time::Instant::now()) {
+        app.language
+            .text("alt+p makes this a chat of its own")
+            .clone_into(&mut notice);
+    }
     let (input_tokens, output_tokens) = app.usage_totals();
     let usage = (input_tokens + output_tokens > 0).then(|| {
         let fill = app
@@ -1162,7 +1261,8 @@ pub(crate) fn placeholder(app: &App) -> &'static str {
         && app.queue_edit.is_none()
         && app.first_pending_question().is_none()
     {
-        if app.input_delivery == Some(haarness_protocol::InputDelivery::Queue) {
+        if app.only_queues() || app.input_delivery == Some(haarness_protocol::InputDelivery::Queue)
+        {
             "Enter queues until this work is done"
         } else {
             "Enter steers · alt+enter queues"

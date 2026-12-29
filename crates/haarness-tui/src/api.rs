@@ -89,6 +89,10 @@ pub(crate) const COMPACT_TIMEOUT: Duration = Duration::from_secs(310);
 /// before it gets its own answer: past the ordinary 15 s deadline.
 const MCP_REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
 
+/// Another engine's program may have to start before it can answer, past the
+/// ordinary deadline.
+const ENGINE_TIMEOUT: Duration = Duration::from_secs(120);
+
 #[derive(Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerAuth {
@@ -901,6 +905,96 @@ impl ApiClient {
     /// `GET /v1/engines`: the other coding agents on the server's computer.
     pub async fn engines(&self) -> Result<Vec<haarness_protocol::EngineInfo>> {
         self.get("/v1/engines").await
+    }
+    /// Add an engine of the person's own.
+    pub async fn create_engine(
+        &self,
+        request: &haarness_protocol::CreateEngineRequest,
+    ) -> Result<haarness_protocol::EngineInfo> {
+        Ok(checked_response(
+            self.request(reqwest::Method::POST, "/v1/engines")
+                .json(request)
+                .sent()
+                .await?,
+        )
+        .await?
+        .json()
+        .await?)
+    }
+    /// Change an engine's settings; what `request` leaves out stays.
+    pub async fn update_engine(
+        &self,
+        id: &str,
+        request: &haarness_protocol::UpdateEngineRequest,
+    ) -> Result<haarness_protocol::EngineInfo> {
+        let path = format!("/v1/engines/{}", encode_url_component(id));
+        Ok(checked_response(
+            self.request(reqwest::Method::PATCH, &path)
+                .json(request)
+                .sent()
+                .await?,
+        )
+        .await?
+        .json()
+        .await?)
+    }
+    /// Take an engine the person added off the list.
+    pub async fn remove_engine(&self, id: &str) -> Result<()> {
+        let path = format!("/v1/engines/{}", encode_url_component(id));
+        checked_response(self.request(reqwest::Method::DELETE, &path).sent().await?).await?;
+        Ok(())
+    }
+    /// Ask an engine for its version, account, models and allowances. It
+    /// starts the engine's program, so it may take a while; without
+    /// `refresh`, an answer from a moment ago will do.
+    pub async fn probe_engine(
+        &self,
+        id: &str,
+        refresh: bool,
+    ) -> Result<haarness_protocol::EngineInfo> {
+        let path = format!("/v1/engines/{}/probe", encode_url_component(id));
+        Ok(checked_response(
+            self.request(reqwest::Method::POST, &path)
+                .timeout(ENGINE_TIMEOUT)
+                .json(&haarness_protocol::ProbeEngineRequest { refresh })
+                .sent()
+                .await?,
+        )
+        .await?
+        .json()
+        .await?)
+    }
+    /// Go on with chat `id` on another engine, in the chat or in a copy.
+    pub async fn handoff_thread(
+        &self,
+        id: haarness_protocol::ThreadId,
+        request: &haarness_protocol::HandoffThreadRequest,
+    ) -> Result<Thread> {
+        let response: haarness_protocol::HandoffThreadResponse = checked_response(
+            self.request(reqwest::Method::POST, &format!("/v1/threads/{id}/handoff"))
+                .timeout(ENGINE_TIMEOUT)
+                .json(request)
+                .sent()
+                .await?,
+        )
+        .await?
+        .json()
+        .await?;
+        Ok(response.thread)
+    }
+    /// Make delegated chat `id` one of the person's own.
+    pub async fn promote_thread(&self, id: haarness_protocol::ThreadId) -> Result<Thread> {
+        let response: haarness_protocol::PromoteThreadResponse = checked_response(
+            self.request(reqwest::Method::POST, &format!("/v1/threads/{id}/promote"))
+                .timeout(ENGINE_TIMEOUT)
+                .json(&haarness_protocol::PromoteThreadRequest::default())
+                .sent()
+                .await?,
+        )
+        .await?
+        .json()
+        .await?;
+        Ok(response.thread)
     }
     pub async fn refresh_providers(&self) -> Result<Vec<haarness_protocol::ProviderInfo>> {
         let response = self

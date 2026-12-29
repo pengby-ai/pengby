@@ -92,6 +92,9 @@ pub(crate) async fn answer_permission(
     let Some(pending) = app.first_pending_permission() else {
         return Ok(());
     };
+    if !pending.options.is_empty() {
+        return answer_engine(app, client, choice).await;
+    }
     if matches!(choice, 'a' | 'w' | 'r' | 'u') && pending.allow_always == Some(false) {
         return Ok(());
     }
@@ -112,22 +115,11 @@ pub(crate) async fn answer_permission(
         return Ok(());
     }
     let id = pending.permission_id.clone();
-    let lead = crate::view::approval::staged_lead(choice, pending, app.approval_reviewer);
+    let lead = crate::view::approval::staged_words(app, choice, pending);
     // A legacy prompt without patterns stages too: the rule it stores is the
     // subject itself, which the card already shows.
     if matches!(choice, 'a' | 'w' | 'r' | 'u') && !explicit && app.confirm_always != Some(choice) {
-        app.confirm_always = Some(choice);
-        // Confirm is the panel's first chip, so a bare Enter commits.
-        app.permission_selection = 0;
-        // Keys first: the band is narrower than the card, which already
-        // spells the grant out in full.
-        app.notice = format!(
-            "{} · {}",
-            app.language
-                .text("enter or {key} confirms, esc cancels")
-                .replace("{key}", &choice.to_string()),
-            app.language.text(lead)
-        );
+        stage_answer(app, choice, &lead);
         return Ok(());
     }
     app.confirm_always = None;
@@ -156,7 +148,7 @@ pub(crate) async fn answer_permission(
         'r' => PermissionReplyDecision::AlwaysRepository,
         _ => PermissionReplyDecision::Reject,
     };
-    let reply = reply_to_permission(app, client, &id, decision).await;
+    let reply = reply_to_permission(app, client, &id, decision, None).await;
     // Once + Auto switches the chat even when something else answered this
     // request first; a failed reply never does.
     if choice == 'u' && reply != PermissionReplied::Failed {
@@ -166,6 +158,52 @@ pub(crate) async fn answer_permission(
             app.notice = app.language.text("Already answered").into();
         }
     }
+    Ok(())
+}
+
+/// Hold `choice`, which grants what `lead` says, for its confirming press.
+fn stage_answer(app: &mut App, choice: char, lead: &str) {
+    app.confirm_always = Some(choice);
+    // Confirm is the panel's first chip, so a bare Enter commits.
+    app.permission_selection = 0;
+    // Keys first: the band is narrower than the card, which already
+    // spells the grant out in full.
+    app.notice = format!(
+        "{} · {lead}",
+        app.language
+            .text("enter or {key} confirms, esc cancels")
+            .replace("{key}", &choice.to_string()),
+    );
+}
+
+/// Answer an engine's request with one of its own options, by the chip's
+/// key. One the engine keeps for later requests waits for a confirming press.
+async fn answer_engine(app: &mut App, client: &ApiClient, key: char) -> Result<()> {
+    use haarness_protocol::PermissionOptionKind as Kind;
+    let choice = PermissionChoice::available(app)
+        .into_iter()
+        .find(|choice| choice.key() == key);
+    let (Some(choice), Some(pending)) = (choice, app.first_pending_permission()) else {
+        return Ok(());
+    };
+    if choice.staged() && app.confirm_always != Some(key) {
+        let lead = crate::view::approval::staged_words(app, key, pending);
+        stage_answer(app, key, &lead);
+        return Ok(());
+    }
+    let id = pending.permission_id.clone();
+    let option = choice.option(pending);
+    // The decision says the same for a server that would not know the
+    // option, and speaks for one that is neither a yes nor a no.
+    let decision = match option.map(|option| option.kind) {
+        Some(Kind::AllowAlways) => PermissionReplyDecision::Always,
+        Some(Kind::AllowOnce | Kind::Other) => PermissionReplyDecision::Once,
+        Some(Kind::RejectOnce | Kind::RejectAlways) | None => PermissionReplyDecision::Reject,
+    };
+    let option = option.map(|option| option.id.clone());
+    app.confirm_always = None;
+    app.permission_typed = None;
+    reply_to_permission(app, client, &id, decision, option).await;
     Ok(())
 }
 
@@ -191,6 +229,7 @@ async fn reply_to_permission(
     client: &ApiClient,
     id: &str,
     decision: PermissionReplyDecision,
+    option_id: Option<String>,
 ) -> PermissionReplied {
     let result = client
         .reply_permission(
@@ -198,7 +237,7 @@ async fn reply_to_permission(
             PermissionReply {
                 decision,
                 feedback: None,
-                option_id: None,
+                option_id,
             },
         )
         .await;
@@ -856,7 +895,14 @@ pub async fn handle_key_at(
                         } else if let Some(pending) = app.first_pending_permission() {
                             let id = pending.permission_id.clone();
                             let decision = PermissionReplyDecision::Reject;
-                            let reply = reply_to_permission(app, client, &id, decision).await;
+                            // An engine hears its own plain no.
+                            let option = PermissionChoice::available(app)
+                                .into_iter()
+                                .find(|choice| choice.key() == PermissionChoice::Reject.key())
+                                .and_then(|choice| choice.option(pending))
+                                .map(|option| option.id.clone());
+                            let reply =
+                                reply_to_permission(app, client, &id, decision, option).await;
                             if reply == PermissionReplied::Sent {
                                 app.notice = app.language.text("Permission rejected").into();
                             }
@@ -936,6 +982,9 @@ pub async fn handle_key_at(
                     app.permission_focus = true;
                     app.update_permission_notice();
                 }
+            }
+            (KeyModifiers::ALT, KeyCode::Char('p')) if app.can_promote() => {
+                app.promote(app.thread.id, client).await?;
             }
             (KeyModifiers::NONE, KeyCode::Up) => app.leave_child(client).await?,
             (KeyModifiers::NONE, KeyCode::Left) => app.cycle_child(-1, client).await?,
@@ -1369,6 +1418,10 @@ pub async fn handle_key_at(
                     let name = entry.name.clone();
                     app.composer.set_text(format!("/{name} "));
                 }
+            } else if !app.chooses_agents() {
+                // No agent to go to: the keys that change who answers change
+                // what is asked instead.
+                app.cycle_approval_mode(client).await;
             } else if key.code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT) {
                 app.cycle_agent_reverse();
             } else {
@@ -1476,7 +1529,9 @@ pub async fn handle_key_at(
             } else if !app.composer.text().trim().is_empty() || !app.attachments.is_empty() {
                 // Resolve before taking the draft; a failed settings read must
                 // preserve text and attachments for retry.
-                let delivery = if key.modifiers.contains(KeyModifiers::ALT) {
+                let delivery = if key.modifiers.contains(KeyModifiers::ALT)
+                    || (app.active_turn.is_some() && app.only_queues())
+                {
                     haarness_protocol::InputDelivery::Queue
                 } else {
                     let delivery = client.input_delivery().await?;
@@ -1563,11 +1618,12 @@ async fn handle_terminal_key(
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     if crate::pty_view::is_detach_key(key) {
         if let Some(terminal) = app.terminal.take() {
+            app.notice = "Terminal detached · processes are still running".into();
             for id in terminal.ids() {
                 client.disconnect_pty(id);
+                app.sign_in_terminal_left(id, client);
             }
         }
-        app.notice = "Terminal detached · processes are still running".into();
         return Ok(AppAction::Continue);
     }
     if ctrl
@@ -1600,6 +1656,7 @@ async fn handle_terminal_key(
                     app.notice = "Terminal closed".into();
                 }
             }
+            app.sign_in_terminal_left(id, client);
         }
         return Ok(AppAction::Continue);
     }

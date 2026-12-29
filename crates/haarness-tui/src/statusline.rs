@@ -20,6 +20,10 @@ pub struct Context {
     agent: String,
     provider: String,
     model: String,
+    /// The external engine the chat runs on, by name; none for Pengby itself.
+    engine: Option<String>,
+    /// `review`, `auto` or `yolo`, as the band shows it.
+    approval_mode: String,
     workspace: Option<String>,
     git_branch: Option<String>,
     phase: Option<String>,
@@ -34,6 +38,12 @@ impl Context {
             agent: app.agent().to_owned(),
             provider: app.thread.provider.clone(),
             model: app.thread.model.clone(),
+            engine: app.chat_engine_name(),
+            approval_mode: if crate::view::composer::approves_everything(app) {
+                "yolo".into()
+            } else {
+                crate::engines::mode_name(app.chat_approval_mode()).to_lowercase()
+            },
             workspace: app
                 .server_info
                 .as_ref()

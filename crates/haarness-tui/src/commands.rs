@@ -243,6 +243,21 @@ pub const COMMANDS: &[CommandSpec] = &[
     ),
     command("models", &["model", "mo"], "Switch the active model"),
     command(
+        "engines",
+        &["engine"],
+        "Other coding agents on this computer: turn on, sign in, check status",
+    ),
+    command(
+        "handoff",
+        &[],
+        "Go on with this chat on another engine: /handoff [engine]",
+    ),
+    command(
+        "promote",
+        &[],
+        "Make a task an engine worked on a chat of its own",
+    ),
+    command(
         "connect",
         &["login"],
         "Connect a provider · sign in or add an API key · /connect [provider]",
@@ -996,7 +1011,13 @@ impl App {
 
     fn undo_notice(&self, verb: &str) -> String {
         let (undo, redo) = self.undo_depth();
-        let mut parts = vec![verb.to_owned()];
+        // An engine that cannot take its own turn back starts over: said
+        // first, since it decides what the next message has to repeat.
+        let mut parts = vec![
+            self.undo_consequence()
+                .filter(|_| self.thread.revert.is_some())
+                .unwrap_or_else(|| verb.to_owned()),
+        ];
         if undo > 0 {
             parts.push(format!("{undo} more undo step{}", plural(undo)));
         }
@@ -2278,6 +2299,18 @@ impl App {
                 self.management_choice(kind, &value, client).await?;
                 Ok(AppAction::Continue)
             }
+            OverlayChoice::Option(OptionsKind::EngineSwitch, value) => {
+                self.choose_switch(&value, client).await?;
+                Ok(AppAction::Continue)
+            }
+            OverlayChoice::Option(OptionsKind::HandoffTarget, value) => {
+                self.hand_off_to(&value, client).await?;
+                Ok(AppAction::Continue)
+            }
+            OverlayChoice::Option(OptionsKind::PromoteTask, value) => {
+                self.promote_choice(&value, client).await?;
+                Ok(AppAction::Continue)
+            }
             OverlayChoice::Option(OptionsKind::ConnectProvider, value) => {
                 self.execute_connect_choice(&value, client).await?;
                 Ok(AppAction::Continue)
@@ -2538,7 +2571,8 @@ impl App {
                                 "Could not refresh models; showing the saved catalog".into()
                         }
                     }
-                    if self.any_provider_connected() {
+                    if self.any_provider_connected() || self.direct_engines().next().is_some() {
+                        self.ask_silent_engines(client);
                         self.open_overlay(Overlay::Models);
                     } else {
                         // Nothing to pick from yet: connecting is the model
@@ -2550,6 +2584,16 @@ impl App {
                     self.set_model(arguments, client).await?;
                 }
             }
+            "engines" => {
+                self.open_management(
+                    crate::engines::RESOURCE,
+                    &serde_json::json!({"action":"view"}),
+                    client,
+                )
+                .await?;
+            }
+            "handoff" => self.open_handoff(arguments, client).await?,
+            "promote" => self.open_promote(client).await?,
             "connect" => {
                 self.connect.onboarding = !self.any_provider_connected();
                 self.open_connect_picker(crate::connect::connect_target(arguments), client)
@@ -2601,7 +2645,7 @@ impl App {
                 let cost = usage_cost(&usage);
                 let mut lines = vec![
                     format!("Session: {}", self.thread.title),
-                    format!("Model: {}/{}", self.thread.provider, self.thread.model),
+                    format!("Model: {}", self.usage_model()),
                     format!("Input tokens: {}", number("inputTokens")),
                     format!("Output tokens: {}", number("outputTokens")),
                     format!("Cache read tokens: {}", number("cacheReadTokens")),
@@ -2614,6 +2658,7 @@ impl App {
                     .find(|p| p.id == self.thread.provider)
                     .and_then(|p| p.models.iter().find(|m| m.id == self.thread.model))
                     .and_then(|m| m.context_window)
+                    .or_else(|| self.engine_context_window())
                     .filter(|window| *window > 0)
                 {
                     lines.push(format!("Context window: {window} tokens"));
@@ -2637,12 +2682,7 @@ impl App {
                             "Descendant input/output tokens: {} / {}",
                             descendants["inputTokens"], descendants["outputTokens"]
                         ));
-                        lines.push(format!(
-                            "Descendant cost: {}",
-                            descendants["costUsd"]
-                                .as_f64()
-                                .map_or_else(|| "not priced".into(), |v| format!("${v:.6}"))
-                        ));
+                        lines.push(format!("Descendant cost: {}", usage_cost(descendants)));
                     }
                 }
                 lines.push("Reasoning tokens are not reported separately by this server. Reopen /usage to refresh.".into());
@@ -2652,11 +2692,18 @@ impl App {
                 });
             }
             "agents" => {
-                if arguments.is_empty() {
+                if !self.chooses_agents() {
+                    let said = self.no_agents_here();
+                    self.refuse_command(said);
+                } else if arguments.is_empty() {
                     self.open_overlay(Overlay::Agents);
                 } else {
                     self.set_agent(arguments, client).await?;
                 }
+            }
+            "plan" | "review" | "build" | "explore" if !self.agent_answers_here(spec.name) => {
+                let said = self.no_agents_here();
+                self.refuse_command(said);
             }
             "plan" | "review" | "build" | "explore" => {
                 self.set_agent(spec.name, client).await?;
@@ -2665,6 +2712,10 @@ impl App {
                 }
             }
             "compact" => {
+                if let Some(said) = self.compaction_refusal() {
+                    self.refuse_command(said);
+                    return Ok(AppAction::Continue);
+                }
                 // A bare command asks the server to generate a real model
                 // summary. Explicit text remains available for
                 // advanced/manual checkpointing.
@@ -2875,7 +2926,10 @@ impl App {
             }
             "btw" => {
                 // A bare /btw opens the side chat, where the question is typed.
-                self.open_side_chat(Some(arguments.to_owned()), client);
+                match self.side_chat_refusal() {
+                    Some(said) => self.refuse_command(said),
+                    None => self.open_side_chat(Some(arguments.to_owned()), client),
+                }
             }
             "themes" => {
                 if arguments.is_empty() {
@@ -3425,6 +3479,9 @@ impl App {
             | OptionsKind::ManagementField
             | OptionsKind::ManagementValue
             | OptionsKind::ManagementConfirm
+            | OptionsKind::EngineSwitch
+            | OptionsKind::HandoffTarget
+            | OptionsKind::PromoteTask
             | OptionsKind::ConnectProvider
             | OptionsKind::ConnectMethod
             | OptionsKind::ConnectApiKey
@@ -3744,7 +3801,7 @@ impl App {
     /// Why a reasoning effort cannot be chosen, naming the model as the
     /// picker does and the efforts it does have.
     fn unsupported_effort(&self, effort: &str) -> String {
-        let model = self.model_label(&format!("{}/{}", self.thread.provider, self.thread.model));
+        let model = self.thread_model_label(&self.thread);
         match self.reasoning_levels().as_slice() {
             [] => format!("{model} does not support reasoning effort"),
             [only] => format!("{model} does not support {effort} reasoning · it offers {only}"),
@@ -4222,10 +4279,12 @@ impl App {
             self.notice = "A turn is already running".into();
             return Ok(false);
         }
-        if !self
-            .providers
-            .iter()
-            .any(|provider| provider.id == self.thread.provider && provider.authenticated)
+        // An engine signs in by itself, and says so in the chat when it must.
+        if crate::engines::engine_of(&self.thread).is_none()
+            && !self
+                .providers
+                .iter()
+                .any(|provider| provider.id == self.thread.provider && provider.authenticated)
         {
             if !self.any_provider_connected() {
                 // Nothing can answer yet, and the chat's default provider is
@@ -4429,10 +4488,11 @@ impl App {
         }
         self.notice = if self.active_turn.is_some() {
             "Running — attached to server task".into()
-        } else if self
-            .providers
-            .iter()
-            .any(|provider| provider.id == self.thread.provider && provider.authenticated)
+        } else if crate::engines::engine_of(&self.thread).is_some()
+            || self
+                .providers
+                .iter()
+                .any(|provider| provider.id == self.thread.provider && provider.authenticated)
         {
             "Ready".into()
         } else {
@@ -4541,17 +4601,22 @@ impl App {
             if title != agent {
                 detail.push(agent);
             }
-            if let Some(tool) = task.last_tool.as_deref() {
+            if let Some(tool) = task.doing() {
                 detail.push(if task.is_active() {
                     format!("activity: {tool}")
                 } else {
                     format!("last activity: {tool}")
                 });
             }
-            detail.push(
-                self.language
-                    .count(task.tool_calls, "1 tool call", "{count} tool calls"),
-            );
+            if task.engine.is_some() {
+                detail.extend(task.work_done(self.language));
+            } else {
+                detail.push(self.language.count(
+                    task.tool_calls,
+                    "1 tool call",
+                    "{count} tool calls",
+                ));
+            }
             detail.push("enter opens the child".into());
             entries.push(OptionEntry {
                 label: title,
@@ -5082,19 +5147,48 @@ impl App {
     /// Open a new chat in place of this one (`/new`, `/archive`), on the
     /// same agent and model and in the mode this one hands on.
     async fn open_chat_in_place(&mut self, client: &ApiClient) -> Result<()> {
-        let carried = self.carried_approval_mode();
+        let engine = self.thread.engine.as_deref().cloned().unwrap_or_default();
+        // An engine's chats name the engine as their provider, which goes
+        // without saying; the model it picks itself has no name to give.
+        let native = engine.is_native();
+        let model = (native || self.thread.model != crate::engines::ENGINE_CHOICE)
+            .then(|| self.thread.model.clone());
+        let provider = native.then(|| self.thread.provider.clone());
+        self.open_chat_on(engine, provider, model, client).await
+    }
+
+    /// Open a new chat in place of this one on `engine`, with the agent and
+    /// approvals this one hands on where the engine has them.
+    pub(crate) async fn open_chat_on(
+        &mut self,
+        engine: haarness_protocol::EngineRef,
+        provider: Option<String>,
+        model: Option<String>,
+        client: &ApiClient,
+    ) -> Result<()> {
+        let listed = engine.instance_id().and_then(|id| self.engine(id));
+        let carried = self.carried_approval_mode().filter(|mode| {
+            // An engine that names no modes takes any, as the server reads it.
+            listed.is_none_or(|engine| {
+                let modes = &engine.capabilities.approval_modes;
+                modes.is_empty() || modes.contains(mode)
+            })
+        });
+        // Pengby's own agents stay with Pengby.
+        let agent = Some(self.agent().to_owned())
+            .filter(|agent| listed.is_none_or(|engine| crate::engines::takes_agent(engine, agent)));
         let thread = client
             .create_thread(CreateThreadRequest {
                 id: None,
                 schedule: None,
                 title: None,
                 parent_id: None,
-                agent: Some(self.agent().into()),
-                provider: Some(self.thread.provider.clone()),
-                model: Some(self.thread.model.clone()),
+                agent,
+                provider,
+                model,
                 ultracode: None,
                 directory: None,
-                engine: None,
+                engine: (!engine.is_native()).then(|| Box::new(engine)),
             })
             .await?;
         let mut lost = None;
@@ -5109,7 +5203,18 @@ impl App {
             }
         }
         self.refresh_threads(client).await?;
+        // What is written for a chat with nothing in it yet moves along.
+        let draft = self.is_new_chat().then(|| {
+            (
+                self.composer.set_aside(),
+                std::mem::take(&mut self.attachments),
+            )
+        });
         self.switch_thread(thread, client).await?;
+        if let Some((text, attachments)) = draft {
+            self.composer.restore(text);
+            self.attachments = attachments;
+        }
         // The new chat runs in the default, which may ask less than the mode
         // it should have kept: name that mode over the switch's "Ready",
         // unless the server reads the new chat in it anyway. The band shows
@@ -5185,6 +5290,9 @@ impl App {
         // A model given on purpose is kept: the automatic choice no longer
         // follows the lists or the Cloud account's billing for this chat.
         self.auto_model = None;
+        if let Some((engine, model)) = self.typed_engine_model(model) {
+            return self.pick_engine_model(&engine, &model, client).await;
+        }
         let Some((provider, model)) = model.split_once('/') else {
             self.notice = "Use /models or /models provider/model".into();
             return Ok(());
@@ -5206,6 +5314,9 @@ impl App {
         if !exists {
             self.notice = format!("Unknown model {provider}/{model}");
             return Ok(());
+        }
+        if crate::engines::engine_of(&self.thread).is_some() {
+            return self.pick_native_model(provider, model, client).await;
         }
         self.thread = client
             .update_thread(
@@ -5239,6 +5350,10 @@ impl App {
             self.notice = format!("Unknown agent {agent}");
             return Ok(());
         };
+        if !self.agent_answers_here(agent) {
+            self.notice = self.no_agents_here();
+            return Ok(());
+        }
         self.thread = client
             .update_thread(
                 self.thread.id,
@@ -5395,6 +5510,10 @@ pub(crate) fn usage_cost(usage: &serde_json::Value) -> String {
     match (usage["costUsd"].as_f64(), usage["costIncomplete"] == true) {
         (Some(cost), true) => format!("${cost:.6} so far · some turns have no price"),
         (Some(cost), false) => format!("${cost:.6}"),
+        // A subscription pays for these turns: they cost no API key anything.
+        (None, false) if usage["subscriptionTokens"].as_u64().unwrap_or(0) > 0 => {
+            "included in your plan".to_owned()
+        }
         (None, _) => "not priced".to_owned(),
     }
 }

@@ -890,9 +890,16 @@ fn compact_frame(
         } else {
             app.notice.as_str()
         };
-        let status = single_line(status, width);
-        let padding = width.saturating_sub(status.width());
+        // Too short for the band, it still says that nobody is asked.
+        let warning = if composer::approves_everything(app) {
+            "yolo "
+        } else {
+            ""
+        };
+        let status = single_line(status, width.saturating_sub(warning.width()));
+        let padding = width.saturating_sub(warning.width() + status.width());
         lines[height - 1] = Line::new(vec![
+            Span::new(warning, app.theme.danger).on(app.theme.surface),
             Span::new(status, app.theme.muted).on(app.theme.surface),
             Span::new(" ".repeat(padding), app.theme.muted).on(app.theme.surface),
         ]);

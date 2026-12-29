@@ -83,6 +83,8 @@ impl App {
         let input = &input;
         let view: ManagementView = if resource == "servers" {
             self.servers_view(input, client).await?
+        } else if resource == crate::engines::RESOURCE {
+            self.engines_view(input, client).await?
         } else if resource == "stash" {
             self.stash_view(input)?
         } else if resource == "keybinds" {
@@ -162,6 +164,7 @@ impl App {
             ..Management::default()
         };
         self.show_management();
+        self.stay_on_engine_control(input);
         Ok(())
     }
     pub(crate) fn show_management(&mut self) {

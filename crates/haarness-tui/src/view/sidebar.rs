@@ -132,7 +132,7 @@ pub fn sidebar_lines(app: &App, width: usize, height: usize) -> TaggedLines {
                 if title != agent {
                     activity.push(agent);
                 }
-                if let Some(tool) = task.last_tool.as_deref() {
+                if let Some(tool) = task.doing() {
                     activity.push(if task.is_active() {
                         tool.to_owned()
                     } else {
@@ -141,12 +141,7 @@ pub fn sidebar_lines(app: &App, width: usize, height: usize) -> TaggedLines {
                 }
                 // A child that made no calls says only what state it is in,
                 // as the row under its delegation does.
-                if task.tool_calls > 0 {
-                    activity.push(
-                        app.language
-                            .count(task.tool_calls, "1 tool", "{count} tools"),
-                    );
-                }
+                activity.extend(task.work_done(app.language));
                 match task.state.as_str() {
                     "waiting_permission" => {
                         activity.push(app.language.text("approval needed").into())

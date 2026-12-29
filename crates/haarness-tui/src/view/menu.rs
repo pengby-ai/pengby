@@ -43,7 +43,7 @@ pub fn menu_lines(app: &App, width: usize, max_height: usize) -> TaggedLines {
             app.filtered_models()
                 .into_iter()
                 .map(|model| {
-                    let active = model == format!("{}/{}", app.thread.provider, app.thread.model);
+                    let active = model == app.current_model_value();
                     let status = if active {
                         app.language.text("active")
                     } else {
@@ -125,6 +125,12 @@ pub fn menu_lines(app: &App, width: usize, max_height: usize) -> TaggedLines {
                 // says what `@` reaches, not which kind matched first.
                 let title = if query.starts_with('/') || query.starts_with('~') || dot_path {
                     "files · local paths"
+                } else if app.delegate_engines().next().is_some() {
+                    if resources {
+                        "files · agents · engines · resources"
+                    } else {
+                        "files · agents · engines"
+                    }
                 } else if resources {
                     "files · agents · resources"
                 } else {
@@ -137,6 +143,8 @@ pub fn menu_lines(app: &App, width: usize, max_height: usize) -> TaggedLines {
                         .map(|path| {
                             if let Some(resource) = crate::resource_mentions::find(app, path) {
                                 crate::resource_mentions::row(resource)
+                            } else if let Some(id) = path.strip_prefix(crate::engines::MENTION) {
+                                app.engine_mention_row(id)
                             } else if let Some(agent) = path.strip_prefix("agent://") {
                                 (
                                     format!("@{agent}"),
@@ -246,6 +254,9 @@ pub fn menu_lines(app: &App, width: usize, max_height: usize) -> TaggedLines {
 /// output ceiling are noise in a list of fifty; only a missing tool ability
 /// is worth a word, since agents depend on it.
 pub(crate) fn model_detail(app: &App, qualified: &str, status: &str) -> String {
+    if crate::engines::parse_pick(qualified).is_some() {
+        return app.engine_model_detail(qualified, status);
+    }
     let Some((provider_id, model_id)) = qualified.split_once('/') else {
         return status.to_owned();
     };
@@ -266,7 +277,7 @@ pub(crate) fn model_detail(app: &App, qualified: &str, status: &str) -> String {
     }
     if let Some(info) = info {
         if let Some(context) = info.context_window {
-            parts.push(format!("{} context", token_limit(context)));
+            parts.push(context_words(context));
         }
         if !info.tools {
             parts.push("no tools".to_owned());
@@ -292,6 +303,11 @@ pub(crate) fn model_detail(app: &App, qualified: &str, status: &str) -> String {
         }
     }
     parts.join(" · ")
+}
+
+/// How much a model can read, in the picker's words.
+pub(crate) fn context_words(window: u64) -> String {
+    format!("{} context", token_limit(window))
 }
 
 fn token_limit(value: u64) -> String {
@@ -416,18 +432,22 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                     .collect(),
             )
         }
-        Overlay::Models => (
-            "Select model",
-            app.filtered_models()
+        Overlay::Models => {
+            let models = app.filtered_models();
+            let external = |model: &str| crate::engines::parse_pick(model).is_some();
+            // Shelves only where there is more than one kind to choose from.
+            let shelves = models.iter().any(|model| external(model));
+            let mut shelf = None;
+            let rows = models
                 .into_iter()
                 .map(|model| {
-                    let current = model == format!("{}/{}", app.thread.provider, app.thread.model);
+                    let current = model == app.current_model_value();
                     let status = if current {
                         app.language.text("active")
                     } else {
                         ""
                     };
-                    SelectorRow::new(
+                    let mut row = SelectorRow::new(
                         format!(
                             "{}{}",
                             if app.model_favorites.contains(&model) {
@@ -439,10 +459,22 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                         ),
                         model_detail(app, &model, status),
                         current,
-                    )
+                    );
+                    let on = Some(if external(&model) {
+                        "External engines"
+                    } else {
+                        "Pengby"
+                    });
+                    if shelves && shelf != on {
+                        row.heading = on.map(|on| app.language.text(on).to_owned());
+                        row.gap = shelf.is_some();
+                        shelf = on;
+                    }
+                    row
                 })
-                .collect(),
-        ),
+                .collect();
+            ("Select model", rows)
+        }
         Overlay::Agents => (
             "Select agent",
             app.filtered_agents()
@@ -509,6 +541,9 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                         | crate::state::OptionsKind::ManagementField
                         | crate::state::OptionsKind::ManagementValue
                         | crate::state::OptionsKind::ManagementConfirm
+                        | crate::state::OptionsKind::EngineSwitch
+                        | crate::state::OptionsKind::HandoffTarget
+                        | crate::state::OptionsKind::PromoteTask
                         | crate::state::OptionsKind::ConnectProvider
                         | crate::state::OptionsKind::ConnectMethod
                         | crate::state::OptionsKind::ConnectApiKey
@@ -537,6 +572,26 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                     row
                 })
                 .collect();
+            if kind == crate::state::OptionsKind::Management {
+                // A page may sort its entries onto shelves and mark what is
+                // on, in the request each entry makes.
+                let mut previous = None;
+                for (row, option) in rows.iter_mut().zip(&options) {
+                    let request = option
+                        .value
+                        .strip_prefix("entry:")
+                        .and_then(|index| index.parse::<usize>().ok())
+                        .and_then(|index| app.management.view.entries.get(index))
+                        .map(|entry| &entry.request);
+                    row.checked = request.is_some_and(|request| request["checked"] == true);
+                    let shelf = request.and_then(|request| request["shelf"].as_str());
+                    if shelf.is_some() && shelf != previous {
+                        row.heading = shelf.map(str::to_owned);
+                        row.gap = previous.is_some();
+                    }
+                    previous = shelf;
+                }
+            }
             if kind == crate::state::OptionsKind::ConnectProvider {
                 // Shelves as in Desktop's picker: popular first, then the
                 // rest, then what is not a provider. Search keeps them, so a
@@ -1062,9 +1117,11 @@ fn selector_footer(app: &App, start: usize, end: usize, total: usize) -> String 
         OptionsKind::ConnectApiKey => {
             language.hints(&["enter connect", "ctrl+u clear", "esc back"])
         }
-        OptionsKind::ConnectMethod | OptionsKind::SessionActions => {
-            range(&["enter choose", "esc back"])
-        }
+        OptionsKind::ConnectMethod
+        | OptionsKind::SessionActions
+        | OptionsKind::EngineSwitch
+        | OptionsKind::HandoffTarget
+        | OptionsKind::PromoteTask => range(&["enter choose", "esc back"]),
         OptionsKind::ConnectProvider => range(&["enter connect", "type to filter"]),
         _ => range(&["\u{2191}\u{2193} navigate", "enter select"]),
     }
@@ -1366,6 +1423,10 @@ fn preface_rows(app: &App, width: usize, cap: usize) -> Vec<Line> {
             kind: crate::state::OptionsKind::GoalActions,
             ..
         } => crate::commands::goal_preface(app.goal.as_ref()),
+        Overlay::Options {
+            kind: crate::state::OptionsKind::EngineSwitch,
+            ..
+        } => app.switch_preface(),
         _ => Vec::new(),
     };
     if lines.is_empty() || cap == 0 {

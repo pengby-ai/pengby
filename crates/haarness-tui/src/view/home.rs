@@ -47,7 +47,9 @@ pub fn masthead(app: &App, width: usize, identity_in_panel: bool) -> Vec<Line> {
             ),
             theme.muted,
         ));
-        if !app.any_provider_connected() && !app.models_loading {
+        if app.chat_engine_name().is_some() {
+            // An engine brings its own account and models.
+        } else if !app.any_provider_connected() && !app.models_loading {
             // The one thing standing between a fresh install and a first
             // prompt, said where the eye lands first.
             let language = app.language;
@@ -182,12 +184,17 @@ pub fn wordmark(available: usize) -> String {
 /// Everything else lives behind `/`.
 fn legend(app: &App, width: usize) -> Line {
     let theme = &app.theme;
-    // `@` reaches both a file snapshot and a delegate agent, and says so.
-    let context = format!(
-        "{} · {}",
-        app.language.text("files"),
-        app.language.text("agents")
-    );
+    // `@` reaches a file snapshot, a delegate agent and an engine that takes
+    // work, and says so.
+    let context = if app.delegate_engines().next().is_some() {
+        app.language.text("files · agents · engines").to_owned()
+    } else {
+        format!(
+            "{} · {}",
+            app.language.text("files"),
+            app.language.text("agents")
+        )
+    };
     let entries = [("/", "commands"), ("@", context.as_str()), ("!", "shell")];
     let mut spans = vec![Span::new(" ".repeat(INSET), theme.muted)];
     let mut used = INSET;

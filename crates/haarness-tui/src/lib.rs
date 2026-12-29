@@ -9,6 +9,7 @@ mod config;
 mod connect;
 mod diff;
 mod diffview;
+mod engines;
 mod escapes;
 mod file_search;
 #[cfg(unix)]
@@ -570,6 +571,10 @@ async fn run_with_client(
     }
     app.yolo = client.auto_approves();
     app.input_queue = client.input_queue(app.thread.id).await.unwrap_or_default();
+    // Engine answers come off the loop from the start: the server may look
+    // at every program before it lists them.
+    let (engines_tx, mut engines_rx) = tokio::sync::mpsc::channel(16);
+    app.engines.sender = Some(engines_tx);
     // The prompt says what Enter does while work runs; the project decides.
     app.input_delivery = client.input_delivery().await.ok();
     app.original_client = Some(client.clone());
@@ -598,6 +603,7 @@ async fn run_with_client(
             .collect();
     }
     app.server_info = server_info;
+    app.refresh_engines(&client).await;
     crate::management::send_computer_words(&mut app, &client).await;
     app.hydrate_shell_commands(&client).await;
     app.server_commands = client.commands().await.unwrap_or_default();
@@ -627,6 +633,7 @@ async fn run_with_client(
     // First run: nothing can answer a prompt yet, so connecting is the first
     // thing to do. The picker is the welcome screen; Escape leaves it.
     if app.items.is_empty()
+        && engines::engine_of(&app.thread).is_none()
         && !app.any_provider_connected()
         && haarness_protocol::brand::env_os("PENGBY_NO_CONNECT_PROMPT").is_none()
     {
@@ -821,6 +828,10 @@ async fn run_with_client(
                     let (sender, receiver) = tokio::sync::mpsc::channel(16);
                     resources_rx = receiver;
                     app.resources_tx = Some(sender);
+                    let (sender, receiver) = tokio::sync::mpsc::channel(16);
+                    engines_rx = receiver;
+                    app.engines.sender = Some(sender);
+                    app.refresh_engines(&client).await;
                     app.sends_tx = Some(sends_tx.clone());
                     app.side.sender = Some(side_tx.clone());
                     force_redraw = true;
@@ -1167,6 +1178,7 @@ async fn run_with_client(
                             client.pending_questions().await.unwrap_or_default(),
                         );
                         let _ = app.refresh_threads(&client).await;
+                        app.refresh_engines(&client).await;
                         hydrate_goal_snapshot(&mut app, &client).await;
                         app.hydrate_permissions(client.pending_permissions().await.unwrap_or_default(), &client).await;
                         // Only an empty composer gives up the keyboard to a
@@ -1211,6 +1223,7 @@ async fn run_with_client(
                     // always leads back even where no shortcut gets through.
                     if let Some(id) = exited {
                         terminal.remove(id);
+                        let engines_client = client.clone();
                         let client = client.clone();
                         tokio::spawn(async move {
                             let _ = client.delete_pty(id).await;
@@ -1219,12 +1232,14 @@ async fn run_with_client(
                             app.terminal = None;
                             app.notice = "Terminal closed · the shell exited".into();
                         }
+                        app.sign_in_terminal_left(id, &engines_client);
                     }
                 }
             },
             Some(message) = side_rx.recv() => app.side_message(message),
             Some(version) = update_rx.recv() => app.update_available = Some(version),
             Some(update) = resources_rx.recv() => app.resources_arrived(update),
+            Some(update) = engines_rx.recv() => app.engines_answered(update),
             (query, files) = app.file_search.answer(), if app.file_search.is_pending() => {
                 replay.extend(app.files_found(&query, files));
             },

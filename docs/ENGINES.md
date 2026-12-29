@@ -96,6 +96,26 @@ answer that it runs Pengby's own agent only.
 After a restart the next message resumes the engine's session. If the engine no longer has it, a
 new one starts from the chat's history.
 
+## In the terminal
+
+`crates/haarness-tui/src/engines.rs` holds all the TUI knows of engines, and none of it by name:
+what it offers comes from `Thread.capabilities` and `GET /v1/engines`. A server without `engines.v1`
+is never asked, and none of this shows.
+
+- `/engines` lists what is installed and what could be. An engine's page turns it on, says what it
+  may be used for, asks it for its models and state, and runs its own sign-in in Pengby's terminal,
+  over SSH too. **Add engine** takes a name and the command of any program that speaks the protocol.
+- `/models` has a shelf for engines below Pengby's own models. Picking one in a new chat starts the
+  chat there; in a chat with messages it asks whether to hand the chat off or fork it. `/handoff`
+  asks the same without choosing a model.
+- `@name` in one of Pengby's own chats offers the engines that take work, except to the plan agent.
+  The work shows as a task row with the engine's step, step count and time. Once it is over,
+  `/promote`, or Alt+P in the task's view, makes it a chat of its own.
+- A chat offers only what its engine can do. `/btw` and `/compact` say so where it cannot, Ctrl+Y
+  steps through the approval modes it works in, and with no `steer` Enter queues, marked **Queue**
+  on the line under the prompt.
+- `engine.limit` shows above the prompt until the next turn, a change of engine or the reset time.
+
 ## Handing a chat over
 
 `POST /v1/threads/{id}/handoff` moves a chat to another engine or back to Pengby's own agent, in
@@ -154,3 +174,6 @@ the approval mode, create schedules, change engines or hand chats over.
   token, the process marks and the routes.
 - `crates/haarness-harnesses/tests/drivers.rs`: each driver against a program that speaks its
   protocol; `tests/live.rs` runs the installed engines and is ignored by default.
+- `crates/haarness-tui/src/engines_tests.rs`: the terminal's screens, drawn without a terminal.
+  `python3 scripts/test-engines-tmux.py` drives the built `pengby` in tmux with stand-in engines and
+  a home folder of its own; `HAARNESS_ENGINES_EVIDENCE=<folder>` keeps every screen.

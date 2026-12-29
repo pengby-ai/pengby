@@ -4612,6 +4612,18 @@
             "minimum": 0,
             "type": "integer"
           },
+          "subscriptionTokens": {
+            "description": "Input and output tokens of the requests a flat plan covered.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "subscriptionTurns": {
+            "description": "Turns a flat plan covered. Their tokens are in the counts above and\ntheir price is in no cost here.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "toolCalls": {
             "format": "int64",
             "minimum": 0,

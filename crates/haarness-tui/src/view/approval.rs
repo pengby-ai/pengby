@@ -38,6 +38,8 @@ const MAX_CHANGE_ROWS: usize = 8;
 /// Rows the collapsed card gives the script a command runs, under the
 /// command: its name and its first lines. The rest scrolls or expands.
 const SCRIPT_PREVIEW_ROWS: usize = 4;
+/// Rows the reason a request is asked in Auto or Yolo may take.
+const MAX_WHY_ROWS: usize = 3;
 /// Columns a tab in a script stands for.
 const TAB_WIDTH: usize = 4;
 /// The same rail glyph user messages carry; here in the accent color.
@@ -83,6 +85,7 @@ fn headline(pending: &PendingPermissionInfo) -> &str {
         "mcp_resource_read" => "Read a resource from an MCP server",
         "agent_switch" => "Switch the active agent",
         "doom_loop" => "Keep repeating the same action",
+        "delegate_harness" => "Hand work to an external engine",
         // A malformed request must still produce a card that reads as a
         // question rather than a bare warning glyph.
         "" => "Permission needed",
@@ -90,6 +93,24 @@ fn headline(pending: &PendingPermissionInfo) -> &str {
         // may grow one before this list does.
         other => other,
     }
+}
+
+/// The card's title. What an external engine asks is a sentence that names
+/// it, since the name does not sit in the same place in every language.
+fn title(pending: &PendingPermissionInfo, language: Language) -> String {
+    let Some(engine) = &pending.engine_name else {
+        return language.text(headline(pending)).to_owned();
+    };
+    let key = match category(pending) {
+        "bash" => "{engine} wants to run a command",
+        "read" => "{engine} wants to read a file",
+        "list" => "{engine} wants to look through a folder",
+        "edit" => "{engine} wants to edit a file",
+        "external_directory" => "{engine} wants to use a folder outside this project",
+        "webfetch" => "{engine} wants to open a web page",
+        _ => "{engine} is asking you first",
+    };
+    language.format(key, &[("engine", &spelled_out(engine))])
 }
 
 /// One Chrome site gate in words. The server asks with a remember pattern,
@@ -121,6 +142,11 @@ fn chrome_access(pattern: &str, language: Language, show: Show) -> Option<String
 /// broker's `__browser` plumbing and the tab and frame ids, which name
 /// nothing a person can check (the site lines say where).
 fn chrome_arguments(detail: &serde_json::Value, show: Show) -> Vec<String> {
+    argument_rows(detail, &["__browser", "tabID", "frameID"], show)
+}
+
+/// `detail`'s fields one `name: value` row each, without those in `hidden`.
+fn argument_rows(detail: &serde_json::Value, hidden: &[&str], show: Show) -> Vec<String> {
     /// What a person reads first, ahead of the rest in the order sent.
     const FIRST: [&str; 4] = ["url", "script", "text", "paths"];
     let Some(arguments) = detail.as_object() else {
@@ -128,7 +154,7 @@ fn chrome_arguments(detail: &serde_json::Value, show: Show) -> Vec<String> {
     };
     let mut names: Vec<&String> = arguments
         .keys()
-        .filter(|name| !matches!(name.as_str(), "__browser" | "tabID" | "frameID"))
+        .filter(|name| !hidden.contains(&name.as_str()))
         .collect();
     names.sort_by_key(|name| {
         FIRST
@@ -212,11 +238,66 @@ fn as_sent(text: &str) -> String {
     text.to_owned()
 }
 
+/// What an external engine asks about: its command, files or address, else
+/// its own words for the step with everything it would hand its tool.
+fn engine_subject(pending: &PendingPermissionInfo, show: Show) -> Option<String> {
+    let detail = &pending.detail;
+    let text = |key: &str| {
+        detail[key]
+            .as_str()
+            .filter(|value| !value.trim().is_empty())
+            .map(show)
+    };
+    let paths: Vec<_> = detail["paths"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .filter(|path| !path.trim().is_empty())
+        .map(show)
+        .collect();
+    if let Some(command) = text("command") {
+        return Some(command);
+    }
+    if !paths.is_empty() {
+        return Some(paths.join("\n"));
+    }
+    if let Some(named) = text("path").or_else(|| text("url")) {
+        return Some(named);
+    }
+    let mut lines: Vec<_> = text("description")
+        .or_else(|| text("tool"))
+        .into_iter()
+        .collect();
+    lines.extend(argument_rows(&detail["input"], &[], show));
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// Why the engine says it asks, unless the card says as much already.
+fn engine_reason(pending: &PendingPermissionInfo) -> Option<&str> {
+    pending.engine_name.as_ref()?;
+    let reason = pending.detail["reason"]
+        .as_str()
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty())?;
+    let said = pending
+        .override_reason
+        .as_deref()
+        .is_some_and(|why| why.contains(reason))
+        || engine_subject(pending, &as_sent).is_some_and(|subject| subject.trim() == reason);
+    (!said).then_some(reason)
+}
+
 /// The one thing being approved: the command, path, or url the server sent as
 /// detail, else the raw patterns, else the operation string's subject half.
 fn subject(pending: &PendingPermissionInfo, language: Language, show: Show) -> Option<String> {
     if category(pending) == "computer" {
         return computer_subject(pending, language, show);
+    }
+    if pending.engine_name.is_some()
+        && let Some(subject) = engine_subject(pending, show)
+    {
+        return Some(subject);
     }
     if pending.explicit
         && let Some(subject) = chrome_subject(pending, language, show)
@@ -518,11 +599,43 @@ fn always_rules(
 /// band, the desktop banner and the toast shown while the card is hidden.
 /// Never the wire's `kind:subject` rule.
 pub fn summary(pending: &PendingPermissionInfo, language: Language) -> String {
-    let headline = language.text(headline(pending));
+    let headline = title(pending, language);
     match subject(pending, language, &spelled_out) {
         Some(subject) => format!("{headline}: {}", subject.lines().next().unwrap_or_default()),
-        None => headline.to_owned(),
+        None => headline,
     }
+}
+
+/// [`staged_lead`] in the person's language, or what an engine keeps when
+/// the staged answer is one it offered.
+pub fn staged_words(app: &App, key: char, pending: &PendingPermissionInfo) -> String {
+    let offered = PermissionChoice::available(app)
+        .into_iter()
+        .find(|choice| choice.key() == key)
+        .and_then(|choice| choice.option(pending));
+    match offered {
+        Some(option) => app.language.format(
+            "{engine} remembers this answer: {answer}",
+            &[
+                (
+                    "engine",
+                    &spelled_out(pending.engine_name.as_deref().unwrap_or_default()),
+                ),
+                ("answer", &option_label(option, app.language)),
+            ],
+        ),
+        None => app
+            .language
+            .text(staged_lead(key, pending, app.approval_reviewer))
+            .to_owned(),
+    }
+}
+
+/// An engine's own words for an answer, on one line and with nothing in them
+/// unseen; the common ones in the person's language.
+fn option_label(option: &haarness_protocol::PermissionOptionInfo, language: Language) -> String {
+    let label = language.text(option.label.trim());
+    spelled_out(&label.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// What a staged answer is about to grant, as an English catalog key. An
@@ -997,7 +1110,13 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
         &marked,
     );
     let subject = subject(pending, language, &marked);
-    let subject_cap = if pending.explicit {
+    // What an engine's own tool is handed is approved as shown, like a
+    // Chrome call.
+    let own_tool = pending.engine_name.is_some()
+        && ["command", "path", "paths", "url"]
+            .iter()
+            .all(|key| pending.detail[*key].is_null());
+    let subject_cap = if pending.explicit || own_tool {
         MAX_CHROME_ROWS
     } else {
         MAX_CONTEXT_ROWS
@@ -1043,9 +1162,9 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
     // a row where it reaches wider than the subject already shown; with none
     // to list, the sentence simply lands on the subject above it.
     let lead_rows = staged.map_or_else(Vec::new, |choice| {
-        let lead = language.text(staged_lead(choice, pending, app.approval_reviewer));
+        let lead = staged_words(app, choice, pending);
         let lead = if rules.is_empty() || choice == 'u' {
-            lead.to_owned()
+            lead
         } else {
             format!("{lead}:")
         };
@@ -1075,8 +1194,27 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
         subject_cap
     };
 
+    let wrapped = |text: &str| -> Vec<String> {
+        textwrap::wrap(text, inner.saturating_sub(2).max(10))
+            .into_iter()
+            .map(std::borrow::Cow::into_owned)
+            .collect()
+    };
+    // Why a chat that answers by itself asks this time: never left out.
+    let mut why_rows: Vec<String> = pending
+        .override_reason
+        .as_deref()
+        .map(|why| wrapped(&marked(why.trim())))
+        .unwrap_or_default();
+    if why_rows.len() > MAX_WHY_ROWS {
+        why_rows.truncate(MAX_WHY_ROWS);
+        if let Some(last) = why_rows.last_mut() {
+            *last = single_line(&format!("{last} …"), inner.saturating_sub(2));
+        }
+    }
     // Spend the rows beyond the essentials, most useful first.
-    let essential = 1 + usize::from(!subject_rows.is_empty()) + lead_rows.len() + chips.len();
+    let essential =
+        1 + usize::from(!subject_rows.is_empty()) + why_rows.len() + lead_rows.len() + chips.len();
     let mut room = max_rows.saturating_sub(essential);
     let rule_count = staged_rules.len().min(MAX_CONTEXT_ROWS).min(room);
     room -= rule_count;
@@ -1093,12 +1231,9 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
     // Why the reviewer asks is worth more than the subject's later rows; a
     // second row for a long one comes after them.
     let note_rows: Vec<String> = review_note_within(pending, language, inner.saturating_sub(2), 2)
-        .map(|note| {
-            textwrap::wrap(&note, inner.saturating_sub(2).max(10))
-                .into_iter()
-                .map(std::borrow::Cow::into_owned)
-                .collect()
-        })
+        .or_else(|| answer_note(app, pending, inner.saturating_sub(4)))
+        .or_else(|| engine_reason(pending).map(marked))
+        .map(|note| wrapped(&note))
         .unwrap_or_default();
     let mut note_count = spend(&mut room, usize::from(!note_rows.is_empty()));
     let subject_count = if subject_rows.is_empty() {
@@ -1150,20 +1285,32 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
                 .replace("{count}", &app.pending_permissions.len().to_string())
         )
     });
+    let mut room_left = inner.saturating_sub(position.as_ref().map_or(0, |text| text.width()));
+    let words = single_line(&title(pending, language), room_left);
+    room_left = room_left.saturating_sub(words.width());
     let mut title = vec![
         Span::new("⚠ ", theme.accent)
             .on(theme.overlay)
             .with_attributes(attr::BOLD),
-        Span::new(
-            single_line(
-                language.text(headline(pending)),
-                inner.saturating_sub(position.as_ref().map_or(0, |text| text.width())),
-            ),
-            theme.text,
-        )
-        .on(theme.overlay)
-        .with_attributes(attr::BOLD),
+        Span::new(words, theme.text)
+            .on(theme.overlay)
+            .with_attributes(attr::BOLD),
     ];
+    // Which piece of work asks, when it is not the chat's own reply.
+    if let Some(work) = pending
+        .subagent_title
+        .as_deref()
+        .map(str::trim)
+        .filter(|work| !work.is_empty() && room_left > 8)
+    {
+        title.push(
+            Span::new(
+                single_line(&format!(" · {}", spelled_out(work)), room_left),
+                theme.muted,
+            )
+            .on(theme.overlay),
+        );
+    }
     if let Some(position) = position {
         title.push(Span::new(position, theme.muted).on(theme.overlay));
     }
@@ -1202,7 +1349,7 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
                     spans.extend(marked_spans(
                         &text,
                         theme.text,
-                        theme.muted,
+                        theme.accent,
                         theme.overlay,
                         &mut in_code,
                     ));
@@ -1244,6 +1391,19 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
         }
     }
 
+    let mut in_code = false;
+    for row in why_rows {
+        let mut spans = vec![Span::new("  ", theme.accent).on(theme.overlay)];
+        spans.extend(marked_spans(
+            &row,
+            theme.accent,
+            theme.danger,
+            theme.overlay,
+            &mut in_code,
+        ));
+        push_row(&mut panel, spans, width, theme, focused);
+    }
+    let mut in_code = false;
     for (index, row) in note_rows.iter().take(note_count).enumerate() {
         // The last row shown ends in an ellipsis when the note goes on.
         let row = if index + 1 == note_count && note_rows.len() > note_count {
@@ -1251,13 +1411,15 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
         } else {
             row.clone()
         };
-        push_row(
-            &mut panel,
-            vec![Span::new(format!("  {row}"), theme.muted).on(theme.overlay)],
-            width,
-            theme,
-            focused,
-        );
+        let mut spans = vec![Span::new("  ", theme.muted).on(theme.overlay)];
+        spans.extend(marked_spans(
+            &row,
+            theme.muted,
+            theme.accent,
+            theme.overlay,
+            &mut in_code,
+        ));
+        push_row(&mut panel, spans, width, theme, focused);
     }
 
     if change_count > 0 {
@@ -1271,7 +1433,7 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
             };
             // The line's tabs reach their stops counted from its text.
             let body = crate::view::span::expand_tabs(
-                marked_spans(&text, fg, theme.muted, bg, &mut false),
+                marked_spans(&text, fg, theme.accent, bg, &mut false),
                 crate::view::span::CODE_TABS,
             );
             let used = 2 + body.iter().map(Span::width).sum::<usize>();
@@ -1320,7 +1482,7 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
         spans.extend(marked_spans(
             &single_line(rule, inner.saturating_sub(2)),
             theme.text,
-            theme.muted,
+            theme.accent,
             theme.overlay,
             &mut false,
         ));
@@ -1329,7 +1491,13 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
     if let Some(allows) = allows.filter(|_| show_allows) {
         push_row(
             &mut panel,
-            marked_spans(&allows, theme.muted, theme.muted, theme.overlay, &mut false),
+            marked_spans(
+                &allows,
+                theme.muted,
+                theme.accent,
+                theme.overlay,
+                &mut false,
+            ),
             width,
             theme,
             focused,
@@ -1349,6 +1517,26 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
         push_row(&mut panel, footer, width, theme, focused);
     }
     panel
+}
+
+/// What the selected answer of an engine means, when its chip (at most
+/// `width` cells) does not say it all: the whole label where it was cut, and
+/// the engine's own explanation.
+fn answer_note(app: &App, pending: &PendingPermissionInfo, width: usize) -> Option<String> {
+    let choices = PermissionChoice::available(app);
+    let option = choices
+        .get(app.permission_selection)
+        .filter(|_| app.permission_focus && app.confirm_always.is_none())?
+        .option(pending)?;
+    let label = Some(option_label(option, app.language)).filter(|label| label.width() + 4 > width);
+    let explained = option
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(marked);
+    let parts: Vec<_> = label.into_iter().chain(explained).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// The lines a file-changing request would add and remove, as `(marker,
@@ -1384,6 +1572,35 @@ fn change_preview(pending: &PendingPermissionInfo, width: usize) -> Vec<(char, S
     if let (Some(old), Some(new)) = (text("old"), text("new")) {
         return changed(old, new);
     }
+    // An engine reports the files its change touches whole, or as patches:
+    // only what changes is shown, under each file's name when there are more.
+    if let Some(diffs) = detail.get("diffs").and_then(serde_json::Value::as_array) {
+        let mut rows = Vec::new();
+        for diff in diffs {
+            let side = |key: &str| diff.get(key).and_then(serde_json::Value::as_str);
+            let lines: Vec<_> = if let Some(patch) = side("patch") {
+                patch_lines(patch)
+                    .map(|(marker, line)| (marker, clip(line)))
+                    .collect()
+            } else {
+                changed(
+                    side("before").unwrap_or_default(),
+                    side("after").unwrap_or_default(),
+                )
+                .into_iter()
+                .filter(|(marker, _)| *marker != ' ')
+                .collect()
+            };
+            if diffs.len() > 1
+                && !lines.is_empty()
+                && let Some(file) = side("file")
+            {
+                rows.push((' ', clip(file)));
+            }
+            rows.extend(lines);
+        }
+        return rows;
+    }
     if let Some(edits) = detail.get("edits").and_then(serde_json::Value::as_array) {
         let edit = |edit: &serde_json::Value| {
             let side = |key: &str| edit.get(key).and_then(serde_json::Value::as_str);
@@ -1412,6 +1629,23 @@ fn change_preview(pending: &PendingPermissionInfo, width: usize) -> Vec<(char, S
         }
     }
     Vec::new()
+}
+
+/// The lines a unified patch adds and removes. A line of the file that
+/// starts with `--` or `++` reads like a file header, so headers are told
+/// apart by where they stand: before the first hunk.
+fn patch_lines(patch: &str) -> impl Iterator<Item = (char, &str)> {
+    let hunks = patch.lines().any(|line| line.starts_with("@@"));
+    patch
+        .lines()
+        .scan(!hunks, |inside, line| {
+            *inside |= line.starts_with("@@");
+            Some((*inside, line))
+        })
+        .filter_map(|(inside, line)| {
+            let marker = line.chars().next().filter(|_| inside)?;
+            matches!(marker, '+' | '-').then(|| (marker, &line[1..]))
+        })
 }
 
 /// One panel row: accent rail, content, surface background to the edge.
@@ -1548,6 +1782,12 @@ fn chip_label(app: &App, choice: PermissionChoice, explicit: bool) -> String {
             .text("Always allow {app}")
             .replace("{app}", &spelled_out(name));
     }
+    if let Some(option) = app
+        .first_pending_permission()
+        .and_then(|pending| choice.option(pending))
+    {
+        return option_label(option, app.language);
+    }
     app.language.text(choice.label_for(explicit)).to_owned()
 }
 
@@ -1577,11 +1817,7 @@ pub fn compact_lines(app: &App, width: usize) -> Option<CompactCard> {
     let staged = app.confirm_always.filter(|_| app.permission_focus);
     let text = staged.map_or_else(
         || summary(pending, app.language),
-        |choice| {
-            app.language
-                .text(staged_lead(choice, pending, app.approval_reviewer))
-                .to_owned()
-        },
+        |choice| staged_words(app, choice, pending),
     );
     let headline = Line::new(vec![
         Span::new("⚠ ", theme.accent).with_attributes(attr::BOLD),

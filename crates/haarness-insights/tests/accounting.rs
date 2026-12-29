@@ -1,7 +1,7 @@
 use chrono::{Duration, Utc};
 use haarness_core::ThreadRepository;
 use haarness_insights::{Options, collect, collect_at, render_html, write_report};
-use haarness_protocol::{CreateThreadRequest, ItemData, RequestId, TurnStatus};
+use haarness_protocol::{CreateThreadRequest, ItemData, RequestId, TurnStatus, UsageBillingKind};
 use haarness_store::SqliteStore;
 use serde_json::json;
 use std::path::PathBuf;
@@ -747,4 +747,116 @@ async fn the_chat_home_s_usage_counts_under_chats_without_a_project() {
         .collect::<Vec<_>>();
     names.sort_unstable();
     assert_eq!(names, ["Alpha", "Chats without a project"]);
+}
+
+/// A turn a flat plan covered counts its tokens and never its price: the
+/// engine still names a price for it, which nobody is billed. A turn whose
+/// payer is not known has an open price instead.
+#[tokio::test]
+async fn a_subscription_turn_keeps_its_tokens_and_adds_nothing_to_the_known_cost() {
+    async fn record(
+        store: &SqliteStore,
+        thread: haarness_protocol::ThreadId,
+        cost: Option<f64>,
+        billing: Option<UsageBillingKind>,
+    ) {
+        let (turn, _, _) = store
+            .start_turn(
+                thread,
+                serde_json::from_value(json!({"requestId": RequestId::new(), "text":"work"}))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        store
+            .append_item(
+                thread,
+                Some(turn.id),
+                ItemData::Usage {
+                    prompt: None,
+                    input_tokens: 100,
+                    output_tokens: 10,
+                    cache_read_tokens: 0,
+                    cache_write_tokens: 0,
+                    cost_usd: cost,
+                    estimated: false,
+                    first_token_ms: None,
+                    stream_ms: None,
+                    stream_tokens: None,
+                    billing_kind: billing,
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .set_turn_status(turn.id, TurnStatus::Completed, None)
+            .await
+            .unwrap();
+    }
+    let fixture = Fixture::new();
+    let store = fixture.store("w1");
+    let chat = store
+        .create_thread(CreateThreadRequest {
+            provider: Some("test".into()),
+            model: Some("model-a".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    record(&store, chat.id, Some(0.25), None).await;
+    record(
+        &store,
+        chat.id,
+        Some(0.5),
+        Some(UsageBillingKind::ApiMetered),
+    )
+    .await;
+    record(
+        &store,
+        chat.id,
+        Some(40.0),
+        Some(UsageBillingKind::Subscription),
+    )
+    .await;
+    record(&store, chat.id, None, Some(UsageBillingKind::Subscription)).await;
+    let report = collect(
+        &fixture.0,
+        std::path::Path::new("/alpha"),
+        Options::default(),
+    )
+    .unwrap();
+    let total = &report.total;
+    assert!(
+        (total.known_cost_usd - 0.75).abs() < 1e-9,
+        "{}",
+        total.known_cost_usd
+    );
+    assert_eq!((total.input_tokens, total.output_tokens), (400, 40));
+    assert_eq!(
+        (total.subscription_turns, total.subscription_tokens),
+        (2, 220)
+    );
+    // Nothing is missing: the plan is the price of those two.
+    assert_eq!(
+        (
+            total.priced_usage_records,
+            total.unpriced_usage_records,
+            total.turns_without_usage
+        ),
+        (2, 0, 0)
+    );
+    let said = report.findings.join("\n");
+    assert!(said.contains("2 turns ran on a subscription"), "{said}");
+    assert!(!said.contains("Cost coverage is incomplete"), "{said}");
+
+    record(&store, chat.id, Some(9.0), Some(UsageBillingKind::Unknown)).await;
+    let report = collect(
+        &fixture.0,
+        std::path::Path::new("/alpha"),
+        Options::default(),
+    )
+    .unwrap();
+    assert!((report.total.known_cost_usd - 0.75).abs() < 1e-9);
+    assert_eq!(report.total.unpriced_usage_records, 1);
 }

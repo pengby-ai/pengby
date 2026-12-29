@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 haarness-core = { path = "../haarness-core" }
+haarness-protocol = { path = "../haarness-protocol" }
 chrono.workspace = true
 dunce.workspace = true
 rusqlite.workspace = true
@@ -18,7 +19,6 @@ utoipa.workspace = true
 
 [dev-dependencies]
 haarness-store = { path = "../haarness-store" }
-haarness-protocol = { path = "../haarness-protocol" }
 tokio.workspace = true
 
 [lints]

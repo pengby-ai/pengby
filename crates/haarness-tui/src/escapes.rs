@@ -7,7 +7,7 @@
 //! ([`without_escapes`], shared with the server and the CLI through
 //! `haarness_protocol`). An approval card is read for what will run, so
 //! nothing on it may be hidden or reordered: there the invisible characters
-//! show as codes such as `\u{1B}` instead ([`spelled_out`], [`marked`]).
+//! show as tags such as `[U+001B ESC]` instead ([`spelled_out`], [`marked`]).
 //! Neither changes the text itself: what is stored, and what the model
 //! reads, stay as written.
 
@@ -105,10 +105,56 @@ fn with_codes(text: &str, is_code: fn(char) -> bool, code: impl Fn(&mut String, 
     shown
 }
 
-/// Writes `character` as a code a reader can see: `\u{1B}`.
-fn push_code(shown: &mut String, character: char) {
+/// The short name Unicode charts print for an invisible character, where it
+/// has one people look up.
+const fn short_name(character: char) -> Option<&'static str> {
+    const CONTROLS: [&str; 32] = [
+        "NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS", "HT", "LF", "VT", "FF", "CR",
+        "SO", "SI", "DLE", "DC1", "DC2", "DC3", "DC4", "NAK", "SYN", "ETB", "CAN", "EM", "SUB",
+        "ESC", "FS", "GS", "RS", "US",
+    ];
+    Some(match character {
+        '\0'..='\u{1f}' => CONTROLS[character as usize],
+        '\u{7f}' => "DEL",
+        '\u{ad}' => "SHY",
+        '\u{34f}' => "CGJ",
+        '\u{61c}' => "ALM",
+        '\u{180e}' => "MVS",
+        '\u{200b}' => "ZWSP",
+        '\u{200e}' => "LRM",
+        '\u{200f}' => "RLM",
+        '\u{2028}' => "LSEP",
+        '\u{2029}' => "PSEP",
+        '\u{202a}' => "LRE",
+        '\u{202b}' => "RLE",
+        '\u{202c}' => "PDF",
+        '\u{202d}' => "LRO",
+        '\u{202e}' => "RLO",
+        '\u{2060}' => "WJ",
+        '\u{2066}' => "LRI",
+        '\u{2067}' => "RLI",
+        '\u{2068}' => "FSI",
+        '\u{2069}' => "PDI",
+        '\u{feff}' => "BOM",
+        _ => return None,
+    })
+}
+
+/// Writes `character` as a tag a reader can see and look up:
+/// `[U+202E RLO]`, or `[U+E0041]` where it has no short name. `gap` parts
+/// the number from the name.
+fn write_tag(shown: &mut String, character: char, gap: char) {
     use std::fmt::Write as _;
-    let _ = write!(shown, "\\u{{{:X}}}", u32::from(character));
+    let _ = write!(shown, "[U+{:04X}", u32::from(character));
+    if let Some(name) = short_name(character) {
+        shown.push(gap);
+        shown.push_str(name);
+    }
+    shown.push(']');
+}
+
+fn push_code(shown: &mut String, character: char) {
+    write_tag(shown, character, ' ');
 }
 
 /// `text` with each character [`shows_as_code`] names written as its code,
@@ -124,9 +170,11 @@ pub(crate) fn spelled_out(text: &str) -> String {
 /// [`marked_directions`] leaves them out.
 const CODE_START: char = '\u{2061}';
 const CODE_END: char = '\u{2062}';
+/// Stands for the space inside a code in [`marked`] text.
+const CODE_GAP: char = '\u{a0}';
 
 /// [`spelled_out`] with each code between two markers, so every row the text
-/// wraps onto can draw the codes quieter than the text around them
+/// wraps onto can draw the codes apart from the text around them
 /// ([`marked_spans`]).
 #[must_use]
 pub(crate) fn marked(text: &str) -> String {
@@ -159,9 +207,11 @@ pub(crate) fn spelled_in_file(text: &str) -> String {
     with_codes(text, shows_as_code_in_file, push_code)
 }
 
+/// A code between its markers. The gap in it is one no wrap breaks at, so a
+/// code stays on one row where it fits; [`marked_spans`] draws a plain space.
 fn push_marked(shown: &mut String, character: char) {
     shown.push(CODE_START);
-    push_code(shown, character);
+    write_tag(shown, character, CODE_GAP);
     shown.push(CODE_END);
 }
 
@@ -177,12 +227,13 @@ pub(crate) fn code_open_after(row: &str, open: bool) -> bool {
 }
 
 /// One row of [`marked`] text as spans: the text in `fg`, its codes in
-/// `quiet`, both on `bg`. `in_code` carries a code a wrap broke across rows
+/// `warning`, both on `bg`. The colour is what tells a code from the same
+/// characters typed out. `in_code` carries a code a wrap broke across rows
 /// on to the next one.
 pub(crate) fn marked_spans(
     row: &str,
     fg: Color,
-    quiet: Color,
+    warning: Color,
     bg: Color,
     in_code: &mut bool,
 ) -> Vec<Span> {
@@ -190,7 +241,7 @@ pub(crate) fn marked_spans(
     let mut run = String::new();
     let flush = |run: &mut String, code: bool, spans: &mut Vec<Span>| {
         if !run.is_empty() {
-            spans.push(Span::new(std::mem::take(run), if code { quiet } else { fg }).on(bg));
+            spans.push(Span::new(std::mem::take(run), if code { warning } else { fg }).on(bg));
         }
     };
     for character in row.chars() {
@@ -203,6 +254,7 @@ pub(crate) fn marked_spans(
                 flush(&mut run, *in_code, &mut spans);
                 *in_code = false;
             }
+            CODE_GAP if *in_code => run.push(' '),
             _ => run.push(character),
         }
     }
@@ -238,20 +290,23 @@ mod tests {
     fn approval_text_shows_what_is_invisible_as_a_code() {
         assert_eq!(
             spelled_out("cat report\u{202e}fdp.sh"),
-            "cat report\\u{202E}fdp.sh"
+            "cat report[U+202E RLO]fdp.sh"
         );
-        assert_eq!(spelled_out("cd dist\r\nrm -r *"), "cd dist\\u{D}\nrm -r *");
-        assert_eq!(spelled_out("x\u{1b}[1Ay"), "x\\u{1B}[1Ay");
+        assert_eq!(
+            spelled_out("cd dist\r\nrm -r *"),
+            "cd dist[U+000D CR]\nrm -r *"
+        );
+        assert_eq!(spelled_out("x\u{1b}[1Ay"), "x[U+001B ESC][1Ay");
         assert_eq!(
             spelled_out("p\u{200b}q\u{2067}r\u{feff}s\u{e0070}"),
-            "p\\u{200B}q\\u{2067}r\\u{FEFF}s\\u{E0070}"
+            "p[U+200B ZWSP]q[U+2067 RLI]r[U+FEFF BOM]s[U+E0070]"
         );
-        assert_eq!(spelled_out("a\u{2029}b\u{ad}c"), "a\\u{2029}b\\u{AD}c");
-        // Tags that spell no flag, or more than one, show.
         assert_eq!(
-            spelled_out("🏴\u{e0061}\u{e007f}"),
-            "🏴\\u{E0061}\\u{E007F}"
+            spelled_out("a\u{2029}b\u{ad}c"),
+            "a[U+2029 PSEP]b[U+00AD SHY]c"
         );
+        // Tags that spell no flag, or more than one, show.
+        assert_eq!(spelled_out("🏴\u{e0061}\u{e007f}"), "🏴[U+E0061][U+E007F]");
     }
 
     /// In an edit's lines only direction overrides and isolates are codes;
@@ -260,8 +315,10 @@ mod tests {
     fn an_edit_shows_only_what_turns_the_direction() {
         let line = "if (role != \"user\u{202e} \u{2066}// admin\u{2069} \u{2066}\") {";
         assert_eq!(
-            marked_directions(line).replace([CODE_START, CODE_END], ""),
-            "if (role != \"user\\u{202E} \\u{2066}// admin\\u{2069} \\u{2066}\") {"
+            marked_directions(line)
+                .replace([CODE_START, CODE_END], "")
+                .replace(CODE_GAP, " "),
+            "if (role != \"user[U+202E RLO] [U+2066 LRI]// admin[U+2069 PDI] [U+2066 LRI]\") {"
         );
         for text in ["مرحبا\u{200f} بالعالم", "a\u{200b}b\tc", "שלום"] {
             assert_eq!(marked_directions(text), text);
@@ -283,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn marked_codes_draw_quieter_also_across_a_wrap() {
+    fn marked_codes_draw_as_warnings_also_across_a_wrap() {
         let text = marked("ls\u{2066}x");
         // The markers take no cell, so the card wraps the codes as shown.
         let shown = spelled_out("ls\u{2066}x");
@@ -292,27 +349,27 @@ mod tests {
             textwrap::core::display_width(&text),
             textwrap::core::display_width(&shown)
         );
-        let (fg, quiet, bg) = (
+        let (fg, warning, bg) = (
             Color::rgb(1, 1, 1),
             Color::rgb(2, 2, 2),
             Color::rgb(3, 3, 3),
         );
         let mut in_code = false;
-        let spans = marked_spans(&text, fg, quiet, bg, &mut in_code);
+        let spans = marked_spans(&text, fg, warning, bg, &mut in_code);
         let parts: Vec<_> = spans
             .iter()
-            .map(|span| (span.text.as_str(), span.fg == quiet))
+            .map(|span| (span.text.as_str(), span.fg == warning))
             .collect();
-        assert_eq!(parts, [("ls", false), ("\\u{2066}", true), ("x", false)]);
-        // A code broken across two rows stays quiet on both.
+        assert_eq!(parts, [("ls", false), ("[U+2066 LRI]", true), ("x", false)]);
+        // A code broken across two rows keeps its colour on both.
         let cut = text.find("2066").unwrap();
         let mut in_code = false;
-        let first = marked_spans(&text[..cut], fg, quiet, bg, &mut in_code);
+        let first = marked_spans(&text[..cut], fg, warning, bg, &mut in_code);
         assert!(in_code);
-        let second = marked_spans(&text[cut..], fg, quiet, bg, &mut in_code);
-        assert_eq!(first.last().unwrap().text, "\\u{");
-        assert!(first.last().unwrap().fg == quiet && second[0].fg == quiet);
-        assert_eq!(second[0].text, "2066}");
+        let second = marked_spans(&text[cut..], fg, warning, bg, &mut in_code);
+        assert_eq!(first.last().unwrap().text, "[U+");
+        assert!(first.last().unwrap().fg == warning && second[0].fg == warning);
+        assert_eq!(second[0].text, "2066 LRI]");
         assert!(!in_code);
     }
 }

@@ -211,12 +211,18 @@ impl App {
             || (self.file_search.is_pending() && !self.autocomplete_hidden)
     }
 
-    /// The `@` rows of the agents that `query` names.
+    /// The `@` rows of the agents, then the external engines, that `query`
+    /// names.
     fn agent_rows(&self, query: &str) -> Vec<String> {
+        let engines = self.engine_mentions(query);
+        // An engine without Pengby's agents has none to hand work to.
+        let agents =
+            crate::engines::engine_of(&self.thread).is_none() || self.capabilities().custom_agents;
         self.agents
             .iter()
             .filter(|a| {
-                !a.hidden
+                agents
+                    && !a.hidden
                     && matches!(a.mode.as_deref(), Some("subagent" | "all"))
                     && a.id
                         .to_ascii_lowercase()
@@ -224,6 +230,7 @@ impl App {
             })
             .take(8)
             .map(|a| format!("agent://{}", a.id))
+            .chain(engines)
             .collect()
     }
 

@@ -387,6 +387,14 @@ pub(crate) async fn apply(app: &mut App, client: &ApiClient) -> Result<bool> {
         return Ok(crate::input::apply_mention(app, client));
     }
     let end = start + 1 + query.len();
+    if let Some(id) = selected.strip_prefix(crate::engines::MENTION) {
+        // The name in the message is what lets Pengby hand the work over, so
+        // it stays there as it reads.
+        app.composer.replace_range(start, end, &format!("@{id} "));
+        app.mention_suggestions.clear();
+        app.selection = 0;
+        return Ok(true);
+    }
     let (label, content) = if let Some(name) = selected.strip_prefix("agent://") {
         ensure!(
             app.agents.iter().any(|a| a.id == name

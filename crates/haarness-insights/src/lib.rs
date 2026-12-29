@@ -5,6 +5,7 @@ pub use render::{render_html, render_text, write_report};
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 pub use haarness_core::FailureKind;
+use haarness_protocol::UsageBillingKind;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -57,6 +58,13 @@ pub struct Metrics {
     pub priced_usage_records: u64,
     pub unpriced_usage_records: u64,
     pub turns_without_usage: u64,
+    /// Turns a flat plan covered. Their tokens are in the counts above and
+    /// their price is in no cost here.
+    #[serde(default)]
+    pub subscription_turns: u64,
+    /// Input and output tokens of the requests a flat plan covered.
+    #[serde(default)]
+    pub subscription_tokens: u64,
     pub tool_calls: u64,
     pub tool_results: u64,
     pub tool_errors: u64,
@@ -85,6 +93,8 @@ impl Metrics {
             priced_usage_records,
             unpriced_usage_records,
             turns_without_usage,
+            subscription_turns,
+            subscription_tokens,
             tool_calls,
             tool_results,
             tool_errors,
@@ -877,12 +887,27 @@ fn read_source(
                 m.cache_write_tokens = m
                     .cache_write_tokens
                     .saturating_add(data["cache_write_tokens"].as_u64().unwrap_or(0));
-                if let Some(cost) = data["cost_usd"]
+                // A history with no billing kind is from Pengby's own agent,
+                // whose requests are metered. One this build does not know
+                // may be anything, so its price is left open.
+                let billing = match &data["billing_kind"] {
+                    Value::Null => UsageBillingKind::default(),
+                    kind => {
+                        serde_json::from_value(kind.clone()).unwrap_or(UsageBillingKind::Unknown)
+                    }
+                };
+                let cost = data["cost_usd"]
                     .as_f64()
-                    .filter(|c| c.is_finite() && *c >= 0.0)
-                {
+                    .filter(|c| c.is_finite() && *c >= 0.0 && billing.counts_as_spend());
+                if let Some(cost) = cost {
                     m.known_cost_usd += cost;
                     m.priced_usage_records += 1;
+                } else if billing == UsageBillingKind::Subscription {
+                    m.subscription_turns = 1;
+                    m.subscription_tokens = m
+                        .subscription_tokens
+                        .saturating_add(data["input_tokens"].as_u64().unwrap_or(0))
+                        .saturating_add(data["output_tokens"].as_u64().unwrap_or(0));
                 } else {
                     m.unpriced_usage_records += 1;
                 }
@@ -943,8 +968,11 @@ fn read_source(
         }
     }
     for turn in turns.values_mut() {
-        turn.metrics.turns_without_usage =
-            u64::from(turn.metrics.priced_usage_records + turn.metrics.unpriced_usage_records == 0);
+        let metrics = &mut turn.metrics;
+        let reported = metrics.priced_usage_records
+            + metrics.unpriced_usage_records
+            + metrics.subscription_turns;
+        metrics.turns_without_usage = u64::from(reported == 0);
     }
     Ok((turns.into_values().collect(), u64::try_from(detached)?))
 }
@@ -1027,6 +1055,13 @@ fn findings(report: &Report) -> Vec<String> {
     }
     if total.unpriced_usage_records > 0 || total.turns_without_usage > 0 {
         output.push(format!("Cost coverage is incomplete: {} no price and {} no usage record. {} is the known subtotal, not the total bill.", if total.unpriced_usage_records == 1 { "1 usage record has".to_owned() } else { format!("{} usage records have", count(total.unpriced_usage_records)) }, if total.turns_without_usage == 1 { "1 turn has".to_owned() } else { format!("{} turns have", count(total.turns_without_usage)) }, money(total.known_cost_usd)));
+    }
+    if total.subscription_turns > 0 {
+        output.push(format!(
+            "{} ran on a subscription, using {}. The plan covers them, so the known cost leaves them out.",
+            noun(total.subscription_turns, "turn", "turns"),
+            noun(total.subscription_tokens, "token", "tokens")
+        ));
     }
     if let Some(file) = report.files.first() {
         output.push(format!("{} has the most recorded file changes: {}, +{} / −{} lines. These are edit activity counts, not a net Git diff.", file.name, noun(file.metrics.file_changes, "change", "changes"), count(file.metrics.additions), count(file.metrics.deletions)));

@@ -217,6 +217,7 @@ def specification():
                     "cacheWriteTokens": N,
                     "costUsd": nullable({"type": "number"}),
                     "costIncomplete": B,
+                    "subscriptionTokens": N,
                     "latestInputTokens": N,
                     "descendants": J,
                     "context": ref("ContextUsage"),

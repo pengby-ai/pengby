@@ -18,6 +18,7 @@ use crate::state::{App, ChildTask, unfinished};
 use crate::theme::Theme;
 use crate::view::frame::{HitTarget, TaggedLines};
 use crate::view::span::{line, single_line, spinner, task_state_style, wrap_spans};
+use crate::width::DisplayWidth as _;
 
 /// Reasoning is the model thinking aloud, not a nested detail of something
 /// else, so it sits in the same text column and wraps to the same measure as
@@ -48,6 +49,35 @@ fn same_tool(name: &str, tool: &str) -> bool {
     bare_tool(name).eq_ignore_ascii_case(tool)
 }
 
+/// [`crate::state::hands_off_work`] for a name as the model wrote it.
+fn hands_off(name: &str) -> bool {
+    crate::state::hands_off_work(&bare_tool(name).to_ascii_lowercase())
+}
+
+/// Who a delegating call hands its work to: the engine by its name, or the
+/// tool's name for Pengby's own agents.
+fn delegate_name(app: &App, name: &str, arguments: &serde_json::Value) -> String {
+    let text = |key: &str| {
+        arguments
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    if same_tool(name, "task") || !hands_off(name) {
+        return name.to_owned();
+    }
+    text("engine")
+        .and_then(|id| app.engine(id.trim_start_matches('@')))
+        .map(|engine| engine.name.as_str())
+        .or_else(|| text("engineName"))
+        .or_else(|| text("engine"))
+        .map_or_else(
+            || name.to_owned(),
+            |name| single_line(&crate::escapes::spelled_out(name), 32),
+        )
+}
+
 /// The argument worth showing beside an ordinary tool name (path, command, …).
 /// A search names what it looks for and where, as Desktop's rows do: two
 /// greps in `src` must not both read `grep src`.
@@ -65,6 +95,10 @@ fn primary_argument(
             .filter(|value| !value.trim().is_empty())
             .map(crate::escapes::spelled_out)
     };
+    // Work an engine has: what it is, in the words the call gives it.
+    if hands_off(name) && !same_tool(name, "task") {
+        return text("description").or_else(|| text("prompt"));
+    }
     // A resource row names the resource it read, or the server it listed.
     if same_tool(name, "mcp_resource_read") {
         return text("uri");
@@ -199,7 +233,7 @@ fn batch_is_only_tasks(arguments: &serde_json::Value) -> bool {
                 && calls.iter().all(|call| {
                     call.get("tool")
                         .and_then(serde_json::Value::as_str)
-                        .is_some_and(|tool| same_tool(tool, "task"))
+                        .is_some_and(hands_off)
                 })
         })
 }
@@ -350,39 +384,49 @@ fn batch_failures(name: &str, result: Option<&Item>, steps: &[BatchStep]) -> usi
 /// runs, `└` what it did once it stopped (`cut_off`: Pengby stopped its
 /// call before it finished). The status line already says how to open child
 /// views, so the row does not repeat it.
-fn delegation_detail_line(
-    task: &ChildTask,
-    cut_off: bool,
-    theme: &Theme,
-    language: crate::locale::Language,
-) -> Line {
-    let tools =
-        (task.tool_calls > 0).then(|| language.count(task.tool_calls, "1 tool", "{count} tools"));
+fn delegation_detail_line(app: &App, task: &ChildTask, cut_off: bool, width: usize) -> Line {
+    let (theme, language) = (&app.theme, app.language);
+    let promotable = task.engine.is_some() && app.can_promote_child(task.child_thread_id);
+    let on_engine = task.engine.as_ref();
+    let tools = task.work_done(language);
     let (text, tone) = if task.is_active() {
-        let tools = tools.unwrap_or_else(|| language.text("no tools yet").to_owned());
+        // An engine that answers without a call has no steps to count.
+        let tools = tools
+            .or_else(|| {
+                on_engine
+                    .is_none()
+                    .then(|| language.text("no tools yet").to_owned())
+            })
+            .map_or_else(String::new, |tools| format!(" · {tools}"));
         let doing = task
-            .last_tool
-            .clone()
-            .unwrap_or_else(|| language.text("starting").to_owned());
-        let elapsed = task
-            .elapsed_seconds()
-            .map_or_else(String::new, |seconds| format!(" · {seconds}s"));
+            .doing()
+            .unwrap_or_else(|| language.text("starting"))
+            .to_owned();
+        // An engine works for minutes at a time.
+        let elapsed = task.elapsed_seconds().map_or_else(String::new, |seconds| {
+            if on_engine.is_some() {
+                let time = crate::view::sidebar::format_goal_time(seconds.unsigned_abs());
+                format!(" · {time}")
+            } else {
+                format!(" · {seconds}s")
+            }
+        });
         match task.state.as_str() {
             "waiting_permission" => (
                 format!(
-                    "↳ {} · {tools}{elapsed}",
+                    "↳ {}{tools}{elapsed}",
                     language.text("waiting for approval")
                 ),
                 theme.accent,
             ),
             "background" => (
                 format!(
-                    "↳ {} · {doing} · {tools}{elapsed}",
+                    "↳ {} · {doing}{tools}{elapsed}",
                     language.text("running in background")
                 ),
                 theme.muted,
             ),
-            _ => (format!("↳ {doing} · {tools}{elapsed}"), theme.muted),
+            _ => (format!("↳ {doing}{tools}{elapsed}"), theme.muted),
         }
     } else {
         // How it ended, then what it did; a child that made no calls says
@@ -393,10 +437,20 @@ fn delegation_detail_line(
             _ if cut_off => (Some(language.text("didn't finish")), theme.muted),
             _ => (Some(language.text("cancelled")), theme.muted),
         };
+        let took = on_engine
+            .and_then(|work| work.took_ms)
+            .filter(|took| *took >= 1_000)
+            .map(|took| crate::view::sidebar::format_goal_time(took / 1_000));
+        // An engine's work can go on without this chat.
+        let own_chat = on_engine
+            .filter(|_| promotable)
+            .map(|_| language.text("/promote makes it a chat").to_owned());
         let parts = ended
             .map(str::to_owned)
             .into_iter()
             .chain(tools)
+            .chain(took)
+            .chain(own_chat)
             .collect::<Vec<_>>();
         let summary = if parts.is_empty() {
             language.text("completed").to_owned()
@@ -405,7 +459,36 @@ fn delegation_detail_line(
         };
         (format!("└ {summary}"), tone)
     };
+    // An engine's step is whatever it says it does, which can be a long
+    // command: the row stays one row.
+    let text = if on_engine.is_some() {
+        single_line(&text, width.saturating_sub(5))
+    } else {
+        text
+    };
     Line::new(vec![Span::new("    ", tone), Span::new(text, tone)])
+}
+
+/// Where a chat went on with another engine: a rule across the page with the
+/// change in its middle. Too narrow for that, the words stand alone.
+fn handoff_divider(app: &App, from: &str, to: &str, width: usize) -> Line {
+    let theme = &app.theme;
+    let said = app.language.format(
+        "Handed off from {from} to {to}",
+        &[
+            ("from", &crate::escapes::spelled_out(from)),
+            ("to", &crate::escapes::spelled_out(to)),
+        ],
+    );
+    let words = format!(" ⇄ {} ", single_line(&said, width.saturating_sub(8)));
+    let rule = width.saturating_sub(words.width() + 4);
+    let left = rule / 2;
+    Line::new(vec![
+        Span::new("  ", theme.muted),
+        Span::new("─".repeat(left), theme.hairline()),
+        Span::new(words, theme.muted),
+        Span::new("─".repeat(rule - left), theme.hairline()),
+    ])
 }
 
 fn workflow_run_id(
@@ -1247,7 +1330,7 @@ mod workflow_tests {
         assert!(
             drawn
                 .iter()
-                .any(|row| row.contains(" 2   progress 10%\\u{D}progress 20%")),
+                .any(|row| row.contains(" 2   progress 10%[U+000D CR]progress 20%")),
             "{drawn:#?}"
         );
     }
@@ -1331,6 +1414,31 @@ fn render_question(
     let active = app
         .first_pending_question()
         .is_some_and(|pending| pending.question_id == question.id);
+    // An engine's question says whose it is, as its approvals do.
+    let asked_by = app
+        .pending_questions
+        .iter()
+        .find(|pending| pending.question_id == question.id)
+        .and_then(|pending| Some((pending.engine_name.as_deref()?, &pending.subagent_title)));
+    if let Some((engine, subagent)) = asked_by {
+        let engine = crate::escapes::spelled_out(engine);
+        let mut said = app.language.format(
+            "{engine} has a question for you",
+            &[("engine", engine.as_str())],
+        );
+        if let Some(title) = subagent
+            .as_deref()
+            .map(str::trim)
+            .filter(|it| !it.is_empty())
+        {
+            said.push_str(" · ");
+            said.push_str(&crate::escapes::spelled_out(title));
+        }
+        transcript.push(line(
+            format!("  {}", single_line(&said, width.saturating_sub(4))),
+            theme.muted,
+        ));
+    }
     // The whole question, wrapped under its mark: its last words are often
     // the ones that decide the answer.
     transcript.extend(wrap_spans(
@@ -1594,7 +1702,6 @@ fn user_block_rows(
     language: crate::locale::Language,
     open: bool,
 ) -> (Vec<Line>, Vec<usize>) {
-    use crate::width::DisplayWidth as _;
     let inner = width.saturating_sub(4).max(10);
     let mut paragraphs: Vec<Vec<Span>> = vec![Vec::new()];
     let typed_text = |paragraphs: &mut Vec<Vec<Span>>, typed: &str, color| {
@@ -1725,7 +1832,6 @@ fn latest_thought(text: &str) -> String {
 
 /// The end of `value` within `width` cells, so the newest words show.
 fn tail_line(value: &str, width: usize) -> String {
-    use crate::width::DisplayWidth as _;
     use unicode_segmentation::UnicodeSegmentation as _;
     if value.width() <= width {
         return value.to_owned();
@@ -1855,7 +1961,9 @@ fn transcript_group(item: &Item) -> TranscriptGroup {
         ItemData::UserMessage { .. } => TranscriptGroup::User,
         ItemData::AssistantMessage { .. } => TranscriptGroup::Assistant,
         ItemData::Reasoning { .. } => TranscriptGroup::Reasoning,
-        ItemData::ToolCall { name, .. } if name == "task" => TranscriptGroup::Task,
+        ItemData::ToolCall { name, .. } if crate::state::hands_off_work(name) => {
+            TranscriptGroup::Task
+        }
         ItemData::ToolCall { call_id, .. } if is_user_shell(call_id) => TranscriptGroup::Shell,
         ItemData::ToolCall { .. } | ItemData::ToolResult { .. } => TranscriptGroup::Tool,
         ItemData::Plan { .. } => TranscriptGroup::Plan,
@@ -1943,7 +2051,6 @@ fn open_plan(app: &App) -> bool {
 /// The plan in one row: the step in hand, how far along it is, and the key
 /// that shows all of it.
 fn plan_row(app: &App, width: usize) -> Line {
-    use crate::width::DisplayWidth as _;
     let theme = &app.theme;
     let current = app
         .todos
@@ -2143,7 +2250,7 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
             app.items.iter().find_map(|item| match &item.data {
                 ItemData::ToolCall { call_id, name, .. }
                     if item.turn_id == Some(turn)
-                        && name != "task"
+                        && !crate::state::hands_off_work(name)
                         && !call_id.trim().is_empty()
                         && paired_result(app, item, call_id).is_none() =>
                 {
@@ -2447,7 +2554,8 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                     }),
                     _ => None,
                 });
-                let child_state = (name == "task")
+                let delegates = crate::state::hands_off_work(name);
+                let child_state = delegates
                     .then(|| app.children.get(call_id))
                     .flatten()
                     .map(|task| task.state.as_str());
@@ -2484,7 +2592,7 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                 // A batch whose children are running is live work, never a
                 // call waiting its turn behind another tool; nor is one
                 // whose own step (`<call id>:N`) is the running tool.
-                let unfinished = name != "task" && !batch_active && status.is_none();
+                let unfinished = !delegates && !batch_active && status.is_none();
                 let this_call = |active: &str| {
                     active == call_id || crate::state::batch_parent_call(active) == Some(call_id)
                 };
@@ -2679,7 +2787,7 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                     // A task row already opens its durable child, where the
                     // complete response belongs; a command in the background
                     // its output.
-                    if name == "task" || background.is_some() {
+                    if delegates || background.is_some() {
                         return String::new();
                     }
                     let ItemData::ToolResult {
@@ -2762,7 +2870,8 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                 // The status suffix must survive truncation: a row that ends
                 // in a lone "f" instead of "failed" reads as a rendering bug.
                 // Long tool names (`browser_tabs_open`) take their own width.
-                let lead = (marker.chars().count() + name.chars().count() + 1).max(12);
+                let shown_name = delegate_name(app, name, arguments);
+                let lead = (marker.chars().count() + shown_name.width() + 1).max(12);
                 let argument_budget = width
                     .saturating_sub(
                         lead + progress.chars().count()
@@ -2783,7 +2892,7 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                 };
                 let mut row = Line::new(vec![
                     Span::new(marker, color),
-                    Span::new(name.clone(), theme.text),
+                    Span::new(shown_name, theme.text),
                     Span::new(format!("{argument}{suffix}"), color),
                     Span::new(browser, theme.muted),
                     Span::new(progress, theme.muted),
@@ -2792,7 +2901,6 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                 ]);
                 // Where `/mac resume` sits on the row, for a click on it.
                 let resume_at = paused.then(|| {
-                    use crate::width::DisplayWidth as _;
                     let start = row.width() + "  ·  ".width();
                     row.spans.push(Span::new("  ·  ", theme.muted));
                     row.spans.push(Span::new(RESUME_COMMAND, theme.text));
@@ -2810,17 +2918,10 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                 let wrapper_hidden = !batch_children.is_empty() && batch_is_only_tasks(arguments);
                 if wrapper_hidden {
                     // rows follow below
-                } else if name == "task"
-                    && let Some(task) = app.children.get(call_id)
-                {
+                } else if delegates && let Some(task) = app.children.get(call_id) {
                     block.push_tagged(row, HitTarget::TaskOpen(call_id.clone()));
                     block.push_tagged(
-                        delegation_detail_line(
-                            task,
-                            status == Some("unfinished"),
-                            theme,
-                            app.language,
-                        ),
+                        delegation_detail_line(app, task, status == Some("unfinished"), width),
                         HitTarget::TaskOpen(call_id.clone()),
                     );
                 } else if name == "workflow"
@@ -2860,9 +2961,7 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                         batch_children.iter().map(|(index, _, _)| *index).collect();
                     let listed: Vec<&BatchStep> = steps
                         .iter()
-                        .filter(|step| {
-                            !(same_tool(step.tool, "task") && delegated.contains(&step.index))
-                        })
+                        .filter(|step| !(hands_off(step.tool) && delegated.contains(&step.index)))
                         .collect();
                     let expanded = result.is_some_and(|item| app.expanded.contains(&item.id));
                     let shown = if expanded {
@@ -2966,7 +3065,7 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                             }
                             (None, None) => ("○".to_owned(), theme.muted),
                         };
-                        let target = if same_tool(step.tool, "task") {
+                        let target = if hands_off(step.tool) {
                             Some(batch_task_label(arguments, step.index))
                         } else {
                             crate::background::command_tool_target(app, step.tool, step.parameters)
@@ -3035,17 +3134,19 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                 for (index, child_call_id, task) in &batch_children {
                     let (glyph, tone) = task_state_style(&task.state, app.tick, theme);
                     let label = batch_task_label(arguments, *index);
+                    let who = task.engine.as_ref().map_or_else(
+                        || "task".to_owned(),
+                        |work| single_line(&crate::escapes::spelled_out(&work.name), 32),
+                    );
+                    let room = width.saturating_sub(who.width() + 8).max(12);
                     let child_row = Line::new(vec![
                         Span::new(format!("  {glyph} "), tone),
-                        Span::new("task", theme.text),
-                        Span::new(
-                            format!(" {}", single_line(&label, width.saturating_sub(12).max(12))),
-                            tone,
-                        ),
+                        Span::new(who, theme.text),
+                        Span::new(format!(" {}", single_line(&label, room)), tone),
                     ]);
                     block.push_tagged(child_row, HitTarget::TaskOpen(child_call_id.clone()));
                     block.push_tagged(
-                        delegation_detail_line(task, false, theme, app.language),
+                        delegation_detail_line(app, task, false, width),
                         HitTarget::TaskOpen(child_call_id.clone()),
                     );
                 }
@@ -3099,6 +3200,11 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                     ),
                     theme.muted,
                 ));
+            }
+            ItemData::Handoff {
+                from_name, to_name, ..
+            } => {
+                block.push(handoff_divider(app, from_name, to_name, width));
             }
             ItemData::McpAction { server, action, .. } => {
                 block.push(line(
@@ -3279,7 +3385,6 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
     if app.thinking != crate::state::ThinkingMode::Hide && !app.reasoning_preview.is_empty() {
         let mut block = TaggedLines::default();
         if app.thinking == crate::state::ThinkingMode::Compact {
-            use crate::width::DisplayWidth as _;
             // A single row ticking with the newest line of thought; it
             // becomes the `Thought for …` row in the same place.
             let label = format!(

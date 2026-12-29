@@ -225,7 +225,7 @@ impl App {
     async fn send_held(&mut self, held: &Held, client: &ApiClient) -> anyhow::Result<()> {
         let own = std::mem::replace(&mut self.attachments, held.attachments.clone());
         let sent = async {
-            let delivery = if held.queue {
+            let delivery = if held.queue || (self.active_turn.is_some() && self.only_queues()) {
                 haarness_protocol::InputDelivery::Queue
             } else {
                 client.input_delivery().await?

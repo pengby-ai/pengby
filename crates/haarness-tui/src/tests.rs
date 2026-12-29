@@ -7882,6 +7882,7 @@ fn completed_child_elapsed_time_stops_rendering() {
         last_tool: Some("read".into()),
         started_at: Some(started_at),
         call_sequence: None,
+        engine: None,
     };
     assert!(task.elapsed_seconds().is_some());
     task.state = "done".into();
@@ -13701,6 +13702,7 @@ async fn mouse_hover_paints_chrome_but_keeps_transcript_rows_quiet() {
             last_tool: Some("read".into()),
             started_at: Some(Utc::now()),
             call_sequence: None,
+            engine: None,
         },
     );
     let client = offline_client();
@@ -13881,6 +13883,7 @@ fn sidebar_renders_on_wide_terminals_and_collapses_on_narrow() {
             last_tool: Some("grep".into()),
             started_at: Some(Utc::now()),
             call_sequence: None,
+            engine: None,
         },
     );
     let wide: String = app
@@ -16485,6 +16488,7 @@ fn child_navigation_fixture() -> (App, Thread, Thread, Thread) {
                 last_tool: Some("read".into()),
                 started_at: Some(Utc::now()),
                 call_sequence: None,
+                engine: None,
             },
         );
     }
@@ -16948,6 +16952,7 @@ fn a_childs_own_agents_are_not_its_siblings() {
             last_tool: None,
             started_at: None,
             call_sequence: Some(1),
+            engine: None,
         },
     );
     assert_eq!(
@@ -19076,6 +19081,7 @@ async fn opening_a_foreign_workflow_session_uses_its_launching_parent() {
             last_tool: Some("grep".into()),
             started_at: Some(Utc::now()),
             call_sequence: None,
+            engine: None,
         },
     );
     let (client, server) = navigation_client().await;
@@ -24809,6 +24815,9 @@ mod compaction_tests;
 #[path = "reply_files_tests.rs"]
 mod reply_files_tests;
 
+#[path = "engines_tests.rs"]
+mod engines_tests;
+
 fn remote_control_text(app: &App, size: (u32, u32)) -> String {
     app.lines(size)
         .iter()
@@ -25422,6 +25431,7 @@ fn report_wording_is_precise() {
             last_tool: None,
             started_at: None,
             call_sequence: None,
+            engine: None,
         },
     );
     app.children.insert(call, task);

@@ -43,6 +43,57 @@ pub enum PermissionChoice {
     Reject,
     /// A computer use request's app, allowed in every chat: an Allow rule in Settings → Computer use.
     App,
+    /// One of the answers an external engine offers itself, by its place in
+    /// the request's `options`. `lasting` when the engine keeps it for later
+    /// requests.
+    Offered {
+        index: u8,
+        key: char,
+        lasting: bool,
+    },
+}
+
+/// The answers of an engine's request as chips: its plain yes first (what a
+/// bare Enter picks), then the rest as the engine lists them, its plain no
+/// last. The usual letters answer the usual things, and what they do not
+/// cover takes a digit. An engine that offers no way to refuse still gets
+/// Pengby's own Reject.
+fn offered_choices(options: &[haarness_protocol::PermissionOptionInfo]) -> Vec<PermissionChoice> {
+    use haarness_protocol::PermissionOptionKind as Kind;
+    let first = |kinds: &[Kind]| {
+        kinds
+            .iter()
+            .find_map(|kind| options.iter().position(|option| option.kind == *kind))
+    };
+    let allow = first(&[Kind::AllowOnce, Kind::AllowAlways]);
+    let reject = first(&[Kind::RejectOnce, Kind::RejectAlways]);
+    let always = first(&[Kind::AllowAlways]);
+    let mut order: Vec<usize> = allow.into_iter().collect();
+    order
+        .extend((0..options.len()).filter(|index| Some(*index) != allow && Some(*index) != reject));
+    order.extend(reject);
+    let mut spare = "123456789bcdfgijkmopqstvxz".chars();
+    let mut choices: Vec<_> = order
+        .into_iter()
+        .filter_map(|index| {
+            let lasting = options[index].kind == Kind::AllowAlways;
+            let key = match Some(index) {
+                index if index == reject => 'n',
+                index if index == always => 'a',
+                index if index == allow => 'y',
+                _ => spare.next()?,
+            };
+            Some(PermissionChoice::Offered {
+                index: u8::try_from(index).ok()?,
+                key,
+                lasting,
+            })
+        })
+        .collect();
+    if reject.is_none() {
+        choices.push(PermissionChoice::Reject);
+    }
+    choices
 }
 
 /// The app a computer use request may allow in every chat (see [`PermissionChoice::App`]): an action in an app.
@@ -103,6 +154,14 @@ impl PermissionChoice {
     ];
 
     pub fn available(app: &App) -> Vec<Self> {
+        // What an engine offers is what it can act on: none of Pengby's own
+        // rules or modes would reach it from here.
+        if let Some(pending) = app
+            .first_pending_permission()
+            .filter(|pending| !pending.options.is_empty())
+        {
+            return offered_choices(&pending.options);
+        }
         if app
             .first_pending_permission()
             .is_some_and(|pending| pending.allow_always == Some(false))
@@ -148,6 +207,7 @@ impl PermissionChoice {
             Self::Repository => 'r',
             Self::Reject => 'n',
             Self::App => 'e',
+            Self::Offered { key, .. } => key,
         }
     }
 
@@ -161,6 +221,8 @@ impl PermissionChoice {
             Self::Repository => "Repository",
             Self::Reject => "Reject",
             Self::App => "Always allow this app",
+            // Shown by the engine's own label ([`Self::option`]).
+            Self::Offered { .. } => "",
         }
     }
 
@@ -181,8 +243,24 @@ impl PermissionChoice {
     pub const fn staged(self) -> bool {
         matches!(
             self,
-            Self::Always | Self::Workspace | Self::Repository | Self::Auto
+            Self::Always
+                | Self::Workspace
+                | Self::Repository
+                | Self::Auto
+                | Self::Offered { lasting: true, .. }
         )
+    }
+
+    /// The engine's answer this chip stands for.
+    #[must_use]
+    pub fn option(
+        self,
+        pending: &haarness_protocol::PendingPermissionInfo,
+    ) -> Option<&haarness_protocol::PermissionOptionInfo> {
+        match self {
+            Self::Offered { index, .. } => pending.options.get(usize::from(index)),
+            _ => None,
+        }
     }
 }
 
@@ -257,9 +335,74 @@ pub struct ChildTask {
     /// and stepped through in the order of their rows there, whatever order
     /// the server happened to create their threads in.
     pub call_sequence: Option<u64>,
+    /// What an external engine that has the work said of it; `None` for one
+    /// of Pengby's own agents.
+    pub engine: Option<EngineWork>,
+}
+
+/// An external engine's side of a delegation, as its progress and then its
+/// result tell it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EngineWork {
+    pub name: String,
+    /// The calls it made.
+    pub steps: u64,
+    /// What it is doing now.
+    pub step: Option<String>,
+    pub took_ms: Option<u64>,
+}
+
+/// Whether a call of the tool `name` starts a chat that works for this one:
+/// one of Pengby's agents, or an external engine.
+#[must_use]
+pub(crate) fn hands_off_work(name: &str) -> bool {
+    matches!(name, "task" | "delegate_harness")
 }
 
 impl ChildTask {
+    /// Take in what `told`, a progress event or a result's metadata, says of
+    /// the engine that does the work.
+    pub(crate) fn engine_told(&mut self, told: &serde_json::Value) {
+        let Some(name) = told["engineName"].as_str().or(told["engineId"].as_str()) else {
+            return;
+        };
+        let work = self.engine.get_or_insert_default();
+        name.clone_into(&mut work.name);
+        if let Some(steps) = told["steps"].as_u64() {
+            work.steps = steps;
+        }
+        work.step = told["currentStep"]
+            .as_str()
+            .map(str::trim)
+            .filter(|step| !step.is_empty())
+            .map(crate::escapes::spelled_out);
+        if let Some(took) = told["durationMs"].as_u64() {
+            work.took_ms = Some(took);
+        }
+    }
+
+    /// What it is doing, or did last.
+    pub(crate) fn doing(&self) -> Option<&str> {
+        match &self.engine {
+            Some(work) => work.step.as_deref(),
+            None => self.last_tool.as_deref(),
+        }
+    }
+
+    /// How much it did so far; `None` before its first call.
+    pub(crate) fn work_done(&self, language: crate::locale::Language) -> Option<String> {
+        match &self.engine {
+            Some(work) if work.steps > 0 => {
+                Some(language.count(work.steps, "1 step", "{count} steps"))
+            }
+            Some(_) => None,
+            None if self.tool_calls > 0 => {
+                Some(language.count(self.tool_calls, "1 tool", "{count} tools"))
+            }
+            None => None,
+        }
+    }
+
     /// How this child, listed under its call id `row`, sorts among its
     /// siblings: by the call that started it, then by its step in that call
     /// (the children of one `batch` call share the call), then, for a call
@@ -310,7 +453,7 @@ pub(super) fn task_runs_in_background(
             ..
         } => {
             candidate == call_id
-                && name == "task"
+                && hands_off_work(name)
                 && arguments
                     .get("background")
                     .and_then(serde_json::Value::as_bool)
@@ -324,7 +467,7 @@ pub(super) fn task_runs_in_background(
             ..
         } => {
             candidate == call_id
-                && name == "task"
+                && hands_off_work(name)
                 && !is_error
                 && output.contains("state=\"running\"")
         }
@@ -386,7 +529,7 @@ pub(crate) fn first_task_result(
             item.sequence < sequence
                 && item.turn_id == turn_id
                 && matches!(&item.data, ItemData::ToolCall { call_id: candidate, name, .. }
-                    if candidate == call_id && name == "task")
+                    if candidate == call_id && hands_off_work(name))
         })
         .map(|item| item.sequence);
     !items.iter().any(|item| {
@@ -394,7 +537,7 @@ pub(crate) fn first_task_result(
             && made.is_none_or(|made| item.sequence > made)
             && item.turn_id == turn_id
             && matches!(&item.data, ItemData::ToolResult { call_id: candidate, name, .. }
-                if candidate == call_id && name == "task")
+                if candidate == call_id && hands_off_work(name))
     })
 }
 
@@ -407,7 +550,7 @@ pub(crate) fn task_call_sequence(items: &[Item], call_id: &str) -> Option<u64> {
             call_id: candidate,
             name,
             ..
-        } if (candidate == call_id && name == "task")
+        } if (candidate == call_id && hands_off_work(name))
             || (name == "batch" && batch == Some(candidate.as_str())) =>
         {
             Some(item.sequence)
@@ -434,7 +577,7 @@ fn durable_children(items: &[Item]) -> std::collections::HashMap<String, ChildTa
                             call_id: candidate_call_id,
                             name,
                             ..
-                        } if candidate_call_id == call_id && name == "task"
+                        } if candidate_call_id == call_id && hands_off_work(name)
                     )
                 });
                 let invoked_turn_id = call.and_then(|call| call.turn_id).or(item.turn_id);
@@ -461,6 +604,7 @@ fn durable_children(items: &[Item]) -> std::collections::HashMap<String, ChildTa
                             last_tool: None,
                             started_at: Some(call.map_or(item.created_at, |call| call.created_at)),
                             call_sequence: task_call_sequence(items, call_id),
+                            engine: None,
                         },
                     );
                 }
@@ -471,7 +615,7 @@ fn durable_children(items: &[Item]) -> std::collections::HashMap<String, ChildTa
                 output,
                 is_error,
                 metadata,
-            } if name == "task" => {
+            } if hands_off_work(name) => {
                 if !first_task_result(items, item.sequence, item.turn_id, call_id) {
                     continue;
                 }
@@ -482,6 +626,7 @@ fn durable_children(items: &[Item]) -> std::collections::HashMap<String, ChildTa
                     continue;
                 };
                 task.state = task_result_state(output, *is_error, metadata).into();
+                task.engine_told(metadata);
             }
             ItemData::TaskState {
                 child_thread_id,
@@ -661,6 +806,12 @@ pub enum OptionsKind {
     ManagementField,
     ManagementValue,
     ManagementConfirm,
+    /// A chat about to change engines: hand it off, or fork it.
+    EngineSwitch,
+    /// `/handoff`: which engine goes on with this chat.
+    HandoffTarget,
+    /// `/promote`: which delegated task becomes a chat of its own.
+    PromoteTask,
     /// `/connect`: which provider to connect.
     ConnectProvider,
     /// `/connect`: sign in, or paste a key, for the chosen provider.
@@ -733,6 +884,7 @@ impl Overlay {
             Self::Options { kind, .. } => !matches!(
                 kind,
                 OptionsKind::ManagementConfirm
+                    | OptionsKind::EngineSwitch
                     | OptionsKind::Billing
                     | OptionsKind::ConnectMethod
                     | OptionsKind::WorkspaceActions
@@ -898,6 +1050,8 @@ pub struct App {
     /// history so revert/unrevert and reconnects render the right snapshot.
     pub todos: Vec<haarness_protocol::TodoEntry>,
     pub model_favorites: Vec<String>,
+    /// The other coding agents the server can run, and what they reported.
+    pub engines: crate::engines::Engines,
     pub model_recents: Vec<String>,
     /// Favorites and shortcuts changed here that `tui-state.toml` could not
     /// take yet (`preferences.rs`).
@@ -1438,6 +1592,7 @@ impl App {
             keybindings,
             keybindings_skipped,
             model_favorites: crate::config::load_state().model_favorites,
+            engines: crate::engines::Engines::default(),
             model_recents: crate::config::load_state().model_recents,
             unsaved: crate::preferences::Unsaved::default(),
             theme: Theme::default(),
@@ -1661,10 +1816,14 @@ impl App {
     /// one behind would add another "New chat" to every session list, so
     /// it is archived on the way out instead.
     pub fn is_untouched_session(&self) -> bool {
+        self.is_new_chat() && self.composer.is_empty() && self.attachments.is_empty()
+    }
+
+    /// [`Self::is_untouched_session`], whatever is written in the prompt and
+    /// not sent yet.
+    pub(crate) fn is_new_chat(&self) -> bool {
         self.items.is_empty()
             && self.input_queue.items.is_empty()
-            && self.composer.is_empty()
-            && self.attachments.is_empty()
             && self.active_turn.is_none()
             && self.goal.is_none()
             && haarness_protocol::is_untitled_chat_title(&self.thread.title)
@@ -2633,15 +2792,18 @@ impl App {
         }
         Some(parts.join(" · "))
     }
-    /// Total cost of this thread when the models carried pricing.
+    /// What this thread cost where the models carried pricing. A turn a plan
+    /// covers, or one nobody can say who pays for, adds nothing here.
     pub fn usage_cost(&self) -> Option<f64> {
         let mut total = 0.0;
         let mut priced = false;
         for item in &self.items {
             if let ItemData::Usage {
                 cost_usd: Some(cost),
+                billing_kind,
                 ..
             } = &item.data
+                && billing_kind.unwrap_or_default().counts_as_spend()
             {
                 total += cost;
                 priced = true;
@@ -2677,17 +2839,20 @@ impl App {
         if tokens == 0 {
             return None;
         }
-        let window = self
-            .providers
-            .iter()
-            .find(|provider| provider.id == self.thread.provider)?
-            .models
-            .iter()
-            .find(|model| {
-                self.thread.model.starts_with(&model.id) || model.id == self.thread.model
-            })?
-            .context_window
-            .filter(|window| *window > 0)?;
+        let window = if crate::engines::engine_of(&self.thread).is_some() {
+            self.engine_context_window()
+        } else {
+            self.providers
+                .iter()
+                .find(|provider| provider.id == self.thread.provider)?
+                .models
+                .iter()
+                .find(|model| {
+                    self.thread.model.starts_with(&model.id) || model.id == self.thread.model
+                })?
+                .context_window
+        }
+        .filter(|window| *window > 0)?;
         #[allow(clippy::cast_precision_loss)] // display meter only
         Some((tokens as f64 / window as f64).clamp(0.0, 1.0))
     }
@@ -2710,8 +2875,14 @@ impl App {
                     name,
                     arguments,
                     ..
-                } if candidate == call_id && name == "task" => Some((
-                    arguments.get("prompt").and_then(serde_json::Value::as_str),
+                } if candidate == call_id && hands_off_work(name) => Some((
+                    // An engine is sent a brief that opens the same way each
+                    // time; its call says apart what the work is.
+                    arguments
+                        .get("description")
+                        .filter(|_| name != "task")
+                        .or_else(|| arguments.get("prompt"))
+                        .and_then(serde_json::Value::as_str),
                     arguments.get("agent").and_then(serde_json::Value::as_str),
                 )),
                 _ => None,
@@ -2724,12 +2895,19 @@ impl App {
         let agent_id = requested_agent
             .or_else(|| child_thread.map(|thread| thread.agent.as_str()))
             .unwrap_or("agent");
-        let agent_name = self
-            .agents
-            .iter()
-            .find(|agent| agent.id == agent_id)
-            .map_or(agent_id, |agent| agent.name.as_str())
-            .to_owned();
+        // Work an engine has goes by the engine's name: it is who does it.
+        let agent_name = task
+            .engine
+            .as_ref()
+            .map(|work| crate::escapes::spelled_out(&work.name))
+            .or_else(|| child_thread.and_then(|thread| self.engine_name_of(thread)))
+            .unwrap_or_else(|| {
+                self.agents
+                    .iter()
+                    .find(|agent| agent.id == agent_id)
+                    .map_or(agent_id, |agent| agent.name.as_str())
+                    .to_owned()
+            });
         let title = prompt
             .and_then(|value| value.lines().map(str::trim).find(|line| !line.is_empty()))
             .or_else(|| {
@@ -2742,10 +2920,15 @@ impl App {
         (title, agent_name)
     }
 
+    fn can_pick_agent(&self, index: usize) -> bool {
+        let agent = &self.agents[index];
+        agent.selectable() && self.agent_answers_here(&agent.id)
+    }
+
     pub fn cycle_agent(&mut self) {
         if let Some(index) = (1..=self.agents.len())
             .map(|offset| (self.agent_index + offset) % self.agents.len())
-            .find(|&index| self.agents[index].selectable())
+            .find(|&index| self.can_pick_agent(index))
         {
             self.pick_agent(index);
             self.notice = format!("Agent: {}", self.agent());
@@ -2755,7 +2938,7 @@ impl App {
     pub fn cycle_agent_reverse(&mut self) {
         if let Some(index) = (1..=self.agents.len())
             .map(|offset| (self.agent_index + self.agents.len() - offset) % self.agents.len())
-            .find(|&index| self.agents[index].selectable())
+            .find(|&index| self.can_pick_agent(index))
         {
             self.pick_agent(index);
             self.notice = format!("Agent: {}", self.agent());
@@ -2822,13 +3005,13 @@ impl App {
                 .iter()
                 .position(|thread| thread.id == self.thread.id)
                 .unwrap_or(0),
-            Overlay::Models => self
-                .filtered_models()
-                .iter()
-                .position(|model| {
-                    model == &format!("{}/{}", self.thread.provider, self.thread.model)
-                })
-                .unwrap_or(0),
+            Overlay::Models => {
+                let current = self.current_model_value();
+                self.filtered_models()
+                    .iter()
+                    .position(|model| *model == current)
+                    .unwrap_or(0)
+            }
             Overlay::Agents => self
                 .filtered_agents()
                 .iter()
@@ -3038,7 +3221,7 @@ impl App {
         let query = query.trim().to_ascii_lowercase();
         let mut entries: Vec<SlashEntry> = COMMANDS
             .iter()
-            .filter(|entry| crate::commands::listed(entry))
+            .filter(|entry| crate::commands::listed(entry) && self.offers_command(entry.name))
             .filter(|entry| {
                 query.is_empty()
                     || entry.name.starts_with(&query)
@@ -3309,7 +3492,7 @@ impl App {
             detail.push(language.text("archived").to_owned());
         }
         detail.push(thread.agent.clone());
-        detail.push(self.model_label(&format!("{}/{}", thread.provider, thread.model)));
+        detail.push(self.thread_model_label(thread));
         let age = (chrono::Utc::now() - thread.updated_at)
             .num_seconds()
             .max(0);
@@ -3419,6 +3602,9 @@ impl App {
     }
 
     pub fn model_label(&self, qualified: &str) -> String {
+        if let Some(label) = self.engine_model_label(qualified) {
+            return label;
+        }
         let (provider, id) = qualified.split_once('/').unwrap_or(("", qualified));
         let supplied = self
             .providers
@@ -3430,6 +3616,9 @@ impl App {
     }
 
     pub fn reasoning_efforts(&self) -> &[String] {
+        if crate::engines::engine_of(&self.thread).is_some() {
+            return self.engine_reasoning();
+        }
         // A model its provider no longer lists may still answer: every
         // level stays on offer, and the server fits the one chosen.
         if self.chat_model_unlisted() {
@@ -3453,6 +3642,7 @@ impl App {
     /// decides whether it still answers), and the picker says so.
     pub fn chat_model_unlisted(&self) -> bool {
         !self.models_loading
+            && crate::engines::engine_of(&self.thread).is_none()
             && !self.thread.model.is_empty()
             && self.providers.iter().any(|provider| {
                 provider.id == self.thread.provider
@@ -3582,6 +3772,8 @@ impl App {
                 models.insert(0, current);
             }
         }
+        // Other coding agents have a shelf of their own below Pengby's.
+        models.extend(self.engine_model_rows(&words));
         models
     }
 
@@ -3591,6 +3783,7 @@ impl App {
             .iter()
             .filter(|agent| {
                 agent.selectable()
+                    && self.agent_answers_here(&agent.id)
                     && (query.is_empty()
                         || agent.id.to_ascii_lowercase().contains(&query)
                         || agent.name.to_ascii_lowercase().contains(&query))

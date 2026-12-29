@@ -2968,9 +2968,14 @@ async fn thread_usage(
     Ok(Json(usage))
 }
 
+/// What the requests in `items` used. Tokens count whoever paid for them;
+/// dollars are only what API keys spent. A request a flat plan covered has no
+/// price to miss, so it leaves the cost complete, while one nobody can say who
+/// pays for leaves it open.
 fn usage_totals(items: &[haarness_protocol::Item]) -> Value {
     let (mut input, mut output, mut cache_read, mut cache_write) = (0_u64, 0_u64, 0_u64, 0_u64);
     let (mut cost, mut priced, mut unpriced) = (0.0, false, false);
+    let mut covered = 0_u64;
     for item in items {
         if let haarness_protocol::ItemData::Usage {
             input_tokens,
@@ -2978,6 +2983,7 @@ fn usage_totals(items: &[haarness_protocol::Item]) -> Value {
             cache_read_tokens,
             cache_write_tokens,
             cost_usd,
+            billing_kind,
             ..
         } = &item.data
         {
@@ -2985,15 +2991,30 @@ fn usage_totals(items: &[haarness_protocol::Item]) -> Value {
             output = output.saturating_add(*output_tokens);
             cache_read = cache_read.saturating_add(*cache_read_tokens);
             cache_write = cache_write.saturating_add(*cache_write_tokens);
-            if let Some(value) = cost_usd {
-                cost += value;
-                priced = true;
-            } else {
-                unpriced = true;
+            let billing = billing_kind.unwrap_or_default();
+            match cost_usd.filter(|_| billing.counts_as_spend()) {
+                Some(value) => {
+                    cost += value;
+                    priced = true;
+                }
+                None if billing == haarness_protocol::UsageBillingKind::Subscription => {
+                    covered = covered
+                        .saturating_add(*input_tokens)
+                        .saturating_add(*output_tokens);
+                }
+                None => unpriced = true,
             }
         }
     }
-    json!({"inputTokens":input,"outputTokens":output,"cacheReadTokens":cache_read,"cacheWriteTokens":cache_write,"costUsd":if priced{Some(cost)}else{None},"costIncomplete":unpriced})
+    json!({
+        "inputTokens": input,
+        "outputTokens": output,
+        "cacheReadTokens": cache_read,
+        "cacheWriteTokens": cache_write,
+        "costUsd": priced.then_some(cost),
+        "costIncomplete": unpriced,
+        "subscriptionTokens": covered,
+    })
 }
 
 #[derive(OpenApi)]
@@ -4006,5 +4027,58 @@ mod connection_tests {
             socket.tcp_keepalive_time().unwrap(),
             std::time::Duration::from_secs(60)
         );
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use haarness_protocol::{Item, ItemData, ItemId, ThreadId, UsageBillingKind};
+
+    fn request(cost_usd: Option<f64>, billing_kind: Option<UsageBillingKind>) -> Item {
+        Item {
+            id: ItemId::new(),
+            thread_id: ThreadId::new(),
+            turn_id: None,
+            sequence: 0,
+            data: ItemData::Usage {
+                prompt: None,
+                input_tokens: 100,
+                output_tokens: 10,
+                cache_read_tokens: 4,
+                cache_write_tokens: 2,
+                cost_usd,
+                estimated: false,
+                first_token_ms: None,
+                stream_ms: None,
+                stream_tokens: None,
+                billing_kind,
+            },
+            created_at: chrono::Utc::now(),
+        }
+    }
+
+    #[test]
+    fn a_subscription_turn_never_adds_to_what_api_keys_spent() {
+        let metered = request(Some(0.25), None);
+        let keyed = request(Some(0.5), Some(UsageBillingKind::ApiMetered));
+        let covered = request(Some(40.0), Some(UsageBillingKind::Subscription));
+        let totals = super::usage_totals(&[metered, keyed, covered.clone()]);
+        assert_eq!(totals["costUsd"], 0.75);
+        assert_eq!(totals["costIncomplete"], false);
+        assert_eq!(totals["inputTokens"], 300);
+        assert_eq!(totals["outputTokens"], 30);
+        assert_eq!(totals["cacheReadTokens"], 12);
+        assert_eq!(totals["subscriptionTokens"], 110);
+
+        // Only a plan: no dollars at all, and none missing.
+        let totals = super::usage_totals(&[covered]);
+        assert!(totals["costUsd"].is_null());
+        assert_eq!(totals["costIncomplete"], false);
+
+        // Nobody can say who pays, so its price stays open.
+        let totals = super::usage_totals(&[request(Some(9.0), Some(UsageBillingKind::Unknown))]);
+        assert!(totals["costUsd"].is_null());
+        assert_eq!(totals["costIncomplete"], true);
+        assert_eq!(totals["subscriptionTokens"], 0);
     }
 }

@@ -86,10 +86,10 @@ impl App {
     /// Ctrl+Y: the next mode for the open chat, Review → Auto → Yolo →
     /// Review (Auto → Review where the server cannot keep Yolo).
     pub async fn cycle_approval_mode(&mut self, client: &ApiClient) {
-        let next = self
-            .chat_approval_mode()
-            .next(self.approval_server && self.approval_yolo);
-        self.set_approval_mode(next, client).await;
+        match self.next_approval_mode(self.chat_approval_mode()) {
+            Some(next) => self.set_approval_mode(next, client).await,
+            None => self.notice = self.no_other_mode(),
+        }
     }
 
     /// Put the open chat in `mode`. The server keeps it, so every window and
@@ -100,6 +100,10 @@ impl App {
         client: &ApiClient,
     ) {
         use haarness_protocol::ApprovalMode;
+        if let Some(said) = self.approval_mode_refusal(mode) {
+            self.notice = said;
+            return;
+        }
         if mode == ApprovalMode::Yolo && !(self.approval_server && self.approval_yolo) {
             self.notice = "This server cannot keep a chat in Yolo · update Pengby".into();
             return;
@@ -118,6 +122,10 @@ impl App {
         match client.set_approval_mode(self.thread.id, &request).await {
             Ok(info) => {
                 self.show_approval_mode(info);
+                if let Some(said) = self.engine_mode_notice(mode) {
+                    self.notice = said;
+                    return;
+                }
                 // Each notice names where ctrl+y goes next.
                 self.notice = match mode {
                     ApprovalMode::Auto if self.approval_yolo && self.approval_reviewer => {
@@ -237,10 +245,15 @@ impl App {
         let mut waiting = Vec::new();
         for request in requests {
             // Chrome site access always waits for a person, whatever this
-            // client's yolo or Auto says.
-            let answerable =
-                !request.explicit && !matches!(request.permission.as_str(), "instruction_import");
-            let eligible = request.allow_always != Some(false) && answerable;
+            // client's yolo or Auto says. So does what an engine leaves to
+            // a person in every mode.
+            let answerable = !request.explicit
+                && request.override_reason.is_none()
+                && !matches!(request.permission.as_str(), "instruction_import");
+            // An engine that offers no lasting yes says nothing about how
+            // much this one request matters.
+            let eligible = answerable
+                && (request.allow_always != Some(false) || request.engine_name.is_some());
             // What a hook asked about offers no Always, yet nothing in it
             // waits for a person alone: --yolo answers it once.
             let yolo_eligible = (eligible || request.hook_asked) && answerable;
@@ -346,6 +359,16 @@ impl App {
             }
             return Ok(());
         }
+        // Kept for every chat, so one opened later still says it.
+        if event.event_type == "engine.limit" {
+            self.engine_limit_reported(&event);
+            return Ok(());
+        }
+        if event.event_type == "turn.started"
+            && let Some(thread) = event.thread_id
+        {
+            self.engine_limit_over(thread);
+        }
         if event.event_type == "approval_mode.changed" {
             if let Ok(info) = serde_json::from_value(event.payload.clone()) {
                 self.show_approval_mode(info);
@@ -357,14 +380,16 @@ impl App {
         {
             let answerable = event.payload["allowOnce"] != false
                 && event.payload["explicit"] != true
+                && !event.payload["overrideReason"].is_string()
                 && !matches!(
                     event.payload["permission"].as_str(),
                     Some("instruction_import")
                 );
-            let eligible = answerable && event.payload["allowAlways"] != false;
+            let eligible = answerable
+                && (event.payload["allowAlways"] != false
+                    || event.payload["engineName"].is_string());
             // As above: --yolo answers once what a hook asked about.
-            let yolo_eligible = answerable
-                && (event.payload["allowAlways"] != false || event.payload["hookAsked"] == true);
+            let yolo_eligible = eligible || (answerable && event.payload["hookAsked"] == true);
             let in_conversation = event.thread_id == Some(self.thread.id)
                 || event.root_thread_id == Some(self.root_thread_id);
             if in_conversation && self.yolo_permission(id, yolo_eligible, client).await {
@@ -436,6 +461,9 @@ impl App {
                         self.input_queue = queue;
                     }
                 }
+            }
+            "assets.updated" if event.payload["resource"] == crate::engines::RESOURCE => {
+                self.refresh_engines(client).await;
             }
             "assets.updated" => {
                 self.server_commands = client.commands().await.unwrap_or_default();
@@ -562,7 +590,7 @@ impl App {
                                     call_id: candidate,
                                     name,
                                     ..
-                                } if (candidate == call_id && name == "task")
+                                } if (candidate == call_id && crate::state::hands_off_work(name))
                                     || (name == "batch" && batch_parent == Some(candidate.as_str()))
                             )
                         });
@@ -576,7 +604,7 @@ impl App {
                                     call_id: candidate,
                                     name,
                                     ..
-                                } => candidate == call_id && name == "task",
+                                } => candidate == call_id && crate::state::hands_off_work(name),
                                 _ => false,
                             };
                             matches_call.then_some(item.turn_id).flatten()
@@ -601,6 +629,7 @@ impl App {
                             last_tool: None,
                             started_at,
                             call_sequence,
+                            engine: None,
                         });
                         task.child_thread_id = child_thread_id;
                         task.invoked_turn_id = invoked_turn_id.or(task.invoked_turn_id);
@@ -629,6 +658,7 @@ impl App {
                         if started_at.is_some() {
                             task.started_at = started_at;
                         }
+                        task.engine_told(&event.payload);
                     }
                 }
             }
@@ -681,10 +711,15 @@ impl App {
                             review: serde_json::from_value(event.payload["review"].clone()).ok(),
                             hook_asked: event.payload["hookAsked"] == true,
                             hook_reason: event.payload["hookReason"].as_str().map(str::to_owned),
-                            engine_name: None,
-                            override_reason: None,
-                            options: Vec::new(),
-                            subagent_title: None,
+                            engine_name: event.payload["engineName"].as_str().map(str::to_owned),
+                            override_reason: event.payload["overrideReason"]
+                                .as_str()
+                                .map(str::to_owned),
+                            options: serde_json::from_value(event.payload["options"].clone())
+                                .unwrap_or_default(),
+                            subagent_title: event.payload["subagentTitle"]
+                                .as_str()
+                                .map(str::to_owned),
                         });
                     }
                     // Nothing new to point at: no focus change, no toast.
@@ -778,8 +813,8 @@ impl App {
                         turn_id: event.turn_id,
                         call_id: event.payload["callId"].as_str().map(str::to_owned),
                         created_at: event.created_at,
-                        engine_name: None,
-                        subagent_title: None,
+                        engine_name: event.payload["engineName"].as_str().map(str::to_owned),
+                        subagent_title: event.payload["subagentTitle"].as_str().map(str::to_owned),
                     });
                     if was_empty {
                         prompt.clone_into(&mut self.notice);
@@ -947,6 +982,7 @@ impl App {
                                     last_tool: None,
                                     started_at: Some(item.created_at),
                                     call_sequence,
+                                    engine: None,
                                 });
                                 task.invoked_turn_id = item_turn_id.or(task.invoked_turn_id);
                                 task.call_sequence = task.call_sequence.or(call_sequence);
@@ -957,7 +993,7 @@ impl App {
                                 output,
                                 is_error,
                                 metadata,
-                            } if name == "task"
+                            } if crate::state::hands_off_work(&name)
                                 && crate::state::first_task_result(
                                     &self.items,
                                     item_sequence,
@@ -980,6 +1016,7 @@ impl App {
                                         &output, is_error, &metadata,
                                     )
                                     .into();
+                                    task.engine_told(&metadata);
                                 }
                             }
                             ItemData::TaskState {
@@ -1003,6 +1040,7 @@ impl App {
                                     last_tool: None,
                                     started_at: Some(item.created_at),
                                     call_sequence,
+                                    engine: None,
                                 });
                                 task.call_sequence = task.call_sequence.or(call_sequence);
                                 task.child_thread_id = child_thread_id;
@@ -1287,44 +1325,49 @@ impl App {
                 if let Ok(thread) =
                     serde_json::from_value::<haarness_protocol::Thread>(event.payload.clone())
                 {
-                    if thread.id == self.thread.id {
-                        if thread.agent != self.thread.agent
-                            && let Some(index) = self
-                                .agents
-                                .iter()
-                                .position(|agent| agent.id == thread.agent)
-                        {
-                            self.pick_agent(index);
-                        }
-                        // Undo/redo elsewhere, or the next turn confirming an
-                        // undo, changes which items are live: reload them.
-                        if thread.revert.as_ref().map(|revert| revert.sequence)
-                            != self.thread.revert.as_ref().map(|revert| revert.sequence)
-                        {
-                            self.refresh_needed = true;
-                        }
-                        self.thread = thread.clone();
-                        self.normalize_reasoning();
-                    }
-                    for ancestor in &mut self.parent_stack {
-                        if ancestor.id == thread.id {
-                            *ancestor = thread.clone();
-                        }
-                    }
-                    if let Some(entry) = self
-                        .threads
-                        .iter_mut()
-                        .find(|candidate| candidate.id == thread.id)
-                    {
-                        *entry = thread;
-                    } else {
-                        self.threads.push(thread);
-                    }
+                    self.show_thread(thread);
                 }
             }
             _ => {}
         }
         Ok(())
+    }
+
+    /// Take `thread` as the server has it now, wherever it shows here.
+    pub(crate) fn show_thread(&mut self, thread: haarness_protocol::Thread) {
+        if thread.id == self.thread.id {
+            if thread.agent != self.thread.agent
+                && let Some(index) = self
+                    .agents
+                    .iter()
+                    .position(|agent| agent.id == thread.agent)
+            {
+                self.pick_agent(index);
+            }
+            // Undo/redo elsewhere, or the next turn confirming an undo,
+            // changes which items are live: reload them.
+            if thread.revert.as_ref().map(|revert| revert.sequence)
+                != self.thread.revert.as_ref().map(|revert| revert.sequence)
+            {
+                self.refresh_needed = true;
+            }
+            self.thread = thread.clone();
+            self.normalize_reasoning();
+        }
+        for ancestor in &mut self.parent_stack {
+            if ancestor.id == thread.id {
+                *ancestor = thread.clone();
+            }
+        }
+        if let Some(entry) = self
+            .threads
+            .iter_mut()
+            .find(|candidate| candidate.id == thread.id)
+        {
+            *entry = thread;
+        } else {
+            self.threads.push(thread);
+        }
     }
 
     /// The desktop banner and toast for one approval, in the card's words.
