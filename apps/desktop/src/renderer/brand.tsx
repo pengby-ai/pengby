@@ -67,7 +67,7 @@ export function Wordmark(props: { class?: string; accentCollar?: boolean }) {
   return (
     <svg
       class={"brand-wordmark" + (props.class ? " " + props.class : "")}
-      viewBox="0 0 348 96"
+      viewBox="0 0 359 96"
       fill="currentColor"
       role="img"
       aria-label="Pengby"
@@ -89,7 +89,7 @@ export function Wordmark(props: { class?: string; accentCollar?: boolean }) {
         <path d={COLLAR} fill={props.accentCollar ? "#DF7336" : "currentColor"} />
       </g>
       <text
-        x="85"
+        x="96"
         y="72"
         font-family={STACK}
         font-size="76"

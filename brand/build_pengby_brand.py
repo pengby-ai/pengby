@@ -360,9 +360,9 @@ def build_svgs() -> dict[str, str]:
             f'</svg>'
         )
         svgs[f"lockup{suffix}.svg"] = (
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 348 96" width="348" height="96" fill="none">'
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 359 96" width="359" height="96" fill="none">'
             f'<g transform="translate(-19.5 -17) scale(1.8)">{mark_markup}</g>'
-            f'<text x="85" y="72" font-family=\'{font_stack}\' font-size="76" font-weight="600" letter-spacing="-2.4" fill="{text_fill}">Pengby</text>'
+            f'<text x="96" y="72" font-family=\'{font_stack}\' font-size="76" font-weight="600" letter-spacing="-2.4" fill="{text_fill}">Pengby</text>'
             f'</svg>'
         )
 
