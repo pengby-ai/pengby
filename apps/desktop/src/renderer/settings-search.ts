@@ -7,6 +7,7 @@ import {
   macOnlyControls,
   macOnlySections,
   selfUpdateControls,
+  serverSections,
   settingsControls,
   settingsTitles,
   settingsKeywords,
@@ -177,11 +178,16 @@ export function createSettingsSearch(
       disposed = true;
     });
   });
+  const offered = (section: string) =>
+    !Object.hasOwn(serverSections, section) ||
+    !!app.state.connection?.info.capabilities.includes(serverSections[section]);
   return createMemo(() => [
     ...Object.entries(settingsTitles)
+      .filter(([section]) => offered(section))
       .filter(([section]) => app.state.platform === "darwin" || !macOnlySections.has(section))
       .map(([section, title]) => entry(section, title, undefined, settingsKeywords[section])),
     ...settingsControls
+      .filter(([section]) => offered(section))
       .filter(([, title]) => app.state.platform === "darwin" || !macOnlyControls.has(title))
       .filter(([, title]) => app.state.update.method === "restart" || !selfUpdateControls.has(title))
       .map(([section, title, keywords]) => entry(section, title, title, keywords)),
@@ -216,6 +222,17 @@ export function createSettingsSearch(
       ...entry("providers", provider.name, "provider:" + provider.id, provider.id),
       provider: provider.id,
     })),
+    // As few, and as recognisable; a server without engines lists none.
+    ...app.engines().map((engine) =>
+      entry(
+        "engines",
+        engine.name,
+        "engine:" + engine.id,
+        [engine.id, ...(engine.aliases ?? [])].join(" "),
+        undefined,
+        engine.name,
+      ),
+    ),
     ...(inventory
       ? [
           // Your other computers are found as "Your computers", which lists

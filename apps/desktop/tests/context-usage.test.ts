@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Item, ItemData, Thread } from "@haarness/sdk";
 import {
+  billedUsage,
   contextUsage,
   costNumber,
   leftOut,
@@ -220,4 +221,17 @@ test("a turn a safety stop left out is not counted, but a compaction in it and i
     item(6, stop(true)),
   ];
   assert.deepEqual([...leftOut(copies)].sort(), ["4", "5", "6"]);
+});
+
+test("what a subscription covers is counted apart from what is paid for", () => {
+  const usage = (cost_usd: number | null, billing_kind?: "subscription" | "api_metered" | "unknown") =>
+    ({ data: { type: "usage", input_tokens: 1, output_tokens: 1, cost_usd, billing_kind } }) as Item;
+  assert.deepEqual(billedUsage([usage(0.5), usage(1.25, "api_metered"), usage(40, "subscription")]), {
+    cost: 1.75,
+    subscription: 1,
+    metered: 2,
+  });
+  // Nothing priced is not nothing paid.
+  assert.deepEqual(billedUsage([usage(null, "unknown"), usage(3, "subscription")]), { cost: undefined, subscription: 1, metered: 1 });
+  assert.deepEqual(billedUsage([usage(3, "subscription")]), { cost: undefined, subscription: 1, metered: 0 });
 });

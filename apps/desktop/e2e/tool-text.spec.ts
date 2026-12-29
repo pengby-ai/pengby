@@ -125,37 +125,38 @@ test("a command's colours and window title show as their text, and the model rea
   expect(errors).toEqual([]);
 });
 
-test("an approval shows what is invisible in a command as quiet codes, right to left too", async () => {
+test("an approval names what is invisible in a command and stands it out, right to left too", async () => {
   const command = "echo report\u202efdp.sh\u200b && printf done\r\nprintf more > ran.txt";
   await send("!tool bash " + JSON.stringify({ command }));
   const card = page.locator(".prompt-dock.approval");
   const subject = card.locator(".approval-command");
   const shown = "echo report\\u{202E}fdp.sh\\u{200B} && printf done\\u{D}\nprintf more > ran.txt";
-  await expect(subject).toHaveText(shown);
+  // Where the answer is given, each goes by its number and name.
+  const named = "echo report[U+202E RLO]fdp.sh[U+200B ZWSP] && printf done[U+000D CR]\nprintf more > ran.txt";
+  await expect(subject).toHaveText(named);
   // Nothing in the card can reorder or hide a part of the command.
   expect(await subject.textContent()).not.toMatch(/[\u202e\u200b\r]/);
-  await expect(subject.locator(".spelled-code")).toHaveText(["\\u{202E}", "\\u{200B}", "\\u{D}"]);
-  // Quieter than the command around them, in the theme's own muted color.
+  await expect(subject.locator(".spelled-code")).toHaveText(["[U+202E RLO]", "[U+200B ZWSP]", "[U+000D CR]"]);
+  // They stand out of the command around them, in the theme's own accent.
   const colors = await subject.evaluate((element) => {
     const probe = document.createElement("span");
-    probe.style.color = "var(--muted)";
+    probe.style.color = "var(--accent)";
+    probe.style.background = "var(--accent-soft)";
     element.append(probe);
-    const muted = getComputedStyle(probe).color;
+    const { color: accent, backgroundColor: tint } = getComputedStyle(probe);
     probe.remove();
-    return {
-      muted,
-      code: getComputedStyle(element.querySelector(".spelled-code")!).color,
-      text: getComputedStyle(element).color,
-    };
+    const code = getComputedStyle(element.querySelector(".spelled-code")!);
+    return { accent, tint, code: code.color, chip: code.backgroundColor, text: getComputedStyle(element).color };
   });
-  expect(colors.code).toBe(colors.muted);
+  expect(colors.code).toBe(colors.accent);
+  expect(colors.chip).toBe(colors.tint);
   expect(colors.code).not.toBe(colors.text);
-  expect(await chip(subject)).toEqual(CHIP);
+  expect(await chip(subject)).toEqual({ ...CHIP, tinted: false });
   await pictures("approval-codes", card);
   await page.evaluate(() => (window as any).haarness.preferences({ language: "ar" }));
   try {
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-    await expect(subject).toHaveText(shown);
+    await expect(subject).toHaveText(named);
     await pictures("approval-codes-rtl", card);
   } finally {
     await page.evaluate(() => (window as any).haarness.preferences({ language: "en" }));
@@ -271,8 +272,8 @@ test("a script a command runs, and each file of a patch, are named with their co
   const card = page.locator(".prompt-dock.approval");
   await card.locator(".approval-script-toggle").click();
   const path = card.locator(".approval-script-body .change-path");
-  await expect(path).toHaveText("run\\u{200B}.sh");
-  expect(await chip(path)).toEqual(CHIP);
+  await expect(path).toHaveText("run[U+200B ZWSP].sh");
+  expect(await chip(path)).toEqual({ ...CHIP, tinted: false });
   await page.getByRole("button", { name: "Deny", exact: true }).click();
   await idle();
   const patch = "*** Begin Patch\n*** Add File: a\u200b.txt\n+one\n*** Add File: b.txt\n+two\n*** End Patch\n";

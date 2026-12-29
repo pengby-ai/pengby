@@ -23,6 +23,8 @@ export function ModelPicker(props: {
   onChange: (value: string) => unknown;
   onEffortChange?: (value: string) => void;
   onOpen?: () => void;
+  /** Opens where other coding agents are set up, while none is. */
+  onConnectEngines?: () => void;
   disabled?: boolean;
   class?: string;
   "aria-label"?: string;
@@ -164,9 +166,24 @@ export function ModelPicker(props: {
               </div>
             </Show>
           </Show>
-          <button type="button" class="model-picker-done" onClick={close}>
-            {t("Done")}
-          </button>
+          {/* Done first, so Tab from the level still reaches it in one step. */}
+          <div class="model-picker-end">
+            <button type="button" class="model-picker-done" onClick={close}>
+              {t("Done")}
+            </button>
+            <Show when={props.onConnectEngines}>
+              <button
+                type="button"
+                class="model-picker-engines"
+                onClick={() => {
+                  close();
+                  props.onConnectEngines?.();
+                }}
+              >
+                {t("Connect Claude Code, Codex, Antigravity…")}
+              </button>
+            </Show>
+          </div>
         </div>
       )}
     />

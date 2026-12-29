@@ -51,15 +51,16 @@ import {
 import { btwQuestion, openSideChat } from "./SideChat";
 import { agentColor } from "./agent-colors";
 import { conversationAgents, selectConversationAgent } from "./agent-selection";
-import { providerModelOptions, withUnlistedModel } from "./provider-model-options";
+import { engineModelOptions, providerModelOptions, withUnlistedModel, type ModelOption } from "./provider-model-options";
 import {
   alreadySettled,
   approvalModeHint as modeHint,
   canAutoApprove,
+  chatModes,
+  cycleMode,
   describeAlwaysRule,
+  engineModeHint,
   modeCopy,
-  nextMode,
-  offeredModes,
   reviewNoteParts,
   type Mode,
 } from "./approval-mode";
@@ -72,6 +73,28 @@ import {
 import { chatTitle } from "./chat-title";
 import { parseModel, selectModel } from "./model-selection";
 import { unpaidProviders } from "./cloud-billing";
+import {
+  configuredMode,
+  ENGINE_CHOICE,
+  engineId,
+  engineModelValue,
+  engineRef,
+  engineSwitch,
+  needsSignIn,
+  parseEngineModel,
+} from "./engines";
+import { EngineLimitBanner } from "./EngineLimitBanner";
+import { ApprovalText } from "./ApprovalText";
+import {
+  approvalAnswers,
+  engineChanges,
+  engineReason,
+  engineSubject,
+  fitsButton,
+  optionReply,
+  plainLabel,
+} from "./engine-approval";
+import { AskedBecause } from "./AskedBecause";
 import { carriedReasoning } from "./reasoning";
 import { AgentTask } from "./AgentTask";
 import { Shimmer } from "./Shimmer";
@@ -128,7 +151,6 @@ import { Portal } from "solid-js/web";
 import { isWorktree, locationName } from "../projects";
 import { createWorktree } from "./worktrees";
 import { ChangePreview, ToolActivity } from "./ToolActivity";
-import { SpelledOut } from "./SpelledOut";
 import { shortenSpelled, spelledOutText } from "./display-text";
 import { Mark } from "./brand";
 import { forgetAfterSettled } from "./send-after-connect";
@@ -192,21 +214,35 @@ export function Session() {
   // What the approval pill's mode does, worded after the server's default
   // rules (permissions/mod.rs): Review does not ask before every edit or
   // command, and browser sites ask only when Settings → Browser says so.
-  const approvalModeHint = () =>
-    modeHint(
-      app.approvalMode(),
+  const approvalModeHint = () => {
+    const mode = app.approvalMode();
+    if (engineHere()) {
+      const own = engine() && configuredMode(engine()!, state.engineDefaults[engineHere()]?.mode);
+      return engineModeHint(
+        mode,
+        {
+          name: engineName(),
+          boundary: caps().policyEnforcement === "client-boundary",
+          fixed: own ? (engine()!.modes?.find((item) => item.id === own)?.name ?? own) : undefined,
+        },
+        t,
+      );
+    }
+    return modeHint(
+      mode,
       !!state.selected,
       // A server that asks a reviewer in Auto says so in its capabilities.
       !!state.connection?.info.capabilities.includes("approval-review.v1"),
       t,
     );
+  };
   /* The approval pill's menu: Review, Auto and, where the server offers
      it, Yolo, each saying what it does. Picking one needs no confirmation:
      the row says what it does, and Yolo's red pill stays in sight. */
   const approvalChoices = (): MenuAction[] => {
     const current = app.approvalMode();
     const key = state.preferences.shortcuts.approvalNext;
-    return offeredModes(app.yoloOffered(), current).map((mode, index) => ({
+    return chatModes(app.yoloOffered(), current, caps().approvalModes).map((mode, index) => ({
       label: t(modeCopy[mode].name),
       detail: t(modeCopy[mode].detail),
       icon: modeCopy[mode].icon,
@@ -222,13 +258,15 @@ export function Session() {
     }));
   };
   /* The approvals key steps Review → Auto → Yolo → Review, as Ctrl+Y does
-     in the TUI; focus stays in the message box, so the mode is announced as
-     well as shown. */
+     in the TUI, past any the chat's engine cannot work in; focus stays in
+     the message box, so the mode is announced as well as shown. */
   const [cycledMode, setCycledMode] = createSignal<Mode | "">("");
   let cycledModeTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(cycledModeTimer));
   function cycleApprovals() {
-    const next = nextMode(app.approvalMode(), app.yoloOffered());
+    const current = app.approvalMode();
+    const next = cycleMode(current, chatModes(app.yoloOffered(), current, caps().approvalModes));
+    if (next === current) return;
     void app.run(() => app.setApprovalMode(next));
     setCycledMode(next);
     clearTimeout(cycledModeTimer);
@@ -355,19 +393,27 @@ export function Session() {
       app.notify(t("Only images, PDFs, audio and video can be attached. Mention a project file with @."), "blocked");
     if (media.length) await app.attachFiles(key, media);
   }
-  const [choices, setChoices] = createSignal<
-    Record<string, { provider?: string; model?: string; agent?: string }>
-  >({});
-  const choice = () => choices()[draftProject()] ?? {};
-  const selectedAgent = () =>
-    thread()?.agent ??
-    selectConversationAgent(state.agents, choice().agent ?? state.connection?.info.defaultAgent ?? undefined) ??
-    "build";
-  const setChoice = (value: {
+  /** What a new chat starts with. `engine` is the external engine chosen for
+   * it, "" for Pengby itself, and `engineModel` the model on that engine. */
+  type Choice = {
     provider?: string;
     model?: string;
     agent?: string;
-  }) => {
+    engine?: string;
+    engineModel?: string;
+  };
+  const [choices, setChoices] = createSignal<Record<string, Choice>>({});
+  const choice = () => choices()[draftProject()] ?? {};
+  /** The agent the chat has, or a new one of Pengby's own would. */
+  const nativeAgent = () =>
+    thread()?.agent ??
+    selectConversationAgent(state.agents, choice().agent ?? state.connection?.info.defaultAgent ?? undefined) ??
+    "build";
+  // A new chat on an engine works as the engine itself: of Pengby's agents
+  // only planning first carries over.
+  const selectedAgent = () =>
+    thread() || caps().customAgents || nativeAgent() === "plan" ? nativeAgent() : "build";
+  const setChoice = (value: Choice) => {
     const id = draftProject();
     setChoices((items) => ({ ...items, [id]: { ...items[id], ...value } }));
   };
@@ -380,7 +426,7 @@ export function Session() {
     if (same && thread()) return;
     void app.run(async () => {
       if (!thread()) {
-        setChoice(same ? { agent: id } : { agent: id, provider: undefined, model: undefined });
+        setChoice(same || engineHere() ? { agent: id } : { agent: id, provider: undefined, model: undefined });
         return;
       }
       await app.api("updateThread", state.selected, { agent: id });
@@ -394,7 +440,7 @@ export function Session() {
   let cycledTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(cycledTimer));
   function cycleAgent(step: 1 | -1) {
-    const available = conversationAgents(state.agents);
+    const available = agentChoices();
     if (available.length < 2) return;
     const index = available.findIndex((agent) => agent.id === selectedAgent());
     const next = available[(index + step + available.length) % available.length];
@@ -444,21 +490,54 @@ export function Session() {
     }
     return false;
   }
-  const selectedModel = createMemo(() =>
-    selectModel({
+  /** The model Pengby's own agent would answer with here. */
+  const nativeModel = createMemo(() => {
+    const chat = thread();
+    return selectModel({
       providers: state.providers,
-      explicit: thread() ?? choice(),
-      agentModel: state.agents.find((agent) => agent.id === selectedAgent())
+      explicit: chat ? (engineId(chat) ? {} : chat) : choice(),
+      agentModel: state.agents.find((agent) => agent.id === nativeAgent())
         ?.model,
       defaultProvider: state.connection?.info.defaultProvider,
       defaultModel: state.connection?.info.defaultModel,
       recent: state.modelRecents,
       unpaid: unpaidProviders(state.connection?.remote),
-    }),
+    });
+  });
+  /** The external engine a new chat starts on: the one chosen for it, or,
+   * with nothing else to answer, the first one that can. */
+  const draftEngine = createMemo(() => {
+    if (state.selected) return undefined;
+    const direct = app.enabledDirectEngines();
+    const chosen = choice().engine;
+    if (chosen !== undefined) return direct.find((item) => item.id === chosen);
+    if (state.catalogLoading || nativeModel()) return undefined;
+    return direct.find((item) => !needsSignIn(item)) ?? direct[0];
+  });
+  createEffect(() => set("draftEngine", draftEngine()?.id ?? ""));
+  onCleanup(() => set("draftEngine", ""));
+  /** The external engine the shown chat runs on, or the new one will. */
+  const engineHere = () => (state.selected ? engineId(thread()) : (draftEngine()?.id ?? ""));
+  const engine = () => state.engines.find((item) => item.id === engineHere());
+  const engineName = () => engine()?.name ?? engineHere();
+  const caps = app.composerCapabilities;
+  const selectedModel = createMemo(() =>
+    engineHere()
+      ? { provider: engineHere(), model: (thread() ? thread()!.model : choice().engineModel) || ENGINE_CHOICE }
+      : nativeModel(),
   );
+  /** The agents this chat can be given. An engine that is not told of
+   * Pengby's still offers to plan first where it has a mode for that. */
+  const agentChoices = () => {
+    const all = conversationAgents(state.agents);
+    if (caps().customAgents) return all;
+    return engine()?.modes?.some((mode) => mode.id === "plan")
+      ? all.filter((agent) => agent.id === "build" || agent.id === "plan")
+      : [];
+  };
   let providerSetup = "";
   createEffect(() => {
-    if (!state.ready || !state.connection || state.catalogLoading) return;
+    if (!state.ready || !state.connection || state.catalogLoading || !state.enginesRead) return;
     if (selectedModel()) {
       providerSetup = "";
       return;
@@ -501,7 +580,7 @@ export function Session() {
     .then((value) => setLocalHintDismissed(value === true))
     .catch(() => {});
   const localModel = () => {
-    const key = selectedModel();
+    const key = engineHere() ? undefined : selectedModel();
     const runtime = key && localRuntimes[key.provider];
     if (!key || !runtime) return undefined;
     const elsewhere = state.providers.some(
@@ -516,11 +595,37 @@ export function Session() {
   };
   const modelValue = () => {
     const key = selectedModel();
-    return key ? key.provider + "/" + key.model : "";
+    if (!key) return "";
+    return engineHere() ? engineModelValue(key.provider, key.model) : key.provider + "/" + key.model;
   };
-  const modelOptions = createMemo(() =>
-    withUnlistedModel(providerModelOptions(state.providers), state.providers, modelValue()),
-  );
+  /** Pengby's models, then those of external engines once one is on. A model
+   * the chat could only reach by a handoff says so. */
+  const modelOptions = createMemo(() => {
+    const native = withUnlistedModel(
+      providerModelOptions(state.providers),
+      state.providers,
+      engineHere() ? "" : modelValue(),
+    );
+    const direct = app.enabledDirectEngines();
+    const here = engineHere();
+    if (!direct.length && !here) return native;
+    const chat = thread();
+    const own = engine();
+    const placed = (option: ModelOption, section: string, target: string): ModelOption => ({
+      ...option,
+      section,
+      tag: chat && engineSwitch(chat, target, state.engines) === "handoff" ? t("Handoff") : undefined,
+    });
+    return [
+      ...native.map((option) => placed(option, "Pengby", "")),
+      ...engineModelOptions(
+        own && !direct.includes(own) ? [...direct, own] : direct,
+        here ? { engine: here, model: selectedModel()!.model, name: engineName() } : undefined,
+      ).map((option) =>
+        placed(option, t("External engines"), parseEngineModel(String(option.value))!.engine),
+      ),
+    ];
+  });
   const [slashIndex, setSlashIndex] = createSignal(0);
   const [submissions, setSubmissions] = createSignal<string[]>([]);
   const owner = () => draftScope() + ":" + state.selected;
@@ -538,14 +643,16 @@ export function Session() {
           { name: "language", description: t("select_language"), template: "" },
           { name: "settings", description: t("Open settings"), template: "" },
           { name: "input-mode", description: `${t("Toggle project Steer/Queue")} · /input-mode [steer|queue|toggle|reset]`, template: "" },
-          { name: "btw", description: t("Ask a read-only side question without changing this transcript"), template: "" },
+          ...(caps().btw
+            ? [{ name: "btw", description: t("Ask a read-only side question without changing this transcript"), template: "" }]
+            : []),
           {
             name: "remote-control",
             description: `${t("Continue this chat from your phone or any browser")} · /rc`,
             template: "",
             aliases: remoteAliases,
           },
-          ...historyCommands,
+          ...historyCommands.filter((item) => item.name !== "compact" || caps().compact),
           ...state.commands.filter(
             (item) =>
               item.name !== "language" && item.name !== "memory" && item.name !== "settings" && item.name !== "input-mode" &&
@@ -1041,7 +1148,7 @@ export function Session() {
   // The name stays "Send"; the tooltip says what sending does mid-work.
   const sendHint = () =>
     !queue.editing() && !showStop() && active()
-      ? followUp() === "queue"
+      ? followUp() === "queue" || !caps().steer
         ? t("Queue message")
         : t("Steer message")
       : sendLabel();
@@ -2088,6 +2195,8 @@ export function Session() {
       if (!state.connection) return;
       if (!state.selected)
         throw new Error(t("Send a first message, then ask side questions with /btw."));
+      if (!caps().btw)
+        throw new Error(t("Side questions are not available in {engine} chats.", { engine: engineName() }));
       change("");
       await openSideChat({ connection: state.connection.id, chat: state.selected, question: side });
       return;
@@ -2130,6 +2239,8 @@ export function Session() {
     const command = /^\/(undo|redo|compact)\s*$/.exec(draft().trim());
     if (command) {
       const commandOwner = owner();
+      if (command[1] === "compact" && !caps().compact)
+        throw new Error(t("{engine} manages its own context, so this chat cannot be compacted.", { engine: engineName() }));
       await controls.invoke(command[1]);
       if (owner() === commandOwner && draft().trim() === command[0].trim())
         change("");
@@ -2191,16 +2302,39 @@ export function Session() {
       setSendAfterConnect({ owner: owner(), text: draft().trim(), delivery });
       return;
     }
+    const starts = draftEngine();
+    if (starts && !caps().approvalModes.includes(app.approvalMode())) {
+      // Said here rather than after a chat that cannot answer was made. The
+      // person changes the mode: one with fewer questions is theirs to pick.
+      const modes = chatModes(app.yoloOffered(), app.approvalMode(), caps().approvalModes);
+      throw new Error(
+        modes.length
+          ? t("{engine} works only with approvals on {modes}. Change it below, then send again.", {
+              engine: starts.name,
+              modes: modes.map((mode) => t(modeCopy[mode].name)).join(" / "),
+            })
+          : t("{engine} works only with approvals on Yolo, which this server does not allow.", {
+              engine: starts.name,
+            }),
+      );
+    }
     // The local-model hint has been read once a first message goes to it.
     if (localModel() && !localHintDismissed()) dismissLocalHint();
     voice.cancel();
     let connection = project()?.id;
     let createdOwner = "";
-    const options = {
-      ...choice(),
-      ...selectedModel(),
-      agent: selectedAgent(),
-    };
+    const options = engineHere()
+      ? {
+          agent: selectedAgent(),
+          ...(starts ? { engine: engineRef(starts) } : {}),
+          ...(selectedModel()!.model === ENGINE_CHOICE ? {} : { model: selectedModel()!.model }),
+        }
+      : {
+          provider: choice().provider,
+          model: choice().model,
+          ...selectedModel(),
+          agent: selectedAgent(),
+        };
     const selected = state.selected;
     const wasArchived = archived();
     const origin = owner();
@@ -2229,6 +2363,12 @@ export function Session() {
       await app.loadPromptContext(contextKey);
       if (app.draftKey() !== contextKey) return;
       const context = app.promptContext();
+      if (engineHere() && context.some((item) => item.kind === "agent"))
+        throw Error(
+          t("{engine} cannot hand work to Pengby's agents. Remove the mentioned agent, then send again.", {
+            engine: engineName(),
+          }),
+        );
       for (const item of context)
         if (
           item.kind === "agent" &&
@@ -2373,12 +2513,18 @@ export function Session() {
     }
   }
   async function model(value: string) {
-    const key = parseModel(value);
+    const picked = parseEngineModel(value);
     const connection = state.connection?.id;
+    if (picked) return engineModel(picked);
+    const key = parseModel(value);
     if (!key || !connection) return;
     const selected = state.selected;
     const project = draftProject();
     const chat = thread();
+    if (chat && engineId(chat)) {
+      set("handoff", { thread: chat.id, engine: "", model: key.model, provider: key.provider });
+      return;
+    }
     // A chat that already has this model is not rewritten (and marked as
     // just active) when the model shown is picked again; one shown a
     // fallback for a model gone from the catalog is given it. Either way the
@@ -2387,8 +2533,32 @@ export function Session() {
       await window.haarness.api(connection, "updateThread", [selected, key]);
       if (state.connection?.id === connection) await app.refresh();
     }
-    if (draftProject() === project) setChoice(key);
+    if (draftProject() === project) setChoice({ ...key, engine: "" });
     await app.rememberModel(key);
+  }
+  /** Picks a model of an external engine: for a new chat, the engine with it;
+   * in a chat there, only the model; and in any other chat, a handoff, which
+   * its dialog asks about first. */
+  async function engineModel(picked: { engine: string; model: string }) {
+    const chat = thread();
+    if (!state.selected) {
+      setChoice({ engine: picked.engine, engineModel: picked.model });
+      return;
+    }
+    const target = state.engines.find((item) => item.id === picked.engine);
+    if (!chat) return;
+    const how = engineSwitch(chat, picked.engine, state.engines);
+    if (how === "handoff") {
+      set("handoff", { thread: chat.id, engine: picked.engine, model: picked.model });
+      return;
+    }
+    if (how === "model" && chat.model === picked.model) return;
+    const connection = state.connection!.id;
+    await window.haarness.api(connection, "updateThread", [
+      chat.id,
+      { model: picked.model, ...(how === "continue" && target ? { engine: engineRef(target) } : {}) },
+    ]);
+    if (state.connection?.id === connection) await app.refresh();
   }
   async function fork(item: T.Item) {
     if (item.data.type !== "assistant_message") return;
@@ -2407,9 +2577,17 @@ export function Session() {
     }
   }
   const chatModel = () =>
-    state.providers
-      .find((p) => p.id === selectedModel()?.provider)
-      ?.models.find((m) => m.id === selectedModel()?.model);
+    engineHere()
+      ? engine()?.models?.find(
+          (item) =>
+            item.id === (selectedModel()!.model === ENGINE_CHOICE ? engine()!.defaultModel : selectedModel()!.model),
+        )
+      : state.providers
+          .find((p) => p.id === selectedModel()?.provider)
+          ?.models.find((m) => m.id === selectedModel()?.model);
+  /** The level the server's settings give Pengby's own turns. */
+  const configuredEffort = () =>
+    engineHere() ? undefined : state.connection?.info.defaultReasoningEffort;
   createEffect(() => {
     const model = chatModel();
     // A model missing from a list still loading keeps the choice.
@@ -2417,7 +2595,7 @@ export function Session() {
     const kept = carriedReasoning(
       effort(),
       model.reasoningEfforts,
-      state.connection?.info.defaultReasoningEffort,
+      configuredEffort(),
     );
     if (state.ready && effort() && kept !== effort()) setEffort("");
   });
@@ -2583,6 +2761,10 @@ export function Session() {
         >
           <span>
             {t("Turn undone. Sending a new message replaces the undone history.")}
+            <Show when={!caps().rollbackConversation}>
+              {" "}
+              {t("{engine} starts a fresh session with your next message.", { engine: engineName() })}
+            </Show>
           </span>
           <button
             disabled={controls.disabled("redo")}
@@ -2893,7 +3075,9 @@ export function Session() {
             {active()
               ? pending()
                 ? t("Waiting for your response")
-                : t("Pengby is working")
+                : engineHere()
+                  ? t("{engine} is working", { engine: engineName() })
+                  : t("Pengby is working")
               : ""}
           </span>
           {/* One dock at a time: a waiting decision takes the plan's place and
@@ -2951,7 +3135,8 @@ export function Session() {
                 </div>
               )}
             </Show>
-            <InputQueue queue={queue} working={!!active()} />
+            <EngineLimitBanner native={nativeModel()} />
+            <InputQueue queue={queue} working={!!active()} steer={caps().steer} />
             <div
               class="composer"
               data-agent={selectedAgent()}
@@ -3038,10 +3223,16 @@ export function Session() {
                           // message of its own, not the answer.
                           t("Answer the question above, or send a message…")
                         : active()
-                        ? t("Send a follow-up message…")
-                        : state.selected
-                          ? t("Reply, or @ to add files and agents")
-                          : t("Do anything, or @ to add files and agents")
+                        ? caps().steer
+                          ? t("Send a follow-up message…")
+                          : t("Queue a message for when this is done…")
+                        : engineHere()
+                          ? state.selected
+                            ? t("Reply, or @ to add files")
+                            : t("Do anything, or @ to add files")
+                          : state.selected
+                            ? t("Reply, or @ to add files and agents")
+                            : t("Do anything, or @ to add files and agents")
                 }
                 value={draft()}
                 onInput={(event) => change(event.currentTarget.value)}
@@ -3149,6 +3340,12 @@ export function Session() {
                 // The agent the next message runs under decides, as for the
                 // message itself.
                 chat={state.selected ? { threadId: state.selected, agent: selectedAgent() } : { agent: selectedAgent() }}
+                agents={caps().customAgents}
+                engines={
+                  !engineHere() && selectedAgent() !== "plan" && !thread()?.isSubagent
+                    ? app.enabledDelegateEngines()
+                    : []
+                }
               />
               <Show when={slashOpen()}>
                 <div
@@ -3299,22 +3496,24 @@ export function Session() {
                 </div>
                 <div class="composer-trailing">
                   <Show when={app.composerShown()}>
-                    <Select
-                      class="pill-select agent-select"
-                      disabled={controls.busy() || !state.agents.length}
-                      aria-label={t("Agent")}
-                      value={selectedAgent()}
-                      onChange={(value) => chooseAgent(value)}
-                      // Until the agents are read, the one a message would use.
-                      options={
-                        state.agents.length
-                          ? conversationAgents(state.agents).map((agent) => ({
-                              value: agent.id,
-                              label: agent.id,
-                            }))
-                          : [{ value: selectedAgent(), label: selectedAgent() }]
-                      }
-                    />
+                    <Show when={!engineHere() || agentChoices().length}>
+                      <Select
+                        class="pill-select agent-select"
+                        disabled={controls.busy() || !state.agents.length}
+                        aria-label={engineHere() ? t("Mode") : t("Agent")}
+                        value={selectedAgent()}
+                        onChange={(value) => chooseAgent(value)}
+                        // Until the agents are read, the one a message would use.
+                        options={
+                          state.agents.length
+                            ? agentChoices().map((agent) => ({
+                                value: agent.id,
+                                label: agent.id,
+                              }))
+                            : [{ value: selectedAgent(), label: selectedAgent() }]
+                        }
+                      />
+                    </Show>
                     <span class="sr-only" role="status">
                       {cycledAgent() && t("Agent: {agent}", { agent: cycledAgent() })}
                       {cycledMode() &&
@@ -3342,9 +3541,17 @@ export function Session() {
                         onChange={(value) => app.run(() => model(value))}
                         options={modelOptions()}
                         effort={effort()}
-                        configured={state.connection?.info.defaultReasoningEffort}
+                        configured={configuredEffort()}
                         onEffortChange={setEffort}
-                        onOpen={() => void app.run(() => app.catalogs(true))}
+                        onOpen={() => {
+                          void app.run(() => app.catalogs(true));
+                          app.askEngines();
+                        }}
+                        onConnectEngines={
+                          app.enginesOffered() && !app.enabledDirectEngines().length && !engineHere()
+                            ? () => void app.run(() => app.openSettings("engines"))
+                            : undefined
+                        }
                       />
                     </Show>
                   </Show>
@@ -3845,6 +4052,10 @@ function Message(props: {
             </details>
           </Match>
 
+          <Match when={content().type === "handoff"}>
+            <HandoffDivider id={props.item.id} data={content() as Extract<T.ItemData, { type: "handoff" }>} />
+          </Match>
+
           <Match when={content().type === "mcp_action"}>
             <div class="activity-note">
               <Icon name="plugin" size="xs" />
@@ -3855,6 +4066,48 @@ function Message(props: {
         </Switch>
       </article>
     </Show>
+  );
+}
+/** Where another engine took the chat over: a rule across the transcript, as
+ * for a forked chat's origin, that opens on what the engine was told. */
+function HandoffDivider(props: { id: string; data: Extract<T.ItemData, { type: "handoff" }> }) {
+  const key = () => `handoff:${props.id}`;
+  const body = `handoff-${props.id}`;
+  const shown = () => isOpen(key());
+  return (
+    <div class="handoff">
+      <div class="fork-origin">
+        <button
+          type="button"
+          class="fork-origin-link"
+          aria-expanded={shown()}
+          aria-controls={body}
+          onClick={() => setOpen(key(), !shown())}
+        >
+          <Icon name="handoff" size="sm" />
+          <span>
+            {t("Handed off from {from} to {to}", { from: props.data.from_name, to: props.data.to_name })}
+          </span>
+          <Icon name="chevron" size="xs" class="handoff-chevron" />
+        </button>
+      </div>
+      <Show when={shown()}>
+        <div class="handoff-note" id={body}>
+          <p class="handoff-note-about">
+            {t("What {engine} was told of the chat so far", { engine: props.data.to_name })}
+          </p>
+          <Markdown text={props.data.summary} />
+          <Show when={props.data.instructions?.trim()}>
+            {(instructions) => (
+              <>
+                <p class="handoff-note-about">{t("Your instructions")}</p>
+                <p class="handoff-note-instructions" dir="auto">{instructions()}</p>
+              </>
+            )}
+          </Show>
+        </div>
+      </Show>
+    </div>
   );
 }
 /**
@@ -3887,6 +4140,17 @@ const permissionTitles: Record<string, string> = {
   multiple: "Allow browser and file access",
   doom_loop: "Repeat this action",
   computer: "Use this Mac",
+  delegate_harness: "Hand work to an external engine",
+};
+/** The same, for what an external engine asks: a whole sentence each, since
+ * the engine's name does not sit in the same place in every language. */
+const engineTitles: Record<string, string> = {
+  bash: "{engine} wants to run a command",
+  read: "{engine} wants to read a file",
+  list: "{engine} wants to look through a folder",
+  edit: "{engine} wants to edit a file",
+  external_directory: "{engine} wants to use a folder outside this project",
+  webfetch: "{engine} wants to open a web page",
 };
 
 /**
@@ -3945,7 +4209,7 @@ function Permission(props: {
     });
     settledTimer = setTimeout(() => void app.refresh(), SETTLED_NOTE_MS);
   };
-  const decide = (decision: string) => {
+  const decide = (decision: string | T.PermissionReply) => {
     if (answered()) return;
     const connection = app.state.connection!.id;
     const id = props.permission.permissionId;
@@ -3967,9 +4231,11 @@ function Permission(props: {
           });
           await app.api("replyPermission", props.permission.permissionId, { decision: "once" });
         } else
-          await app.api("replyPermission", props.permission.permissionId, {
-            decision,
-          });
+          await app.api(
+            "replyPermission",
+            props.permission.permissionId,
+            typeof decision === "string" ? { decision } : decision,
+          );
         await app.refresh();
       } catch (error) {
         if (alreadySettled(error)) return showSettled();
@@ -3981,7 +4247,36 @@ function Permission(props: {
   };
   const category = () =>
     props.permission.permission || props.permission.operation.split(":")[0];
+  /** The external engine that asks; "" for Pengby's own agents. */
+  const engine = () => props.permission.engineName ?? "";
   const title = () => permissionTitles[category()] ?? "Permission needed";
+  const heading = () =>
+    engine()
+      ? t(engineTitles[category()] ?? "{engine} is asking you first", { engine: engine() })
+      : computer()
+        ? t(title())
+        : explicit()
+          ? t("Allow in Chrome")
+          : t(title());
+  /** The agent working for this chat that asks, when it is not the chat. */
+  const subagent = () =>
+    props.permission.subagentTitle?.trim() ||
+    (props.permission.threadId !== app.state.selected
+      ? app.state.threads.find((item) => item.id === props.permission.threadId)?.title
+      : "") ||
+    "";
+  /** The engine's own answers, sorted; none when it named none. */
+  const answers = createMemo(() =>
+    engine() && props.permission.options?.length ? approvalAnswers(props.permission.options) : undefined,
+  );
+  /** Work about to go to another engine: what it is told, and where. */
+  const delegation = () => {
+    const value = props.permission.detail;
+    return category() === "delegate_harness" && value && typeof value === "object" && !Array.isArray(value)
+      ? value
+      : undefined;
+  };
+  const words = (value: unknown) => (typeof value === "string" ? value.trim() : "");
   // A site in the user's own Chrome is answered by a person, for this chat
   // at most: no folder or repository rule, and no switch to Auto.
   const explicit = () => isExplicitPermission(props.permission);
@@ -4024,16 +4319,21 @@ function Permission(props: {
   // A file change is approved for what it changes, so show the change itself
   // rather than only the path it touches.
   const changes = () =>
-    ["edit", "write"].includes(category())
-      ? toolChanges(category(), props.permission.detail)
-      : [];
+    !["edit", "write"].includes(category())
+      ? []
+      : engine()
+        ? engineChanges(props.permission.detail)
+        : toolChanges(category(), props.permission.detail);
   // What "always" would let through, in words rather than as stored rules.
   const alwaysRules = () =>
     (props.permission.alwaysPatterns ?? []).map((rule) =>
       describeAlwaysRule(category(), spelledOutText(rule), { t, shortPath }),
     );
   // Offered in Review only: from Yolo it would be a step back.
-  const autoOffered = () => app.approvalMode() === "review" && canAutoApprove(props.permission);
+  const autoOffered = () =>
+    app.approvalMode() === "review" &&
+    app.composerCapabilities().approvalModes.includes("auto") &&
+    canAutoApprove(props.permission);
   /* Deny, Always and Allow once share one line, even in a narrow chat:
      every way of allowing more than this request waits in the Always menu,
      Allow once, then Auto included. */
@@ -4091,9 +4391,16 @@ function Permission(props: {
     >
       <header class="prompt-head">
         <Icon name={computer() ? "host" : shape().icon} size="sm" />
-        <strong class="prompt-title">
-          {computer() ? t(title()) : explicit() ? t("Allow in Chrome") : t(title())}
-        </strong>
+        <strong class="prompt-title">{heading()}</strong>
+        <Show when={props.permission.overrideReason?.trim()}>
+          {(reason) => <AskedBecause reason={reason()} />}
+        </Show>
+        <Show when={subagent()}>
+          <span class="prompt-agent" title={subagent()}>
+            <Icon name="agents" size="xs" />
+            <bdi>{chatTitle(subagent())}</bdi>
+          </span>
+        </Show>
         <Show when={props.queued > 1}>
           <span class="prompt-count">
             {t("{index} of {total}", { index: 1, total: props.queued })}
@@ -4113,7 +4420,7 @@ function Permission(props: {
           <div class="computer-approval">
             <p class="computer-approval-summary">
               <bdi>
-                <SpelledOut text={card().summary} />
+                <ApprovalText text={card().summary} />
               </bdi>
             </p>
             <Show when={card().preview}>
@@ -4133,7 +4440,7 @@ function Permission(props: {
             <Show when={card().text}>
               {(text) => (
                 <pre class="computer-approval-text" aria-label={t("Text to type")}>
-                  <SpelledOut text={text()} />
+                  <ApprovalText text={text()} />
                 </pre>
               )}
             </Show>
@@ -4159,7 +4466,7 @@ function Permission(props: {
                   <li>
                     {splitAround(
                       chromeRequestText(line.category),
-                      () => <bdi><SpelledOut text={line.origin} /></bdi>,
+                      () => <bdi><ApprovalText text={line.origin} /></bdi>,
                       "{origin}",
                     )}
                   </li>
@@ -4168,24 +4475,47 @@ function Permission(props: {
               <For each={otherPatterns()}>
                 {(pattern) => (
                   <li>
-                    <code><SpelledOut text={pattern} /></code>
+                    <code><ApprovalText text={pattern} /></code>
                   </li>
                 )}
               </For>
             </ul>
             <Show when={explicitDetail()}>
-              <pre class="prompt-subject prompt-detail"><SpelledOut text={explicitDetail()} /></pre>
+              <pre class="prompt-subject prompt-detail"><ApprovalText text={explicitDetail()} /></pre>
             </Show>
           </Show>
         }
       >
         <Show
-          when={permissionCommand(props.permission.detail)}
-          fallback={<pre class="prompt-subject prompt-detail"><SpelledOut text={detail()} /></pre>}
+          when={
+            engine()
+              ? engineSubject(props.permission.detail)
+              : delegation()
+                ? words(delegation()!.prompt)
+                : permissionCommand(props.permission.detail)
+          }
+          fallback={<pre class="prompt-subject prompt-detail"><ApprovalText text={detail()} cut /></pre>}
         >
-          <pre class="prompt-subject approval-command">
-            <SpelledOut text={permissionCommand(props.permission.detail)} />
-          </pre>
+          {(command) => (
+            <pre class="prompt-subject approval-command" classList={{ "approval-prose": !!delegation() }}>
+              <ApprovalText text={command()} cut />
+            </pre>
+          )}
+        </Show>
+        <Show when={engine() && engineReason(props.permission.detail, props.permission.overrideReason)}>
+          {(reason) => (
+            <p class="approval-review">
+              <ApprovalText text={reason()} />
+            </p>
+          )}
+        </Show>
+        <Show when={delegation()}>
+          {(work) => (
+            <p class="approval-review">
+              {t("Goes to {engine}.", { engine: words(work().engineName) || words(work().engine) })}{" "}
+              <bdi>{words(work().sandbox)}</bdi>
+            </p>
+          )}
         </Show>
         {/* Why Auto's reviewer left this to the person: one quiet line under
             the command, there from the card's first paint, above the script.
@@ -4200,7 +4530,7 @@ function Permission(props: {
                 item().withheld === "written"
                   ? t("This command writes {path} before running it, so its contents can't be shown.")
                   : t("An earlier step of this command can change {path}, so its contents aren't shown."),
-                () => <bdi><code><SpelledOut text={item().path} /></code></bdi>,
+                () => <bdi><code><ApprovalText text={item().path} /></code></bdi>,
                 "{path}",
               )}
             </p>
@@ -4230,7 +4560,7 @@ function Permission(props: {
                   aria-live="off"
                 >
                   <div class="change-path" title={spelledOutText(item().path)}>
-                    <bdi dir="ltr"><SpelledOut text={item().path} /></bdi>
+                    <bdi dir="ltr"><ApprovalText text={item().path} /></bdi>
                   </div>
                   <div
                     class="change-lines"
@@ -4257,7 +4587,7 @@ function Permission(props: {
         <For each={linkTargets()}>
           {(target) => (
             <p class="approval-target">
-              {splitAround(t("Leads to {path}"), () => <bdi><code><SpelledOut text={target} /></code></bdi>, "{path}")}
+              {splitAround(t("Leads to {path}"), () => <bdi><code><ApprovalText text={target} /></code></bdi>, "{path}")}
             </p>
           )}
         </For>
@@ -4270,7 +4600,7 @@ function Permission(props: {
               {(rule) =>
                 splitAround(
                   t("Pengby could not read all of this command; a rule for {rule} may apply."),
-                  () => <bdi><code><SpelledOut text={rule()} /></code></bdi>,
+                  () => <bdi><code><ApprovalText text={rule()} /></code></bdi>,
                   "{rule}",
                 )
               }
@@ -4351,7 +4681,87 @@ function Permission(props: {
           </Show>
         </footer>
       </Show>
-      <Show when={!explicit() && !settled()}>
+      <Show when={!settled() && answers()}>
+        {(own) => (
+          <footer class="prompt-actions engine-answers" ref={footer}>
+            <Show when={own().decline}>
+              {(option) => (
+                <button
+                  class="ghost"
+                  disabled={answered()}
+                  title={option().description ?? undefined}
+                  onClick={() => decide(optionReply(option()))}
+                >
+                  <span dir="auto">{t(plainLabel(option().label))}</span>
+                </button>
+              )}
+            </Show>
+            <Show
+              when={
+                own().more.length + (autoOffered() ? 1 : 0) > 1 ||
+                (autoOffered() && !own().more.length) ||
+                (own().more[0] && !fitsButton(t(plainLabel(own().more[0]!.label))))
+              }
+              fallback={
+                <Show when={own().more[0]}>
+                  {(option) => (
+                    <button
+                      disabled={answered()}
+                      title={option().description ?? plainLabel(option().label)}
+                      onClick={() => decide(optionReply(option()))}
+                    >
+                      <span dir="auto">{t(plainLabel(option().label))}</span>
+                    </button>
+                  )}
+                </Show>
+              }
+            >
+              <MenuButton
+                label={t("More options")}
+                content={
+                  <>
+                    {t("More options")}
+                    <Icon name="down" size="xs" />
+                  </>
+                }
+                class="prompt-always"
+                menuClass="answers-menu"
+                disabled={answered()}
+                items={[
+                  ...own().more.map((option) => ({
+                    label: t(plainLabel(option.label)),
+                    detail: option.description ? plainLabel(option.description) : undefined,
+                    run: () => decide(optionReply(option)),
+                  })),
+                  ...(autoOffered()
+                    ? [
+                        {
+                          label: t("Allow once, then Auto"),
+                          detail: t("Then Auto decides for this chat"),
+                          divider: own().more.length > 0,
+                          run: () => decide("auto"),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </Show>
+            <Show when={own().allow}>
+              {(option) => (
+                <button
+                  class="primary"
+                  disabled={answered()}
+                  title={option().description ?? undefined}
+                  onClick={() => decide(optionReply(option()))}
+                >
+                  <span dir="auto">{t(plainLabel(option().label))}</span>
+                </button>
+              )}
+            </Show>
+          </footer>
+        )}
+      </Show>
+      <Show when={!explicit() && !settled() && !answers()}>
         <footer class="prompt-actions" ref={footer}>
           {/* With nothing to allow always, Allow once, then Auto keeps a button
               of its own at the start, apart from the answers: when Auto
@@ -4641,7 +5051,19 @@ function Question(props: { question: T.PendingQuestionInfo }) {
     >
       <header class="prompt-head">
         <Icon name="chat" size="sm" />
-        <strong class="prompt-title">{t("A question for you")}</strong>
+        <strong class="prompt-title">
+          {props.question.engineName
+            ? t("{engine} has a question for you", { engine: props.question.engineName })
+            : t("A question for you")}
+        </strong>
+        <Show when={props.question.subagentTitle?.trim()}>
+          {(title) => (
+            <span class="prompt-agent" title={title()}>
+              <Icon name="agents" size="xs" />
+              <bdi>{chatTitle(title())}</bdi>
+            </span>
+          )}
+        </Show>
       </header>
       <p class="question-prompt">{props.question.prompt}</p>
       <div class="question-options">

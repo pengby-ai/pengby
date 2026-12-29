@@ -38,10 +38,13 @@ import {
   type ResourceOption,
 } from "./resource-mentions";
 import type * as T from "@haarness/sdk";
+import { EngineMark } from "./EngineMark";
 import "./prompt-context.css";
 
 type Option =
   | { kind: "file" | "agent"; name: string; description?: string }
+  /** An external engine: `name` is what the message calls it by. */
+  | { kind: "engine"; name: string; description: string }
   | ({ kind: "resource" } & ResourceOption);
 /** How a paste reads, in its chip and in the transcript: `Pasted text · 214
  * lines`, and its size once that matters, `· 2.4 MB`. */
@@ -171,6 +174,10 @@ export function PromptContextControls(props: {
   /** The chat (or, before one exists, the agent) whose rules decide which
    * servers' resources are left out. */
   chat?: { threadId?: string; agent?: string };
+  /** Whether Pengby's agents can be handed work from here. */
+  agents: boolean;
+  /** The external engines that can. */
+  engines: T.EngineInfo[];
 }) {
   const app = useApp();
   const [caret, setCaret] = createSignal(0),
@@ -227,7 +234,10 @@ export function PromptContextControls(props: {
     if (!open()) return [];
     const q = mention()!.query.toLowerCase();
     return [
-      ...mentionAgents(app.state.agents)
+      ...props.engines
+        .filter((engine) => [engine.id, engine.name].some((name) => name.toLowerCase().includes(q)))
+        .map((engine) => ({ kind: "engine" as const, name: engine.id, description: engine.name })),
+      ...(props.agents ? mentionAgents(app.state.agents) : [])
         .filter((agent) => agent.id.toLowerCase().includes(q))
         .slice(0, 8)
         .map((agent) => ({
@@ -304,6 +314,20 @@ export function PromptContextControls(props: {
       key = app.draftKey();
     if (!range || !connection) return;
     const text = props.text;
+    // An engine is named in the message itself: naming it is what lets
+    // Pengby hand it work.
+    if (option.kind === "engine") {
+      const written = `@${option.name} `;
+      const at = range.from + written.length;
+      props.change(text.slice(0, range.from) + written + text.slice(range.to).replace(/^ /, ""));
+      queueMicrotask(() => {
+        const input = props.textarea();
+        input.focus();
+        input.setSelectionRange(at, at);
+        setCaret(at);
+      });
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -603,10 +627,17 @@ export function PromptContextControls(props: {
                   onPointerDown={(event) => event.preventDefault()}
                   onClick={() => void choose(option)}
                 >
-                  <Icon
-                    name={option.kind === "file" ? "file" : option.kind === "resource" ? "file-text" : "agents"}
-                    size="sm"
-                  />
+                  <Show
+                    when={option.kind === "engine"}
+                    fallback={
+                      <Icon
+                        name={option.kind === "file" ? "file" : option.kind === "resource" ? "file-text" : "agents"}
+                        size="sm"
+                      />
+                    }
+                  >
+                    <EngineMark name={option.description!} size="sm" />
+                  </Show>
                   <span>
                     <strong>{option.name}</strong>
                     <Show
@@ -616,7 +647,13 @@ export function PromptContextControls(props: {
                     </Show>
                   </span>
                   <small class="mention-kind" title={option.kind === "resource" ? t("MCP server") : undefined}>
-                    {option.kind === "resource" ? option.server : option.kind === "agent" ? t("Agent") : t("File")}
+                    {option.kind === "resource"
+                      ? option.server
+                      : option.kind === "engine"
+                        ? t("External engine")
+                        : option.kind === "agent"
+                          ? t("Agent")
+                          : t("File")}
                   </small>
                 </div>
               )}

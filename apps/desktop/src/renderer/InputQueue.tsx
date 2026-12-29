@@ -191,7 +191,12 @@ function queuedLabel(text: string) {
 }
 
 /** The tray above the composer, shown only while messages wait. */
-export function InputQueue(props: { queue: InputQueueState; working: boolean }) {
+export function InputQueue(props: {
+  queue: InputQueueState;
+  working: boolean;
+  /** The work under way can take a message in. */
+  steer: boolean;
+}) {
   const q = props.queue;
   // Each queued prompt starts the moment the previous turn closes, so a
   // queue only reads as paused once the conversation has stayed idle.
@@ -277,7 +282,9 @@ export function InputQueue(props: { queue: InputQueueState; working: boolean }) 
                 <Button icon="edit" size="sm" label={t("Edit queued message")} disabled={q.busy()} onClick={() => q.edit(item)} />
                 {/* Steering goes into the work under way, which Send's arrow
                     (and the reorder chevrons) would not say. */}
-                <Button icon={props.working ? "steer" : "send"} size="sm" label={props.working ? t("Steer now") : t("Send now")} disabled={q.busy()} onClick={() => q.send(item)} />
+                <Show when={!props.working || props.steer}>
+                  <Button icon={props.working ? "steer" : "send"} size="sm" label={props.working ? t("Steer now") : t("Send now")} disabled={q.busy()} onClick={() => q.send(item)} />
+                </Show>
               </Show>
               <Button
                 icon="trash"

@@ -13,10 +13,12 @@ export function FormDialog(props: {
   pendingLabel?: string;
   pending?: boolean;
   save: () => Promise<unknown>;
+  /** A second way to go on, between Cancel and the main one. */
+  extra?: { label: string; pendingLabel: string; save: () => Promise<unknown> };
   close: () => void;
   children: (busy: Accessor<boolean>) => JSX.Element;
 }) {
-  const [busy, setBusy] = createSignal(false);
+  const [busy, setBusy] = createSignal<false | "main" | "extra">(false);
   const [error, setError] = createSignal("");
   let dialog!: HTMLDialogElement;
   let alert!: HTMLParagraphElement;
@@ -24,7 +26,21 @@ export function FormDialog(props: {
     dialog.showModal();
     focusFirstField(dialog);
   });
-  const locked = () => busy() || !!props.pending;
+  const locked = () => !!busy() || !!props.pending;
+  const run = async (which: "main" | "extra", save: () => Promise<unknown>) => {
+    setError("");
+    setBusy(which);
+    try {
+      await save();
+      setBusy(false);
+      close();
+    } catch (error) {
+      setBusy(false);
+      if (cancelled(error)) return;
+      setError(error instanceof Error ? error.message : String(error));
+      alert?.focus();
+    }
+  };
   const close = () => {
     if (!dialog.isConnected || !dialog.open) return;
     dialog.close();
@@ -44,21 +60,10 @@ export function FormDialog(props: {
       <form
         onInput={() => setError("")}
         onChange={() => setError("")}
-        onSubmit={async (event) => {
+        onSubmit={(event) => {
           event.preventDefault();
           if (locked() || props.submitDisabled || !props.submit) return;
-          setError("");
-          setBusy(true);
-          try {
-            await props.save();
-            setBusy(false);
-            close();
-          } catch (error) {
-            setBusy(false);
-            if (cancelled(error)) return;
-            setError(error instanceof Error ? error.message : String(error));
-            alert?.focus();
-          }
+          void run("main", props.save);
         }}
       >
         <header>
@@ -92,13 +97,24 @@ export function FormDialog(props: {
           <button type="button" onClick={close}>
             {props.submit ? t("Cancel") : t("Close")}
           </button>
+          <Show when={props.extra}>
+            {(extra) => (
+              <button
+                type="button"
+                disabled={locked() || props.submitDisabled}
+                onClick={() => void run("extra", extra().save)}
+              >
+                {busy() === "extra" ? extra().pendingLabel : extra().label}
+              </button>
+            )}
+          </Show>
           <Show when={props.submit}>
             <button
               class="primary"
               type="submit"
               disabled={locked() || props.submitDisabled}
             >
-              {busy() ? (props.pendingLabel ?? t("Saving…")) : props.submit}
+              {busy() === "main" ? (props.pendingLabel ?? t("Saving…")) : props.submit}
             </button>
           </Show>
         </footer>

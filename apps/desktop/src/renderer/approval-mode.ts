@@ -30,6 +30,15 @@ export function nextMode(mode: Mode, yolo: boolean): Mode {
 export function offeredModes(yolo: boolean, current?: Mode): Mode[] {
   return MODES.filter((mode) => mode !== "yolo" || yolo || current === "yolo");
 }
+/** The modes a person may pick for a chat that works in `supported` ones (its
+ * engine's, all three for Pengby's own agent). The mode it is in is not
+ * offered again when its engine cannot keep to it. */
+export const chatModes = (yolo: boolean, current: Mode, supported: readonly Mode[]): Mode[] =>
+  offeredModes(yolo, current).filter((mode) => supported.includes(mode));
+/** The mode after `mode` among the ones offered, around the end. */
+export function cycleMode(mode: Mode, offered: readonly Mode[]): Mode {
+  return offered.length ? offered[(offered.indexOf(mode) + 1) % offered.length] : mode;
+}
 /** The pill's and the menu's words and drawing for each mode. */
 export const modeCopy: Record<Mode, { name: string; detail: string; icon: "approval-review" | "approval-auto" | "approval-yolo" }> = {
   review: { name: "Review", detail: "Asks before risky steps", icon: "approval-review" },
@@ -400,6 +409,32 @@ export function reviewReason(
 export function alreadySettled(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /\bnot found: permission\b/i.test(message);
+}
+
+/** What the approval pill's mode does in a chat on an external engine: the
+ * engine decides what to ask, and Pengby what becomes of it. With an engine
+ * Pengby can only hold to a mode at the requests it sends
+ * (`client-boundary`), it says so. `fixed` is a mode set for all of the
+ * engine's chats, which the chat's own does not change. */
+export function engineModeHint(
+  mode: Mode,
+  engine: { name: string; boundary: boolean; fixed?: string },
+  t: (key: string, values?: Record<string, string>) => string,
+): string {
+  const name = { engine: engine.name };
+  return [
+    mode === "yolo"
+      ? t("Yolo: every request {engine} makes is approved once without asking. Deny rules still hold.", name)
+      : mode === "auto"
+        ? t("Auto: routine requests from {engine} are answered for you, and the rest ask you.", name)
+        : t("Review: what {engine} asks before doing waits for your answer.", name),
+    ...(engine.boundary
+      ? [t("Pengby checks the requests {engine} sends, not what it does without asking.", name)]
+      : []),
+    ...(engine.fixed
+      ? [t("{engine} opens in its {mode} mode in every chat, as set in Settings → Engines.", { ...name, mode: engine.fixed })]
+      : []),
+  ].join("\n");
 }
 
 /** What the approval pill's mode does, for its tooltip: for the open chat

@@ -120,6 +120,16 @@ import {
   type Ordering,
 } from "./ordering";
 import { codeLinksConnection } from "./code-links";
+import {
+  delegateEngines,
+  directEngines,
+  engineCapabilities,
+  ENGINES,
+  keepAnswers,
+  threadCapabilities,
+  threadEngine,
+  wasAsked,
+} from "./engines";
 /** Which surface the main column is showing. */
 export type Pane = "chat" | "files" | "diff";
 
@@ -170,6 +180,21 @@ interface State extends Live {
   providers: T.ProviderInfo[];
   agents: T.AgentProfile[];
   commands: T.CommandInfo[];
+  /** The external engines the server lists; none where it has no such
+   * thing, so nothing about them shows. */
+  engines: T.EngineInfo[];
+  /** By engine: the model and mode set for every chat on it, "" for none, as
+   * far as this window has seen the settings themselves (see
+   * `configuredMode`). */
+  engineDefaults: Record<string, { model: string; mode: string }>;
+  /** The engines have been read once, or the server has none to read: until
+   * then a chat with nothing to answer it may still get an engine. */
+  enginesRead: boolean;
+  /** The engine chosen for the new chat on screen; "" for Pengby itself. */
+  draftEngine: string;
+  /** The dialog that moves a chat to another engine, when open: the engine
+   * ("" for Pengby itself) and the model picked on it. */
+  handoff: { thread: string; engine: string; model?: string; provider?: string } | null;
   panel: Pane;
   settings: string | null;
   /** The connect-a-provider dialog, when open. */
@@ -278,6 +303,12 @@ function createApp(saved?: Preferences) {
     providers: [],
     agents: [],
     commands: [],
+    engines: [],
+    engineDefaults: {},
+    limits: {},
+    handoff: null,
+    enginesRead: false,
+    draftEngine: "",
     panel: "chat",
     settings: null,
     connect: null,
@@ -600,6 +631,10 @@ function createApp(saved?: Preferences) {
       );
     },
   });
+  /** What `thread` can do. A chat that says nothing of it, as on a server
+   * without engines, can do everything Pengby's own chats can. */
+  const capabilitiesForThread = (thread: T.Thread | null | undefined) =>
+    threadCapabilities(thread, state.engines);
   let catalogRequest = 0;
   /** The newest catalog read, settled or not. */
   let latestCatalog: Promise<void> = Promise.resolve();
@@ -677,6 +712,82 @@ function createApp(saved?: Preferences) {
       if (state.connection) set("connection", "info", values[3]);
       set("catalogVersion", (n) => n + 1);
     });
+  }
+  /** What the chat on screen can do, or the new one its message box starts. */
+  const composerCapabilities = () => {
+    const thread = state.threads.find((item) => item.id === state.selected);
+    if (state.selected || !state.draftEngine) return capabilitiesForThread(thread);
+    return engineCapabilities(state.engines.find((engine) => engine.id === state.draftEngine));
+  };
+  const enginesOffered = () => !!state.connection?.info.capabilities.includes(ENGINES);
+  let engineRequest = 0;
+  /** Reads the server's engines. A failed read leaves the list as it was: an
+   * engine is never the reason a project does not open. */
+  async function readEngines(info = state.connection?.info) {
+    const request = ++engineRequest;
+    const current = generation;
+    if (!info?.capabilities.includes(ENGINES)) {
+      set({ engines: [], enginesRead: !!info });
+      return;
+    }
+    const listed = await api<T.EngineInfo[]>("listEngines").catch(() => undefined);
+    if (current !== generation) return;
+    if (listed && request === engineRequest) landEngines(listed);
+    set("enginesRead", true);
+  }
+  function landEngines(listed: T.EngineInfo[]) {
+    const before = new Map(unwrap(state.engines).map((engine) => [engine.id, engine]));
+    batch(() => {
+      // Nothing asked the engine yet: a model or mode it has now is a setting.
+      for (const engine of listed)
+        if (!wasAsked(engine))
+          set("engineDefaults", engine.id, { model: engine.defaultModel ?? "", mode: engine.defaultMode ?? "" });
+      set("engines", listed.map((engine) => keepAnswers(before.get(engine.id), engine)));
+    });
+  }
+  function landEngine(engine: T.EngineInfo) {
+    // A list on its way was read before this.
+    engineRequest++;
+    const known = state.engines.some((item) => item.id === engine.id);
+    landEngines(
+      known
+        ? unwrap(state.engines).map((item) => (item.id === engine.id ? engine : item))
+        : [...unwrap(state.engines), engine],
+    );
+  }
+  async function engineCall<R>(call: () => Promise<R>, land: (value: R) => void) {
+    const current = generation;
+    const value = await call();
+    if (current === generation) land(value);
+    return value;
+  }
+  /** Asks an engine about itself: its models, account and allowances. */
+  const probeEngine = (id: string, refresh = false) =>
+    engineCall(() => api<T.EngineInfo>("probeEngine", id, { refresh }), landEngine);
+  const updateEngine = (id: string, change: T.UpdateEngineRequest) =>
+    engineCall(() => api<T.EngineInfo>("updateEngine", id, change), landEngine);
+  const addEngine = (request: T.CreateEngineRequest) =>
+    engineCall(() => api<T.EngineInfo>("addEngine", request), landEngine);
+  const removeEngine = (id: string) =>
+    engineCall(
+      () => api<void>("removeEngine", id),
+      () => {
+        engineRequest++;
+        set("engines", (engines) => engines.filter((engine) => engine.id !== id));
+      },
+    );
+  /** Engines asked on their own in this window, so one that cannot answer is
+   * not started again each time a list opens. */
+  const asked = new Set<string>();
+  /** Asks, quietly and once, every engine a chat could run on that has not
+   * said yet which models it has. */
+  function askEngines() {
+    for (const engine of directEngines(state.engines)) {
+      const key = [state.connection?.id, engine.id, engine.binary, engine.configDir].join("\n");
+      if (wasAsked(engine) || asked.has(key)) continue;
+      asked.add(key);
+      void probeEngine(engine.id).catch(() => {});
+    }
   }
   /** The agents' shell commands: those running in any chat, for the
    * sidebar, and every one of `thread`'s tree the server still lists, for its
@@ -1032,6 +1143,8 @@ function createApp(saved?: Preferences) {
         // An attempt a newer one replaced says nothing.
         if (valid()) showError(error);
       });
+    // Engines can change while no event could say so.
+    void readEngines(info);
     await refresh();
     if (!valid()) return;
     const selected = state.selected;
@@ -1430,6 +1543,7 @@ function createApp(saved?: Preferences) {
       set("questions", []);
       set("streams", {});
       set("tasks", {});
+      set("limits", reconcile({}));
       set("computerPaused", undefined);
       set("shellCommands", {});
       set("commandOutput", {});
@@ -1438,6 +1552,10 @@ function createApp(saved?: Preferences) {
       set("providers", []);
       set("agents", []);
       set("commands", []);
+      set("enginesRead", false);
+      set("engines", []);
+      set("engineDefaults", reconcile({}));
+      set("handoff", null);
       set("panel", "chat");
       set("terminal", false);
       set("fileRequest", null);
@@ -2153,6 +2271,14 @@ function createApp(saved?: Preferences) {
         tabHistory = [];
         set("streams", {});
         set("tasks", {});
+        set("limits", reconcile({}));
+        // Projects of one server share its engines; another server's go at once.
+        if (serverKey(view) !== state.activeServer || !view.info.capabilities.includes(ENGINES)) {
+          set("enginesRead", false);
+          set("engines", []);
+          set("engineDefaults", reconcile({}));
+        }
+        set("handoff", null);
         set("computerPaused", undefined);
         set("shellCommands", {});
         set("commandOutput", {});
@@ -2366,6 +2492,8 @@ function createApp(saved?: Preferences) {
       provider?: string;
       model?: string;
       agent?: string;
+      /** The external engine the chat runs on, for good. */
+      engine?: T.EngineRef;
       /** A chat without a project: its folder, relative to the chat home. */
       directory?: string;
     } = {},
@@ -2439,7 +2567,7 @@ function createApp(saved?: Preferences) {
     text: string,
     attachments: string[] = [],
     effort?: string,
-    options: { provider?: string; model?: string; agent?: string } = {},
+    options: { provider?: string; model?: string; agent?: string; engine?: T.EngineRef } = {},
     onCreated?: (id: string) => void,
     context: PromptContext[] = [],
     delivery?: T.InputDelivery,
@@ -2490,6 +2618,15 @@ function createApp(saved?: Preferences) {
       );
     const commands = [...state.commands];
     const turns = [...state.turns];
+    // An engine that cannot take a message while it works gets the next one
+    // when it is done, and the message waits in sight meanwhile.
+    if (
+      delivery === "steer" &&
+      !command &&
+      turns.some((turn) => turn.threadId === targetThread) &&
+      !capabilitiesForThread(state.threads.find((item) => item.id === targetThread)).steer
+    )
+      delivery = "queue";
     // A chat without a project gets a folder of its own, named by what it
     // is about.
     const thread = targetThread
@@ -2845,8 +2982,12 @@ function createApp(saved?: Preferences) {
       retainPermissionErrors(state.connection!.id, state.permissions);
     // A reloaded configuration can change models, agents, commands and the
     // server's capabilities (Auto's reviewer turned on or off).
-    if (item.type === "assets.updated" || item.type === "configuration.reloaded")
+    if (item.type === "assets.updated" && (envelope.payload as { resource?: string })?.resource === "engines")
+      void readEngines();
+    else if (item.type === "assets.updated" || item.type === "configuration.reloaded") {
       void catalogs().catch(showError);
+      if (item.type === "configuration.reloaded") void readEngines();
+    }
     if (
       (replaced ||
         ["thread.reverted", "thread.unreverted", "thread.compacted"].includes(
@@ -2992,6 +3133,21 @@ function createApp(saved?: Preferences) {
     recordPermissionError,
     hydrate,
     rememberModel,
+    /** The external engines the server lists, and whether it has any such
+     * thing: without it, nothing about engines shows. */
+    engines: () => state.engines,
+    enginesOffered,
+    enabledDirectEngines: () => directEngines(state.engines),
+    enabledDelegateEngines: () => delegateEngines(state.engines),
+    engineForThread: (thread: T.Thread | null | undefined) => threadEngine(thread, state.engines),
+    capabilitiesForThread,
+    composerCapabilities,
+    readEngines,
+    askEngines,
+    probeEngine,
+    updateEngine,
+    addEngine,
+    removeEngine,
     catalogs,
     /** Settles once an opening project's model choices are in. */
     catalogsSettled: () => catalogLoad ?? Promise.resolve(),

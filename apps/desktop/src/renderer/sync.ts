@@ -1,4 +1,5 @@
 import { taskKey, type TaskProgress } from "./agent-tasks";
+import { readLimit, type EngineLimit } from "./engines";
 import { laterCommand } from "./shell-commands";
 import type * as T from "@haarness/sdk";
 import { reconcile, type SetStoreFunction } from "solid-js/store";
@@ -20,6 +21,9 @@ export interface Live {
   /** The chat the person paused on computer use's strip, while the pause
    * lasts (`computer_use.updated`): the conversation's root chat. */
   computerPaused?: string;
+  /** By chat: the limit its external engine last reported, until a later
+   * turn gets through or the person dismisses it. */
+  limits?: Record<string, EngineLimit>;
   threads: T.Thread[];
   turns: T.Turn[];
   permissions: T.PendingPermissionInfo[];
@@ -190,6 +194,13 @@ export function reduceEvent<S extends Live>(
       update("reviews", turn, undefined as unknown as TurnReview);
     }
   }
+  if (event.type === "engine.limit" && event.threadId) {
+    const limit = readLimit(event);
+    if (limit) {
+      if (!state.limits) update("limits", {});
+      update("limits", event.threadId, reconcile(limit));
+    }
+  }
   if (event.type === "computer_use.updated" && event.threadId) {
     if (payload.paused === true) update("computerPaused", event.threadId);
     else if (state.computerPaused === event.threadId)
@@ -202,6 +213,10 @@ export function reduceEvent<S extends Live>(
       items.filter((item) => item.id !== event.turnId),
     );
     update("streams", event.turnId, { text: "", reasoning: "" });
+    // A later turn that got through shows the engine answers again.
+    const limit = event.threadId ? state.limits?.[event.threadId] : undefined;
+    if (limit && payload.status === "completed" && limit.turnId !== event.turnId)
+      update("limits", event.threadId!, undefined as unknown as EngineLimit);
     // A pause ends with its turn, whatever became of the word saying so.
     if (event.threadId && state.computerPaused === event.threadId)
       update("computerPaused", undefined);

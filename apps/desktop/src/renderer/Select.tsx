@@ -20,10 +20,17 @@ export interface SelectOption {
   /** A quiet note after the label in the list, such as "no longer listed". */
   hint?: string;
   group?: string;
+  /** A wider part of the list its groups belong to, named once above the
+   * first of them and set off from the part before by a hairline. */
+  section?: string;
+  /** A word at the row's end about what choosing it does. */
+  tag?: string;
   disabled?: boolean;
   icon?: () => JSX.Element;
   triggerIcon?: () => JSX.Element;
   groupIcon?: () => JSX.Element;
+  /** What to know of the group before choosing from it, at its row's end. */
+  groupNote?: () => JSX.Element;
 }
 
 /** A single themed, accessible picker for composer, settings and form fields. */
@@ -381,14 +388,27 @@ export function Select(props: {
                   <>
                     <Show
                       when={
+                        option.section &&
+                        (index() === 0 ||
+                          filtered()[index() - 1].section !== option.section)
+                      }
+                    >
+                      <div class="select-section" role="presentation">
+                        {option.section}
+                      </div>
+                    </Show>
+                    <Show
+                      when={
                         option.group &&
                         (index() === 0 ||
-                          filtered()[index() - 1].group !== option.group)
+                          filtered()[index() - 1].group !== option.group ||
+                          filtered()[index() - 1].section !== option.section)
                       }
                     >
                       <div class="select-group" role="presentation">
                         {option.groupIcon?.()}
                         <span>{option.group}</span>
+                        {option.groupNote?.()}
                       </div>
                     </Show>
                     <div
@@ -414,6 +434,9 @@ export function Select(props: {
                       <span class="select-label">{option.label}</span>
                       <Show when={option.hint}>
                         <span class="select-hint">{option.hint}</span>
+                      </Show>
+                      <Show when={option.tag}>
+                        <span class="select-tag">{option.tag}</span>
                       </Show>
                       <Show when={value() === String(option.value)}>
                         <span class="select-check" aria-hidden="true">

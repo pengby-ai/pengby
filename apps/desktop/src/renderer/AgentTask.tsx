@@ -1,6 +1,10 @@
 import { t } from "./i18n";
 import { ProviderLabel } from "./ProviderIcon";
 import { modelName } from "../model-names";
+import { formatNumber, language } from "./i18n";
+import { ENGINE_CHOICE } from "./engines";
+import { EngineMark } from "./EngineMark";
+import { ranFor } from "./shell-commands";
 import { toolActivity } from "./transcript";
 import { Shimmer } from "./Shimmer";
 import { Show, createMemo, createSignal, onCleanup } from "solid-js";
@@ -12,6 +16,7 @@ import {
   agentTaskActiveTurn,
   agentTaskError,
   agentTaskStatus,
+  engineRun,
   type AgentTask as Task,
 } from "./agent-tasks";
 
@@ -44,10 +49,16 @@ export function AgentTask(props: { task: Task }) {
       app.state.agents.find((agent) => agent.id === id)?.name || id || t("Agent")
     );
   };
+  /** The external engine doing the task; undefined for Pengby's own agents. */
+  const engine = () => engineRun(props.task, progress());
   const turn = () =>
     app.state.turns.find((turn) => turn.threadId === childId());
   const model = () => {
     const id = child()?.model || turn()?.model;
+    if (engine())
+      return id === ENGINE_CHOICE
+        ? ""
+        : (app.engines().find((item) => item.id === engine()!.id)?.models?.find((item) => item.id === id)?.name ?? id);
     const provider = child()?.provider || turn()?.provider;
     return modelName(provider, id, app.state.providers);
   };
@@ -106,7 +117,7 @@ export function AgentTask(props: { task: Task }) {
     !!app.state.threads.find((thread) => thread.id === props.task.item.threadId)
       ?.isSubagent;
   const movable = () =>
-    offered() && status() === "running" && !!active() && !!childId() && !inSubagent();
+    !engine() && offered() && status() === "running" && !!active() && !!childId() && !inSubagent();
   const move = async () => {
     if (!movable() || moving()) return;
     setMoving(true);
@@ -128,7 +139,41 @@ export function AgentTask(props: { task: Task }) {
       setRoom(0);
     });
   };
+  // An engine's finished task can go on as a chat of its own there.
+  const [promoting, setPromoting] = createSignal(false);
+  const continuable = () => {
+    const chat = child();
+    return (
+      !!engine() &&
+      !!chat?.isSubagent &&
+      ["completed", "failed", "stopped"].includes(status()) &&
+      app.capabilitiesForThread(chat).promoteToThread
+    );
+  };
+  const promote = async () => {
+    const id = childId();
+    if (!id || promoting()) return;
+    const connection = app.state.connection?.id;
+    setPromoting(true);
+    try {
+      await app.api("promoteThread", id, {});
+      if (app.state.connection?.id !== connection) return;
+      await app.refresh();
+      if (app.state.connection?.id === connection) await app.choose(id);
+    } finally {
+      setPromoting(false);
+    }
+  };
   const detail = () => {
+    const run = engine();
+    if (run && !working())
+      return [
+        run.steps ? (run.steps === 1 ? t("1 step") : t("{count} steps", { count: formatNumber(run.steps) })) : "",
+        run.durationMs ? ranFor(run.durationMs, language()) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    if (run?.step) return run.step;
     if (!working()) return "";
     const name = progress()?.lastTool;
     return name ? toolActivity(name) : "";
@@ -160,7 +205,8 @@ export function AgentTask(props: { task: Task }) {
         </span>
         <span class="agent-task-body">
           <span class="agent-task-title" title={title()}>
-            <Shimmer active={working()}>{title()}</Shimmer>
+            {/* One moving line at a time: an engine says what it is doing. */}
+            <Shimmer active={working() && !engine()?.step}>{title()}</Shimmer>
           </span>
           <Show when={props.task.result?.is_error}>
             <span class="agent-task-error" title={error()}>
@@ -168,19 +214,30 @@ export function AgentTask(props: { task: Task }) {
             </span>
           </Show>
           <span class="agent-task-meta">
-            <span class="agent-task-agent">{agent()}</span>
+            <Show when={engine()} fallback={<span class="agent-task-agent">{agent()}</span>}>
+              {(run) => (
+                <span class="agent-task-engine">
+                  <EngineMark name={run().name} size="sm" />
+                  {run().name}
+                </span>
+              )}
+            </Show>
             <Show when={model()}>
               <span class="agent-task-model">
-                <ProviderLabel
-                  provider={child()?.provider || turn()?.provider}
-                  size="xs"
-                >
-                  {model()}
-                </ProviderLabel>
+                <Show when={!engine()} fallback={model()}>
+                  <ProviderLabel
+                    provider={child()?.provider || turn()?.provider}
+                    size="xs"
+                  >
+                    {model()}
+                  </ProviderLabel>
+                </Show>
               </span>
             </Show>
             <Show when={detail()}>
-              <span class="agent-task-detail">{detail()}</span>
+              <span class="agent-task-detail" title={engine() && working() ? detail() : undefined}>
+                <Shimmer active={working() && !!engine()?.step}>{detail()}</Shimmer>
+              </span>
             </Show>
           </span>
         </span>
@@ -214,6 +271,19 @@ export function AgentTask(props: { task: Task }) {
           onClick={() => void app.run(move)}
         >
           {t("Send to background")}
+        </button>
+      </Show>
+      <Show when={continuable()}>
+        <button
+          ref={measure}
+          type="button"
+          class="agent-task-send"
+          aria-label={`${t("Continue in {engine}", { engine: engine()!.name })}: ${title()}`}
+          title={t("Makes this task a chat of its own")}
+          disabled={promoting()}
+          onClick={() => void app.run(promote)}
+        >
+          {t("Continue in {engine}", { engine: engine()!.name })}
         </button>
       </Show>
       <Show when={active()}>

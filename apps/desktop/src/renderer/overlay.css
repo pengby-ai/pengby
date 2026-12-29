@@ -1343,6 +1343,10 @@ dialog .notifications {
   color: var(--text);
   font-size: var(--ui);
 }
+/* Two kinds of choice in one list: enough of both in sight to tell. */
+.select-popover:has(.select-section) {
+  max-height: min(560px, calc(100vh - 16px));
+}
 .select-popover .select-search {
   flex: none;
   margin: 2px 2px var(--s1);
@@ -1385,6 +1389,32 @@ dialog .notifications {
   color: var(--muted);
   font-size: var(--ui-xs);
   white-space: nowrap;
+}
+/* What choosing the row does, when it does more than choose. */
+.select-tag {
+  flex: none;
+  padding: 1px var(--s1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  color: var(--muted);
+  font-size: var(--ui-xs);
+  white-space: nowrap;
+}
+.select-section {
+  margin-block-start: var(--s3);
+  padding: var(--s3) var(--s2) 0;
+  border-block-start: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: var(--ui-xs);
+  font-weight: 500;
+}
+.select-options > .select-section:first-child {
+  margin-block-start: 0;
+  padding-block-start: var(--s1);
+  border-block-start: 0;
+}
+.select-section + .select-group {
+  padding-block-start: var(--s2);
 }
 .select-check {
   color: var(--primary);

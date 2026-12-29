@@ -16,6 +16,17 @@ test("a compaction waits as long as the phones and the web do, other calls keep 
   assert.equal(withDeadline("toString", plain), plain);
 });
 
+test("an engine check, a handoff and an install outlast the client's deadline; listing engines does not", () => {
+  const wait = (method: string, args: unknown[]) =>
+    (withDeadline(method, args).at(-1) as { timeoutMs?: number }).timeoutMs;
+  assert.equal(wait("probeEngine", ["one", { refresh: true }]), 90_000);
+  assert.equal(wait("engineRegistry", [{ refresh: true }]), 90_000);
+  assert.equal(wait("handoffThread", ["chat", { targetEngine: "one", mode: "fork" }]), 90_000);
+  assert.equal(wait("installEngine", ["one", {}]), 600_000);
+  const list: unknown[] = [];
+  assert.equal(withDeadline("listEngines", list), list);
+});
+
 test("the longer deadline reaches the request: a summary slower than the client's own deadline still answers", async () => {
   const item = { id: "item", threadId: "chat", sequence: 3, data: { type: "compaction" } };
   // The client gives up after 20 ms; this server answers after 80 ms.

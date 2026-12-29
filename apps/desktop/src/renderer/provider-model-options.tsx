@@ -1,5 +1,13 @@
-import type { ProviderInfo } from "@haarness/sdk";
+import type { EngineInfo, ProviderInfo } from "@haarness/sdk";
 import { modelName } from "../model-names";
+import { EngineMark } from "./EngineMark";
+import {
+  ENGINE_CHOICE,
+  engineModelValue,
+  needsSignIn,
+  quotaPercent,
+  tightestQuota,
+} from "./engines";
 import { ProviderIcon } from "./ProviderIcon";
 import type { SelectOption } from "./Select";
 import { t } from "./i18n";
@@ -24,6 +32,66 @@ export function providerModelOptions(
         reasoningEfforts: reasoningLevels(model.reasoningEfforts),
       })),
     );
+}
+/** What to know of an engine before choosing it: that it waits for a sign-in,
+ * else how much of its plan is used, when it says. */
+function EngineNote(props: { engine: EngineInfo }) {
+  const quota = () => tightestQuota(props.engine);
+  return (
+    <span class="engine-note">
+      {needsSignIn(props.engine) ? (
+        <>
+          <span class="engine-dot" data-tone="waiting" aria-hidden="true" />
+          {t("Sign in needed")}
+        </>
+      ) : (
+        quota() && (
+          <span class="engine-quota" title={quota()!.label}>
+            {t("{percent}% used", { percent: quotaPercent(quota()!) })}
+          </span>
+        )
+      )}
+    </span>
+  );
+}
+/** The models of external engines, each engine a group, after one row that
+ * leaves the model to the engine. `current` is the model the chat has, kept
+ * in view when its engine does not list it (yet). */
+export function engineModelOptions(
+  engines: EngineInfo[],
+  current?: { engine: string; model: string; name: string },
+): ModelOption[] {
+  const listed = [...engines];
+  return [
+    ...listed,
+    // The chat's own engine, off now or gone from the list.
+    ...(current && !listed.some((engine) => engine.id === current.engine)
+      ? [{ id: current.engine, name: current.name } as EngineInfo]
+      : []),
+  ].flatMap((engine) => {
+    const row = (model: string, label: string, efforts?: string[], hint?: string): ModelOption => ({
+      value: engineModelValue(engine.id, model),
+      label,
+      hint,
+      group: engine.name,
+      triggerIcon: () => <EngineMark name={engine.name} size="sm" />,
+      groupIcon: () => <EngineMark name={engine.name} size="sm" />,
+      groupNote: () => <EngineNote engine={engine} />,
+      reasoningEfforts: reasoningLevels(efforts),
+    });
+    const models = engine.models ?? [];
+    const own = models.find((model) => model.id === engine.defaultModel);
+    const rows = [
+      row(ENGINE_CHOICE, t("{engine} default", { engine: engine.name }), own?.reasoningEfforts, own?.id === ENGINE_CHOICE ? undefined : own?.name),
+      ...models
+        .filter((model) => model.id !== ENGINE_CHOICE)
+        .map((model) => row(model.id, model.name || model.id, model.reasoningEfforts)),
+    ];
+    const kept = current?.engine === engine.id ? current.model : ENGINE_CHOICE;
+    return rows.some((item) => item.value === engineModelValue(engine.id, kept))
+      ? rows
+      : [rows[0], row(kept, kept), ...rows.slice(1)];
+  });
 }
 /** `options` with the chat's model `value` kept in view, first in its
  * provider's group with a quiet note, when that provider no longer lists it.

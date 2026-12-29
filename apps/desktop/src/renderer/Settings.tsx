@@ -23,6 +23,7 @@ import { AssetForm, type AssetRow } from "./AssetForm";
 import { definitionSource, OPEN_GROUP_LIMIT, toolGroupKeys, toolGroups, toolSummary, toolTitle, type DefinitionRow, type ToolGroup } from "./settings-lists";
 import { SourceForm } from "./SourceForm";
 import { ProviderForm } from "./ProviderForm";
+import { EngineSettings } from "./EngineSettings";
 import { RouterConnectionDialog } from "./RouterConnectionDialog";
 import { disconnectProvider } from "./ConnectProvider";
 import { Select } from "./Select";
@@ -50,6 +51,7 @@ import { Button, Icon, ago, ask, confirm, Empty } from "./ui";
 import { restoreArgs, restoredMessage, restorePlan, restoreSummary } from "./profile-restore";
 import {
   macOnlySections,
+  serverSections,
   settingsSections as sections,
   settingsTitles as titles,
   shortcutDescriptions,
@@ -194,6 +196,8 @@ export function Settings() {
                 items.filter(
                   (name) =>
                     (app.state.platform === "darwin" || !macOnlySections.has(name)) &&
+                    (!Object.hasOwn(serverSections, name) ||
+                      !!app.state.connection?.info.capabilities.includes(serverSections[name])) &&
                     `${titles[name]} ${t(titles[name])}`.toLowerCase().includes(filter().toLowerCase()),
                 );
               return (
@@ -320,6 +324,14 @@ export function Settings() {
                 </Show>
                 <Show when={app.state.settings === "marketplace"}>
                   <ManagementPanel resource="marketplace-ui" rootHeading={false} />
+                </Show>
+                <Show when={app.state.settings === "engines"}>
+                  <Show
+                    when={app.enginesOffered()}
+                    fallback={<Empty title={t("No engines here")} detail={t("This server runs Pengby's own agent only.")} />}
+                  >
+                    <EngineSettings />
+                  </Show>
                 </Show>
                 <Show when={app.state.settings === "models"}>
                   <Models />

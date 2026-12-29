@@ -1,4 +1,4 @@
-import { language, t, errorLine } from "./i18n";
+import { formatNumber, language, t, errorLine } from "./i18n";
 import {
   createEffect,
   createMemo,
@@ -14,7 +14,10 @@ import { Button } from "./ui";
 import { cancelled } from "./error-text";
 import { ProviderLabel } from "./ProviderIcon";
 import { modelName } from "../model-names";
+import { ENGINE_CHOICE, engineId } from "./engines";
+import { EngineMark } from "./EngineMark";
 import {
+  billedUsage,
   contextUsage,
   costNumber,
   paceSeconds,
@@ -87,10 +90,30 @@ export function ConversationContext() {
   onCleanup(() => {
     generation++;
   });
+  const engine = () => app.engineForThread(thread());
   const model = () =>
-    app.state.providers
-      .find((provider) => provider.id === thread()?.provider)
-      ?.models.find((model) => model.id === thread()?.model);
+    engineId(thread())
+      ? engine()?.models?.find(
+          (model) => model.id === (thread()!.model === ENGINE_CHOICE ? engine()!.defaultModel : thread()!.model),
+        )
+      : app.state.providers
+          .find((provider) => provider.id === thread()?.provider)
+          ?.models.find((model) => model.id === thread()?.model);
+  /** An external engine and its model, by name, or the engine alone while it
+   * picks the model itself. */
+  const engineModel = (id: string, model: string) => {
+    const engine = app.engines().find((item) => item.id === id);
+    return [
+      engine?.name ?? id,
+      model === ENGINE_CHOICE ? "" : (engine?.models?.find((item) => item.id === model)?.name ?? model),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+  /** Read from the chat itself: the server's sum counts what a subscription
+   * covers as if it were paid for. */
+  const billed = createMemo(() => billedUsage(app.state.items));
+  const cost = () => (billed().subscription ? billed().cost : (totals()?.costUsd ?? undefined));
   const limit = () => model()?.contextWindow;
   /** The server's context number, measured as compaction measures it; shown
    * only when the model states its window. */
@@ -132,13 +155,21 @@ export function ConversationContext() {
         }
       >
         <p class="context-title">{chatTitle(thread()!.title)}</p>
-        <ProviderLabel provider={thread()!.provider}>
-          {modelName(
-            thread()!.provider,
-            thread()!.model,
-            app.state.providers,
+        <Show
+          when={engineId(thread())}
+          fallback={
+            <ProviderLabel provider={thread()!.provider}>
+              {modelName(thread()!.provider, thread()!.model, app.state.providers)}
+            </ProviderLabel>
+          }
+        >
+          {(id) => (
+            <span class="provider-label">
+              <EngineMark name={engine()?.name ?? id()} size="sm" />
+              <span>{engineModel(id(), thread()!.model)}</span>
+            </span>
           )}
-        </ProviderLabel>
+        </Show>
         <Show when={inUse()}>
           {(usage) => (
             <section aria-label={t("Context in use")}>
@@ -250,13 +281,11 @@ export function ConversationContext() {
             }
           >
             <p class="context-note">
-              {lastTurn()
-                ? modelName(
-                    lastTurn()!.provider,
-                    lastTurn()!.model,
-                    app.state.providers,
-                  )
-                : t("Request model not available")}
+              {!lastTurn()
+                ? t("Request model not available")
+                : lastTurn()!.engine?.type === "external"
+                  ? engineModel(lastTurn()!.provider, lastTurn()!.model)
+                  : modelName(lastTurn()!.provider, lastTurn()!.model, app.state.providers)}
             </p>
             <dl class="context-stats">
               <div>
@@ -335,15 +364,27 @@ export function ConversationContext() {
               </For>
               <div>
                 <dt>{t("Known cost")}</dt>
-                <dd>
-                  {totals()?.costUsd == null
-                    ? t("Not available")
-                    : costNumber(totals()!.costUsd!, language())}
+                <dd data-testid="known-cost">
+                  {cost() !== undefined
+                    ? costNumber(cost()!, language())
+                    : billed().subscription && !billed().metered
+                      ? t("Included in your plan")
+                      : t("Not available")}
                 </dd>
               </div>
+              <Show when={billed().subscription}>
+                <div>
+                  <dt>{t("Requests on your plan")}</dt>
+                  <dd data-testid="plan-requests">{formatNumber(billed().subscription)}</dd>
+                </div>
+              </Show>
             </dl>
             <p class="context-note">
               {t("Cost includes only requests with available pricing.")}
+              <Show when={billed().subscription}>
+                {" "}
+                {t("Requests your subscription covers are not counted as cost.")}
+              </Show>
             </p>
           </Show>
         </section>

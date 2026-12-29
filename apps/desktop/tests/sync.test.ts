@@ -341,3 +341,33 @@ test("a message sent after an undo drops the undone turns at once; a Redo keeps 
   assert.equal(replacedUndo(event("new", { sequence: 1, snapshotId: "b" }), [thread], "chat"), undefined);
   assert.equal(replacedUndo(event("new"), [{ id: "chat" } as Thread], "chat"), undefined);
 });
+
+test("an engine's limit stays with its chat until a later turn gets through", () => {
+  const [state, set] = createStore<Live>({
+    selected: "thread",
+    threads: [],
+    items: [],
+    turns: [],
+    streams: {},
+    permissions: [],
+    questions: [],
+  });
+  let eventId = 0;
+  const event = (type: string, turnId: string, payload: unknown, threadId = "thread") =>
+    reduceEvent(state, set, { eventId: ++eventId, type, payload, threadId, turnId, serverInstanceId: "instance" } as EventEnvelope);
+  const limit = { engineId: "codex", engineName: "Codex", message: "Weekly limit reached.", resetAt: "2027-01-04T09:00:00Z", window: "weekly" };
+  event("engine.limit", "one", limit);
+  assert.equal(state.limits?.thread.message, "Weekly limit reached.");
+  assert.equal(state.limits?.thread.resetAt, "2027-01-04T09:00:00Z");
+  // The turn that ran into it says nothing new, and neither does one that failed.
+  event("turn.finished", "one", { id: "one", status: "completed" });
+  event("turn.finished", "two", { id: "two", status: "failed" });
+  assert.ok(state.limits?.thread);
+  event("turn.finished", "other", { id: "other", status: "completed" }, "elsewhere");
+  assert.ok(state.limits?.thread);
+  event("turn.finished", "three", { id: "three", status: "completed" });
+  assert.equal(state.limits?.thread, undefined);
+  // Said without a word of what it is, it is nothing to show.
+  event("engine.limit", "four", { engineId: "codex" });
+  assert.equal(state.limits?.thread, undefined);
+});

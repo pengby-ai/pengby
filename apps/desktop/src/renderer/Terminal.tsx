@@ -36,6 +36,7 @@ import { Button, Icon, ask } from "./ui";
 import { createOrdering } from "./Sortable";
 import { registerCyclePanel } from "./tab-cycle";
 import { terminalKeyboard } from "./terminal-focus";
+import { terminalShown, wantedTerminal } from "./engine-terminal";
 
 /** The terminals of `folder` among a server's: in This computer each chat
  * has its own, opened in its folder; a project's have none. */
@@ -119,7 +120,11 @@ export function TerminalPanel() {
         // keep where they were scrolled and cleared for when it is open again.
         shownOutput.keep(connection + ":", listed.map((value) => value.id));
         setTabs(values);
-        if (!values.some((value) => value.id === selected())) {
+        const wanted = untrack(wantedTerminal);
+        if (wanted?.connection === connection && values.some((value) => value.id === wanted.id)) {
+          terminalShown();
+          setSelected(wanted.id);
+        } else if (!values.some((value) => value.id === selected())) {
           // The terminal shown is gone (closed, or its server replaced). A
           // list made for another chat's folder or another project showed
           // none, and leaves the keyboard where it is.
@@ -179,6 +184,12 @@ export function TerminalPanel() {
     setSelected("");
     setStarting(true);
     void app.run(() => refresh(true));
+  });
+  // One opened from elsewhere, as an engine's sign-in, comes to the front
+  // of a panel that is already up.
+  createEffect(() => {
+    if (wantedTerminal()?.connection === app.state.connection?.id && !untrack(starting))
+      void app.run(() => refresh());
   });
   // A server that was replaced (restarted, or stopped and started again)
   // has none of the old terminals and sends no event for them: list them

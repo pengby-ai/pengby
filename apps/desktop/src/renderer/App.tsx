@@ -46,7 +46,7 @@ import { MenuButton, type MenuAction } from "./MenuButton";
 import { UniversalSearch, archivedSearchRequested, type ArchivedScope } from "./UniversalSearch";
 import { Wordmark } from "./brand";
 import { matchesShortcut, shortcutLabel, type SearchEntry } from "./search";
-import { modeCopy, offeredModes } from "./approval-mode";
+import { chatModes, modeCopy } from "./approval-mode";
 import { registerCyclePanel, stepFocusedPanel, tabButton } from "./tab-cycle";
 import { keyPlace, overlayOpen, stepIndex, stepsChats } from "./keyboard-nav";
 import { agentReveal, awayChats, type BrowserStage } from "./browser-stage";
@@ -56,6 +56,7 @@ import { createWorktree, resetWorktree, removeWorktree } from "./worktrees";
 import { parseDeepLink } from "../deep-link";
 import { localServer } from "../servers";
 import { exportLogs } from "./Diagnostics";
+import { HandoffDialog } from "./HandoffDialog";
 import { SideChatPanel, closeFrontSideThread, openSideChat, sideChatEmptied, sideChatFocused, sideChatRequested } from "./SideChat";
 import { CHAT_MIN, DOCK_MIN, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, sidePlace } from "./side-chat";
 type Dock = "files" | "diff" | "context" | "browser" | "running";
@@ -427,11 +428,21 @@ export function App() {
     if (state.panel === "files" || state.panel === "diff")
       openDock(state.panel);
   });
+  /** Whether the open chat can be asked aside; a new one, once it is there. */
+  const sideOffered = () => app.composerCapabilities().btw;
   /** Brings the open chat's side chat on screen, its box focused; `fresh` starts another thread. */
   function openSide(fresh = false) {
     if (!state.connection) return;
     if (!state.selected) {
       app.notify(t("Send a first message, then ask side questions with /btw."));
+      return;
+    }
+    if (!sideOffered()) {
+      app.notify(
+        t("Side questions are not available in {engine} chats.", {
+          engine: app.engineForThread(selected())?.name ?? selected()!.provider,
+        }),
+      );
       return;
     }
     void openSideChat({ connection: state.connection.id, chat: state.selected, fresh });
@@ -800,12 +811,14 @@ export function App() {
     const actions: SearchEntry[] = [
       {key:"browser",group:"Project panels",name:t("Open browser"),keywords:"web website Chromium tabs",icon:"web",hint:hint("browser", "Mod+Shift+B"),disabled:!connected||!browserHere(),action:()=>openDock("browser")},
       {key:"pick",group:"Project panels",name:t("Select part of the page"),keywords:"pick an element inspect select element page point browser chip",icon:"pick",hint:hint("pick"),disabled:!connected||!browserHere(),action:pickElement},
-      {key:"conversation:side-chat",group:"Project panels",name:t("Open side chat"),keywords:"btw side question aside ask thread",icon:"side-chat",hint:hint("sideChat", "Mod+Shift+J"),disabled:!connected||!state.selected,action:()=>openSide()},
-      {key:"side-chat-new",group:"Project panels",name:t("New side chat"),keywords:"btw side question aside ask thread another",icon:"side-chat",disabled:!connected||!state.selected,action:()=>openSide(true)},
+      ...(sideOffered() ? [
+        {key:"conversation:side-chat",group:"Project panels",name:t("Open side chat"),keywords:"btw side question aside ask thread",icon:"side-chat",hint:hint("sideChat", "Mod+Shift+J"),disabled:!connected||!state.selected,action:()=>openSide()},
+        {key:"side-chat-new",group:"Project panels",name:t("New side chat"),keywords:"btw side question aside ask thread another",icon:"side-chat",disabled:!connected||!state.selected,action:()=>openSide(true)},
+      ] satisfies SearchEntry[] : []),
       {key:"memory",group:"Chat actions",name:t("Manage memory"),keywords:"project memory index",icon:"layers",disabled:!connected,action:()=>set("memoryOpen",true)},
       // One entry for each mode the chat is not in: Yolo only where the
       // server offers it.
-      ...offeredModes(app.yoloOffered(), app.approvalMode())
+      ...chatModes(app.yoloOffered(), app.approvalMode(), app.composerCapabilities().approvalModes)
         .filter((mode) => mode !== app.approvalMode())
         .map(
           (mode): SearchEntry => ({
@@ -1788,7 +1801,7 @@ export function App() {
                 >
                   <h2>{t("Your tools, alongside chat")}</h2>
                   <p>{t("Open what you need without leaving the chat.")}</p>
-                  <For each={panelChoices.filter((item) => item.shortcut !== "browser" || browserHere())}>
+                  <For each={panelChoices.filter((item) => item.shortcut === "browser" ? browserHere() : item.shortcut !== "sideChat" || sideOffered())}>
                     {(item) => (
                       <button
                         onClick={() =>
@@ -1873,6 +1886,7 @@ export function App() {
       <Show when={state.settings}>
         <Settings />
       </Show>
+      <HandoffDialog />
       <Show when={state.memoryOpen && state.connection}>
         <MemoryDialog close={()=>set("memoryOpen",false)} />
       </Show>

@@ -5,8 +5,11 @@ import {
   autoApproval,
   approveAndEnable,
   canAutoApprove,
+  chatModes,
   createAutoApprover,
+  cycleMode,
   describeAlwaysRule,
+  engineModeHint,
   localApprovalMode,
   modeCopy,
   MODES,
@@ -403,4 +406,30 @@ test("new chats start in the mode chosen for them here, else in the server's def
   // A Yolo chosen here counts only where the server offers it.
   assert.equal(newChatMode({ a: { "*": "yolo" } }, "a", "review", false), "review");
   assert.equal(newChatMode({ a: { "*": "yolo" } }, "a", undefined, false), "auto");
+});
+
+test("a chat on an engine offers and cycles only the modes the engine can work in", () => {
+  assert.deepEqual(chatModes(true, "auto", ["review", "yolo"]), ["review", "yolo"]);
+  assert.deepEqual(chatModes(false, "auto", ["review", "auto", "yolo"]), ["review", "auto"]);
+  assert.deepEqual(chatModes(true, "review", ["yolo"]), ["yolo"]);
+  // From a mode the engine does not have, the key goes to the first it has.
+  assert.equal(cycleMode("auto", ["review", "yolo"]), "review");
+  assert.equal(cycleMode("review", ["review", "yolo"]), "yolo");
+  assert.equal(cycleMode("yolo", ["review", "yolo"]), "review");
+  assert.equal(cycleMode("yolo", ["yolo"]), "yolo");
+  assert.equal(cycleMode("review", []), "review");
+  // Over every mode it goes round as Pengby's own chats do.
+  for (const mode of MODES)
+    for (const yolo of [true, false])
+      if (yolo || mode !== "yolo") assert.equal(cycleMode(mode, chatModes(yolo, mode, MODES)), nextMode(mode, yolo));
+});
+
+test("the pill says who decides what is asked, what Pengby can check, and a mode set for the engine", () => {
+  const t = (key: string, values: Record<string, string> = {}) =>
+    key.replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
+  const lines = (mode: Mode, engine: Parameters<typeof engineModeHint>[1]) => engineModeHint(mode, engine, t).split("\n");
+  assert.equal(lines("review", { name: "Codex", boundary: false }).length, 1);
+  assert.match(lines("yolo", { name: "Codex", boundary: false })[0], /^Yolo: .*Codex/);
+  assert.match(lines("auto", { name: "Kiro", boundary: true })[1], /^Pengby checks the requests Kiro sends/);
+  assert.match(lines("auto", { name: "Kiro", boundary: true, fixed: "Ask" })[2], /Ask mode in every chat/);
 });

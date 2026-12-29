@@ -6,6 +6,7 @@ import {
   agentTaskError,
   agentTaskStatus,
   agentTaskActiveTurn,
+  engineRun,
 } from "../src/renderer/agent-tasks";
 const item = (sequence: number, data: ItemData, turnId = "turn"): Item => ({
   id: `item-${sequence}`,
@@ -239,4 +240,47 @@ test("a delegation keeps its first result, and a call made again under its key s
     ...agentTasks([item(1, call), item(2, stored), item(3, call), item(4, late)]).values(),
   ][0];
   assert.equal(agentTaskStatus(again), "completed");
+});
+
+const delegation = {
+  type: "tool_call",
+  call_id: "hand",
+  name: "delegate_harness",
+  arguments: { engine: "claude-work", engineName: "Claude at work", prompt: "Fix the parser", description: "Fix the parser" },
+} as const;
+const delegated = (metadata: Record<string, unknown>, is_error = false) =>
+  ({ type: "tool_result", call_id: "hand", name: "delegate_harness", output: "Done.", is_error, metadata }) as unknown as ItemData;
+
+test("work handed to an external engine is a task that says who does it and how far it is", () => {
+  const [open] = agentTasks([item(1, delegation), item(2, { ...link, call_id: "hand" })]).values();
+  assert.deepEqual(engineRun(open), {
+    id: "claude-work",
+    name: "Claude at work",
+    steps: undefined,
+    step: "",
+    durationMs: undefined,
+    childThreadId: "",
+  });
+  const live = { state: "running", steps: 3, currentStep: "Editing parser.rs", engineId: "claude-work" } as never;
+  assert.equal(engineRun(open, live)?.step, "Editing parser.rs");
+  assert.equal(engineRun(open, live)?.steps, 3);
+  assert.equal(agentTaskStatus(open, live), "running");
+});
+
+test("a finished hand-over keeps its steps, its time and how it ended", () => {
+  const ended = (metadata: Record<string, unknown>, is_error = false) =>
+    [...agentTasks([item(1, delegation), item(2, delegated(metadata, is_error))]).values()][0];
+  const done = ended({ state: "completed", steps: 7, durationMs: 62_000, childThreadId: "child", engineName: "Claude Code" });
+  assert.equal(agentTaskStatus(done), "completed");
+  assert.deepEqual(
+    [engineRun(done)?.name, engineRun(done)?.steps, engineRun(done)?.durationMs, engineRun(done)?.childThreadId],
+    ["Claude Code", 7, 62_000, "child"],
+  );
+  assert.equal(agentTaskStatus(ended({ state: "interrupted", stopped: true }, true)), "stopped");
+  assert.equal(agentTaskStatus(ended({ state: "failed" }, true)), "failed");
+});
+
+test("a task of Pengby's own agents has no engine", () => {
+  const [own] = agentTasks([item(1, call), item(2, link)]).values();
+  assert.equal(engineRun(own), undefined);
 });

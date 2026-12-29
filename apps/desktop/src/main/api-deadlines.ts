@@ -2,6 +2,12 @@ import { ApiError, TransportError } from "@haarness/sdk";
 import { COMPACTION_WAIT_MS } from "../shared";
 import { compareVersions } from "../updates";
 
+/** Asking an engine about itself starts its program, which may first check
+ * for an update or wait on its own service. */
+const ENGINE_CHECK_MS = 90_000;
+/** Adding an engine from the registry downloads it. */
+const ENGINE_INSTALL_MS = 10 * 60_000;
+
 /**
  * Server calls that may take longer than the client's own 30 s (45 s
  * through a relay), with the argument that holds their request options. A
@@ -11,6 +17,10 @@ import { compareVersions } from "../updates";
  */
 const DEADLINES: Record<string, { options: number; timeoutMs: number }> = {
   compact: { options: 2, timeoutMs: COMPACTION_WAIT_MS },
+  probeEngine: { options: 2, timeoutMs: ENGINE_CHECK_MS },
+  engineRegistry: { options: 1, timeoutMs: ENGINE_CHECK_MS },
+  installEngine: { options: 2, timeoutMs: ENGINE_INSTALL_MS },
+  handoffThread: { options: 2, timeoutMs: ENGINE_CHECK_MS },
 };
 
 /** `args` for `method`, with its longer deadline when it has one. */

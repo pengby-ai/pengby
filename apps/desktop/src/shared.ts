@@ -390,6 +390,8 @@ export interface Bridge {
     listing: DirectoryListing;
   }>;
   windowAction(action: string): Promise<void>;
+  /** This copy's own `pengby` program, to run in a terminal of this computer. */
+  program(): Promise<string>;
   boot(): Promise<{
     preferences: Preferences;
     recent: Recent[];

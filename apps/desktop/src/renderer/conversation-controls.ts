@@ -2,6 +2,7 @@ import { createEffect, createSignal } from "solid-js";
 import { formatNumber, t } from "./i18n";
 import type { Item, Thread } from "@haarness/sdk";
 import { useApp } from "./state";
+import { confirm } from "./ui";
 import { lastUserMessage, unrestoredFiles } from "./conversation-history";
 import { shortcutLabel, type SearchEntry } from "./search";
 import { CHAT_CHANGED, isCompactionCut, stoppedOnPurpose, watchCompaction } from "./compaction-wait";
@@ -59,6 +60,17 @@ export function createConversationControls(props: {
     const id = app.state.selected;
     const connection = app.state.connection!.id;
     const key = owner();
+    // An engine that cannot step back forgets the chat with the turn: said
+    // before, since Redo brings the messages back and not its session.
+    if (action === "undo" && !app.capabilitiesForThread(thread()).rollbackConversation) {
+      const engine = app.engineForThread(thread())?.name ?? thread()!.provider;
+      const agreed = await confirm(
+        t("Undo the last turn?"),
+        t("Restores your files and starts a fresh {engine} session on your next message.", { engine }),
+        { submit: t("Undo last turn") },
+      );
+      if (!agreed || owner() !== key || disabled(action)) return;
+    }
     const before = [...app.state.items];
     const started = Date.now();
     const compaction =
@@ -131,6 +143,8 @@ export function createConversationControls(props: {
       setPending((values) => values.filter((value) => value !== key));
     }
   }
+  const offered = () =>
+    historyCommands.filter((command) => command.name !== "compact" || app.capabilitiesForThread(thread()).compact);
   app.registerSearch("conversation-history", (): SearchEntry[] =>
     !thread()
       ? []
@@ -144,7 +158,7 @@ export function createConversationControls(props: {
             action: props.openFind,
           },
           ...(!thread()!.isSubagent
-            ? historyCommands.map((command) => ({
+            ? offered().map((command) => ({
                 key: "conversation:" + command.name,
                 group: "Chat actions",
                 name:

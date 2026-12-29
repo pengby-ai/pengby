@@ -1,6 +1,6 @@
 export const settingsSections = [
   ["Application", ["general", "browser", "computer", "shortcuts", "servers", "projects", "profiles"]],
-  ["Intelligence", ["providers", "models", "agents", "commands", "skills"]],
+  ["Intelligence", ["providers", "engines", "models", "agents", "commands", "skills"]],
   [
     "Capabilities",
     ["marketplace", "tools", "mcp", "plugins", "extensions", "hooks", "schedules"],
@@ -15,6 +15,7 @@ export const settingsTitles: Record<string, string> = {
   servers: "Servers",
   projects: "Projects",
   providers: "Providers",
+  engines: "Engines",
   models: "Models",
   agents: "Agents",
   commands: "Commands",
@@ -39,6 +40,8 @@ export const settingsKeywords: Record<string, string> = {
   projects: "folders workspace directory configuration forget open",
   providers:
     "authentication login logout api key credentials openai anthropic google gateway",
+  engines:
+    "external engine coding agent cli acp registry claude code codex antigravity opencode copilot cursor gemini subscription account handoff delegate mention",
   models: "model context reasoning capabilities llm",
   agents: "agent profile instructions prompt permissions enable disable",
   commands: "slash custom prompt template command",
@@ -56,6 +59,7 @@ export const settingsKeywords: Record<string, string> = {
 // Targets use the same visible names as Settings rows, not DOM order.
 export const settingsControls = [
   ["providers", "Connect a provider", "sign in login chatgpt openai anthropic gemini api key credential"],
+  ["engines", "Add engine", "external coding agent account acp registry command install claude code codex"],
   ["projects", "Current working folder", "directory path current project server refresh"],
   ["browser", "Agent browser control", "enable disable browser automation agent access"],
   ["browser", "Browser settings scope", "global project inherit override defaults"],
@@ -125,6 +129,9 @@ export const macOnlyControls: ReadonlySet<string> = new Set([
 ]);
 /** Sections Settings lists on macOS only. */
 export const macOnlySections: ReadonlySet<string> = new Set(["computer"]);
+/** Sections Settings lists only where the server has what they set, by the
+ * capability that says so. */
+export const serverSections: Readonly<Record<string, string>> = { engines: "engines.v1" };
 /** Rows Settings shows only for a copy that updates itself and restarts. */
 export const selfUpdateControls: ReadonlySet<string> = new Set(["Download updates automatically"]);
 export const shortcutTitles: Record<string, string> = {

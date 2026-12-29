@@ -206,3 +206,22 @@ export const paceSpeed = (tokensPerSecond: number, locale: string) =>
     minimumFractionDigits: paceDigits(tokensPerSecond),
     maximumFractionDigits: paceDigits(tokensPerSecond),
   }).format(tokensPerSecond);
+
+/** What a chat's requests cost apart from those a subscription covers, whose
+ * reported price nobody pays: the dollars of the others (undefined when none
+ * has a price), and how many the plan covered. */
+export function billedUsage(items: readonly Item[]) {
+  let cost: number | undefined;
+  let subscription = 0;
+  let metered = 0;
+  for (const { data } of items) {
+    if (data.type !== "usage") continue;
+    if (data.billing_kind === "subscription") {
+      subscription++;
+      continue;
+    }
+    metered++;
+    if (data.cost_usd != null) cost = (cost ?? 0) + data.cost_usd;
+  }
+  return { cost, subscription, metered };
+}

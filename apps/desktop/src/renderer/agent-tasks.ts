@@ -17,7 +17,19 @@ export interface TaskProgress {
   state: string;
   toolCalls?: number;
   lastTool?: string | null;
+  startedAt?: string | null;
+  /** Work an external engine does also says which, and how far it is. */
+  engineId?: string;
+  engineName?: string;
+  steps?: number;
+  /** What it is doing, in its own words. */
+  currentStep?: string | null;
+  durationMs?: number | null;
 }
+/** The tools whose calls hand work to another agent: Pengby's own, and the
+ * one for external engines. */
+export const DELEGATE_ENGINE = "delegate_harness";
+export const isDelegation = (name: string) => name === "task" || name === DELEGATE_ENGINE;
 export const taskKey = (turn: string | null | undefined, call: string) =>
   `${turn ?? ""}:${call}`;
 
@@ -32,7 +44,7 @@ export function agentTasks(items: Item[]) {
     if (
       !(
         (data.type === "tool_call" || data.type === "tool_result") &&
-        data.name === "task"
+        isDelegation(data.name)
       ) &&
       data.type !== "task_link" &&
       data.type !== "task_state"
@@ -88,15 +100,39 @@ export function agentTaskError(task: AgentTask) {
  * words written for the parent model, or a person's Stop reached it before
  * it began. */
 const stopped = (result: Data<"tool_result">) => {
-  const metadata = result.metadata;
+  const metadata = record(result.metadata);
   return (
     result.output.trim() === "operation cancelled" ||
-    (typeof metadata === "object" &&
-      metadata !== null &&
-      !Array.isArray(metadata) &&
-      metadata.unfinished === true)
+    metadata?.unfinished === true ||
+    metadata?.stopped === true
   );
 };
+const record = (value: unknown) =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+/** Who does an engine's delegation, how many steps it took and how long,
+ * from its result once there is one, else from its live report and its call.
+ * Undefined for a task of Pengby's own agents. */
+export function engineRun(task: AgentTask, progress?: TaskProgress) {
+  if (task.call?.name !== DELEGATE_ENGINE && task.result?.name !== DELEGATE_ENGINE && !progress?.engineId) return;
+  const args = record(task.call?.arguments);
+  const settled = record(task.result?.metadata);
+  const text = (...values: unknown[]) =>
+    values.find((value): value is string => typeof value === "string" && !!value.trim())?.trim() ?? "";
+  const number = (...values: unknown[]) =>
+    values.find((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const id = text(settled?.engineId, progress?.engineId, args?.engine);
+  return {
+    id,
+    name: text(settled?.engineName, progress?.engineName, args?.engineName, id),
+    steps: number(settled?.steps, progress?.steps),
+    step: text(progress?.currentStep),
+    durationMs: number(settled?.durationMs, progress?.durationMs),
+    childThreadId: text(settled?.childThreadId, progress?.childThreadId),
+  };
+}
 
 export function agentTaskStatus(task: AgentTask, progress?: TaskProgress) {
   const checkpoint = task.checkpoint?.state;
@@ -114,6 +150,9 @@ export function agentTaskStatus(task: AgentTask, progress?: TaskProgress) {
   if (result?.is_error) return stopped(result) ? "stopped" : "failed";
   const envelope = result?.output.match(/^<task\b[^>]*\bstate="([^"]+)"/)?.[1];
   if (terminal(envelope)) return terminal(envelope)!;
+  // An engine's delegation has no envelope: its result says how it ended.
+  const settled = record(result?.metadata)?.state;
+  if (result && typeof settled === "string" && terminal(settled)) return terminal(settled)!;
   if (progress?.state === "waiting_permission") return "approval";
   if (checkpoint === "background" || envelope === "running")
     return "background";

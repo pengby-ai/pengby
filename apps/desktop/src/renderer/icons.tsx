@@ -23,6 +23,7 @@ import ArchiveRestore from "lucide-solid/icons/archive-restore";
 import ArrowDown from "lucide-solid/icons/arrow-down";
 import ArrowLeft from "lucide-solid/icons/arrow-left";
 import ArrowRight from "lucide-solid/icons/arrow-right";
+import ArrowRightLeft from "lucide-solid/icons/arrow-right-left";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import ArrowUpRight from "lucide-solid/icons/arrow-up-right";
 import BookOpen from "lucide-solid/icons/book-open";
@@ -144,6 +145,8 @@ const catalog = {
   "file-new": FilePlus,
   branch: GitBranch,
   fork: Split,
+  /** A chat that went on with another engine. */
+  handoff: ArrowRightLeft,
   pin: Pin,
   unpin: PinOff,
   section: List,

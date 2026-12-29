@@ -96,7 +96,7 @@
 .mention-options [role="option"].highlighted {
   background: var(--selected);
 }
-.mention-options [role="option"] > span {
+.mention-options [role="option"] > span:not(.engine-mark) {
   flex: 1;
   min-width: 0;
 }
