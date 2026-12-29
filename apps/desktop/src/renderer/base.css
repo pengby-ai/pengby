@@ -450,9 +450,6 @@ html[dir="rtl"] :is(pre, code, .cm-editor, .xterm) {
   /* The drawing is authored at font-size 76 in a box 96 tall, so this is the
      box expressed against the size it is drawn for. */
   height: 1.263em;
-  /* The mark stands in from the box's edge, so the leading edge is pulled back
-     to keep the wordmark optically flush with whatever sits under it. */
-  margin-inline-start: -0.24em;
   direction: ltr;
   /* The box fits the macOS system face. Where the stack falls back to a wider
      one (DejaVu Sans on most Linux systems), the word runs past the box

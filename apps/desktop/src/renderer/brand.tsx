@@ -23,13 +23,14 @@ const COLLAR =
 const MONO_LOWER =
   "M 14.4 48.2 C 21.8 52.6, 42.2 52.6, 49.6 48.2 C 51.4 50.8, 52.4 54.0, 52.6 56.6 C 52.7 57.6, 51.8 58.4, 50.7 58.4 L 45.8 58.4 C 44.8 53.6, 40.4 51.2, 32.0 51.2 C 23.6 51.2, 19.2 53.6, 18.2 58.4 L 13.3 58.4 C 12.2 58.4, 11.3 57.6, 11.4 56.6 C 11.6 54.0, 12.6 50.8, 14.4 48.2 Z";
 
-/** The square Pengby mark inheriting `currentColor`. */
+/** The square Pengby mark inheriting `currentColor`. Its box is cropped to the
+ * drawing and centred on it, so it lines up with text beside it. */
 export function Mark(props: { class?: string; collarColor?: string; label?: string }) {
   const maskId = "mark-" + createUniqueId();
   return (
     <svg
       class={"brand-mark" + (props.class ? " " + props.class : "")}
-      viewBox="0 0 64 64"
+      viewBox="6 8.5 52 52"
       fill="currentColor"
       role={props.label ? "img" : undefined}
       aria-label={props.label}
@@ -60,13 +61,13 @@ const STACK =
 /** The mark beside the name, which is live text in the interface face: the
  * system fonts it uses are not redistributable as outlines. The box is 96 tall
  * around type set at 76, so the drawing scales off the element's own
- * font-size. */
+ * font-size. The mark is centred on the capital's middle. */
 export function Wordmark(props: { class?: string; accentCollar?: boolean }) {
   const maskId = "wordmark-" + createUniqueId();
   return (
     <svg
       class={"brand-wordmark" + (props.class ? " " + props.class : "")}
-      viewBox="0 0 398 96"
+      viewBox="0 0 348 96"
       fill="currentColor"
       role="img"
       aria-label="Pengby"
@@ -82,13 +83,13 @@ export function Wordmark(props: { class?: string; accentCollar?: boolean }) {
           <path d={BEAK} fill="#fff" stroke="#fff" stroke-width="1.0" stroke-linejoin="round" />
         </mask>
       </defs>
-      <g transform="translate(2 2) scale(1.44)">
+      <g transform="translate(-19.5 -17) scale(1.8)">
         <path d={MONO_UPPER} mask={`url(#${maskId})`} />
         <path d={MONO_LOWER} />
         <path d={COLLAR} fill={props.accentCollar ? "#DF7336" : "currentColor"} />
       </g>
       <text
-        x="104"
+        x="85"
         y="72"
         font-family={STACK}
         font-size="76"

@@ -345,6 +345,9 @@ def build_svgs() -> dict[str, str]:
     )
 
     # 7. Wordmarks & Horizontal Lockups
+    # The penguin is 86 units tall and centred on the capital's middle (y 45), its feet on the line the g and y reach
+    # down to. It starts at the box's left edge and stands 14 to 18 units from the P. The type stays at y=72, size 76:
+    # the apps align other text to that baseline. The box is wide enough for the faces the stack falls back to.
     font_stack = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif'
     for suffix, text_fill, mark_markup in [
         ("", "#FFFFFF", full_color_penguin_group(hood_top="#343740", hood_bot="#22242B", bleed_body=False, grad_id="hgLockD")),
@@ -357,9 +360,9 @@ def build_svgs() -> dict[str, str]:
             f'</svg>'
         )
         svgs[f"lockup{suffix}.svg"] = (
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 398 96" width="398" height="96" fill="none">'
-            f'<g transform="translate(2 2) scale(1.44)">{mark_markup}</g>'
-            f'<text x="104" y="72" font-family=\'{font_stack}\' font-size="76" font-weight="600" letter-spacing="-2.4" fill="{text_fill}">Pengby</text>'
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 348 96" width="348" height="96" fill="none">'
+            f'<g transform="translate(-19.5 -17) scale(1.8)">{mark_markup}</g>'
+            f'<text x="85" y="72" font-family=\'{font_stack}\' font-size="76" font-weight="600" letter-spacing="-2.4" fill="{text_fill}">Pengby</text>'
             f'</svg>'
         )
 
@@ -478,7 +481,7 @@ def main() -> None:
     render_svg(svgs["app-icon-ios-tinted.svg"], 1024, 1024).convert("RGB").save(PNG_DIR / "ios-AppIcon-tinted-1024.png")
     render_svg(svgs["mark.svg"], 512, 512).save(PNG_DIR / "mark-512.png")
     render_svg(svgs["wordmark.svg"], 1200, 354).save(PNG_DIR / "wordmark-1200.png")
-    render_svg(svgs["lockup.svg"], 1600, 386).save(PNG_DIR / "lockup-1600.png")
+    render_svg(svgs["lockup.svg"], 1600, 441).save(PNG_DIR / "lockup-1600.png")
     render_svg(svgs["og-image.svg"], 1200, 630).convert("RGB").save(PNG_DIR / "og-image.png")
 
     base_icon = render_svg(svgs["app-icon.svg"], 256, 256)
@@ -504,13 +507,13 @@ def main() -> None:
         draw.text((x + 10, 280), label, fill=(40, 38, 36, 255))
 
     draw.rounded_rectangle((50, 330, 700, 520), radius=18, fill=(17, 18, 22, 255))
-    lock_dark = render_svg(svgs["lockup.svg"], 535, 129)
-    sheet.alpha_composite(lock_dark, (108, 360))
+    lock_dark = render_svg(svgs["lockup.svg"], 468, 129)
+    sheet.alpha_composite(lock_dark, (141, 360))
     draw.text((65, 495), "Dark Lockup (SVG)", fill=(160, 156, 150, 255))
 
     draw.rounded_rectangle((730, 330, 1390, 520), radius=18, fill=(255, 253, 249, 255), outline=(220, 214, 206, 255))
-    lock_light = render_svg(svgs["lockup-light.svg"], 535, 129)
-    sheet.alpha_composite(lock_light, (788, 360))
+    lock_light = render_svg(svgs["lockup-light.svg"], 468, 129)
+    sheet.alpha_composite(lock_light, (826, 360))
     draw.text((745, 495), "Light Lockup (SVG)", fill=(80, 76, 72, 255))
 
     draw.rounded_rectangle((50, 555, 690, 1005), radius=18, fill=(255, 255, 255, 255), outline=(220, 214, 206, 255))
