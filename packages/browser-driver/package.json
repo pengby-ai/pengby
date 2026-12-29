@@ -1,6 +1,6 @@
 {
   "name": "@haarness/browser-driver",
-  "version": "0.1.29",
+  "version": "0.1.30",
   "private": true,
   "description": "Chromium page driver shared by Pengby Desktop and Pengby for Chrome",
   "author": "Pengby",
