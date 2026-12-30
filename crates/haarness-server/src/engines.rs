@@ -380,6 +380,7 @@ impl EngineHub {
             direct: info.direct_enabled,
             delegate: info.delegate_enabled,
             auto_delegate: info.auto_delegate,
+            plans: engine.plans(),
         }
     }
 

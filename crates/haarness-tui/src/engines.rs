@@ -79,6 +79,8 @@ struct Switch {
     name: String,
     provider: Option<String>,
     model: Option<String>,
+    /// The agent to go on with there; none leaves it to the server.
+    agent: Option<String>,
 }
 
 /// The external engine `thread` runs on, by id; none for Pengby itself.
@@ -432,11 +434,118 @@ impl App {
 
     /// Whether agent `id` can answer in the open chat.
     pub(crate) fn agent_answers_here(&self, id: &str) -> bool {
-        engine_of(&self.thread).is_none()
+        let here = engine_of(&self.thread);
+        if let Some(theirs) = self.agent_engine(id) {
+            // The chat's own agent stays when the chat moves to another
+            // account of its engine.
+            return here == Some(theirs)
+                || self.thread.agent == id
+                    && self.engine(theirs).zip(self.chat_engine()).is_some_and(
+                        |(theirs, here)| theirs.continuation_group == here.continuation_group,
+                    );
+        }
+        here.is_none()
             || self.capabilities().custom_agents
             || self
                 .chat_engine()
                 .is_some_and(|engine| takes_agent(engine, id))
+    }
+
+    /// The external engine agent `id` is set to run on, by id; none for an
+    /// agent of Pengby's own.
+    pub(crate) fn agent_engine(&self, id: &str) -> Option<&str> {
+        self.agents
+            .iter()
+            .find(|agent| agent.id == id)?
+            .external_engine()
+    }
+
+    /// Whether agent `id` can be chosen in the open chat: it answers here, or
+    /// brings the chat to the engine it runs on.
+    pub(crate) fn offers_agent(&self, id: &str) -> bool {
+        self.agent_answers_here(id) || self.agent_engine(id).is_some()
+    }
+
+    /// The name of the engine agent `id` runs on, and why no chat can run
+    /// there now, in a word or two.
+    pub(crate) fn agent_engine_label(&self, id: &str) -> Option<String> {
+        let id = self.agent_engine(id)?;
+        let Some(engine) = self.engine(id) else {
+            let engine = spelled_out(id);
+            return Some(
+                self.language
+                    .format("{engine} (not available)", &[("engine", &engine)]),
+            );
+        };
+        let name = spelled_out(&engine.name);
+        Some(if !engine.enabled {
+            self.language.format("{engine} (off)", &[("engine", &name)])
+        } else if !engine.available {
+            self.language
+                .format("{engine} (not found)", &[("engine", &name)])
+        } else {
+            name
+        })
+    }
+
+    /// What a list says beside an agent: its engine, then what it is for.
+    pub(crate) fn agent_detail(&self, agent: &haarness_protocol::AgentProfile) -> String {
+        match self.agent_engine_label(&agent.id) {
+            Some(engine) if agent.description.trim().is_empty() => engine,
+            Some(engine) => format!("{engine} · {}", agent.description),
+            None => agent.description.clone(),
+        }
+    }
+
+    /// Whether the open chat can hand work to agent `id` with `@`: an agent
+    /// on another engine only where that engine takes work.
+    pub(crate) fn delegates_to_agent(&self, id: &str) -> bool {
+        match self.agent_engine(id) {
+            Some(engine) => self.delegate_engines().any(|able| able.id == engine),
+            None => true,
+        }
+    }
+
+    /// Take the open chat to the engine agent `id` runs on, as that agent: a
+    /// new chat starts over there, and one with messages is handed over once
+    /// the person says how.
+    pub(crate) async fn go_to_agent(&mut self, id: &str, client: &ApiClient) -> Result<()> {
+        let Some(theirs) = self.agent_engine(id).map(str::to_owned) else {
+            return Ok(());
+        };
+        let known = self.engine(&theirs).cloned();
+        let name = known.as_ref().map_or(&theirs, |engine| &engine.name);
+        let name = spelled_out(name);
+        let about = [("agent", id), ("engine", name.as_str())];
+        let refusal = match &known {
+            None => {
+                Some("Agent \"{agent}\" runs on {engine}, which is not available on this server.")
+            }
+            Some(engine) if !engine.enabled => Some(
+                "Agent \"{agent}\" runs on {engine}, which is switched off. Turn it on in /engines.",
+            ),
+            Some(engine) if !engine.available => {
+                Some("Agent \"{agent}\" runs on {engine}, which was not found on this computer.")
+            }
+            Some(engine) if !engine.direct_enabled => Some(
+                "Agent \"{agent}\" runs on {engine}, which is not set to run chats. Allow that in /engines.",
+            ),
+            Some(_) => None,
+        };
+        if let Some(refusal) = refusal {
+            self.notice = self.language.format(refusal, &about);
+            return Ok(());
+        }
+        let Some(engine) = known else { return Ok(()) };
+        let switch = Switch {
+            thread: self.thread.id,
+            target: engine_ref(&engine),
+            name,
+            provider: None,
+            model: None,
+            agent: Some(id.to_owned()),
+        };
+        self.change_engine(switch, client).await
     }
 
     /// Said where Pengby's agents are asked for and the engine has none.
@@ -475,7 +584,7 @@ impl App {
             || self
                 .agents
                 .iter()
-                .any(|agent| agent.selectable() && self.agent_answers_here(&agent.id))
+                .any(|agent| agent.selectable() && self.offers_agent(&agent.id))
     }
 
     /// The approval mode after `mode` that the open chat's engine works
@@ -780,7 +889,7 @@ impl App {
         let Some(engine) = self.first_engine().map(engine_ref) else {
             return Ok(false);
         };
-        self.open_chat_on(engine, None, None, client).await?;
+        self.open_chat_on(engine, None, None, None, client).await?;
         Ok(true)
     }
 
@@ -1038,6 +1147,7 @@ impl App {
             name: spelled_out(&engine.name),
             provider: None,
             model: (model != ENGINE_CHOICE).then(|| model.to_owned()),
+            agent: None,
         };
         self.change_engine(switch, client).await
     }
@@ -1056,6 +1166,7 @@ impl App {
             name: self.language.text("Pengby").to_owned(),
             provider: Some(provider.to_owned()),
             model: Some(model.to_owned()),
+            agent: None,
         };
         self.change_engine(switch, client).await
     }
@@ -1067,8 +1178,14 @@ impl App {
 
     async fn change_engine(&mut self, switch: Switch, client: &ApiClient) -> Result<()> {
         if self.is_new_chat() {
-            self.open_chat_on(switch.target, switch.provider, switch.model, client)
-                .await?;
+            self.open_chat_on(
+                switch.target,
+                switch.provider,
+                switch.model,
+                switch.agent,
+                client,
+            )
+            .await?;
             self.say_model();
             return Ok(());
         }
@@ -1166,6 +1283,7 @@ impl App {
             target_engine: switch.target,
             target_model: switch.model,
             target_provider: switch.provider,
+            target_agent: switch.agent,
             mode,
             title: None,
             instructions: None,
@@ -1285,6 +1403,7 @@ impl App {
             name: self.language.text("Pengby").to_owned(),
             provider: None,
             model: None,
+            agent: None,
         };
         self.change_engine(switch, client).await
     }

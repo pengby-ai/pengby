@@ -15,6 +15,12 @@ pub struct CustomAgent {
     pub mode: Option<String>,
     /// Pinned `provider/model` override.
     pub model: Option<String>,
+    /// Who runs the agent (`engine`), as its file says: another engine's id
+    /// or one of its names, or `native`. It only chooses: whether that engine
+    /// may work, and how, is the person's own settings alone.
+    pub engine: Option<String>,
+    /// Its file asks for planning only (`permissionMode: plan`).
+    pub plans_only: bool,
     /// Per-agent tool policy. `false` cannot be reopened by the caller.
     pub tools: HashMap<String, bool>,
     /// Ordered permission rules applied after user configuration.
@@ -77,6 +83,55 @@ impl CustomAgent {
         }
     }
 
+    /// The engine the agent is pinned to, unless that is Pengby's own. The
+    /// built-in agents are Pengby's however a file changes them, so a file
+    /// cannot move every new chat, or the naming of chats, elsewhere.
+    #[must_use]
+    pub fn external_engine(&self) -> Option<&str> {
+        self.engine
+            .as_deref()
+            .map(str::trim)
+            .filter(|engine| !engine.is_empty() && !names_native(engine))
+            .filter(|_| {
+                !crate::builtin_profiles()
+                    .iter()
+                    .any(|own| own.id == self.id)
+            })
+    }
+
+    /// Whether the agent's file asks for Pengby's own engine by name.
+    #[must_use]
+    pub fn wants_native(&self) -> bool {
+        self.engine.as_deref().is_some_and(names_native)
+    }
+
+    /// Whether the agent's file keeps it from changing files: it plans only,
+    /// or its tools or its rules leave out every way to edit.
+    #[must_use]
+    pub fn read_only(&self) -> bool {
+        let off = |tool: &str| crate::definitions::tool_override(&self.tools, tool) == Some(false);
+        self.plans_only
+            || off("edit") && off("write")
+            || crate::PermissionEngine::new(self.permissions.clone()).disables_tool("edit")
+    }
+
+    /// Add what this agent's rules forbid or ask about, and none of what they
+    /// allow: on another engine a file's word never answers for the person.
+    pub fn apply_limits(&self, engine: &mut crate::PermissionEngine) {
+        let limits = Self {
+            permissions: self
+                .permissions
+                .iter()
+                .filter(|rule| rule.decision != crate::PermissionDecision::Allow)
+                .cloned()
+                .collect(),
+            ceiling: self.ceiling.clone(),
+            project: self.project,
+            ..Self::default()
+        };
+        limits.apply_permissions(engine);
+    }
+
     /// The agent's instructions in chat `session`, working in `folder`: its
     /// prompt, then the skills it starts with, which name that chat and its
     /// folder where they say `${CLAUDE_SESSION_ID}` and
@@ -94,6 +149,13 @@ impl CustomAgent {
                 .replace(crate::definitions::PROJECT_PLACEHOLDER, folder)
         ))
     }
+}
+
+/// Whether an `engine` entry means Pengby's own agent.
+#[must_use]
+pub fn names_native(engine: &str) -> bool {
+    let engine = engine.trim();
+    engine.eq_ignore_ascii_case("native") || engine.eq_ignore_ascii_case("pengby")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

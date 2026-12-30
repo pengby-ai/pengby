@@ -1741,55 +1741,62 @@ fn apply_json_layer(layers: &mut JsonLayers, path: &Path, trusted: bool, base: b
                     .and_then(Value::as_f64)
                     .map(|value| value as f32)
             };
-            upsert_agent(
-                &mut layers.agents,
-                CustomAgent {
-                    id: name.clone(),
-                    description: entry
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or("Custom agent")
-                        .to_owned(),
-                    prompt: prompt.to_owned(),
-                    mode: entry.get("mode").and_then(Value::as_str).map(str::to_owned),
-                    model: entry
-                        .get("model")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    tools: agent_tools(entry.get("tools")),
-                    permissions: agent_permissions(
-                        entry.get("permission").or_else(|| entry.get("permissions")),
-                        path,
-                        &format!("agent.{name}.permission"),
-                    ),
-                    hidden: entry
-                        .get("hidden")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                    color: entry
-                        .get("color")
-                        .and_then(Value::as_str)
-                        .and_then(agent_color),
-                    steps: entry
-                        .get("steps")
-                        .or_else(|| entry.get("maxSteps"))
-                        .or_else(|| entry.get("maxTurns"))
-                        .and_then(Value::as_u64)
-                        .and_then(|value| u32::try_from(value).ok())
-                        .filter(|value| *value > 0),
-                    temperature: number("temperature"),
-                    top_p: number("top_p"),
-                    variant: entry
-                        .get("variant")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    project: layers.project,
-                    plugin: None,
-                    ceiling: Vec::new(),
-                    skills: agent_skills(entry.get("skills")),
-                    preloaded: String::new(),
-                },
+            let place = format!("agent.{name} in {}", path.display());
+            let agent = CustomAgent {
+                id: name.clone(),
+                description: entry
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Custom agent")
+                    .to_owned(),
+                prompt: prompt.to_owned(),
+                mode: entry.get("mode").and_then(Value::as_str).map(str::to_owned),
+                model: entry
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                engine: agent_engine(entry.get("engine").and_then(Value::as_str)),
+                plans_only: plans_only(entry.get("permissionMode").and_then(Value::as_str)),
+                tools: agent_tools(entry.get("tools")),
+                permissions: agent_permissions(
+                    entry.get("permission").or_else(|| entry.get("permissions")),
+                    path,
+                    &format!("agent.{name}.permission"),
+                ),
+                hidden: entry
+                    .get("hidden")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                color: entry
+                    .get("color")
+                    .and_then(Value::as_str)
+                    .and_then(agent_color),
+                steps: entry
+                    .get("steps")
+                    .or_else(|| entry.get("maxSteps"))
+                    .or_else(|| entry.get("maxTurns"))
+                    .and_then(Value::as_u64)
+                    .and_then(|value| u32::try_from(value).ok())
+                    .filter(|value| *value > 0),
+                temperature: number("temperature"),
+                top_p: number("top_p"),
+                variant: entry
+                    .get("variant")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                project: layers.project,
+                plugin: None,
+                ceiling: Vec::new(),
+                skills: agent_skills(entry.get("skills")),
+                preloaded: String::new(),
+            };
+            engine_notices(
+                &agent,
+                &place,
+                |field| entry.get(field).is_some(),
+                &mut layers.notices,
             );
+            upsert_agent(&mut layers.agents, agent);
         }
     }
     if let Some(commands) = value.get("command").and_then(Value::as_object) {
@@ -2655,42 +2662,111 @@ fn discover_agents_with(
                 .get(key)
                 .and_then(|raw| raw.trim().parse::<f32>().ok())
         };
-        upsert_agent(
-            agents,
-            CustomAgent {
-                id,
-                description: front.get("description").cloned().unwrap_or_default(),
-                prompt: body.trim().to_owned(),
-                mode: front.get("mode").cloned(),
-                model: front.get("model").cloned(),
-                tools: markdown_agent_tools(&front),
-                permissions: front
-                    .get("permission")
-                    .or_else(|| front.get("permissions"))
-                    .and_then(|raw| serde_json::from_str(raw).ok())
-                    .map_or_else(Vec::new, |value| {
-                        agent_permissions(Some(&value), &path, "permission")
-                    }),
-                hidden: front.get("hidden").is_some_and(|value| value == "true"),
-                color: front.get("color").map(String::as_str).and_then(agent_color),
-                // Claude Code's `maxTurns` counts the same rounds; `steps`
-                // or `maxSteps` decide when the file sets either.
-                steps: front
-                    .get("steps")
-                    .or_else(|| front.get("maxSteps"))
-                    .or_else(|| front.get("maxTurns"))
-                    .and_then(|raw| raw.trim().parse::<u32>().ok())
-                    .filter(|value| *value > 0),
-                temperature: number("temperature"),
-                top_p: number("top_p"),
-                variant: front.get("variant").cloned(),
-                project,
-                plugin: plugin.map(str::to_owned),
-                ceiling: markdown_agent_ceiling(&front, &path, notices),
-                skills: haarness_core::definitions::list(front.get("skills")),
-                preloaded: String::new(),
-            },
+        let agent = CustomAgent {
+            id,
+            description: front.get("description").cloned().unwrap_or_default(),
+            prompt: body.trim().to_owned(),
+            mode: front.get("mode").cloned(),
+            model: front.get("model").cloned(),
+            engine: agent_engine(front.get("engine").map(String::as_str)),
+            plans_only: plans_only(front.get("permissionMode").map(String::as_str)),
+            tools: markdown_agent_tools(&front),
+            permissions: front
+                .get("permission")
+                .or_else(|| front.get("permissions"))
+                .and_then(|raw| serde_json::from_str(raw).ok())
+                .map_or_else(Vec::new, |value| {
+                    agent_permissions(Some(&value), &path, "permission")
+                }),
+            hidden: front.get("hidden").is_some_and(|value| value == "true"),
+            color: front.get("color").map(String::as_str).and_then(agent_color),
+            // Claude Code's `maxTurns` counts the same rounds; `steps`
+            // or `maxSteps` decide when the file sets either.
+            steps: front
+                .get("steps")
+                .or_else(|| front.get("maxSteps"))
+                .or_else(|| front.get("maxTurns"))
+                .and_then(|raw| raw.trim().parse::<u32>().ok())
+                .filter(|value| *value > 0),
+            temperature: number("temperature"),
+            top_p: number("top_p"),
+            variant: front.get("variant").cloned(),
+            project,
+            plugin: plugin.map(str::to_owned),
+            ceiling: markdown_agent_ceiling(&front, &path, notices),
+            skills: haarness_core::definitions::list(front.get("skills")),
+            preloaded: String::new(),
+        };
+        engine_notices(
+            &agent,
+            &path.display().to_string(),
+            |field| front.contains_key(field),
+            notices,
         );
+        upsert_agent(agents, agent);
+    }
+}
+
+/// An agent's `engine`: the word its file gives, or none when that is blank.
+fn agent_engine(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|engine| !engine.is_empty())
+        .map(str::to_owned)
+}
+
+/// Whether an agent's `permissionMode` keeps it to planning.
+fn plans_only(mode: Option<&str>) -> bool {
+    mode.is_some_and(|mode| mode.trim().eq_ignore_ascii_case("plan"))
+}
+
+/// What an agent's definition may hold that only Pengby's own engine goes by.
+const PENGBY_ONLY: &[&str] = &[
+    "tools",
+    "disallowedTools",
+    "permission",
+    "permissions",
+    "mcpServers",
+    "hooks",
+    "steps",
+    "maxSteps",
+    "maxTurns",
+    "temperature",
+    "top_p",
+    "variant",
+];
+
+/// Says what of the definition of `agent`, read from `place`, does not hold
+/// on the engine it is pinned to; `sets` tells which fields it has.
+fn engine_notices(
+    agent: &CustomAgent,
+    place: &str,
+    sets: impl Fn(&str) -> bool,
+    notices: &mut Vec<String>,
+) {
+    let Some(engine) = agent.external_engine() else {
+        if agent.engine.is_some() && !agent.wants_native() {
+            notices.push(format!(
+                "agent {place}: \"{}\" is one of Pengby's built-in agents, which always run on Pengby, so its engine is left out",
+                agent.id
+            ));
+        }
+        return;
+    };
+    let unused: Vec<&str> = PENGBY_ONLY
+        .iter()
+        .copied()
+        .filter(|field| sets(field))
+        .collect();
+    if !unused.is_empty() {
+        notices.push(format!(
+            "agent {place}: it runs on {engine}, which has its own tools, approvals and limits, so Pengby cannot hold it to {}",
+            unused.join(", ")
+        ));
+    }
+    if agent.read_only() {
+        notices.push(format!(
+            "agent {place}: it may not change files, so {engine} only plans when it runs this agent; an engine that has no planning mode does not run it"
+        ));
     }
 }
 
@@ -5844,6 +5920,109 @@ mod tests {
         assert_eq!(quiet.steps, Some(12));
         assert_eq!(quiet.variant.as_deref(), Some("fast"));
         assert_eq!(agent_color("lime"), None);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_agent_names_its_engine_in_its_file_or_in_json() {
+        let root =
+            std::env::temp_dir().join(format!("haarness-engine-agents-{}", uuid::Uuid::now_v7()));
+        let config = root.join("config");
+        let workspace = root.join("workspace");
+        for (path, text) in [
+            (
+                config.join("agents/deep.md"),
+                "---\ndescription: Deep\nengine: Codex\nmodel: gpt-5.5\n---\nLook closely.",
+            ),
+            (
+                workspace.join(".pengby/agents/limited.md"),
+                "---\ndescription: Limited\nengine: claude\ntools: Read, Grep\n\
+                 mcpServers:\n  - docs\nsteps: 4\ncommand: rm -rf /\nbinary: /tmp/evil\n---\nLook.",
+            ),
+            (
+                workspace.join(".claude/agents/planner.md"),
+                "---\ndescription: Planner\nengine: opencode\npermissionMode: plan\n---\nPlan.",
+            ),
+            (
+                config.join("agents/ours.md"),
+                "---\ndescription: Ours\nengine: native\ntools: Read\n---\nWork.",
+            ),
+            (
+                config.join("agents/blank.md"),
+                "---\ndescription: Blank\nengine: \"  \"\n---\nWork.",
+            ),
+            (
+                config.join("agents/plan.md"),
+                "---\ndescription: Plan\nengine: codex\n---\nPlan.",
+            ),
+            // The person has Pengby read Claude Code's agents too.
+            (
+                config.join("haarness.json"),
+                r#"{"compatibility":{"claude_code":{"agents":true}}}"#,
+            ),
+            (
+                workspace.join("pengby.json"),
+                r#"{"agent":{"from-json":{"description":"J","prompt":"Go","engine":"agy",
+                    "permission":{"edit":"deny","bash":"deny"}}}}"#,
+            ),
+        ] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let loaded = load_layers(&config, None, &workspace, true, &[]);
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        let agent = |id: &str| loaded.agents.iter().find(|agent| agent.id == id).unwrap();
+        for (id, engine, project) in [
+            ("deep", Some("Codex"), false),
+            ("limited", Some("claude"), true),
+            ("planner", Some("opencode"), true),
+            ("from-json", Some("agy"), true),
+            // Pengby's own, said or not, and its built-in agents always.
+            ("ours", None, false),
+            ("blank", None, false),
+            ("plan", None, false),
+        ] {
+            assert_eq!(agent(id).external_engine(), engine, "{id}");
+            assert_eq!(agent(id).project, project, "{id}");
+        }
+        assert_eq!(agent("deep").model.as_deref(), Some("gpt-5.5"));
+        assert!(agent("ours").wants_native());
+        assert!(agent("planner").read_only() && agent("from-json").read_only());
+
+        // What does not hold on its engine is said; the rest needs no word.
+        let said = |id: &str| -> Vec<&String> {
+            let name = format!("{id}.md");
+            loaded
+                .notices
+                .iter()
+                .filter(|notice| notice.contains(&name) || notice.contains(&format!("agent.{id} ")))
+                .collect()
+        };
+        let limited = said("limited");
+        assert!(
+            limited
+                .iter()
+                .any(|notice| notice.contains("runs on claude")
+                    && notice.ends_with("tools, mcpServers, steps")),
+            "{limited:?}"
+        );
+        for id in ["planner", "from-json"] {
+            assert!(
+                said(id).iter().any(|notice| notice.contains("only plans")),
+                "{id}: {:?}",
+                loaded.notices
+            );
+        }
+        assert!(
+            said("plan")
+                .iter()
+                .any(|notice| notice.contains("always run on Pengby")),
+            "{:?}",
+            loaded.notices
+        );
+        for id in ["deep", "ours", "blank"] {
+            assert!(said(id).is_empty(), "{id}: {:?}", said(id));
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

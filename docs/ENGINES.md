@@ -115,6 +115,7 @@ is never asked, and none of this shows.
 - `/models` has a shelf for engines below Pengby's own models. Picking one in a new chat starts the
   chat there; in a chat with messages it asks whether to hand the chat off or fork it. `/handoff`
   asks the same without choosing a model.
+- `/agent` and `@` show the engine beside an agent that has one, and why it cannot run now.
 - `@name` in one of Pengby's own chats offers the engines that take work, except to the plan agent.
   The work shows as a task row with the engine's step, step count and time. Once it is over,
   `/promote`, or Alt+P in the task's view, makes it a chat of its own.
@@ -146,6 +147,51 @@ Ask in your own words ("have codex review this") or with `@codex`.
 
 An engine cannot hand work on, and neither can a subagent or the plan agent.
 
+## Agents that run on an engine
+
+An agent of your own can name the engine it runs on, and one of that engine's models:
+
+```markdown
+---
+description: Reads a change twice before it goes out
+engine: codex
+model: gpt-5.5
+skills: release-checklist
+---
+Review the change as its next maintainer would.
+```
+
+`engine` takes an id from `pengby engines list`, or one of an engine's short names (`claude`,
+`agy`). An engine you added goes by its exact id. `native` and `pengby` say that the agent stays on
+Pengby. An agent without the field does too, and so do Pengby's built-in agents whatever a file
+says. The same key works in a JSON `agent` entry, `pengby agent create --runs-on codex` writes it,
+and Desktop has it beside the model in Settings → Agents.
+
+- **A chat with the agent** starts on its engine, in Desktop's and the terminal's agent pickers and
+  with `pengby --agent NAME` or `pengby run --agent NAME`. The engine is told the agent's prompt and
+  the text of the skills it lists, again after a restart. In a chat on another engine, choosing the
+  agent asks for a [handoff](#handing-a-chat-over) first.
+- **Work for the agent** (`@name`, the `task` tool, a command with `agent:` and `context: fork`)
+  runs in a child chat on the engine, as [work handed out](#handing-out-work) does, with the same
+  approval, task row and **Continue in** button.
+- **The engine is never opened by a file.** An agent cannot turn an engine on, or change its
+  program, arguments or account. When its engine is off, missing or not allowed to take the chat or
+  the work, Pengby says which and runs nothing in its place.
+- **Work needs your word.** Unless the engine has `autoDelegate`, the message that started the turn
+  has to name the agent or its engine. For an agent that comes with a project, whose name may be any
+  word, only `@name` and "the NAME agent" count. What a message quotes or attaches does not. A
+  project's `default_agent` on an engine without `autoDelegate` waits until you choose it yourself.
+- **What only Pengby can hold an agent to is left out.** Another engine has its own tools and
+  approvals, so `tools`, `permission`, `mcpServers`, `hooks`, `steps` and the sampling fields do
+  nothing there, and `pengby doctor` and the daemon log list those an agent sets. Its denials and
+  asks still count for what the engine asks Pengby about; what it allows never answers for you.
+- **An agent that may not change files** (`permissionMode: plan`, or editing and writing switched off
+  or denied) runs in the engine's planning mode. An engine without one does not run it.
+
+`GET /v1/agents` gives the engine as `engine`, and a handoff takes the agent as `targetAgent`. The
+rules are in `crates/haarness-core/src/runtime/engine_agents.rs`, and what counts as naming an agent
+in `crates/haarness-core/src/wish.rs`.
+
 ## Pengby's tools in an engine
 
 Engines that take MCP servers over HTTP get one called `pengby`, at `POST /v1/threads/{id}/mcp`:
@@ -176,7 +222,7 @@ the approval mode, create schedules, change engines or hand chats over.
 ## Tests
 
 - `crates/haarness-server/tests/engines.rs`: chats, approvals, undo, forks, handoff and delegation
-  against a scripted port.
+  against a scripted port. `cases/engine_agents.rs` holds the agents that name an engine.
 - `crates/haarness-server/tests/engine_bridge.rs`: a real server and an engine process, for the
   token, the process marks and the routes.
 - `crates/haarness-harnesses/tests/drivers.rs`: each driver against a program that speaks its

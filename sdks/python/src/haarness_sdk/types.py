@@ -3,7 +3,7 @@ from typing import Dict, List, Union, Literal, TypeAlias
 from typing_extensions import TypedDict, Required, NotRequired
 JsonValue: TypeAlias = Union[None, bool, int, float, str, List["JsonValue"], Dict[str, "JsonValue"]]
 AdoptDraft = TypedDict('AdoptDraft', {'thread': Required[str], 'lease': Required[str]})
-AgentProfile = TypedDict('AgentProfile', {'description': Required[str], 'hidden': Required[bool], 'id': Required[str], 'maxSubagents': Required[int], 'mode': NotRequired[Union[str, None]], 'model': NotRequired[Union[str, None]], 'name': Required[str]})
+AgentProfile = TypedDict('AgentProfile', {'description': Required[str], 'engine': NotRequired[Union[str, None]], 'hidden': Required[bool], 'id': Required[str], 'maxSubagents': Required[int], 'mode': NotRequired[Union[str, None]], 'model': NotRequired[Union[str, None]], 'name': Required[str]})
 AnalyticsDocument = TypedDict('AnalyticsDocument', {'html': Required[str], 'summary': Required[str]})
 AnalyticsQuery = TypedDict('AnalyticsQuery', {'days': NotRequired[int], 'project': NotRequired[str], 'currentProject': NotRequired[bool], 'limit': NotRequired[int]})
 ApiErrorBody = TypedDict('ApiErrorBody', {'code': Required[str], 'details': NotRequired[Union[None, 'ApiErrorDetails']], 'message': Required[str], 'retryable': Required[bool]})
@@ -139,7 +139,7 @@ GoalUpdatedEvent = TypedDict('GoalUpdatedEvent', {'completion': NotRequired[Unio
 GoalVerdict: TypeAlias = Literal['done', 'continue', 'skipped', 'blocked', 'error', 'inactive']
 Group = TypedDict('Group', {'id': Required[str], 'metrics': Required['Metrics'], 'name': Required[str]})
 HandoffMode: TypeAlias = Literal['in_place', 'fork']
-HandoffThreadRequest = TypedDict('HandoffThreadRequest', {'instructions': NotRequired[Union[str, None]], 'mode': NotRequired['HandoffMode'], 'targetEngine': Required['EngineRef'], 'targetModel': NotRequired[Union[str, None]], 'targetProvider': NotRequired[Union[str, None]], 'title': NotRequired[Union[str, None]]})
+HandoffThreadRequest = TypedDict('HandoffThreadRequest', {'instructions': NotRequired[Union[str, None]], 'mode': NotRequired['HandoffMode'], 'targetAgent': NotRequired[Union[str, None]], 'targetEngine': Required['EngineRef'], 'targetModel': NotRequired[Union[str, None]], 'targetProvider': NotRequired[Union[str, None]], 'title': NotRequired[Union[str, None]]})
 HandoffThreadResponse = TypedDict('HandoffThreadResponse', {'thread': Required['Thread']})
 HealthResponse = TypedDict('HealthResponse', {'status': Required[str]})
 HostOptions = TypedDict('HostOptions', {'version': NotRequired[Literal[1, 2]]})

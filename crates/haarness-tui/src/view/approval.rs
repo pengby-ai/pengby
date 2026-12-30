@@ -325,6 +325,11 @@ fn subject(pending: &PendingPermissionInfo, language: Language, show: Show) -> O
             return Some(text);
         }
     }
+    if category(pending) == "delegate_harness"
+        && let Some(work) = delegated_work(&pending.detail, show)
+    {
+        return Some(work);
+    }
     for key in ["command", "path", "url"] {
         if let Some(value) = pending
             .detail
@@ -382,6 +387,30 @@ fn subject(pending: &PendingPermissionInfo, language: Language, show: Show) -> O
             .map_or(operation, |(_, rest)| rest.trim()),
     ))
     .filter(|subject| !subject.is_empty())
+}
+
+/// Work for one of the person's agents on another engine: who gets it, and
+/// what it is told.
+fn delegated_work(detail: &serde_json::Value, show: Show) -> Option<String> {
+    let text = |key: &str| {
+        detail[key]
+            .as_str()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    let agent = show(text("agent")?);
+    let mut lines = vec![match text("engineName").or_else(|| text("engine")) {
+        Some(engine) => format!("{agent} · {}", show(engine)),
+        None => agent,
+    }];
+    if let Some(prompt) = text("prompt") {
+        let mut cut: String = prompt.chars().take(MAX_ARGUMENT_CHARS).collect();
+        if cut.len() < prompt.len() {
+            cut.push_str(" …");
+        }
+        lines.push(show(&cut));
+    }
+    Some(lines.join("\n"))
 }
 
 /// The computer use card's text: the planned action and its app, any text to

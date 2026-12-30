@@ -32,6 +32,23 @@
   font-size: var(--ui-sm);
 }
 
+/* The engine an agent runs on, beside the agent's name. */
+.agent-engine-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  margin-inline-start: var(--s2);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  font-weight: 400;
+  vertical-align: middle;
+}
+.engine-option-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
 /* --------------------------------------------------------------- settings */
 .setting-block.engines-intro {
   border-bottom: 0;
@@ -661,6 +678,10 @@ button.engine-link:hover:not(:disabled) {
   align-items: center;
   gap: var(--s1);
   color: var(--text);
+}
+.agent-task-name + .agent-task-engine::before {
+  content: "·";
+  color: var(--faint);
 }
 .agent-task-detail > span {
   display: block;

@@ -1694,6 +1694,8 @@ pub struct ExternalEngine {
     pub delegate: bool,
     /// Pengby's agent may hand it work by its own choice.
     pub auto_delegate: bool,
+    /// It has a mode that reads and plans without changing anything.
+    pub plans: bool,
 }
 
 impl ExternalEngine {
@@ -1977,6 +1979,23 @@ pub trait ExternalEnginePort: Send + Sync {
             .into_iter()
             .find(|engine| engine.instance_id == instance_id)
     }
+
+    /// The engine a person means by `name`: its id, or a name only it goes
+    /// by. One that is off or missing counts too, so a name never slides on
+    /// to another engine because its own cannot work.
+    fn named(&self, name: &str) -> Option<ExternalEngine> {
+        let name = name.trim().trim_start_matches('@').to_lowercase();
+        let engines = self.engines();
+        if let Some(engine) = engines.iter().find(|engine| engine.instance_id == name) {
+            return Some(engine.clone());
+        }
+        let mut named = engines
+            .into_iter()
+            .filter(|engine| engine.names.contains(&name));
+        let first = named.next()?;
+        named.next().is_none().then_some(first)
+    }
+
     /// Opens or takes up the chat's session and gives it `input`.
     /// [`CoreError::NotFound`] when the engine no longer has the session to
     /// resume.

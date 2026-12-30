@@ -132,6 +132,7 @@ fn legacy_description(front: &str) -> String {
     let fields = [
         "name",
         "model",
+        "engine",
         "color",
         "tools",
         "disallowedTools",
@@ -1169,7 +1170,7 @@ fn escape_label(label: &str) -> String {
 }
 
 /// The delegation text the TUI and desktop attach for an `@agent` mention.
-fn delegation_hint(agent: &str) -> String {
+pub(crate) fn delegation_hint(agent: &str) -> String {
     format!(
         "Delegate the relevant work from this message and attached context using the task tool with agent {}. Keep normal permissions in effect.",
         serde_json::to_string(agent).unwrap_or_default()

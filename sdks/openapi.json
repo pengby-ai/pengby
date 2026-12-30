@@ -21,6 +21,13 @@
           "description": {
             "type": "string"
           },
+          "engine": {
+            "description": "What the agent runs on, when its definition says: the id of an entry\nof `/v1/engines`, or `native` for Pengby itself. A name the server\nhas no engine for is sent as it was written. Without it the agent is\none of Pengby's own.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "hidden": {
             "type": "boolean"
           },
@@ -3876,6 +3883,13 @@
           },
           "mode": {
             "$ref": "#/components/schemas/HandoffMode"
+          },
+          "targetAgent": {
+            "description": "The agent the chat goes on as. One whose definition names an engine\nfits that engine only, and brings its model unless `targetModel`\nnames one.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "targetEngine": {
             "$ref": "#/components/schemas/EngineRef"

@@ -27,6 +27,7 @@ export function HandoffDialog() {
             targetEngine: target ? engineRef(target) : { type: "native" },
             ...(request.provider ? { targetProvider: request.provider } : {}),
             ...(request.model && request.model !== ENGINE_CHOICE ? { targetModel: request.model } : {}),
+            ...(request.agent ? { targetAgent: request.agent } : {}),
           });
           if (app.state.connection?.id !== connection) return;
           await app.refresh();
@@ -66,6 +67,11 @@ export function HandoffDialog() {
                       : t("It cannot look up earlier messages, since Pengby's tools are not shared with it.")}
                   </Show>
                 </p>
+                <Show when={request.agent}>
+                  {(agent) => (
+                    <p class="handoff-about">{t('The chat goes on with your agent "{agent}".', { agent: agent() })}</p>
+                  )}
+                </Show>
                 <p class="muted handoff-about">{t("A fork leaves this chat as it is.")}</p>
                 <Show when={working()}>
                   <p class="handoff-wait" role="status">

@@ -26,11 +26,11 @@ use tokio::sync::oneshot;
 use super::{
     ActiveTurn, AnsweredBy, AskPlan, HookAnswer, PendingPermission, PendingQuestion,
     PermissionResolution, ReviewStage, RunnerTask, STOP_HOOK_FEEDBACK, TurnToolInvoker, ask_plans,
-    brief, clip_hook_text, hook_block, permission_hook_answer, publish_requested, refusal_message,
-    unconsumed_queued, user_facing_error,
+    brief, clip_hook_text, engine_threads::role_of, hook_block, permission_hook_answer,
+    publish_requested, refusal_message, unconsumed_queued, user_facing_error,
 };
 use crate::{
-    CoreError, CoreResult, ExternalApproval, ExternalApprovalAnswer, ExternalEngine,
+    CoreError, CoreResult, CustomAgent, ExternalApproval, ExternalApprovalAnswer, ExternalEngine,
     ExternalEnginePort, ExternalEvent, ExternalInput, ExternalQuestion, ExternalQuestions,
     ExternalResume, ExternalSessionRecord, ExternalSessionSetup, ExternalStop, ExternalTurnControl,
     ExternalTurnHost, ExternalUsage, PermissionDecision, ToolDefinition, ToolOutput,
@@ -164,6 +164,11 @@ pub(super) struct Delegation {
     pub seat: Seat,
     /// Filled in while the engine works.
     pub report: Arc<Mutex<EngineProgress>>,
+    /// The agent of the person's own that does the work; none when it goes
+    /// to the engine as itself.
+    pub agent: Option<CustomAgent>,
+    /// What the chat that hands the work out should know about it.
+    pub note: Option<String>,
 }
 
 impl Delegation {
@@ -200,6 +205,9 @@ pub(super) struct SessionNotes {
     pub context_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u64>,
+    /// The agent of the person's own it last worked as.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -360,6 +368,14 @@ impl RunnerTask {
         Ok(TurnExecutor::External(Box::new(seat)))
     }
 
+    /// The turn's place in its chat, which takes its queued messages.
+    pub(super) fn active_turn(&self) -> CoreResult<Arc<ActiveTurn>> {
+        self.active
+            .get(&self.thread.id)
+            .map(|entry| Arc::clone(entry.value()))
+            .ok_or_else(|| CoreError::Conflict("turn lost its active queue state".into()))
+    }
+
     pub(super) fn runs_on_engine(&self) -> bool {
         matches!(
             self.thread.engine.as_deref(),
@@ -388,10 +404,15 @@ impl RunnerTask {
     /// person's on Pengby's own agent, in a mode that may change files. What
     /// an agent may not do itself it does not have done by another.
     pub(super) fn hands_work_out(&self, agent: &str, rules: &crate::PermissionEngine) -> bool {
+        !self.runs_on_engine() && self.may_delegate(agent, rules)
+    }
+
+    /// [`Self::hands_work_out`] without regard for where the chat itself
+    /// runs, for what the person has done with a command of theirs.
+    pub(super) fn may_delegate(&self, agent: &str, rules: &crate::PermissionEngine) -> bool {
         self.depth == 0
             && !self.thread.is_subagent
             && !self.workflow_agent
-            && !self.runs_on_engine()
             && self.engines.is_some()
             && agent != "plan"
             && !rules.disables_tool("edit")
@@ -452,10 +473,28 @@ impl RunnerTask {
                 seat.engine.name
             )));
         }
-        let name = seat.engine.name.clone();
         let delegation = Delegation {
             seat,
             report: Arc::default(),
+            agent: None,
+            note: None,
+        };
+        self.run_delegation(call_id, arguments, delegation).await
+    }
+
+    /// Has another engine do the work `arguments` describe, and waits for it.
+    pub(super) async fn run_delegation(
+        &self,
+        call_id: &str,
+        arguments: &Value,
+        delegation: Delegation,
+    ) -> CoreResult<ToolOutput> {
+        let name = delegation.seat.engine.name.clone();
+        // What a later call names to go on with this work.
+        let handle = if delegation.agent.is_some() {
+            "task_id"
+        } else {
+            "session_id"
         };
         let started_at = Utc::now();
         let ended = self.run_child(call_id, arguments, Some(&delegation)).await;
@@ -465,6 +504,9 @@ impl RunnerTask {
             "childThreadId": child,
             "refusedApprovals": report.refused,
         });
+        if let Some(agent) = &delegation.agent {
+            metadata["agent"] = json!(agent.id);
+        }
         report.tell(&mut metadata, started_at);
         let (state, text) = match ended {
             Ok(child) => (child.state, child.text),
@@ -476,7 +518,7 @@ impl RunnerTask {
                 };
                 return Err(match child {
                     Some(child) => CoreError::Tool(format!(
-                        "{words}\n\n{name} kept its work so far: a call with session_id {child} goes on from there."
+                        "{words}\n\n{name} kept its work so far: a call with {handle} {child} goes on from there."
                     )),
                     None => error,
                 });
@@ -491,6 +533,10 @@ impl RunnerTask {
                 child.map(|id| id.to_string()).unwrap_or_default()
             ),
         ];
+        if let Some(agent) = &delegation.agent {
+            facts.insert(0, format!("agent: {}", agent.id));
+        }
+        facts.extend(delegation.note.clone());
         if let Some(session) = &report.session_id {
             facts.push(format!("externalSessionId: {session}"));
         }
@@ -648,15 +694,23 @@ impl EngineRun {
         // An engine changes files without asking Pengby first, so every turn
         // starts from a checkpoint.
         task.capture_snapshot().await?;
-        let mut message = opening;
+        let mut message = match opening {
+            Some(message) => message,
+            // The command's agent has answered. This engine is told of it
+            // with the next message, like all that happens without it.
+            None => {
+                let active = task.active_turn()?;
+                let accepting = active.accepting.lock().await;
+                match self.waiting().await? {
+                    Some(next) => next,
+                    None => return task.complete_turn(&active, accepting).await,
+                }
+            }
+        };
         let mut continuations = 0_u32;
         loop {
             self.exchange(&message).await?;
-            let active = task
-                .active
-                .get(&task.thread.id)
-                .map(|entry| Arc::clone(entry.value()))
-                .ok_or_else(|| CoreError::Conflict("turn lost its active queue state".into()))?;
+            let active = task.active_turn()?;
             let mut accepting = active.accepting.lock().await;
             if let Some(next) = self.waiting().await? {
                 drop(accepting);
@@ -714,8 +768,9 @@ impl EngineRun {
     }
 
     /// The person's message as the engine gets it: hooks may stop it or add
-    /// to it, and a command is expanded.
-    async fn opening(&self) -> CoreResult<Message> {
+    /// to it, and a command is expanded. None when it was a command for an
+    /// agent of another engine, which has done it.
+    async fn opening(&self) -> CoreResult<Option<Message>> {
         let task = &self.task;
         let agent = self.agent();
         let mut text = task.request.text.clone();
@@ -767,6 +822,16 @@ impl EngineRun {
                 Some(updated.id),
                 json!(updated),
             );
+            let elsewhere = command.execution.fork
+                && command
+                    .agent
+                    .as_deref()
+                    .and_then(|agent| task.live_agent(agent))
+                    .is_some_and(|agent| agent.external_engine().is_some());
+            if elsewhere {
+                task.run_forked_command(agent, command, text).await?;
+                return Ok(None);
+            }
         }
         let mut input = input_of(text, task.request.attachments.clone()).await;
         if !context.is_empty() {
@@ -774,10 +839,10 @@ impl EngineRun {
                 .text
                 .push_str(&hook_block("hook-context", &clip_hook_text(&context)));
         }
-        Ok(Message {
+        Ok(Some(Message {
             input,
             queued: Vec::new(),
-        })
+        }))
     }
 
     fn agent(&self) -> &str {
@@ -819,6 +884,13 @@ impl EngineRun {
         };
         self.seat.works_in(approval_mode)?;
         let model = task.request.model.as_ref().unwrap_or(&task.thread.model);
+        let role = task.engine_role();
+        let folder = task.workspace.to_string_lossy();
+        let instructions: Vec<String> = role
+            .and_then(|agent| role_of(agent, task.thread.id, &folder))
+            .into_iter()
+            .chain(task.request.instructions.clone())
+            .collect();
         Ok(ExternalSessionSetup {
             thread_id: task.thread.id,
             instance_id: self.seat.engine.instance_id.clone(),
@@ -834,9 +906,9 @@ impl EngineRun {
                 .reasoning_effort
                 .clone()
                 .filter(|effort| !effort.is_empty() && effort != "ultracode"),
-            plan: self.agent() == "plan",
+            plan: self.agent() == "plan" || role.is_some_and(CustomAgent::read_only),
             approval_mode,
-            instructions: task.request.instructions.clone(),
+            instructions: (!instructions.is_empty()).then(|| instructions.join("\n\n")),
         })
     }
 
@@ -895,6 +967,16 @@ impl EngineRun {
             if let Some(account) = brief::account(&unseen, MEANWHILE_CHARS) {
                 lead.push(brief::meanwhile(&account));
             }
+            // What it was told as another agent may still stand in its
+            // conversation.
+            let now = task.engine_role().map(|agent| agent.id.as_str());
+            if let Some(before) = self.notes.agent.as_deref()
+                && now != Some(before)
+            {
+                lead.push(format!(
+                    "The person no longer talks to you as the agent \"{before}\": the instructions you had as that agent do not apply any more."
+                ));
+            }
         }
         if !lead.is_empty() {
             lead.push(std::mem::take(&mut input.text));
@@ -938,6 +1020,7 @@ impl EngineRun {
             }
         };
         self.delivered = true;
+        self.notes.agent = task.engine_role().map(|agent| agent.id.clone());
         self.notes.owed.clear();
         self.notes.turns.push(EngineTurn {
             turn: task.turn.id,

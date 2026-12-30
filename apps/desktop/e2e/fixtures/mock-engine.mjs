@@ -8,6 +8,7 @@
  *   hold      works until it is stopped, sent another message or released
  *             (the file named by MOCK_ENGINE_RELEASE appears)
  *   limit     says its plan is used up
+ *   role      (codex) says what it was told to be
  *   anything  answers with who it is and what it was asked
  */
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
@@ -119,6 +120,7 @@ function claude() {
 
 function codex() {
   let turns = 0;
+  let role = "";
   const answers = {
     initialize: () => ({ userAgent: "engine/1.4.2" }),
     "account/read": () => ({ account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true }),
@@ -140,13 +142,15 @@ function codex() {
   return (message) => {
     if (message.id === undefined || !message.method) return;
     const start = /^thread\/(start|resume|fork)$/.test(message.method);
+    if (start) role = message.params.developerInstructions ?? "";
     if (message.method === "turn/start") {
       const turn = "turn-" + ++turns;
       const threadId = message.params.threadId;
       const tell = (method, more) => say({ method, params: { threadId, turnId: turn, ...more }, emittedAtMs: 1 });
       say({ id: message.id, result: { turn: { id: turn, status: "inProgress" } } });
       tell("turn/started", { turn: { id: turn, status: "inProgress" } });
-      const text = "Codex stand-in heard: " + lastLine(message.params.input.map((part) => part.text ?? "").join("\n")).slice(0, 80);
+      const wish = lastLine(message.params.input.map((part) => part.text ?? "").join("\n"));
+      const text = /\brole\b/.test(wish) ? `Told to be: ${role}` : `Codex stand-in heard: ${wish.slice(0, 80)}`;
       tell("item/completed", { item: { type: "agentMessage", id: "reply-" + turn, text } });
       return tell("turn/completed", { turn: { id: turn, status: "completed", error: null, items: [] } });
     }

@@ -284,6 +284,8 @@ struct State {
     calls: HashMap<String, Call>,
     /// The kind of the last piece of a message.
     speaking: bool,
+    /// The agent was told [`SessionOptions::instructions`].
+    briefed: bool,
 }
 
 /// What is known of a call so far: updates carry only what changed.
@@ -590,6 +592,23 @@ impl Session {
             modes,
         });
         Ok((turn, events))
+    }
+
+    /// `text` with the session's instructions before it, the first time in
+    /// this process, for an agent that takes them no other way. Told again to
+    /// a session taken up later, they hold there too. A command of the
+    /// agent's own (`/review`) has to begin its message, so it goes as it is.
+    fn briefing(&self, text: &str) -> Option<String> {
+        let instructions = self.options.instructions.as_deref()?;
+        let state = self.state.lock();
+        let taken = is_antigravity(&self.instance) && state.agent.appends_instructions;
+        if taken || state.briefed || text.trim_start().starts_with('/') {
+            return None;
+        }
+        Some(format!(
+            "<instructions>\n{}\n</instructions>\n\nFollow these instructions for this whole conversation. The message:\n\n{text}",
+            instructions.trim()
+        ))
     }
 
     /// Sends one prompt of `turn`. The turn ends when every prompt it sent
@@ -978,11 +997,19 @@ impl HarnessSession for Session {
         self.peer.process.is_running()
     }
 
-    async fn prompt(&self, input: TurnInput) -> HarnessResult<TurnEvents> {
+    async fn prompt(&self, mut input: TurnInput) -> HarnessResult<TurnEvents> {
         let (turn, events) = self.begin()?;
+        let briefing = self.briefing(&input.text);
+        let briefs = briefing.is_some();
+        if let Some(text) = briefing {
+            input.text = text;
+        }
         if let Err(error) = self.send_prompt(turn.clone(), &input) {
             turn.finish(StopReason::Failed, None);
             return Err(error);
+        }
+        if briefs {
+            self.state.lock().briefed = true;
         }
         Ok(events)
     }

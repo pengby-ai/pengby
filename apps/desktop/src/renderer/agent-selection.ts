@@ -13,6 +13,8 @@ export function selectConversationAgent(
   return (
     available.find((agent) => agent.id === requested) ??
     available.find((agent) => agent.id === "build") ??
+    // Nobody chose the engine an agent of another one would bring.
+    available.find((agent) => !agent.engine || agent.engine === "native") ??
     available[0]
   )?.id;
 }

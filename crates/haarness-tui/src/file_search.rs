@@ -224,6 +224,7 @@ impl App {
                 agents
                     && !a.hidden
                     && matches!(a.mode.as_deref(), Some("subagent" | "all"))
+                    && self.delegates_to_agent(&a.id)
                     && a.id
                         .to_ascii_lowercase()
                         .contains(&query.to_ascii_lowercase())
@@ -374,6 +375,7 @@ mod tests {
             max_subagents: 0,
             mode: Some(mode.into()),
             model: None,
+            engine: None,
         };
         let mut app = App::new(
             thread.clone(),

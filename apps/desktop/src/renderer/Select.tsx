@@ -21,6 +21,8 @@ export interface SelectOption {
   label: string;
   /** A quiet note after the label in the list, such as "no longer listed". */
   hint?: string;
+  /** A small mark before the note. */
+  hintIcon?: () => JSX.Element;
   group?: string;
   /** A wider part of the list its groups belong to, named once above the
    * first of them and set off from the part before by a hairline. */
@@ -85,7 +87,7 @@ export function Select(props: {
   const filtered = createMemo(() => {
     const words = query().toLocaleLowerCase().split(/\s+/).filter(Boolean);
     return props.options.filter((option) => {
-      const text = `${option.label} ${option.group ?? ""} ${option.value}`.toLocaleLowerCase();
+      const text = `${option.label} ${option.group ?? ""} ${option.hintIcon ? option.hint : ""} ${option.value}`.toLocaleLowerCase();
       return words.every((word) => text.includes(word));
     });
   });
@@ -485,7 +487,10 @@ export function Select(props: {
                       {option.icon?.()}
                       <span class="select-label">{option.label}</span>
                       <Show when={option.hint}>
-                        <span class="select-hint">{option.hint}</span>
+                        <span class="select-hint">
+                          {option.hintIcon?.()}
+                          {option.hint}
+                        </span>
                       </Show>
                       <Show when={option.tag}>
                         <span class="select-tag">{option.tag}</span>

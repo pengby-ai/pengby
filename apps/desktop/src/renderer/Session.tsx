@@ -51,7 +51,17 @@ import {
 import { btwQuestion, openSideChat } from "./SideChat";
 import { MAX_IMAGES } from "./side-chat";
 import { agentColor } from "./agent-colors";
-import { conversationAgents, selectConversationAgent } from "./agent-selection";
+import { selectConversationAgent } from "./agent-selection";
+import {
+  agentEngineId,
+  agentForEngine,
+  agentPlace,
+  agentsOffered,
+  answersOn,
+  placeLabel,
+  placeRefusal,
+} from "./agent-engines";
+import { EngineMark } from "./EngineMark";
 import { engineModelOptions, providerModelOptions, withUnlistedModel, type ModelOption } from "./provider-model-options";
 import {
   alreadySettled,
@@ -77,11 +87,13 @@ import { unpaidProviders } from "./cloud-billing";
 import {
   configuredMode,
   ENGINE_CHOICE,
+  engineCapabilities,
   engineId,
   engineModelValue,
   engineRef,
   engineSwitch,
   firstEngine,
+  NATIVE,
   parseEngineModel,
 } from "./engines";
 import { EngineDiscoveryStrip } from "./EngineDiscoveryStrip";
@@ -108,7 +120,7 @@ import type { QuickEntryMessage } from "../quick-entry";
 import { FolderPicker } from "./FolderPicker";
 import { PlanDock } from "./PlanDock";
 import { currentPlan } from "./plan";
-import { Select } from "./Select";
+import { Select, type SelectOption } from "./Select";
 import {
   For,
   Match,
@@ -435,10 +447,13 @@ export function Session() {
     thread()?.agent ??
     selectConversationAgent(state.agents, choice().agent ?? state.connection?.info.defaultAgent ?? undefined) ??
     "build";
+  const agentById = (id: string) => state.agents.find((agent) => agent.id === id);
+  /** Where agent `id` runs, when its file names an engine. */
+  const placeOf = (id: string) => agentPlace(agentById(id), state.engines, app.engineDiscovery.isOn);
   // A new chat on an engine works as the engine itself: of Pengby's agents
-  // only planning first carries over.
+  // only planning first carries over, and one of the engine's own.
   const selectedAgent = () =>
-    thread() || caps().customAgents || nativeAgent() === "plan" ? nativeAgent() : "build";
+    thread() || caps().customAgents || nativeAgent() === "plan" || placeOf(nativeAgent()) ? nativeAgent() : "build";
   const setChoice = (value: Choice) => {
     const id = draftProject();
     setChoices((items) => ({ ...items, [id]: { ...items[id], ...value } }));
@@ -449,13 +464,26 @@ export function Session() {
    * marked as just active). */
   function chooseAgent(id: string) {
     const same = id === selectedAgent();
-    if (same && thread()) return;
+    const chat = thread();
+    if (same && chat) return;
     void app.run(async () => {
-      if (!thread()) {
-        setChoice(same || engineHere() ? { agent: id } : { agent: id, provider: undefined, model: undefined });
+      const place = placeOf(id);
+      const refusal = placeRefusal(id, place);
+      if (refusal) throw new Error(refusal);
+      if (!chat) {
+        // Its engine comes with it, and the one chosen before is back once
+        // another agent is.
+        if (same) setChoice({ agent: id });
+        else if (place) setChoice({ agent: id, engineModel: undefined });
+        else setChoice(plainEngine() ? { agent: id } : { agent: id, provider: undefined, model: undefined });
         return;
       }
-      await app.api("updateThread", state.selected, { agent: id });
+      if (place && place.id !== engineId(chat)) {
+        set("handoff", { thread: chat.id, engine: place.id, agent: id });
+        return;
+      }
+      const own = place && agentById(id)?.model;
+      await app.api("updateThread", chat.id, { agent: id, ...(own ? { model: own } : {}) });
       await app.refresh();
     });
   }
@@ -466,7 +494,11 @@ export function Session() {
   let cycledTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(cycledTimer));
   function cycleAgent(step: 1 | -1) {
-    const available = agentChoices();
+    // Stepping never asks anything: an agent out of reach, or one that would
+    // hand the chat to another engine, is chosen from the list.
+    const available = agentChoices().filter(
+      (agent) => !placeRefusal(agent.id, placeOf(agent.id)) && (!thread() || answersOn(agent, engineHere())),
+    );
     if (available.length < 2) return;
     const index = available.findIndex((agent) => agent.id === selectedAgent());
     const next = available[(index + step + available.length) % available.length];
@@ -522,17 +554,16 @@ export function Session() {
     return selectModel({
       providers: state.providers,
       explicit: chat ? (engineId(chat) ? {} : chat) : choice(),
-      agentModel: state.agents.find((agent) => agent.id === nativeAgent())
-        ?.model,
+      agentModel: placeOf(nativeAgent()) ? undefined : agentById(nativeAgent())?.model,
       defaultProvider: state.connection?.info.defaultProvider,
       defaultModel: state.connection?.info.defaultModel,
       recent: state.modelRecents,
       unpaid: unpaidProviders(state.connection?.remote),
     });
   });
-  /** The external engine a new chat starts on: the one chosen for it, or,
-   * with nothing else to answer, the first one that can. */
-  const draftEngine = createMemo(() => {
+  /** The external engine a new chat starts on whatever its agent: the one
+   * chosen for it, or, with nothing else to answer, the first one that can. */
+  const plainEngine = createMemo(() => {
     if (state.selected) return undefined;
     const direct = app.enabledDirectEngines();
     const chosen = choice().engine;
@@ -543,6 +574,13 @@ export function Session() {
     if (state.catalogLoading || nativeModel()) return undefined;
     return firstEngine(direct);
   });
+  /** The external engine a new chat starts on. An agent with one of its own
+   * has that or none: `send` says what keeps it from running. */
+  const draftEngine = createMemo(() => {
+    if (state.selected) return undefined;
+    const place = placeOf(nativeAgent());
+    return place ? app.enabledDirectEngines().find((item) => item.id === place.id) : plainEngine();
+  });
   createEffect(() => set("draftEngine", draftEngine()?.id ?? ""));
   onCleanup(() => set("draftEngine", ""));
   /** The external engine the shown chat runs on, or the new one will. */
@@ -552,19 +590,36 @@ export function Session() {
   const caps = app.composerCapabilities;
   /** The model chosen for the new chat, on the engine it was chosen from. */
   const draftEngineModel = () => (choice().engine === engineHere() ? choice().engineModel : undefined);
+  /** The model its agent brings to an engine. */
+  const draftAgentModel = () => {
+    const agent = placeOf(selectedAgent()) && agentById(selectedAgent());
+    return agent && agent.model?.trim().toLowerCase() !== "inherit" ? agent.model : undefined;
+  };
   const selectedModel = createMemo(() =>
     engineHere()
-      ? { provider: engineHere(), model: (thread() ? thread()!.model : draftEngineModel()) || ENGINE_CHOICE }
+      ? { provider: engineHere(), model: (thread() ? thread()!.model : (draftEngineModel() ?? draftAgentModel())) || ENGINE_CHOICE }
       : nativeModel(),
   );
   /** The agents this chat can be given. An engine that is not told of
    * Pengby's still offers to plan first where it has a mode for that. */
   const agentChoices = () => {
-    const all = conversationAgents(state.agents);
-    if (caps().customAgents) return all;
-    return engine()?.modes?.some((mode) => mode.id === "plan")
-      ? all.filter((agent) => agent.id === "build" || agent.id === "plan")
-      : [];
+    const here = state.selected ? engine() : plainEngine();
+    const able = state.selected ? caps() : here ? engineCapabilities(here) : NATIVE;
+    if (able.customAgents) return agentsOffered(state.agents);
+    return agentsOffered(state.agents, here?.modes?.some((mode) => mode.id === "plan") ? ["build", "plan"] : []);
+  };
+  /** An agent as its picker shows it: with its engine, when it has one. */
+  const agentOption = (agent: T.AgentProfile): SelectOption => {
+    const place = placeOf(agent.id);
+    if (!place) return { value: agent.id, label: agent.id };
+    return {
+      value: agent.id,
+      label: agent.id,
+      hint: placeLabel(place),
+      hintIcon: () => <EngineMark name={place.name} size="sm" />,
+      triggerIcon: () => <EngineMark name={place.name} size="sm" />,
+      tag: thread() && !placeRefusal(agent.id, place) && place.id !== engineHere() ? t("Handoff") : undefined,
+    };
   };
   let providerSetup = "";
   createEffect(() => {
@@ -2380,6 +2435,11 @@ export function Session() {
       setSendAfterConnect({ owner: owner(), text: draft().trim(), delivery });
       return;
     }
+    // The agent the message goes to runs elsewhere, and not now: nothing else
+    // answers in its place.
+    const place = placeOf(selectedAgent());
+    const refusal = state.selected ? "" : placeRefusal(selectedAgent(), place);
+    if (refusal) throw new Error(refusal);
     const starts = draftEngine();
     if (starts && !caps().approvalModes.includes(app.approvalMode())) {
       // Said here rather than after a chat that cannot answer was made. The
@@ -2401,11 +2461,17 @@ export function Session() {
     voice.cancel();
     let connection = project()?.id;
     let createdOwner = "";
-    const options = engineHere()
+    // Its agent brings the model a new chat has there, unless one was picked.
+    const engineChoice = starts && place ? draftEngineModel() : selectedModel()!.model;
+    const options = starts && place && !choice().agent
+      ? // A default agent nobody chose: the server, which knows whose it is,
+        // says whether a chat may start with it.
+        {}
+      : engineHere()
       ? {
           agent: selectedAgent(),
           ...(starts ? { engine: engineRef(starts) } : {}),
-          ...(selectedModel()!.model === ENGINE_CHOICE ? {} : { model: selectedModel()!.model }),
+          ...(engineChoice && (engineChoice !== ENGINE_CHOICE || place) ? { model: engineChoice } : {}),
         }
       : {
           provider: choice().provider,
@@ -2452,7 +2518,7 @@ export function Session() {
       for (const item of context)
         if (
           item.kind === "agent" &&
-          !mentionAgents(state.agents).some((agent) => agent.id === item.name)
+          !mentionAgents(state.agents, app.enabledDelegateEngines()).some((agent) => agent.id === item.name)
         )
           throw Error(
             `Agent ${item.name} is no longer available for delegation. Remove it from context before sending.`,
@@ -2686,7 +2752,8 @@ export function Session() {
       await window.haarness.api(connection, "updateThread", [selected, key]);
       if (state.connection?.id === connection) await app.refresh();
     }
-    if (draftProject() === project) setChoice({ ...key, engine: "" });
+    if (draftProject() === project)
+      setChoice({ ...key, engine: "", ...(selected ? {} : { agent: agentForEngine(state.agents, selectedAgent(), "") }) });
     await app.rememberModel(key);
   }
   /** Picks a model of an external engine: for a new chat, the engine with it;
@@ -2695,7 +2762,11 @@ export function Session() {
   async function engineModel(picked: { engine: string; model: string }) {
     const chat = thread();
     if (!state.selected) {
-      setChoice({ engine: picked.engine, engineModel: picked.model });
+      setChoice({
+        engine: picked.engine,
+        engineModel: picked.model,
+        agent: agentForEngine(state.agents, nativeAgent(), picked.engine),
+      });
       return;
     }
     const target = state.engines.find((item) => item.id === picked.engine);
@@ -3683,16 +3754,15 @@ export function Session() {
                       <Select
                         class="pill-select agent-select"
                         disabled={controls.busy() || !state.agents.length}
-                        aria-label={engineHere() ? t("Mode") : t("Agent")}
+                        aria-label={
+                          engineHere() && !agentChoices().some((agent) => agentEngineId(agent)) ? t("Mode") : t("Agent")
+                        }
                         value={selectedAgent()}
                         onChange={(value) => chooseAgent(value)}
                         // Until the agents are read, the one a message would use.
                         options={
                           state.agents.length
-                            ? agentChoices().map((agent) => ({
-                                value: agent.id,
-                                label: agent.id,
-                              }))
+                            ? agentChoices().map(agentOption)
                             : [{ value: selectedAgent(), label: selectedAgent() }]
                         }
                       />
@@ -4709,6 +4779,9 @@ function Permission(props: {
         <Show when={delegation()}>
           {(work) => (
             <p class="approval-review">
+              <Show when={words(work().agent)}>
+                {(agent) => <><bdi class="approval-agent">{agent()}</bdi>{" · "}</>}
+              </Show>
               {t("Goes to {engine}.", { engine: words(work().engineName) || words(work().engine) })}{" "}
               <bdi>{words(work().sandbox)}</bdi>
             </p>

@@ -666,6 +666,46 @@ async fn an_agent_that_wants_a_sign_in_gets_one_or_says_so() {
     assert!(!stage.read("received").contains("authenticate"));
 }
 
+/// An agent with no place for a role reads it with its first message, in each
+/// process once.
+#[tokio::test]
+async fn an_agent_that_takes_no_instructions_is_told_them_once() {
+    let known = Stage::new("antigravity");
+    let mine = EngineInstance::new("mine", known.instance.config.clone()).unwrap();
+    let host = Host::with(ApprovalOutcome::AllowOnce);
+    let options = SessionOptions {
+        instructions: Some("Be brief.".into()),
+        ..known.options()
+    };
+    let session = open_session(&Detector::new(), &mine, options, host.clone())
+        .await
+        .unwrap();
+    // Its own commands have to come first in their message.
+    for text in ["/compact", "work", "work"] {
+        all(session.prompt(text.into()).await.unwrap()).await;
+    }
+    session.shutdown().await;
+    let said: Vec<_> = known
+        .received()
+        .iter()
+        .filter(|message| message["method"] == "session/prompt")
+        .map(|message| {
+            message["params"]["prompt"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(said.len(), 3);
+    assert_eq!(said[0], "/compact");
+    assert!(
+        said[1].contains("Be brief.") && said[1].ends_with("\n\nwork"),
+        "{}",
+        said[1]
+    );
+    assert_eq!(said[2], "work");
+}
+
 /// An agent Pengby has no entry for, held to Pengby's own rules.
 #[tokio::test]
 async fn a_custom_agent_works_in_the_project_and_asks_beyond_it() {
@@ -1504,6 +1544,8 @@ fn acp(fake: &mut Fake) {
             "session/close" => json!({}),
             "session/prompt" => {
                 let text = params["prompt"][0]["text"].as_str().unwrap();
+                // What it is to do comes after what it is to be.
+                let text = text.rsplit("\n\n").next().unwrap();
                 acp_turn(fake, &session, &id, text);
                 continue;
             }

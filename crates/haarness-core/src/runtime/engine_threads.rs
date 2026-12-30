@@ -14,13 +14,14 @@ use serde_json::{Value, json};
 use super::{
     AgentRuntime, CompactionStop, ContextUsage, FolderAccess, already_compacting, brief,
     catalog_default_model,
+    engine_agents::model_of,
     external::{ENGINE_DEFAULT_MODEL, PendingFork, Seat, SessionNotes, engine_model},
     resolve_definition_model, turn_admission_lock,
 };
 use crate::{
-    CoreError, CoreResult, ExternalApproval, ExternalApprovalAnswer, ExternalEngine, ExternalEvent,
-    ExternalQuestions, ExternalSessionRecord, ExternalSessionSetup, ExternalStop, ExternalTurnHost,
-    ToolDefinition, ToolOutput,
+    CoreError, CoreResult, CustomAgent, ExternalApproval, ExternalApprovalAnswer, ExternalEngine,
+    ExternalEvent, ExternalQuestions, ExternalSessionRecord, ExternalSessionSetup, ExternalStop,
+    ExternalTurnHost, ToolDefinition, ToolOutput,
 };
 
 /// How much of the account a handoff's divider previews.
@@ -39,6 +40,8 @@ pub(super) fn engine_of(thread: &Thread) -> Option<&str> {
 struct Destination {
     engine: EngineRef,
     name: String,
+    /// The agent the chat goes on with.
+    agent: String,
     provider: String,
     model: String,
     thread_read: bool,
@@ -100,6 +103,9 @@ impl AgentRuntime {
     /// Settles a new chat's engine, and its provider and model, which are
     /// the engine's; whether it runs on one.
     pub(super) fn place_new_thread(&self, request: &mut CreateThreadRequest) -> CoreResult<bool> {
+        if self.place_with_agent(request)? {
+            return Ok(true);
+        }
         let Some(instance_id) = request.engine.as_deref().and_then(EngineRef::instance_id) else {
             request.engine = None;
             return Ok(false);
@@ -115,7 +121,7 @@ impl AgentRuntime {
         }
         match request.agent.as_deref() {
             Some(agent) if self.custom_agent(agent).is_some() => {
-                return Err(agents_are_native(&engine, agent));
+                return Err(agents_are_native(&engine.name, agent));
             }
             Some(_) => {}
             // The configured default may be an agent of the person's own.
@@ -159,7 +165,7 @@ impl AgentRuntime {
         let target = named.unwrap_or_else(|| current.map(str::to_owned));
         let Some(current) = current else {
             return match target {
-                None => Ok(()),
+                None => self.settle_new_agent(thread, request.agent.as_deref()),
                 Some(other) => Err(self.needs_handoff(None, Some(&other))),
             };
         };
@@ -189,11 +195,7 @@ impl AgentRuntime {
             }
             request.engine = Some(Box::new(engine.reference()));
         }
-        if let (Some(engine), Some(agent)) = (&engine, &request.agent)
-            && self.custom_agent(agent).is_some()
-        {
-            return Err(agents_are_native(engine, agent));
-        }
+        self.settle_new_agent(thread, request.agent.as_deref())?;
         request.provider = (target != current).then_some(target);
         if let Some(model) = request.model.take() {
             request.model = Some(engine_model(&model).unwrap_or(ENGINE_DEFAULT_MODEL.into()));
@@ -223,15 +225,22 @@ impl AgentRuntime {
                 seat.engine.name
             )));
         }
-        if let Some(agent) = &request.agent
-            && self.custom_agent(agent).is_some()
-        {
-            return Err(agents_are_native(&seat.engine, agent));
-        }
         Ok(())
     }
 
-    fn needs_handoff(&self, from: Option<&str>, to: Option<&str>) -> CoreError {
+    /// Refuses to have `thread` go on as an agent that works elsewhere.
+    fn settle_new_agent(&self, thread: &Thread, agent: Option<&str>) -> CoreResult<()> {
+        let Some(agent) = agent.filter(|agent| *agent != thread.agent) else {
+            return Ok(());
+        };
+        let custom = self.custom_agent(agent);
+        if let Some(custom) = custom.as_ref().filter(|_| engine_of(thread).is_some()) {
+            super::validate_custom_agent_mode(custom, thread.is_subagent)?;
+        }
+        self.settle_agent(thread, custom.as_ref(), true)
+    }
+
+    pub(super) fn needs_handoff(&self, from: Option<&str>, to: Option<&str>) -> CoreError {
         CoreError::Conflict(format!(
             "This chat runs on {}. To go on with {}, hand it over (POST /v1/threads/{{id}}/handoff).",
             self.engine_name(from),
@@ -239,7 +248,7 @@ impl AgentRuntime {
         ))
     }
 
-    fn engine_name(&self, instance_id: Option<&str>) -> String {
+    pub(super) fn engine_name(&self, instance_id: Option<&str>) -> String {
         let Some(instance_id) = instance_id else {
             return NATIVE_NAME.into();
         };
@@ -308,16 +317,21 @@ impl AgentRuntime {
         record: &ExternalSessionRecord,
         notes: &SessionNotes,
     ) -> CoreResult<ExternalSessionSetup> {
+        let folder = self.thread_workspace(thread, FolderAccess::Read).await?;
+        let agent = self
+            .custom_agent(&thread.agent)
+            .filter(|agent| agent.external_engine().is_some());
         Ok(ExternalSessionSetup {
             thread_id: thread.id,
             instance_id: engine.instance_id.clone(),
-            folder: self.thread_workspace(thread, FolderAccess::Read).await?,
             resume: Some(notes.resume(&record.external_session_id)),
             model: engine_model(&thread.model),
             effort: None,
-            plan: thread.agent == "plan",
+            plan: thread.agent == "plan" || agent.as_ref().is_some_and(CustomAgent::read_only),
             approval_mode: self.approval_modes.mode(thread.id).await,
-            instructions: None,
+            instructions: agent
+                .and_then(|agent| role_of(&agent, thread.id, &folder.to_string_lossy())),
+            folder,
         })
     }
 
@@ -524,7 +538,7 @@ impl AgentRuntime {
                 self.engine_name(engine_of(&thread))
             )));
         }
-        let to = self.destination(&request)?;
+        let to = self.destination(&request, &thread)?;
         if let Some(instance_id) = to.engine.instance_id() {
             let mode = self.approval_modes.mode(id).await;
             self.chat_engine(instance_id)?.works_in(mode)?;
@@ -548,13 +562,25 @@ impl AgentRuntime {
         }
     }
 
-    fn destination(&self, request: &HandoffThreadRequest) -> CoreResult<Destination> {
+    fn destination(
+        &self,
+        request: &HandoffThreadRequest,
+        thread: &Thread,
+    ) -> CoreResult<Destination> {
+        let asked = request.target_agent.as_deref();
         if let Some(instance_id) = request.target_engine.instance_id() {
             let engine = self.chat_engine(instance_id)?.engine;
+            let agent = self.agent_after_handoff(asked, &thread.agent, Some(&engine))?;
+            let model = request.target_model.clone().or_else(|| {
+                self.custom_agent(&agent)
+                    .filter(|agent| agent.external_engine().is_some())
+                    .and_then(|agent| model_of(&agent))
+            });
             return Ok(Destination {
                 engine: engine.reference(),
                 provider: engine.instance_id.clone(),
-                model: model_on(&engine, request.target_model.clone()),
+                model: model_on(&engine, model),
+                agent,
                 thread_read: engine.capabilities.host_mcp_bridge,
                 name: engine.name,
             });
@@ -587,6 +613,7 @@ impl AgentRuntime {
         Ok(Destination {
             engine: EngineRef::Native,
             name: NATIVE_NAME.into(),
+            agent: self.agent_after_handoff(asked, &thread.agent, None)?,
             provider,
             model,
             // Pengby's own agent reads the chat itself.
@@ -619,10 +646,7 @@ impl AgentRuntime {
             .unwrap_or_default();
         let from_engine = before.engine.as_deref().cloned().unwrap_or_default();
         self.forget_engine_session(id).await?;
-        // An engine works as itself: an agent of the person's own stays with
-        // Pengby's.
-        let agent = (!to.engine.is_native() && self.custom_agent(&before.agent).is_some())
-            .then(|| "build".to_owned());
+        let agent = (to.agent != before.agent).then(|| to.agent.clone());
         let update = |engine: EngineRef, provider: &str, model: &str, agent: Option<String>| {
             UpdateThreadRequest {
                 title: None,
@@ -890,12 +914,20 @@ impl AgentRuntime {
     }
 }
 
-fn model_on(engine: &ExternalEngine, asked: Option<String>) -> String {
+pub(super) fn model_on(engine: &ExternalEngine, asked: Option<String>) -> String {
     asked
         .as_deref()
         .and_then(engine_model)
         .or_else(|| engine.default_model.clone())
         .unwrap_or_else(|| ENGINE_DEFAULT_MODEL.into())
+}
+
+/// What an engine is told to be: the agent's prompt and the skills it starts
+/// with.
+pub(super) fn role_of(agent: &CustomAgent, chat: ThreadId, folder: &str) -> Option<String> {
+    let role = agent.instructions(&chat.to_string(), folder);
+    let role = role.trim();
+    (!role.is_empty()).then(|| role.to_owned())
 }
 
 /// Nobody answers an engine that only shortens its conversation, which asks
@@ -925,9 +957,8 @@ impl ExternalTurnHost for Unattended {
 }
 
 /// Why an engine cannot answer as one of Pengby's own agents.
-fn agents_are_native(engine: &ExternalEngine, agent: &str) -> CoreError {
+pub(super) fn agents_are_native(engine: &str, agent: &str) -> CoreError {
     CoreError::Invalid(format!(
-        "{} works as itself and cannot take on your agent \"{agent}\". Use that agent in a chat on Pengby.",
-        engine.name
+        "{engine} works as itself and cannot take on your agent \"{agent}\". Use that agent in a chat on Pengby."
     ))
 }
