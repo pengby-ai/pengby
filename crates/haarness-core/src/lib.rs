@@ -75,10 +75,10 @@ pub use permissions::{
 pub use ports::*;
 pub use prompts::{PromptFile, PromptMode, PromptName, Prompts};
 pub use runtime::{
-    AgentRuntime, ContextUsage, DirectToolResult, EmptyToolRegistry, FailureKind, PROMPT_BLOCKED,
-    ResourceMentionPolicy, SUBAGENT_TASK_DESCRIPTION, StaticProviderRegistry, embedded_ipv4,
-    is_stream_cut, on_this_computer_or_network, prompt_blocked, refusal_reason, shorten_title,
-    webfetch_address, webfetch_redirect_verdict,
+    AgentRuntime, ContextUsage, DICTATION_PROMPT, DirectToolResult, EmptyToolRegistry, FailureKind,
+    PROMPT_BLOCKED, ResourceMentionPolicy, SUBAGENT_TASK_DESCRIPTION, StaticProviderRegistry,
+    embedded_ipv4, is_stream_cut, on_this_computer_or_network, prompt_blocked, refusal_reason,
+    shorten_title, webfetch_address, webfetch_redirect_verdict,
 };
 pub use side_question::SideQuestion;
 pub use stream_limits::{

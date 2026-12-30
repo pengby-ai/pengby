@@ -1,5 +1,6 @@
 import type { GlobalShortcut } from "../global-shortcut";
 import { createSettingsSearch } from "./settings-search";
+import { serverShortcut } from "./server-shortcuts";
 import { physicalKey, searchEntries, shortcutField, shortcutFromField, shortcutLabel } from "./search";
 import { SystemTag, CurrentTag, PathText, SettingRow as Row } from "./SettingRow";
 import { DiagnosticsSetting } from "./Diagnostics";
@@ -674,8 +675,8 @@ function recordChord(event: KeyboardEvent, platform: string) {
     key,
   ].filter(Boolean).join("+");
 }
-/** Show and hide Pengby from any app: a switch, off by default, and the
- * combination, recorded like the other shortcuts. */
+/** Show and hide Pengby from any app: a switch, off by default, the
+ * combination, recorded like the other shortcuts, and what it opens. */
 function GlobalShortcutRows() {
   const app = useApp();
   const value = () => app.state.preferences.globalShortcut;
@@ -701,7 +702,7 @@ function GlobalShortcutRows() {
     <>
       <Row
         title="Show and hide Pengby from any app"
-        description="Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination."
+        description="Other apps stop receiving the combination while this is on."
       >
         <input
           type="checkbox"
@@ -744,6 +745,21 @@ function GlobalShortcutRows() {
             const keys = shortcutFromField(event.currentTarget.value.trim(), app.state.platform);
             if (keys !== value().keys) void save({ ...value(), keys });
           }}
+        />
+      </Row>
+      <Row
+        title="Global shortcut action"
+        description="Quick entry is a small message box over the app you are in. The main window hides again when it is already in front."
+      >
+        <Select
+          aria-label={t("Global shortcut action")}
+          value={value().opens}
+          disabled={!value().enabled}
+          onChange={(opens) => void save({ ...value(), opens: opens as GlobalShortcut["opens"] })}
+          options={[
+            { value: "quick-entry", label: t("Quick entry") },
+            { value: "window", label: t("Show main window") },
+          ]}
         />
       </Row>
     </>
@@ -796,6 +812,14 @@ function Shortcuts() {
         }}
       </For>
       <GlobalShortcutRows />
+      <Row title="Switch server">
+        <kbd dir="ltr">
+          {[0, 8]
+            .map((index) => serverShortcut(index, app.state.platform)!)
+            .map(({ held, key }) => held + key)
+            .join(" – ")}
+        </kbd>
+      </Row>
       <Row title="New line">
         <kbd dir="ltr">{shortcutLabel("Shift+Enter", app.state.platform)}</kbd>
       </Row>

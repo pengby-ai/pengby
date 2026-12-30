@@ -74,7 +74,7 @@ export interface Preferences {
   /** Keep the terminal's screen as text for VoiceOver and other screen readers. */
   terminalScreenReader: boolean;
   shortcuts: Record<string, string>;
-  /** Shows and hides Pengby from any app; off by default. */
+  /** Brings up Quick Entry or the main window from any app; off by default. */
   globalShortcut: GlobalShortcut;
   language: string;
   /** Downloads a newer version in the background, ready to install on
@@ -342,6 +342,7 @@ export interface DesktopEvent {
     | "update"
     | "projects"
     | "btw"
+    | "quick-entry"
     | "window";
   connection?: string;
   id?: string;
@@ -377,6 +378,10 @@ export interface Bridge {
   browserPick(connection: string, thread: string, request: import("./browser-pick").PickRequest | null): Promise<{ tab: string } | null>;
 
   notificationReady(): Promise<NotificationTarget | null>;
+  /** The messages Quick Entry left for this window. Later ones come as
+   * `quick-entry` events; each is kept until it is `quickEntryTaken`. */
+  quickEntryListen(): Promise<import("./quick-entry").QuickEntryMessage[]>;
+  quickEntryTaken(id: string): Promise<void>;
   notificationHandled(target: NotificationTarget): Promise<void>;
   /** The projects another computer offers (`server` is its `host:` id). */
   remoteCatalog(server: string): Promise<Types.WorkspaceListResponse>;

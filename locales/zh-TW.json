@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "請附加圖片、PDF、音訊或影片檔案。若要引用原始碼，請使用其在工作區中的路徑。",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "只能附加圖片、PDF、音訊和影片。用 @ 提及專案檔案。",
   "Show and hide Pengby from any app": "在任何 App 中顯示和隱藏 Pengby",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "在任何 App 中將 Pengby 帶到前景，在前景時再次隱藏它。開啟期間，其他 App 將不再收到此組合鍵。",
+  "Other apps stop receiving the combination while this is on.": "開啟後，其他 App 不再收到這個組合鍵。",
   "Global shortcut": "全域快捷鍵",
   "Click and press the keys, including a modifier key.": "按一下後按下按鍵，需包含一個輔助鍵。",
   "Use a modifier key and one more key, such as {keys}.": "請使用一個輔助鍵加另一個鍵，例如 {keys}。",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "儲存 {name} 的副本",
   "without your unsaved edits": "不含未儲存的編輯",
   "Saved a copy of {name}": "已儲存 {name} 的副本",
-  "Files over 10 MiB can’t be saved from another computer yet.": "目前還無法儲存另一台電腦上超過 10 MiB 的檔案。"
+  "Files over 10 MiB can’t be saved from another computer yet.": "目前還無法儲存另一台電腦上超過 10 MiB 的檔案。",
+  "Ask Pengby anything…": "向 Pengby 詢問任何事…",
+  "Open Pengby": "打開 Pengby",
+  "Your message is in a new chat, not sent yet.": "你的訊息在新對話中，尚未傳送。",
+  "Polishing…": "正在潤飾…",
+  "Listening…": "正在聆聽…",
+  "Finishing…": "正在完成…",
+  "Preparing dictation…": "正在準備聽寫…",
+  "Global shortcut action": "全域快捷鍵的作用",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "快速輸入是顯示在目前 App 上方的小訊息框。主視窗已在最前面時會再次隱藏。",
+  "Quick entry": "快速輸入",
+  "Show main window": "顯示主視窗"
 }

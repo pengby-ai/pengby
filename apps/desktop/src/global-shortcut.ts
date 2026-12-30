@@ -1,8 +1,8 @@
 import { shortcutLabel } from "./renderer/search";
 
 /**
- * The system-wide shortcut that shows Pengby from any app and hides it
- * again. Off until turned on in Settings: while it is registered, no other
+ * The system-wide shortcut that brings up Pengby from any app and puts it
+ * away again. Off until turned on in Settings: while it is registered, no other
  * app receives the combination (Option+Space types a non-breaking space in
  * many layouts, and iTerm2, Raycast and others offer it too).
  */
@@ -10,10 +10,16 @@ export interface GlobalShortcut {
   enabled: boolean;
   /** As Settings records it, such as `Alt+Space` or `Mod+Shift+H`. */
   keys: string;
+  /** What it brings up: the small message box of Quick Entry (see
+   * quick-entry.ts), or Pengby's main window. */
+  opens: GlobalShortcutTarget;
 }
+export const globalShortcutTargets = ["quick-entry", "window"] as const;
+export type GlobalShortcutTarget = (typeof globalShortcutTargets)[number];
 export const defaultGlobalShortcut: GlobalShortcut = {
   enabled: false,
   keys: "Alt+Space",
+  opens: "quick-entry",
 };
 
 const MODIFIERS: Record<string, string> = {

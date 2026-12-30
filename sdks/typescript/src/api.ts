@@ -401,6 +401,10 @@ export class Api extends Transport {
   searchFiles(query: T.FileSearchQuery, options: RequestOptions = {}): Promise<Array<string>> {
     return this.request("GET", `/v1/files/search`, { query, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** POST /v1/dictation/polish */
+  polishDictation(body: T.DictationPolishRequest, options: RequestOptions = {}): Promise<T.DictationPolishResponse> {
+    return this.request("POST", `/v1/dictation/polish`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
   /** POST /v1/session-archives/import */
   importSessionArchive(body: T.SessionArchiveImportRequest, options: RequestOptions = {}): Promise<T.SessionArchiveImportResult> {
     return this.request("POST", `/v1/session-archives/import`, { body, binaryBody: false, binaryResponse: false, ...options });

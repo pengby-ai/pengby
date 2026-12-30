@@ -9870,6 +9870,68 @@ async fn a_published_chats_stream_joins_its_deltas_across_other_chats_events() {
 }
 
 #[tokio::test]
+async fn dictated_words_are_polished_over_http_for_the_server_owner_alone() {
+    let workspace = std::env::temp_dir();
+    let (runtime, _) = p0_runtime(&workspace, true);
+    let runtime = Arc::new(runtime);
+    let handle = activity_server(runtime.clone(), None, &workspace).await;
+    let base = format!("http://{}", handle.address);
+    let shared = echo_thread(&runtime).await.id;
+    let client = reqwest::Client::new();
+    let polish = |body: Value| {
+        client
+            .post(format!("{base}/v1/dictation/polish"))
+            .bearer_auth("activity-token")
+            .json(&body)
+    };
+    let capabilities = |chat: Option<haarness_protocol::ThreadId>| {
+        let request = client
+            .get(format!("{base}/v1/info"))
+            .bearer_auth("activity-token");
+        let request = match chat {
+            Some(chat) => request.header("x-haarness-remote-thread", chat.to_string()),
+            None => request,
+        };
+        async move {
+            let info: Value = request.send().await.unwrap().json().await.unwrap();
+            info["capabilities"].to_string()
+        }
+    };
+    assert!(capabilities(None).await.contains("dictation.polish.v1"));
+    // No provider is named and none is configured: the words, not an error.
+    let response = polish(serde_json::json!({"text": "so here we are"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        serde_json::json!({"text": "so here we are", "polished": false})
+    );
+    let empty = polish(serde_json::json!({"text": " "}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(empty.status(), reqwest::StatusCode::BAD_REQUEST);
+    // A published chat's visitors never spend the owner's provider on it.
+    let visitor = polish(serde_json::json!({"text": "so here we are"}))
+        .header("x-haarness-remote-thread", shared.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(visitor.status(), reqwest::StatusCode::FORBIDDEN);
+    assert!(!capabilities(Some(shared)).await.contains("dictation"));
+    let stranger = client
+        .post(format!("{base}/v1/dictation/polish"))
+        .json(&serde_json::json!({"text": "so here we are"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stranger.status(), reqwest::StatusCode::UNAUTHORIZED);
+    handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_turn_sent_to_a_chat_busy_elsewhere_is_refused_in_a_sentence() {
     let workspace = std::env::temp_dir();
     let (runtime, _) = p0_runtime(&workspace, true);

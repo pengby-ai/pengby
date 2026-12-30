@@ -256,6 +256,7 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
                         || c.starts_with("session.archive")
                         || c.starts_with("browser-extension")
                         || c.starts_with("engines")
+                        || c.starts_with("dictation")
                 })
             });
         }

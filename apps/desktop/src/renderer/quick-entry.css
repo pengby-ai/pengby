@@ -1,0 +1,164 @@
+/* Quick Entry: one box on a see-through window as tall as its content.
+   Everything in it, type and space alike, follows the text size chosen in
+   Settings (--scale), as nothing around it sets another scale. */
+.quick-entry-window {
+  --scale: 1;
+  --room: 600px;
+  --ui-xs: calc(10.5px * var(--scale));
+  --ui-sm: calc(11.5px * var(--scale));
+  --ui: calc(12.5px * var(--scale));
+}
+.quick-entry-window,
+.quick-entry-window body,
+.quick-entry-window #root {
+  height: auto;
+  background: transparent;
+}
+.quick-entry {
+  --unit: calc(1px * var(--scale));
+  display: flex;
+  flex-direction: column;
+  max-height: var(--room);
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--text) 16%, var(--raised));
+  border-radius: calc(18 * var(--unit));
+  background: var(--raised);
+  color: var(--text);
+}
+/* Linux has no see-through windows everywhere, so the box fills its corners. */
+[data-platform="linux"] .quick-entry {
+  border-radius: 0;
+}
+.quick-entry textarea {
+  field-sizing: content;
+  flex: 0 1 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: min(calc(240 * var(--unit)), calc(var(--room) * 0.5));
+  padding: calc(17 * var(--unit)) calc(20 * var(--unit)) calc(9 * var(--unit));
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font: calc(16 * var(--unit)) / 1.5 var(--sans);
+  letter-spacing: var(--track-tight);
+}
+.quick-entry textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
+}
+.quick-entry footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(6 * var(--unit));
+  padding: 0 calc(10 * var(--unit)) calc(10 * var(--unit)) calc(12 * var(--unit));
+}
+.quick-entry button {
+  min-height: 0;
+  height: calc(28 * var(--unit));
+  border: 0;
+  border-radius: calc(8 * var(--unit));
+  gap: calc(6 * var(--unit));
+  padding: 0 calc(8 * var(--unit));
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--ui);
+}
+.quick-entry button:hover:not(:disabled),
+.quick-entry button[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+.quick-entry button:focus-visible {
+  box-shadow: 0 0 0 calc(2 * var(--unit)) var(--primary-edge);
+}
+.quick-entry .icon {
+  flex: none;
+  width: calc(14 * var(--unit));
+  height: calc(14 * var(--unit));
+}
+.quick-entry .quick-entry-project {
+  min-width: 0;
+  max-width: 55%;
+}
+.quick-entry-project > span,
+.quick-entry-name,
+.quick-entry-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick-entry-project > .icon:last-child {
+  width: calc(12 * var(--unit));
+  height: calc(12 * var(--unit));
+  opacity: 0.6;
+}
+.quick-entry .quick-entry-main {
+  margin-inline-start: auto;
+  font-size: var(--ui-sm);
+}
+.quick-entry .quick-entry-main kbd {
+  color: inherit;
+}
+.quick-entry .quick-entry-send {
+  flex: none;
+  width: calc(32 * var(--unit));
+  height: calc(32 * var(--unit));
+  padding: 0;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--page);
+}
+.quick-entry .quick-entry-send:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 85%, var(--page));
+  color: var(--page);
+}
+.quick-entry .quick-entry-send:disabled {
+  opacity: 1;
+  background: var(--hover);
+  color: var(--faint);
+}
+.quick-entry-projects {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: calc(212 * var(--unit));
+  overflow-y: auto;
+  padding: calc(6 * var(--unit));
+  border-top: 1px solid var(--hairline);
+}
+.quick-entry-projects [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--unit));
+  height: calc(32 * var(--unit));
+  /* Its icon stands under the message's first letter and the chosen folder's icon. */
+  padding: 0 calc(14 * var(--unit));
+  border-radius: calc(8 * var(--unit));
+  color: var(--text);
+  font-size: var(--ui);
+  cursor: default;
+}
+.quick-entry-projects [aria-selected="true"] {
+  background: var(--selected);
+}
+.quick-entry-projects .icon {
+  color: var(--muted);
+}
+.quick-entry-name {
+  flex: 0 1 auto;
+}
+.quick-entry-detail {
+  flex: 1 1 0;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.quick-entry-projects .quick-entry-tick {
+  margin-inline-start: auto;
+  color: var(--text);
+}

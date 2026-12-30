@@ -1348,6 +1348,48 @@
         },
         "type": "object"
       },
+      "DictationPolishRequest": {
+        "description": "Dictated words to tidy: punctuation, capitals and words the recognizer\nmisheard, never what was said.",
+        "properties": {
+          "model": {
+            "description": "The chat's model. A lighter one of the same provider answers when\nthere is one, and this one otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "description": "The provider of the chat the words are for; the server's default\nprovider when it is left out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "DictationPolishResponse": {
+        "description": "The words to use. Nothing about a provider fails this request: without an\nanswer in time, or with one that says something else, `text` is what was\nsent and `polished` is false.",
+        "properties": {
+          "polished": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "polished"
+        ],
+        "type": "object"
+      },
       "DiffTruncation": {
         "description": "Why a reviewed file arrives without its body. `truncated` says *that* a\nbody is missing; this says *why*, so a client can tell \"too big to review\nhere\" from \"there is nothing textual to show\".",
         "enum": [

@@ -120,6 +120,8 @@ import { fetchRemoteImage } from "./remote-image";
 import { createVoiceInput, launchVoice } from "./voice";
 import { createProjectQueue } from "./project-queue";
 import { createUiSession } from "./ui-session";
+import { createQuickEntryWindow } from "./quick-entry";
+import { createQuickEntryMail, quickEntryLook, quickEntryProjects } from "../quick-entry";
 import { createNotifications, notificationPlace } from "./notifications";
 import { contextMenuItems, systemSpellings, terminalMenuItems } from "./context-menu";
 import { chatHomeFolder, chatHomePath, isChatHome } from "./chat-home";
@@ -198,6 +200,10 @@ if (!app.isPackaged && process.platform === "darwin")
 const here = fileURLToPath(new URL(".", import.meta.url));
 let renderer = resolve(here, "../renderer/index.html");
 let preload = resolve(here, "../preload/index.cjs");
+let quickEntryFiles = {
+  page: resolve(here, "../renderer/quick-entry.html"),
+  preload: resolve(here, "../preload/quick-entry.cjs"),
+};
 let uiSession: Awaited<ReturnType<typeof createUiSession>> | undefined;
 const windows = new Set<BrowserWindow>();
 const subscriptions = new Map<
@@ -322,6 +328,31 @@ function remoteAccess(change?: "on" | "off" | "restore", check?: boolean) {
   accessQueue = next.catch(() => {});
   return next;
 }
+/** Quick Entry's messages, each on its way to a window (see quick-entry.ts). */
+const quickEntryMail = createQuickEntryMail((id, message) => {
+  const win = [...windows].find((item) => item.id === id);
+  if (win) send(win, { kind: "quick-entry", data: message });
+});
+const quickEntry = createQuickEntryWindow({
+  files: () => quickEntryFiles,
+  devServer: process.env.ELECTRON_RENDERER_URL,
+  view: () => ({
+    look: quickEntryLook(data().preferences),
+    platform: process.platform,
+    ...quickEntryProjects(data().recent, data().servers, data().values),
+  }),
+  zoom: () => mainWindow()?.webContents.getZoomFactor() ?? 1,
+  background: windowBackground,
+  submit: (message) => {
+    const win = raiseWindow();
+    if (win) quickEntryMail.post(win.id, message);
+  },
+  openMain: () => void raiseWindow(),
+  quitting: () => quitting,
+  offscreen: setting("PENGBY_DESKTOP_TEST") === "1" && process.platform === "darwin",
+});
+// End-to-end tests press the shortcut and look at the window through this.
+if (setting("PENGBY_DESKTOP_TEST") === "1") Object.assign(globalThis, { haarnessQuickEntry: quickEntry });
 const notificationReady = new Set<number>();
 const notificationPending = new Map<number, NotificationTarget>();
 const notifications = createNotifications({
@@ -777,7 +808,7 @@ async function manageWorktree(owner: string, method: string, args: unknown[]) {
 }
 
 const apis = new Set(
-  `manageResource info analyticsStats analyticsInsights providers refreshProviders agents commands lspStatus formatterStatus toolCatalog updateLazyTools updateTool projects workspacesList createWorkspace workspaceRefs resolveWorkspaceRef getWorkspace workspaceBranch removeWorkspace openWorkspace resetWorkspace cleanupWorkspace listPtys createPty getPty updatePty deletePty workflows workflowSource startWorkflow listWorkflowRuns getWorkflowRun deleteWorkflowRun waitWorkflowRun cancelWorkflowRun pauseWorkflowRun resumeWorkflowRun skills loadSkill plugins pluginAction mcpServers configureMcp reconnectMcp disconnectMcp mcpTools callMcpTool mcpResources mcpResourceTemplates readMcpResource mcpPrompts getMcpPrompt listThreads createThread getThread updateThread exportSessionArchive forkThread listItems listTodos activeTurn interruptThreadTree listBackgroundTasks promoteBackgroundTasks pendingQuestion startTurn executeCommand listShellCommands backgroundShellCommands getShellCommand readShellCommandOutput stopShellCommand queueInput inputQueue changeInputQueue btw compact getGoal setGoal getApprovalMode setApprovalMode getLoop setLoop threadUsage revertThread unrevertThread lastTurnDiff lastTurnReview vcsDiff searchFiles importSessionArchive activeTurns activeShellCommands getTurn interruptTurn waitTurn listPermissions replyPermission listQuestions replyQuestion shutdownServer health openapi listProfiles uploadProfile getProfile deleteProfile downloadProfile listBrowserHosts listEngines addEngine updateEngine removeEngine probeEngine engineRegistry installEngine handoffThread promoteThread`.split(
+  `manageResource info analyticsStats analyticsInsights providers refreshProviders agents commands lspStatus formatterStatus toolCatalog updateLazyTools updateTool projects workspacesList createWorkspace workspaceRefs resolveWorkspaceRef getWorkspace workspaceBranch removeWorkspace openWorkspace resetWorkspace cleanupWorkspace listPtys createPty getPty updatePty deletePty workflows workflowSource startWorkflow listWorkflowRuns getWorkflowRun deleteWorkflowRun waitWorkflowRun cancelWorkflowRun pauseWorkflowRun resumeWorkflowRun skills loadSkill plugins pluginAction mcpServers configureMcp reconnectMcp disconnectMcp mcpTools callMcpTool mcpResources mcpResourceTemplates readMcpResource mcpPrompts getMcpPrompt listThreads createThread getThread updateThread exportSessionArchive forkThread listItems listTodos activeTurn interruptThreadTree listBackgroundTasks promoteBackgroundTasks pendingQuestion startTurn executeCommand listShellCommands backgroundShellCommands getShellCommand readShellCommandOutput stopShellCommand queueInput inputQueue changeInputQueue btw polishDictation compact getGoal setGoal getApprovalMode setApprovalMode getLoop setLoop threadUsage revertThread unrevertThread lastTurnDiff lastTurnReview vcsDiff searchFiles importSessionArchive activeTurns activeShellCommands getTurn interruptTurn waitTurn listPermissions replyPermission listQuestions replyQuestion shutdownServer health openapi listProfiles uploadProfile getProfile deleteProfile downloadProfile listBrowserHosts listEngines addEngine updateEngine removeEngine probeEngine engineRegistry installEngine handoffThread promoteThread`.split(
     " ",
   ),
 );
@@ -856,6 +887,9 @@ function installHandlers() {
     )
       notificationPending.delete(win.id);
   });
+  // What Quick Entry left for this window; then each message as it comes.
+  handle("quickEntryListen", (win) => quickEntryMail.listen(win.id));
+  handle("quickEntryTaken", (_, id: unknown) => quickEntryMail.taken(String(id)));
   handle("notificationReady", (win) => {
     notificationReady.add(win.id);
     const target = notificationPending.get(win.id) ?? null;
@@ -906,6 +940,8 @@ function installHandlers() {
     });
     menu();
     repaintWindows();
+    quickEntry.refresh();
+    prepareQuickEntry();
     broadcast({ kind: "menu", data: { action: "preferences", value } });
     updater?.automaticChanged();
     return value;
@@ -2014,9 +2050,11 @@ function installHandlers() {
   });
 }
 /**
- * The system-wide shortcut (Settings → Keyboard shortcuts, off by default):
- * from another app it brings Pengby's last window to the front, and with
- * Pengby in front it hides it again (minimizes it outside macOS).
+ * The system-wide shortcut (Settings → Keyboard shortcuts, off by default)
+ * opens Quick Entry over whichever app is in front, or puts it away again.
+ * Set to the main window instead, it brings Pengby's last one to the front
+ * from another app, and with Pengby in front hides it again (minimizes it
+ * outside macOS).
  */
 let registeredShortcut = "";
 /** The window whose Settings is recording a new global shortcut. */
@@ -2029,18 +2067,36 @@ function resumeShortcut(win: number) {
   registerShortcut();
 }
 function toggleFromShortcut() {
+  if (data().preferences.globalShortcut.opens === "quick-entry") return void quickEntry.toggle();
   const focused = BrowserWindow.getFocusedWindow();
   if (focused && windows.has(focused)) {
     if (process.platform === "darwin") app.hide();
     else focused.minimize();
     return;
   }
-  const win = [...windows].at(-1);
-  if (!win) return void createWindow();
+  raiseWindow();
+}
+/** The window the person used last. */
+let lastFocused: BrowserWindow | undefined;
+const mainWindow = () =>
+  lastFocused && windows.has(lastFocused) ? lastFocused : [...windows].at(-1);
+/** Brings that window to the front from any app, or opens one. */
+function raiseWindow() {
+  const win = mainWindow() ?? createWindow();
+  if (!win) return;
   if (win.isMinimized()) win.restore();
+  // End-to-end tests keep their windows off the person's screen.
+  if (setting("PENGBY_DESKTOP_TEST") === "1" && process.platform === "darwin") return win;
   win.show();
   win.focus();
   if (process.platform === "darwin") app.focus({ steal: true });
+  return win;
+}
+/** Quick Entry's page is loaded ahead of the first use, once the shortcut
+ * that opens it is on. */
+function prepareQuickEntry() {
+  const { enabled, opens } = data().preferences.globalShortcut;
+  if (initialized && enabled && opens === "quick-entry") quickEntry.prepare();
 }
 /** Registers `value` (the saved one by default) in place of the current one;
  * false when another app or the system holds it, with nothing registered. */
@@ -2111,6 +2167,7 @@ function createWindow(project?: string) {
     },
   });
   windows.add(win);
+  win.on("focus", () => (lastFocused = win));
   if (project) windowProjects.set(win.id, project);
   // Full screen hides macOS's window buttons; the title bar gives their room back.
   win.on("enter-full-screen", () => send(win, { kind: "window", data: { fullScreen: true } }));
@@ -2181,6 +2238,7 @@ function createWindow(project?: string) {
       if (mainFrame) {
         voice.stop(win.id);
         notificationReady.delete(win.id);
+        quickEntryMail.pause(win.id);
       }
     },
   );
@@ -2269,6 +2327,11 @@ function createWindow(project?: string) {
     resumeShortcut(win.id);
     voice.stop(win.id);
     windows.delete(win);
+    if (lastFocused === win) lastFocused = undefined;
+    quickEntryMail.closed(win.id);
+    // Off macOS the app ends with its last window; Quick Entry's, only
+    // hidden, must not hold it.
+    if (!windows.size && process.platform !== "darwin") quickEntry.dispose();
     notificationReady.delete(win.id);
     notificationPending.delete(win.id);
     for (const [id, item] of subscriptions)
@@ -2323,7 +2386,7 @@ function menu() {
   // Electron names the window a menu item was chosen for; the focused one otherwise.
   const action = (name: string, target?: BaseWindow) => {
     const win = target instanceof BrowserWindow ? target : BrowserWindow.getFocusedWindow();
-    if (win) send(win, { kind: "menu", data: name });
+    if (win && windows.has(win)) send(win, { kind: "menu", data: name });
   };
   // The About panel names the product and says what it is; the version and
   // the copyright are the bundle's.
@@ -2496,7 +2559,7 @@ function menu() {
 /** The menu's Check for updates: Settings → About shows the check and what it found. */
 function checkForUpdates() {
   void updater?.check();
-  const open = BrowserWindow.getFocusedWindow() ?? [...windows].at(-1);
+  const open = mainWindow();
   if (!open) {
     // A new window hears the menu once its page has loaded.
     const win = createWindow();
@@ -2662,6 +2725,7 @@ else {
         uiSession = session;
         renderer = uiSession.renderer;
         preload = uiSession.preload;
+        quickEntryFiles = uiSession.quickEntry;
       }
       await load();
       if (quitting) return;
@@ -2673,6 +2737,7 @@ else {
       registerShortcut();
       initialized = true;
       createWindow();
+      prepareQuickEntry();
       void refreshProjects().catch(() => {});
       // Remote access left on stays on across restarts.
       restoreRemoteAccess();
@@ -2696,6 +2761,7 @@ else {
       setInterval(checkTerminals, TERMINAL_PING_EVERY_MS).unref();
       nativeTheme.on("updated", () => {
         repaintWindows();
+        quickEntry.refresh();
         broadcast({ kind: "menu", data: "theme" });
       });
     })

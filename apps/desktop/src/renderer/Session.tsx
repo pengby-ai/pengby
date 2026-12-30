@@ -104,6 +104,7 @@ import { agentTasks, agentTaskStatus, taskKey, type AgentTask as Task } from "./
 import { commandCheckpoints, commandLines, sentOutcome, type CommandCheckpoint } from "./shell-commands";
 import { backgroundCommands, commandsOffered } from "./background-work";
 import { createDictation } from "./dictation";
+import type { QuickEntryMessage } from "../quick-entry";
 import { FolderPicker } from "./FolderPicker";
 import { PlanDock } from "./PlanDock";
 import { currentPlan } from "./plan";
@@ -801,6 +802,18 @@ export function Session() {
     textarea: () => composer,
     read: draft,
     write: (text) => change(text, true),
+    polish: async (text) => {
+      const connection = state.connection;
+      const model = nativeModel();
+      if (!model || !connection?.info.capabilities.includes("dictation.polish.v1")) return;
+      const answer = await window.haarness.api<T.DictationPolishResponse>(
+        connection.id,
+        "polishDictation",
+        [{ text, provider: model.provider, model: model.model }],
+      );
+      return answer.polished ? answer.text : undefined;
+    },
+    composing: () => composingText,
   });
   // Words selected in a finished reply can be commented on; the comment
   // goes into this chat's message box (see ReplyComment.tsx). While its box
@@ -2082,8 +2095,8 @@ export function Session() {
   }
   function change(text: string, spoken = false) {
     resetRecall();
-    if (!spoken) voice.cancel();
     setDraft(text);
+    if (!spoken) voice.edited(text);
     if (project()) {
       set("drafts", draftKey(), text);
       clearTimeout(draftTimer);
@@ -2144,6 +2157,9 @@ export function Session() {
   const inFlight = new Map<string, Promise<boolean>>();
   const waitingForSend = new Set<string>();
   async function send(delivery?: T.InputDelivery): Promise<void> {
+    // What Enter was pressed on is what goes: dictated words still being
+    // tidied stay as they were heard.
+    voice.keep();
     // Enter again while a message is on its way sends this one once that
     // one has gone, however often it is pressed: the box stays editable, so
     // what is in it then is the next message (a command such as /undo runs
@@ -2533,6 +2549,78 @@ export function Session() {
       if (!sent) putBack(text, [origin, createdOwner], contextKey, storedKey);
     }
   }
+  /**
+   * A message written in Quick Entry goes from this box, on a new chat in
+   * the place chosen for it, as if it had been typed here. What that box
+   * already held waits aside and is back once the message has gone. One that
+   * cannot go stays in the box, ahead of what was there.
+   */
+  async function startQuickEntry({ id, text, project: place }: QuickEntryMessage) {
+    // A first message still making its chat takes the view there when it is done.
+    await Promise.allSettled([...inFlight.values()]);
+    const gone = !!place && !state.recent.some((item) => item.id === place);
+    const target = gone ? "" : place;
+    const opened = await app.openNewChat(target).catch((error) => {
+      app.showError(error);
+      return false;
+    });
+    const scope = app.draftScopeOf(target);
+    const from = scope + ":";
+    const key = "new:" + scope;
+    const stored = "draft:" + from;
+    const here = () => owner() === from;
+    if (opened && here()) {
+      await app.loadAttachmentDraft(key);
+      await app.loadPromptContext(key);
+    }
+    const storedText = await window.haarness.storage(stored);
+    if (gone || !opened || !here()) {
+      if (!here() && !state.drafts[key] && typeof storedText === "string") set("drafts", key, storedText);
+      putBack(text, [from], key, stored);
+      persistDraft();
+      await window.haarness.quickEntryTaken(id);
+      app.notify(t("Your message is in a new chat, not sent yet."));
+      return;
+    }
+    const aside = {
+      text: draft() || (typeof storedText === "string" ? storedText : ""),
+      attachments: attachments(),
+      context: app.promptContext(),
+    };
+    if (aside.attachments.length) await app.setAttachmentDraft(key, []);
+    if (aside.context.length) await app.setPromptContext(key, []);
+    change(text);
+    persistDraft();
+    composer.focus({ preventScroll: true });
+    await window.haarness.quickEntryTaken(id);
+    try {
+      await send();
+    } finally {
+      const left = state.drafts[key] ?? "";
+      if (aside.text.trim()) {
+        const value = left.trim() ? left + "\n\n" + aside.text : aside.text;
+        if (here()) {
+          change(value);
+          persistDraft();
+        } else {
+          set("drafts", key, value);
+          await window.haarness.storage(stored, value);
+        }
+      }
+      if (aside.attachments.length)
+        await app.setAttachmentDraft(key, (items) => [...aside.attachments, ...items]);
+      if (aside.context.length) await app.setPromptContext(key, aside.context);
+    }
+  }
+  let quickEntryTurn: Promise<unknown> = Promise.resolve();
+  createEffect(
+    on(app.quickEntries, (messages) => {
+      if (!messages.length) return;
+      app.setQuickEntries([]);
+      for (const message of messages)
+        quickEntryTurn = quickEntryTurn.then(() => app.run(() => startQuickEntry(message)));
+    }),
+  );
   async function model(value: string) {
     const picked = parseEngineModel(value);
     const connection = state.connection?.id;
@@ -3598,13 +3686,19 @@ export function Session() {
                   </Show>
 
                   <Show when={state.platform === "darwin"}>
-                    <Show when={voice.active()}>
-                      <span class="dictation-status" role="status">
+                    <Show when={voice.active() || voice.polishing()}>
+                      <span
+                        class="dictation-status"
+                        classList={{ polishing: !voice.active() }}
+                        role="status"
+                      >
                         {voice.status() === "starting"
-                          ? voice.preparation()
+                          ? t(voice.preparation())
                           : voice.status() === "finishing"
-                            ? "Finishing…"
-                            : "Listening…"}
+                            ? t("Finishing…")
+                            : voice.active()
+                              ? t("Listening…")
+                              : t("Polishing…")}
                       </span>
                     </Show>
                     <button

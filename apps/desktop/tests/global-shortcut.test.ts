@@ -9,7 +9,7 @@ import {
 import { defaults } from "../src/shared";
 
 test("the global shortcut is off until turned on, with Option+Space ready", () => {
-  assert.deepEqual(defaults.globalShortcut, { enabled: false, keys: "Alt+Space" });
+  assert.deepEqual(defaults.globalShortcut, { enabled: false, keys: "Alt+Space", opens: "quick-entry" });
   assert.equal(defaultGlobalShortcut.enabled, false);
 });
 

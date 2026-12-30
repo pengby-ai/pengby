@@ -2,6 +2,7 @@ import { createEffect, createSignal, onCleanup, on } from "solid-js";
 import type { VoiceEvent } from "../shared";
 import { errorLine } from "./i18n";
 import { cancelled } from "./error-text";
+import { createPolish, type DictatedSpan, type PolishEdit } from "./dictation-polish";
 
 export function insertDictation(
   base: string,
@@ -10,13 +11,15 @@ export function insertDictation(
   text: string,
 ) {
   const spoken = text.trim();
-  if (!spoken) return { text: base, caret: start };
+  if (!spoken) return { text: base, start, caret: start };
   const before = base.slice(0, start),
     after = base.slice(end);
   const prefix = before && !/\s$/.test(before) ? " " : "";
   const suffix = after && !/^[\s.,!?;:)]/.test(after) ? " " : "";
   return {
     text: before + prefix + spoken + suffix + after,
+    /** Where the spoken words begin; they end at `caret`. */
+    start: before.length + prefix.length,
     caret: before.length + prefix.length + spoken.length,
   };
 }
@@ -28,6 +31,10 @@ export function createDictation(options: {
   textarea: () => HTMLTextAreaElement;
   read: () => string;
   write: (text: string) => void;
+  /** Dictated words with their punctuation and capitals put right; nothing
+   * when no model can do it or they are fine. */
+  polish: (words: string) => Promise<string | undefined>;
+  composing: () => boolean;
 }) {
   const [status, setStatus] = createSignal<
     "idle" | "starting" | "listening" | "finishing"
@@ -35,15 +42,68 @@ export function createDictation(options: {
   const [error, setError] = createSignal("");
   const [preparation, setPreparation] = createSignal("Preparing dictation…");
   let run:
-    | { id: string; owner: string; base: string; start: number; end: number }
+    | {
+        id: string;
+        owner: string;
+        base: string;
+        start: number;
+        end: number;
+        heard?: DictatedSpan;
+      }
     | undefined;
   const active = () => status() !== "idle";
-  function cancel() {
+  const [polishing, setPolishing] = createSignal(false);
+  let applying = false;
+  const polish = createPolish({
+    ask: options.polish,
+    busy: setPolishing,
+    composing: options.composing,
+    apply,
+  });
+  /** Changes the dictated words alone: the caret or selection stays on the
+   * text it was on, the box where it was scrolled, and Undo brings the words
+   * back as they were heard. */
+  function apply(edit: PolishEdit) {
+    const element = options.textarea();
+    const { selectionStart, selectionEnd, selectionDirection, scrollTop } = element;
+    applying = true;
+    try {
+      element.setSelectionRange(edit.start, edit.end);
+      if (
+        document.activeElement !== element ||
+        !document.execCommand("insertText", false, edit.words)
+      ) {
+        element.setRangeText(edit.words, edit.start, edit.end, "end");
+        options.write(element.value);
+      }
+    } finally {
+      applying = false;
+    }
+    element.setSelectionRange(
+      edit.place(selectionStart),
+      edit.place(selectionEnd),
+      selectionDirection,
+    );
+    element.scrollTop = scrollTop;
+  }
+  function silence() {
     const previous = run;
     run = undefined;
     setStatus("idle");
     if (previous)
       void window.haarness.voice("cancel", previous.id).catch(() => {});
+  }
+  /** Stops listening, and leaves dictated words as they were heard. */
+  function cancel() {
+    silence();
+    polish.drop();
+  }
+  /** The person changed the message box: what was still being heard no longer
+   * fits it, and words being tidied are followed to their new place. */
+  function edited(text: string) {
+    if (applying) return;
+    silence();
+    polish.edited(text);
   }
   function receive(id: string | undefined, event: VoiceEvent) {
     const current = run;
@@ -60,6 +120,7 @@ export function createDictation(options: {
         current.end,
         event.text,
       );
+      current.heard = { text: value.text, start: value.start, end: value.caret };
       options.write(value.text);
       options.textarea()?.setSelectionRange(value.caret, value.caret);
     } else if (event.type === "error") {
@@ -68,6 +129,7 @@ export function createDictation(options: {
     } else if (event.type === "ended") {
       run = undefined;
       setStatus("idle");
+      if (current.heard && options.read() === current.heard.text) void polish.begin(current.heard);
     }
   }
   const unlisten = window.haarness.onEvent((event) => {
@@ -84,8 +146,9 @@ export function createDictation(options: {
       return;
     }
     if (!options.supported() || !options.visible()) return;
+    polish.drop();
     const element = options.textarea();
-    const current = {
+    const current: NonNullable<typeof run> = {
       id: crypto.randomUUID(),
       owner: options.owner(),
       base: options.read(),
@@ -136,9 +199,13 @@ export function createDictation(options: {
     status,
     preparation,
     active,
+    polishing,
     error,
     clearError: () => setError(""),
     cancel,
+    edited,
+    /** The words are on their way as they stand. */
+    keep: polish.drop,
     toggle,
   };
 }

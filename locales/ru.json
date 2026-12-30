@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "Прикрепите изображение, PDF, аудио- или видеофайл. Чтобы сослаться на исходный код, укажите его путь в рабочей области.",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "Прикрепить можно только изображения, PDF, аудио и видео. Файл проекта упомяните через @.",
   "Show and hide Pengby from any app": "Показывать и скрывать Pengby из любого приложения",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "Выводит Pengby на передний план из любого приложения и снова скрывает его, когда он впереди. Пока это включено, другие приложения не получают это сочетание.",
+  "Other apps stop receiving the combination while this is on.": "Другие приложения перестают получать это сочетание, пока параметр включён.",
   "Global shortcut": "Глобальное сочетание клавиш",
   "Click and press the keys, including a modifier key.": "Щёлкните и нажмите клавиши, включая клавишу-модификатор.",
   "Use a modifier key and one more key, such as {keys}.": "Используйте клавишу-модификатор и ещё одну клавишу, например {keys}.",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "Сохранить копию {name}",
   "without your unsaved edits": "без несохранённых правок",
   "Saved a copy of {name}": "Копия {name} сохранена",
-  "Files over 10 MiB can’t be saved from another computer yet.": "Файлы больше 10 МиБ пока нельзя сохранить с другого компьютера."
+  "Files over 10 MiB can’t be saved from another computer yet.": "Файлы больше 10 МиБ пока нельзя сохранить с другого компьютера.",
+  "Ask Pengby anything…": "Спросите Pengby о чём угодно…",
+  "Open Pengby": "Открыть Pengby",
+  "Your message is in a new chat, not sent yet.": "Ваше сообщение в новом чате, ещё не отправлено.",
+  "Polishing…": "Правка текста…",
+  "Listening…": "Слушаю…",
+  "Finishing…": "Завершение…",
+  "Preparing dictation…": "Подготовка диктовки…",
+  "Global shortcut action": "Действие глобального сочетания",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "Быстрый ввод — небольшое поле сообщения поверх приложения, в котором вы работаете. Главное окно снова скрывается, если оно уже впереди.",
+  "Quick entry": "Быстрый ввод",
+  "Show main window": "Показать главное окно"
 }

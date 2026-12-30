@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "Anexe uma imagem, um PDF ou um arquivo de áudio ou vídeo. Para referenciar código-fonte, use o caminho dele no espaço de trabalho.",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "Só é possível anexar imagens, PDFs, áudio e vídeo. Mencione um arquivo do projeto com @.",
   "Show and hide Pengby from any app": "Mostrar e ocultar o Pengby a partir de qualquer app",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "Traz o Pengby para a frente a partir de qualquer app e o oculta de novo quando está na frente. Enquanto estiver ativado, os outros apps não recebem mais a combinação.",
+  "Other apps stop receiving the combination while this is on.": "Os outros apps deixam de receber a combinação enquanto isto estiver ativado.",
   "Global shortcut": "Atalho global",
   "Click and press the keys, including a modifier key.": "Clique e pressione as teclas, incluindo uma tecla modificadora.",
   "Use a modifier key and one more key, such as {keys}.": "Use uma tecla modificadora e mais uma tecla, como {keys}.",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "Salvar uma cópia de {name}",
   "without your unsaved edits": "sem suas edições não salvas",
   "Saved a copy of {name}": "Cópia de {name} salva",
-  "Files over 10 MiB can’t be saved from another computer yet.": "Ainda não é possível salvar arquivos com mais de 10 MiB de outro computador."
+  "Files over 10 MiB can’t be saved from another computer yet.": "Ainda não é possível salvar arquivos com mais de 10 MiB de outro computador.",
+  "Ask Pengby anything…": "Pergunte qualquer coisa ao Pengby…",
+  "Open Pengby": "Abrir o Pengby",
+  "Your message is in a new chat, not sent yet.": "Sua mensagem está em uma nova conversa, ainda não enviada.",
+  "Polishing…": "Revisando…",
+  "Listening…": "Ouvindo…",
+  "Finishing…": "Finalizando…",
+  "Preparing dictation…": "Preparando o ditado…",
+  "Global shortcut action": "Ação do atalho global",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "A entrada rápida é uma pequena caixa de mensagem sobre o app em que você está. A janela principal volta a se ocultar quando já está na frente.",
+  "Quick entry": "Entrada rápida",
+  "Show main window": "Mostrar a janela principal"
 }

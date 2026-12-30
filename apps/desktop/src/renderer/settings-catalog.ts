@@ -94,6 +94,8 @@ export const settingsControls = [
   ["extensions", "Install extension", "add source npm package path"],
   ["shortcuts", "Show and hide Pengby from any app", "global hotkey system wide bring to front hide option space"],
   ["shortcuts", "Global shortcut", "system wide hotkey combination record keys"],
+  ["shortcuts", "Global shortcut action", "quick entry message box main window over any app"],
+  ["shortcuts", "Switch server", "computers machines number keys option command"],
   ["general", "Language", "locale translation english japanese french display language"],
   ["general", "Appearance", "dark light auto system mode"],
   ["general", "Theme", "color colours palette"],

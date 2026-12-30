@@ -17,6 +17,10 @@ export async function createUiSession(output: string) {
     return {
       renderer: join(directory, "renderer/index.html"),
       preload: join(directory, "preload/index.cjs"),
+      quickEntry: {
+        page: join(directory, "renderer/quick-entry.html"),
+        preload: join(directory, "preload/quick-entry.cjs"),
+      },
       dispose: () => rmSync(directory, { recursive: true, force: true }),
     };
   } catch (error) {

@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "画像、PDF、音声、または動画ファイルを添付してください。ソースコードを参照するには、ワークスペース内のパスを使用してください。",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "添付できるのは画像、PDF、音声、動画だけです。プロジェクトのファイルは @ で指定してください。",
   "Show and hide Pengby from any app": "どのアプリからでも Pengby を表示・非表示にする",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "どのアプリからでも Pengby を前面に表示し、前面にあるときは再び隠します。オンの間、他のアプリはこの組み合わせを受け取らなくなります。",
+  "Other apps stop receiving the combination while this is on.": "オンの間、ほかのアプリはこの組み合わせを受け取りません。",
   "Global shortcut": "グローバルショートカット",
   "Click and press the keys, including a modifier key.": "クリックして、修飾キーを含むキーを押してください。",
   "Use a modifier key and one more key, such as {keys}.": "修飾キーともう 1 つのキーを使ってください（例: {keys}）。",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "{name} のコピーを保存",
   "without your unsaved edits": "未保存の編集は含みません",
   "Saved a copy of {name}": "{name} のコピーを保存しました",
-  "Files over 10 MiB can’t be saved from another computer yet.": "10 MiB を超えるファイルは、まだ別のコンピューターから保存できません。"
+  "Files over 10 MiB can’t be saved from another computer yet.": "10 MiB を超えるファイルは、まだ別のコンピューターから保存できません。",
+  "Ask Pengby anything…": "Pengby に何でも聞いてください…",
+  "Open Pengby": "Pengby を開く",
+  "Your message is in a new chat, not sent yet.": "メッセージは新しいチャットにあります。まだ送信されていません。",
+  "Polishing…": "文章を整えています…",
+  "Listening…": "聞き取り中…",
+  "Finishing…": "仕上げ中…",
+  "Preparing dictation…": "音声入力を準備中…",
+  "Global shortcut action": "グローバルショートカットの動作",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "クイック入力は、使用中のアプリの上に出る小さなメッセージ欄です。メインウインドウは、すでに前面にあるときはもう一度隠れます。",
+  "Quick entry": "クイック入力",
+  "Show main window": "メインウインドウを表示"
 }

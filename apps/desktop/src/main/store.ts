@@ -20,7 +20,7 @@ import {
 import { migrateCloudSessions, migrateProjectlessLocations } from "../projects";
 import { migrateServers } from "../servers";
 import { themeIds } from "../themes";
-import { globalShortcutError } from "../global-shortcut";
+import { defaultGlobalShortcut, globalShortcutError, globalShortcutTargets } from "../global-shortcut";
 interface Data {
   preferences: Preferences;
   recent: Recent[];
@@ -196,6 +196,7 @@ export async function preferences(input: Partial<Preferences>) {
       globalShortcut: z.object({
         enabled: z.boolean(),
         keys: z.string().max(100),
+        opens: z.enum(globalShortcutTargets).default(defaultGlobalShortcut.opens),
       }),
       autoUpdate: z.boolean(),
     })

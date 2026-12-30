@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "Legg ved et bilde, en PDF eller en lyd- eller videofil. Bruk stien i arbeidsområdet for å vise til kildekode.",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "Bare bilder, PDF-er, lyd og video kan legges ved. Nevn en prosjektfil med @.",
   "Show and hide Pengby from any app": "Vis og skjul Pengby fra hvilken som helst app",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "Henter Pengby frem fra hvilken som helst app, og skjuler den igjen når den ligger foran. Mens det er på, mottar andre apper ikke lenger kombinasjonen.",
+  "Other apps stop receiving the combination while this is on.": "Andre apper mottar ikke lenger kombinasjonen mens dette er på.",
   "Global shortcut": "Global snarvei",
   "Click and press the keys, including a modifier key.": "Klikk og trykk tastene, inkludert en modifikatortast.",
   "Use a modifier key and one more key, such as {keys}.": "Bruk en modifikatortast og én tast til, for eksempel {keys}.",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "Lagre en kopi av {name}",
   "without your unsaved edits": "uten endringene du ikke har lagret",
   "Saved a copy of {name}": "Lagret en kopi av {name}",
-  "Files over 10 MiB can’t be saved from another computer yet.": "Filer over 10 MiB kan ennå ikke lagres fra en annen datamaskin."
+  "Files over 10 MiB can’t be saved from another computer yet.": "Filer over 10 MiB kan ennå ikke lagres fra en annen datamaskin.",
+  "Ask Pengby anything…": "Spør Pengby om hva som helst …",
+  "Open Pengby": "Åpne Pengby",
+  "Your message is in a new chat, not sent yet.": "Meldingen din ligger i en ny chat og er ikke sendt ennå.",
+  "Polishing…": "Pusser på teksten …",
+  "Listening…": "Lytter …",
+  "Finishing…": "Fullfører …",
+  "Preparing dictation…": "Forbereder diktering …",
+  "Global shortcut action": "Den globale snarveiens handling",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "Hurtiginntasting er et lite meldingsfelt over appen du er i. Hovedvinduet skjules igjen når det allerede er fremst.",
+  "Quick entry": "Hurtiginntasting",
+  "Show main window": "Vis hovedvinduet"
 }

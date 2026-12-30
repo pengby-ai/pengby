@@ -22693,6 +22693,7 @@ fn rule_spelling(path: &Path) -> String {
 
 mod brief;
 mod commands;
+mod dictation;
 mod engine_threads;
 mod external;
 mod failure_kinds;
@@ -22700,6 +22701,7 @@ mod left_out_note;
 mod retained;
 mod undo_files;
 
+pub use dictation::DICTATION_PROMPT;
 pub use failure_kinds::FailureKind;
 
 #[cfg(test)]

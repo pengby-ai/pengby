@@ -91,6 +91,7 @@ Primary resources:
 - `POST /v1/threads/{id}/handoff` with `{targetEngine, targetModel?, targetProvider?, mode?: "in_place"|"fork", title?, instructions?}` moves a chat to another engine and answers `{thread}`; `POST /v1/threads/{id}/promote` with `{title?}` makes work handed to an engine a chat of its own. Both answer `409` while a turn runs in the chat
 - `POST /v1/threads/{id}/input` steers a message into the running turn, or with `delivery: "queue"` keeps it for after; revisioned `GET|POST /v1/threads/{id}/input/queue` lists and changes what is queued (`input-queue.v1`; see [Steer and Queue](INPUT-QUEUE.md#api-and-sdks) for delivery, retries, events and SDK usage)
 - `POST /v1/threads/{id}/btw` asks a side question about the chat without adding to it; `POST /v1/threads/{id}/btw/stream` streams its answer as SSE (`btw.stream.v1`); both take images in `attachments` (`btw.images.v1`; see [side questions](SIDE-QUESTIONS.md#api))
+- `POST /v1/dictation/polish` with `{text, provider?, model?}` corrects the punctuation, capitals and misheard words of dictated text and answers `{text, polished}` (`dictation.polish.v1`). It uses a light model of the provider named, or of the default one, and no chat. The answer comes within four seconds: when no model gave a usable one, `text` is what was sent and `polished` is `false`. Empty text, or more than 6,000 characters, is a `400`
 - `GET|POST /v1/threads/{id}/loop`: `{prompt, intervalSeconds}` (default 300, kept between 30 and 86,400) starts a recurring prompt in the chat, which expires after 7 days; `{stop: true}` ends it
 - `POST /v1/threads/{id}/shell` with `{command}` runs one shell command through the `bash` tool and its permission path, recorded in the chat without a model turn (`409` while a turn runs)
 - `GET /v1/threads/{id}/usage`: token and cost totals for the chat and, under `descendants`, its subagents, `latestInputTokens`, and `context` (`tokens`, `reportedTokens`, `estimatedTokens`, `window`, `compactAt`), the one context figure every client shows. The cost leaves out turns a subscription covered; their tokens count in the totals and again in `subscriptionTokens`
@@ -1212,6 +1213,7 @@ treats a missing one as an older server.
 | `approval-review.v1` | Auto asks a reviewer model (`auto_review.enabled`, on by default): a request it leaves to a person carries `review` |
 | `btw.v1`, `btw.stream.v1`, `btw.images.v1` | Side questions; the second adds the side chat's earlier questions and the streamed `/btw/stream`, the third images in a question and in the earlier ones |
 | `configuration-hot-reload.v1` | Configuration edits apply without a restart, with the reload events above |
+| `dictation.polish.v1` | `POST /v1/dictation/polish` (left out for a published chat) |
 | `engines.v1` | Chats on other coding agents: `/v1/engines`, `engine` on a new chat, and the `/handoff` and `/promote` routes (left out in a Cloud workspace and for a published chat) |
 | `input-queue.v1` | `delivery: "queue"` and the revisioned `/input/queue` routes |
 | `lsp.v1`, `formatter.v1` | `GET /v1/lsp` and `GET /v1/formatter` |

@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "Dołącz obraz, plik PDF, audio lub wideo. Aby wskazać kod źródłowy, użyj jego ścieżki w obszarze roboczym.",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "Można dołączać tylko obrazy, pliki PDF, audio i wideo. Plik projektu wskaż przez @.",
   "Show and hide Pengby from any app": "Pokazuj i ukrywaj Pengby z dowolnej aplikacji",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "Przenosi Pengby na wierzch z dowolnej aplikacji i ponownie go ukrywa, gdy jest na wierzchu. Gdy to jest włączone, inne aplikacje nie otrzymują już tej kombinacji.",
+  "Other apps stop receiving the combination while this is on.": "Inne aplikacje przestają otrzymywać tę kombinację, gdy opcja jest włączona.",
   "Global shortcut": "Skrót globalny",
   "Click and press the keys, including a modifier key.": "Kliknij i naciśnij klawisze, w tym klawisz modyfikujący.",
   "Use a modifier key and one more key, such as {keys}.": "Użyj klawisza modyfikującego i jeszcze jednego klawisza, np. {keys}.",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "Zapisz kopię pliku {name}",
   "without your unsaved edits": "bez niezapisanych zmian",
   "Saved a copy of {name}": "Zapisano kopię pliku {name}",
-  "Files over 10 MiB can’t be saved from another computer yet.": "Plików większych niż 10 MiB nie można jeszcze zapisywać z innego komputera."
+  "Files over 10 MiB can’t be saved from another computer yet.": "Plików większych niż 10 MiB nie można jeszcze zapisywać z innego komputera.",
+  "Ask Pengby anything…": "Zapytaj Pengby o cokolwiek…",
+  "Open Pengby": "Otwórz Pengby",
+  "Your message is in a new chat, not sent yet.": "Twoja wiadomość jest w nowym czacie, jeszcze niewysłana.",
+  "Polishing…": "Wygładzanie…",
+  "Listening…": "Słucham…",
+  "Finishing…": "Kończenie…",
+  "Preparing dictation…": "Przygotowywanie dyktowania…",
+  "Global shortcut action": "Działanie skrótu globalnego",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "Szybkie wprowadzanie to małe pole wiadomości nad aplikacją, w której jesteś. Główne okno chowa się ponownie, gdy jest już na wierzchu.",
+  "Quick entry": "Szybkie wprowadzanie",
+  "Show main window": "Pokaż główne okno"
 }

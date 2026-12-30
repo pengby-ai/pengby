@@ -1292,6 +1292,18 @@
     }
   },
   {
+    "name": "polish_dictation",
+    "method": "POST",
+    "path": "/v1/dictation/polish",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/DictationPolishResponse"
+    },
+    "body": {
+      "$ref": "#/components/schemas/DictationPolishRequest"
+    }
+  },
+  {
     "name": "import_session_archive",
     "method": "POST",
     "path": "/v1/session-archives/import",

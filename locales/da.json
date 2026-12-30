@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "Vedhæft et billede, en PDF eller en lyd- eller videofil. Brug kildekodens sti i arbejdsområdet for at henvise til den.",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "Kun billeder, PDF'er, lyd og video kan vedhæftes. Nævn en projektfil med @.",
   "Show and hide Pengby from any app": "Vis og skjul Pengby fra enhver app",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "Bringer Pengby frem fra enhver app og skjuler den igen, når den er forrest. Mens den er slået til, modtager andre apps ikke længere kombinationen.",
+  "Other apps stop receiving the combination while this is on.": "Andre apps modtager ikke længere kombinationen, mens dette er slået til.",
   "Global shortcut": "Global genvej",
   "Click and press the keys, including a modifier key.": "Klik, og tryk på tasterne, inklusive en modifikatortast.",
   "Use a modifier key and one more key, such as {keys}.": "Brug en modifikatortast og én tast mere, f.eks. {keys}.",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "Gem en kopi af {name}",
   "without your unsaved edits": "uden dine ikke-gemte ændringer",
   "Saved a copy of {name}": "Gemte en kopi af {name}",
-  "Files over 10 MiB can’t be saved from another computer yet.": "Filer over 10 MiB kan endnu ikke gemmes fra en anden computer."
+  "Files over 10 MiB can’t be saved from another computer yet.": "Filer over 10 MiB kan endnu ikke gemmes fra en anden computer.",
+  "Ask Pengby anything…": "Spørg Pengby om hvad som helst…",
+  "Open Pengby": "Åbn Pengby",
+  "Your message is in a new chat, not sent yet.": "Din besked ligger i en ny chat og er ikke sendt endnu.",
+  "Polishing…": "Pudser af…",
+  "Listening…": "Lytter…",
+  "Finishing…": "Afslutter…",
+  "Preparing dictation…": "Forbereder diktering…",
+  "Global shortcut action": "Den globale genvejs handling",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "Hurtig indtastning er et lille beskedfelt oven på den app, du er i. Hovedvinduet skjules igen, når det allerede er forrest.",
+  "Quick entry": "Hurtig indtastning",
+  "Show main window": "Vis hovedvinduet"
 }

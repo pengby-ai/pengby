@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "Joignez une image, un PDF ou un fichier audio ou vidéo. Pour désigner du code source, utilisez son chemin dans l’espace de travail.",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "Seuls les images, PDF, fichiers audio et vidéo peuvent être joints. Mentionnez un fichier du projet avec @.",
   "Show and hide Pengby from any app": "Afficher et masquer Pengby depuis n’importe quelle app",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "Met Pengby au premier plan depuis n’importe quelle app, et le masque à nouveau quand il est au premier plan. Tant que c’est activé, les autres apps ne reçoivent plus cette combinaison.",
+  "Other apps stop receiving the combination while this is on.": "Les autres apps ne reçoivent plus la combinaison tant que cette option est activée.",
   "Global shortcut": "Raccourci global",
   "Click and press the keys, including a modifier key.": "Cliquez puis appuyez sur les touches, dont une touche de modification.",
   "Use a modifier key and one more key, such as {keys}.": "Utilisez une touche de modification et une autre touche, par exemple {keys}.",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "Enregistrer une copie de {name}",
   "without your unsaved edits": "sans vos modifications non enregistrées",
   "Saved a copy of {name}": "Copie de {name} enregistrée",
-  "Files over 10 MiB can’t be saved from another computer yet.": "Les fichiers de plus de 10 Mio d’un autre ordinateur ne peuvent pas encore être enregistrés ici."
+  "Files over 10 MiB can’t be saved from another computer yet.": "Les fichiers de plus de 10 Mio d’un autre ordinateur ne peuvent pas encore être enregistrés ici.",
+  "Ask Pengby anything…": "Demandez ce que vous voulez à Pengby…",
+  "Open Pengby": "Ouvrir Pengby",
+  "Your message is in a new chat, not sent yet.": "Votre message est dans une nouvelle discussion, pas encore envoyé.",
+  "Polishing…": "Mise au propre…",
+  "Listening…": "À l’écoute…",
+  "Finishing…": "Finalisation…",
+  "Preparing dictation…": "Préparation de la dictée…",
+  "Global shortcut action": "Action du raccourci global",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "La saisie rapide est une petite zone de message par-dessus l’app que vous utilisez. La fenêtre principale se masque à nouveau si elle est déjà au premier plan.",
+  "Quick entry": "Saisie rapide",
+  "Show main window": "Afficher la fenêtre principale"
 }

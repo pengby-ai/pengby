@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "Only images, PDFs, audio and video can be attached. Mention a project file with @.",
   "Show and hide Pengby from any app": "Show and hide Pengby from any app",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.",
+  "Other apps stop receiving the combination while this is on.": "Other apps stop receiving the combination while this is on.",
   "Global shortcut": "Global shortcut",
   "Click and press the keys, including a modifier key.": "Click and press the keys, including a modifier key.",
   "Use a modifier key and one more key, such as {keys}.": "Use a modifier key and one more key, such as {keys}.",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "Save a copy of {name}",
   "without your unsaved edits": "without your unsaved edits",
   "Saved a copy of {name}": "Saved a copy of {name}",
-  "Files over 10 MiB can’t be saved from another computer yet.": "Files over 10 MiB can’t be saved from another computer yet."
+  "Files over 10 MiB can’t be saved from another computer yet.": "Files over 10 MiB can’t be saved from another computer yet.",
+  "Ask Pengby anything…": "Ask Pengby anything…",
+  "Open Pengby": "Open Pengby",
+  "Your message is in a new chat, not sent yet.": "Your message is in a new chat, not sent yet.",
+  "Polishing…": "Polishing…",
+  "Listening…": "Listening…",
+  "Finishing…": "Finishing…",
+  "Preparing dictation…": "Preparing dictation…",
+  "Global shortcut action": "Global shortcut action",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.",
+  "Quick entry": "Quick entry",
+  "Show main window": "Show main window"
 }

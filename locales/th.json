@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "แนบรูปภาพ PDF ไฟล์เสียง หรือไฟล์วิดีโอ หากต้องการอ้างอิงซอร์สโค้ด ให้ใช้พาธในพื้นที่ทำงาน",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "แนบได้เฉพาะรูปภาพ PDF เสียง และวิดีโอ หากต้องการอ้างถึงไฟล์ในโปรเจกต์ ให้ใช้ @",
   "Show and hide Pengby from any app": "แสดงและซ่อน Pengby จากแอปใดก็ได้",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "นำ Pengby ขึ้นมาด้านหน้าจากแอปใดก็ได้ และซ่อนอีกครั้งเมื่ออยู่ด้านหน้า ขณะเปิดใช้งาน แอปอื่นจะไม่ได้รับคีย์ผสมนี้อีก",
+  "Other apps stop receiving the combination while this is on.": "แอปอื่นจะไม่ได้รับชุดแป้นนี้ขณะที่เปิดใช้งาน",
   "Global shortcut": "ทางลัดส่วนกลาง",
   "Click and press the keys, including a modifier key.": "คลิกแล้วกดแป้น รวมถึงแป้นปรับแต่ง",
   "Use a modifier key and one more key, such as {keys}.": "ใช้แป้นปรับแต่งร่วมกับแป้นอื่นอีกหนึ่งแป้น เช่น {keys}",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "บันทึกสำเนาของ {name}",
   "without your unsaved edits": "ไม่รวมการแก้ไขที่ยังไม่บันทึก",
   "Saved a copy of {name}": "บันทึกสำเนาของ {name} แล้ว",
-  "Files over 10 MiB can’t be saved from another computer yet.": "ยังบันทึกไฟล์ที่ใหญ่กว่า 10 MiB จากคอมพิวเตอร์เครื่องอื่นไม่ได้"
+  "Files over 10 MiB can’t be saved from another computer yet.": "ยังบันทึกไฟล์ที่ใหญ่กว่า 10 MiB จากคอมพิวเตอร์เครื่องอื่นไม่ได้",
+  "Ask Pengby anything…": "ถาม Pengby ได้ทุกเรื่อง…",
+  "Open Pengby": "เปิด Pengby",
+  "Your message is in a new chat, not sent yet.": "ข้อความของคุณอยู่ในแชทใหม่และยังไม่ได้ส่ง",
+  "Polishing…": "กำลังขัดเกลาข้อความ…",
+  "Listening…": "กำลังฟัง…",
+  "Finishing…": "กำลังเสร็จสิ้น…",
+  "Preparing dictation…": "กำลังเตรียมการบอกตามคำ…",
+  "Global shortcut action": "การทำงานของทางลัดส่วนกลาง",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "ป้อนด่วนคือกล่องข้อความขนาดเล็กที่อยู่เหนือแอปที่คุณใช้อยู่ หน้าต่างหลักจะซ่อนอีกครั้งเมื่ออยู่ด้านหน้าแล้ว",
+  "Quick entry": "ป้อนด่วน",
+  "Show main window": "แสดงหน้าต่างหลัก"
 }

@@ -103,6 +103,7 @@
 | `last_turn_review` | `lastTurnReview` | `GET /v1/threads/{id}/diff/review` |
 | `vcs_diff` | `vcsDiff` | `GET /v1/vcs/diff` |
 | `search_files` | `searchFiles` | `GET /v1/files/search` |
+| `polish_dictation` | `polishDictation` | `POST /v1/dictation/polish` |
 | `import_session_archive` | `importSessionArchive` | `POST /v1/session-archives/import` |
 | `active_turns` | `activeTurns` | `GET /v1/turns/active` |
 | `active_shell_commands` | `activeShellCommands` | `GET /v1/commands/active` |

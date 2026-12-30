@@ -544,6 +544,9 @@ def scenario(mode):
             assert streamed[-1]["type"] == "done", streamed
             assert streamed[-1]["answer"] == "Echo: And then? (after: Side question)", streamed
             assert "".join(e["text"] for e in streamed if e["type"] == "delta") == streamed[-1]["answer"]
+            # Dictated words come back with their punctuation, by the default provider.
+            polished = c("polish_dictation", {"text": "their going to fix it today"})
+            assert polished == {"text": "They're going to fix it today.", "polished": True}, polished
             # Cancellation closes the workflow first, then its in-flight provider turn.
             runner.until("active_turn", tid, predicate=lambda value: value is None)
             # Background child lifecycle.

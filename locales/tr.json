@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "Bir görsel, PDF, ses veya video dosyası ekleyin. Kaynak koda başvurmak için çalışma alanındaki yolunu kullanın.",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "Yalnızca görsel, PDF, ses ve video eklenebilir. Bir proje dosyasından @ ile bahsedin.",
   "Show and hide Pengby from any app": "Pengby’yi herhangi bir uygulamadan göster ve gizle",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "Pengby’yi herhangi bir uygulamadan öne getirir, öndeyken yeniden gizler. Açıkken diğer uygulamalar bu tuş birleşimini artık almaz.",
+  "Other apps stop receiving the combination while this is on.": "Bu açıkken diğer uygulamalar bu tuş bileşimini almaz.",
   "Global shortcut": "Genel kısayol",
   "Click and press the keys, including a modifier key.": "Tıklayın ve bir değiştirici tuş dahil tuşlara basın.",
   "Use a modifier key and one more key, such as {keys}.": "Bir değiştirici tuş ve bir tuş daha kullanın, örneğin {keys}.",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "{name} dosyasının bir kopyasını kaydet",
   "without your unsaved edits": "kaydedilmemiş düzenlemeleriniz olmadan",
   "Saved a copy of {name}": "{name} dosyasının bir kopyası kaydedildi",
-  "Files over 10 MiB can’t be saved from another computer yet.": "10 MiB'den büyük dosyalar henüz başka bir bilgisayardan kaydedilemiyor."
+  "Files over 10 MiB can’t be saved from another computer yet.": "10 MiB'den büyük dosyalar henüz başka bir bilgisayardan kaydedilemiyor.",
+  "Ask Pengby anything…": "Pengby’ye istediğini sor…",
+  "Open Pengby": "Pengby’yi aç",
+  "Your message is in a new chat, not sent yet.": "Mesajın yeni bir sohbette, henüz gönderilmedi.",
+  "Polishing…": "Düzeltiliyor…",
+  "Listening…": "Dinleniyor…",
+  "Finishing…": "Tamamlanıyor…",
+  "Preparing dictation…": "Dikte hazırlanıyor…",
+  "Global shortcut action": "Genel kısayol eylemi",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "Hızlı giriş, bulunduğun uygulamanın üzerinde açılan küçük bir mesaj kutusudur. Ana pencere zaten öndeyse yeniden gizlenir.",
+  "Quick entry": "Hızlı giriş",
+  "Show main window": "Ana pencereyi göster"
 }

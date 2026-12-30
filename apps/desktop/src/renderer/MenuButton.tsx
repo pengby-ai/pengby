@@ -28,6 +28,8 @@ export interface MenuAction {
   heading?: string;
   /** A choice with risk to it: its icon takes the danger colour. */
   tone?: "danger";
+  /** Its shortcut, at the row's end: the keys held and the key pressed. */
+  shortcut?: { held: string; key: string; aria: string };
   run?: () => void;
 }
 
@@ -70,6 +72,8 @@ export function MenuButton(props: {
   menuClass?: string;
   /** Called each time the menu opens. */
   onOpen?: () => void;
+  /** Hands over what closes the menu, for a choice made by its shortcut. */
+  closer?: (close: () => void) => void;
   onKeyDown?: (
     event: KeyboardEvent & { currentTarget: HTMLButtonElement },
   ) => void;
@@ -88,6 +92,9 @@ export function MenuButton(props: {
     setBranch("");
     if (focus) handle.focus({ preventScroll: true });
   };
+  props.closer?.(() => {
+    if (open()) close(menu?.contains(document.activeElement));
+  });
   // A list that changes while the menu is open (the server switcher reads
   // its computers each time it opens) draws its items again: the keyboard
   // stays on the item it was on instead of leaving the menu.
@@ -414,6 +421,7 @@ function MenuItem(props: {
          accessible name stays the verb. */
       aria-label={props.item.label}
       aria-description={props.item.detail}
+      aria-keyshortcuts={props.item.shortcut?.aria}
       data-tone={props.item.tone}
       disabled={props.item.disabled}
       onClick={(event) => {
@@ -441,6 +449,14 @@ function MenuItem(props: {
         <span class="select-check" aria-hidden="true">
           ✓
         </span>
+      </Show>
+      <Show when={props.item.shortcut}>
+        {(shortcut) => (
+          <kbd class="menu-shortcut" dir="ltr" aria-hidden="true">
+            <span>{shortcut().held}</span>
+            {shortcut().key}
+          </kbd>
+        )}
       </Show>
     </button>
   );

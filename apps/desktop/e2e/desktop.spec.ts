@@ -3192,7 +3192,9 @@ test("the global shortcut is off until turned on, registers only a free combinat
     app.evaluate(({ globalShortcut }, value) => globalShortcut.isRegistered(value), accelerator);
   // Rare combinations, so the test never holds a key another app uses.
   await page.evaluate(() =>
-    window.haarness.preferences({ globalShortcut: { enabled: false, keys: "Ctrl+Alt+Shift+F9" } }),
+    window.haarness.preferences({
+      globalShortcut: { enabled: false, keys: "Ctrl+Alt+Shift+F9", opens: "window" },
+    }),
   );
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -3253,6 +3255,7 @@ test("the global shortcut is off until turned on, registers only a free combinat
     enabled: false,
     // Control is Mod off macOS (one key there), and Ctrl of its own on macOS.
     keys: process.platform === "darwin" ? "Ctrl+Alt+Shift+F8" : "Mod+Alt+Shift+F8",
+    opens: "window",
   });
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);

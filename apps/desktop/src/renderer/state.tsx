@@ -86,7 +86,8 @@ import {
   unarchivedChats,
   type TabOpen,
 } from "./chat-tabs";
-import { themeColors } from "../themes";
+import { applyAppearance } from "./appearance";
+import type { QuickEntryMessage } from "../quick-entry";
 import type { UpdateState } from "../updates";
 import {
   cleanProjectMeta,
@@ -2499,6 +2500,33 @@ function createApp(saved?: Preferences) {
     navigation++;
     set("openingChat", 0);
   }
+  /** Messages from Quick Entry that the message box has not taken up yet. */
+  const [quickEntries, setQuickEntries] = createSignal<QuickEntryMessage[]>([]);
+  /** Opens a new chat in a saved location (`""`: without a folder) from
+   * wherever this window is; false when it stayed there or could not open. */
+  async function openNewChat(location: string) {
+    if (!(await leaveSettings())) return false;
+    leaveForChat();
+    const opened = await (location ? startChat(location) : startFolderlessChat());
+    return opened !== false && state.ready && !state.selected;
+  }
+  /** Closes what lies over the chat. */
+  function leaveForChat() {
+    batch(() => {
+      set("settings", null);
+      set("settingsTarget", null);
+      set("searchOpen", false);
+      set("memoryOpen", false);
+      set("remoteProjectRequest", null);
+    });
+  }
+  /** What a new chat's draft in a saved location is kept under. */
+  const draftScopeOf = (location: string) => {
+    const home = chatHomeLocation();
+    const item = state.recent.find((value) => value.id === (location || home.id));
+    const key = item ? projectKey(item) : home.id;
+    return item && state.worktreeViews[key] ? item.id : key;
+  };
   let notificationNavigation = 0;
   async function openNotification(target: NotificationTarget) {
     try {
@@ -2524,13 +2552,7 @@ function createApp(saved?: Preferences) {
     await window.haarness.api<T.Thread>(view.id, "getThread", [target.thread]);
     if (request !== notificationNavigation) return;
     if (!(await leaveSettings()) || request !== notificationNavigation) return;
-    batch(() => {
-      set("settings", null);
-      set("settingsTarget", null);
-      set("searchOpen", false);
-      set("memoryOpen", false);
-      set("remoteProjectRequest", null);
-    });
+    leaveForChat();
     await expandProject(projectKey(view), true);
     if (request !== notificationNavigation) return;
     await chooseProjectSession(view.id, target.thread);
@@ -2907,7 +2929,10 @@ function createApp(saved?: Preferences) {
     const project = locations.find(
       (item) => item.id === (remembered ?? savedProject),
     );
-    if (project)
+    // A message from Quick Entry opened this window: its chat is what it shows.
+    const messages = await window.haarness.quickEntryListen();
+    if (messages.length) setQuickEntries((items) => [...items, ...messages]);
+    else if (project)
       await connect(
         { recent: project.id },
         // This computer's new chat shows at once, as a first launch's does.
@@ -2923,6 +2948,10 @@ function createApp(saved?: Preferences) {
   const off = window.haarness.onEvent((event: DesktopEvent) => {
     if (event.kind === "notification-open") {
       void run(() => openNotification(event.data as NotificationTarget));
+      return;
+    }
+    if (event.kind === "quick-entry") {
+      setQuickEntries((items) => [...items, event.data as QuickEntryMessage]);
       return;
     }
     if (event.kind === "projects") {
@@ -3083,23 +3112,7 @@ function createApp(saved?: Preferences) {
     }
   });
   const systemTheme = matchMedia("(prefers-color-scheme: dark)");
-  const updateAppearance = () => {
-    const appearance =
-      state.preferences.theme === "system"
-        ? systemTheme.matches
-          ? "dark"
-          : "light"
-        : state.preferences.theme;
-    const root = document.documentElement;
-    root.dataset.theme = appearance;
-    root.dataset.palette = state.preferences.palette;
-    root.style.colorScheme = appearance;
-    for (const [key, color] of Object.entries(
-      themeColors(state.preferences.palette, appearance),
-    ))
-      root.style.setProperty("--" + key, color);
-    root.style.setProperty("--font-size", state.preferences.fontSize + "px");
-  };
+  const updateAppearance = () => applyAppearance(state.preferences, systemTheme.matches);
   systemTheme.addEventListener("change", updateAppearance);
   onCleanup(() => systemTheme.removeEventListener("change", updateAppearance));
   createEffect(updateAppearance);
@@ -3143,6 +3156,10 @@ function createApp(saved?: Preferences) {
     unfoldered,
     fromChatHome,
     startFolderlessChat,
+    openNewChat,
+    draftScopeOf,
+    quickEntries,
+    setQuickEntries,
     servers,
     currentServer,
     switchServer,

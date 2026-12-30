@@ -1572,6 +1572,14 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
 .action-menu button > .select-check {
   margin-inline-start: auto;
 }
+/* A choice's own shortcut, quiet at the row's end. */
+.menu-shortcut {
+  flex: none;
+  margin-inline-start: auto;
+  min-width: 18px;
+  text-align: center;
+  color: var(--muted);
+}
 /* A choice with risk to it (Yolo) shows it in its icon first. */
 .action-menu button[data-tone="danger"] > svg {
   color: var(--danger);
@@ -1806,4 +1814,27 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* While the shortcut's keys are held, only the number is left to press: it
+   stands out on every server in the open switcher, and on the switcher
+   itself for the one shown. A quick press of the whole shortcut is over
+   before anything shows. */
+[data-server-keys] .menu-shortcut > span {
+  display: none;
+}
+[data-server-keys] .action-menu .menu-shortcut,
+.server-number {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-xs);
+  background: var(--selected);
+  color: var(--text);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.server-number {
+  animation: fade-in var(--fast) var(--ease) 120ms backwards;
 }

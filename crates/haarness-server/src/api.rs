@@ -22,20 +22,20 @@ use haarness_protocol::{
     AgentProfile, ApiDoc, ApiError, BTW_STREAM_CAPABILITY, BackgroundTaskInfo, BtwEvent,
     BtwRequest, BtwResponse, CloudAgentInput, CloudChatInput, CloudScheduleInput,
     CloudWorkspaceInput, CommandExecutionResponse, CompactRequest, CreateThreadRequest,
-    EventEnvelope, ExecuteCommandRequest, FileDiff, ForkThreadRequest, GoalActionRequest,
-    GoalActionResponse, LazyToolSettingsUpdate, McpConfigureRequest, McpServerInfo, PTY_CAPABILITY,
-    PendingPermissionInfo, PendingQuestionInfo, PermissionReply, PluginActionRequest, PluginInfo,
-    ProviderInfo, PtyCreateRequest, PtyId, PtyInfo, PtyUpdateRequest, QuestionReply,
-    QueueInputRequest, QueueInputResponse, ReviewFile, SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY,
-    ServerInfo, SessionArchive, SessionArchiveImportRequest, SessionArchiveImportResult,
-    ShellCommandInfo, ShellCommandOutput, SkillInfo, StartTurnRequest, StopTurnWorkRequest,
-    StopTurnWorkResult, Thread, ThreadActivity, ThreadId, ToolCatalogResponse, ToolSettingsUpdate,
-    Turn, TurnId, UpdateThreadRequest, WORKSPACE_BRANCH_CAPABILITY, WORKSPACE_CLEANUP_CAPABILITY,
-    WORKSPACE_HISTORY_CAPABILITY, WorkflowId, WorkflowRun, WorkflowRunStatus, WorkflowStartRequest,
-    WorkspaceBranchResponse, WorkspaceCleanupRequest, WorkspaceCreateRequest, WorkspaceInfo,
-    WorkspaceListResponse, WorkspaceOperationResponse, WorkspaceRefsResponse,
-    WorkspaceRemoveRequest, WorkspaceResetRequest, WorkspaceResolveRefRequest,
-    WorkspaceResolveRefResponse,
+    DictationPolishRequest, DictationPolishResponse, EventEnvelope, ExecuteCommandRequest,
+    FileDiff, ForkThreadRequest, GoalActionRequest, GoalActionResponse, LazyToolSettingsUpdate,
+    McpConfigureRequest, McpServerInfo, PTY_CAPABILITY, PendingPermissionInfo, PendingQuestionInfo,
+    PermissionReply, PluginActionRequest, PluginInfo, ProviderInfo, PtyCreateRequest, PtyId,
+    PtyInfo, PtyUpdateRequest, QuestionReply, QueueInputRequest, QueueInputResponse, ReviewFile,
+    SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo, SessionArchive,
+    SessionArchiveImportRequest, SessionArchiveImportResult, ShellCommandInfo, ShellCommandOutput,
+    SkillInfo, StartTurnRequest, StopTurnWorkRequest, StopTurnWorkResult, Thread, ThreadActivity,
+    ThreadId, ToolCatalogResponse, ToolSettingsUpdate, Turn, TurnId, UpdateThreadRequest,
+    WORKSPACE_BRANCH_CAPABILITY, WORKSPACE_CLEANUP_CAPABILITY, WORKSPACE_HISTORY_CAPABILITY,
+    WorkflowId, WorkflowRun, WorkflowRunStatus, WorkflowStartRequest, WorkspaceBranchResponse,
+    WorkspaceCleanupRequest, WorkspaceCreateRequest, WorkspaceInfo, WorkspaceListResponse,
+    WorkspaceOperationResponse, WorkspaceRefsResponse, WorkspaceRemoveRequest,
+    WorkspaceResetRequest, WorkspaceResolveRefRequest, WorkspaceResolveRefResponse,
 };
 use haarness_pty::{PtyManager, PtySubscription};
 use haarness_workflow_catalog::{CatalogError, WorkflowCatalog};
@@ -365,6 +365,7 @@ pub async fn serve_with_access(
         .merge(crate::browser::routes())
         .merge(crate::engines::routes())
         .merge(crate::engines::handoff_routes())
+        .route("/dictation/polish", post(polish_dictation))
         .route("/session-archives/import", post(import_session_archive))
         .route("/turns/active", get(active_turns))
         .route("/commands/active", get(active_shell_commands))
@@ -883,6 +884,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             "btw.v1".into(),
             BTW_STREAM_CAPABILITY.into(),
             haarness_protocol::BTW_IMAGES_CAPABILITY.into(),
+            haarness_protocol::DICTATION_POLISH_CAPABILITY.into(),
             "projects.v1".into(),
             "workspaces.v1".into(),
             WORKSPACE_CLEANUP_CAPABILITY.into(),
@@ -1757,6 +1759,14 @@ async fn btw(
     Json(request): Json<BtwRequest>,
 ) -> ApiResult<Json<BtwResponse>> {
     Ok(Json(state.runtime.btw(id, request).await?))
+}
+/// Dictated words with their punctuation, capitals and misheard words put
+/// right, or as they came. A client that goes away ends the provider request.
+async fn polish_dictation(
+    State(state): State<ServerState>,
+    Json(request): Json<DictationPolishRequest>,
+) -> ApiResult<Json<DictationPolishResponse>> {
+    Ok(Json(state.runtime.polish_dictation(request).await?))
 }
 /// A side question whose answer streams as it is written (see [`BtwEvent`]).
 /// A missing chat or a bad request fails before the stream starts; a client

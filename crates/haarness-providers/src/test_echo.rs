@@ -125,6 +125,24 @@ impl ModelProvider for EchoProvider {
             ])));
         }
 
+        // Dictated words come back as a sentence: a capital and a full stop.
+        // "their going" stands for a word misheard as another.
+        if request.system == haarness_core::DICTATION_PROMPT {
+            let words = prompt
+                .trim_start_matches("<dictation>\n")
+                .trim_end_matches("\n</dictation>")
+                .replace("their going", "they're going");
+            let mut letters = words.chars();
+            let first = letters.next().map(|c| c.to_uppercase().to_string());
+            let sentence = format!("{}{}.", first.unwrap_or_default(), letters.as_str());
+            return Ok(Box::pin(stream::iter(vec![
+                Ok(ProviderEvent::TextDelta(sentence)),
+                Ok(ProviderEvent::Finished {
+                    reason: "completed".into(),
+                }),
+            ])));
+        }
+
         let mut events = Vec::new();
         // How the response ends; `::finish` names another reason.
         let mut finish = "completed".to_owned();

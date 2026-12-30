@@ -26,8 +26,12 @@ export default defineConfig({
       minify: "esbuild",
       sourcemap: "hidden",
       rollupOptions: {
-        input: resolve("src/preload/index.ts"),
-        output: { format: "cjs", entryFileNames: "index.cjs" },
+        // One file each: a sandboxed preload cannot load a shared chunk.
+        input: {
+          index: resolve("src/preload/index.ts"),
+          "quick-entry": resolve("src/preload/quick-entry.ts"),
+        },
+        output: { format: "cjs", entryFileNames: "[name].cjs" },
       },
     },
   },
@@ -35,7 +39,12 @@ export default defineConfig({
     root: "src/renderer",
     plugins: [
       solid(),
-      { name: "cloud-image-policy", transformIndexHtml: (html) => withCloudImages(html, process.env) },
+      {
+        name: "cloud-image-policy",
+        // Quick Entry shows no pictures from Cloud, and its page allows none.
+        transformIndexHtml: (html, { filename }) =>
+          filename.endsWith("quick-entry.html") ? html : withCloudImages(html, process.env),
+      },
       {
         name: "desktop-development-policy",
         apply: "serve",
@@ -49,7 +58,10 @@ export default defineConfig({
     build: {
       minify: "esbuild",
       rollupOptions: {
-        input: resolve("src/renderer/index.html"),
+        input: {
+          index: resolve("src/renderer/index.html"),
+          "quick-entry": resolve("src/renderer/quick-entry.html"),
+        },
         output: {
           manualChunks(id) {
             if (

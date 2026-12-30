@@ -34,6 +34,8 @@ import { Button, Icon, Forms, type IconName } from "./ui";
 import { ImageViewer } from "./ImageViewer";
 import { Session } from "./Session";
 import { ProjectHome } from "./ProjectHome";
+import { holdsServerKeys, serverShortcut, serverShortcutIndex, steadyOrder } from "./server-shortcuts";
+import type { Computer } from "../shared";
 import { accountKnown, computers, lastSeen, loadComputers, platformName, signedIn } from "./computers";
 import { ChatLoading } from "./ChatLoading";
 import { ConversationContext } from "./ConversationContext";
@@ -151,44 +153,131 @@ export function App() {
     computers.items.length > 0 ||
     state.activeServer !== localServer.id ||
     (accountKnown() ? signedIn() : switcherBefore());
-  /** Your other computers in the server switcher, once the account has
-   * listed them; the one open now stays listed while it is read again. */
-  const computerItems = (): MenuAction[] => {
+  /** Your other computers in the server switcher. Until the account has
+   * listed them, the ones opened before stand in; the one open now stays
+   * listed while the list is read again. */
+  const listedComputers = () => {
     const active = app.currentServer().host;
-    const listed = computers.items.some((item) => item.id === active)
-      ? computers.items
-      : [
-          ...(active && computers.status !== "ready"
-            ? [{ id: active, name: app.currentServer().label, connected: true }]
-            : []),
-          ...computers.items,
-        ];
+    const opened = state.servers.flatMap((server) => (server.host ? [{ id: server.host, name: server.label }] : []));
+    const unread = computers.status !== "ready" && !computers.items.length;
+    const items: (Pick<Computer, "id" | "name"> & Partial<Computer>)[] = [
+      ...(unread && computers.status !== "signed-out" ? opened : []),
+      ...computers.items,
+    ];
+    if (active && computers.status !== "ready" && !items.some((item) => item.id === active))
+      items.unshift({ id: active, name: app.currentServer().label, connected: true });
+    return steadyOrder(items, opened.map((item) => item.id)).map((computer) => {
+      const away = computer.connected === false && computer.id !== active;
+      return {
+        id: "host:" + computer.id,
+        label: computer.name,
+        detail:
+          computer.connected === undefined
+            ? "Pengby Cloud"
+            : computer.connected
+              ? platformName(computer.platform) || t("Connected")
+              : lastSeen(computer as Computer),
+        icon: "host" as IconName,
+        away,
+        // One never opened that is away cannot be: it has no number to hold.
+        numbered: !away || opened.some((item) => item.id === computer.id),
+        go: () => app.openComputer(computer),
+      };
+    });
+  };
+  /** Every place the switcher goes to, in its order, which is also the order
+   * of their shortcuts. */
+  const serverPlaces = createMemo(() => [
+    ...app
+      .servers()
+      .filter((server) => !server.host)
+      .map((server) => ({
+        id: server.id,
+        label: t(server.label),
+        detail: server.url ?? t(server.cloud ? "Cloud workspaces" : "Local projects"),
+        icon: serverIcon(server),
+        away: false,
+        numbered: true,
+        go: () => app.switchServer(server.id),
+      })),
+    ...listedComputers(),
+  ]);
+  const placeShortcut = (index: number) =>
+    serverPlaces().length > 1 && serverPlaces()[index]?.numbered
+      ? serverShortcut(index, state.platform)
+      : undefined;
+  const serverItems = (): MenuAction[] => {
+    const items = serverPlaces().map((place, index, places) => {
+      const first = place.id.startsWith("host:") && !places[index - 1]?.id.startsWith("host:");
+      return {
+        label: place.label,
+        detail: place.detail,
+        icon: place.id === state.activeServer ? "check" : place.icon,
+        // An away computer cannot be opened until it is back.
+        disabled: place.away,
+        divider: first,
+        heading: first ? t("Your computers") : undefined,
+        shortcut: placeShortcut(index),
+        run: () => void app.run(place.go),
+      };
+    });
     // While the first list is read, signed in, one quiet row holds the
     // place, so the menu does not grow under the pointer.
-    if (!listed.length && signedIn() && ["idle", "loading"].includes(computers.status))
-      return [
-        {
-          label: t("Looking for your computers…"),
-          detail: "Pengby Cloud",
-          icon: "host",
-          disabled: true,
-          divider: true,
-          heading: t("Your computers"),
-        },
-      ];
-    return listed.map((computer, index) => ({
-      label: computer.name,
-      detail: computer.connected
-        ? platformName("platform" in computer ? computer.platform : null) || t("Connected")
-        : lastSeen(computer),
-      icon: computer.id === active ? "check" : "host",
-      // An away computer cannot be opened until it is back.
-      disabled: !computer.connected && computer.id !== active,
-      divider: index === 0,
-      heading: index === 0 ? t("Your computers") : undefined,
-      run: () => void app.run(() => app.openComputer(computer)),
-    }));
+    if (!listedComputers().length && signedIn() && ["idle", "loading"].includes(computers.status))
+      items.push({
+        label: t("Looking for your computers…"),
+        detail: "Pengby Cloud",
+        icon: "host",
+        disabled: true,
+        divider: true,
+        heading: t("Your computers"),
+        shortcut: undefined,
+        run: () => {},
+      });
+    return items;
   };
+  let closeSwitcher = () => {};
+  /** The shortcut's modifiers are held: the switcher shows its numbers. */
+  const [serverKeysHeld, setServerKeysHeld] = createSignal(false);
+  createEffect(() =>
+    document.documentElement.toggleAttribute(
+      "data-server-keys",
+      serverKeysHeld() && serverPlaces().length > 1,
+    ),
+  );
+  onMount(() => {
+    const keys = (event: KeyboardEvent) => {
+      setServerKeysHeld(holdsServerKeys(event, state.platform));
+      const index = event.type === "keydown" ? serverShortcutIndex(event, state.platform) : undefined;
+      if (index === undefined || event.isComposing || !placeShortcut(index)) return;
+      // A dialog or another popover has the keyboard, and a shortcut the
+      // person set themselves goes first.
+      if (document.querySelector("dialog[open], .select-popover, .project-popover")) return;
+      if (Object.values(state.preferences.shortcuts).some((value) => matchesShortcut(event, value, state.platform)))
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      closeSwitcher();
+      const place = serverPlaces()[index];
+      if (place.id === state.activeServer) return;
+      if (place.away) return app.notify(`${place.label}: ${place.detail}`);
+      void app.run(place.go);
+    };
+    const release = () => setServerKeysHeld(false);
+    // Before a terminal or an editor hears it.
+    window.addEventListener("keydown", keys, true);
+    window.addEventListener("keyup", keys, true);
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", release);
+    onCleanup(() => {
+      window.removeEventListener("keydown", keys, true);
+      window.removeEventListener("keyup", keys, true);
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", release);
+      document.documentElement.removeAttribute("data-server-keys");
+    });
+  });
   onMount(() => {
     const pointer = () => document.documentElement.setAttribute("data-pointer-focus", "");
     const keyboard = (event: KeyboardEvent) => {
@@ -1358,28 +1447,23 @@ export function App() {
                   <>
                     <Icon name={serverIcon(app.currentServer())} size="md" />
                     <span>{t(app.currentServer().label)}</span>
+                    <Show when={serverKeysHeld() && placeShortcut(serverPlaces().findIndex((place) => place.id === state.activeServer))}>
+                      {(shortcut) => (
+                        <kbd class="server-number" dir="ltr" aria-hidden="true">
+                          {shortcut().key}
+                        </kbd>
+                      )}
+                    </Show>
                     <Icon name="down" size="xs" />
                   </>
                 }
+                closer={(close) => (closeSwitcher = close)}
                 items={[
-                  ...app
-                    .servers()
-                    .filter((server) => !server.host)
-                    .map((server) => ({
-                      label: t(server.label),
-                      detail:
-                        server.url ??
-                        t(server.cloud ? "Cloud workspaces" : "Local projects"),
-                      icon: (server.id === state.activeServer
-                        ? "check"
-                        : serverIcon(server)) as IconName,
-                      run: () => void app.run(() => app.switchServer(server.id)),
-                    })),
-                  ...computerItems(),
+                  ...serverItems(),
                   {
                     label: t("Manage servers"),
                     icon: "settings",
-                    divider: computerItems().length > 0,
+                    divider: serverItems().some((item) => item.heading),
                     run: () => {
                       void app.openSettings("servers");
                     },

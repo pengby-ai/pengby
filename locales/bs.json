@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "Priložite sliku, PDF, audio ili video datoteku. Da biste uputili na izvorni kod, koristite njegovu putanju u radnom prostoru.",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "Mogu se priložiti samo slike, PDF, audio i video. Datoteku projekta spomenite sa @.",
   "Show and hide Pengby from any app": "Prikaži i sakrij Pengby iz bilo koje aplikacije",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "Dovodi Pengby u prvi plan iz bilo koje aplikacije i ponovo ga skriva kada je u prvom planu. Dok je uključeno, druge aplikacije više ne primaju tu kombinaciju.",
+  "Other apps stop receiving the combination while this is on.": "Druge aplikacije prestaju primati kombinaciju dok je ovo uključeno.",
   "Global shortcut": "Globalna prečica",
   "Click and press the keys, including a modifier key.": "Kliknite i pritisnite tipke, uključujući modifikatorsku tipku.",
   "Use a modifier key and one more key, such as {keys}.": "Koristite modifikatorsku tipku i još jednu tipku, npr. {keys}.",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "Sačuvaj kopiju datoteke {name}",
   "without your unsaved edits": "bez vaših nesačuvanih izmjena",
   "Saved a copy of {name}": "Sačuvana je kopija datoteke {name}",
-  "Files over 10 MiB can’t be saved from another computer yet.": "Datoteke veće od 10 MiB još se ne mogu sačuvati s drugog računara."
+  "Files over 10 MiB can’t be saved from another computer yet.": "Datoteke veće od 10 MiB još se ne mogu sačuvati s drugog računara.",
+  "Ask Pengby anything…": "Pitaj Pengby bilo šta…",
+  "Open Pengby": "Otvori Pengby",
+  "Your message is in a new chat, not sent yet.": "Tvoja poruka je u novom razgovoru, još nije poslana.",
+  "Polishing…": "Dotjerivanje…",
+  "Listening…": "Slušam…",
+  "Finishing…": "Završavanje…",
+  "Preparing dictation…": "Priprema diktiranja…",
+  "Global shortcut action": "Radnja globalne prečice",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "Brzi unos je malo polje za poruku iznad aplikacije u kojoj si. Glavni prozor se ponovo sakrije kada je već ispred.",
+  "Quick entry": "Brzi unos",
+  "Show main window": "Prikaži glavni prozor"
 }

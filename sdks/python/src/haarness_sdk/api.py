@@ -399,6 +399,10 @@ class Api(Transport):
         """GET /v1/files/search."""
         return cast("list[str]", self.request('GET', f'/v1/files/search', query=query, binary_body=False, binary_response=False, options=options))
 
+    def polish_dictation(self, body: T.DictationPolishRequest, *, options: RequestOptions | None = None) -> T.DictationPolishResponse:
+        """POST /v1/dictation/polish."""
+        return cast("T.DictationPolishResponse", self.request('POST', f'/v1/dictation/polish', body=body, binary_body=False, binary_response=False, options=options))
+
     def import_session_archive(self, body: T.SessionArchiveImportRequest, *, options: RequestOptions | None = None) -> T.SessionArchiveImportResult:
         """POST /v1/session-archives/import."""
         return cast("T.SessionArchiveImportResult", self.request('POST', f'/v1/session-archives/import', body=body, binary_body=False, binary_response=False, options=options))
@@ -971,6 +975,10 @@ class AsyncApi(AsyncTransport):
     async def search_files(self, query: T.FileSearchQuery, *, options: RequestOptions | None = None) -> list[str]:
         """GET /v1/files/search."""
         return cast("list[str]", await self.request('GET', f'/v1/files/search', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def polish_dictation(self, body: T.DictationPolishRequest, *, options: RequestOptions | None = None) -> T.DictationPolishResponse:
+        """POST /v1/dictation/polish."""
+        return cast("T.DictationPolishResponse", await self.request('POST', f'/v1/dictation/polish', body=body, binary_body=False, binary_response=False, options=options))
 
     async def import_session_archive(self, body: T.SessionArchiveImportRequest, *, options: RequestOptions | None = None) -> T.SessionArchiveImportResult:
         """POST /v1/session-archives/import."""

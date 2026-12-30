@@ -17,6 +17,8 @@ test("running UI keeps its entry point, deferred modules and preload across buil
       "old deferred module",
     );
     await writeFile(join(output, "preload/index.cjs"), "old bridge");
+    await writeFile(join(output, "renderer/quick-entry.html"), "old Quick Entry");
+    await writeFile(join(output, "preload/quick-entry.cjs"), "old Quick Entry bridge");
     session = await createUiSession(output);
     await rm(output, { recursive: true });
     assert.equal(await readFile(session.renderer, "utf8"), "old entry point");
@@ -28,6 +30,8 @@ test("running UI keeps its entry point, deferred modules and preload across buil
       "old deferred module",
     );
     assert.equal(await readFile(session.preload, "utf8"), "old bridge");
+    assert.equal(await readFile(session.quickEntry.page, "utf8"), "old Quick Entry");
+    assert.equal(await readFile(session.quickEntry.preload, "utf8"), "old Quick Entry bridge");
     session.dispose();
     await assert.rejects(readFile(session.renderer));
   } finally {

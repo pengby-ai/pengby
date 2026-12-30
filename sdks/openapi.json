@@ -1563,6 +1563,48 @@
         },
         "type": "object"
       },
+      "DictationPolishRequest": {
+        "description": "Dictated words to tidy: punctuation, capitals and words the recognizer\nmisheard, never what was said.",
+        "properties": {
+          "model": {
+            "description": "The chat's model. A lighter one of the same provider answers when\nthere is one, and this one otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "description": "The provider of the chat the words are for; the server's default\nprovider when it is left out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "DictationPolishResponse": {
+        "description": "The words to use. Nothing about a provider fails this request: without an\nanswer in time, or with one that says something else, `text` is what was\nsent and `polished` is false.",
+        "properties": {
+          "polished": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "polished"
+        ],
+        "type": "object"
+      },
       "DiffReviewQuery": {
         "properties": {
           "path": {
@@ -10176,6 +10218,42 @@
                     "$ref": "#/components/schemas/ShellCommandInfo"
                   },
                   "type": "array"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/dictation/polish": {
+      "post": {
+        "operationId": "polish_dictation",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DictationPolishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DictationPolishResponse"
                 }
               }
             },

@@ -2641,7 +2641,7 @@
   "Attach an image, PDF, audio, or video file. To reference source code, use its workspace path.": "이미지, PDF, 오디오 또는 동영상 파일을 첨부하세요. 소스 코드를 참조하려면 작업 공간의 경로를 사용하세요.",
   "Only images, PDFs, audio and video can be attached. Mention a project file with @.": "이미지, PDF, 오디오, 동영상만 첨부할 수 있습니다. 프로젝트 파일은 @로 언급하세요.",
   "Show and hide Pengby from any app": "어떤 앱에서든 Pengby 표시 및 숨기기",
-  "Brings Pengby to the front from any app, and hides it again when it is in front. While it is on, other apps no longer receive the combination.": "어떤 앱에서든 Pengby를 앞으로 가져오고, 앞에 있을 때는 다시 숨깁니다. 켜져 있는 동안 다른 앱은 이 조합을 더 이상 받지 않습니다.",
+  "Other apps stop receiving the combination while this is on.": "켜져 있는 동안 다른 앱은 이 조합을 받지 않습니다.",
   "Global shortcut": "전역 단축키",
   "Click and press the keys, including a modifier key.": "클릭한 다음 보조 키를 포함한 키를 누르세요.",
   "Use a modifier key and one more key, such as {keys}.": "보조 키와 다른 키 하나를 함께 사용하세요(예: {keys}).",
@@ -3410,5 +3410,16 @@
   "Save a copy of {name}": "{name} 사본 저장",
   "without your unsaved edits": "저장하지 않은 편집 내용 제외",
   "Saved a copy of {name}": "{name} 사본을 저장했습니다",
-  "Files over 10 MiB can’t be saved from another computer yet.": "10 MiB가 넘는 파일은 아직 다른 컴퓨터에서 저장할 수 없습니다."
+  "Files over 10 MiB can’t be saved from another computer yet.": "10 MiB가 넘는 파일은 아직 다른 컴퓨터에서 저장할 수 없습니다.",
+  "Ask Pengby anything…": "Pengby에게 무엇이든 물어보세요…",
+  "Open Pengby": "Pengby 열기",
+  "Your message is in a new chat, not sent yet.": "메시지가 새 채팅에 있으며 아직 보내지 않았습니다.",
+  "Polishing…": "문장을 다듬는 중…",
+  "Listening…": "듣는 중…",
+  "Finishing…": "마무리하는 중…",
+  "Preparing dictation…": "받아쓰기 준비 중…",
+  "Global shortcut action": "전역 단축키 동작",
+  "Quick entry is a small message box over the app you are in. The main window hides again when it is already in front.": "빠른 입력은 사용 중인 앱 위에 뜨는 작은 메시지 상자입니다. 기본 창은 이미 앞에 있으면 다시 숨겨집니다.",
+  "Quick entry": "빠른 입력",
+  "Show main window": "기본 창 표시"
 }
