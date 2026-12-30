@@ -1294,7 +1294,8 @@ impl Tool for ManagementTool {
                     "mode": {"type":"string","enum":["all","primary","subagent"],"description":"Where the agent may be selected."},
                     "tools": {"type":"object","additionalProperties":{"type":"boolean"},"description":"Per-tool enable/disable ceiling."},
                     "externalDirectories": {"type":"array","items":{"type":"string"},"description":"External directory globs to allow. Plain directories are normalized to a trailing /* pattern."},
-                    "model": {"type":"string","description":"Optional provider/model override."}
+                    "model": {"type":"string","description":"Optional provider/model override. For an agent with an engine, one of that engine's own models."},
+                    "engine": {"type":"string","description":"Coding agent on this computer the agent runs on, by engine id (such as codex); native means Pengby itself. Set it only when the user names one. Changing it clears model unless model is given too; an empty string removes it."}
                 }),
                 vec!["create", "edit", "delete", "get", "list"],
             ),

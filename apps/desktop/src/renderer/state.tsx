@@ -198,7 +198,7 @@ interface State extends Live {
   draftEngine: string;
   /** The dialog that moves a chat to another engine, when open: the engine
    * ("" for Pengby itself) and the model picked on it. */
-  handoff: { thread: string; engine: string; model?: string; provider?: string } | null;
+  handoff: { thread: string; engine: string; model?: string; provider?: string; agent?: string } | null;
   panel: Pane;
   settings: string | null;
   /** The connect-a-provider dialog, when open. */

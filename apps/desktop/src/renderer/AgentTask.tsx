@@ -3,7 +3,8 @@ import { ProviderLabel } from "./ProviderIcon";
 import { modelName } from "../model-names";
 import { formatNumber, language } from "./i18n";
 import { focusComposerWhenShown } from "./composer-focus";
-import { ENGINE_CHOICE } from "./engines";
+import { ENGINE_CHOICE, engineId } from "./engines";
+import { agentEngineId } from "./agent-engines";
 import { EngineMark } from "./EngineMark";
 import { ranFor } from "./shell-commands";
 import { toolActivity } from "./transcript";
@@ -43,16 +44,23 @@ export function AgentTask(props: { task: Task }) {
     child()?.title ||
     text(args().prompt) ||
     t("Agent task");
+  const asked = () => text(args().agent) || text(args().subagent_type);
   const agent = () => {
-    const id =
-      child()?.agent || text(args().agent) || text(args().subagent_type);
+    const id = child()?.agent || asked();
     return (
       app.state.agents.find((agent) => agent.id === id)?.name || id || t("Agent")
     );
   };
   /** The external engine doing the task; undefined for Pengby's own agents. */
   const engine = createMemo(() => {
-    const run = engineRun(props.task, progress());
+    const chat = child();
+    // An agent's file may name an engine it did not have when an old task ran.
+    const known = chat
+      ? engineId(chat)
+      : props.task.result || props.task.link
+        ? ""
+        : agentEngineId(app.state.agents.find((item) => item.id === asked()));
+    const run = engineRun(props.task, progress(), known);
     if (!run || run.name !== run.id) return run;
     // Until the engine reports, its call only has what it was asked for by.
     const listed = app.engines().find((item) => item.id === run.id || item.aliases?.includes(run.id));
@@ -223,10 +231,15 @@ export function AgentTask(props: { task: Task }) {
           <span class="agent-task-meta">
             <Show when={engine()} fallback={<span class="agent-task-agent">{agent()}</span>}>
               {(run) => (
-                <span class="agent-task-engine">
-                  <EngineMark name={run().name} size="sm" />
-                  {run().name}
-                </span>
+                <>
+                  <Show when={run().agent}>
+                    <bdi class="agent-task-name">{run().agent}</bdi>
+                  </Show>
+                  <span class="agent-task-engine">
+                    <EngineMark name={run().name} size="sm" />
+                    {run().name}
+                  </span>
+                </>
               )}
             </Show>
             <Show when={model()}>

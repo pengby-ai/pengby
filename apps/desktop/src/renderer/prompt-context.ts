@@ -1,4 +1,5 @@
-import type { AgentProfile } from "@haarness/sdk";
+import type { AgentProfile, EngineInfo } from "@haarness/sdk";
+import { delegatesTo } from "./agent-engines";
 import {
   elementKey,
   elementLabel,
@@ -68,8 +69,10 @@ export const contextLabel = (item: PromptContext) =>
           (item.startLine
             ? `:${item.startLine}${item.endLine !== item.startLine ? "-" + item.endLine : ""}`
             : "");
-export const mentionAgents = (agents: AgentProfile[]) =>
-  agents.filter((agent) => !agent.hidden && agent.mode !== "primary");
+/** Agents `@` can hand work to: one with an engine of its own only where
+ * that engine is among `delegates`, those that take work. */
+export const mentionAgents = (agents: AgentProfile[], delegates: EngineInfo[] = []) =>
+  agents.filter((agent) => !agent.hidden && agent.mode !== "primary" && delegatesTo(agent, delegates));
 /** Lines as the TUI counts them: a final newline ends the last line rather
  * than starting another. */
 export function countLines(text: string) {

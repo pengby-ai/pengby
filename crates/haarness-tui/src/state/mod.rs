@@ -2976,7 +2976,9 @@ impl App {
                         .filter(|_| name != "task")
                         .or_else(|| arguments.get("prompt"))
                         .and_then(serde_json::Value::as_str),
-                    arguments.get("agent").and_then(serde_json::Value::as_str),
+                    ["agent", "subagent_type"]
+                        .iter()
+                        .find_map(|key| arguments.get(key)?.as_str()),
                 )),
                 _ => None,
             })
@@ -2988,12 +2990,20 @@ impl App {
         let agent_id = requested_agent
             .or_else(|| child_thread.map(|thread| thread.agent.as_str()))
             .unwrap_or("agent");
-        // Work an engine has goes by the engine's name: it is who does it.
+        // Work an engine has goes by the engine's name, for it is who does it,
+        // after the name of the person's agent it does it as.
         let agent_name = task
             .engine
             .as_ref()
             .map(|work| crate::escapes::spelled_out(&work.name))
             .or_else(|| child_thread.and_then(|thread| self.engine_name_of(thread)))
+            .map(|engine| {
+                if self.agent_engine(agent_id).is_some() {
+                    format!("{} · {engine}", crate::escapes::spelled_out(agent_id))
+                } else {
+                    engine
+                }
+            })
             .unwrap_or_else(|| {
                 self.agents
                     .iter()
@@ -3876,7 +3886,7 @@ impl App {
             .iter()
             .filter(|agent| {
                 agent.selectable()
-                    && self.agent_answers_here(&agent.id)
+                    && self.offers_agent(&agent.id)
                     && (query.is_empty()
                         || agent.id.to_ascii_lowercase().contains(&query)
                         || agent.name.to_ascii_lowercase().contains(&query))

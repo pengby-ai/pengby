@@ -27,6 +27,8 @@ import { definitionSource, OPEN_GROUP_LIMIT, toolGroupKeys, toolGroups, toolSumm
 import { SourceForm } from "./SourceForm";
 import { ProviderForm } from "./ProviderForm";
 import { EngineSettings } from "./EngineSettings";
+import { EngineMark } from "./EngineMark";
+import { agentPlace, engineNamed, namesPengby, placeLabel, placeRefusal } from "./agent-engines";
 import { RouterConnectionDialog } from "./RouterConnectionDialog";
 import { disconnectProvider } from "./ConnectProvider";
 import { Select } from "./Select";
@@ -1540,7 +1542,26 @@ function Assets(props: { kind: string; cli: Cli }) {
             ]
               .filter(Boolean)
               .join(" · ")}
-            tag={item.scope === "system" ? <SystemTag /> : undefined}
+            tag={
+              <>
+                <Show when={item.scope === "system"}>
+                  <SystemTag />
+                </Show>
+                <Show when={kind() === "agent" && !namesPengby(item.engine) && item.engine}>
+                  {(word) => {
+                    const info = () => engineNamed(word(), app.engines());
+                    const place = () =>
+                      agentPlace({ engine: info()?.id ?? word() }, app.engines(), app.engineDiscovery.isOn)!;
+                    return (
+                      <span class="agent-engine-tag" title={placeRefusal(item.name, place()) || undefined}>
+                        <EngineMark name={place().name} size="sm" />
+                        {placeLabel(place())}
+                      </span>
+                    );
+                  }}
+                </Show>
+              </>
+            }
             target={props.kind + ":" + item.name}
           >
             <Show when={item.name in enabled()}>

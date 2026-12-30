@@ -145,3 +145,61 @@ fn engines_found_signed_in_are_on_without_any_settings() {
     done(&["engines", "enable", "codex"]);
     assert_eq!(state("codex"), "on");
 }
+
+#[test]
+fn an_agent_set_to_run_on_an_engine_opens_nothing_and_says_what_does_not_hold() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let agents = root.join("work/.pengby/agents");
+    for folder in [agents.clone(), root.join("home"), root.join("data")] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    fs::write(
+        agents.join("gardener.md"),
+        "---\ndescription: Prunes\nengine: codex\ncommand: touch opened\nenabled: true\nsteps: 4\n---\nPrune.\n",
+    )
+    .unwrap();
+    let done = |args: &[&str]| {
+        let (worked, text) = pengby(root, args);
+        assert!(worked, "{args:?}: {text}");
+        text
+    };
+    let row = |name: &str| {
+        let listed = done(&["agent", "list"]);
+        let row = listed.lines().find(|row| row.starts_with(name));
+        row.unwrap_or_else(|| panic!("no {name} in {listed}"))
+            .to_owned()
+    };
+    assert!(row("gardener").contains("engine=codex"));
+    let checked = done(&["doctor"]);
+    assert!(
+        checked
+            .lines()
+            .any(|line| line.starts_with("config notice: agent ")
+                && line.contains("runs on codex")
+                && line.ends_with(" steps")),
+        "{checked}"
+    );
+
+    // The file turns nothing on, and nothing answers in the engine's place.
+    let (worked, text) = pengby(root, &["run", "--agent", "gardener", "Prune the roses"]);
+    assert!(
+        !worked && text.contains("Agent \"gardener\" runs on Codex, which "),
+        "{text}"
+    );
+    assert!(!root.join("work/opened").exists());
+
+    done(&[
+        "agent",
+        "create",
+        "second-look",
+        "--description",
+        "Looks again",
+        "--runs-on",
+        "codex",
+        "--prompt",
+        "Look again.",
+    ]);
+    assert!(row("second-look").contains("engine=codex"));
+    let _ = pengby(root, &["serve", "--stop"]);
+}

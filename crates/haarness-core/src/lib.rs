@@ -44,6 +44,7 @@ mod tool_validation;
 mod turn_context;
 mod unanswered;
 pub mod wire_names;
+mod wish;
 mod workflows;
 
 pub use agents::{
@@ -57,7 +58,7 @@ pub use background_commands::{
     OUTPUT_SAVED_LIMIT, OUTPUT_TAIL_KEPT, OutputPage, ProcessControl, ProcessEnd, ShellCall,
     StopSignal, output_reference, spoken_duration, whole_end, whole_start,
 };
-pub use config::{CompactionSettings, CustomAgent, OutputStyle, RuntimeConfig};
+pub use config::{CompactionSettings, CustomAgent, OutputStyle, RuntimeConfig, names_native};
 pub use events::{
     EncodedEvent, EventBus, EventSubscription, PENDING_EVENTS_LIMIT, PendingEvents, join_delta,
 };
@@ -97,6 +98,7 @@ pub use unanswered::{
     ToolCallPairs, UNFINISHED_CALL_RESULT, not_run, not_run_metadata, pair_tool_calls,
     unfinished_call_result,
 };
+pub use wish::{Wish, wish_for_agent, wish_for_engine, words_of_the_person};
 pub use workflows::{WorkflowLogDraft, WorkflowRepository};
 
 /// The `tracing` target for events that may be exported with OpenTelemetry

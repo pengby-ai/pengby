@@ -1089,8 +1089,12 @@ html[dir="rtl"] .tool-target {
   color: var(--muted);
   font-size: var(--ui-sm);
 }
-.agent-task-agent {
+.agent-task-agent,
+.agent-task-name {
   text-transform: capitalize;
+}
+.agent-task-name {
+  color: var(--text);
 }
 .agent-task-model,
 .agent-task-detail {
@@ -2352,6 +2356,10 @@ html[dir="rtl"] .tool-target {
   /* The note mixes the interface's language with the reviewer's own words
      and paths: each run keeps its own direction. */
   unicode-bidi: plaintext;
+}
+/* Which of the person's agents would get the work. */
+.approval-agent {
+  color: var(--text);
 }
 /* The script a command runs: a quiet toggle under the command, the file in
    the change style once opened, scrolling inside its own short box so the

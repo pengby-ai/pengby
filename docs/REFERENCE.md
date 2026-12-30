@@ -146,6 +146,8 @@ pengby doctor                         # install check, where files live, configu
 pengby providers
 pengby agents
 pengby agent create reviewer --description 'Review changes' --model anthropic/claude-sonnet-5-6 --tool bash=false --permission 'edit:*=deny' --prompt 'Review for correctness.' --project
+pengby agent create second-look --description 'Second opinion' --runs-on codex --prompt 'Look for what the first review missed.'
+pengby --agent second-look            # a new chat with that agent, on its engine
 pengby command create audit --description 'Audit a subsystem' --template 'Audit $ARGUMENTS' --agent reviewer --project
 pengby skill create release-check --description 'Check release readiness' --instructions 'Verify build, tests, and artifacts.' --project
 pengby prompt list                   # built-in prompts and the prompt files that change them

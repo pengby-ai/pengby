@@ -174,6 +174,10 @@ struct Cli {
     /// account and models.
     #[arg(long, global = true, value_name = "ENGINE", conflicts_with_all = ["thread", "continue_last"])]
     engine: Option<String>,
+    /// Start the new chat with this agent (see `pengby agent list`), on the
+    /// engine it is set to run on.
+    #[arg(long = "agent", value_name = "AGENT", conflicts_with_all = ["thread", "continue_last"])]
+    chat_agent: Option<String>,
     /// Install the newest Pengby release in place, as `pengby upgrade`
     /// does (the terminal UI's home screen says when one is out).
     #[arg(long)]
@@ -1194,9 +1198,15 @@ enum AgentManageCommand {
         /// primary (choose it for a chat), subagent (delegate to it) or all.
         #[arg(long)]
         mode: Option<String>,
-        /// Model as provider/model (default: the chat's).
+        /// Model as provider/model (default: the chat's). With --runs-on, one
+        /// of that engine's own.
         #[arg(long)]
         model: Option<String>,
+        /// The engine it runs on, such as codex (see `pengby engines list`).
+        /// Without it, Pengby's own.
+        // Not `engine`: that is the `--engine` every command has.
+        #[arg(long, value_name = "ENGINE")]
+        runs_on: Option<String>,
         /// Per-agent tool ceiling, repeatable (for example: --tool bash=false).
         #[arg(long = "tool", value_name = "NAME=BOOL")]
         tools: Vec<String>,
@@ -2082,6 +2092,15 @@ async fn cli_main() -> Result<()> {
         {
             anyhow::bail!("--engine starts a new chat: use it with pengby, pengby tui or pengby run");
         }
+        if cli.chat_agent.is_some()
+            && !matches!(cli.command, None | Some(Command::Run(_) | Command::Tui(_)))
+        {
+            anyhow::bail!("--agent before a command starts a new chat: use it with pengby, pengby tui or pengby run");
+        }
+        let new_chat = engines_cli::NewChat {
+            engine: cli.engine.as_deref(),
+            agent: cli.chat_agent.as_deref(),
+        };
         match cli.command {
         Some(Command::Remote(args)) => remote_cloud::run(&paths, &workspace, project_config, args).await,
         Some(Command::Desktop) => {
@@ -2104,7 +2123,7 @@ async fn cli_main() -> Result<()> {
                 approvals,
                 cli.thread,
                 cli.continue_last,
-                cli.engine.as_deref(),
+                new_chat,
             )
             .await
         }
@@ -2123,7 +2142,15 @@ async fn cli_main() -> Result<()> {
             // `-m provider/model` names its provider, as for `pengby run`:
             // left whole, the id would go to the default provider, which can be
             // another account's.
-            let (provider, model) = if args.provider.is_some() || args.model.is_some() {
+            let elsewhere = args.provider.is_none()
+                && args.model.is_some()
+                && engines_cli::agent_engine(&client, args.agent.as_deref())
+                    .await?
+                    .is_some();
+            let (provider, model) = if elsewhere {
+                // One of the models of the engine its agent runs on.
+                (None, args.model)
+            } else if args.provider.is_some() || args.model.is_some() {
                 let (provider, model) = requested_run_model(
                     args.provider.as_deref(),
                     args.model.as_deref(),
@@ -2167,11 +2194,12 @@ async fn cli_main() -> Result<()> {
                 args,
                 cli.thread,
                 cli.continue_last,
-                cli.engine.as_deref(),
+                new_chat,
             )
             .await
         }
-        Some(Command::Run(args)) => {
+        Some(Command::Run(mut args)) => {
+            args.agent = args.agent.or_else(|| cli.chat_agent.clone());
             // Boxed: the chats it reads and waits on make its future large.
             Box::pin(run_command(
                 &paths,
@@ -3104,6 +3132,11 @@ fn agents_command(
     );
     let mut profiles = haarness_core::builtin_profiles();
     for agent in layers.agents {
+        let engine = if agent.wants_native() {
+            Some("native".to_owned())
+        } else {
+            agent.external_engine().map(str::to_owned)
+        };
         if let Some(profile) = profiles.iter_mut().find(|profile| profile.id == agent.id) {
             profile.description = agent.description;
             if agent.mode.is_some() {
@@ -3119,6 +3152,7 @@ fn agents_command(
                 max_subagents: 4,
                 mode: Some(agent.mode.unwrap_or_else(|| "all".into())),
                 model: agent.model,
+                engine,
             });
         }
     }
@@ -3142,6 +3176,9 @@ fn agents_command(
         let mut details = Vec::new();
         if let Some(mode) = profile.mode {
             details.push(format!("mode={mode}"));
+        }
+        if let Some(engine) = profile.engine {
+            details.push(format!("engine={engine}"));
         }
         if let Some(model) = profile.model {
             details.push(format!("model={model}"));
@@ -3196,6 +3233,7 @@ fn agent_manage_command(
                     "description": agent.description,
                     "mode": agent.mode,
                     "model": agent.model,
+                    "engine": agent.engine,
                     "tools": agent.tools,
                     "permissions": agent.permissions,
                     "prompt": agent.prompt,
@@ -3210,6 +3248,7 @@ fn agent_manage_command(
             file,
             mode,
             model,
+            runs_on,
             tools,
             permissions,
             project,
@@ -3221,9 +3260,7 @@ fn agent_manage_command(
             {
                 anyhow::bail!("agent mode must be primary, subagent, or all");
             }
-            if let Some(model) = model.as_deref() {
-                validate_qualified_model(model, "agent")?;
-            }
+            management::validate_agent_engine(&name, runs_on.as_deref(), model.as_deref())?;
             let tools = parse_agent_tools(&tools)?;
             let permissions = parse_agent_permissions(&permissions)?;
             let tools_json = if tools.is_empty() {
@@ -3243,6 +3280,7 @@ fn agent_manage_command(
                 ("description", Some(description.as_str())),
                 ("mode", mode.as_deref()),
                 ("model", model.as_deref()),
+                ("engine", runs_on.as_deref()),
                 ("tools", tools_json.as_deref()),
                 ("permissions", permissions_json.as_deref()),
             ];
@@ -4036,7 +4074,7 @@ async fn workspace_command(
                     approvals,
                     thread,
                     continue_last,
-                    None,
+                    engines_cli::NewChat::default(),
                 )
                 .await?;
             }
@@ -6181,7 +6219,7 @@ async fn interactive(
     mut approvals: haarness_tui::ApprovalLaunch,
     thread: Option<Uuid>,
     continue_last: bool,
-    engine: Option<&str>,
+    mut new_chat: engines_cli::NewChat<'_>,
 ) -> Result<()> {
     require_terminal()?;
     let manager = paths.workspace_manager()?;
@@ -6189,14 +6227,14 @@ async fn interactive(
     let mut active_workspace = workspace;
     let mut initial_thread = thread;
     let mut resume = continue_last;
-    let mut engine = engine;
     loop {
         let discovery = ensure_workspace_server(&active_paths, &active_workspace, trust).await?;
         // Said of the chat this command opens, not of one in a workspace
         // switched to from there.
-        if let Some(engine) = engine.take() {
+        let asked = std::mem::take(&mut new_chat);
+        if asked.is_asked() {
             let client = haarness_tui::api::ApiClient::new(&discovery.url, &discovery.token)?;
-            initial_thread = Some(engines_cli::new_chat(&client, engine).await?);
+            initial_thread = Some(engines_cli::new_chat(&client, asked).await?);
         }
         let selected = haarness_tui::run_with_thread_and_resolver_switching(
             &discovery.url,
@@ -6861,7 +6899,7 @@ async fn tui_command(
     args: TuiArgs,
     thread: Option<Uuid>,
     continue_last: bool,
-    mut engine: Option<&str>,
+    mut new_chat: engines_cli::NewChat<'_>,
 ) -> Result<()> {
     if args.fork && thread.is_none() && !continue_last {
         anyhow::bail!("--fork requires --session/--thread or --continue");
@@ -6870,12 +6908,11 @@ async fn tui_command(
     if let Some(server) = args.connect {
         let (server, token) =
             attached_endpoint(paths, &server, args.token, args.authentication).await?;
-        let thread = match engine {
-            Some(engine) => {
-                let client = haarness_tui::api::ApiClient::with_auth(&server, token.clone())?;
-                Some(engines_cli::new_chat(&client, engine).await?)
-            }
-            None => thread,
+        let thread = if new_chat.is_asked() {
+            let client = haarness_tui::api::ApiClient::with_auth(&server, token.clone())?;
+            Some(engines_cli::new_chat(&client, new_chat).await?)
+        } else {
+            thread
         };
         return haarness_tui::run_attached_with_auth(
             &server,
@@ -6895,9 +6932,10 @@ async fn tui_command(
     let mut fork = args.fork;
     loop {
         let discovery = ensure_workspace_server(&active_paths, &active_workspace, trust).await?;
-        if let Some(engine) = engine.take() {
+        let asked = std::mem::take(&mut new_chat);
+        if asked.is_asked() {
             let client = haarness_tui::api::ApiClient::new(&discovery.url, &discovery.token)?;
-            initial_thread = Some(engines_cli::new_chat(&client, engine).await?);
+            initial_thread = Some(engines_cli::new_chat(&client, asked).await?);
         }
         let selected = haarness_tui::run_with_thread_and_resolver_fork_switching(
             &discovery.url,
@@ -7019,7 +7057,26 @@ async fn run_command(
             Some(engine) => Some(engines_cli::chosen(&client, engine).await?),
             None => None,
         };
-        let on_engine = engine.as_ref().is_some_and(|engine| !engine.is_native());
+        // The agent of a new chat may be set to run on an engine.
+        let agent_engine = if engine.is_none() && requested_thread.is_none() && !continue_last {
+            engines_cli::agent_engine(&client, args.agent.as_deref()).await?
+        } else {
+            None
+        };
+        if let Some(theirs) = &agent_engine {
+            if args.workflow.is_some() {
+                anyhow::bail!(
+                    "This agent runs on the engine {theirs}, and workflows run on Pengby's own. Choose another with --agent."
+                );
+            }
+            if args.provider.is_some() {
+                anyhow::bail!(
+                    "This agent runs on the engine {theirs}, which brings its own models: name one with --model, without --provider"
+                );
+            }
+        }
+        let on_engine = agent_engine.is_some()
+            || engine.as_ref().is_some_and(|engine| !engine.is_native());
         // Checked before a chat exists, so a typo leaves no empty chat behind.
         // An engine knows its models itself.
         let requested_model = if on_engine {
@@ -12960,6 +13017,12 @@ fn doctor(paths: &Paths, workspace: &Path, project_config: bool) -> Result<()> {
         &[],
     );
     println!("{}", auto_review_line(&layers));
+    // What an agent's file asks for that does not hold where it runs.
+    for notice in &layers.notices {
+        if notice.starts_with("agent ") {
+            println!("config notice: {notice}");
+        }
+    }
     // What a load of this configuration leaves out or cannot read, which
     // the log also records: a project's instruction entry outside it, say.
     for warning in &layers.warnings {

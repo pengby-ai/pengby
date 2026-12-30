@@ -352,16 +352,73 @@ fn details(engine: &EngineInfo) -> String {
     lines.join("\n")
 }
 
-/// A new chat on the engine `--engine` names.
-pub async fn new_chat(client: &haarness_tui::api::ApiClient, name: &str) -> Result<uuid::Uuid> {
-    let engine = chosen(client, name).await?;
+/// What a new chat the command line opens is for.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NewChat<'a> {
+    /// `--engine`.
+    pub engine: Option<&'a str>,
+    /// `--agent`.
+    pub agent: Option<&'a str>,
+}
+
+impl NewChat<'_> {
+    /// Whether the command line asks for a new chat at all.
+    pub const fn is_asked(&self) -> bool {
+        self.engine.is_some() || self.agent.is_some()
+    }
+}
+
+/// A new chat on the engine `--engine` names, with the agent `--agent` does.
+pub async fn new_chat(
+    client: &haarness_tui::api::ApiClient,
+    asked: NewChat<'_>,
+) -> Result<uuid::Uuid> {
+    let engine = match asked.engine {
+        Some(name) => Some(chosen(client, name).await?),
+        None => None,
+    };
+    let elsewhere = match &engine {
+        Some(engine) => !engine.is_native(),
+        None => agent_engine(client, asked.agent).await?.is_some(),
+    };
+    // An engine brings its own models.
+    let (provider, model) = if elsewhere {
+        (None, None)
+    } else {
+        crate::default_run_model_client(client).await?.unzip()
+    };
     let chat = client
         .create_thread(haarness_protocol::CreateThreadRequest {
-            engine: Some(Box::new(engine)),
+            engine: engine.map(Box::new),
+            agent: asked.agent.map(str::to_owned),
+            provider,
+            model,
             ..haarness_protocol::CreateThreadRequest::default()
         })
         .await?;
     Ok(chat.id.0)
+}
+
+/// The other engine a new chat with `agent` (the default one when none is
+/// named) runs on. The server decides whether it can.
+pub async fn agent_engine(
+    client: &haarness_tui::api::ApiClient,
+    agent: Option<&str>,
+) -> Result<Option<String>> {
+    let agent = match agent {
+        Some(agent) => Some(agent.to_owned()),
+        None => client.info().await?.default_agent,
+    };
+    let Some(agent) = agent else {
+        return Ok(None);
+    };
+    Ok(client
+        .agents()
+        .await?
+        .iter()
+        .find(|profile| profile.id == agent)
+        .and_then(|profile| profile.external_engine())
+        .map(str::to_owned))
 }
 
 /// The engine `--engine` names on the server `client` talks to, ready to run

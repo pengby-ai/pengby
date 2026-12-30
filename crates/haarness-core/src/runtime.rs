@@ -4642,7 +4642,10 @@ impl AgentRuntime {
             .into_iter()
             .map(|tool| {
                 if tool.name == "task" {
-                    task_with_subagents(tool, &agents)
+                    task_with_subagents(
+                        tool,
+                        &engine_agents::startable(self.engines.as_ref(), &agents),
+                    )
                 } else {
                     tool
                 }
@@ -6080,7 +6083,10 @@ impl AgentRuntime {
                     // As a turn started in the chat sends it.
                     .map(|tool| {
                         if tool.name == "task" {
-                            task_with_subagents(tool, &agents)
+                            task_with_subagents(
+                                tool,
+                                &engine_agents::startable(self.engines.as_ref(), &agents),
+                            )
                         } else {
                             tool
                         }
@@ -9220,6 +9226,7 @@ impl AgentRuntime {
                 // validate_custom_agent_mode); Claude Code agents never set one.
                 mode: Some(custom.mode.clone().unwrap_or_else(|| "all".into())),
                 model: custom.model.clone(),
+                engine: self.engine_label(custom),
             });
         }
         let config = self.components().config.clone();
@@ -9551,8 +9558,16 @@ impl AgentRuntime {
             }
             // Keep the caller's arguments until the runner prepares the definition.
             prepared_command = Some(command.clone());
-            if request.agent.is_none() && !command.execution.fork && !on_engine {
-                request.agent.clone_from(&command.agent);
+            // An engine works as itself, so there a command's agent counts
+            // only when it is one that names an engine.
+            let its_agent = command.agent.as_ref().filter(|agent| {
+                !on_engine
+                    || self
+                        .custom_agent(agent)
+                        .is_some_and(|agent| agent.external_engine().is_some())
+            });
+            if request.agent.is_none() && !command.execution.fork {
+                request.agent = its_agent.cloned();
             }
             if request.model.is_none() && !on_engine {
                 if !command.execution.fork {
@@ -9577,6 +9592,22 @@ impl AgentRuntime {
             custom: self.custom_agent(&id),
             id,
         });
+        // An agent keeps to its engine: a chat elsewhere is handed over first.
+        let chosen = requested_agent
+            .as_ref()
+            .filter(|agent| agent.id != target.agent);
+        match chosen {
+            Some(agent) => {
+                self.settle_agent(&target, agent.custom.as_ref(), true)?;
+                if on_engine && request.model.is_none() {
+                    request.model = agent.custom.as_ref().and_then(engine_agents::model_of);
+                }
+            }
+            None => {
+                let own = self.custom_agent(&target.agent);
+                self.settle_agent(&target, own.as_ref(), false)?;
+            }
+        }
         if request.model.is_none()
             && !on_engine
             && let Some(model) = requested_agent
@@ -9697,7 +9728,11 @@ impl AgentRuntime {
             )));
         }
         if let Some(custom) = &agent.custom {
-            validate_custom_agent_mode(custom, thread.parent_id.is_some())?;
+            // Delegated work the person made a chat of their own goes on as
+            // the agent that did it.
+            if !(on_engine && custom.id == thread.agent) {
+                validate_custom_agent_mode(custom, thread.parent_id.is_some())?;
+            }
             merge_agent_tools(&mut request.tools, &custom.tools);
         }
         let root = self.resolve_root(&thread).await;
@@ -13054,6 +13089,55 @@ impl RunnerTask {
         );
     }
 
+    /// Has the agent of a command that works on its own (`context: fork`)
+    /// do what the command says, and answers with what it reports.
+    fn run_forked_command<'a>(
+        self: &'a Arc<Self>,
+        agent: &'a str,
+        command: &'a haarness_protocol::CommandInfo,
+        text: String,
+    ) -> futures::future::BoxFuture<'a, CoreResult<()>> {
+        Box::pin(async move {
+            let call_id = format!("command-task-{}", self.turn.id);
+            let arguments = json!({"prompt":text,"description":command.name,
+                "agent":command.agent.as_deref().unwrap_or("general"),"model":command.model});
+            self.publish_item(ItemData::ToolCall {
+                call_id: call_id.clone(),
+                name: "task".into(),
+                arguments: arguments.clone(),
+                provider_metadata: serde_json::Value::Null,
+            })
+            .await?;
+            let output = self
+                .execute_call_for(
+                    engine_agents::Asker::Person,
+                    agent,
+                    &call_id,
+                    "task",
+                    arguments,
+                    false,
+                    None,
+                )
+                .await?;
+            self.publish_item(ItemData::ToolResult {
+                call_id: call_id.clone(),
+                name: "task".into(),
+                output: output.text.clone(),
+                is_error: false,
+                metadata: output.metadata,
+            })
+            .await?;
+            // A child moved to the background delivers after this.
+            self.release_task_delivery(&call_id);
+            self.publish_item(ItemData::AssistantMessage {
+                text: output.text,
+                note: false,
+            })
+            .await?;
+            Ok(())
+        })
+    }
+
     /// Boxed (not `async fn`) because the future recurses through
     /// `run_subagent`; boxing here keeps it `Send`-provable.
     #[allow(clippy::too_many_lines)]
@@ -13208,41 +13292,8 @@ impl RunnerTask {
                     json!(updated),
                 );
                 if command.execution.fork {
-                    let call_id = format!("command-task-{}", self.turn.id);
-                    let arguments = json!({"prompt":text,"description":command.name,
-                        "agent":command.agent.as_deref().unwrap_or("general"),"model":command.model});
-                    self.publish_item(ItemData::ToolCall {
-                        call_id: call_id.clone(),
-                        name: "task".into(),
-                        arguments: arguments.clone(),
-                        provider_metadata: serde_json::Value::Null,
-                    })
-                    .await?;
-                    let output = self
-                        .execute_call_inner(agent, &call_id, "task", arguments, false, None)
-                        .await?;
-                    self.publish_item(ItemData::ToolResult {
-                        call_id: call_id.clone(),
-                        name: "task".into(),
-                        output: output.text.clone(),
-                        is_error: false,
-                        metadata: output.metadata,
-                    })
-                    .await?;
-                    // A child moved to the background delivers after this.
-                    self.release_task_delivery(&call_id);
-                    self.publish_item(ItemData::AssistantMessage {
-                        text: output.text,
-                        note: false,
-                    })
-                    .await?;
-                    let active = self
-                        .active
-                        .get(&self.thread.id)
-                        .map(|entry| Arc::clone(entry.value()))
-                        .ok_or_else(|| {
-                            CoreError::Conflict("turn lost its active queue state".into())
-                        })?;
+                    self.run_forked_command(agent, command, text).await?;
+                    let active = self.active_turn()?;
                     let mut accepting = active.accepting.lock().await;
                     if !self.has_unconsumed_queued().await {
                         *accepting = false;
@@ -15189,7 +15240,10 @@ impl RunnerTask {
                     && (tool.name != "apply_patch" || crate::tool_catalog::writes_patches(model))
             })
             .map(|tool| match (tool.name.as_str(), self.depth) {
-                ("task", 0) => task_with_subagents(tool, &self.live_agents.read()),
+                ("task", 0) => task_with_subagents(
+                    tool,
+                    &engine_agents::startable(self.engines.as_ref(), &self.live_agents.read()),
+                ),
                 ("task", _) => foreground_task(tool),
                 _ => tool,
             })
@@ -16005,8 +16059,50 @@ impl RunnerTask {
         result
     }
 
+    /// Runs a `task` call for one of Pengby's own agents.
+    async fn own_task(
+        self: &Arc<Self>,
+        call_id: &str,
+        arguments: &serde_json::Value,
+    ) -> CoreResult<ToolOutput> {
+        let name = "task";
+        let execution_gate = tool_execution_gate(&self.tool_execution_gates, name);
+        let _execution_authority = execution_gate.read().await;
+        if !self.tool_enabled(name) {
+            return Err(CoreError::PermissionDenied(format!(
+                "tool {name} was disabled by workspace tool availability before execution"
+            )));
+        }
+        self.run_subagent(call_id, arguments)
+            .await
+            .map(plain_tool_output)
+    }
+
     async fn execute_call_inner(
         self: &Arc<Self>,
+        agent: &str,
+        call_id: &str,
+        name: &str,
+        arguments: serde_json::Value,
+        require_advertised: bool,
+        definition_shell: Option<&DefinitionShell<'_>>,
+    ) -> CoreResult<ToolOutput> {
+        self.execute_call_for(
+            engine_agents::Asker::Agent,
+            agent,
+            call_id,
+            name,
+            arguments,
+            require_advertised,
+            definition_shell,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)] // who asks, beside the call itself
+    async fn execute_call_for(
+        self: &Arc<Self>,
+        who: engine_agents::Asker,
         agent: &str,
         call_id: &str,
         name: &str,
@@ -16041,18 +16137,10 @@ impl RunnerTask {
         if name == "question" {
             return self.question_call(agent, call_id, arguments).await;
         }
-        if name == "task" {
-            let execution_gate = tool_execution_gate(&self.tool_execution_gates, name);
-            let _execution_authority = execution_gate.read().await;
-            if !self.tool_enabled(name) {
-                return Err(CoreError::PermissionDenied(format!(
-                    "tool {name} was disabled by workspace tool availability before execution"
-                )));
-            }
-            return self
-                .run_subagent(call_id, &arguments)
-                .await
-                .map(plain_tool_output);
+        // Work for an agent on another engine is asked about like any other
+        // that leaves Pengby, below.
+        if name == "task" && self.engine_task(&arguments).await?.is_none() {
+            return self.own_task(call_id, &arguments).await;
         }
         if name == "get_goal" {
             let execution_gate = tool_execution_gate(&self.tool_execution_gates, name);
@@ -16147,7 +16235,16 @@ impl RunnerTask {
                 "denied by a PreToolUse hook".into(),
             ));
         }
-        if let Some(tool) = &tool {
+        let mut delegation = None;
+        if name == "task" {
+            // Read again: a hook may have named another agent.
+            let Some(task) = self.engine_task(&arguments).await? else {
+                return self.own_task(call_id, &arguments).await;
+            };
+            let (work, to) = self.hand_to_agent(agent, task, &arguments, who).await?;
+            arguments = work;
+            delegation = Some(to);
+        } else if let Some(tool) = &tool {
             arguments = tool
                 .prepare_arguments_in(
                     arguments,
@@ -16167,14 +16264,20 @@ impl RunnerTask {
         if let Some(store) = &self.repository_approvals {
             *self.repository_rules.lock() = store.load()?;
         }
+        // What the rules judge the call as.
+        let judged = if delegation.is_some() {
+            crate::DELEGATE_TOOL
+        } else {
+            name
+        };
         let temp_folder = chat_temp_folder(self.root_thread_id, name);
         let (plans, temp_folder_named) =
-            chat_ask_plans_named(name, &arguments, &self.workspace, temp_folder.as_deref());
+            chat_ask_plans_named(judged, &arguments, &self.workspace, temp_folder.as_deref());
         let authorized_external_paths = plans
             .iter()
             .flat_map(|plan| plan.external_paths.iter().cloned())
             .collect();
-        let engine = self.permission_engine_for_tool(agent, name);
+        let engine = self.permission_engine_for_tool(agent, judged);
         let mut pending_plans = Vec::new();
         // Plans nothing asked about, for the card a hook's ask shows.
         let mut quiet = Vec::new();
@@ -16371,9 +16474,10 @@ impl RunnerTask {
         {
             return Ok(plain_tool_output(message));
         }
-        if tool
-            .as_ref()
-            .is_some_and(|tool| tool.side_effectful_for(&arguments))
+        if delegation.is_some()
+            || tool
+                .as_ref()
+                .is_some_and(|tool| tool.side_effectful_for(&arguments))
         {
             self.capture_snapshot().await?;
         }
@@ -16425,6 +16529,8 @@ impl RunnerTask {
             self.record_todo(&arguments).await.map(plain_tool_output)
         } else if matches!(name, "bash_output" | "bash_stop") {
             self.command_tool(name, &arguments).await
+        } else if let Some(to) = delegation {
+            self.run_delegation(call_id, &arguments, to).await
         } else if name == crate::DELEGATE_TOOL {
             self.delegate_to_engine(call_id, &arguments).await
         } else if name == "todoread" {
@@ -16609,7 +16715,16 @@ impl RunnerTask {
         tool: &str,
         session_rules: &[PermissionRule],
     ) -> PermissionEngine {
-        let mut engine = self.config.permission_defaults(agent, tool);
+        let custom = self.custom_agent(agent);
+        let on_engine = custom
+            .as_ref()
+            .filter(|custom| self.runs_on_engine() && custom.external_engine().is_some());
+        // An engine told to plan is held to what Pengby's Plan agent may do.
+        let defaults = match on_engine {
+            Some(custom) if custom.read_only() => "plan",
+            _ => agent,
+        };
+        let mut engine = self.config.permission_defaults(defaults, tool);
         engine.set_workspace(&self.workspace);
         for rule in self.repository_rules.lock().iter().cloned() {
             engine.add_repository_grant(rule);
@@ -16626,8 +16741,10 @@ impl RunnerTask {
         {
             engine.add_grant(rule);
         }
-        if let Some(custom) = self.custom_agent(agent) {
-            custom.apply_permissions(&mut engine);
+        match (&custom, on_engine) {
+            (_, Some(custom)) => custom.apply_limits(&mut engine),
+            (Some(custom), None) => custom.apply_permissions(&mut engine),
+            (None, None) => {}
         }
         engine.add_inherited_ceiling(self.inherited_ceilings.iter().cloned());
         engine
@@ -17586,9 +17703,22 @@ impl RunnerTask {
         // A dispatch admits the child's turn: its agent is read once, here,
         // and the child keeps that definition for its whole run.
         let definition = AgentSnapshot {
-            custom: self.live_agent(&agent),
+            custom: match delegation.and_then(|to| to.agent.clone()) {
+                // As it was when its work was asked about.
+                Some(custom) => Some(custom),
+                None => self.live_agent(&agent),
+            },
             id: agent.clone(),
         };
+        // Never here instead: only `hand_to_agent` starts such an agent.
+        if delegation.is_none()
+            && let Some(custom) = &definition.custom
+            && custom.external_engine().is_some()
+        {
+            return Err(CoreError::PermissionDenied(format!(
+                "Agent \"{agent}\" runs on another engine and cannot be started from here."
+            )));
+        }
         if definition.custom.is_none() && !crate::builtin_profiles().iter().any(|p| p.id == agent) {
             return Err(CoreError::Invalid(format!("Unknown agent: {agent}")));
         }
@@ -22708,6 +22838,7 @@ fn rule_spelling(path: &Path) -> String {
 mod brief;
 mod commands;
 mod dictation;
+mod engine_agents;
 mod engine_threads;
 mod external;
 mod failure_kinds;

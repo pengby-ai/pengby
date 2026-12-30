@@ -11,6 +11,7 @@ import {
   Switch,
 } from "solid-js";
 import { useApp } from "./state";
+import { agentPlace } from "./agent-engines";
 import { Icon } from "./icons";
 import { cancelled } from "./error-text";
 import type { FileContent } from "../shared";
@@ -237,13 +238,17 @@ export function PromptContextControls(props: {
       ...props.engines
         .filter((engine) => [engine.id, engine.name].some((name) => name.toLowerCase().includes(q)))
         .map((engine) => ({ kind: "engine" as const, name: engine.id, description: engine.name })),
-      ...(props.agents ? mentionAgents(app.state.agents) : [])
+      ...(props.agents ? mentionAgents(app.state.agents, app.enabledDelegateEngines()) : [])
         .filter((agent) => agent.id.toLowerCase().includes(q))
         .slice(0, 8)
         .map((agent) => ({
           kind: "agent" as const,
           name: agent.id,
-          description: "Delegate · " + agent.description,
+          description: [
+            "Delegate",
+            agentPlace(agent, app.engines())?.name,
+            agent.description,
+          ].filter(Boolean).join(" · "),
         })),
       ...files().map((name) => ({ kind: "file" as const, name })),
       // After agents and files, as in the TUI, so a server with many

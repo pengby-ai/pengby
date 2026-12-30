@@ -31,6 +31,10 @@ use serde_json::{Value, json};
 use tokio::sync::{Barrier, mpsc};
 use tokio_util::sync::CancellationToken;
 
+/// Agents whose files name an engine.
+#[path = "cases/engine_agents.rs"]
+mod engine_agents;
+
 // ------------------------------------------------------------- the engines
 
 /// What an engine was sent.
@@ -92,6 +96,7 @@ fn engine(
         direct: true,
         delegate: true,
         auto_delegate: false,
+        plans: true,
     }
 }
 
@@ -488,6 +493,10 @@ struct Stage {
 }
 
 fn stage(mode: ApprovalMode) -> Stage {
+    stage_with(mode, RuntimeConfig::default())
+}
+
+fn stage_with(mode: ApprovalMode, config: RuntimeConfig) -> Stage {
     let root = tempfile::tempdir().unwrap();
     let folder = root.path().join("work");
     std::fs::create_dir(&folder).unwrap();
@@ -497,10 +506,9 @@ fn stage(mode: ApprovalMode) -> Stage {
     let snapshots = SqliteSnapshotStore::open(&database, folder.clone()).unwrap();
     let port = Port::new();
     let native = Arc::new(Native::default());
-    let delegate = DelegateTool::new(port.clone(), store.clone(), folder.clone());
     let mut config = RuntimeConfig {
         approval_mode: mode,
-        ..RuntimeConfig::default()
+        ..config
     };
     if mode == ApprovalMode::Review {
         config.base_rules.push(PermissionRule {
@@ -508,19 +516,8 @@ fn stage(mode: ApprovalMode) -> Stage {
             decision: PermissionDecision::Ask,
         });
     }
-    let runtime = AgentRuntime::with_config(
-        store.clone(),
-        Arc::new(StaticProviderRegistry::new(vec![
-            native.clone() as Arc<dyn ModelProvider>
-        ])),
-        Arc::new(NativeToolRegistry::new(folder.clone()).with_tools(vec![Arc::new(delegate)])),
-        EventBus::new(1024),
-        folder.clone(),
-        String::new(),
-        config,
-    )
-    .with_snapshots(Arc::new(snapshots))
-    .with_engines(port.clone());
+    let runtime = runtime_on(&store, &native, Some(&port), &folder, config)
+        .with_snapshots(Arc::new(snapshots));
     Stage {
         runtime,
         store,
@@ -528,6 +525,40 @@ fn stage(mode: ApprovalMode) -> Stage {
         native,
         folder,
         _root: root,
+    }
+}
+
+/// A server's runtime over `store`; without a `port` one that runs no
+/// engines, as in Pengby Cloud.
+fn runtime_on(
+    store: &Arc<SqliteStore>,
+    native: &Arc<Native>,
+    port: Option<&Arc<Port>>,
+    folder: &std::path::Path,
+    config: RuntimeConfig,
+) -> AgentRuntime {
+    let mut tools = NativeToolRegistry::new(folder.to_path_buf());
+    if let Some(port) = port {
+        tools = tools.with_tools(vec![Arc::new(DelegateTool::new(
+            port.clone(),
+            store.clone(),
+            folder.to_path_buf(),
+        ))]);
+    }
+    let runtime = AgentRuntime::with_config(
+        store.clone(),
+        Arc::new(StaticProviderRegistry::new(vec![
+            native.clone() as Arc<dyn ModelProvider>
+        ])),
+        Arc::new(tools),
+        EventBus::new(1024),
+        folder.to_path_buf(),
+        String::new(),
+        config,
+    );
+    match port {
+        Some(port) => runtime.with_engines(port.clone()),
+        None => runtime,
     }
 }
 
@@ -558,6 +589,7 @@ fn handoff(to: EngineRef, mode: HandoffMode) -> HandoffThreadRequest {
         target_engine: to,
         target_model: None,
         target_provider: None,
+        target_agent: None,
         mode,
         title: None,
         instructions: None,
@@ -636,8 +668,12 @@ impl Stage {
             .unwrap();
     }
 
-    /// The result of the last call of `delegate_harness`.
+    /// The results of the calls of `delegate_harness`.
     async fn results(&self, chat: ThreadId) -> Vec<(String, bool, Value)> {
+        self.results_of(chat, "delegate_harness").await
+    }
+
+    async fn results_of(&self, chat: ThreadId, tool: &str) -> Vec<(String, bool, Value)> {
         self.items(chat)
             .await
             .into_iter()
@@ -648,7 +684,7 @@ impl Stage {
                     is_error,
                     metadata,
                     ..
-                } if name == "delegate_harness" => Some((output, is_error, metadata)),
+                } if name == tool => Some((output, is_error, metadata)),
                 _ => None,
             })
             .collect()

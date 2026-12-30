@@ -198,6 +198,16 @@ impl EngineInstance {
         can
     }
 
+    /// Whether a session that asks to plan only reads and plans: the engine
+    /// has such a mode, and the person's settings choose no other for it.
+    #[must_use]
+    pub fn plans(&self) -> bool {
+        let plan = self
+            .entry
+            .and_then(|entry| entry.plan_mode.filter(|id| entry.mode(id).is_some()));
+        plan.is_some_and(|plan| self.config.mode.as_deref().is_none_or(|mode| mode == plan))
+    }
+
     /// The engine's mode for a session: the one asked for, the plan mode, or
     /// the one that holds to `approval`.
     pub(crate) fn mode(

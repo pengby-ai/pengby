@@ -58,7 +58,7 @@ pub fn menu_lines(app: &App, width: usize, max_height: usize) -> TaggedLines {
             "agents",
             app.filtered_agents()
                 .into_iter()
-                .map(|agent| (agent.id.clone(), agent.description.clone()))
+                .map(|agent| (agent.id.clone(), app.agent_detail(agent)))
                 .collect(),
         ),
         Overlay::Options {
@@ -146,9 +146,13 @@ pub fn menu_lines(app: &App, width: usize, max_height: usize) -> TaggedLines {
                             } else if let Some(id) = path.strip_prefix(crate::engines::MENTION) {
                                 app.engine_mention_row(id)
                             } else if let Some(agent) = path.strip_prefix("agent://") {
+                                let does = app.language.text("Delegate to agent");
                                 (
                                     format!("@{agent}"),
-                                    app.language.text("Delegate to agent").into(),
+                                    match app.agent_engine_label(agent) {
+                                        Some(engine) => format!("{does} · {engine}"),
+                                        None => does.into(),
+                                    },
                                 )
                             } else if path.ends_with('/') {
                                 (path.clone(), app.language.text("Folder").into())
@@ -482,7 +486,7 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                 .map(|agent| {
                     SelectorRow::new(
                         agent.name.clone(),
-                        agent.description.clone(),
+                        app.agent_detail(agent),
                         agent.id == app.agent(),
                     )
                 })

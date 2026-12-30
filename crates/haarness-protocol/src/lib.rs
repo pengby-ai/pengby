@@ -1238,12 +1238,25 @@ pub struct AgentProfile {
     /// Pinned `provider/model` override for this agent.
     #[serde(default)]
     pub model: Option<String>,
+    /// What the agent runs on, when its definition says: the id of an entry
+    /// of `/v1/engines`, or `native` for Pengby itself. A name the server
+    /// has no engine for is sent as it was written. Without it the agent is
+    /// one of Pengby's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
 }
 
 impl AgentProfile {
     /// Interactive entry points exclude profiles reserved for internal work.
     pub fn selectable(&self) -> bool {
         !self.hidden && self.mode.as_deref() != Some("subagent")
+    }
+
+    /// The other engine it runs on: an id of `/v1/engines`, or what its
+    /// definition says where the server has no such engine.
+    #[must_use]
+    pub fn external_engine(&self) -> Option<&str> {
+        self.engine.as_deref().filter(|engine| *engine != "native")
     }
 }
 

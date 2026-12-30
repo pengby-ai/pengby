@@ -514,6 +514,11 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 var(--s4);
 }
+/* A note about the fields above it. */
+.form-grid > .field-span {
+  grid-column: 1 / -1;
+  margin-block: calc(-1 * var(--s1)) var(--s3);
+}
 .form-hint-row {
   display: flex;
   align-items: center;
@@ -1501,6 +1506,11 @@ dialog .notifications {
   color: var(--muted);
   font-size: var(--ui-xs);
   white-space: nowrap;
+}
+.select-hint:has(> .engine-mark) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
 }
 /* What choosing the row does, when it does more than choose. */
 .select-tag {

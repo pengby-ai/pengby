@@ -170,7 +170,11 @@ impl ManagementService {
             }
         }
         if resource == "agent" {
-            validate_agent_fields(input)?;
+            // One that ran on another engine does not come to Pengby unsaid.
+            if let Some(engine) = source["engine"].as_str() {
+                front.insert("engine".into(), engine.into());
+            }
+            validate_agent_fields(name, input, front.get("engine").map(String::as_str))?;
             if !source["permissions"].is_null() {
                 front.insert(
                     "permissions".into(),
@@ -484,7 +488,7 @@ impl ManagementService {
                 let name = required_string(input, "name")?;
                 let description = required_string(input, "description")?;
                 let prompt = required_string(input, "prompt")?;
-                validate_agent_fields(input)?;
+                validate_agent_fields(name, input, None)?;
                 let scope = create_scope(input)?;
                 let target = self.agent_path(name, scope)?;
                 if target.exists() {
@@ -498,10 +502,10 @@ impl ManagementService {
             }
             "edit" => {
                 let name = required_string(input, "name")?;
-                validate_agent_fields(input)?;
                 let (target, scope) = self.resolve_agent(name, optional_scope(input)?)?;
                 let raw = fs::read_to_string(&target)?;
                 let (front, body) = editable_markdown(&raw, &target)?;
+                validate_agent_fields(name, input, front.get("engine").map(String::as_str))?;
                 let description = optional_string(input, "description")
                     .or_else(|| front.get("description").map(String::as_str))
                     .unwrap_or_default()
@@ -549,6 +553,7 @@ impl ManagementService {
                     "description": agent.description,
                     "mode": agent.mode,
                     "model": agent.model,
+                    "engine": agent.engine,
                     "tools": agent.tools,
                     "permissions": agent.permissions,
                     "prompt": agent.prompt,
@@ -607,6 +612,7 @@ impl ManagementService {
                                 "description": agent.description,
                                 "mode": agent.mode,
                                 "model": agent.model,
+                                "engine": agent.engine,
                                 "scope": same_agent(&base.0, &agent).then_some("system"),
                                 "managed": false,
                                 "readOnly": true,
@@ -1554,6 +1560,12 @@ impl ManagementService {
             profile.mode.as_deref() != Some("subagent"),
             "agent '{target}' is subagent-only"
         );
+        // Which engine a chat is on is the person's choice, and changes only
+        // with a handoff they make.
+        anyhow::ensure!(
+            profile.external_engine().is_none(),
+            "agent '{target}' runs on another engine. Only the person can go on with it, by choosing it as the chat's agent."
+        );
         let previous = format!("{}/{}", current.provider, current.model);
         // Name the model the next turn runs on, resolved as a turn resolves
         // the agent's value: an alias shows its release, and `inherit` or no
@@ -1913,6 +1925,7 @@ fn same_agent(base: &[haarness_core::CustomAgent], agent: &haarness_core::Custom
             && candidate.prompt == agent.prompt
             && candidate.description == agent.description
             && candidate.model == agent.model
+            && candidate.engine == agent.engine
     })
 }
 
@@ -2476,15 +2489,51 @@ fn skill_detail(name: &str, target: &Path, scope: Option<Scope>, managed: bool) 
     }))
 }
 
-fn validate_agent_fields(input: &Value) -> Result<()> {
+/// Checks the engine and the model an agent's file is to name together: one
+/// of Pengby's providers' models, or, on another engine, whatever that engine
+/// calls its own.
+pub(crate) fn validate_agent_engine(
+    name: &str,
+    engine: Option<&str>,
+    model: Option<&str>,
+) -> Result<()> {
+    let engine = engine
+        .map(str::trim)
+        .filter(|engine| !engine.is_empty() && !haarness_core::names_native(engine));
+    let Some(engine) = engine else {
+        return match model {
+            Some(model) => validate_qualified_model(model, "agent"),
+            None => Ok(()),
+        };
+    };
+    if haarness_core::builtin_profiles()
+        .iter()
+        .any(|profile| profile.id == name)
+    {
+        bail!("'{name}' is one of Pengby's built-in agents, which always run on Pengby");
+    }
+    if engine.chars().any(char::is_control) {
+        bail!("agent engine must be the id or name of an engine, such as codex");
+    }
+    if model.is_some_and(|model| model.trim().is_empty() || model.chars().any(char::is_control)) {
+        bail!("agent model must be a model of its engine");
+    }
+    Ok(())
+}
+
+/// `before`: the engine the agent's file names already.
+fn validate_agent_fields(name: &str, input: &Value, before: Option<&str>) -> Result<()> {
     if let Some(mode) = optional_string(input, "mode")
         && !matches!(mode, "all" | "primary" | "subagent")
     {
         bail!("agent mode must be all, primary, or subagent");
     }
-    if let Some(model) = optional_string(input, "model") {
-        validate_qualified_model(model, "agent")?;
-    }
+    let engine = if input.get("engine").is_some() {
+        optional_string(input, "engine")
+    } else {
+        before
+    };
+    validate_agent_engine(name, engine, optional_string(input, "model"))?;
     if let Some(tools) = input.get("tools")
         && !tools.is_object()
     {
@@ -2504,7 +2553,14 @@ fn agent_frontmatter(
     if !description.is_empty() {
         front.insert("description".into(), description.into());
     }
-    for field in ["mode", "model"] {
+    // A model of the engine it leaves would mean nothing to the next.
+    if input.get("engine").is_some()
+        && input.get("model").is_none()
+        && front.get("engine").map(String::as_str) != optional_string(input, "engine")
+    {
+        front.remove("model");
+    }
+    for field in ["mode", "model", "engine"] {
         if input.get(field).is_some() {
             set_optional_frontmatter(&mut front, field, optional_string(input, field));
         }
@@ -2554,7 +2610,7 @@ fn agent_detail(name: &str, target: &Path, scope: Option<Scope>, managed: bool) 
     Ok(json!({
         "name":front.get("name").map(String::as_str).unwrap_or(name),
         "description":front.get("description"),"mode":front.get("mode"),
-        "model":front.get("model"),"tools":json_front(&front,"tools"),
+        "model":front.get("model"),"engine":front.get("engine"),"tools":json_front(&front,"tools"),
         "permissions":json_front(&front,"permissions"),"prompt":body.trim(),
         "scope":scope.map(Scope::name),"file":target,"managed":managed,"readOnly":!managed,
         "customized":front.get("haarness-customized").is_some_and(|value| value == "true")
@@ -3501,6 +3557,72 @@ mod tests {
         assert_eq!(agent["mode"], "subagent");
         assert_eq!(agent["permissions"][0]["decision"], "deny");
         assert_eq!(fs::read_to_string(&agent_file).unwrap(), agent_source);
+
+        // An agent of another engine stays on it, with a model of its own,
+        // until its file is told otherwise.
+        let edit = |change: Value| {
+            let mut input = json!({"action":"edit","name":"deep","scope":"local"});
+            for (key, value) in change.as_object().unwrap() {
+                input[key] = value.clone();
+            }
+            service.agent(&input)
+        };
+        let engine_and_model = || {
+            let agent = service
+                .agent(&json!({"action":"get","name":"deep"}))
+                .unwrap();
+            (agent["engine"].clone(), agent["model"].clone())
+        };
+        service
+            .agent(&json!({"action":"create","name":"deep","scope":"local",
+                "description":"Deep","prompt":"Look.","engine":"codex","model":"gpt-5.5"}))
+            .unwrap();
+        assert_eq!(engine_and_model(), (json!("codex"), json!("gpt-5.5")));
+        edit(json!({"prompt":"Look closely."})).unwrap();
+        assert_eq!(engine_and_model(), (json!("codex"), json!("gpt-5.5")));
+        let listed = service.agent(&json!({"action":"list"})).unwrap();
+        assert!(
+            listed
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["name"] == "deep" && row["engine"] == "codex")
+        );
+        edit(json!({"engine":"claude-code"})).unwrap();
+        assert_eq!(engine_and_model(), (json!("claude-code"), Value::Null));
+        // Pengby's models have a provider, and its built-in agents no engine.
+        assert!(edit(json!({"engine":null,"model":"gpt-5.5"})).is_err());
+        assert!(edit(json!({"engine":"co\ndex"})).is_err());
+        assert!(
+            service
+                .desktop_asset(
+                    "agent",
+                    &json!({"action":"customize","name":"build","scope":"global",
+                        "description":"B","prompt":"B","engine":"codex"})
+                )
+                .await
+                .is_err()
+        );
+        edit(json!({"engine":null})).unwrap();
+        assert_eq!(engine_and_model(), (Value::Null, Value::Null));
+
+        // One another tool's folder brings keeps its engine when made one's own.
+        fs::write(
+            workspace.join(".opencode/agents/elsewhere.md"),
+            "---\ndescription: Elsewhere\nengine: codex\n---\nWork there.\n",
+        )
+        .unwrap();
+        service
+            .desktop_asset(
+                "agent",
+                &json!({"action":"customize","name":"elsewhere","scope":"local","prompt":"Mine."}),
+            )
+            .await
+            .unwrap();
+        let agent = service
+            .agent(&json!({"action":"get","name":"elsewhere"}))
+            .unwrap();
+        assert_eq!(agent["engine"], "codex");
         fs::remove_dir_all(root).unwrap();
     }
 

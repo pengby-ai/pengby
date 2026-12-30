@@ -1640,20 +1640,24 @@ async fn list_threads(
 /// has `delegate_harness`, which holds to what the person asked for.
 const ENGINE_WORK_REFUSAL: &str = "Only you can write to a chat that runs on another engine, or start one. This request came from a program Pengby started, such as an agent's command or another engine.";
 
-/// Refuses a message to chat `id` from an agent when another engine runs it.
+/// Refuses a message to chat `id` from an agent when another engine runs it,
+/// or would do what it asks: the message names an `agent` that works on one,
+/// or a `command` with such an agent.
 async fn guard_engine_chat(
     state: &ServerState,
     id: ThreadId,
+    (agent, command): (Option<&str>, Option<&str>),
     headers: &HeaderMap,
     connection: &crate::request_origin::Connection,
 ) -> Result<(), ApiFailure> {
-    if state.runtime.engine_port().is_some()
-        && state
-            .runtime
-            .get_thread(id)
-            .await?
-            .engine
-            .is_some_and(|engine| !engine.is_native())
+    if state.runtime.starts_engine_work(agent, command)
+        || state.runtime.engine_port().is_some()
+            && state
+                .runtime
+                .get_thread(id)
+                .await?
+                .engine
+                .is_some_and(|engine| !engine.is_native())
     {
         guard(
             crate::request_origin::sender(connection, headers).await,
@@ -1669,10 +1673,9 @@ async fn create_thread(
     connection: crate::request_origin::Connection,
     Json(request): Json<CreateThreadRequest>,
 ) -> ApiResult<(StatusCode, Json<Thread>)> {
-    if request
-        .engine
-        .as_ref()
-        .is_some_and(|engine| !engine.is_native())
+    if state
+        .runtime
+        .new_chat_on_engine(request.agent.as_deref(), request.engine.as_deref())
     {
         guard(
             crate::request_origin::sender(&connection, &headers).await,
@@ -1875,7 +1878,8 @@ async fn start_turn(
             haarness_core::AUTO_APPROVE_REFUSAL,
         )?;
     }
-    guard_engine_chat(&state, id, &headers, &connection).await?;
+    let names = (request.agent.as_deref(), request.command.as_deref());
+    guard_engine_chat(&state, id, names, &headers, &connection).await?;
     // Levels are an open set: a provider can list one this release has never
     // seen, and the runtime fits any level to the levels the model lists.
     if let Some(effort) = request.reasoning_effort.as_deref()
@@ -1935,7 +1939,8 @@ async fn execute_command(
     connection: crate::request_origin::Connection,
     Json(mut request): Json<ExecuteCommandRequest>,
 ) -> ApiResult<(StatusCode, Json<CommandExecutionResponse>)> {
-    guard_engine_chat(&state, id, &headers, &connection).await?;
+    let names = (request.agent.as_deref(), Some(request.name.as_str()));
+    guard_engine_chat(&state, id, names, &headers, &connection).await?;
     let resources = std::mem::take(&mut request.resources);
     let mut text = None;
     if !resources.is_empty() {
@@ -3385,7 +3390,7 @@ async fn queue_input(
     connection: crate::request_origin::Connection,
     Json(mut request): Json<QueueInputRequest>,
 ) -> ApiResult<(StatusCode, Json<QueueInputResponse>)> {
-    guard_engine_chat(&state, id, &headers, &connection).await?;
+    guard_engine_chat(&state, id, (None, None), &headers, &connection).await?;
     let resources = std::mem::take(&mut request.resources);
     // Steered, it joins the running turn; queued (or steered as that turn
     // ends) it runs as a turn of its own under the chat's agent. Both must

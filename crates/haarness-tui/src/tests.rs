@@ -285,6 +285,7 @@ fn selector_fixture() -> App {
             max_subagents: 4,
             mode: Some("primary".into()),
             model: None,
+            engine: None,
         })
         .collect();
     App::new(
@@ -11078,6 +11079,7 @@ async fn a_key_that_sends_the_answer_does_not_act_again_after_it() {
                 max_subagents: 4,
                 mode: Some("primary".into()),
                 model: None,
+                engine: None,
             })
             .collect();
         let (client, server) = workspace_http_status_client(vec![(200, "{}".into())], false).await;
@@ -16751,6 +16753,7 @@ async fn left_and_right_step_through_child_agents_in_the_order_they_started() {
         max_subagents: 0,
         mode: Some("subagent".into()),
         model: None,
+        engine: None,
     });
     let header = |app: &App| app.lines((100, 30))[0].text();
     assert!(
@@ -23827,6 +23830,7 @@ async fn at_mentions_complete_subagents_and_attach_a_delegation() {
         max_subagents: 0,
         mode: Some(mode.into()),
         model: None,
+        engine: None,
     };
     let mut app = App::new(
         thread.clone(),
@@ -27278,6 +27282,7 @@ async fn the_chosen_agent_stays_chosen_when_agents_reload() {
         max_subagents: 4,
         mode: Some("primary".into()),
         model: None,
+        engine: None,
     };
     let lists = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from([
         vec![
@@ -27372,6 +27377,7 @@ fn an_agent_set_aside_on_reload_comes_back_unless_another_is_picked() {
         max_subagents: 4,
         mode: Some(mode.into()),
         model: None,
+        engine: None,
     };
     let with = |custom: Option<haarness_protocol::AgentProfile>| {
         let mut agents = vec![
@@ -27429,6 +27435,7 @@ async fn sending_as_the_stand_in_forgets_the_agent_set_aside() {
         max_subagents: 4,
         mode: Some("primary".into()),
         model: None,
+        engine: None,
     };
     let thread = fixture_thread();
     let provider = ProviderInfo {
