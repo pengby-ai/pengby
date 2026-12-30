@@ -1,6 +1,8 @@
 export interface ReviewDraft {
   id: string;
   text: string;
+  /** The first line it is about, when that is not its anchor's alone. */
+  from?: number;
   target?: { connection: string; thread: string };
 }
 export type ReviewRequest =

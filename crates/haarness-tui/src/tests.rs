@@ -24849,6 +24849,7 @@ async fn remote_control_shows_the_link_and_a_scannable_code_while_live() {
         computer: Some("Desk".into()),
         chat: Some("Release investigation".into()),
         error: None,
+        sharing_blocked_reason: None,
         qr: (0..25)
             .map(|row| {
                 (0..25)
@@ -24905,6 +24906,52 @@ async fn remote_control_shows_the_link_and_a_scannable_code_while_live() {
     .await
     .unwrap();
     assert!(matches!(app.overlay, crate::state::Overlay::None));
+}
+
+#[tokio::test]
+async fn remote_control_says_yolo_pauses_sharing_and_offers_auto() {
+    let mut app = connect_fixture();
+    let client = offline_client();
+    let url = "https://pengby.com/app/remote/sessions/0199f2d4-5a1b-7c3d-8e4f-a0b1c2d3e4f5";
+    app.remote.thread = Some(app.thread.id);
+    app.remote.share = Some(crate::remote_control::Share {
+        state: "connecting".into(),
+        url: Some(url.into()),
+        chat: Some("Release investigation".into()),
+        sharing_blocked_reason: Some("yolo".into()),
+        qr: vec!["10".into(), "01".into()],
+        ..crate::remote_control::Share::default()
+    });
+    assert!(remote_control_text(&app, (100, 40)).contains("remote paused"));
+
+    app.open_overlay(crate::state::Overlay::RemoteControl);
+    let rendered = remote_control_text(&app, (100, 40));
+    for expected in [
+        "Sharing is paused",
+        "Release investigation",
+        "Yolo approves every request without asking",
+        "enter switch to Auto",
+        "s stop sharing",
+    ] {
+        assert!(rendered.contains(expected), "{expected}\n{rendered}");
+    }
+    // A link that leads nowhere for now is not offered.
+    assert!(!rendered.contains(url), "{rendered}");
+    assert!(!rendered.contains("Connecting"), "{rendered}");
+
+    crate::input::handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        &client,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        app.remote.busy(),
+        Some(crate::remote_control::Action::Auto),
+        "Enter puts approvals on Auto"
+    );
+    assert!(remote_control_text(&app, (100, 40)).contains("Switching to Auto"));
 }
 
 #[tokio::test]

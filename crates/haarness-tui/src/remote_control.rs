@@ -34,6 +34,9 @@ pub(crate) struct Share {
     pub computer: Option<String>,
     pub chat: Option<String>,
     pub error: Option<String>,
+    /// Why a chat that is shared cannot be reached for now: `yolo`, while
+    /// approvals are on it.
+    pub sharing_blocked_reason: Option<String>,
     /// Rows of `1` (dark) and `0` (light) modules.
     #[serde(default)]
     pub qr: Vec<String>,
@@ -43,12 +46,19 @@ impl Share {
     pub(crate) fn live(&self) -> bool {
         matches!(self.state.as_str(), "on" | "connecting")
     }
+
+    /// Whether Yolo keeps the shared chat out of reach.
+    pub(crate) fn paused(&self) -> bool {
+        self.live() && self.sharing_blocked_reason.is_some()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Start,
     Stop,
+    /// Put approvals on Auto, so sharing that Yolo holds back goes on.
+    Auto,
     /// Ask Cloud whether it reaches the chat.
     View,
     /// Local state only; instant, used for the band badge.
@@ -56,10 +66,16 @@ pub(crate) enum Action {
 }
 
 impl Action {
+    /// Whether it changes sharing, so nothing may cut it short.
+    pub(crate) const fn changes(self) -> bool {
+        matches!(self, Self::Start | Self::Stop | Self::Auto)
+    }
+
     const fn name(self) -> &'static str {
         match self {
             Self::Start => "start",
             Self::Stop => "stop",
+            Self::Auto => "approvals",
             Self::View => "view",
             Self::Status => "status",
         }
@@ -94,6 +110,11 @@ impl RemoteControl {
     /// Whether `thread` is reachable from Cloud, for the band badge.
     pub(crate) fn shared(&self, thread: ThreadId) -> bool {
         self.thread == Some(thread) && self.share.as_ref().is_some_and(Share::live)
+    }
+
+    /// Whether `thread` is shared but Yolo keeps it out of reach.
+    pub(crate) fn paused(&self, thread: ThreadId) -> bool {
+        self.thread == Some(thread) && self.share.as_ref().is_some_and(Share::paused)
     }
 }
 
@@ -130,9 +151,7 @@ impl App {
     pub(crate) fn request_remote_control(&mut self, action: Action, client: &ApiClient) {
         if let Some(previous) = self.remote.pending.take() {
             // A start or stop must finish; a status read can be dropped.
-            if matches!(previous.action, Action::Start | Action::Stop)
-                && matches!(action, Action::View | Action::Status)
-            {
+            if previous.action.changes() && !action.changes() {
                 self.remote.pending = Some(previous);
                 return;
             }
@@ -143,7 +162,7 @@ impl App {
             self.remote.share = None;
             self.remote.failure = None;
         }
-        if matches!(action, Action::Start | Action::Stop) {
+        if action.changes() {
             self.remote.failure = None;
         }
         let (sender, receiver) = tokio::sync::oneshot::channel();
@@ -153,7 +172,7 @@ impl App {
             let result = client
                 .manage(
                     "remote-control",
-                    &json!({"action": action.name(), "threadId": thread}),
+                    &json!({"action": action.name(), "mode": "auto", "threadId": thread}),
                 )
                 .await
                 .map_err(|error| error.to_string())
@@ -195,7 +214,14 @@ impl App {
                 Ok(share) => {
                     let was_live = self.remote.share.as_ref().is_some_and(Share::live);
                     match (request.action, share.state.as_str()) {
-                        (Action::Start, "on" | "connecting") if !open => {
+                        (Action::Start | Action::Auto, _) if share.paused() => {
+                            if !open {
+                                self.notice =
+                                    "Sharing is paused while approvals are on Yolo · /remote-control"
+                                        .into();
+                            }
+                        }
+                        (Action::Start | Action::Auto, "on" | "connecting") if !open => {
                             self.notice =
                                 "This chat is live in Pengby Cloud · /remote-control".into();
                         }
@@ -212,7 +238,7 @@ impl App {
                     self.remote.share = Some(share);
                 }
                 Err(error) => match request.action {
-                    Action::Start | Action::Stop => {
+                    Action::Start | Action::Stop | Action::Auto => {
                         if !open {
                             self.notice.clone_from(&error);
                         }
@@ -259,6 +285,9 @@ impl App {
             .as_ref()
             .map_or("", |share| share.state.as_str());
         match state {
+            "on" | "connecting" if self.remote.share.as_ref().is_some_and(Share::paused) => {
+                self.request_remote_control(Action::Auto, client);
+            }
             "on" | "connecting" if self.remote.failure.is_none() => {
                 self.open_remote_control_link();
             }

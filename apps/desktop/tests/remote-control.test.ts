@@ -38,6 +38,7 @@ test("a server answer is checked before the dialog trusts it", () => {
     computer: "Desk",
     chat: "Release",
     error: undefined,
+    sharingBlockedReason: undefined,
     qr: ["101", "010"],
   });
   assert.equal(isLive(share), true);
@@ -45,6 +46,13 @@ test("a server answer is checked before the dialog trusts it", () => {
   for (const state of ["off", "stopped", "signed_out", "surprise"])
     assert.equal(isLive(parseShare({ data: { state } })), false, state);
   assert.equal(parseShare(null).state, "off");
+});
+
+test("a shared chat Yolo holds back stays shared and says why", () => {
+  const held = parseShare({ data: { state: "connecting", sharingBlockedReason: "yolo" } });
+  assert.equal(held.sharingBlockedReason, "yolo");
+  assert.equal(isLive(held), true);
+  assert.equal(parseShare({ data: { state: "off", sharingBlockedReason: "yolo" } }).sharingBlockedReason, undefined);
 });
 
 test("QR modules become one path of horizontal runs", () => {

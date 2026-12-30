@@ -1611,7 +1611,8 @@ fn remote_control_dialog(app: &App, width: usize, max_height: usize) -> TaggedLi
     let mut status = Vec::new();
     let mut notes: Vec<(String, haarness_opentui::Color)> = Vec::new();
     let mut footer: &[&str] = &["esc close"];
-    let live = matches!(state, "on" | "connecting");
+    let paused = share.is_some_and(crate::remote_control::Share::paused);
+    let live = matches!(state, "on" | "connecting") && !paused;
     let explain = note("This chat keeps running here, with this computer's files and model keys.");
     match (busy, state) {
         (Some(Action::Stop), _) => status.push(heading(spin, theme.primary, "Stopping…")),
@@ -1627,6 +1628,20 @@ fn remote_control_dialog(app: &App, width: usize, max_height: usize) -> TaggedLi
             ));
             notes.push((remote.failure.clone().unwrap_or_default(), theme.danger));
             footer = &["enter try again", "esc close"];
+        }
+        (Some(Action::Auto), _) => {
+            status.push(heading(spin, theme.primary, "Switching to Auto…"));
+        }
+        (_, "on" | "connecting") if paused => {
+            status.push(heading("●".into(), theme.danger, "Sharing is paused"));
+            if let Some(chat) = share.and_then(|share| share.chat.as_deref()) {
+                status.push(line(chat, theme.text));
+            }
+            notes.push((
+                note("Yolo approves every request without asking, so nobody can reach this chat from elsewhere until approvals are on Auto or Review."),
+                theme.text,
+            ));
+            footer = &["enter switch to Auto", "s stop sharing", "esc close"];
         }
         (_, "on" | "connecting") => {
             status.push(if state == "on" {
@@ -1683,7 +1698,7 @@ fn remote_control_dialog(app: &App, width: usize, max_height: usize) -> TaggedLi
         notes.push((error.to_owned(), theme.danger));
     }
     let url = share
-        .filter(|share| share.live())
+        .filter(|share| share.live() && !paused)
         .and_then(|share| share.url.clone());
     let qr = share
         .filter(|_| live && url.is_some())

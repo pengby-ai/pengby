@@ -425,7 +425,9 @@ fn rpc_mutates_control_plane(input: &Value) -> bool {
             "login" | "cancel" | "logout" | "select" | "select-router" | "create-workspace"
             | "workspace-start" | "workspace-stop",
         ) => true,
-        Some("remote-access") => input.get("change").is_some_and(Value::is_string),
+        Some("remote-access") => ["change", "approvals"]
+            .into_iter()
+            .any(|field| input.get(field).is_some_and(Value::is_string)),
         _ => false,
     }
 }
@@ -433,7 +435,9 @@ fn rpc_mutates_control_plane(input: &Value) -> bool {
 /// Desktop's remote access control: whether this computer can be reached
 /// from Cloud (`change` absent), and turning that on, off, or back on when
 /// Desktop starts (`restore`). Desktop names its chat home as `chatHome`,
-/// the project that routes Cloud's requests.
+/// the project that routes Cloud's requests. `approvals` instead takes this
+/// computer out of Yolo, into `auto` or `review`, so access that Yolo holds
+/// back goes on.
 async fn remote_access(client: &Client, paths: &super::Paths, input: &Value) -> Result<Value> {
     use super::remote_cloud;
     let gateway = || {
@@ -443,6 +447,11 @@ async fn remote_access(client: &Client, paths: &super::Paths, input: &Value) -> 
             .map(std::path::PathBuf::from)
             .context("Missing chat home folder")
     };
+    if let Some(mode) = input.get("approvals").filter(|mode| mode.is_string()) {
+        let mode = serde_json::from_value(mode.clone()).context("Choose Auto or Review")?;
+        let access = remote_cloud::resume_host(client, paths, mode).await?;
+        return Ok(serde_json::to_value(access)?);
+    }
     let access = match input["change"].as_str() {
         None => remote_cloud::host_access(client, paths, input["check"] == true).await?,
         Some("on") => remote_cloud::enable_host(client, paths, &gateway()?).await?,

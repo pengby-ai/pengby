@@ -15,7 +15,7 @@ pengby remote enable --name "My computer"
 pengby remote status
 ```
 
-**From Desktop**, the title bar's **Remote access** control does the same for the whole computer in one click, tied to the signed-in account: no code, link or pairing. Desktop asks the account bridge (`account --rpc` action `remote-access`, with `change` `on`, `off`, or `restore` when Desktop starts; without `change` it reports, asking Cloud too with `check`) and names its chat home as the project whose server routes Cloud's requests, so the computer is reachable with no project open while the chat home itself stays out of project access, and Cloud's folder browser starts in the home folder. `on` starts the selected account's host connector (the identity `remote enable` uses) and waits until Cloud has registered it; `off` stops every host connector of the configured Cloud and leaves its stop file, keeping the registration so phones keep the computer, shown offline; `restore` turns it back on when the computer restarted with it on (no stop file, no reason it gave up) and restarts a connector another Pengby version runs. Answers carry `state` (`signed_out`, `off`, `connecting`, `on`), the computer's name, `organization` when the account is an organization (its builders can open the computer too) and the reason a connector gave up. Signing out, or switching accounts, stops the connectors of every account left (bridge `logout` and `select`, and `pengby logout`), so a computer is never reachable from an account no longer signed in on it. `/remote-control` keeps sharing a single chat.
+**From Desktop**, the title bar's **Remote access** control does the same for the whole computer in one click, tied to the signed-in account: no code, link or pairing. Desktop asks the account bridge (`account --rpc` action `remote-access`, with `change` `on`, `off`, or `restore` when Desktop starts; without `change` it reports, asking Cloud too with `check`) and names its chat home as the project whose server routes Cloud's requests, so the computer is reachable with no project open while the chat home itself stays out of project access, and Cloud's folder browser starts in the home folder. `on` starts the selected account's host connector (the identity `remote enable` uses) and waits until Cloud has registered it; `off` stops every host connector of the configured Cloud and leaves its stop file, keeping the registration so phones keep the computer, shown offline; `restore` turns it back on when the computer restarted with it on (no stop file, no reason it gave up) and restarts a connector another Pengby version runs. Answers carry `state` (`signed_out`, `off`, `connecting`, `on`), the computer's name, `organization` when the account is an organization (its builders can open the computer too) the reason a connector gave up, and `sharingBlockedReason` while approvals hold sharing back (see [Approvals on Yolo pause sharing](#approvals-on-yolo-pause-sharing)). Signing out, or switching accounts, stops the connectors of every account left (bridge `logout` and `select`, and `pengby logout`), so a computer is never reachable from an account no longer signed in on it. `/remote-control` keeps sharing a single chat.
 
 Open **Remote control › Hosts** in Cloud. Browse/open a folder, select a project, and work with its independent chats, shared files, approvals, model selection and terminal. The connector serves Cloud `/v1/info`, the host gateway's routes (`/v1/host/projects`, closing one with `/v1/host/projects/{id}`, `/v1/host/directories` and `/v1/host/open`) and each project's own `/v1` API under `/v1/host/workspaces/{id}`, and refuses anything else: the routes Pengby's programs on the computer use among themselves, such as the key a server vouches with for what it forwards, never cross the relay. The connector recovers when its local daemon restarts or changes address; while that daemon is starting, being replaced or too busy to answer, it waits 1 second, doubling to 30. It reconnects after a second when a connection that was up for a minute or carried a request ends, and it notices a stalled connection after 25 seconds in which nothing at all arrives from Cloud (it pings every 5 seconds; a frame that cannot leave within 10 seconds counts too). A request's body comes whole in one frame, so a large one on a slow link holds back Cloud's answers to those pings while it arrives; its bytes still count as Cloud speaking. Failed connects then wait at most 10 seconds for the first five minutes, since a computer that was connected most likely lost its network for a moment, and back off to a minute after that, or from the start when it never connected. After four connections in a row that Cloud accepts and drops at once it waits 1, 2, 4, 8 and then 10 minutes between attempts; a connection that went silent, or that Cloud took but did not say was ready within 10 seconds, counts as a failed connect, not as a drop, so a flaky network never reaches those waits. A Cloud outage or a network loss (Wi-Fi coming back after sleep) is waited out, including when the sign-in expires meanwhile and cannot be renewed: an unreachable Cloud, a 408, 429 or 5xx answer, or a page that is not Cloud's (a proxy's, a captive portal's) is retried on the same backoff. Only an answer no retry changes stops the connector: a refused or revoked sign-in or API key, revoked host access, or a relay protocol this version does not speak (it then says to update Pengby); `/remote-control` and `remote status` show that reason until the connector starts again. When Cloud says why it refuses the connection (for example that only the account that registered the host may connect it), the output and status quote its words. Its output says each way it fails once per outage (again every ten minutes while it lasts) instead of once per attempt, and the first connection that proves itself afterwards says `Remote host reconnected after N attempts in T`. Like HTTPS requests, the relay WebSocket (and Cloud's billing and update sockets) checks Cloud's certificate with the operating system's verifier, so a network that inspects TLS with a root the system trusts, such as a company proxy, works for remote control too. It uses the existing registered project daemons; it does not rent compute or copy the project into Cloud. Model calls still follow the provider and billing configuration on that computer.
 
@@ -35,6 +35,42 @@ pengby remote run --chat CHAT_ID --name "Shared investigation"      # foreground
 ```
 
 Find the native chat ID in its URL or `pengby sessions list --json`. Attachments sent from Cloud clients may be images, PDFs, audio, video or text files (text is read into the message); other files are refused before the message is stored. Published chats include descendants and the project filesystem shared by all its chats; this is not a filesystem sandbox. A shared chat is its publisher's alone: in an organization account, Cloud neither lists nor opens it for the other members, whatever their role; whole-computer access is how a computer is shared with them, and Desktop's **Remote access** says so. A chat without a project (one of the chat home's) can be published too: its requests reach the chat home's server as that one chat, while the chat home itself stays out of host-wide project access. The remote caller cannot enumerate/read/control other chat histories or host terminals. The machine checks this scope independently of the Cloud relay, and refuses publishing through an older runtime without scope enforcement.
+
+## Approvals on Yolo pause sharing
+
+Yolo answers every approval by itself, so a computer in Yolo is never reachable from elsewhere. A
+connector looks at the approval mode before it opens its link and twice a second while it holds one:
+
+| What is shared | It is held back while |
+| --- | --- |
+| The whole computer | the default approval mode, in the global configuration or as the running server reports it, is `yolo` |
+| One chat | that is so, or the chat itself is on Yolo |
+
+A held connector keeps running and keeps its registration, link and identity, but holds no relay
+connection, so Cloud shows the computer or chat as offline. Changing to Yolo ends an open connection
+within about a second, and going back to Auto or Review opens it again with nothing else to do.
+
+The reason is one word every program can read, `"sharingBlockedReason": "yolo"`. It is in the answers
+of `account --rpc` action `remote-access` (whose `state` stays `connecting`, which clients that do not
+know the field already show), in the `data` of the `remote-control` resource, and in the connector's
+identity file. `pengby remote status` lists such a connector as `paused` with a line that says why.
+
+Two requests leave Yolo and wait until sharing goes on. Both change the file that sets the default,
+and nothing else in it:
+
+- `{"action":"remote-access","approvals":"auto"}` (or `"review"`) through `account --rpc`, for the
+  whole computer;
+- `{"action":"approvals","threadId":"…","mode":"auto"}` (or `"review"`) on the `remote-control`
+  resource, which takes the shared chat itself out of Yolo too.
+
+A server started with `--yolo` keeps that mode until it is started again without it, and these
+requests then answer with an error that says so. A computer whose default is Auto or Review stays
+reachable when a single chat on it is on Yolo: that chat was put there by hand, and whoever is signed
+in to the account can see its mode and change it.
+
+In Desktop the **Remote access** control shows a red dot, and pressing it opens the reason with
+**Switch to Auto**, **Switch to Review** and **Turn off remote access**. The **Remote control** dialog
+and the terminal's `/remote-control` say the same for a shared chat, in place of its link and code.
 
 ## What waits on you
 

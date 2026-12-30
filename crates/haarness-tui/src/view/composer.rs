@@ -787,7 +787,9 @@ fn badges(app: &App) -> Vec<(String, Color)> {
     if app.thinking == crate::state::ThinkingMode::Hide {
         badges.push((app.language.text("thinking_hidden").to_owned(), theme.muted));
     }
-    if app.remote.shared(app.thread.id) {
+    if app.remote.paused(app.thread.id) {
+        badges.push(("remote paused".to_owned(), theme.danger));
+    } else if app.remote.shared(app.thread.id) {
         badges.push(("remote".to_owned(), theme.success()));
     }
     badges

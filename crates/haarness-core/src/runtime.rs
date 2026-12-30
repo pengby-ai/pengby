@@ -8873,6 +8873,20 @@ impl AgentRuntime {
         *self.approval_modes.fallback.lock()
     }
 
+    /// Takes `mode` as the default at once, running turns included, when it
+    /// lets agents do less than the default in force; whether it did. New
+    /// settings otherwise wait until nothing runs, which would leave a chat
+    /// approving everything for as long as its turn takes after a person
+    /// took the default out of Yolo.
+    pub fn tighten_approval_default(&self, mode: haarness_protocol::ApprovalMode) -> bool {
+        let mut fallback = self.approval_modes.fallback.lock();
+        let stricter = mode.reach() < fallback.reach();
+        if stricter {
+            *fallback = mode;
+        }
+        stricter
+    }
+
     /// The approval mode that applies to a chat, with what decided it.
     pub async fn approval_mode(
         &self,

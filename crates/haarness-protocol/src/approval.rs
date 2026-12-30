@@ -46,6 +46,16 @@ pub enum ApprovalModeSetting {
 }
 
 impl ApprovalMode {
+    /// How much this mode lets agents do without asking: the higher, the more.
+    #[must_use]
+    pub const fn reach(self) -> u8 {
+        match self {
+            Self::Review => 0,
+            Self::Auto => 1,
+            Self::Yolo => 2,
+        }
+    }
+
     /// The setting that puts a chat in this mode.
     #[must_use]
     pub const fn setting(self) -> ApprovalModeSetting {

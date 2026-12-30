@@ -1652,6 +1652,32 @@ async fn yolo_approves_every_request_once_without_asking_or_reviewing() {
     assert_eq!(reviews(&provider), 0);
 }
 
+/// A default that asks more counts at once, for the chats that follow it and
+/// not for one with a mode of its own; one that asks less has to wait for the
+/// new settings to be applied as a whole.
+#[tokio::test]
+async fn a_stricter_default_counts_at_once_and_a_looser_one_does_not() {
+    use haarness_protocol::ApprovalMode::{Auto, Review, Yolo};
+    let workspace = Workspace::new();
+    let (runtime, _) = runtime_with(&workspace.0, |config| config.approval_mode = Yolo);
+    let follows = echo_thread(&runtime).await;
+    let chose = echo_thread(&runtime).await;
+    set_mode(&runtime, chose.id, ApprovalModeSetting::Yolo).await;
+    assert!(runtime.tighten_approval_default(Auto));
+    assert_eq!(runtime.approval_mode_default(), Auto);
+    assert_eq!(runtime.approval_mode(follows.id).await.unwrap().mode, Auto);
+    assert_eq!(runtime.approval_mode(chose.id).await.unwrap().mode, Yolo);
+    for looser in [Auto, Yolo] {
+        assert!(!runtime.tighten_approval_default(looser));
+        assert_eq!(runtime.approval_mode_default(), Auto);
+    }
+    assert!(runtime.tighten_approval_default(Review));
+    assert_eq!(
+        runtime.approval_mode(follows.id).await.unwrap().mode,
+        Review
+    );
+}
+
 /// What Yolo leaves alone, as `--yolo` does: a deny rule still refuses, the
 /// plan agent still cannot write, a hook that refuses is not asked, and a
 /// request only a person answers (spending, a Chrome site, a configuration

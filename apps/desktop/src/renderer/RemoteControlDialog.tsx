@@ -18,6 +18,8 @@ import {
   type RemoteAction,
   type RemoteShare,
 } from "./remote-control";
+import type { ApprovalChoice } from "./remote-access";
+import { SharingPaused } from "./SharingPaused";
 import "./remote-control.css";
 
 /** How often the dialog re-asks Cloud while the connector comes up, and once
@@ -42,22 +44,26 @@ export function RemoteControlDialog(props: {
     app.state.remoteShares[key],
   );
   const [busy, setBusy] = createSignal<RemoteAction | "">("");
+  /** Approvals on their way out of Yolo, which holds this chat's sharing back. */
+  const [switching, setSwitching] = createSignal<ApprovalChoice | "">("");
   const [error, setError] = createSignal("");
   let dialog!: HTMLDialogElement;
   let alive = true;
   let refreshed = Date.now();
+  let asked = 0;
 
   async function request(action: RemoteAction) {
-    if (busy() === "start" || busy() === "stop") return;
+    if (busy() === "start" || busy() === "stop" || switching()) return;
     setBusy(action);
     if (action !== "view") setError("");
     refreshed = Date.now();
+    const request = ++asked;
     try {
       const view = await window.haarness.api(connection, "manageResource", [
         "remote-control",
         { action, threadId: thread },
       ]);
-      if (!alive) return;
+      if (!alive || request !== asked) return;
       const value = parseShare(view);
       setShare(value);
       app.setRemoteShare(key, value);
@@ -70,6 +76,35 @@ export function RemoteControlDialog(props: {
       if (alive) setBusy("");
     }
   }
+  async function leaveYolo(mode: ApprovalChoice) {
+    if (busy() === "start" || busy() === "stop" || switching()) return;
+    setSwitching(mode);
+    setError("");
+    // A view that is still on its way must not put the older answer back.
+    asked++;
+    try {
+      const value = parseShare(
+        await window.haarness.api(connection, "manageResource", [
+          "remote-control",
+          { action: "approvals", mode, threadId: thread },
+        ]),
+      );
+      if (!alive) return;
+      setShare(value);
+      app.setRemoteShare(key, value);
+      if (!value.error)
+        app.notify(
+          mode === "auto"
+            ? t("Approvals are on Auto. Sharing goes on.")
+            : t("Approvals are on Review. Sharing goes on."),
+        );
+    } catch (cause) {
+      if (alive && !cancelled(cause)) setError(errorLine(cause));
+    } finally {
+      refreshed = Date.now();
+      if (alive) setSwitching("");
+    }
+  }
   const close = () => {
     if (!dialog.isConnected || !dialog.open) return;
     dialog.close();
@@ -80,7 +115,7 @@ export function RemoteControlDialog(props: {
     void request(props.action);
     const timer = setInterval(() => {
       const current = share();
-      if (busy() || !current) return;
+      if (busy() || switching() || !current) return;
       const every =
         current.state === "connecting"
           ? CONNECTING_REFRESH
@@ -158,6 +193,34 @@ export function RemoteControlDialog(props: {
             <span class="connect-spinner" aria-hidden="true" />
             {t("Sharing this chat with Pengby Cloud…")}
           </p>
+        </Match>
+        <Match when={share()?.sharingBlockedReason && share()}>
+          {(current) => (
+            <>
+              <SharingPaused
+                busy={switching()}
+                disabled={!!switching()}
+                onSwitch={(mode) => void leaveYolo(mode)}
+              />
+              <Show when={current().error}>
+                <p class="form-error">{current().error}</p>
+              </Show>
+              <footer>
+                <button
+                  type="button"
+                  class="remote-stop"
+                  disabled={!!switching()}
+                  onClick={() => void request("stop")}
+                >
+                  {t("Stop sharing")}
+                </button>
+                <span class="remote-spacer" />
+                <button type="button" onClick={close}>
+                  {t("Done")}
+                </button>
+              </footer>
+            </>
+          )}
         </Match>
         <Match when={live() && share()}>
           {(current) => (

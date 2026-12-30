@@ -386,15 +386,6 @@ fn same(left: &[u8], right: &[u8]) -> bool {
             == 0
 }
 
-/// How much `mode` lets agents do without asking.
-const fn reach(mode: ApprovalMode) -> u8 {
-    match mode {
-        ApprovalMode::Review => 0,
-        ApprovalMode::Auto => 1,
-        ApprovalMode::Yolo => 2,
-    }
-}
-
 /// Whether `setting` would let the agents of chat `id` do more without asking than they may now. `Inherit` takes the
 /// mode of the agent that delegated to the chat, or the server's default for a chat of its own.
 pub(crate) async fn raises(
@@ -418,7 +409,7 @@ pub(crate) async fn raises(
             }
         }
     };
-    Ok(reach(wanted) > reach(runtime.approval_mode(id).await?.mode))
+    Ok(wanted.reach() > runtime.approval_mode(id).await?.mode.reach())
 }
 
 #[cfg(test)]
@@ -680,7 +671,7 @@ mod tests {
 
     #[test]
     fn modes_rank_by_what_agents_may_do_unasked() {
-        assert!(reach(ApprovalMode::Review) < reach(ApprovalMode::Auto));
-        assert!(reach(ApprovalMode::Auto) < reach(ApprovalMode::Yolo));
+        assert!(ApprovalMode::Review.reach() < ApprovalMode::Auto.reach());
+        assert!(ApprovalMode::Auto.reach() < ApprovalMode::Yolo.reach());
     }
 }

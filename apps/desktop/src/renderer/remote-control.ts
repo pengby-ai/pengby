@@ -3,6 +3,8 @@
  * Pengby Cloud. The server owns the connector and its state (management
  * resource `remote-control`); these helpers read its answer.
  */
+import { sharingBlock, type SharingBlock } from "./remote-access";
+
 export type RemoteAction = "start" | "stop" | "view" | "status";
 export type ShareState = "signed_out" | "off" | "connecting" | "on" | "stopped";
 export interface RemoteShare {
@@ -11,6 +13,8 @@ export interface RemoteShare {
   computer?: string;
   chat?: string;
   error?: string;
+  /** Shared, yet out of reach for now, and why. */
+  sharingBlockedReason?: SharingBlock;
   /** Rows of `1` (dark) and `0` (light) modules, without the quiet zone. */
   qr: string[];
 }
@@ -53,6 +57,7 @@ export function parseShare(view: unknown): RemoteShare {
     computer: text(data.computer),
     chat: text(data.chat),
     error: text(data.error),
+    sharingBlockedReason: sharingBlock(data),
     qr: Array.isArray(data.qr)
       ? data.qr.filter((row): row is string => typeof row === "string" && /^[01]+$/.test(row))
       : [],

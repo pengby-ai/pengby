@@ -1,0 +1,224 @@
+/* Questions asked under a line of the diff (ReviewThread): a card that belongs
+   to its hunk. Question, answer and the box for the next question share one
+   narrow column with no bubbles, and the actions stay quiet until needed. */
+.diff-comment-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+  margin-bottom: var(--s2);
+}
+.diff-comment-head .diff-comment-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  /* A path reads left to right in Arabic too; its start is what gives way. */
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.diff-comment-head > .icon-button {
+  width: 24px;
+  height: 24px;
+  margin-inline-start: auto;
+}
+/* The card lies in the diff, which always reads left to right; its own text
+   follows the interface language. */
+:root[dir="rtl"] .diff-comment {
+  direction: rtl;
+}
+.diff-comment footer kbd {
+  font: inherit;
+  font-size: var(--ui-xs);
+  color: inherit;
+  opacity: 0.72;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.diff-comment-row > .diff-comment {
+  container: diff-comment / inline-size;
+}
+.diff-comment-row.split:has(> .review-thread) {
+  display: block;
+}
+/* In half a split diff the hint takes a line of its own, then the keys leave
+   the buttons; their tooltips still name them. */
+@container diff-comment (max-width: 560px) {
+  .diff-comment footer .diff-comment-hint {
+    flex-basis: 100%;
+  }
+}
+@container diff-comment (max-width: 360px) {
+  .diff-comment footer kbd {
+    display: none;
+  }
+  .diff-comment footer button {
+    flex: 1 1 auto;
+  }
+}
+
+/* The lines a card is about, when there is more than one. */
+.diff-line.asked,
+.diff-cell.asked {
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+.diff-comment.review-thread {
+  padding: var(--s2) var(--s3) var(--s3);
+  border-color: var(--hairline);
+}
+.diff-comment.review-thread:focus-within {
+  border-color: var(--primary-edge);
+}
+.review-thread .diff-comment-head {
+  margin-bottom: 0;
+}
+.diff-comment.review-thread.collapsed {
+  padding-block: var(--s1);
+}
+.review-thread-toggle {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  gap: var(--s1);
+  justify-content: flex-start;
+  font-size: var(--ui-sm);
+  color: var(--muted);
+}
+.review-thread-toggle:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+.review-thread-chevron {
+  flex: none;
+  transition: transform var(--fast) var(--ease);
+}
+.review-thread-toggle[aria-expanded="true"] .review-thread-chevron {
+  transform: rotate(90deg);
+}
+:root[dir="rtl"] .review-thread-toggle[aria-expanded="false"] .review-thread-chevron {
+  transform: rotate(180deg);
+}
+.review-thread-excerpt {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  color: var(--text);
+  margin-inline-start: var(--s1);
+}
+.review-thread-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding-top: var(--s2);
+}
+.review-thread-note,
+.review-thread-status,
+.review-turn-ended {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.review-turn {
+  min-width: 0;
+  font-size: var(--ui);
+}
+.review-turn + .review-turn {
+  padding-top: var(--s3);
+  border-top: 1px solid var(--hairline);
+}
+.review-turn-question {
+  margin: 0 0 var(--s1);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.review-turn .markdown {
+  font-size: var(--ui);
+  line-height: 1.6;
+  color: var(--text);
+}
+.review-turn-ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s2);
+  margin-top: var(--s1);
+  overflow-wrap: anywhere;
+}
+.review-turn-ended.failed {
+  color: var(--danger);
+}
+.review-turn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  margin-top: var(--s1);
+  /* The words line up with the answer; the hover shape reaches past them. */
+  margin-inline-start: calc(var(--s2) * -1);
+}
+.review-turn-action {
+  min-height: 24px;
+  padding: 0 var(--s2);
+  gap: var(--s1);
+  border: 0;
+  border-radius: var(--r-sm);
+  font-size: var(--ui-xs);
+  color: var(--muted);
+}
+.review-turn-action:hover:not(:disabled) {
+  color: var(--text);
+}
+.review-thread-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 2px;
+  padding-inline-start: var(--s2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--page);
+  transition: border-color var(--fast) var(--ease);
+}
+.review-thread-box:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 60%, transparent);
+}
+.review-thread .review-thread-box textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  max-height: 160px;
+  padding: 5px 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  resize: none;
+  background: transparent;
+  font: var(--ui) / 18px var(--sans);
+  color: var(--text);
+}
+.review-thread-box .icon-button {
+  width: 28px;
+  height: 28px;
+}
+.review-thread-box .review-thread-send:not(:disabled) {
+  color: var(--page);
+  background: var(--primary);
+}
+.review-thread-box .review-thread-send:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+.review-thread-stop svg {
+  fill: currentColor;
+}
+@media (prefers-reduced-motion: reduce) {
+  .review-thread-chevron {
+    transition: none;
+  }
+}
