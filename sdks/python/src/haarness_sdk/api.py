@@ -443,6 +443,14 @@ class Api(Transport):
         """POST /v1/questions/{id}."""
         return cast("None", self.request('POST', f'/v1/questions/{self.segment(id)}', body=body, binary_body=False, binary_response=False, options=options))
 
+    def list_elicitations(self, *, options: RequestOptions | None = None) -> list[T.PendingElicitationInfo]:
+        """GET /v1/elicitations."""
+        return cast("list[T.PendingElicitationInfo]", self.request('GET', f'/v1/elicitations', binary_body=False, binary_response=False, options=options))
+
+    def reply_elicitation(self, id: str, body: T.ElicitationReply, *, options: RequestOptions | None = None) -> None:
+        """POST /v1/elicitations/{id}."""
+        return cast("None", self.request('POST', f'/v1/elicitations/{self.segment(id)}', body=body, binary_body=False, binary_response=False, options=options))
+
     def shutdown_server(self, *, options: RequestOptions | None = None) -> None:
         """POST /v1/shutdown."""
         return cast("None", self.request('POST', f'/v1/shutdown', binary_body=False, binary_response=False, options=options))
@@ -1019,6 +1027,14 @@ class AsyncApi(AsyncTransport):
     async def reply_question(self, id: str, body: T.QuestionReply, *, options: RequestOptions | None = None) -> None:
         """POST /v1/questions/{id}."""
         return cast("None", await self.request('POST', f'/v1/questions/{self.segment(id)}', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def list_elicitations(self, *, options: RequestOptions | None = None) -> list[T.PendingElicitationInfo]:
+        """GET /v1/elicitations."""
+        return cast("list[T.PendingElicitationInfo]", await self.request('GET', f'/v1/elicitations', binary_body=False, binary_response=False, options=options))
+
+    async def reply_elicitation(self, id: str, body: T.ElicitationReply, *, options: RequestOptions | None = None) -> None:
+        """POST /v1/elicitations/{id}."""
+        return cast("None", await self.request('POST', f'/v1/elicitations/{self.segment(id)}', body=body, binary_body=False, binary_response=False, options=options))
 
     async def shutdown_server(self, *, options: RequestOptions | None = None) -> None:
         """POST /v1/shutdown."""

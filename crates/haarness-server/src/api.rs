@@ -22,11 +22,12 @@ use haarness_protocol::{
     AgentProfile, ApiDoc, ApiError, BTW_STREAM_CAPABILITY, BackgroundTaskInfo, BtwEvent,
     BtwRequest, BtwResponse, CloudAgentInput, CloudChatInput, CloudScheduleInput,
     CloudWorkspaceInput, CommandExecutionResponse, CompactRequest, CreateThreadRequest,
-    DictationPolishRequest, DictationPolishResponse, EventEnvelope, ExecuteCommandRequest,
-    FileDiff, ForkThreadRequest, GoalActionRequest, GoalActionResponse, LazyToolSettingsUpdate,
-    McpConfigureRequest, McpServerInfo, PTY_CAPABILITY, PendingPermissionInfo, PendingQuestionInfo,
-    PermissionReply, PluginActionRequest, PluginInfo, ProviderInfo, PtyCreateRequest, PtyId,
-    PtyInfo, PtyUpdateRequest, QuestionReply, QueueInputRequest, QueueInputResponse, ReviewFile,
+    DictationPolishRequest, DictationPolishResponse, ElicitationReply, EventEnvelope,
+    ExecuteCommandRequest, FileDiff, ForkThreadRequest, GoalActionRequest, GoalActionResponse,
+    LazyToolSettingsUpdate, McpConfigureRequest, McpServerInfo, PTY_CAPABILITY,
+    PendingElicitationInfo, PendingPermissionInfo, PendingQuestionInfo, PermissionReply,
+    PluginActionRequest, PluginInfo, ProviderInfo, PtyCreateRequest, PtyId, PtyInfo,
+    PtyUpdateRequest, QuestionReply, QueueInputRequest, QueueInputResponse, ReviewFile,
     SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo, SessionArchive,
     SessionArchiveImportRequest, SessionArchiveImportResult, ShellCommandInfo, ShellCommandOutput,
     SkillInfo, StartTurnRequest, StopTurnWorkRequest, StopTurnWorkResult, Thread, ThreadActivity,
@@ -378,6 +379,8 @@ pub async fn serve_with_access(
         .route("/permissions/{id}", post(reply_permission))
         .route("/questions", get(list_questions))
         .route("/questions/{id}", post(reply_question))
+        .route("/elicitations", get(list_elicitations))
+        .route("/elicitations/{id}", post(reply_elicitation))
         .route("/shutdown", post(shutdown_server))
         .route("/events", get(events))
         .layer(axum::Extension(shutdown.clone()))
@@ -479,6 +482,7 @@ fn polling_route(method: &axum::http::Method, route: Option<&str>) -> bool {
                     | "/v1/turns/active"
                     | "/v1/turns/{id}"
                     | "/v1/questions"
+                    | "/v1/elicitations"
                     | "/v1/permissions"
             )
         )
@@ -906,6 +910,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             haarness_protocol::THREAD_CREATE_ID_CAPABILITY.into(),
             haarness_protocol::THREAD_DIRECTORY_CAPABILITY.into(),
             haarness_protocol::RESOURCE_MENTIONS_CAPABILITY.into(),
+            haarness_protocol::MCP_ELICITATION_CAPABILITY.into(),
             PTY_CAPABILITY.into(),
             SESSION_ARCHIVE_CAPABILITY.into(),
             haarness_protocol::BACKGROUND_COMMANDS_CAPABILITY.into(),
@@ -3376,6 +3381,14 @@ async fn list_questions(
     Ok(Json(state.runtime.pending_questions()))
 }
 
+/// What MCP servers wait for the person to answer, oldest first, in chats and
+/// their subagents.
+async fn list_elicitations(
+    State(state): State<ServerState>,
+) -> ApiResult<Json<Vec<PendingElicitationInfo>>> {
+    Ok(Json(state.runtime.pending_elicitations()))
+}
+
 /// User input that works mid-turn: with a running turn the message is queued
 /// and steered into it; otherwise a normal turn starts.
 async fn queue_input(
@@ -3609,6 +3622,23 @@ async fn reply_question(
         haarness_core::QUESTION_ANSWER_REFUSAL,
     )?;
     state.runtime.reply_question(&id, reply)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+/// The person's answer to an MCP server. What they filled in goes to that
+/// server; everyone else is told only which answer it was.
+async fn reply_elicitation(
+    State(state): State<ServerState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    connection: crate::request_origin::Connection,
+    Json(reply): Json<ElicitationReply>,
+) -> ApiResult<StatusCode> {
+    // A no from an agent would speak for the person too.
+    guard(
+        crate::request_origin::sender(&connection, &headers).await,
+        haarness_core::ELICITATION_ANSWER_REFUSAL,
+    )?;
+    state.runtime.reply_elicitation(&id, reply)?;
     Ok(StatusCode::NO_CONTENT)
 }
 #[derive(Deserialize)]

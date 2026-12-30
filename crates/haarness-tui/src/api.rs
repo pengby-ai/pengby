@@ -1996,6 +1996,23 @@ impl ApiClient {
     pub async fn pending_questions(&self) -> Result<Vec<haarness_protocol::PendingQuestionInfo>> {
         self.get("/v1/questions").await
     }
+    /// What MCP servers wait for the person to answer on the server. One too
+    /// old to pass such requests on has none.
+    pub async fn pending_elicitations(
+        &self,
+    ) -> Result<Vec<haarness_protocol::PendingElicitationInfo>> {
+        match self.get("/v1/elicitations").await {
+            Err(error)
+                if refusal_status(&error).is_some_and(|status| {
+                    status == reqwest::StatusCode::NOT_FOUND
+                        || status == reqwest::StatusCode::BAD_REQUEST
+                }) =>
+            {
+                Ok(Vec::new())
+            }
+            other => other,
+        }
+    }
     /// Send input that works mid-turn: a running turn queues and steers it,
     /// an idle thread starts a normal turn.
     pub async fn input_queue(
@@ -2085,6 +2102,19 @@ impl ApiClient {
         self.guarded(|| {
             self.request(reqwest::Method::POST, &format!("/v1/questions/{id}"))
                 .json(&reply)
+        })
+        .await?;
+        Ok(())
+    }
+    /// The person's answer to an MCP server.
+    pub async fn reply_elicitation(
+        &self,
+        id: &str,
+        reply: &haarness_protocol::ElicitationReply,
+    ) -> Result<()> {
+        self.guarded(|| {
+            self.request(reqwest::Method::POST, &format!("/v1/elicitations/{id}"))
+                .json(reply)
         })
         .await?;
         Ok(())

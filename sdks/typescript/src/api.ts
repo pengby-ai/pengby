@@ -445,6 +445,14 @@ export class Api extends Transport {
   replyQuestion(id: string, body: T.QuestionReply, options: RequestOptions = {}): Promise<void> {
     return this.request("POST", `/v1/questions/${this.segment(id)}`, { body, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /v1/elicitations */
+  listElicitations(options: RequestOptions = {}): Promise<Array<T.PendingElicitationInfo>> {
+    return this.request("GET", `/v1/elicitations`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/elicitations/{id} */
+  replyElicitation(id: string, body: T.ElicitationReply, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/v1/elicitations/${this.segment(id)}`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
   /** POST /v1/shutdown */
   shutdownServer(options: RequestOptions = {}): Promise<void> {
     return this.request("POST", `/v1/shutdown`, { binaryBody: false, binaryResponse: false, ...options });

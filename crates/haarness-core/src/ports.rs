@@ -981,6 +981,12 @@ pub trait ToolInvoker: Send + Sync {
     fn approvals_waiting(&self) -> usize {
         0
     }
+    /// Who asks the person when the MCP server `tool` (this call, by its name
+    /// in Pengby) runs on wants something from them. `None` where nobody is
+    /// there to ask: outside a turn, and in a run nobody attends.
+    fn elicitor(&self, _tool: &str) -> Option<Arc<dyn crate::Elicitor>> {
+        None
+    }
     async fn invoke(&self, name: &str, arguments: Value) -> CoreResult<ToolOutput>;
     /// A batch step refused before it starts still takes its number, so the
     /// call ids of the steps after it (`<batch call id>:N`) stay their place
@@ -1561,6 +1567,18 @@ pub trait McpRegistry: Send + Sync {
     async fn disconnect(&self, name: &str) -> CoreResult<McpServerInfo>;
     async fn tools(&self, name: &str) -> CoreResult<Vec<ToolDefinition>>;
     async fn call(&self, name: &str, tool: &str, arguments: Value) -> CoreResult<ToolOutput>;
+    /// [`Self::call`] for a tool call of a chat: what the server asks the
+    /// person for while the call runs goes through `elicitor`. A registry
+    /// whose servers never ask ignores it.
+    async fn call_for(
+        &self,
+        name: &str,
+        tool: &str,
+        arguments: Value,
+        _elicitor: Option<Arc<dyn crate::Elicitor>>,
+    ) -> CoreResult<ToolOutput> {
+        self.call(name, tool, arguments).await
+    }
     /// The server that offers tool `tool` (`mcp__<server>__<tool>`). By
     /// default what comes before the first `__` after `mcp__`, for
     /// registries that keep no map of their tools.

@@ -1,6 +1,9 @@
 //! MCP configuration, transport lifecycle, capability discovery, and tool calls.
 
 mod credentials;
+mod elicitation;
+#[cfg(all(test, unix))]
+mod elicitation_tests;
 mod executable;
 pub mod keychain;
 mod listings;
@@ -13,6 +16,7 @@ mod reliability_tests;
 mod secrets;
 mod session;
 use credentials::FileCredentialStore;
+use elicitation::{Call, Caller, Calls, InFlight, not_repeated};
 use listings::{Kind, Listings};
 use pace::{Losses, Pause, describe_wait};
 use secrets::Secrets;
@@ -21,7 +25,7 @@ use session::{Limits, PacedClient, SessionClient};
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures::{FutureExt as _, StreamExt, future::BoxFuture};
-use haarness_core::{CoreError, CoreResult, McpRegistry, ToolDefinition, ToolOutput};
+use haarness_core::{CoreError, CoreResult, Elicitor, McpRegistry, ToolDefinition, ToolOutput};
 use haarness_protocol::{McpConfigureRequest, McpOwner, McpServerInfo};
 use http::{HeaderName, HeaderValue};
 use parking_lot::RwLock;
@@ -505,6 +509,8 @@ struct CatalogClient {
     secrets: Secrets,
     /// How long one tool call may run.
     call_limit: Duration,
+    /// The calls in flight, which what the server asks the person is for.
+    calls: Arc<Calls>,
 }
 impl CatalogClient {
     fn new(
@@ -529,6 +535,7 @@ impl CatalogClient {
             announce,
             secrets,
             call_limit: call_timeout(config),
+            calls: Arc::default(),
         }
     }
     /// Forget what the server listed as `kinds`: it says that changed.
@@ -806,6 +813,47 @@ impl rmcp::ClientHandler for CatalogClient {
     fn get_info(&self) -> rmcp::model::ClientInfo {
         client_info(self.apps_on)
     }
+    async fn create_elicitation(
+        &self,
+        request: rmcp::model::ElicitRequestParams,
+        context: rmcp::service::RequestContext<RoleClient>,
+    ) -> Result<rmcp::model::ElicitResult, rmcp::ErrorData> {
+        self.elicit(request, &context).await
+    }
+    async fn on_custom_request(
+        &self,
+        request: rmcp::model::CustomRequest,
+        context: rmcp::service::RequestContext<RoleClient>,
+    ) -> Result<rmcp::model::CustomResult, rmcp::ErrorData> {
+        if request.method != elicitation::METHOD {
+            return Err(rmcp::ErrorData::new(
+                rmcp::model::ErrorCode::METHOD_NOT_FOUND,
+                request.method,
+                None,
+            ));
+        }
+        let answer = self.elicit_raw(request.params.as_ref(), &context).await?;
+        serde_json::to_value(answer)
+            .map(rmcp::model::CustomResult)
+            .map_err(|error| rmcp::ErrorData::internal_error(error.to_string(), None))
+    }
+    async fn on_cancelled(
+        &self,
+        params: rmcp::model::CancelledNotificationParam,
+        _context: rmcp::service::NotificationContext<RoleClient>,
+    ) {
+        if let Some(id) = &params.request_id {
+            self.calls.withdraw(id);
+        }
+    }
+    async fn on_custom_notification(
+        &self,
+        notification: rmcp::model::CustomNotification,
+        _context: rmcp::service::NotificationContext<RoleClient>,
+    ) {
+        self.calls
+            .page_done(&notification.method, notification.params.as_ref());
+    }
     async fn on_tool_list_changed(&self, context: rmcp::service::NotificationContext<RoleClient>) {
         {
             let Some(servers) = self.home.read().upgrade() else {
@@ -872,6 +920,7 @@ enum WorkerCommand {
     Call {
         tool: String,
         arguments: Value,
+        call: Arc<Call>,
         reply: oneshot::Sender<CoreResult<ToolOutput>>,
     },
     Resources {
@@ -1076,16 +1125,38 @@ impl McpRegistry for NativeMcpRegistry {
             .ok_or_else(|| CoreError::NotFound(format!("MCP server {name}")))
     }
     async fn call(&self, name: &str, tool: &str, arguments: Value) -> CoreResult<ToolOutput> {
+        self.call_for(name, tool, arguments, None).await
+    }
+    async fn call_for(
+        &self,
+        name: &str,
+        tool: &str,
+        arguments: Value,
+        elicitor: Option<Arc<dyn Elicitor>>,
+    ) -> CoreResult<ToolOutput> {
         let config = self
             .servers
             .read()
             .get(name)
             .map(|entry| entry.config.clone())
             .ok_or_else(|| CoreError::NotFound(format!("MCP server {name}")))?;
-        let first = self.call_once(name, tool, arguments.clone()).await;
+        let caller = Caller::new(elicitor.clone());
+        let first = self
+            .call_once(name, tool, arguments.clone(), &caller.0)
+            .await;
         let Err(error) = first else {
             return first;
         };
+        // The person answered this call's server: whatever ended it, only
+        // they or the model may start it over.
+        if caller.0.asked() {
+            return Err(if transport_failure(&error) {
+                not_repeated(name, &error)
+            } else {
+                error
+            });
+        }
+        drop(caller);
         if config.headers_helper.is_none()
             || !refreshable_helper_error(&error)
             || transport_failure(&error)
@@ -1094,7 +1165,8 @@ impl McpRegistry for NativeMcpRegistry {
             return Err(error);
         }
         self.reconnect(name).await?;
-        self.call_once(name, tool, arguments).await
+        self.call_once(name, tool, arguments, &Caller::new(elicitor).0)
+            .await
     }
     async fn resources(&self, name: &str) -> CoreResult<Vec<Value>> {
         self.listed(name, Kind::Resources).await
@@ -1965,7 +2037,13 @@ impl NativeMcpRegistry {
             .map_err(|error| mcp_error(&secrets, error))
     }
 
-    async fn call_once(&self, name: &str, tool: &str, arguments: Value) -> CoreResult<ToolOutput> {
+    async fn call_once(
+        &self,
+        name: &str,
+        tool: &str,
+        arguments: Value,
+        call: &Arc<Call>,
+    ) -> CoreResult<ToolOutput> {
         // The tool by its name in Pengby, or by the server's own name (also
         // as `mcp__<server>__<tool>`, as clients have sent it).
         let own = self
@@ -1989,16 +2067,18 @@ impl NativeMcpRegistry {
         let overdue = overdue_call(name, &raw, limit);
         // The connection ends the call at its limit; this is for one that
         // no longer answers at all, so a turn goes on whatever became of it.
-        tokio::time::timeout(
-            limit + CALL_GRACE * 2,
-            self.worker_request(name, |reply| WorkerCommand::Call {
+        tokio::select! {
+            biased;
+            result = self.worker_request(name, |reply| WorkerCommand::Call {
                 tool: raw,
                 arguments,
+                call: Arc::clone(call),
                 reply,
-            }),
-        )
-        .await
-        .unwrap_or_else(|_| Err(CoreError::Tool(overdue)))
+            }) => result,
+            () = call.past(tokio::time::Instant::now(), limit + CALL_GRACE * 2) => {
+                Err(CoreError::Tool(overdue))
+            }
+        }
     }
 
     async fn worker_request<T: Send + 'static>(
@@ -2364,7 +2444,8 @@ impl McpStart {
                     }
                     let passed = oversized.clone().unwrap_or_default();
                     let transport = process::Process::new(command, passed.clone())
-                        .map_err(|error| not_startable(program, config, &error))?;
+                        .map_err(|error| not_startable(program, config, &error))?
+                        .telling(handler.calls.lost.clone());
                     let failed = |error: &dyn fmt::Display| mcp_error(&secrets, error);
                     let client = handler
                         .clone()
@@ -2737,13 +2818,15 @@ fn visible_to_model(tool: &rmcp::model::Tool) -> bool {
     named("model") || !named("app")
 }
 
-/// What Pengby tells a server when it connects: it renders MCP App pages,
+/// What Pengby tells a server when it connects: it can ask the person for
+/// input while a tool runs, by a form or a page, and renders MCP App pages,
 /// unless the server's interactive apps are turned off. A server may then
 /// pair its tools with pages, or register tools only for hosts that render
 /// them; the tools keep their text results for the model and for clients
 /// that show text.
 fn client_info(apps: bool) -> rmcp::model::ClientInfo {
     let mut info = rmcp::model::ClientInfo::default();
+    info.capabilities.elicitation = Some(elicitation::capability());
     if !apps {
         return info;
     }
@@ -3191,7 +3274,11 @@ async fn activate_remote(
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| mcp_error(secrets, error))?;
-        let http = SessionClient(PacedClient::new(http, paced.pause.clone(), paced.limits));
+        let calls = handler.calls.clone();
+        let http = SessionClient {
+            http: PacedClient::new(http, paced.pause.clone(), paced.limits, calls.clone()),
+            calls,
+        };
         let credential = credential
             .clone()
             .filter(|_| oauth_enabled(config, &headers));
@@ -3299,6 +3386,7 @@ fn spawn_worker(
         secrets: client.service().secrets.clone(),
     };
     let call_limit = client.service().call_limit;
+    let in_flight = client.service().calls.clone();
     let (tx, mut rx) = mpsc::channel(64);
     tokio::spawn(async move {
         let peer = client.peer().clone();
@@ -3326,6 +3414,7 @@ fn spawn_worker(
                 WorkerCommand::Call {
                     tool,
                     arguments,
+                    call,
                     reply,
                 } => {
                     let mut params = CallToolRequestParams::new(tool.clone());
@@ -3337,10 +3426,13 @@ fn spawn_worker(
                     let server = server.clone();
                     // A call runs on even when nobody waits for it: it may
                     // change something. It ends at its limit all the same.
-                    let patience = Patience::Until {
-                        at: tokio::time::Instant::now() + call_limit,
+                    let patience = Patience::Call(Arc::new(CallPatience {
+                        running: in_flight.begin(call, &tool),
+                        start: tokio::time::Instant::now(),
+                        limit: call_limit,
                         overdue: overdue_call(&server, &tool, call_limit),
-                    };
+                        server: server.clone(),
+                    }));
                     dispatch(
                         &peer,
                         &mut calls,
@@ -3482,23 +3574,26 @@ enum Patience {
     /// For as long as somebody wants the answer; then the server is told to
     /// stop.
     Wanted,
-    /// Until `at`, whether somebody still waits or not. The server is then
-    /// told to stop, and the request fails with `overdue`.
-    Until {
-        at: tokio::time::Instant,
-        overdue: String,
-    },
+    /// A tool call, whether somebody still waits or not.
+    Call(Arc<CallPatience>),
+}
+
+/// How long a tool call is waited for: `limit` from `start`, not counting the
+/// time the person takes to answer its server. The server is then told to stop,
+/// and the request fails with `overdue`.
+struct CallPatience {
+    running: InFlight,
+    start: tokio::time::Instant,
+    limit: Duration,
+    overdue: String,
+    server: String,
 }
 
 impl Patience {
-    /// A request's options: rmcp itself cancels one that runs out of time,
-    /// so the server stops working on it.
-    fn options(&self) -> rmcp::service::PeerRequestOptions {
-        match self {
-            Self::Wanted => rmcp::service::PeerRequestOptions::no_options(),
-            Self::Until { at, .. } => rmcp::service::PeerRequestOptions::with_timeout(
-                at.saturating_duration_since(tokio::time::Instant::now()),
-            ),
+    /// The request went out as `id`.
+    fn sent_as(&self, id: &rmcp::model::RequestId) {
+        if let Self::Call(call) = self {
+            call.running.sent_as(id);
         }
     }
 
@@ -3506,8 +3601,10 @@ impl Patience {
     /// of its HTTP request may be told first, with words of its own.
     fn overdue(&self) -> Option<CoreError> {
         match self {
-            Self::Until { at, overdue } if *at <= tokio::time::Instant::now() => {
-                Some(CoreError::Tool(overdue.clone()))
+            Self::Call(call)
+                if call.running.call.left(call.start, call.limit) == Some(Duration::ZERO) =>
+            {
+                Some(CoreError::Tool(call.overdue.clone()))
             }
             _ => None,
         }
@@ -3541,7 +3638,7 @@ async fn dispatch<T: Send + 'static>(
     // process renewed meanwhile (see `Connection::signed_in`).
     let again = connection.sign_in.is_some().then(|| request.clone());
     let handle = match peer
-        .send_cancellable_request(request, patience.options())
+        .send_cancellable_request(request, rmcp::service::PeerRequestOptions::no_options())
         .await
     {
         Ok(handle) => handle,
@@ -3551,6 +3648,7 @@ async fn dispatch<T: Send + 'static>(
             return;
         }
     };
+    patience.sent_as(&handle.id);
     let peer = peer.clone();
     let connection = connection.clone();
     calls.spawn(async move {
@@ -3560,8 +3658,22 @@ async fn dispatch<T: Send + 'static>(
         let (to, waiting, left) = (&peer, &mut reply, &patience);
         let resend = move || async move {
             let request = again?;
-            match to.send_cancellable_request(request, left.options()).await {
-                Ok(handle) => answered(to, handle, waiting, left).await,
+            if let Patience::Call(call) = left
+                && call.running.call.asked()
+            {
+                return Some(Err(rmcp::ServiceError::McpError(
+                    rmcp::ErrorData::internal_error(
+                        "the server wanted a new sign-in after it had asked the user for input, so the call was not sent again",
+                        None,
+                    ),
+                )));
+            }
+            let options = rmcp::service::PeerRequestOptions::no_options();
+            match to.send_cancellable_request(request, options).await {
+                Ok(handle) => {
+                    left.sent_as(&handle.id);
+                    answered(to, handle, waiting, left).await
+                }
                 Err(error) => Some(Err(error)),
             }
         };
@@ -3587,15 +3699,33 @@ async fn answered<T>(
     reply: &mut oneshot::Sender<CoreResult<T>>,
     patience: &Patience,
 ) -> Option<Result<rmcp::model::ServerResult, rmcp::ServiceError>> {
-    if let Patience::Until { at, .. } = patience {
-        // rmcp ends the wait at the limit and tells the server; a server
-        // that does not even take that word is not waited for much longer.
-        let ended = tokio::time::timeout_at(*at + CALL_GRACE, handle.await_response()).await;
-        return Some(ended.unwrap_or(Err(rmcp::ServiceError::Timeout {
-            timeout: CALL_GRACE,
-        })));
-    }
     let id = handle.id.clone();
+    if let Patience::Call(call) = patience {
+        let running = &call.running;
+        return tokio::select! {
+            biased;
+            result = handle.await_response() => Some(match result {
+                Err(rmcp::ServiceError::McpError(error)) => {
+                    Err(rmcp::ServiceError::McpError(
+                        running.pages_first(&call.server, error).await,
+                    ))
+                }
+                result => result,
+            }),
+            () = running.call.past(call.start, call.limit) => {
+                // A server that does not even take the word that its call is
+                // over is not waited for much longer.
+                let told = peer.notify_cancelled(rmcp::model::CancelledNotificationParam::new(
+                    Some(id),
+                    Some("the call ran past its time limit".into()),
+                ));
+                let _ = tokio::time::timeout(CALL_GRACE, told).await;
+                Some(Err(rmcp::ServiceError::Timeout {
+                    timeout: call.limit,
+                }))
+            }
+        };
+    }
     tokio::select! {
         () = reply.closed() => {
             let _ = peer
@@ -3888,9 +4018,13 @@ async fn activate_legacy_sse(
     for attempt in 0..2 {
         let headers = resolve_headers(name, config, secrets).await?;
         let result = async {
-            let transport =
-                LegacySseTransport::connect(url, mcp_headers(&headers)?, step_timeout(config))
-                    .await?;
+            let transport = LegacySseTransport::connect(
+                url,
+                mcp_headers(&headers)?,
+                step_timeout(config),
+                handler.calls.lost.clone(),
+            )
+            .await?;
             let client = handler
                 .clone()
                 .serve(transport)
@@ -3935,6 +4069,8 @@ struct LegacySseTransport {
     headers: http::HeaderMap,
     incoming: mpsc::Receiver<ServerJsonRpcMessage>,
     reader: JoinHandle<()>,
+    /// Told when the server's stream ends.
+    lost: CancellationToken,
 }
 
 impl LegacySseTransport {
@@ -3942,6 +4078,7 @@ impl LegacySseTransport {
         url: &str,
         headers: HashMap<HeaderName, HeaderValue>,
         timeout: Duration,
+        lost: CancellationToken,
     ) -> CoreResult<Self> {
         let headers = http::HeaderMap::from_iter(headers);
         let client = reqwest::Client::new();
@@ -3976,6 +4113,7 @@ impl LegacySseTransport {
             headers,
             incoming,
             reader,
+            lost,
         })
     }
 }
@@ -4010,7 +4148,11 @@ impl Transport<RoleClient> for LegacySseTransport {
     }
 
     async fn receive(&mut self) -> Option<ServerJsonRpcMessage> {
-        self.incoming.recv().await
+        let message = self.incoming.recv().await;
+        if message.is_none() {
+            self.lost.cancel();
+        }
+        message
     }
 
     async fn close(&mut self) -> Result<(), Self::Error> {

@@ -5832,9 +5832,10 @@ async fn ensure_run_work_stops(
     Ok(())
 }
 
-/// Decline the questions of the run's own turns and subagents (a scheduled
-/// run has nobody to answer them); a person's in the chat are theirs. With
-/// `look`, the chat is read first when anything in it asks.
+/// Decline the questions of the run's own turns and subagents, and dismiss
+/// what MCP servers ask in them (a scheduled run has nobody to answer); a
+/// person's in the chat are theirs. With `look`, the chat is read first when
+/// anything in it asks.
 async fn decline_run_questions_client(
     client: &haarness_tui::api::ApiClient,
     work: &mut RunWork,
@@ -5848,11 +5849,26 @@ async fn decline_run_questions_client(
             question.thread_id == work.thread || question.root_thread_id == Some(work.thread)
         })
         .collect::<Vec<_>>();
-    if asked.is_empty() {
+    let elicited = elicitations_in(client, work.thread).await?;
+    if asked.is_empty() && elicited.is_empty() {
         return Ok(());
     }
     if look {
         work.look(client).await?;
+    }
+    for request in elicited {
+        let own = if request.thread_id == work.thread {
+            work.owns(request.turn_id.or(work.active))
+                && !request
+                    .call_id
+                    .as_ref()
+                    .is_some_and(|call| work.persons_calls.contains(call))
+        } else {
+            work.owns_chat(client, request.thread_id).await?
+        };
+        if own {
+            dismiss_elicitation(client, &request.id).await?;
+        }
     }
     for question in asked {
         let own = if question.thread_id == work.thread {
@@ -9061,6 +9077,36 @@ fn noninteractive_answer(question: &haarness_protocol::PendingQuestionInfo) -> S
     }
 }
 
+/// What MCP servers ask in the chat `root` and its subagents.
+async fn elicitations_in(
+    client: &haarness_tui::api::ApiClient,
+    root: ThreadId,
+) -> Result<Vec<haarness_protocol::PendingElicitationInfo>> {
+    Ok(client
+        .pending_elicitations()
+        .await?
+        .into_iter()
+        .filter(|request| request.thread_id == root || request.root_thread_id == Some(root))
+        .collect())
+}
+
+/// Tell the MCP server that nobody answers. One that stopped waiting since
+/// the listing needs no answer.
+async fn dismiss_elicitation(client: &haarness_tui::api::ApiClient, id: &str) -> Result<()> {
+    match client
+        .reply_elicitation(id, &haarness_protocol::ElicitationReply::Cancel)
+        .await
+    {
+        Err(error)
+            if haarness_tui::api::refusal_status(&error)
+                == Some(reqwest::StatusCode::NOT_FOUND) =>
+        {
+            Ok(())
+        }
+        other => other,
+    }
+}
+
 async fn resolve_noninteractive_questions_client(
     client: &haarness_tui::api::ApiClient,
     root_thread_id: ThreadId,
@@ -9081,6 +9127,13 @@ async fn resolve_noninteractive_questions_client(
         client
             .reply_question(&question.question_id, QuestionReply { answer })
             .await?;
+    }
+    for request in elicitations_in(client, root_thread_id).await? {
+        watch.notice(&format!(
+            "The MCP server {} asked for input that nobody can give in this run; it was told so.",
+            haarness_protocol::elicitation_text(&request.server_name)
+        ));
+        dismiss_elicitation(client, &request.id).await?;
     }
     Ok(())
 }
@@ -14611,6 +14664,7 @@ fn init_logging(
             })
             .unwrap_or_else(|| haarness_filter("info"))
     });
+    let directives = without_mcp_messages(directives);
     let log_filter = EnvFilter::new(&directives);
     let stamp = || ProcessStamp {
         pid: std::process::id(),
@@ -14731,6 +14785,26 @@ fn haarness_filter(level: &str) -> String {
         let _ = write!(filter, ",{name}={level}");
     }
     filter
+}
+
+/// `directives` without the debug lines of the MCP transport, which carry
+/// whole messages: what the person typed into a server's form would be among
+/// them. Directives that name the transport keep their say.
+fn without_mcp_messages(directives: String) -> String {
+    let mut parts = directives.split(',').map(str::trim);
+    let named = parts.clone().any(|part| {
+        part.strip_prefix("rmcp")
+            .is_some_and(|rest| !rest.starts_with(|next: char| next.is_alphanumeric()))
+    });
+    let everything = parts.any(|part| {
+        part.parse::<tracing_subscriber::filter::LevelFilter>()
+            .is_ok_and(|level| level > tracing_subscriber::filter::LevelFilter::INFO)
+    });
+    if everything && !named {
+        directives + ",rmcp=info"
+    } else {
+        directives
+    }
 }
 
 /// The log targets of the Pengby crates.
@@ -15380,8 +15454,8 @@ async fn discover_workspace_server(
 }
 
 /// What stopping a project's server would end or leave unanswered: its turns,
-/// the terminals open in it, the approvals and questions waiting on someone,
-/// and its running or paused workflows. Desktop's worktree reset and removal
+/// the terminals open in it, the approvals, questions and MCP servers waiting on
+/// someone, and its running or paused workflows. Desktop's worktree reset and removal
 /// refuse on the same list.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct ServerActivity {
@@ -15390,6 +15464,7 @@ pub(crate) struct ServerActivity {
     terminals: Vec<String>,
     approvals: usize,
     questions: usize,
+    elicitations: usize,
     workflows: usize,
 }
 
@@ -15442,6 +15517,13 @@ impl std::fmt::Display for ServerActivity {
                 "unanswered questions",
             ));
         }
+        if self.elicitations > 0 {
+            parts.push(count(
+                self.elicitations,
+                "MCP server waiting for input",
+                "MCP servers waiting for input",
+            ));
+        }
         if self.workflows > 0 {
             parts.push(count(
                 self.workflows,
@@ -15472,11 +15554,12 @@ pub(crate) async fn server_activity(
             other => other,
         }
     }
-    let (turns, terminals, approvals, questions, workflows) = tokio::try_join!(
+    let (turns, terminals, approvals, questions, elicitations, workflows) = tokio::try_join!(
         client.active_turns(),
         async { absent(client.ptys().await) },
         async { absent(client.pending_permissions().await) },
         async { absent(client.pending_questions().await) },
+        client.pending_elicitations(),
         async { absent(client.workflow_runs(500).await) },
     )?;
     Ok(ServerActivity {
@@ -15488,6 +15571,7 @@ pub(crate) async fn server_activity(
             .collect(),
         approvals: approvals.len(),
         questions: questions.len(),
+        elicitations: elicitations.len(),
         workflows: workflows
             .iter()
             .filter(|run| {
@@ -19822,6 +19906,7 @@ request_timeout = 0
             "GET /v1/ptys",
             "GET /v1/permissions",
             "GET /v1/questions",
+            "GET /v1/elicitations",
             "GET /v1/workflows/runs",
         ] {
             assert!(
@@ -20075,18 +20160,33 @@ request_timeout = 0
     }
 
     #[test]
+    fn a_debug_log_leaves_out_what_mcp_messages_say() {
+        for (asked, used) in [
+            ("debug", "debug,rmcp=info"),
+            ("haarness=info, TRACE", "haarness=info, TRACE,rmcp=info"),
+            ("info", "info"),
+            ("warn,haarness_mcp=debug", "warn,haarness_mcp=debug"),
+            ("debug,rmcp=trace", "debug,rmcp=trace"),
+            ("debug,rmcp::service=debug", "debug,rmcp::service=debug"),
+        ] {
+            assert_eq!(super::without_mcp_messages(asked.into()), used);
+        }
+    }
+
+    #[test]
     fn server_activity_names_what_keeps_a_server_busy() {
         let activity = super::ServerActivity {
             turns: 1,
             terminals: vec!["zsh".into(), "npm run dev".into(), "a".into(), "b".into()],
             approvals: 2,
             questions: 1,
+            elicitations: 2,
             workflows: 0,
         };
         assert!(!activity.idle());
         assert_eq!(
             activity.to_string(),
-            "1 active turn, 4 open terminals (zsh, npm run dev, a and 1 more), 2 pending approvals, 1 unanswered question"
+            "1 active turn, 4 open terminals (zsh, npm run dev, a and 1 more), 2 pending approvals, 1 unanswered question, 2 MCP servers waiting for input"
         );
         assert!(super::ServerActivity::default().idle());
         // A shell's name is whatever a program last set: it is printed
@@ -21738,6 +21838,10 @@ request_timeout = 0
                 get(|| async { Json(serde_json::json!([])) }),
             )
             .route(
+                "/v1/elicitations",
+                get(|| async { Json(serde_json::json!([])) }),
+            )
+            .route(
                 "/v1/permissions",
                 get(move || {
                     let request = request.clone();
@@ -21951,6 +22055,10 @@ request_timeout = 0
         let app = Router::new()
             .route(
                 "/v1/questions",
+                get(|| async { Json(serde_json::json!([])) }),
+            )
+            .route(
+                "/v1/elicitations",
                 get(|| async { Json(serde_json::json!([])) }),
             )
             .route(

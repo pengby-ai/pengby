@@ -231,6 +231,19 @@ test("notification controls independently govern completion, approvals and quest
   await f.receive(event({eventId:7,type:"permission.requested"}));
   assert.equal(f.shown.length, 3);
 });
+test("an MCP server's request asks for attention without saying what it asks", async () => {
+  const f = fixture();
+  await f.receive(
+    event({
+      type: "elicitation.requested",
+      payload: { id: "e1", serverName: "vault", message: "Door code for 12 Elm Street" } as EventEnvelope["payload"],
+    }),
+  );
+  assert.equal(f.shown.length, 1);
+  assert.doesNotMatch(JSON.stringify(f.shown), /Elm Street|vault/);
+  await f.receive(event({ eventId: 2, type: "elicitation.resolved", payload: { id: "e1", action: "accept" } as EventEnvelope["payload"] }));
+  assert.equal(f.shown.length, 1);
+});
 test("a request announced again asks for attention only when it newly needs the person", async () => {
   const f = fixture();
   const request = (eventId: number, review?: Record<string, unknown>, permissionId = "p1") =>

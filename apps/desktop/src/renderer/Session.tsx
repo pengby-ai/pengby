@@ -134,6 +134,8 @@ import { createFileDrop, droppedPath, pathText } from "./file-drop";
 import { atEmptyItem, listNewline } from "./list-continue";
 import type { FileContent } from "../shared";
 import { composing, isTextEntry } from "./text-entry";
+import { cardKeyboard } from "./card-keyboard";
+import { ElicitationDock } from "./ElicitationDock";
 import { selection as chatSelection } from "./sidebar-selection";
 import { Markdown } from "./Markdown";
 import { createReplySelection } from "./reply-selection";
@@ -1422,6 +1424,8 @@ export function Session() {
         (target !== document.body && !conversation.contains(target)) ||
         target?.closest("dialog, [role='dialog']") ||
         document.querySelector("dialog[open]") ||
+        // On a button of an MCP server's form, a paste was meant for the form.
+        target?.closest(".elicitation :not(.elicitation)") ||
         isTextEntry(target) ||
         isTextEntry(document.activeElement)
       )
@@ -1965,13 +1969,25 @@ export function Session() {
         item.threadId === state.selected ||
         item.rootThreadId === state.selected,
     );
-  const pending = () =>
-    visiblePermissions().length + visibleQuestions().length > 0;
+  const visibleElicitations = () =>
+    state.elicitations.filter(
+      (item) =>
+        item.threadId === state.selected ||
+        item.rootThreadId === state.selected,
+    );
+  const waiting = () =>
+    visiblePermissions().length + visibleQuestions().length + visibleElicitations().length;
+  const pending = () => waiting() > 0;
+  // An MCP server's form with the keyboard in it keeps its place until it is
+  // answered or left: a card that slid in front of it would take what is
+  // typed, a password's rest included.
+  const [heldForm, setHeldForm] = createSignal("");
+  const formHeld = () => !!heldForm() && visibleElicitations()[0]?.id === heldForm();
   // One decision at a time, oldest first, the way the TUI asks. The record
   // stays the same object while its id is unchanged, so a refresh does not
   // rebuild the prompt under the reader.
   const currentPermission = createMemo(
-    () => visiblePermissions()[0],
+    () => (formHeld() ? undefined : visiblePermissions()[0]),
     undefined,
     { equals: (a, b) => a?.permissionId === b?.permissionId },
   );
@@ -1979,9 +1995,17 @@ export function Session() {
   // person) keeps its card; only the note follows.
   const currentReview = () => visiblePermissions()[0]?.review;
   const currentQuestion = createMemo(
-    () => (visiblePermissions().length ? undefined : visibleQuestions()[0]),
+    () => (visiblePermissions().length || formHeld() ? undefined : visibleQuestions()[0]),
     undefined,
     { equals: (a, b) => a?.questionId === b?.questionId },
+  );
+  const currentElicitation = createMemo(
+    () =>
+      formHeld() || !(visiblePermissions().length + visibleQuestions().length)
+        ? visibleElicitations()[0]
+        : undefined,
+    undefined,
+    { equals: (a, b) => a?.id === b?.id },
   );
   createEffect(
     on(
@@ -3198,6 +3222,15 @@ export function Session() {
               <Show when={currentQuestion()} keyed>
                 {(question) => <Question question={question} />}
               </Show>
+              <Show when={currentElicitation()} keyed>
+                {(asked) => (
+                  <ElicitationDock
+                    asked={asked}
+                    queued={waiting()}
+                    onHold={(held) => setHeldForm((id) => (held ? asked.id : id === asked.id ? "" : id))}
+                  />
+                )}
+              </Show>
             </div>
           </Show>
           <span class="sr-only" role="status">
@@ -3351,7 +3384,7 @@ export function Session() {
                       ? pickedElements() > 1
                         ? t("Ask about the selected elements…")
                         : t("Ask about the selected element…")
-                      : currentQuestion()
+                      : currentQuestion() || currentElicitation()
                         ? // A question waits above: what is typed here is a
                           // message of its own, not the answer.
                           t("Answer the question above, or send a message…")
@@ -5038,72 +5071,6 @@ function chromeRequestText(category: ChromeField) {
 }
 /** How long a card answered elsewhere says so before it goes. */
 const SETTLED_NOTE_MS = 1500;
-/**
- * The keyboard around a card docked above the message box. A card never
- * takes the keyboard from where it is: the message box stays in view under
- * it, so what is typed there stays the next message, and Shift+Tab or the
- * pointer reaches the card's answers. Only when nothing has the keyboard, or
- * in an agent's chat, which has no message box, the card itself takes it
- * (never one of its answers), so Tab reaches them and no key answers by
- * itself. Answered with the keyboard inside it, a card gives the keyboard
- * back to the message box, or to the transcript in an agent's chat.
- */
-function cardKeyboard(dock: () => HTMLElement | undefined) {
-  let holding = false;
-  onMount(() => {
-    const element = dock();
-    if (!element) return;
-    const active = document.activeElement;
-    const idle = !active || active === document.body;
-    const agentChat =
-      !document.querySelector("[data-composer-input]") &&
-      !!active?.closest(".conversation") &&
-      !isTextEntry(active);
-    if (idle || agentChat) element.focus({ preventScroll: true });
-  });
-  onCleanup(() => {
-    if (!holding) return;
-    queueMicrotask(() => {
-      const active = document.activeElement;
-      // The next card took it, or the person put it somewhere.
-      if (active && active !== document.body && active.isConnected) return;
-      const box = document.querySelector<HTMLTextAreaElement>("[data-composer-input]");
-      (box && !box.disabled ? box : document.querySelector<HTMLElement>(".transcript"))?.focus({
-        preventScroll: true,
-      });
-    });
-  });
-  return (element: HTMLElement) => {
-    // The card itself binds no key; what is typed on it goes to the message
-    // box, where it was meant.
-    element.addEventListener("keydown", (event) => {
-      const box = document.querySelector<HTMLTextAreaElement>("[data-composer-input]");
-      if (
-        event.target !== element ||
-        event.key.length !== 1 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.isComposing ||
-        !box ||
-        box.disabled
-      )
-        return;
-      event.preventDefault();
-      box.focus({ preventScroll: true });
-      if (!document.execCommand("insertText", false, event.key)) {
-        box.setRangeText(event.key, box.selectionStart, box.selectionEnd, "end");
-        box.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-    });
-    element.addEventListener("focusin", () => (holding = true));
-    element.addEventListener("focusout", (event) => {
-      // Focus lost with its button (answered, disabled) is still held here.
-      const next = event.relatedTarget;
-      if (next instanceof Node && !element.contains(next)) holding = false;
-    });
-  };
-}
 
 /** Why Auto's reviewer left a request to the person, as one quiet line; nothing when it did not. */
 function ReviewNote(props: { review?: T.PermissionReview | null }) {

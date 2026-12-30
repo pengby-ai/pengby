@@ -17286,3 +17286,6 @@ async fn delegated_agents_follow_the_chats_mode_and_forks_keep_their_own() {
 
 #[path = "cases/resource_mentions.rs"]
 mod resource_mentions;
+
+#[path = "cases/elicitations.rs"]
+mod elicitations;

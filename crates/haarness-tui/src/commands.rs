@@ -3735,6 +3735,7 @@ impl App {
             || !matches!(self.overlay, Overlay::None)
             || !self.pending_questions.is_empty()
             || self.permission_focus
+            || self.elicitation_owns_keys()
         {
             return;
         }
@@ -4537,6 +4538,10 @@ impl App {
             .then(default_goal_completion);
         crate::hydrate_goal_snapshot(self, client).await;
         self.hydrate_questions(client.pending_questions().await.unwrap_or_default());
+        self.elicitation_focus = false;
+        if let Ok(asked) = client.pending_elicitations().await {
+            self.hydrate_elicitations(asked);
+        }
         // Repopulate pending approvals: live SSE alone cannot restore prompts
         // that were raised before this view attached to the thread.
         self.hydrate_permissions(
@@ -4550,6 +4555,10 @@ impl App {
         } else {
             self.permission_focus = self.composer.is_empty();
             self.update_permission_notice();
+            return Ok(());
+        }
+        if !self.pending_elicitations.is_empty() {
+            self.offer_elicitation_keys();
             return Ok(());
         }
         self.notice = if self.active_turn.is_some() {

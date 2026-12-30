@@ -7,7 +7,9 @@ mod pasted_keys;
 
 use anyhow::Result;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use haarness_protocol::{PermissionReply, PermissionReplyDecision, QuestionReply};
+use haarness_protocol::{
+    ElicitationAction, PermissionReply, PermissionReplyDecision, QuestionReply,
+};
 
 use crate::api::ApiClient;
 use crate::messages::MessageStep;
@@ -289,6 +291,44 @@ pub(crate) async fn reply_to_question(
         }
         Err(error) => Err(error),
     }
+}
+
+/// Does what a key or click on the card of an MCP server's request came to.
+/// An answer to a request that is over closes the card with one quiet line;
+/// any other failure keeps it, filled in as it is, and is the caller's error.
+pub(crate) async fn settle_elicitation(
+    app: &mut App,
+    client: &ApiClient,
+    outcome: crate::elicitation::Outcome,
+) -> Result<()> {
+    use crate::elicitation::Outcome;
+    let reply = match outcome {
+        Outcome::Done | Outcome::Type => return Ok(()),
+        Outcome::Open => {
+            app.open_elicitation_page(crate::terminal::open_browser);
+            return Ok(());
+        }
+        Outcome::Send(reply) => reply,
+    };
+    let Some(asked) = app.first_pending_elicitation() else {
+        return Ok(());
+    };
+    let (id, server) = (asked.id.clone(), asked.server_name.clone());
+    let said = match client.reply_elicitation(&id, &reply).await {
+        Ok(()) => match reply.action() {
+            ElicitationAction::Accept => app
+                .language
+                .format("Sent to {server}", &[("server", &server)]),
+            ElicitationAction::Decline => app.language.text("Declined").to_owned(),
+            ElicitationAction::Cancel => app.language.text("Cancelled").to_owned(),
+        },
+        Err(error) if crate::api::refusal_code(&error) == Some("not_found") => {
+            app.language.text("Already answered").to_owned()
+        }
+        Err(error) => return Err(error),
+    };
+    app.elicitation_closed(&id, Some(said));
+    Ok(())
 }
 
 /// An answer typed for a question that did not take it goes back into the
@@ -824,6 +864,18 @@ pub async fn handle_key_at(
         app.cycle_approval_mode(client).await;
         return Ok(AppAction::Continue);
     }
+    if app.elicitation_owns_keys() {
+        if let Some(step) = message_key(app, key) {
+            app.step_messages(step);
+            return Ok(AppAction::Continue);
+        }
+        let outcome = app.elicitation_key(key);
+        let begins_message = outcome == crate::elicitation::Outcome::Type;
+        Box::pin(settle_elicitation(app, client, outcome)).await?;
+        if !begins_message {
+            return Ok(AppAction::Continue);
+        }
+    }
     // Permission keys only fire while the prompt owns focus, and only the
     // keys that answer it: anything else typed there goes to the composer, so
     // a message started while the card waits never answers it by accident.
@@ -995,11 +1047,11 @@ pub async fn handle_key_at(
             }
             (KeyModifiers::CONTROL, KeyCode::Char('t')) => app.cycle_thinking(),
             (KeyModifiers::CONTROL, KeyCode::Char('g')) => {
-                if app.pending_permissions.is_empty() {
-                    app.notice = "No approvals pending".into();
-                } else {
+                if !app.pending_permissions.is_empty() {
                     app.permission_focus = true;
                     app.update_permission_notice();
+                } else if !app.focus_elicitation() {
+                    app.notice = "No approvals pending".into();
                 }
             }
             (KeyModifiers::ALT, KeyCode::Char('p')) if app.can_promote() => {
@@ -1265,11 +1317,11 @@ pub async fn handle_key_at(
                 app.open_overlay(Overlay::Threads);
             }
             KeyCode::Char('g') => {
-                if app.pending_permissions.is_empty() {
-                    app.notice = "No approvals pending".into();
-                } else {
+                if !app.pending_permissions.is_empty() {
                     app.permission_focus = true;
                     app.update_permission_notice();
+                } else if !app.focus_elicitation() {
+                    app.notice = "No approvals pending".into();
                 }
             }
             KeyCode::Char('o') => {

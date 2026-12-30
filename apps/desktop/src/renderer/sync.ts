@@ -1,6 +1,7 @@
 import { taskKey, type TaskProgress } from "./agent-tasks";
 import { readLimit, type EngineLimit } from "./engines";
 import { laterCommand } from "./shell-commands";
+import { forgetElicitation } from "./elicitation";
 import type * as T from "@haarness/sdk";
 import { reconcile, type SetStoreFunction } from "solid-js/store";
 /** Auto's reviewer is deciding a request of this turn, since `at` (local time). */
@@ -28,6 +29,7 @@ export interface Live {
   turns: T.Turn[];
   permissions: T.PendingPermissionInfo[];
   questions: T.PendingQuestionInfo[];
+  elicitations: T.PendingElicitationInfo[];
   streams: Record<string, { text: string; reasoning: string }>;
   items: T.Item[];
   selected: string;
@@ -303,4 +305,11 @@ export function reduceEvent<S extends Live>(
     update("questions", (items) =>
       items.filter((item) => item.questionId !== payload.questionId),
     );
+  // Announced once; a card already up keeps what is filled in.
+  if (event.type === "elicitation.requested" && payload.id && !state.elicitations.some((item) => item.id === payload.id))
+    update("elicitations", (items) => [...items, payload as unknown as T.PendingElicitationInfo]);
+  if (event.type === "elicitation.resolved") {
+    update("elicitations", (items) => items.filter((item) => item.id !== payload.id));
+    forgetElicitation(String(payload.id));
+  }
 }

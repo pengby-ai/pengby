@@ -13,13 +13,14 @@ use futures::StreamExt;
 use haarness_protocol::tokens::{self, Tokenizer};
 use haarness_protocol::{
     ApprovalMode, BackgroundTaskInfo, BtwEvent, BtwRequest, BtwResponse, CompactRequest,
-    CreateThreadRequest, ForkThreadRequest, GoalActionRequest, GoalActionResponse, GoalCompletion,
-    GoalLogicalTurnEvent, GoalLogicalTurnPhase, GoalState, GoalStatus, GoalUpdateRequest,
-    GoalUpdatedEvent, GoalVerdict, Item, ItemData, ItemId, PendingPermissionInfo,
-    PendingQuestionInfo, PermissionReply, PermissionReplyDecision, QuestionReply,
-    QueueInputRequest, QueueInputResponse, RequestId, SessionArchive, SessionArchiveImportResult,
-    ShellCommandInfo, ShellCommandOutput, StartTurnRequest, Thread, ThreadActivity, ThreadId,
-    TodoCheckpoint, TodoEntry, ToolCatalogResponse, Turn, TurnId, TurnStatus, UpdateThreadRequest,
+    CreateThreadRequest, ElicitationReply, ForkThreadRequest, GoalActionRequest,
+    GoalActionResponse, GoalCompletion, GoalLogicalTurnEvent, GoalLogicalTurnPhase, GoalState,
+    GoalStatus, GoalUpdateRequest, GoalUpdatedEvent, GoalVerdict, Item, ItemData, ItemId,
+    PendingElicitationInfo, PendingPermissionInfo, PendingQuestionInfo, PermissionReply,
+    PermissionReplyDecision, QuestionReply, QueueInputRequest, QueueInputResponse, RequestId,
+    SessionArchive, SessionArchiveImportResult, ShellCommandInfo, ShellCommandOutput,
+    StartTurnRequest, Thread, ThreadActivity, ThreadId, TodoCheckpoint, TodoEntry,
+    ToolCatalogResponse, Turn, TurnId, TurnStatus, UpdateThreadRequest,
 };
 use parking_lot::{Mutex, RwLock};
 use serde_json::json;
@@ -29,6 +30,7 @@ use tracing::{Instrument as _, error, info, instrument, warn};
 
 use crate::agents::custom_system_prompt_with_context;
 use crate::background::{BackgroundHandoff, BackgroundLedger, BackgroundProbe};
+use crate::elicitation::Elicitations;
 use crate::tool_catalog::{
     LOAD_TOOL_NAME, MAX_PROMOTED_TOOLS, already_available, find_deferred_tools, is_essential_tool,
     load_tool_result, select_tools,
@@ -3804,6 +3806,8 @@ pub struct AgentRuntime {
     /// discover and answer a map entry from another runtime thread, but its
     /// `resolved` event must never overtake the matching `requested` event.
     question_events: Arc<Mutex<()>>,
+    /// What MCP servers wait for the person to answer.
+    elicitations: Arc<Elicitations>,
     /// Serializes every whole-state goal read-modify-write for one thread.
     /// Goal state is persisted as one JSON document, so field-level writers
     /// (accounting, lifecycle, criteria, and public actions) must share the
@@ -4041,6 +4045,7 @@ impl AgentRuntime {
             workspace.display().to_string(),
             config.approval_mode,
         ));
+        let elicitations = Arc::new(Elicitations::new(events.clone()));
         Self {
             repository,
             components: Arc::new(RwLock::new(Arc::new(RuntimeComponents {
@@ -4064,6 +4069,7 @@ impl AgentRuntime {
             permissions: Arc::new(DashMap::new()),
             questions: Arc::new(DashMap::new()),
             question_events: Arc::new(Mutex::new(())),
+            elicitations,
             goal_mutations: Arc::new(DashMap::new()),
             session_rules: Arc::new(Mutex::new(Vec::new())),
             repository_approvals: None,
@@ -4894,6 +4900,19 @@ impl AgentRuntime {
                 .then_with(|| a.question_id.cmp(&b.question_id))
         });
         pending
+    }
+
+    /// What MCP servers wait for the person to answer, across all threads,
+    /// oldest first.
+    #[must_use]
+    pub fn pending_elicitations(&self) -> Vec<PendingElicitationInfo> {
+        self.elicitations.list()
+    }
+
+    /// The person's answer to what an MCP server asked. A form with a value
+    /// its fields do not take is refused and keeps waiting.
+    pub fn reply_elicitation(&self, id: &str, reply: ElicitationReply) -> CoreResult<()> {
+        self.elicitations.reply(id, reply)
     }
 
     /// Steer joins the active turn at its next provider boundary. Queue stays
@@ -9951,6 +9970,7 @@ impl AgentRuntime {
             permissions: self.permissions.clone(),
             questions: self.questions.clone(),
             question_events: self.question_events.clone(),
+            elicitations: self.elicitations.clone(),
             goal_mutations: self.goal_mutations.clone(),
             session_rules: self.session_rules.clone(),
             repository_approvals: self.repository_approvals.clone(),
@@ -10478,6 +10498,7 @@ struct RunnerTask {
     permissions: Arc<DashMap<String, PendingPermission>>,
     questions: Arc<DashMap<String, PendingQuestion>>,
     question_events: Arc<Mutex<()>>,
+    elicitations: Arc<Elicitations>,
     goal_mutations: Arc<GoalMutationLocks>,
     session_rules: Arc<Mutex<Vec<PermissionRule>>>,
     repository_approvals: Option<Arc<dyn crate::RepositoryApprovalStore>>,
@@ -10727,6 +10748,17 @@ impl crate::ToolInvoker for TurnToolInvoker {
         self.runner.resolve_tool_name(name)
     }
 
+    fn elicitor(&self, tool: &str) -> Option<Arc<dyn crate::Elicitor>> {
+        if self.runner.unattended {
+            return None;
+        }
+        Some(Arc::new(CallElicitor {
+            runner: Arc::clone(&self.runner),
+            tool: tool.to_owned(),
+            call_id: self.parent_call_id.clone(),
+        }))
+    }
+
     fn skip_call(&self) {
         self.sequence
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -10759,6 +10791,46 @@ impl crate::ToolInvoker for TurnToolInvoker {
             .get(name)
             .map(|tool| tool.side_effectful_for(arguments))
             .ok_or_else(|| CoreError::Tool(format!("unknown tool: {name}")))
+    }
+}
+
+/// Asks the person for the MCP server that the call `call_id` of `tool` runs
+/// on, in the chat and turn of the call.
+struct CallElicitor {
+    runner: Arc<RunnerTask>,
+    tool: String,
+    call_id: String,
+}
+
+#[async_trait::async_trait]
+impl crate::Elicitor for CallElicitor {
+    fn conversation(&self) -> ThreadId {
+        self.runner.root_thread_id
+    }
+    async fn elicit(&self, request: crate::ElicitationRequest) -> ElicitationReply {
+        let runner = &self.runner;
+        if runner.cancel.is_cancelled() {
+            return ElicitationReply::Cancel;
+        }
+        let asked = runner.elicitations.ask(PendingElicitationInfo {
+            id: uuid::Uuid::now_v7().to_string(),
+            server_name: request.server_name,
+            tool: Some(request.tool),
+            message: request.message,
+            request: request.kind,
+            thread_id: runner.thread.id,
+            root_thread_id: Some(runner.root_thread_id),
+            turn_id: Some(runner.turn.id),
+            call_id: Some(self.call_id.clone()),
+            created_at: Utc::now(),
+        });
+        let call = Some((self.tool.as_str(), self.call_id.as_str()));
+        runner.set_status("waiting_question", call);
+        let reply = asked.answer(&runner.cancel, &request.finished).await;
+        if !runner.cancel.is_cancelled() {
+            runner.set_status("tool", call);
+        }
+        reply
     }
 }
 
@@ -17931,6 +18003,7 @@ impl RunnerTask {
             permissions: self.permissions.clone(),
             questions: self.questions.clone(),
             question_events: self.question_events.clone(),
+            elicitations: self.elicitations.clone(),
             goal_mutations: self.goal_mutations.clone(),
             session_rules: self.session_rules.clone(),
             repository_approvals: self.repository_approvals.clone(),
@@ -18306,6 +18379,7 @@ impl RunnerTask {
             permissions: self.permissions.clone(),
             questions: self.questions.clone(),
             question_events: self.question_events.clone(),
+            elicitations: self.elicitations.clone(),
             goal_mutations: self.goal_mutations.clone(),
             session_rules: self.session_rules.clone(),
             repository_approvals: self.repository_approvals.clone(),
