@@ -143,7 +143,7 @@ impl Stage {
     }
 
     async fn open(&self, options: SessionOptions, host: &Arc<Host>) -> Arc<dyn HarnessSession> {
-        open_session(&self.instance, options, host.clone())
+        open_session(&Detector::new(), &self.instance, options, host.clone())
             .await
             .unwrap()
     }
@@ -632,7 +632,7 @@ async fn antigravity_gets_its_settings_in_order() {
     session.shutdown().await;
     options.model = Some("unknown".into());
     options.approval_mode = ApprovalMode::Review;
-    let refused = open_session(&stage.instance, options, host.clone()).await;
+    let refused = open_session(&Detector::new(), &stage.instance, options, host.clone()).await;
     let refused = refused.err().unwrap().to_string();
     assert!(refused.contains("unknown"), "{refused}");
 }
@@ -647,7 +647,13 @@ async fn an_agent_that_wants_a_sign_in_gets_one_or_says_so() {
     session.shutdown().await;
 
     let stage = Stage::set("antigravity", json!({"env": {"FAKE_SIGN_IN": "none"}}));
-    let refused = open_session(&stage.instance, stage.options(), host.clone()).await;
+    let refused = open_session(
+        &Detector::new(),
+        &stage.instance,
+        stage.options(),
+        host.clone(),
+    )
+    .await;
     let Err(HarnessError::SignIn { hint, .. }) = refused else {
         panic!("it opened without a sign-in");
     };
@@ -675,7 +681,9 @@ async fn a_custom_agent_works_in_the_project_and_asks_beyond_it() {
         boundary: Some(BoundaryPolicy::new(&work, true)),
         ..SessionOptions::default()
     };
-    let session = open_session(&mine, options, host.clone()).await.unwrap();
+    let session = open_session(&Detector::new(), &mine, options, host.clone())
+        .await
+        .unwrap();
     let events = all(session.prompt("work".into()).await.unwrap()).await;
     assert!(
         host.approvals.lock().is_empty(),
@@ -700,7 +708,13 @@ async fn a_custom_agent_works_in_the_project_and_asks_beyond_it() {
 async fn an_engine_that_is_off_is_never_started() {
     let stage = Stage::set("codex", json!({"enabled": false}));
     let host = Host::with(ApprovalOutcome::AllowOnce);
-    let refused = open_session(&stage.instance, stage.options(), host.clone()).await;
+    let refused = open_session(
+        &Detector::new(),
+        &stage.instance,
+        stage.options(),
+        host.clone(),
+    )
+    .await;
     assert!(matches!(refused, Err(HarnessError::Settings(_))));
     assert!(host.started.lock().is_empty());
 }

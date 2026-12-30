@@ -243,7 +243,7 @@ function Registry() {
       });
       if (disposed) return;
       setInstalled((ids) => [...ids, entry.id]);
-      await app.readEngines();
+      await app.readEngines({ versions: true });
     } catch (cause) {
       if (!disposed && !cancelled(cause)) setError(errorLine(cause));
     } finally {

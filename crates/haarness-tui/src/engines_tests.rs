@@ -576,7 +576,7 @@ async fn the_engines_menu_lists_flips_asks_and_removes() {
     let (client, asked) = serving(move |line, body| {
         let mut birch = birch.clone();
         match line {
-            "GET /v1/engines" => Some(listed.clone()),
+            "GET /v1/engines" | "GET /v1/engines?versions=true" => Some(listed.clone()),
             "PATCH /v1/engines/birch" => {
                 birch.auto_delegate = body["autoDelegate"] == true;
                 Some(json!(birch))

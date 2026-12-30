@@ -202,7 +202,7 @@ impl AgentRuntime {
     }
 
     /// Refuses a message that names another engine or provider than its
-    /// chat's: the chat would change hands without a word.
+    /// chat's, or whose engine cannot take turns now, before a turn is stored.
     pub(super) fn settle_turn(
         &self,
         thread: &Thread,
@@ -216,10 +216,16 @@ impl AgentRuntime {
         {
             return Err(self.needs_handoff(Some(current), Some(&provider)));
         }
+        let seat = Seat::take(self.engines.as_ref(), current)?;
+        if !(seat.engine.direct || thread.is_subagent && seat.engine.delegate) {
+            return Err(CoreError::ProviderUnavailable(format!(
+                "{} is not set to run chats. Allow that in Settings → Engines, or hand the chat over to another engine.",
+                seat.engine.name
+            )));
+        }
         if let Some(agent) = &request.agent
             && self.custom_agent(agent).is_some()
         {
-            let seat = Seat::take(self.engines.as_ref(), current)?;
             return Err(agents_are_native(&seat.engine, agent));
         }
         Ok(())

@@ -3344,5 +3344,6 @@
   "{engine} runs only with approvals on {modes}": "{engine}은(는) 승인이 {modes}일 때만 작동합니다",
   "{engine} still needs a sign-in": "{engine}에 아직 로그인이 필요합니다",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine}은(는) 하나의 독립된 에이전트로 작동합니다 · 여기서는 Pengby 에이전트를 사용할 수 없습니다",
-  "Program": "프로그램"
+  "Program": "프로그램",
+  "Ready on this computer": "이 컴퓨터에서 사용 가능"
 }

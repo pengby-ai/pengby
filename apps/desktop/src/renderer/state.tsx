@@ -120,6 +120,7 @@ import {
   type Ordering,
 } from "./ordering";
 import { codeLinksConnection } from "./code-links";
+import { createEngineDiscovery } from "./engine-discovery";
 import {
   delegateEngines,
   directEngines,
@@ -721,16 +722,22 @@ function createApp(saved?: Preferences) {
   };
   const enginesOffered = () => !!state.connection?.info.capabilities.includes(ENGINES);
   let engineRequest = 0;
+  let versionReads = 0;
   /** Reads the server's engines. A failed read leaves the list as it was: an
-   * engine is never the reason a project does not open. */
-  async function readEngines(info = state.connection?.info) {
+   * engine is never the reason a project does not open. The server only looks
+   * at files for it, unless `versions` has it run the programs it finds to
+   * learn theirs, which is for a person looking at their engines. */
+  async function readEngines({ versions = false, info = state.connection?.info } = {}) {
     const request = ++engineRequest;
     const current = generation;
     if (!info?.capabilities.includes(ENGINES)) {
       set({ engines: [], enginesRead: !!info });
       return;
     }
-    const listed = await api<T.EngineInfo[]>("listEngines").catch(() => undefined);
+    if (versions) versionReads++;
+    // One that overtakes a read of the versions brings them as well.
+    const listed = await api<T.EngineInfo[]>("listEngines", versionReads ? { versions: true } : {}).catch(() => undefined);
+    if (versions) versionReads--;
     if (current !== generation) return;
     if (listed && request === engineRequest) landEngines(listed);
     set("enginesRead", true);
@@ -776,6 +783,12 @@ function createApp(saved?: Preferences) {
         set("engines", (engines) => engines.filter((engine) => engine.id !== id));
       },
     );
+  /** The engines that came on by themselves and were not seen yet. */
+  const engineDiscovery = createEngineDiscovery({
+    server: () => (enginesOffered() ? state.activeServer : ""),
+    engines: () => state.engines,
+    storage: (key, value) => window.haarness.storage(key, value),
+  });
   /** Engines asked on their own in this window, so one that cannot answer is
    * not started again each time a list opens. */
   const asked = new Set<string>();
@@ -1144,7 +1157,7 @@ function createApp(saved?: Preferences) {
         if (valid()) showError(error);
       });
     // Engines can change while no event could say so.
-    void readEngines(info);
+    void readEngines({ info });
     await refresh();
     if (!valid()) return;
     const selected = state.selected;
@@ -3144,6 +3157,7 @@ function createApp(saved?: Preferences) {
     composerCapabilities,
     readEngines,
     askEngines,
+    engineDiscovery,
     probeEngine,
     updateEngine,
     addEngine,

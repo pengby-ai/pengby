@@ -41,7 +41,7 @@ export function EngineSettings() {
     const target = app.state.settingsTarget;
     if (missing().some((engine) => "engine:" + engine.id === target)) setMore(true);
   });
-  void app.readEngines();
+  void app.readEngines({ versions: true });
   return (
     <>
       <div class="setting-block engines-intro" data-setting="Add engine">
@@ -190,7 +190,7 @@ function EngineRow(props: { engine: EngineInfo }) {
       if (saved.enabled && saved.available) void check(false);
     } catch (error) {
       if (!disposed && !cancelled(error)) setProblem(errorLine(error));
-      await app.readEngines();
+      await app.readEngines({ versions: true });
     }
   }
   // Its models and account are read the first time they are looked at.

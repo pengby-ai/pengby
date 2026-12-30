@@ -338,6 +338,10 @@ pub struct EngineInfo {
     /// Its program was found on this machine.
     pub available: bool,
     pub enabled: bool,
+    /// It is on because it was found ready to use, not because anyone turned
+    /// it on.
+    #[serde(default)]
+    pub auto_enabled: bool,
     /// Pengby's agent may hand it work without being told to.
     pub auto_delegate: bool,
     /// Chats can run on it directly.
@@ -416,6 +420,8 @@ pub struct EngineStatus {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineInstanceConfig {
+    /// Left out, an engine that comes with Pengby is on while it is installed
+    /// and signed in, and any other is off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
     /// Chats can run on it. On when the engine is enabled.
@@ -457,26 +463,44 @@ pub struct EngineInstanceConfig {
     pub host_mcp: Option<bool>,
 }
 
+/// Whether an engine is on, and who had it so.
+///
+/// Settings alone cannot tell, so [`EngineInstanceConfig`] has no such
+/// question to ask: it takes the answer, which the server works out in one
+/// place from the settings and what it finds on the machine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EngineSwitch {
+    pub enabled: bool,
+    /// On without the person having said so.
+    pub auto_enabled: bool,
+}
+
 impl EngineInstanceConfig {
+    /// The person's own word, or, where there is none, whether the engine is
+    /// `ready` to be used without one.
     #[must_use]
-    pub fn is_enabled(&self) -> bool {
-        self.enabled.unwrap_or(false)
+    pub fn switch(&self, ready: bool) -> EngineSwitch {
+        EngineSwitch {
+            enabled: self.enabled.unwrap_or(ready),
+            auto_enabled: self.enabled.is_none() && ready,
+        }
     }
 
     #[must_use]
-    pub fn runs_chats(&self) -> bool {
-        self.is_enabled() && self.direct.unwrap_or(true)
+    pub fn runs_chats(&self, switch: EngineSwitch) -> bool {
+        switch.enabled && self.direct.unwrap_or(true)
     }
 
     #[must_use]
-    pub fn takes_delegated_work(&self) -> bool {
-        self.is_enabled() && self.delegate.unwrap_or(true)
+    pub fn takes_delegated_work(&self, switch: EngineSwitch) -> bool {
+        switch.enabled && self.delegate.unwrap_or(true)
     }
 
-    /// Whether Pengby's agent may pick this engine unprompted.
+    /// Whether Pengby's agent may pick this engine unprompted. Never so by
+    /// itself, however the engine came to be on.
     #[must_use]
-    pub fn takes_work_unasked(&self) -> bool {
-        self.takes_delegated_work() && self.auto_delegate.unwrap_or(false)
+    pub fn takes_work_unasked(&self, switch: EngineSwitch) -> bool {
+        self.takes_delegated_work(switch) && self.auto_delegate.unwrap_or(false)
     }
 
     #[must_use]
@@ -975,8 +999,15 @@ mod tests {
     #[test]
     fn settings_default_to_off_and_to_work_only_when_asked() {
         let empty: EngineInstanceConfig = serde_json::from_value(json!({})).unwrap();
-        assert!(!empty.is_enabled() && !empty.runs_chats() && !empty.takes_delegated_work());
+        let off = empty.switch(false);
+        assert_eq!(off, EngineSwitch::default());
+        assert!(!empty.runs_chats(off) && !empty.takes_delegated_work(off));
         assert!(empty.offers_host_tools());
+        // Ready to use, it is on by itself, and still waits to be asked.
+        let ready = empty.switch(true);
+        assert!(ready.enabled && ready.auto_enabled);
+        assert!(empty.runs_chats(ready) && empty.takes_delegated_work(ready));
+        assert!(!empty.takes_work_unasked(ready));
         assert_eq!(serde_json::to_value(&empty).unwrap(), json!({}));
 
         let on: EngineInstanceConfig = serde_json::from_value(json!({
@@ -985,15 +1016,25 @@ mod tests {
             "configDir": "~/.claude-work"
         }))
         .unwrap();
-        assert!(on.runs_chats() && on.takes_delegated_work());
-        assert!(!on.takes_work_unasked());
+        // The person's word holds whatever is found, and is not Pengby's.
+        for found in [true, false] {
+            let switch = on.switch(found);
+            assert!(switch.enabled && !switch.auto_enabled);
+            assert!(on.runs_chats(switch) && on.takes_delegated_work(switch));
+            assert!(!on.takes_work_unasked(switch));
+            let refused = EngineInstanceConfig {
+                enabled: Some(false),
+                ..on.clone()
+            };
+            assert_eq!(refused.switch(found), EngineSwitch::default());
+        }
         // Turning delegation off wins over allowing it unprompted.
         let muted = EngineInstanceConfig {
             delegate: Some(false),
             auto_delegate: Some(true),
             ..on
         };
-        assert!(!muted.takes_work_unasked());
+        assert!(!muted.takes_work_unasked(muted.switch(true)));
     }
 
     #[test]

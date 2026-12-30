@@ -630,7 +630,7 @@ impl App {
 /// Reading what the server says of its engines.
 impl App {
     /// Read the list again. Off the event loop where there is one: the
-    /// server may look at every program first.
+    /// server looks for every program first.
     pub(crate) async fn refresh_engines(&mut self, client: &ApiClient) {
         if !self.serves_engines() {
             self.engines.list.clear();
@@ -1409,7 +1409,7 @@ impl App {
                 }
             }
             _ => {
-                let list = client.engines().await?;
+                let list = client.engines_with_versions().await?;
                 self.engines_answered(Update::Listed(list));
                 self.ask_silent_engines(client);
                 return Ok(self.engine_list_page());

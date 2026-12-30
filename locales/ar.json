@@ -3344,5 +3344,6 @@
   "{engine} runs only with approvals on {modes}": "يعمل {engine} فقط مع ضبط الموافقات على {modes}",
   "{engine} still needs a sign-in": "ما زال {engine} يحتاج إلى تسجيل الدخول",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "يعمل {engine} كوكيل واحد مستقل · وكلاء Pengby غير متاحين هنا",
-  "Program": "البرنامج"
+  "Program": "البرنامج",
+  "Ready on this computer": "جاهزة على هذا الكمبيوتر"
 }

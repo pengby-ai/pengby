@@ -7,3 +7,9 @@ for pengby_name in $(env | sed -n 's/^PENGBY_\([A-Za-z0-9_]*\)=.*/\1/p'); do
   unset "PENGBY_$pengby_name"
 done
 unset pengby_name
+# None of the person's own engines, which come on by themselves where they are signed in, joins a test's chats. Engines
+# read no former name, so this comes after the move above.
+for pengby_name in CLAUDE_CODE CODEX ANTIGRAVITY OPENCODE COPILOT CURSOR GEMINI_CLI KIRO PI MUSE FX HERMES GROK; do
+  eval "export PENGBY_${pengby_name}_PATH=/nonexistent/pengby-test-engine"
+done
+unset pengby_name

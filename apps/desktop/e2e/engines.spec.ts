@@ -123,8 +123,12 @@ test.beforeAll(async () => {
     writeEngine(join(root, name), kind);
     return join(root, name);
   };
+  const userHome = join(root, "user-home");
+  await mkdir(userHome, { recursive: true });
   env = isolatedEnv();
   Object.assign(env, {
+    HOME: userHome,
+    XDG_CONFIG_HOME: join(userHome, ".config"),
     HAARNESS_BIN: binary,
     HAARNESS_HOME: join(root, "home"),
     HAARNESS_DATA_DIR: join(root, "data"),
@@ -563,7 +567,7 @@ test("on an engine that can do less, the chat offers only that and says what und
   await expect(page.locator(".conversation-history-notice")).toHaveCount(0);
   await send("/undo");
   await button("Undo last turn", ask).click();
-  await expect(page.locator(".conversation-history-notice")).toContainText("House agent starts a fresh session with your next message.");
+  await expect(page.locator(".conversation-history-notice", { hasText: "House agent starts a fresh session with your next message." })).toBeVisible();
   await expect(composer()).toHaveValue("Then sweep up");
 });
 

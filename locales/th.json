@@ -3344,5 +3344,6 @@
   "{engine} runs only with approvals on {modes}": "{engine} ทำงานเฉพาะเมื่อการอนุมัติเป็น {modes}",
   "{engine} still needs a sign-in": "{engine} ยังต้องเข้าสู่ระบบ",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} ทำงานเป็นเอเจนต์เดียวของตัวเอง · ใช้เอเจนต์ของ Pengby ที่นี่ไม่ได้",
-  "Program": "โปรแกรม"
+  "Program": "โปรแกรม",
+  "Ready on this computer": "พร้อมใช้ในคอมพิวเตอร์เครื่องนี้"
 }

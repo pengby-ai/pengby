@@ -1115,7 +1115,7 @@ mod tests {
         let installed = store.install("some-agent", &ask).await.unwrap();
         assert!(installed.verified);
         let config = &installed.config;
-        assert!(!config.is_enabled());
+        assert_eq!(config.enabled, Some(false));
         assert_eq!(config.args.as_deref(), Some(&["acp".to_owned()][..]));
         let program = PathBuf::from(config.command.as_ref().unwrap());
         assert_eq!(fs::read_to_string(&program).unwrap(), "program");

@@ -906,6 +906,11 @@ impl ApiClient {
     pub async fn engines(&self) -> Result<Vec<haarness_protocol::EngineInfo>> {
         self.get("/v1/engines").await
     }
+    /// [`Self::engines`], with the version of each program found, which the
+    /// server runs it to read.
+    pub async fn engines_with_versions(&self) -> Result<Vec<haarness_protocol::EngineInfo>> {
+        self.get("/v1/engines?versions=true").await
+    }
     /// Add an engine of the person's own.
     pub async fn create_engine(
         &self,

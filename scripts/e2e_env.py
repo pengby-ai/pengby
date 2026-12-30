@@ -35,8 +35,20 @@ CHAT_TEMP = tempfile.mkdtemp(prefix="hct-", dir=None if os.name == "nt" else "/t
 atexit.register(shutil.rmtree, CHAT_TEMP, True)
 os.environ["HAARNESS_TEST_CHAT_TEMP"] = CHAT_TEMP
 
+# Where Pengby looks for each engine it knows, pointed at nothing. Whoever runs the tests has engines of their own,
+# signed in, and those come on by themselves: they would join every chat's tools, pickers and @ list, and could be
+# started on that person's account. A script that wants one names a stand-in over it (test-engines-tmux.py). Engines
+# read no former name, so this comes after the move above.
+NO_ENGINES = {
+    f"PENGBY_{name}_PATH": "/nonexistent/pengby-test-engine"
+    for name in ("CLAUDE_CODE", "CODEX", "ANTIGRAVITY", "OPENCODE", "COPILOT", "CURSOR", "GEMINI_CLI", "KIRO", "PI",
+                 "MUSE", "FX", "HERMES", "GROK")
+}
+os.environ.update(NO_ENGINES)
+
 # What every Pengby a test starts gets, whatever the caller's environment holds.
 ISOLATED = {
+    **NO_ENGINES,
     "HAARNESS_TELEMETRY": "0",
     "HAARNESS_CLOUD_API_URL": "http://127.0.0.1:9",
     "HAARNESS_SCHEDULE_SKIP_INSTALL": "1",

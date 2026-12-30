@@ -3344,5 +3344,6 @@
   "{engine} runs only with approvals on {modes}": "{engine} kører kun med godkendelser på {modes}",
   "{engine} still needs a sign-in": "{engine} mangler stadig et login",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} arbejder som sin egen agent · Pengbys agenter er ikke tilgængelige her",
-  "Program": "Program"
+  "Program": "Program",
+  "Ready on this computer": "Klar på denne computer"
 }

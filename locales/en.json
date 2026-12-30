@@ -3344,5 +3344,6 @@
   "{engine} runs only with approvals on {modes}": "{engine} runs only with approvals on {modes}",
   "{engine} still needs a sign-in": "{engine} still needs a sign-in",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} works as one agent of its own · Pengby's agents are not available here",
-  "Program": "Program"
+  "Program": "Program",
+  "Ready on this computer": "Ready on this computer"
 }

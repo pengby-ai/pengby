@@ -157,7 +157,9 @@ async fn detects_and_answers(driver: &str) {
     let (_folder, options) = folder();
     let host = Host::new(|_| ApprovalOutcome::Reject);
     let opened = Instant::now();
-    let session = open_session(&instance, options, host).await.unwrap();
+    let session = open_session(&Detector::new(), &instance, options, host)
+        .await
+        .unwrap();
     println!("{driver}: open in {:?}", opened.elapsed());
     let prompted = Instant::now();
     let (events, said) = run(&session, "Reply with exactly: OK").await;
@@ -184,7 +186,7 @@ async fn holds_to_answers(driver: &str) {
     options.approval_mode = ApprovalMode::Review;
     let there = |name: &str| folder.path().join(name).exists();
     let host = Host::new(|_| ApprovalOutcome::AllowOnce);
-    let session = open_session(&instance, options, host.clone())
+    let session = open_session(&Detector::new(), &instance, options, host.clone())
         .await
         .unwrap();
 
@@ -278,7 +280,9 @@ async fn holds_to_answers(driver: &str) {
         session_id: id.clone(),
         ..Resume::default()
     });
-    let session = open_session(&instance, options, host).await.unwrap();
+    let session = open_session(&Detector::new(), &instance, options, host)
+        .await
+        .unwrap();
     let (events, said) = run(
         &session,
         "Do not run anything. Which file did I ask you to create first? Reply with its name only.",
@@ -306,7 +310,7 @@ async fn stays_in_its_tree(driver: &str, history: &str, keeps: bool) {
         token: token.clone(),
     });
     let host = Host::new(|_| ApprovalOutcome::AllowOnce);
-    let session = open_session(&instance, options, host.clone())
+    let session = open_session(&Detector::new(), &instance, options, host.clone())
         .await
         .unwrap();
     let (events, said) = run(

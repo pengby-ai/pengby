@@ -3344,5 +3344,6 @@
   "{engine} runs only with approvals on {modes}": "{engine} 仅在审批为 {modes} 时运行",
   "{engine} still needs a sign-in": "{engine} 仍需登录",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} 自身就是一个智能体 · 此处无法使用 Pengby 的智能体",
-  "Program": "程序"
+  "Program": "程序",
+  "Ready on this computer": "这台电脑上可用"
 }

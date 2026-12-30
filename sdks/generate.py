@@ -287,6 +287,7 @@ def specification():
         "WaitQuery": obj({"timeout_ms": N}),
         "Filters": obj({"query": S, "offset": N, "limit": N}),
         "EngineRegistryQuery": obj({"refresh": B}),
+        "EngineListQuery": obj({"versions": B}),
     }
     schemas.update(queries)
     overrides = {

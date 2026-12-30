@@ -540,8 +540,8 @@ export class Api extends Transport {
     return this.request("GET", `/s/${this.segment(token)}`, { textResponse: true, binaryBody: false, binaryResponse: false, ...options });
   }
   /** GET /v1/engines */
-  listEngines(options: RequestOptions = {}): Promise<Array<T.EngineInfo>> {
-    return this.request("GET", `/v1/engines`, { binaryBody: false, binaryResponse: false, ...options });
+  listEngines(query: T.EngineListQuery = {}, options: RequestOptions = {}): Promise<Array<T.EngineInfo>> {
+    return this.request("GET", `/v1/engines`, { query, binaryBody: false, binaryResponse: false, ...options });
   }
   /** POST /v1/engines */
   addEngine(body: T.CreateEngineRequest, options: RequestOptions = {}): Promise<T.EngineInfo> {

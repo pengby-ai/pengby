@@ -7,7 +7,8 @@ use std::{
 };
 
 use haarness_protocol::{
-    ApprovalMode, EngineInstanceConfig, EngineProtocol, EngineRef, ThreadCapabilities,
+    ApprovalMode, EngineAuthStatus, EngineInstanceConfig, EngineProtocol, EngineRef, EngineSwitch,
+    ThreadCapabilities,
 };
 
 use crate::{
@@ -153,6 +154,19 @@ impl EngineInstance {
     /// further account. One Pengby knows can only be switched off.
     pub fn removable(&self) -> bool {
         self.entry.is_none_or(|entry| entry.driver_id != self.id)
+    }
+
+    /// Whether it is on, given what was found of it. What the person set
+    /// always holds. Where they set nothing, an engine that comes with Pengby
+    /// is on while its program is here and signed in; a further account, a
+    /// program of their own and one from the registry wait to be turned on.
+    ///
+    /// The one rule for this: ask [`crate::detect::Detector::switch`], which
+    /// knows what was found, rather than the settings.
+    pub(crate) fn switch(&self, available: bool, auth: EngineAuthStatus) -> EngineSwitch {
+        let comes_with_pengby = self.entry.is_some() && !self.removable();
+        self.config
+            .switch(comes_with_pengby && available && auth == EngineAuthStatus::Authenticated)
     }
 
     pub fn engine_ref(&self) -> EngineRef {
@@ -332,8 +346,24 @@ mod tests {
         ]);
         let all: BTreeMap<_, _> = EngineInstance::all(&settings).into_iter().collect();
         assert_eq!(all.len(), CATALOG.len() + 3);
-        assert!(all["codex"].as_ref().unwrap().config.is_enabled());
-        assert!(!all["claude-code"].as_ref().unwrap().config.is_enabled());
+        // Found signed in, each is on or not by who set it up and how.
+        let found = |id: &str| {
+            let engine = all[id].as_ref().unwrap();
+            engine.switch(true, EngineAuthStatus::Authenticated)
+        };
+        let (on, by_itself) = (true, true);
+        for (id, enabled, auto_enabled) in [
+            ("codex", on, !by_itself),
+            ("claude-code", on, by_itself),
+            ("claude-work", !on, !by_itself),
+            ("mine", !on, !by_itself),
+        ] {
+            let switch = EngineSwitch {
+                enabled,
+                auto_enabled,
+            };
+            assert_eq!(found(id), switch, "{id}");
+        }
 
         let work = all["claude-work"].as_ref().unwrap();
         assert_eq!(work.driver_id(), "claude-code");

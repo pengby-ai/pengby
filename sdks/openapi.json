@@ -1711,6 +1711,10 @@
             "description": "Pengby's agent may hand it work without being told to.",
             "type": "boolean"
           },
+          "autoEnabled": {
+            "description": "It is on because it was found ready to use, not because anyone turned\nit on.",
+            "type": "boolean"
+          },
           "available": {
             "description": "Its program was found on this machine.",
             "type": "boolean"
@@ -1900,6 +1904,7 @@
             ]
           },
           "enabled": {
+            "description": "Left out, an engine that comes with Pengby is on while it is installed\nand signed in, and any other is off.",
             "type": [
               "boolean",
               "null"
@@ -1954,6 +1959,15 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "EngineListQuery": {
+        "properties": {
+          "versions": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
         "type": "object"
       },
       "EngineListResponse": {
@@ -10094,7 +10108,16 @@
     "/v1/engines": {
       "get": {
         "operationId": "list_engines",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "versions",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

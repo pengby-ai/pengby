@@ -14,8 +14,8 @@ use std::{
 
 use async_trait::async_trait;
 use haarness_core::{
-    AgentRuntime, CoreError, CoreResult, EventBus, McpRegistry, RuntimeConfig, SkillRegistry,
-    StaticProviderRegistry, ToolDefinition, ToolOutput, process_tree,
+    AgentRuntime, CoreError, CoreResult, EventBus, ExternalEnginePort, McpRegistry, RuntimeConfig,
+    SkillRegistry, StaticProviderRegistry, Tool, ToolDefinition, ToolOutput, process_tree,
 };
 use haarness_protocol::{
     ApprovalMode, EngineInfo, EngineInstanceConfig, ItemData, McpConfigureRequest, McpServerInfo,
@@ -23,7 +23,7 @@ use haarness_protocol::{
 };
 use haarness_server::{
     NativeToolRegistry, ServerHandle, ServerState,
-    engines::{EngineHub, EngineSettings},
+    engines::{DelegateTool, EngineHub, EngineSettings},
     serve,
 };
 use haarness_store::SqliteStore;
@@ -139,6 +139,14 @@ async fn stage(mode: ApprovalMode, extra: Value) -> Stage {
     settings
         .save("antigravity", &serde_json::from_value(config).unwrap())
         .unwrap();
+    // The person running the tests may have these, signed in. Here they are
+    // found, on an account nobody signed in to.
+    for id in ["claude-code", "codex"] {
+        let config = json!({"command": program, "configDir": root.path().join("nobody")});
+        settings
+            .save(id, &serde_json::from_value(config).unwrap())
+            .unwrap();
+    }
 
     let store = Arc::new(SqliteStore::in_memory().unwrap());
     let events = EventBus::new(1024);
@@ -207,6 +215,18 @@ impl Stage {
                 return (status, answer);
             }
         }
+    }
+
+    async fn engine(&self, id: &str) -> EngineInfo {
+        let (_, engines) = self.send(Method::GET, "/v1/engines", &Value::Null).await;
+        let engines: Vec<EngineInfo> = serde_json::from_value(engines).unwrap();
+        engines.into_iter().find(|engine| engine.id == id).unwrap()
+    }
+
+    async fn turn(&self, id: &str, enabled: bool) -> (StatusCode, Value) {
+        let path = format!("/v1/engines/{id}");
+        self.send(Method::PATCH, &path, &json!({"enabled": enabled}))
+            .await
     }
 
     async fn chat(&self) -> Thread {
@@ -434,6 +454,7 @@ async fn a_sessions_token_dies_with_it() {
 #[tokio::test]
 async fn an_engine_that_finds_the_servers_key_is_still_an_agent() {
     let stage = stage(ApprovalMode::Review, json!({})).await;
+    let before = stage.settings.load();
     let chat = stage.chat().await;
     let other = stage.chat().await;
     let with_key = |method: &str, path: String, body: Value| json!({"method": method, "path": path, "bearer": SERVER_TOKEN, "body": body});
@@ -461,7 +482,7 @@ async fn an_engine_that_finds_the_servers_key_is_still_an_agent() {
     // It may look; the person's own programs do too.
     assert_eq!(answers[6]["status"], 200);
     let settings = stage.settings.load();
-    assert_eq!(settings.len(), 1);
+    assert_eq!(settings, before);
     assert_eq!(settings["antigravity"].auto_delegate, None);
     assert_eq!(
         stage.runtime.approval_mode(chat.id).await.unwrap().mode,
@@ -549,14 +570,22 @@ async fn engines_are_set_up_over_the_server() {
         capabilities.contains(&json!(haarness_protocol::ENGINES_CAPABILITY)),
         "{info}"
     );
-    let (_, engines) = stage.send(Method::GET, "/v1/engines", &Value::Null).await;
+    // The list alone runs nothing, so it cannot know a version yet.
+    let antigravity = stage.engine("antigravity").await;
+    assert!(antigravity.enabled && antigravity.available && !antigravity.auto_enabled);
+    assert_eq!(antigravity.version, None);
+    let (_, engines) = stage
+        .send(Method::GET, "/v1/engines?versions=true", &Value::Null)
+        .await;
     let engines: Vec<EngineInfo> = serde_json::from_value(engines).unwrap();
     let engine = |id: &str| engines.iter().find(|engine| engine.id == id).unwrap();
-    assert!(engine("antigravity").enabled && engine("antigravity").available);
     assert_eq!(engine("antigravity").version.as_deref(), Some("9.8.7"));
-    // Found or not, nothing else is on before the person says so.
-    for id in ["claude-code", "codex", "opencode"] {
-        assert!(!engine(id).enabled, "{id}");
+    // Once read it stays known.
+    let antigravity = stage.engine("antigravity").await;
+    assert_eq!(antigravity.version.as_deref(), Some("9.8.7"));
+    // One that is here and not signed in waits for the person.
+    for id in ["claude-code", "codex"] {
+        assert!(engine(id).available && !engine(id).enabled, "{id}");
     }
 
     let program = stage.root.path().join("engine");
@@ -601,8 +630,82 @@ async fn engines_are_set_up_over_the_server() {
         let (status, _) = stage.send(method, path, &json!({})).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
     }
-    assert_eq!(stage.settings.load().len(), 1);
-    assert_eq!(stage.hub.list().await.len(), engines.len());
+    assert_eq!(stage.settings.load().len(), 3);
+    assert_eq!(stage.hub.list().len(), engines.len());
+    stage.handle.shutdown().await.unwrap();
+}
+
+/// An engine that comes with Pengby, here and signed in, with no word in the
+/// settings on whether it is on.
+#[tokio::test]
+async fn an_engine_found_signed_in_works_at_once_and_stays_off_once_turned_off() {
+    let found = json!({"enabled": null, "env": {"GEMINI_API_KEY": "k"}});
+    let stage = stage(ApprovalMode::Yolo, found).await;
+    let hand_over = DelegateTool::new(
+        stage.hub.clone(),
+        Arc::new(SqliteStore::in_memory().unwrap()),
+        stage.root.path().into(),
+    );
+    let engine = stage.engine("antigravity").await;
+    assert!(engine.enabled && engine.auto_enabled);
+    assert!(engine.direct_enabled && engine.delegate_enabled);
+    // Being on is not leave to call on it unasked.
+    assert!(!engine.auto_delegate);
+    let port = stage.hub.engine("antigravity").unwrap();
+    assert!(port.enabled && port.takes_work() && !port.auto_delegate);
+    assert!(hand_over.offered());
+    let chat = stage.chat().await;
+    let account = stage.act(chat.id, &json!({"requests": []})).await;
+    assert_eq!(account["server"]["name"], "pengby");
+    // Only looking at it and using it wrote nothing down.
+    assert_eq!(stage.settings.load()["antigravity"].enabled, None);
+
+    let (status, off) = stage.turn("antigravity", false).await;
+    assert_eq!(status, StatusCode::OK, "{off}");
+    assert_eq!(
+        (&off["enabled"], &off["autoEnabled"]),
+        (&json!(false), &json!(false))
+    );
+    assert_eq!(
+        stage.settings.load()["antigravity"].enabled,
+        Some(false),
+        "it would come back on by itself"
+    );
+    stage.hub.reload().await;
+    let engine = stage.engine("antigravity").await;
+    assert!(engine.available && !engine.enabled && !engine.auto_enabled);
+    assert!(!hand_over.offered());
+    let request = json!({"requestId": uuid::Uuid::now_v7(), "text": "{}"});
+    let request = serde_json::from_value(request).unwrap();
+    let refused = stage.runtime.start_turn(chat.id, request).await;
+    let refused = refused.unwrap_err().to_string();
+    assert!(refused.contains("switched off"), "{refused}");
+
+    let (_, on) = stage.turn("antigravity", true).await;
+    assert_eq!(
+        (&on["enabled"], &on["autoEnabled"]),
+        (&json!(true), &json!(false))
+    );
+    assert!(hand_over.offered());
+    stage.act(chat.id, &json!({"requests": []})).await;
+    stage.handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_engine_found_without_a_sign_in_is_offered_nowhere() {
+    // A folder of accounts nobody has.
+    let account = format!("pengby-test-{}", uuid::Uuid::now_v7());
+    let found = json!({"enabled": null, "configDir": account});
+    let stage = stage(ApprovalMode::Yolo, found).await;
+    let engine = stage.engine("antigravity").await;
+    assert!(engine.available && !engine.enabled && !engine.auto_enabled);
+    assert!(!engine.direct_enabled && !engine.delegate_enabled);
+    let hand_over = DelegateTool::new(
+        stage.hub.clone(),
+        Arc::new(SqliteStore::in_memory().unwrap()),
+        stage.root.path().into(),
+    );
+    assert!(!hand_over.offered());
     stage.handle.shutdown().await.unwrap();
 }
 

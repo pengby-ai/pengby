@@ -34,7 +34,7 @@ pub(crate) use codex::probe as probe_codex;
 pub(crate) use pi::probe as probe_pi;
 
 use crate::{
-    detect,
+    detect::{self, Detector},
     error::{HarnessError, HarnessResult},
     instance::EngineInstance,
     normalize::{ErrorKind, HarnessEvent, HarnessUsage, StopReason},
@@ -283,14 +283,15 @@ pub fn driver_for(protocol: EngineProtocol) -> &'static dyn HarnessDriver {
     }
 }
 
-/// Finds `instance`'s program and opens a session with it. An engine nobody
-/// switched on is never started this way.
+/// Finds `instance`'s program and opens a session with it. An engine that is
+/// not on, as `detector` has it, is never started this way.
 pub async fn open_session(
+    detector: &Detector,
     instance: &EngineInstance,
     options: SessionOptions,
     host: Arc<dyn HarnessHost>,
 ) -> HarnessResult<Arc<dyn HarnessSession>> {
-    if !instance.config.is_enabled() {
+    if !detector.switch(instance).enabled {
         return Err(HarnessError::Settings(format!(
             "{} is switched off. Turn it on under Settings → Engines first.",
             instance.name

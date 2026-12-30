@@ -1755,6 +1755,9 @@
       "items": {
         "$ref": "#/components/schemas/EngineInfo"
       }
+    },
+    "query": {
+      "$ref": "#/components/schemas/EngineListQuery"
     }
   },
   {

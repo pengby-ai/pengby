@@ -80,9 +80,10 @@ import {
   engineModelValue,
   engineRef,
   engineSwitch,
-  needsSignIn,
+  firstEngine,
   parseEngineModel,
 } from "./engines";
+import { EngineDiscoveryStrip } from "./EngineDiscoveryStrip";
 import { EngineLimitBanner } from "./EngineLimitBanner";
 import { ApprovalText } from "./ApprovalText";
 import {
@@ -512,7 +513,7 @@ export function Session() {
     const chosen = choice().engine;
     if (chosen !== undefined) return direct.find((item) => item.id === chosen);
     if (state.catalogLoading || nativeModel()) return undefined;
-    return direct.find((item) => !needsSignIn(item)) ?? direct[0];
+    return firstEngine(direct);
   });
   createEffect(() => set("draftEngine", draftEngine()?.id ?? ""));
   onCleanup(() => set("draftEngine", ""));
@@ -544,6 +545,9 @@ export function Session() {
     }
     if (providerSetup === state.connection.id) return;
     providerSetup = state.connection.id;
+    // The last engine was turned off under the message box, where one press
+    // has it back: no reason to cover that with a welcome.
+    if (untrack(app.engineDiscovery.engines).some((item) => !item.enabled)) return;
     // First run: nothing can answer a prompt yet, so connecting a provider is
     // the welcome screen. An open settings editor is left alone.
     if (!state.settings && !state.connect) app.openConnect({ onboarding: true });
@@ -2339,6 +2343,8 @@ export function Session() {
     const wasArchived = archived();
     const origin = owner();
     const originProject = draftProject();
+    // The engines shown under this message are seen once its chat is there.
+    const discovered = empty() ? app.engineDiscovery.engines().map((item) => item.id) : [];
     const text = draft();
     const contextKey = app.draftKey();
     const storedKey = storedDraftKey();
@@ -2405,6 +2411,7 @@ export function Session() {
             app.setPromptContext(sessionKey(connection!, id), context),
           );
           createdOwner = connection + ":" + id;
+          if (discovered.length) void app.engineDiscovery.acknowledge(discovered);
           // The view moves to the new chat (state.tsx gives it the new-chat
           // draft), and the box goes with it as it is then, with what was
           // typed while the chat was being made.
@@ -3620,6 +3627,9 @@ export function Session() {
                 </div>
               </footer>
             </div>
+            <Show when={empty() && app.engineDiscovery.engines().length}>
+              <EngineDiscoveryStrip refocus={() => composer?.focus({ preventScroll: true })} />
+            </Show>
           </Show>
         </div>
       </Show>

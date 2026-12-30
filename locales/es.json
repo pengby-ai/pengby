@@ -3344,5 +3344,6 @@
   "{engine} runs only with approvals on {modes}": "{engine} solo funciona con aprobaciones en {modes}",
   "{engine} still needs a sign-in": "{engine} todavía necesita un inicio de sesión",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} trabaja como un único agente propio · los agentes de Pengby no están disponibles aquí",
-  "Program": "Programa"
+  "Program": "Programa",
+  "Ready on this computer": "Listos en este ordenador"
 }

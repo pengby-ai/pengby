@@ -426,6 +426,108 @@ button.engine-link:hover:not(:disabled) {
   font-variant-numeric: tabular-nums;
 }
 
+/* -------------------------------------------------------- discovery strip */
+/* Under the message box of an empty new chat, as wide as it. The room below
+   is free there, so the box holds still as the strip comes and goes. */
+.engine-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  min-width: 0;
+  margin-block-start: var(--s1);
+  padding-block: var(--s2);
+  padding-inline: var(--s4) var(--s2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-xl);
+  background: color-mix(in srgb, var(--raised) 55%, transparent);
+  font-size: var(--ui-sm);
+  transition: opacity 160ms var(--ease);
+  animation: fade-in var(--slow) var(--ease);
+}
+.engine-strip.leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+.engine-strip-label {
+  flex: none;
+  color: var(--muted);
+}
+.engine-chips {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  min-width: 0;
+}
+.engine-chip {
+  gap: var(--s1);
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--control-sm);
+  padding-block: 0;
+  padding-inline: var(--s0) var(--s2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text);
+  font-size: inherit;
+  font-weight: 400;
+  transition:
+    color var(--fast) var(--ease),
+    background var(--fast) var(--ease),
+    border-color var(--fast) var(--ease);
+}
+.engine-chip > .engine-mark {
+  border-radius: 50%;
+}
+.engine-chip > .engine-mark,
+.engine-chip-check {
+  transition: opacity var(--fast) var(--ease);
+}
+.engine-chip > bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.engine-chip-check {
+  flex: none;
+  color: var(--muted);
+}
+/* Off: the tick goes and its room stays, so the chips beside it do not move. */
+.engine-chip[aria-checked="false"] {
+  border-style: dashed;
+  color: var(--muted);
+}
+.engine-chip[aria-checked="false"] > .engine-mark {
+  opacity: 0.55;
+}
+.engine-chip[aria-checked="false"] > .engine-chip-check {
+  opacity: 0;
+}
+.engine-strip-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s0);
+  margin-inline-start: auto;
+}
+.engine-strip-manage {
+  min-height: var(--control-sm);
+  padding-block: 0;
+  padding-inline: var(--s2);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: inherit;
+  font-weight: 400;
+}
+.engine-strip-manage:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
 /* ---------------------------------------------------------------- handoff */
 .handoff-dialog {
   width: 460px;

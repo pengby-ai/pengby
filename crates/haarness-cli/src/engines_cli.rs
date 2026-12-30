@@ -171,7 +171,7 @@ pub async fn run(paths: &Paths, command: EnginesCommand) -> Result<()> {
     );
     match command {
         EnginesCommand::List { json } => {
-            let engines = hub.list().await;
+            let engines = hub.list_with_versions().await;
             if json {
                 println!("{}", serde_json::to_string_pretty(&engines)?);
                 return Ok(());
@@ -185,6 +185,11 @@ pub async fn run(paths: &Paths, command: EnginesCommand) -> Result<()> {
                 && let Some(found) = engines.iter().find(|engine| engine.available)
             {
                 println!("\nTurn one on with: pengby engines enable {}", found.id);
+            } else if let Some(engine) = engines.iter().find(|engine| engine.auto_enabled) {
+                println!(
+                    "\nInstalled and signed in, so on (auto). Turn one off with: pengby engines disable {}",
+                    engine.id
+                );
             }
         }
         EnginesCommand::Probe { chosen, json } => {
@@ -303,10 +308,11 @@ fn signed_in(engine: &EngineInfo) -> &'static str {
 }
 
 fn line(engine: &EngineInfo) -> String {
-    let state = match (engine.available, engine.enabled) {
-        (false, _) => "not found",
-        (true, true) => "on",
-        (true, false) => "off",
+    let state = match (engine.available, engine.enabled, engine.auto_enabled) {
+        (false, ..) => "not found",
+        (true, true, true) => "on (auto)",
+        (true, true, false) => "on",
+        (true, false, _) => "off",
     };
     let mut facts = vec![engine.name.clone()];
     facts.extend(engine.version.clone());

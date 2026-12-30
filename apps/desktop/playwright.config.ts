@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NO_ENGINES } from "./e2e/fixtures/no-engines";
 // The specs name every setting the former way (HAARNESS_BIN, HAARNESS_DATA_DIR), which Pengby reads
 // where the new name is unset. A setting the caller made under its new name is moved to the former
 // one, where a spec finds it and replaces it: left beside a spec's own, it would be the one that counts.
@@ -10,6 +11,8 @@ for (const [name, value] of Object.entries(process.env)) {
   delete process.env[name];
   process.env[name.replace("PENGBY_", "HAARNESS_")] = value;
 }
+// Engines read no former name, so this comes after the move above.
+Object.assign(process.env, NO_ENGINES);
 // Test terminals start the developer's own shell. Keep oh-my-zsh's update
 // question from taking the first keystrokes a test types into it.
 process.env.DISABLE_AUTO_UPDATE ??= "true";

@@ -217,15 +217,23 @@ impl EngineHub {
         self.known(id)?.sign_in().map_err(from_harness)
     }
 
-    /// Every engine, with what the machine tells about it.
-    pub async fn list(&self) -> Vec<EngineInfo> {
+    /// Every engine, with what the files on the machine tell about it.
+    /// Nothing is started, so every client can ask as it opens.
+    pub fn list(&self) -> Vec<EngineInfo> {
         let engines = self.set_up.read().engines.clone();
-        let versions = self.detector.read_versions(&engines, &self.observer);
-        let _ = tokio::time::timeout(VERSION_WAIT, versions).await;
         engines
             .iter()
             .map(|engine| self.detector.info(engine))
             .collect()
+    }
+
+    /// [`Self::list`], once the programs whose version is not known have been
+    /// run to print it: for a person looking at their engines.
+    pub async fn list_with_versions(&self) -> Vec<EngineInfo> {
+        let engines = self.set_up.read().engines.clone();
+        let versions = self.detector.read_versions(&engines, &self.observer);
+        let _ = tokio::time::timeout(VERSION_WAIT, versions).await;
+        self.list()
     }
 
     /// Starts engine `id` for a moment to ask it for its version, sign-in,
@@ -425,7 +433,7 @@ impl EngineHub {
         own.takes_turn(host, &engine, setup);
         let options = options(setup, own.mcp());
         let resumes = options.resume.is_some();
-        let session = open_session(&engine, options, own.clone())
+        let session = open_session(&self.detector, &engine, options, own.clone())
             .await
             .map_err(|error| {
                 own.closed();

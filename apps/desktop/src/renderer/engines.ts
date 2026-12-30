@@ -93,6 +93,12 @@ const usable = (engine: T.EngineInfo) => engine.enabled && engine.available;
 /** Engines a chat may run on. */
 export const directEngines = (engines: T.EngineInfo[]) =>
   engines.filter((engine) => usable(engine) && engine.directEnabled);
+/** The engine a new chat starts on while Pengby itself has no model: one known
+ * to be signed in, else the first that does not say it is signed out. */
+export const firstEngine = (engines: T.EngineInfo[]) =>
+  engines.find((engine) => engine.authStatus === "authenticated") ??
+  engines.find((engine) => !needsSignIn(engine)) ??
+  engines[0];
 /** Engines Pengby may hand part of its work to. */
 export const delegateEngines = (engines: T.EngineInfo[]) =>
   engines.filter((engine) => usable(engine) && !!engine.delegateEnabled);

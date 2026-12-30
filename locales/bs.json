@@ -3344,5 +3344,6 @@
   "{engine} runs only with approvals on {modes}": "{engine} radi samo s odobrenjima na {modes}",
   "{engine} still needs a sign-in": "{engine} još treba prijavu",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} radi kao jedan vlastiti agent · Pengbyjevi agenti ovdje nisu dostupni",
-  "Program": "Program"
+  "Program": "Program",
+  "Ready on this computer": "Spremno na ovom računaru"
 }

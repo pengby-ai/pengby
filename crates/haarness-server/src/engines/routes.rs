@@ -63,11 +63,26 @@ fn hub(state: &ServerState) -> CoreResult<&Arc<EngineHub>> {
         .ok_or_else(|| CoreError::Invalid("This server runs Pengby's own agent only.".into()))
 }
 
+#[derive(Deserialize)]
+struct EngineListQuery {
+    #[serde(default)]
+    versions: bool,
+}
+
 #[utoipa::path(get, path = "/v1/engines",
+    params(("versions" = Option<bool>, Query, description = "Also run each program found once to read its version. Without it nothing is started, and only versions read before are there")),
     responses((status = 200, body = Vec<EngineInfo>), (status = 400, body = haarness_protocol::ApiError)))]
 /// Every engine Pengby knows or was given, found on this computer or not.
-async fn list_engines(State(state): State<ServerState>) -> ApiResult<Json<Vec<EngineInfo>>> {
-    Ok(Json(hub(&state)?.list().await))
+async fn list_engines(
+    State(state): State<ServerState>,
+    Query(query): Query<EngineListQuery>,
+) -> ApiResult<Json<Vec<EngineInfo>>> {
+    let hub = hub(&state)?;
+    Ok(Json(if query.versions {
+        hub.list_with_versions().await
+    } else {
+        hub.list()
+    }))
 }
 
 #[utoipa::path(post, path = "/v1/engines", request_body = CreateEngineRequest,

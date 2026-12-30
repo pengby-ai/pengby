@@ -535,9 +535,9 @@ class Api(Transport):
         """GET /s/{token}."""
         return cast("str", self.request('GET', f'/s/{self.segment(token)}', text_response=True, binary_body=False, binary_response=False, options=options))
 
-    def list_engines(self, *, options: RequestOptions | None = None) -> list[T.EngineInfo]:
+    def list_engines(self, query: T.EngineListQuery | None = None, *, options: RequestOptions | None = None) -> list[T.EngineInfo]:
         """GET /v1/engines."""
-        return cast("list[T.EngineInfo]", self.request('GET', f'/v1/engines', binary_body=False, binary_response=False, options=options))
+        return cast("list[T.EngineInfo]", self.request('GET', f'/v1/engines', query=query, binary_body=False, binary_response=False, options=options))
 
     def add_engine(self, body: T.CreateEngineRequest, *, options: RequestOptions | None = None) -> T.EngineInfo:
         """POST /v1/engines."""
@@ -1104,9 +1104,9 @@ class AsyncApi(AsyncTransport):
         """GET /s/{token}."""
         return cast("str", await self.request('GET', f'/s/{self.segment(token)}', text_response=True, binary_body=False, binary_response=False, options=options))
 
-    async def list_engines(self, *, options: RequestOptions | None = None) -> list[T.EngineInfo]:
+    async def list_engines(self, query: T.EngineListQuery | None = None, *, options: RequestOptions | None = None) -> list[T.EngineInfo]:
         """GET /v1/engines."""
-        return cast("list[T.EngineInfo]", await self.request('GET', f'/v1/engines', binary_body=False, binary_response=False, options=options))
+        return cast("list[T.EngineInfo]", await self.request('GET', f'/v1/engines', query=query, binary_body=False, binary_response=False, options=options))
 
     async def add_engine(self, body: T.CreateEngineRequest, *, options: RequestOptions | None = None) -> T.EngineInfo:
         """POST /v1/engines."""

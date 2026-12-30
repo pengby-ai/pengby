@@ -11,6 +11,10 @@ fn pengby(root: &Path, args: &[&str]) -> (bool, String) {
         .env_remove("HAARNESS_DATA_DIR")
         .env_remove("PENGBY_CLOUD_WORKSPACE_ID")
         .env_remove("HAARNESS_CLOUD_WORKSPACE_ID")
+        // Only these engines are here, wherever this runs.
+        .env("PENGBY_CLAUDE_CODE_PATH", root.join("claude"))
+        .env("PENGBY_CODEX_PATH", root.join("codex"))
+        .env("PENGBY_ANTIGRAVITY_PATH", root.join("agy"))
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("PENGBY_TELEMETRY", "0")
@@ -91,4 +95,53 @@ fn engines_are_turned_on_added_and_removed_from_the_command_line() {
         "{text}"
     );
     let _ = pengby(root, &["serve", "--stop"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn engines_found_signed_in_are_on_without_any_settings() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let home = root.join("home");
+    for folder in ["work", "home/.codex", "data"] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    for program in ["claude", "codex"] {
+        let program = root.join(program);
+        fs::write(&program, "#!/bin/sh\necho 'engine 1.2.3'\n").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // Codex is signed in; Claude Code is only installed.
+    fs::write(home.join(".codex/auth.json"), "{}").unwrap();
+    fs::write(home.join(".claude.json"), r#"{"projects": {}}"#).unwrap();
+    let done = |args: &[&str]| {
+        let (worked, text) = pengby(root, args);
+        assert!(worked, "{args:?}: {text}");
+        text
+    };
+    let state = |id: &str| {
+        let listed = done(&["engines", "list"]);
+        let row = listed.lines().find(|row| row.starts_with(id)).unwrap();
+        // The id, the state, then the engine's name and what is known of it.
+        row[id.len()..].trim_start()[..10].trim_end().to_owned()
+    };
+    assert_eq!(state("codex"), "on (auto)");
+    assert_eq!(state("claude-code"), "off");
+    assert_eq!(state("antigravity"), "not found");
+    let listed = done(&["engines", "list"]);
+    assert!(
+        listed.contains("pengby engines disable codex") && !listed.contains("engines enable"),
+        "{listed}"
+    );
+    let settings = root.join("data/config/pengby.json");
+    assert!(!settings.exists(), "listing them writes nothing");
+
+    done(&["engines", "disable", "codex"]);
+    let written: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(written["engines"]["codex"]["enabled"], false);
+    assert_eq!(state("codex"), "off");
+    done(&["engines", "enable", "codex"]);
+    assert_eq!(state("codex"), "on");
 }

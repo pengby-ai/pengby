@@ -15,7 +15,7 @@ use std::{
 use chrono::Utc;
 use haarness_protocol::{
     EngineAuthInfo, EngineAuthStatus, EngineInfo, EngineProtocol, EngineQuotaWindow, EngineStatus,
-    UsageBillingKind,
+    EngineSwitch, UsageBillingKind,
 };
 use parking_lot::Mutex;
 
@@ -285,6 +285,15 @@ impl Detector {
         self.versions.lock().get(seen.build.as_ref()?).cloned()
     }
 
+    /// Whether `instance` is on, going by its settings, its files and what it
+    /// last said of its sign-in. Nothing is started to find out. Whatever
+    /// offers, lists or starts an engine goes by this.
+    pub fn switch(&self, instance: &EngineInstance) -> EngineSwitch {
+        let seen = self.look(instance);
+        let (auth, _) = self.learned(instance, &seen);
+        instance.switch(seen.program.is_some(), auth.status)
+    }
+
     /// Every engine's status from files alone; nothing is started. A version
     /// is there once [`Self::read_versions`] or a probe has read it.
     pub fn statuses(&self, instances: &[EngineInstance]) -> Vec<EngineStatus> {
@@ -296,7 +305,7 @@ impl Detector {
                 EngineStatus {
                     id: instance.id.clone(),
                     available: seen.program.is_some(),
-                    enabled: instance.config.is_enabled(),
+                    enabled: instance.switch(seen.program.is_some(), auth.status).enabled,
                     version: self.version(&seen),
                     auth,
                     checked_at: Utc::now(),
@@ -375,6 +384,7 @@ impl Detector {
     pub fn info(&self, instance: &EngineInstance) -> EngineInfo {
         let seen = self.look(instance);
         let (auth, error) = self.learned(instance, &seen);
+        let switch = instance.switch(seen.program.is_some(), auth.status);
         let probed = self.last_probe(instance).and_then(Result::ok);
         let probed = probed.as_deref();
         let entry = instance.entry;
@@ -392,10 +402,11 @@ impl Detector {
             protocol: instance.protocol,
             builtin: entry.is_some(),
             available: seen.program.is_some(),
-            enabled: instance.config.is_enabled(),
-            auto_delegate: instance.config.takes_work_unasked(),
-            direct_enabled: instance.config.runs_chats(),
-            delegate_enabled: instance.config.takes_delegated_work(),
+            enabled: switch.enabled,
+            auto_enabled: switch.auto_enabled,
+            auto_delegate: instance.config.takes_work_unasked(switch),
+            direct_enabled: instance.config.runs_chats(switch),
+            delegate_enabled: instance.config.takes_delegated_work(switch),
             host_mcp: instance.config.offers_host_tools(),
             aliases: instance.names(),
             config_dir: instance.config.config_dir.clone(),
@@ -704,6 +715,62 @@ mod tests {
         let auth = signed_in(&key, None);
         assert_eq!(auth.billing_kind, Some(UsageBillingKind::ApiMetered));
         assert!(!auth.methods.is_empty());
+    }
+
+    /// The whole rule, by files alone: what the person set, else whether an
+    /// engine that comes with Pengby is here and signed in.
+    #[cfg(unix)]
+    #[test]
+    fn a_known_engine_found_signed_in_is_on_until_the_person_says_otherwise() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        program(&path("engine"));
+        for account in ["signed-in", "signed-out"] {
+            std::fs::create_dir(path(account)).unwrap();
+        }
+        std::fs::write(path("signed-in/auth.json"), "{}").unwrap();
+        let settings = |program: &str, account: &str, enabled: Option<bool>| {
+            serde_json::json!({
+                "command": path(program), "configDir": path(account), "enabled": enabled,
+            })
+        };
+        let detector = Detector::new();
+        let look = |id: &str, settings: &serde_json::Value| {
+            let instance = engine(id, &settings.to_string());
+            let info = detector.info(&instance);
+            // Every way to ask gives the same answer, and none starts it.
+            let switch = detector.switch(&instance);
+            let status = detector.statuses(std::slice::from_ref(&instance)).remove(0);
+            assert_eq!(
+                (info.enabled, info.auto_enabled),
+                (switch.enabled, switch.auto_enabled)
+            );
+            assert_eq!(status.enabled, switch.enabled);
+            assert_eq!(info.direct_enabled, switch.enabled);
+            assert_eq!(info.delegate_enabled, switch.enabled);
+            assert!(!info.auto_delegate && info.version.is_none(), "{id}");
+            (info.enabled, info.auto_enabled)
+        };
+        let (on, off, by_itself) = (true, false, true);
+        for (program, account, enabled, expected) in [
+            ("engine", "signed-in", None, (on, by_itself)),
+            ("engine", "signed-out", None, (off, !by_itself)),
+            ("not-here", "signed-in", None, (off, !by_itself)),
+            ("engine", "signed-in", Some(false), (off, !by_itself)),
+            ("engine", "signed-in", Some(true), (on, !by_itself)),
+            ("engine", "signed-out", Some(true), (on, !by_itself)),
+        ] {
+            let found = look("codex", &settings(program, account, enabled));
+            assert_eq!(found, expected, "{program}, {account}, {enabled:?}");
+        }
+
+        // Another account of a known engine, and a program of the person's
+        // own (as the registry's are), are theirs to turn on.
+        let mut second = settings("engine", "signed-in", None);
+        second["driver"] = "codex".into();
+        assert_eq!(look("codex-work", &second), (off, !by_itself));
+        let mine = serde_json::json!({"command": path("engine"), "protocol": "acp"});
+        assert_eq!(look("mine", &mine), (off, !by_itself));
     }
 
     #[test]

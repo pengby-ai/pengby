@@ -3344,5 +3344,6 @@
   "{engine} runs only with approvals on {modes}": "{engine} は承認が {modes} のときだけ動きます",
   "{engine} still needs a sign-in": "{engine} はまだサインインが必要です",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} は単独のエージェントとして動きます · ここでは Pengby のエージェントは使えません",
-  "Program": "プログラム"
+  "Program": "プログラム",
+  "Ready on this computer": "このコンピュータで利用可能"
 }

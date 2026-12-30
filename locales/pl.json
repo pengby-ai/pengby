@@ -3344,5 +3344,6 @@
   "{engine} runs only with approvals on {modes}": "{engine} działa tylko z zatwierdzaniem ustawionym na {modes}",
   "{engine} still needs a sign-in": "{engine} nadal wymaga zalogowania",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} działa jako jeden własny agent · agenci Pengby nie są tu dostępni",
-  "Program": "Program"
+  "Program": "Program",
+  "Ready on this computer": "Gotowe na tym komputerze"
 }
