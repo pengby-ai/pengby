@@ -13076,6 +13076,11 @@ fn doctor(paths: &Paths, workspace: &Path, project_config: bool) -> Result<()> {
             println!("config notice: {notice}");
         }
     }
+    if engine_settings::available_here() {
+        for notice in engines_cli::agents_without_engine(paths, &layers.agents)? {
+            println!("config notice: {notice}");
+        }
+    }
     // What a load of this configuration leaves out or cannot read, which
     // the log also records: a project's instruction entry outside it, say.
     for warning in &layers.warnings {

@@ -214,25 +214,32 @@ impl App {
     /// The `@` rows of the agents, then the external engines, that `query`
     /// names.
     fn agent_rows(&self, query: &str) -> Vec<String> {
-        let engines = self.engine_mentions(query);
+        let wanted = query.to_ascii_lowercase();
         // An engine without Pengby's agents has none to hand work to.
         let agents =
             crate::engines::engine_of(&self.thread).is_none() || self.capabilities().custom_agents;
-        self.agents
+        let mut rows: Vec<(bool, String)> = self
+            .agents
             .iter()
             .filter(|a| {
                 agents
                     && !a.hidden
                     && matches!(a.mode.as_deref(), Some("subagent" | "all"))
                     && self.delegates_to_agent(&a.id)
-                    && a.id
-                        .to_ascii_lowercase()
-                        .contains(&query.to_ascii_lowercase())
+                    && a.id.to_ascii_lowercase().contains(&wanted)
             })
-            .take(8)
-            .map(|a| format!("agent://{}", a.id))
-            .chain(engines)
-            .collect()
+            .map(|a| {
+                let starts = a.id.to_ascii_lowercase().starts_with(&wanted);
+                (starts, format!("agent://{}", a.id))
+            })
+            .collect();
+        // A name that starts with what is typed comes before one that only
+        // holds it: `@cod` means Codex before Claude Code.
+        rows.sort_by_key(|(starts, _)| !starts);
+        rows.truncate(8);
+        rows.extend(self.engine_mentions(query));
+        rows.sort_by_key(|(starts, _)| !starts);
+        rows.into_iter().map(|(_, row)| row).collect()
     }
 
     /// The `@` list for `query` with `files`, the server's answer: the

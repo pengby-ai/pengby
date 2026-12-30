@@ -30,10 +30,11 @@ export function agentPlace(
   if (!id) return;
   const engine = engines.find((item) => item.id === id);
   if (!engine) return { id, name: id, state: "unknown" };
-  const state = !on(engine) || !engine.enabled
-    ? "off"
-    : !engine.available
-      ? "missing"
+  // One that is not installed is off too, and turning it on would not help.
+  const state = !engine.available
+    ? "missing"
+    : !on(engine) || !engine.enabled
+      ? "off"
       : engine.directEnabled
         ? "ready"
         : "closed";

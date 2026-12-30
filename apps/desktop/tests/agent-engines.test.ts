@@ -45,7 +45,7 @@ const agent = (id: string, runsOn?: string, more: Partial<AgentProfile> = {}): A
 const engines = [
   engine("birch", { aliases: ["bi", "Birch Agent"] }),
   engine("dogwood", { enabled: false }),
-  engine("elm", { available: false }),
+  engine("elm", { available: false, enabled: false }),
   engine("cedar", { directEnabled: false }),
 ];
 

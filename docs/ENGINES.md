@@ -176,7 +176,8 @@ and Desktop has it beside the model in Settings → Agents.
   approval, task row and **Continue in** button.
 - **The engine is never opened by a file.** An agent cannot turn an engine on, or change its
   program, arguments or account. When its engine is off, missing or not allowed to take the chat or
-  the work, Pengby says which and runs nothing in its place.
+  the work, Pengby says which and runs nothing in its place. `pengby doctor` names every agent whose
+  engine is off, missing or unknown before you run into it.
 - **Work needs your word.** Unless the engine has `autoDelegate`, the message that started the turn
   has to name the agent or its engine. For an agent that comes with a project, whose name may be any
   word, only `@name` and "the NAME agent" count. What a message quotes or attaches does not. A

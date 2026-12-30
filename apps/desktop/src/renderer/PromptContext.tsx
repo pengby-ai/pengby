@@ -24,6 +24,7 @@ import {
   fileContext,
   keptFiles,
   mentionAgents,
+  startingFirst,
   pasteSize,
   RESOURCE_MENTIONS,
   sentParts,
@@ -234,12 +235,13 @@ export function PromptContextControls(props: {
   const options = (): Option[] => {
     if (!open()) return [];
     const q = mention()!.query.toLowerCase();
-    return [
+    const agents = (props.agents ? mentionAgents(app.state.agents, app.enabledDelegateEngines()) : [])
+      .filter((agent) => agent.id.toLowerCase().includes(q));
+    const helpers = [
       ...props.engines
         .filter((engine) => [engine.id, engine.name].some((name) => name.toLowerCase().includes(q)))
         .map((engine) => ({ kind: "engine" as const, name: engine.id, description: engine.name })),
-      ...(props.agents ? mentionAgents(app.state.agents, app.enabledDelegateEngines()) : [])
-        .filter((agent) => agent.id.toLowerCase().includes(q))
+      ...startingFirst(agents, q, (agent) => [agent.id])
         .slice(0, 8)
         .map((agent) => ({
           kind: "agent" as const,
@@ -250,6 +252,9 @@ export function PromptContextControls(props: {
             agent.description,
           ].filter(Boolean).join(" · "),
         })),
+    ];
+    return [
+      ...startingFirst(helpers, q, (row) => row.kind === "engine" ? [row.name, row.description] : [row.name]),
       ...files().map((name) => ({ kind: "file" as const, name })),
       // After agents and files, as in the TUI, so a server with many
       // resources never pushes files down; and only once this query's files

@@ -81,6 +81,12 @@ impl BoundaryPolicy {
     }
 }
 
+/// Whether `path`, links followed, lies outside `folder`.
+pub(crate) fn outside(folder: &Path, path: &str) -> bool {
+    let root = haarness_core::paths::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    !resolve_permission_path(&root, path).starts_with(&root)
+}
+
 fn decides_what_runs(inside: &Path) -> bool {
     inside.components().any(|part| match part {
         Component::Normal(name) => name.to_str().is_none_or(|name| {

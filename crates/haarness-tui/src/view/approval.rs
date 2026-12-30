@@ -389,8 +389,9 @@ fn subject(pending: &PendingPermissionInfo, language: Language, show: Show) -> O
     .filter(|subject| !subject.is_empty())
 }
 
-/// Work for one of the person's agents on another engine: who gets it, and
-/// what it is told.
+/// Work for another engine, or for one of the person's agents on it: who gets
+/// it, in which folder, what holds the engine there, and what it is told. The
+/// task comes last, since a long one is cut.
 fn delegated_work(detail: &serde_json::Value, show: Show) -> Option<String> {
     let text = |key: &str| {
         detail[key]
@@ -398,11 +399,17 @@ fn delegated_work(detail: &serde_json::Value, show: Show) -> Option<String> {
             .map(str::trim)
             .filter(|value| !value.is_empty())
     };
-    let agent = show(text("agent")?);
-    let mut lines = vec![match text("engineName").or_else(|| text("engine")) {
-        Some(engine) => format!("{agent} · {}", show(engine)),
-        None => agent,
-    }];
+    let engine = text("engineName").or_else(|| text("engine"));
+    let taker = text("agent").or(engine)?;
+    let place = [engine.filter(|engine| *engine != taker), text("folder")];
+    let mut lines = vec![
+        std::iter::once(taker)
+            .chain(place.into_iter().flatten())
+            .map(show)
+            .collect::<Vec<_>>()
+            .join(" · "),
+    ];
+    lines.extend(text("sandbox").map(show));
     if let Some(prompt) = text("prompt") {
         let mut cut: String = prompt.chars().take(MAX_ARGUMENT_CHARS).collect();
         if cut.len() < prompt.len() {

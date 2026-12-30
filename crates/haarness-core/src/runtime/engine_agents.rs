@@ -59,14 +59,16 @@ impl Seat {
             )));
         };
         let name = &engine.name;
-        if !engine.enabled {
-            return Err(refused(format!(
-                "{name}, which is switched off. Turn it on in Settings → Engines."
-            )));
-        }
+        // Whether it is here comes first: one that is not installed is off
+        // too, and turning it on would not help.
         if !engine.available {
             return Err(refused(format!(
                 "{name}, which was not found on this computer. Install it, or change the agent's engine."
+            )));
+        }
+        if !engine.enabled {
+            return Err(refused(format!(
+                "{name}, which is switched off. Turn it on in Settings → Engines."
             )));
         }
         match place {

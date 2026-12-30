@@ -81,14 +81,14 @@ impl Seat {
             )));
         };
         let name = &engine.name;
-        if !engine.enabled {
-            return Err(CoreError::ProviderUnavailable(format!(
-                "{name} is switched off. Turn it on in Settings → Engines, or hand the chat over to another engine."
-            )));
-        }
         if !engine.available {
             return Err(CoreError::ProviderUnavailable(format!(
                 "{name} was not found on this computer. Install it, or hand the chat over to another engine."
+            )));
+        }
+        if !engine.enabled {
+            return Err(CoreError::ProviderUnavailable(format!(
+                "{name} is switched off. Turn it on in Settings → Engines, or hand the chat over to another engine."
             )));
         }
         Ok(Self {
