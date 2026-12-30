@@ -9,6 +9,9 @@ its stdin and stdout. The adapter is a client of the folder's ordinary Pengby se
 runtime: it starts or reuses that server, and every editor session is a durable Pengby chat that
 the TUI, Desktop and the API also see. Closing the editor ends the bridge, never the server's work.
 
+It works the other way round too: agents that speak the protocol, such as Gemini CLI, run inside
+Pengby as [engines](ENGINES.md). This page is about Pengby in your editor.
+
 ```sh
 pengby acp                                   # the current folder
 pengby acp --workspace ~/src/app -m openai/gpt-5.6 --agent build

@@ -17,6 +17,15 @@ publishing, platform validation and rollback.
 
 ## What works
 
+- [Other coding agents as engines](ENGINES.md): chats on Claude Code, Codex, Antigravity and any
+  agent that speaks ACP, on the account each is signed in with. Start one with `--engine`, hand it
+  work with `@codex`, or give an agent file an `engine:`. The first three are on as soon as they are
+  installed and signed in.
+
+- [MCP servers that ask you](#mcp-servers-that-ask-you): a server's tool can put a form or a link in
+  the chat and go on with your answer. `pengby mcp edit` changes one setting of a server, and each
+  server has separate limits for starting and for one tool call.
+
 - [Pengby for Chrome](CHROME-EXTENSION.md): agents in the TUI, CLI, Desktop and SDKs
   can use your own Chrome profile, signed in as you, alongside Desktop's isolated browser.
   Agents work only in their own tab groups, every site asks per chat (scripts separately), and
@@ -142,6 +151,11 @@ pengby browser setup                  # let agents use your own Chrome
 pengby mac on                         # let agents see and use this Mac (macOS)
 pengby remote enable --name "Studio Mac"
 pengby models openai --verbose
+pengby engines list                   # Claude Code, Codex and other coding agents here, and which are on
+pengby engines enable gemini          # turn one on; Claude Code, Codex and Antigravity are on once signed in
+pengby --engine claude                # a new chat on Claude Code
+pengby run --engine codex "Why does the parser reject tabs?"
+pengby run --agent reviewer "Review the last commit"  # on the agent's own engine, when it names one
 pengby doctor                         # install check, where files live, configuration warnings
 pengby providers
 pengby agents
