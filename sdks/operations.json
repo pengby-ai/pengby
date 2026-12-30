@@ -275,6 +275,17 @@
     }
   },
   {
+    "name": "workspace_branch",
+    "method": "GET",
+    "path": "/v1/workspaces/{reference}/branch",
+    "pathParams": [
+      "reference"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/WorkspaceBranchResponse"
+    }
+  },
+  {
     "name": "open_workspace",
     "method": "POST",
     "path": "/v1/workspaces/{reference}/open",

@@ -2034,6 +2034,57 @@ fn is_provider_image_rejection(error: &CoreError, request_has_images: bool) -> b
     named || is_provider_oversized_request(error)
 }
 
+/// A provider that refused a PDF in the request: damaged, locked with a
+/// password, of a kind it does not read, or with more pages than it takes.
+/// A request refused as too long or too large as a whole is none of these:
+/// compacting answers that.
+fn is_provider_pdf_rejection(error: &CoreError, request_has_pdfs: bool) -> bool {
+    use std::sync::LazyLock;
+    // The PDF by name, or by the field that carries it: Anthropic's (also on
+    // Bedrock and Vertex) `document` block, OpenAI's `file_data`.
+    static NAMES: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r"\bpdfs?\b|\.document\.|\bfile_data\b|\bunsupported_file\b|\binvalid file data\b",
+        )
+        .expect("valid PDF name pattern")
+    });
+    static FAULT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r"\b(?:not valid|invalid|password|encrypted|corrupt|corrupted|damaged|malformed|unsupported|unsupported_file|not supported|unreadable|pages?|too large|exceeds?)\b|\b(?:not|n't) support\b|\b(?:could not|couldn't|cannot|can't|unable to|failed to) (?:be )?(?:process|pars|read|open|extract|decod|load|render)",
+        )
+        .expect("valid PDF fault pattern")
+    });
+    // Gemini and Bedrock call it a document and nothing else ("The document
+    // has no pages"), a word that also means much else.
+    static DOCUMENT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r"\bdocument\b[^.]{0,80}\b(?:pages?|password|encrypted|corrupt|corrupted|damaged|unreadable|could not be (?:processed|read|parsed|opened))\b|\b(?:process|parse|read|open|unsupported) (?:the |this |input |provided )*document\b",
+        )
+        .expect("valid document refusal pattern")
+    });
+    let CoreError::Provider(message) = error else {
+        return false;
+    };
+    if !request_has_pdfs
+        || is_provider_usage_limit(error)
+        || is_provider_transient(error)
+        || is_provider_context_overflow(error)
+        || is_provider_oversized_request(error)
+    {
+        return false;
+    }
+    let mut message = message.to_ascii_lowercase();
+    // Every refusal's type, which names no fault of the PDF.
+    for kind in ["invalid_request_error", "invalid_argument"] {
+        message = message.replace(kind, "");
+    }
+    // A tool's name or schema, where "pdf" is what the tool is about.
+    if message.contains("tools.") || message.contains("tools[") || message.contains("schema") {
+        return false;
+    }
+    (NAMES.is_match(&message) && FAULT.is_match(&message)) || DOCUMENT.is_match(&message)
+}
+
 /// A provider that refused the request for its size in bytes (an HTTP 413,
 /// which Bedrock words "413 Payload Too Large", or Gemini's "Request payload
 /// size exceeds the limit: N bytes"), not for a context too long in tokens.
@@ -2071,11 +2122,31 @@ fn still_too_large(error: CoreError) -> CoreError {
     }
 }
 
-/// An image attachment in a sent request, where an Anthropic-shaped error
-/// path (`messages.3.content.1`, or `messages.3.content.0.content.2` inside
-/// a tool result) would point at it.
+/// What a provider may refuse on its own account rather than the request's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MediaKind {
+    Image,
+    Pdf,
+}
+
+impl MediaKind {
+    fn of(source: &str) -> Option<Self> {
+        if crate::attachments::is_image_source(source) {
+            Some(Self::Image)
+        } else if crate::attachments::is_pdf_source(source) {
+            Some(Self::Pdf)
+        } else {
+            None
+        }
+    }
+}
+
+/// An image or PDF attachment in a sent request, where an Anthropic-shaped
+/// error path (`messages.3.content.1`, or `messages.3.content.0.content.2`
+/// inside a tool result) would point at it.
 #[derive(Debug, Clone)]
-struct SentImage {
+struct SentMedia {
+    kind: MediaKind,
     message: usize,
     block: usize,
     nested: Option<usize>,
@@ -2084,8 +2155,8 @@ struct SentImage {
     bytes: usize,
 }
 
-fn sent_images(messages: &[ProviderMessage]) -> Vec<SentImage> {
-    let mut images = Vec::new();
+fn sent_media(messages: &[ProviderMessage]) -> Vec<SentMedia> {
+    let mut media = Vec::new();
     // Adapters drop developer-role messages; the rest keep their order.
     let wire = messages.iter().filter(|message| {
         !matches!(message, ProviderMessage::Text { role, .. } | ProviderMessage::Media { role, .. } if role == "developer")
@@ -2104,13 +2175,14 @@ fn sent_images(messages: &[ProviderMessage]) -> Vec<SentImage> {
             _ => continue,
         };
         for (offset, source) in attachments.iter().enumerate() {
-            if crate::attachments::is_image_source(source) {
+            if let Some(kind) = MediaKind::of(source) {
                 let position = first.1 + offset;
                 let (block, nested) = match first.0 {
                     Some(block) => (block, Some(position)),
                     None => (position, None),
                 };
-                images.push(SentImage {
+                media.push(SentMedia {
+                    kind,
                     message: index,
                     block,
                     nested,
@@ -2120,11 +2192,12 @@ fn sent_images(messages: &[ProviderMessage]) -> Vec<SentImage> {
             }
         }
     }
-    images
+    media
 }
 
-/// The image a refusal names by its place in the request, when it names one.
-fn refused_image<'a>(message: &str, sent: &'a [SentImage]) -> Option<&'a SentImage> {
+/// The attachment a refusal names by its place in the request, when it names
+/// one.
+fn refused_media<'a>(message: &str, sent: &'a [SentMedia]) -> Option<&'a SentMedia> {
     static PATH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"messages\.(\d+)\.content\.(\d+)(?:\.content\.(\d+))?")
             .expect("valid error path pattern")
@@ -2164,13 +2237,13 @@ enum RefusedImages {
 }
 
 /// The images a provider's refusal leaves out of the thread (see
-/// `omit_refused_images`), and how they were chosen.
+/// `omit_refused_media`), and how they were chosen.
 fn refused_images<'a>(
     message: &str,
-    sent: &'a [SentImage],
+    sent: &'a [SentMedia],
     current: &HashSet<String>,
-) -> (Vec<&'a SentImage>, RefusedImages) {
-    if let Some(image) = refused_image(message, sent) {
+) -> (Vec<&'a SentMedia>, RefusedImages) {
+    if let Some(image) = refused_media(message, sent) {
         return (vec![image], RefusedImages::Named);
     }
     let volume = image_volume_refusal(message);
@@ -2189,6 +2262,38 @@ fn refused_images<'a>(
     )
 }
 
+/// The PDFs a provider's refusal leaves out of the thread, and how they were
+/// chosen: the one it names, by its place in the request or by its file name,
+/// or the only one there is; otherwise the newest message's, since the
+/// requests before went through with the others. `sent` holds only PDFs.
+fn refused_pdfs<'a>(message: &str, sent: &'a [SentMedia]) -> (Vec<&'a SentMedia>, RefusedImages) {
+    let named = refused_media(message, sent).or_else(|| {
+        let message = message.to_lowercase();
+        sent.iter().rev().find(|pdf| {
+            let name = crate::attachments::display_name(&pdf.source).to_lowercase();
+            Path::new(&name)
+                .extension()
+                .is_some_and(|extension| extension == "pdf")
+                && message.contains(&name)
+        })
+    });
+    if let Some(pdf) = named {
+        return (vec![pdf], RefusedImages::Named);
+    }
+    let only = sent.iter().all(|pdf| pdf.source == sent[0].source);
+    let newest = sent.iter().map(|pdf| pdf.message).max();
+    (
+        sent.iter()
+            .filter(|pdf| Some(pdf.message) == newest)
+            .collect(),
+        if only {
+            RefusedImages::Named
+        } else {
+            RefusedImages::Newest(None)
+        },
+    )
+}
+
 /// The oldest images of a request, half of it by what the refusal measured
 /// (`volume`). The turn's own images (`current`) and those of the last
 /// message that carries any stay, and so does every copy of a source sent
@@ -2197,17 +2302,17 @@ fn refused_images<'a>(
 /// measure: leaving out the others would not answer the refusal, so the
 /// newest go instead and the older ones are kept.
 fn oldest_half<'a>(
-    sent: &'a [SentImage],
+    sent: &'a [SentMedia],
     current: &HashSet<String>,
     volume: ImageVolume,
-) -> Vec<&'a SentImage> {
-    let measure = |image: &SentImage| match volume {
+) -> Vec<&'a SentMedia> {
+    let measure = |image: &SentMedia| match volume {
         ImageVolume::Count => 1,
         ImageVolume::Bytes => image.bytes,
     };
-    let own = |image: &&SentImage| image.nested.is_none() && current.contains(&image.source);
+    let own = |image: &&SentMedia| image.nested.is_none() && current.contains(&image.source);
     let last = sent.iter().map(|image| image.message).max();
-    let stays = |image: &&SentImage| own(image) || Some(image.message) == last;
+    let stays = |image: &&SentMedia| own(image) || Some(image.message) == last;
     let total = sent.iter().map(measure).sum::<usize>();
     let share = sent.iter().filter(stays).map(measure).sum::<usize>();
     if share.saturating_mul(2) > total {
@@ -5810,6 +5915,8 @@ impl AgentRuntime {
             crate::turn_context::local_date(thread.created_at),
             crate::turn_context::today(),
             &self.memory_context.read(),
+            // No open to-dos: a side question does not go on with them.
+            &[],
             None,
         );
         let (messages, mut origins) = provider_messages_with_origins(items);
@@ -12621,7 +12728,7 @@ impl RunnerTask {
         );
     }
 
-    /// Leaves the images a provider refused out of this and every later
+    /// Leaves the images or PDFs a provider refused out of this and every later
     /// request of the thread. The record is an item, so a restarted server,
     /// a fork and a replay all leave out the same images and the prompt stays
     /// the same from one request to the next. A refusal of the request for
@@ -12629,20 +12736,29 @@ impl RunnerTask {
     /// by that measure (see `oldest_half`), so the newest reach the model.
     /// Any other refusal that names no image, or one the turn's own images
     /// (`current`) answer for, leaves out the newest ones: what the last
-    /// request added is the likeliest cause. False for any other error.
-    async fn omit_refused_images(
+    /// request added is the likeliest cause. PDFs are chosen as
+    /// [`refused_pdfs`] says. False for any other error.
+    async fn omit_refused_media(
         &self,
         error: &CoreError,
-        sent: &[SentImage],
+        sent: &[SentMedia],
         current: &HashSet<String>,
     ) -> CoreResult<bool> {
         let CoreError::Provider(message) = error else {
             return Ok(false);
         };
-        if !is_provider_image_rejection(error, !sent.is_empty()) {
+        let (pdfs, images): (Vec<_>, Vec<_>) = sent
+            .iter()
+            .cloned()
+            .partition(|media| media.kind == MediaKind::Pdf);
+        let pdf = is_provider_pdf_rejection(error, !pdfs.is_empty());
+        let (refused, choice) = if pdf {
+            refused_pdfs(message, &pdfs)
+        } else if is_provider_image_rejection(error, !images.is_empty()) {
+            refused_images(message, &images, current)
+        } else {
             return Ok(false);
-        }
-        let (refused, choice) = refused_images(message, sent, current);
+        };
         let guessed = matches!(choice, RefusedImages::Newest(_));
         let oldest = matches!(choice, RefusedImages::Oldest(_));
         let too_large = matches!(
@@ -12667,11 +12783,12 @@ impl RunnerTask {
         warn!(
             thread = %self.thread.id,
             turn = %self.turn.id,
-            images = fingerprints.len(),
+            attachments = fingerprints.len(),
+            pdf,
             guessed,
             oldest,
             %error,
-            "provider refused an image; leaving it out"
+            "provider refused an attachment; leaving it out"
         );
         // The provider's own words: the notice says what Pengby did about it.
         let reason = describe_error(error, None).chars().take(500).collect();
@@ -12683,6 +12800,7 @@ impl RunnerTask {
             oldest,
             too_large,
             too_many,
+            pdf,
         })
         .await?;
         Ok(true)
@@ -12936,7 +13054,7 @@ impl RunnerTask {
             // prose, and no provider validates the schema for us.
             let mut structured_retries = 0_u8;
             // One retry per turn after a provider refused an image.
-            let mut image_retried = false;
+            let mut media_retried = false;
             let mut recovering = false;
             // Whether the latest round's calls include a failure the model
             // has not explained yet, whether that round also wrote text, and
@@ -13111,6 +13229,7 @@ impl RunnerTask {
                 crate::turn_context::local_date(self.thread.created_at),
                 crate::turn_context::today(),
                 &self.memory_context.read(),
+                &latest_todos(&items, None),
                 prompt_context.as_deref(),
             );
             for text in tools.into_iter().chain(reminder) {
@@ -13176,9 +13295,15 @@ impl RunnerTask {
                 self.root_thread_id,
                 self.turn.id,
             );
+            // The person's messages of this turn whose files were looked at
+            // for instructions.
+            let mut instructed = HashSet::new();
             'provider_round: loop {
                 self.set_status("thinking", None);
                 let mut items = self.repository.list_items(self.thread.id, None).await?;
+                if self.tell_file_instructions(&items, &mut instructed).await? {
+                    items = self.repository.list_items(self.thread.id, None).await?;
+                }
                 // A queued steer is still owed to the main model verbatim.
                 // Summarizing this snapshot would then truncate its durable
                 // item before provider_messages can deliver it, while the
@@ -13635,7 +13760,7 @@ impl RunnerTask {
                     Some(key) => self.prefix_warmup.enter(key, &self.cancel).await?,
                     None => None,
                 };
-                let sent_images = sent_images(&provider_request.messages);
+                let sent_media = sent_media(&provider_request.messages);
                 // This request's first-token and output-speed clock, started
                 // as it is sent; a retry starts its own.
                 let mut clock =
@@ -13660,10 +13785,10 @@ impl RunnerTask {
                     Err(error_value) => {
                         record_span_error(&provider_span, &error_value);
                         if self
-                            .omit_refused_images(&error_value, &sent_images, &current_attachments)
+                            .omit_refused_media(&error_value, &sent_media, &current_attachments)
                             .await?
                         {
-                            if !std::mem::replace(&mut image_retried, true) {
+                            if !std::mem::replace(&mut media_retried, true) {
                                 continue 'provider_round;
                             }
                             return Err(error_value);
@@ -13757,18 +13882,18 @@ impl RunnerTask {
                                 break;
                             }
                             record_span_error(&provider_span, &error_value);
-                            // Providers check images before they answer, so a
+                            // Providers check attachments before they answer, so a
                             // refusal arrives before anything was streamed.
                             if !saw_provider_event
                                 && self
-                                    .omit_refused_images(
+                                    .omit_refused_media(
                                         &error_value,
-                                        &sent_images,
+                                        &sent_media,
                                         &current_attachments,
                                     )
                                     .await?
                             {
-                                if !std::mem::replace(&mut image_retried, true) {
+                                if !std::mem::replace(&mut media_retried, true) {
                                     continue 'provider_round;
                                 }
                                 blocked = Some(error_value);
@@ -14751,6 +14876,80 @@ impl RunnerTask {
         })
         .await?;
         Ok(usage)
+    }
+
+    /// Tells the model the instructions of the folders whose files the
+    /// person's new messages name, as `read` tells those of a file it reads:
+    /// each once while the model can see it. True when it stored any.
+    async fn tell_file_instructions(
+        &self,
+        items: &[Item],
+        instructed: &mut HashSet<ItemId>,
+    ) -> CoreResult<bool> {
+        // A folder in the cloud may take its time; the turn does not wait
+        // for instructions longer than this.
+        const WITHIN: std::time::Duration = std::time::Duration::from_secs(15);
+        let mut named = Vec::new();
+        for item in items {
+            if let ItemData::UserMessage {
+                text,
+                attachments,
+                synthetic: false,
+                ..
+            } = &item.data
+                && item.turn_id == Some(self.turn.id)
+                && instructed.insert(item.id)
+            {
+                named.extend(crate::instructions::names_in(text, attachments));
+            }
+        }
+        // Most messages name none, and wait for nothing.
+        if named.is_empty() {
+            return Ok(false);
+        }
+        let agent = self.request.agent.as_deref().unwrap_or(&self.thread.agent);
+        let rules = with_skill_rules(
+            self.permission_engine_for_tool(agent, "read"),
+            self.skill_rules.lock().clone(),
+        );
+        let mut seen = crate::instructions::attached(provider_visible_items(items));
+        let tools = Arc::clone(&self.tools);
+        let workspace = self.workspace.clone();
+        let looking = tokio::task::spawn_blocking(move || {
+            let files = crate::instructions::mentioned(&named, &workspace);
+            if files.is_empty() {
+                return Vec::new();
+            }
+            tools.instructions_for(&files, &workspace, &mut seen, &rules)
+        });
+        let found = tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => return Err(CoreError::Cancelled),
+            found = tokio::time::timeout(WITHIN, looking) => match found {
+                Ok(Ok(found)) => found,
+                Ok(Err(error)) => {
+                    warn!(%error, "looking for the instructions of named files failed");
+                    return Ok(false);
+                }
+                Err(_) => {
+                    warn!("the instructions of named files took too long to read");
+                    return Ok(false);
+                }
+            },
+        };
+        let Some(text) = crate::turn_context::file_instructions(&found) else {
+            return Ok(false);
+        };
+        self.publish_item(ItemData::UserMessage {
+            text,
+            attachments: Vec::new(),
+            queued: false,
+            synthetic: true,
+            command_line: None,
+            hook: None,
+        })
+        .await?;
+        Ok(true)
     }
 
     async fn publish_item(&self, data: ItemData) -> CoreResult<Item> {
@@ -19466,7 +19665,7 @@ fn omitted_media(items: &[Item]) -> HashSet<String> {
 }
 
 /// Leaves out attachments a provider refused, naming each one so the model
-/// knows an image was there.
+/// knows it was there.
 fn without_omitted(
     mut content: String,
     attachments: Vec<String>,
@@ -19479,9 +19678,14 @@ fn without_omitted(
     for source in attachments {
         if omitted.contains(&crate::attachments::fingerprint(&source)) {
             use std::fmt::Write as _;
+            let kind = if crate::attachments::is_pdf_source(&source) {
+                "PDF"
+            } else {
+                "Image"
+            };
             let _ = write!(
                 content,
-                "\n[Image {} omitted: the provider refused it earlier in this conversation]",
+                "\n[{kind} {} omitted: the provider refused it earlier in this conversation]",
                 crate::attachments::display_name(&source)
             );
         } else {
@@ -28237,6 +28441,7 @@ mod tests {
                 oldest: false,
                 too_large: false,
                 too_many: false,
+                pdf: false,
             },
         ));
         let after = provider_messages(items.clone());
@@ -28297,6 +28502,100 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn pdf_refusals_are_told_apart_from_other_failures() {
+        let refused = |message: &str| {
+            super::is_provider_pdf_rejection(&CoreError::Provider(message.into()), true)
+        };
+        for message in [
+            "HTTP 400 Bad Request: messages.0.content.1.document.source.base64.data: The PDF specified was not valid.",
+            "HTTP 400 Bad Request: messages.2.content.0.document.source.base64.data: The PDF specified is password protected.",
+            "HTTP 400 Bad Request: A maximum of 100 PDF pages may be provided.",
+            "HTTP 400 Bad Request: Could not process PDF",
+            r#"{"type":"error","error":{"type":"invalid_request_error","message":"messages.0.content.1.document.source.base64.data: The PDF specified was not valid."}}"#,
+            "HTTP 400 Bad Request: Invalid file data: 'input[0].content[1].file_data'. Expected a base64-encoded data URL.",
+            "HTTP 400 Bad Request: Failed to extract text from report.pdf",
+            "HTTP 400 Bad Request: The file plan.pdf is encrypted",
+            "HTTP 400 Bad Request: Unsupported MIME type: application/pdf",
+            "HTTP 400 Bad Request: this model does not support PDF input",
+            "HTTP 400 Bad Request: The document has no pages.",
+            "HTTP 400 Bad Request: The document contains 1200 pages which exceeds the supported page limit of 1000.",
+            "HTTP 400 Bad Request: Unable to process input document. Please retry.",
+        ] {
+            assert!(refused(message), "{message}");
+        }
+        for message in [
+            // The type of every refusal says "invalid".
+            r#"{"type":"error","error":{"type":"invalid_request_error","message":"messages.1: tool_use ids must be unique; see the pdf guide"}}"#,
+            "HTTP 400 Bad Request: tools.3.custom.name: 'pdf-tools' is not valid",
+            "HTTP 400 Bad Request: Invalid schema for function 'read_pdf'",
+            "HTTP 400 Bad Request: Invalid parameter: see the documentation page",
+            "HTTP 400 Bad Request: The request is not a valid JSON document",
+            "HTTP 429 Too Many Requests: rate limit exceeded for PDF pages",
+            "HTTP 529: Overloaded",
+            "HTTP 400 Bad Request: prompt is too long: 250000 tokens > 200000 maximum",
+            "HTTP 413 Payload Too Large: Request exceeds the maximum allowed number of bytes.",
+            "HTTP 400 Bad Request: messages.0.content.1.image.source.base64: image exceeds 5 MB maximum",
+        ] {
+            assert!(!refused(message), "{message}");
+        }
+        // A request without PDFs cannot have been refused for one.
+        assert!(!super::is_provider_pdf_rejection(
+            &CoreError::Provider("HTTP 400 Bad Request: Could not process PDF".into()),
+            false
+        ));
+    }
+
+    #[test]
+    fn a_pdf_refusal_leaves_out_the_one_it_names_or_the_newest() {
+        let pdf = |name: &str| format!("data:application/pdf;name={name};base64,JVBERi0xLjQK");
+        let said = |text: &str, attachments: Vec<String>| ProviderMessage::Media {
+            role: "user".into(),
+            content: text.into(),
+            attachments,
+        };
+        let chosen = |error: &str, messages: &[ProviderMessage]| {
+            let mut sent = super::sent_media(messages);
+            sent.retain(|media| media.kind == super::MediaKind::Pdf);
+            let (pdfs, choice) = super::refused_pdfs(error, &sent);
+            let names: Vec<_> = pdfs
+                .iter()
+                .map(|pdf| crate::attachments::display_name(&pdf.source))
+                .collect();
+            (names, choice)
+        };
+        let image = format!("data:image/png;name=a.png;base64,{}", "A".repeat(8));
+        let messages = [
+            said("Read", vec![image, pdf("old.pdf"), pdf("older.pdf")]),
+            said("And", vec![pdf("new.pdf")]),
+        ];
+        // By its place (the image before it counts), by its name, or the
+        // newest, which is then said to be a guess.
+        assert_eq!(
+            chosen(
+                "messages.0.content.3.document.source: The PDF specified was not valid.",
+                &messages
+            ),
+            (vec!["older.pdf".to_owned()], super::RefusedImages::Named)
+        );
+        assert_eq!(
+            chosen("Failed to parse Old.pdf", &messages),
+            (vec!["old.pdf".to_owned()], super::RefusedImages::Named)
+        );
+        assert_eq!(
+            chosen("Could not process PDF", &messages),
+            (
+                vec!["new.pdf".to_owned()],
+                super::RefusedImages::Newest(None)
+            )
+        );
+        // The only one there is was refused, whatever the words.
+        assert_eq!(
+            chosen("Could not process PDF", &messages[1..]),
+            (vec!["new.pdf".to_owned()], super::RefusedImages::Named)
+        );
+    }
+
     /// An image named `name` whose base64 is `bytes` long.
     fn sized_image(name: &str, bytes: usize) -> String {
         format!("data:image/png;name={name};base64,{}", "A".repeat(bytes))
@@ -28319,7 +28618,8 @@ mod tests {
         messages: &[ProviderMessage],
         current: &[&str],
     ) -> (Vec<String>, super::RefusedImages) {
-        let sent = super::sent_images(messages);
+        let mut sent = super::sent_media(messages);
+        sent.retain(|media| media.kind == super::MediaKind::Image);
         let current = current.iter().map(|source| (*source).to_owned()).collect();
         let (images, choice) = super::refused_images(error, &sent, &current);
         let names = images
@@ -28394,7 +28694,7 @@ mod tests {
             }
             let (mut messages, origins) = super::provider_messages_with_origins(items);
             crate::image_budget::bound(&mut messages, &origins, crate::ImageLimits::default());
-            super::sent_images(&messages)
+            super::sent_media(&messages)
                 .iter()
                 .map(|image| crate::attachments::display_name(&image.source))
                 .collect::<Vec<_>>()
@@ -28959,10 +29259,10 @@ mod tests {
                 attachments: vec!["/tmp/b.png".into()],
             },
         ];
-        let sent = super::sent_images(&messages);
-        assert_eq!(sent.len(), 2);
+        let sent = super::sent_media(&messages);
+        assert_eq!(sent.len(), 3);
         let named =
-            |error: &str| super::refused_image(error, &sent).map(|image| image.source.clone());
+            |error: &str| super::refused_media(error, &sent).map(|image| image.source.clone());
         // Block 0 is the text, 1 the PDF, 2 the image.
         assert_eq!(
             named("messages.0.content.2.image.source.base64: image exceeds 5 MB maximum")
@@ -28974,7 +29274,10 @@ mod tests {
                 .as_deref(),
             Some("/tmp/b.png")
         );
-        assert_eq!(named("messages.0.content.1.document: invalid"), None);
+        assert_eq!(
+            named("messages.0.content.1.document: invalid").as_deref(),
+            Some("data:application/pdf;base64,JVBE")
+        );
         assert_eq!(named("Could not process image"), None);
     }
 

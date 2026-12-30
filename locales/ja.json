@@ -3371,5 +3371,22 @@
   "The server is busy.": "サーバーが混み合っています。",
   "The connection closed.": "接続が閉じました。",
   "Pengby is connecting again.": "Pengby が再接続しています。",
-  "Pengby tries again in {wait}.": "Pengby は {wait} 後に再試行します。"
+  "Pengby tries again in {wait}.": "Pengby は {wait} 後に再試行します。",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "プロバイダーがどの PDF かを示さずに PDF を拒否したため、最新の PDF {name} を今後このチャットから除外します。",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "プロバイダーがどの PDF かを示さずに PDF を拒否したため、最新の PDF（{names}）を今後このチャットから除外します。",
+  "Language server memory": "言語サーバーのメモリ",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "プロジェクトの言語サーバー全体で使えるメモリの上限です。超えると、Pengby は最も長く使われていないものから停止し、必要になったときに再び起動します。",
+  "No limit": "上限なし",
+  "Default ({value})": "デフォルト（{value}）",
+  "This project has its own limit, {value}, set in {file}.": "このプロジェクトには独自の上限 {value} があり、{file} で設定されています。",
+  "Also delete branch “{name}”": "ブランチ「{name}」も削除する",
+  "Every commit on it is on another branch too.": "このブランチのコミットはすべて別のブランチにもあります。",
+  "Not merged: 1 commit is only on this branch.": "未マージ: 1 件のコミットがこのブランチにしかありません。",
+  "Not merged: {count} commits are only on this branch.": "未マージ: {count} 件のコミットがこのブランチにしかありません。",
+  "Delete the unmerged branch too?": "未マージのブランチも削除しますか？",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "1 件のコミットが「{name}」にしかありません。ブランチを削除すると失われます。",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "{count} 件のコミットが「{name}」にしかありません。ブランチを削除すると失われます。",
+  "Remove both": "両方を削除",
+  "Worktree removed. Branch “{name}” was kept.": "ワークツリーを削除しました。ブランチ「{name}」は残っています。",
+  "Worktree and branch “{name}” removed.": "ワークツリーとブランチ「{name}」を削除しました。"
 }

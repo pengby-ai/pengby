@@ -148,6 +148,27 @@
 .field textarea {
   min-height: 96px;
 }
+/* A box to tick: its words beside it, what it means in a quieter line below. */
+.field-check {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--s2);
+  cursor: pointer;
+}
+.field-check > input {
+  margin: 2px 0 0;
+}
+.field-check > span {
+  min-width: 0;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.field-check small {
+  display: block;
+  margin-top: var(--s0);
+  font-size: var(--ui-sm);
+  color: var(--muted);
+}
 .dialog footer {
   display: flex;
   gap: var(--s2);

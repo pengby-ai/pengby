@@ -3371,5 +3371,22 @@
   "The server is busy.": "Sunucu meşgul.",
   "The connection closed.": "Bağlantı kapandı.",
   "Pengby is connecting again.": "Pengby yeniden bağlanıyor.",
-  "Pengby tries again in {wait}.": "Pengby {wait} sonra yeniden dener."
+  "Pengby tries again in {wait}.": "Pengby {wait} sonra yeniden dener.",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "Sağlayıcı hangisi olduğunu söylemeden bir PDF'yi reddetti; bu yüzden en yeni PDF, {name}, bundan sonra bu sohbette dışarıda bırakılacak.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "Sağlayıcı hangisi olduğunu söylemeden bir PDF'yi reddetti; bu yüzden en yeni PDF'ler, {names}, bundan sonra bu sohbette dışarıda bırakılacak.",
+  "Language server memory": "Dil sunucusu belleği",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "Bir projenin dil sunucularının birlikte kullanabileceği en fazla bellek. Aşıldığında Pengby en uzun süredir kullanılmayanları durdurur ve gerektiğinde yeniden başlatır.",
+  "No limit": "Sınır yok",
+  "Default ({value})": "Varsayılan ({value})",
+  "This project has its own limit, {value}, set in {file}.": "Bu projenin {file} içinde ayarlanmış kendi sınırı var: {value}.",
+  "Also delete branch “{name}”": "“{name}” dalını da sil",
+  "Every commit on it is on another branch too.": "Üzerindeki her commit başka bir dalda da var.",
+  "Not merged: 1 commit is only on this branch.": "Birleştirilmedi: 1 commit yalnızca bu dalda.",
+  "Not merged: {count} commits are only on this branch.": "Birleştirilmedi: {count} commit yalnızca bu dalda.",
+  "Delete the unmerged branch too?": "Birleştirilmemiş dal da silinsin mi?",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "1 commit yalnızca “{name}” dalında. Dal silinince kaybolur.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "{count} commit yalnızca “{name}” dalında. Dal silinince kaybolurlar.",
+  "Remove both": "İkisini de kaldır",
+  "Worktree removed. Branch “{name}” was kept.": "Çalışma ağacı kaldırıldı. “{name}” dalı korundu.",
+  "Worktree and branch “{name}” removed.": "Çalışma ağacı ve “{name}” dalı kaldırıldı."
 }

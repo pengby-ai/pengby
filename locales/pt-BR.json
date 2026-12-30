@@ -3371,5 +3371,22 @@
   "The server is busy.": "O servidor está ocupado.",
   "The connection closed.": "A conexão foi encerrada.",
   "Pengby is connecting again.": "O Pengby está se conectando de novo.",
-  "Pengby tries again in {wait}.": "O Pengby tenta de novo em {wait}."
+  "Pengby tries again in {wait}.": "O Pengby tenta de novo em {wait}.",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "O provedor recusou um PDF sem dizer qual, então o mais recente, {name}, fica de fora deste chat a partir de agora.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "O provedor recusou um PDF sem dizer qual, então os mais recentes, {names}, ficam de fora deste chat a partir de agora.",
+  "Language server memory": "Memória dos servidores de linguagem",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "O máximo de memória que os servidores de linguagem de um projeto podem usar juntos. Acima disso, o Pengby encerra os que estão há mais tempo sem uso e os inicia de novo quando são necessários.",
+  "No limit": "Sem limite",
+  "Default ({value})": "Padrão ({value})",
+  "This project has its own limit, {value}, set in {file}.": "Este projeto tem um limite próprio, {value}, definido em {file}.",
+  "Also delete branch “{name}”": "Excluir também a branch “{name}”",
+  "Every commit on it is on another branch too.": "Todos os commits dela também estão em outra branch.",
+  "Not merged: 1 commit is only on this branch.": "Sem merge: 1 commit está somente nesta branch.",
+  "Not merged: {count} commits are only on this branch.": "Sem merge: {count} commits estão somente nesta branch.",
+  "Delete the unmerged branch too?": "Excluir também a branch sem merge?",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "1 commit está somente em “{name}”. Ele se perde quando a branch é excluída.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "{count} commits estão somente em “{name}”. Eles se perdem quando a branch é excluída.",
+  "Remove both": "Remover ambos",
+  "Worktree removed. Branch “{name}” was kept.": "Worktree removido. A branch “{name}” foi mantida.",
+  "Worktree and branch “{name}” removed.": "Worktree e branch “{name}” removidos."
 }

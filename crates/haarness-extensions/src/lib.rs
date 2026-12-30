@@ -621,6 +621,15 @@ impl ToolRegistry for CombinedTools {
     fn tool_server(&self, name: &str) -> Option<String> {
         self.inner.tool_server(name)
     }
+    fn instructions_for(
+        &self,
+        files: &[std::path::PathBuf],
+        workspace: &std::path::Path,
+        seen: &mut std::collections::HashSet<std::path::PathBuf>,
+        rules: &haarness_core::PermissionEngine,
+    ) -> Vec<haarness_core::instructions::NestedInstruction> {
+        self.inner.instructions_for(files, workspace, seen, rules)
+    }
     fn starting(&self) -> Option<Pin<Box<dyn Future<Output = ()> + Send>>> {
         let starting = self.inner.starting();
         if self.extensions.definers().is_empty() {

@@ -142,6 +142,7 @@ pub struct WorkspaceResetRequest {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // Independent flags of a wire request.
 pub struct WorkspaceRemoveRequest {
     /// Required acknowledgement that the checkout directory will be removed.
     #[serde(default)]
@@ -149,10 +150,30 @@ pub struct WorkspaceRemoveRequest {
     /// Permit removal when tracked or untracked changes exist.
     #[serde(default)]
     pub discard_changes: bool,
-    /// Delete the worktree branch after removal. Git's safe `-d` check still
-    /// refuses an unmerged branch.
+    /// Delete the worktree branch after removal. A branch with commits that no
+    /// other branch has is kept.
     #[serde(default)]
     pub delete_branch: bool,
+    /// Delete the branch even with commits that no other branch has, which
+    /// are lost. Needs `deleteBranch`; ask the person first.
+    #[serde(default)]
+    pub force_delete_branch: bool,
+}
+
+/// The branch a managed worktree is on now, and what deleting it together
+/// with the worktree would lose.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceBranchResponse {
+    /// None when there is no branch to offer: the checkout is detached, or on
+    /// the repository's main branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Its commits that are on no other local or remote branch. With none,
+    /// removal with `deleteBranch` deletes it; otherwise only
+    /// `forceDeleteBranch` does.
+    #[serde(default)]
+    pub unmerged_commits: u64,
 }
 
 /// Explicitly remove a stale managed-workspace registration after its checkout

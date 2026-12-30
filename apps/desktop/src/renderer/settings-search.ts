@@ -7,6 +7,7 @@ import {
   macOnlyControls,
   macOnlySections,
   selfUpdateControls,
+  serverControls,
   serverSections,
   settingsControls,
   settingsTitles,
@@ -189,6 +190,11 @@ export function createSettingsSearch(
     ...settingsControls
       .filter(([section]) => offered(section))
       .filter(([, title]) => app.state.platform === "darwin" || !macOnlyControls.has(title))
+      .filter(
+        ([, title]) =>
+          !Object.hasOwn(serverControls, title) ||
+          !!app.state.connection?.info.capabilities.includes(serverControls[title]),
+      )
       .filter(([, title]) => app.state.update.method === "restart" || !selfUpdateControls.has(title))
       .map(([section, title, keywords]) => entry(section, title, title, keywords)),
     // "Shortcut: New chat" is one sentence in the catalog, so a language

@@ -896,13 +896,15 @@ fn render_file_diffs(metadata: &serde_json::Value, width: usize, theme: &Theme) 
     rendered
 }
 
-/// Why a provider refused images that later requests leave out.
+/// Why a provider refused images or PDFs that later requests leave out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Refusal {
-    /// It named the image.
+    /// It named the image or PDF.
     Named,
     /// It refused an image without saying which.
     Unsaid,
+    /// It refused a PDF without saying which.
+    UnsaidPdf,
     /// The request had too many images.
     TooMany,
     /// The request was too large for its images.
@@ -918,14 +920,19 @@ impl Refusal {
             } => Self::TooLarge,
             ItemData::MediaOmitted { too_many: true, .. }
             | ItemData::MediaOmitted { oldest: true, .. } => Self::TooMany,
+            ItemData::MediaOmitted {
+                guessed: true,
+                pdf: true,
+                ..
+            } => Self::UnsaidPdf,
             ItemData::MediaOmitted { guessed: true, .. } => Self::Unsaid,
             _ => Self::Named,
         }
     }
 }
 
-/// What the person reads when a provider refused images and later requests
-/// leave them out: the oldest of them, or the newest.
+/// What the person reads when a provider refused images or PDFs and later
+/// requests leave them out: the oldest of them, or the newest.
 fn media_omitted_notice(
     language: crate::locale::Language,
     names: &[String],
@@ -978,6 +985,14 @@ fn media_omitted_notice(
         ),
         (Refusal::Unsaid, _, false) => (
             "The provider refused an image without saying which, so the newest ones, {names}, are left out of this chat from now on.",
+            ("names", list),
+        ),
+        (Refusal::UnsaidPdf, _, true) => (
+            "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.",
+            ("name", list),
+        ),
+        (Refusal::UnsaidPdf, _, false) => (
+            "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.",
             ("names", list),
         ),
     };
@@ -1044,6 +1059,14 @@ mod workflow_tests {
             "The provider refused an image without saying which, so the newest one, d.png, is left out of this chat from now on."
         );
         assert_eq!(
+            notice(&["plan.pdf"], Refusal::UnsaidPdf, false),
+            "The provider refused a PDF without saying which, so the newest one, plan.pdf, is left out of this chat from now on."
+        );
+        assert_eq!(
+            notice(&["a.pdf", "b.pdf"], Refusal::UnsaidPdf, false),
+            "The provider refused a PDF without saying which, so the newest ones, a.pdf, b.pdf, are left out of this chat from now on."
+        );
+        assert_eq!(
             super::media_omitted_notice(
                 crate::locale::Language::German,
                 &names(&["a.png", "b.png"]),
@@ -1053,7 +1076,7 @@ mod workflow_tests {
             "Die Anfrage hatte zu viele Bilder für den Anbieter. Daher bleiben die 2 ältesten Bilder in diesem Chat ab jetzt außen vor."
         );
         // The record's flags, as the server sets them.
-        let record = |guessed, oldest, too_large, too_many| {
+        let refusal = |guessed, oldest, too_large, too_many, pdf| {
             Refusal::of(&haarness_protocol::ItemData::MediaOmitted {
                 fingerprints: Vec::new(),
                 names: Vec::new(),
@@ -1062,13 +1085,19 @@ mod workflow_tests {
                 oldest,
                 too_large,
                 too_many,
+                pdf,
             })
+        };
+        let record = |guessed, oldest, too_large, too_many| {
+            refusal(guessed, oldest, too_large, too_many, false)
         };
         assert_eq!(record(true, false, false, true), Refusal::TooMany);
         assert_eq!(record(false, true, false, true), Refusal::TooMany);
         assert_eq!(record(true, false, true, false), Refusal::TooLarge);
         assert_eq!(record(true, false, false, false), Refusal::Unsaid);
         assert_eq!(record(false, false, false, false), Refusal::Named);
+        assert_eq!(refusal(true, false, false, false, true), Refusal::UnsaidPdf);
+        assert_eq!(refusal(false, false, false, false, true), Refusal::Named);
     }
 
     #[test]

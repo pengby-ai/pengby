@@ -23,6 +23,9 @@ use std::{
 };
 use tokio::io::AsyncWriteExt;
 
+mod cloud;
+mod hidden;
+mod places;
 mod text;
 mod tolerant;
 
@@ -349,10 +352,11 @@ impl NativeToolRegistry {
 }
 
 /// Lazily discovered instruction files: when `read` returns a file inside a
-/// workspace subdirectory, every `AGENTS.md` (and, under Claude Code
-/// compatibility, `CLAUDE.md`-family file) between that directory and the
-/// workspace root that the system prompt does not already carry is appended
-/// to the result, once while the model can see it: in an agent's turn the
+/// workspace subdirectory, or a person's message names one, every `AGENTS.md`
+/// (and, under Claude Code compatibility, `CLAUDE.md`-family and
+/// `.claude/rules` file) between that directory and the workspace root that
+/// the system prompt does not already carry is appended to the result, or
+/// told after the message, once while the model can see it: in an agent's turn the
 /// turn says what is in view, so a file compaction or an undo took out of
 /// the conversation comes back with the next read; elsewhere, once per
 /// thread. Such a file is judged where it really is: one a link leads out of
@@ -389,69 +393,26 @@ impl InstructionDiscovery {
             return;
         }
         let rules = rules();
-        let personal = haarness_core::instructions::personal_folders(
-            haarness_core::global_config_dir().as_deref(),
-            haarness_protocol::home_dir().as_deref(),
-        );
-        let denied = |path: &Path| {
-            rules
-                .as_ref()
-                .is_some_and(|rules| {
-                    rules.evaluate(&format!("read:{}", path.display()))
-                        == haarness_core::PermissionDecision::Deny
-                })
-                .then_some("a read rule denies it")
-        };
-        let mut turn_view;
-        let mut loaded;
-        let seen = if let Some(view) = &in_context {
-            turn_view = view.lock();
-            &mut *turn_view
+        let found = if let Some(view) = &in_context {
+            self.collect(candidates, workspace, &mut view.lock(), rules.as_ref())
         } else {
-            loaded = self.loaded.lock();
-            loaded.entry(thread).or_default()
+            let mut loaded = self.loaded.lock();
+            let seen = loaded.entry(thread).or_default();
+            self.collect(candidates, workspace, seen, rules.as_ref())
         };
+        if found.is_empty() {
+            return;
+        }
         let mut attached = Vec::new();
         let mut resolved = Vec::new();
-        for candidate in candidates {
-            if seen.len() >= NESTED_INSTRUCTION_LIMIT {
-                break;
-            }
-            let key = haarness_core::paths::canonicalize(&candidate)
-                .unwrap_or_else(|_| candidate.clone());
-            if seen.contains(&key) {
-                continue;
-            }
-            seen.insert(key.clone());
-            if let Some(reason) = haarness_core::instructions::nested_left_out(
-                &candidate, workspace, &personal, &denied,
-            ) {
-                if self.left_out.lock().insert(key.clone()) {
-                    tracing::warn!(
-                        path = %candidate.display(),
-                        reason,
-                        "read did not attach an instruction file"
-                    );
-                }
-                continue;
-            }
-            // Read where it really is, the file just judged.
-            let Some(content) = haarness_core::instructions::read_small(&key) else {
-                continue;
-            };
-            if content.contains('\0') || content.trim().is_empty() {
-                continue;
-            }
-            let source = candidate.display().to_string();
+        for file in found {
+            let source = file.source.display().to_string();
             output.text.push_str("\n\n");
             output
                 .text
-                .push_str(&haarness_core::instructions::segment(&source, &content));
+                .push_str(&haarness_core::instructions::segment(&source, &file.text));
             attached.push(source);
-            resolved.push(key.display().to_string());
-        }
-        if attached.is_empty() {
-            return;
+            resolved.push(file.resolved.display().to_string());
         }
         // With the files they resolve to, as `seen` keys them, so a later
         // round tells what is in view without touching the disk.
@@ -462,6 +423,66 @@ impl InstructionDiscovery {
             }
             None => output.metadata = json!({ "loaded": attached, "loadedResolved": resolved }),
         }
+    }
+
+    /// The `candidates` that are not in `seen` yet and may be told, which
+    /// `seen` then holds, with what they say.
+    fn collect(
+        &self,
+        candidates: Vec<PathBuf>,
+        workspace: &Path,
+        seen: &mut std::collections::HashSet<PathBuf>,
+        rules: Option<&haarness_core::PermissionEngine>,
+    ) -> Vec<haarness_core::instructions::NestedInstruction> {
+        let personal = haarness_core::instructions::personal_folders(
+            haarness_core::global_config_dir().as_deref(),
+            haarness_protocol::home_dir().as_deref(),
+        );
+        let denied = |path: &Path| {
+            rules
+                .is_some_and(|rules| {
+                    rules.evaluate(&format!("read:{}", path.display()))
+                        == haarness_core::PermissionDecision::Deny
+                })
+                .then_some("a read rule denies it")
+        };
+        let mut found = Vec::new();
+        for candidate in candidates {
+            if seen.len() >= NESTED_INSTRUCTION_LIMIT {
+                break;
+            }
+            let key = haarness_core::paths::canonicalize(&candidate)
+                .unwrap_or_else(|_| candidate.clone());
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            if let Some(reason) = haarness_core::instructions::nested_left_out(
+                &candidate, workspace, &personal, &denied,
+            ) {
+                if self.left_out.lock().insert(key) {
+                    tracing::warn!(
+                        path = %candidate.display(),
+                        reason,
+                        "an instruction file of a folder was not told to the model"
+                    );
+                }
+                continue;
+            }
+            // Read where it really is, the file just judged.
+            let Some(content) = haarness_core::instructions::read_small(&key) else {
+                continue;
+            };
+            let text = haarness_core::instructions::rules::body(&candidate, &content);
+            if text.contains('\0') || text.trim().is_empty() {
+                continue;
+            }
+            found.push(haarness_core::instructions::NestedInstruction {
+                text: text.to_owned(),
+                source: candidate,
+                resolved: key,
+            });
+        }
+        found
     }
 }
 
@@ -2572,6 +2593,28 @@ impl ToolRegistry for NativeToolRegistry {
     fn starting(&self) -> Option<futures::future::BoxFuture<'static, ()>> {
         self.mcp.as_ref()?.starting()
     }
+    fn instructions_for(
+        &self,
+        files: &[PathBuf],
+        workspace: &Path,
+        seen: &mut std::collections::HashSet<PathBuf>,
+        rules: &haarness_core::PermissionEngine,
+    ) -> Vec<haarness_core::instructions::NestedInstruction> {
+        let claude = self
+            .instructions
+            .claude
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let mut candidates = Vec::new();
+        for file in files {
+            for candidate in haarness_core::instructions::nested(file, workspace, claude) {
+                if !candidates.contains(&candidate) {
+                    candidates.push(candidate);
+                }
+            }
+        }
+        self.instructions
+            .collect(candidates, workspace, seen, Some(rules))
+    }
     fn list(&self) -> Vec<ToolDefinition> {
         self.listed(|tool| tool.offered())
     }
@@ -3841,10 +3884,19 @@ impl Tool for BuiltinTool {
                 {
                     return read_folder(string(&args, "path")?, &path, &context).await;
                 }
+                cloud::arrived_for(&path, string(&args, "path")?, &context.cancel).await?;
                 if haarness_core::attachments::is_image_source(&path.to_string_lossy()) {
                     return read_image(&path, context.execution.media_max_bytes).await;
                 }
-                if let Some(mime) = workflow_media_mime(&path) {
+                let mime = workflow_media_mime(&path);
+                // A PDF is known by its first bytes: sent as one, anything
+                // else would fail every later request of the chat.
+                let mislabelled = mime == Some("application/pdf")
+                    && tokio::fs::metadata(&path)
+                        .await
+                        .is_ok_and(|metadata| metadata.is_file())
+                    && !holds_pdf(&path).await?;
+                if let Some(mime) = mime.filter(|_| !mislabelled) {
                     let metadata = tokio::fs::metadata(&path).await.map_err(tool_error)?;
                     if !metadata.is_file() {
                         return Err(CoreError::Tool(format!(
@@ -3893,6 +3945,11 @@ impl Tool for BuiltinTool {
                     () = context.cancel.cancelled() => return Err(CoreError::Cancelled),
                     read = read => read.map_err(tool_error)??,
                 });
+                if mislabelled {
+                    output.text.push_str(
+                        "\n\n(this file is named as a PDF but holds the text above and no PDF)",
+                    );
+                }
                 let in_context = context
                     .invoker
                     .as_ref()
@@ -4130,7 +4187,11 @@ impl Tool for BuiltinTool {
                 let new_contents = string(&args, "content")?;
                 let path = resolve_new(requested_path, &context)?;
                 text::refuse_special(&path, requested_path).await?;
+                cloud::arrived_for(&path, requested_path, &context.cancel).await?;
                 let existing = existing_diff_body(&path).await;
+                if let ExistingDiffBody::Text(before) = &existing {
+                    hidden::keep(requested_path, before, new_contents)?;
+                }
                 let made = context.execution.root_thread.map(|root| {
                     (
                         root,
@@ -4194,11 +4255,19 @@ impl Tool for BuiltinTool {
                             .into(),
                     ));
                 }
+                hidden::refuse_quoted(requested_path, &text, before, "old")?;
                 let (spelled_before, spelled_after) = text::crlf_edit(&text, before, after);
-                let count = text.matches(spelled_before.as_ref()).count();
+                let starts: Vec<usize> = text
+                    .match_indices(spelled_before.as_ref())
+                    .map(|(start, _)| start)
+                    .collect();
                 let mut read_as = None;
-                let updated = match count {
-                    1 => text.replacen(spelled_before.as_ref(), spelled_after.as_ref(), 1),
+                let updated = match starts.len() {
+                    1 => {
+                        let place = starts[0]..starts[0] + spelled_before.len();
+                        places::refuse_cut(&text, before, [&place], "old", requested_path)?;
+                        text.replacen(spelled_before.as_ref(), spelled_after.as_ref(), 1)
+                    }
                     // A file of mixed line ends, which no one spelling of old meets.
                     0 => match text::any_line_ends(&text, before, after).as_slice() {
                         [(range, replacement)] => {
@@ -4213,23 +4282,25 @@ impl Tool for BuiltinTool {
                             updated
                         }
                         found => {
+                            let starts = found.iter().map(|(place, _)| place.start);
                             return Err(CoreError::Tool(not_one_match(
                                 requested_path,
-                                found.len(),
+                                &places::lines_of(&text, starts),
                                 None,
                                 None,
                             )));
                         }
                     },
-                    count => {
+                    _ => {
                         return Err(CoreError::Tool(not_one_match(
                             requested_path,
-                            count,
+                            &places::lines_of(&text, starts),
                             None,
                             None,
                         )));
                     }
                 };
+                hidden::keep(requested_path, &text, &updated)?;
                 text::write_regular(&path, spelling.encode(&updated))
                     .await
                     .map_err(|error| io_error(requested_path, &path, &error))?;
@@ -4267,22 +4338,30 @@ impl Tool for BuiltinTool {
                             index + 1
                         )));
                     }
+                    let which = which_old(Some(index + 1));
+                    hidden::refuse_quoted(requested_path, &updated, before, &which)?;
                     let (spelled_before, spelled_after) = text::crlf_edit(&updated, before, after);
                     let (spelled_before, spelled_after) =
                         (spelled_before.as_ref(), spelled_after.as_ref());
-                    let count = updated.matches(spelled_before).count();
+                    let written: Vec<std::ops::Range<usize>> = updated
+                        .match_indices(spelled_before)
+                        .map(|(start, found)| start..start + found.len())
+                        .collect();
                     let replace_all = edit
                         .get("replaceAll")
                         .and_then(Value::as_bool)
                         .unwrap_or(false);
                     // A file of mixed line ends, which no one spelling of old meets.
-                    let mixed = if count == 0 {
+                    let mixed = if written.is_empty() {
                         text::any_line_ends(&updated, before, after)
                     } else {
                         Vec::new()
                     };
-                    let found = if count == 0 { mixed.len() } else { count };
-                    if found == 0 {
+                    let found: Vec<&std::ops::Range<usize>> = written
+                        .iter()
+                        .chain(mixed.iter().map(|(place, _)| place))
+                        .collect();
+                    if found.is_empty() {
                         let (respelled, reading) = tolerant_edit(
                             &updated,
                             before,
@@ -4295,14 +4374,16 @@ impl Tool for BuiltinTool {
                         read_as = read_as.or(Some(reading));
                         continue;
                     }
-                    if !replace_all && found != 1 {
+                    if !replace_all && found.len() != 1 {
+                        let starts = found.iter().map(|place| place.start);
                         return Err(CoreError::Tool(not_one_match(
                             requested_path,
-                            found,
+                            &places::lines_of(&updated, starts),
                             Some(index + 1),
                             None,
                         )));
                     }
+                    places::refuse_cut(&updated, before, found, &which, requested_path)?;
                     updated = if !mixed.is_empty() {
                         let mut respelled = updated.clone();
                         for (range, replacement) in mixed.iter().rev() {
@@ -4315,6 +4396,7 @@ impl Tool for BuiltinTool {
                         updated.replacen(spelled_before, spelled_after, 1)
                     };
                 }
+                hidden::keep(requested_path, &original, &updated)?;
                 text::write_regular(&path, spelling.encode(&updated))
                     .await
                     .map_err(|error| io_error(requested_path, &path, &error))?;
@@ -4826,6 +4908,9 @@ async fn plan_patch(
                     text::refuse_special(&resolved, &path).await?;
                 }
                 let existing = planned_body(&planned, &resolved).await;
+                if let ExistingDiffBody::Text(before) = &existing {
+                    hidden::keep(&path, before, &content)?;
+                }
                 push_tool_diff(
                     &mut plan.diffs,
                     replacement_diff(&path, existing, &content),
@@ -4873,6 +4958,7 @@ async fn plan_patch(
                 };
                 let updated = haarness_core::patch::apply_hunks(&text, &hunks)
                     .map_err(|error| CoreError::Tool(format!("{path}: {error}")))?;
+                hidden::keep(&path, &text, &updated)?;
                 if let Some(target) = move_to {
                     // The move takes the source's entry away: a link goes,
                     // not the file it leads to. A file the patch adds earlier
@@ -5107,6 +5193,9 @@ pub(crate) fn io_error(named: &str, path: &Path, error: &std::io::Error) -> Core
     if matches!(error.get_ref(), Some(inner) if inner.is::<text::NotRegular>()) {
         return text::not_regular(named);
     }
+    if matches!(error.get_ref(), Some(inner) if inner.is::<cloud::NotArrived>()) {
+        return cloud::not_arrived(named);
+    }
     match error.kind() {
         std::io::ErrorKind::NotFound => CoreError::Tool(missing_path(named, path)),
         std::io::ErrorKind::PermissionDenied => CoreError::Tool(format!(
@@ -5136,16 +5225,24 @@ fn tolerant_edit(
     number: Option<usize>,
 ) -> CoreResult<(String, tolerant::Reading)> {
     let Some(found) = tolerant::find(text, old, new) else {
-        return Err(CoreError::Tool(not_one_match(named, 0, number, None)));
+        return Err(CoreError::Tool(not_one_match(named, &[], number, None)));
     };
     if !replace_all && found.places.len() != 1 {
+        let starts = found.places.iter().map(|(place, _)| place.start);
         return Err(CoreError::Tool(not_one_match(
             named,
-            found.places.len(),
+            &places::lines_of(text, starts),
             number,
             Some(found.reading),
         )));
     }
+    places::refuse_cut(
+        text,
+        old,
+        found.places.iter().map(|(place, _)| place),
+        &which_old(number),
+        named,
+    )?;
     let mut updated = text.to_owned();
     for (range, replacement) in found.places.iter().rev() {
         updated.replace_range(range.clone(), replacement);
@@ -5164,21 +5261,37 @@ fn read_as_note(reading: Option<tolerant::Reading>) -> String {
     })
 }
 
+/// How a refusal calls the `old` of an `edit`, or of edit `number` of a
+/// `multiedit`.
+fn which_old(number: Option<usize>) -> String {
+    number.map_or_else(|| "old".to_owned(), |number| format!("edit {number}'s old"))
+}
+
 /// Why an `edit` (or edit `number` of a `multiedit`) of `named` changed
-/// nothing: `old` is found `count` times, not once, and how to retry.
-/// `read_as`: old was not there as written, and that reading found it
-/// `count` times.
+/// nothing: `old` is found on each of `lines` (one entry a match), not once,
+/// and how to retry. `read_as`: old was not there as written, and that
+/// reading found it there.
 fn not_one_match(
     named: &str,
-    count: usize,
+    lines: &[usize],
     number: Option<usize>,
     read_as: Option<tolerant::Reading>,
 ) -> String {
-    let which = number.map_or_else(|| "old".to_owned(), |number| format!("edit {number}'s old"));
+    let which = which_old(number);
     let unchanged = "nothing was changed";
+    let count = lines.len();
+    // A later edit of a multiedit meets the text the ones before it left,
+    // which no read has shown.
+    let at = match number {
+        Some(2..) => format!(
+            "{} (counted after the edits before it)",
+            places::at_lines(lines)
+        ),
+        _ => places::at_lines(lines),
+    };
     if let Some(reading) = read_as {
         return format!(
-            "{which} is not in {named} as written, and {} it occurs {count} times; {unchanged}. Read the file again and copy the text of the one place to change exactly, with enough lines around it to name one",
+            "{which} is not in {named} as written, and {} it occurs {count} times, {at}; {unchanged}. Read the file again and copy the text of the one place to change exactly, with enough lines around it to name one",
             reading.words()
         );
     }
@@ -5190,11 +5303,11 @@ fn not_one_match(
         // Said of this edit: Qwen2.5 Coder, told to "set replaceAll", set it
         // on another edit and sent the same call three times.
         format!(
-            "{which} occurs {count} times in {named}; {unchanged}. Add the lines around the place to change so old names one, or give edit {number} \"replaceAll\": true to change every one"
+            "{which} occurs {count} times in {named}, {at}; {unchanged}. Add the lines around the place to change so old names one, or give edit {number} \"replaceAll\": true to change every one"
         )
     } else {
         format!(
-            "{which} occurs {count} times in {named}; {unchanged}. Add the lines around the place to change so old names one, or use multiedit with replaceAll to change every one"
+            "{which} occurs {count} times in {named}, {at}; {unchanged}. Add the lines around the place to change so old names one, or use multiedit with replaceAll to change every one"
         )
     }
 }
@@ -5993,6 +6106,41 @@ fn usize_value(value: &Value, key: &str) -> Option<usize> {
         .get(key)
         .and_then(Value::as_u64)
         .and_then(|value| usize::try_from(value).ok())
+}
+
+/// Whether the file called a PDF at `path` holds one. One that holds text
+/// instead (an error page saved under the name, a Git LFS pointer) does not,
+/// and is worth reading as that; anything else is refused.
+async fn holds_pdf(path: &Path) -> CoreResult<bool> {
+    use haarness_core::attachments::{PDF_HEADER_WINDOW, read_at_most, starts_like_pdf};
+    let file = path.to_path_buf();
+    let head = tokio::task::spawn_blocking(move || read_at_most(&file, PDF_HEADER_WINDOW))
+        .await
+        .map_err(tool_error)?
+        .map_err(tool_error)?;
+    if starts_like_pdf(&head) {
+        return Ok(true);
+    }
+    // The window may end inside a character.
+    let text = match std::str::from_utf8(&head) {
+        Ok(text) => Some(text),
+        Err(error) if error.error_len().is_none() => {
+            std::str::from_utf8(&head[..error.valid_up_to()]).ok()
+        }
+        Err(_) => None,
+    };
+    if text.is_some_and(|text| !text.trim().is_empty() && !text.contains('\0')) {
+        return Ok(false);
+    }
+    Err(CoreError::Tool(format!(
+        "{} is named as a PDF but {}; it may be damaged or cut short, so ask the person for a good copy",
+        path.display(),
+        if head.is_empty() {
+            "is empty"
+        } else {
+            "does not hold one (it has no %PDF- header)"
+        }
+    )))
 }
 
 /// An image file as the model sees it. One every provider reads stays a path
@@ -7708,6 +7856,65 @@ mod tests {
             Path::new(loaded[0].as_str().unwrap()).ends_with("crates/api/CLAUDE.md"),
             "nearest first"
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn rules_scoped_to_paths_come_with_the_files_they_match() {
+        let root =
+            std::env::temp_dir().join(format!("haarness-read-rules-{}", uuid::Uuid::now_v7()));
+        for (file, text) in [
+            (".claude/rules/all.md", "GENERAL_ROOT_RULE"),
+            (
+                ".claude/rules/rust.md",
+                "---\npaths: [\"api/**/*.rs\"]\n---\nROOT_RUST_RULE",
+            ),
+            ("api/.claude/rules/log.md", "API_RULE"),
+            (
+                "api/.claude/rules/bad.md",
+                "---\npaths: {a: 1}\n---\nBAD_RULE",
+            ),
+            ("api/src/lib.rs", "fn api() {}"),
+            ("api/notes.txt", "notes"),
+        ] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let workspace = haarness_core::paths::canonicalize(&root).unwrap();
+        let read = |claude: bool, path: &'static str| {
+            let registry =
+                NativeToolRegistry::new(workspace.clone()).with_claude_instructions(claude);
+            let context = tool_context(&workspace);
+            async move {
+                registry
+                    .get("read")
+                    .unwrap()
+                    .execute(json!({ "path": path }), context)
+                    .await
+                    .unwrap()
+                    .text
+            }
+        };
+        let rust = read(true, "api/src/lib.rs").await;
+        assert!(
+            rust.contains("API_RULE") && rust.contains("ROOT_RUST_RULE"),
+            "{rust}"
+        );
+        assert!(!rust.contains("paths:"), "{rust}");
+        assert!(
+            !rust.contains("GENERAL_ROOT_RULE"),
+            "that one is in the system prompt: {rust}"
+        );
+        let notes = read(true, "api/notes.txt").await;
+        assert!(
+            notes.contains("API_RULE") && !notes.contains("ROOT_RUST_RULE"),
+            "{notes}"
+        );
+        for text in [rust, notes] {
+            assert!(!text.contains("BAD_RULE"), "{text}");
+        }
+        assert!(!read(false, "api/src/lib.rs").await.contains("_RULE"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -13086,6 +13293,146 @@ export default workflow({
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[tokio::test]
+    async fn an_ambiguous_edit_names_the_lines_of_every_match() {
+        let (root, file) = read_fixture("a.py", b"x = 1\ny = 2\nx = 1\n\n  x = 1\n");
+        let refused = |tool: &'static str, args: Value| {
+            let root = root.clone();
+            async move { edit_in(&root, tool, args).await.unwrap_err().to_string() }
+        };
+        let exact = refused("edit", json!({"path":"a.py","old":"x = 1","new":"x = 3"})).await;
+        assert!(
+            exact.contains("old occurs 3 times in a.py, at lines 1, 3, 5; nothing was changed"),
+            "{exact}"
+        );
+        // Found only by a tolerant reading.
+        let tolerant = refused(
+            "edit",
+            json!({"path":"a.py","old":"   x = 1   ","new":"x = 3"}),
+        )
+        .await;
+        assert!(
+            tolerant.contains("not in a.py as written")
+                && tolerant.contains("3 times, at lines 1, 3, 5;"),
+            "{tolerant}"
+        );
+        // A later edit counts in the text the ones before it leave.
+        let later = refused(
+            "multiedit",
+            json!({"path":"a.py","edits":[
+                {"old":"y = 2\n","new":"y = 2\nz = 3\n"},
+                {"old":"x = 1","new":"x = 3"}
+            ]}),
+        )
+        .await;
+        assert!(
+            later.contains("edit 2's old occurs 3 times in a.py, at lines 1, 4, 6 (counted after the edits before it); nothing was changed"),
+            "{later}"
+        );
+        let many = "same\n".repeat(25);
+        std::fs::write(&file, &many).unwrap();
+        let capped = refused("edit", json!({"path":"a.py","old":"same","new":"other"})).await;
+        assert!(
+            capped.contains(
+                "occurs 25 times in a.py, at lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 15 more;"
+            ),
+            "{capped}"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), many);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_edit_never_cuts_a_number_or_an_accented_word_in_two() {
+        let body = "port = 8080\nnom = \"café\"\nid = 7\nids = [71, 7]\n";
+        let (root, file) = read_fixture("app.toml", body.as_bytes());
+        for (tool, args, words) in [
+            (
+                "edit",
+                json!({"path":"app.toml","old":"port = 80","new":"port = 90"}),
+                "old ends inside the number 8080 on line 1 of app.toml",
+            ),
+            (
+                "edit",
+                json!({"path":"app.toml","old":"caf","new":"th"}),
+                "old ends inside the word café on line 2 of app.toml",
+            ),
+            (
+                "multiedit",
+                json!({"path":"app.toml","edits":[
+                    {"old":"nom","new":"name"},
+                    {"old":"7","new":"9","replaceAll":true}
+                ]}),
+                "edit 2's old ends inside the number 71 on line 4 of app.toml",
+            ),
+        ] {
+            let refused = edit_in(&root, tool, args).await.unwrap_err().to_string();
+            assert!(
+                refused.contains(words) && refused.contains("nothing was changed"),
+                "{refused}"
+            );
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), body);
+        }
+        // With the whole of it, the same edits go through.
+        edit_in(
+            &root,
+            "multiedit",
+            json!({"path":"app.toml","edits":[
+                {"old":"8080","new":"9090"},
+                {"old":"café","new":"thé"}
+            ]}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "port = 9090\nnom = \"thé\"\nid = 7\nids = [71, 7]\n"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn read_takes_a_file_named_pdf_for_what_it_holds() {
+        let (root, _) = read_fixture("good.pdf", b"\n%PDF-1.7\n...");
+        std::fs::write(root.join("page.pdf"), "<html>Not found</html>\n").unwrap();
+        std::fs::write(root.join("cut.pdf"), [0x25_u8, 0x50, 0, 0xff, 0xfe]).unwrap();
+        std::fs::write(root.join("empty.pdf"), b"").unwrap();
+        let good = read_text_of(&root, json!({"path":"good.pdf"}))
+            .await
+            .unwrap();
+        assert!(
+            good.text.starts_with("PDF read successfully:"),
+            "{}",
+            good.text
+        );
+        assert_eq!(good.metadata["attachments"].as_array().unwrap().len(), 1);
+        let page = read_text_of(&root, json!({"path":"page.pdf"}))
+            .await
+            .unwrap();
+        assert!(
+            page.text.starts_with("<html>Not found</html>")
+                && page.text.contains("the text above and no PDF"),
+            "{}",
+            page.text
+        );
+        assert!(
+            page.metadata.get("attachments").is_none(),
+            "{}",
+            page.metadata
+        );
+        for (name, why) in [
+            ("cut.pdf", "does not hold one (it has no %PDF- header)"),
+            ("empty.pdf", "is named as a PDF but is empty"),
+        ] {
+            let refused = read_text_of(&root, json!({ "path": name }))
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(refused.contains(why), "{refused}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// Told to "set replaceAll", Qwen2.5 Coder set it on the other edit and
     /// sent the same call three times: the words name the edit.
     #[tokio::test]
@@ -13104,7 +13451,7 @@ export default workflow({
         .to_string();
         assert!(
             refused.contains(
-                "edit 1's old occurs 2 times in rates.py; nothing was changed. Add the lines around the place to change so old names one, or give edit 1 \"replaceAll\": true to change every one"
+                "edit 1's old occurs 2 times in rates.py, at lines 1, 2; nothing was changed. Add the lines around the place to change so old names one, or give edit 1 \"replaceAll\": true to change every one"
             ),
             "{refused}"
         );
@@ -13332,7 +13679,7 @@ export default workflow({
         assert!(
             ambiguous
                 .to_string()
-                .contains("old occurs 2 times in main.c"),
+                .contains("old occurs 2 times in main.c, at lines 1, 3; nothing was changed"),
             "{ambiguous}"
         );
         // A file mostly of LF line ends: an old across its one CRLF break
@@ -14976,7 +15323,8 @@ mod webfetch_tests {
         let workspace =
             std::env::temp_dir().join(format!("haarness-budget-parity-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&workspace).unwrap();
-        let file = std::fs::File::create(workspace.join("large.pdf")).unwrap();
+        let mut file = std::fs::File::create(workspace.join("large.pdf")).unwrap();
+        std::io::Write::write_all(&mut file, b"%PDF-1.7\n").unwrap();
         file.set_len(11 * 1024 * 1024).unwrap();
         let registry = NativeToolRegistry::new(workspace.clone());
         let mut context = composite_context(&workspace);

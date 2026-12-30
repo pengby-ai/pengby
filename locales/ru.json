@@ -3371,5 +3371,22 @@
   "The server is busy.": "Сервер занят.",
   "The connection closed.": "Соединение закрылось.",
   "Pengby is connecting again.": "Pengby подключается снова.",
-  "Pengby tries again in {wait}.": "Pengby повторит попытку через {wait}."
+  "Pengby tries again in {wait}.": "Pengby повторит попытку через {wait}.",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "Провайдер отклонил PDF, не указав какой, поэтому теперь самый новый, {name}, не отправляется в этом чате.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "Провайдер отклонил PDF, не указав какой, поэтому теперь самые новые ({names}) не отправляются в этом чате.",
+  "Language server memory": "Память языковых серверов",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "Сколько памяти языковые серверы проекта могут занимать вместе. При превышении Pengby останавливает те, что дольше всех не использовались, и запускает их снова, когда они понадобятся.",
+  "No limit": "Без ограничения",
+  "Default ({value})": "По умолчанию ({value})",
+  "This project has its own limit, {value}, set in {file}.": "У этого проекта собственное ограничение, {value}, заданное в {file}.",
+  "Also delete branch “{name}”": "Удалить и ветку «{name}»",
+  "Every commit on it is on another branch too.": "Все её коммиты есть и в другой ветке.",
+  "Not merged: 1 commit is only on this branch.": "Не слита: 1 коммит есть только в этой ветке.",
+  "Not merged: {count} commits are only on this branch.": "Не слита: коммитов только в этой ветке: {count}.",
+  "Delete the unmerged branch too?": "Удалить и неслитую ветку?",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "1 коммит есть только в «{name}». При удалении ветки он будет потерян.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "Коммитов только в «{name}»: {count}. При удалении ветки они будут потеряны.",
+  "Remove both": "Удалить оба",
+  "Worktree removed. Branch “{name}” was kept.": "Рабочее дерево удалено. Ветка «{name}» сохранена.",
+  "Worktree and branch “{name}” removed.": "Рабочее дерево и ветка «{name}» удалены."
 }

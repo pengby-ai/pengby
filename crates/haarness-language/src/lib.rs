@@ -5,25 +5,39 @@
 //! matching file starts at most one process for that configured server. A
 //! missing or broken optional server never makes a successful file edit fail.
 
+mod memory;
+
 use futures::future::join_all;
+use memory::{Doing, Tenant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
-use std::sync::RwLock as SyncRwLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as SyncMutex, OnceLock, RwLock as SyncRwLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{Mutex, Notify, RwLock, oneshot};
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 const DEFAULT_DIAGNOSTIC_TIMEOUT_MS: u64 = 2_000;
 const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 10_000;
 const MAX_MESSAGE_BYTES: usize = 16 * 1_024 * 1_024;
 const MAX_DIAGNOSTICS: usize = 100;
+/// What all running language servers of a workspace may hold together, unless
+/// the configuration says otherwise.
+pub const DEFAULT_MAX_MEMORY_MB: u64 = 2_048;
+/// How long a server may take to read what it is sent before it counts as
+/// hung and is stopped.
+const WRITE_WITHIN: Duration = Duration::from_secs(10);
+/// After a server's process has ended, how long its last words are read: a
+/// process it left behind may hold its output open for as long as that runs.
+const LAST_WORDS: Duration = Duration::from_millis(200);
+/// A call that has waited this long on a server that says nothing waits in
+/// vain, unless the server's own timeouts allow it longer.
+const STUCK_AFTER: Duration = Duration::from_secs(30);
 
 fn true_value() -> bool {
     true
@@ -52,6 +66,44 @@ pub struct LspConfig {
     /// Idle clients are stopped and restarted on demand.
     pub idle_timeout_ms: u64,
     pub max_clients: usize,
+    /// The memory, in MiB, all running servers may hold together with what
+    /// they started ([`DEFAULT_MAX_MEMORY_MB`] when unset); `0` sets no
+    /// limit. Above it the servers unused longest are stopped.
+    #[serde(alias = "maxMemoryMb")]
+    pub max_memory_mb: Option<u64>,
+    /// How often running servers are looked at: whether they fit in the
+    /// memory limit and have been idle too long.
+    pub watch_interval_ms: u64,
+}
+
+impl LspConfig {
+    /// The memory limit in effect, in KiB; none when it is turned off.
+    fn memory_limit_kib(&self) -> Option<u64> {
+        match self.max_memory_mb.unwrap_or(DEFAULT_MAX_MEMORY_MB) {
+            0 => None,
+            mib => Some(mib.saturating_mul(1_024)),
+        }
+    }
+
+    fn watch_interval(&self) -> Duration {
+        Duration::from_millis(
+            self.watch_interval_ms
+                .min(self.idle_timeout_ms / 2)
+                .clamp(10, 60_000),
+        )
+    }
+
+    /// How long a call may wait on `server` in silence before the server
+    /// counts as stuck: past every timeout that would have ended the wait.
+    fn stuck_after(&self, server: &LspServerConfig) -> Duration {
+        let request = server.request_timeout_ms.unwrap_or(self.request_timeout_ms);
+        let diagnostics = server
+            .diagnostic_timeout_ms
+            .unwrap_or(self.diagnostic_timeout_ms);
+        Duration::from_millis(request.max(diagnostics))
+            .saturating_add(Duration::from_secs(5))
+            .max(STUCK_AFTER)
+    }
 }
 
 impl Default for LspConfig {
@@ -64,6 +116,8 @@ impl Default for LspConfig {
             servers: BTreeMap::new(),
             idle_timeout_ms: 600_000,
             max_clients: 6,
+            max_memory_mb: None,
+            watch_interval_ms: 30_000,
         }
     }
 }
@@ -614,7 +668,8 @@ impl LanguageService {
                     &self.workspace,
                 );
             let status = match &client {
-                Some(client) => client.status.read().await.clone(),
+                Some(client) if client.usable() => "running".into(),
+                Some(_) => "stopped".into(),
                 None if missing => "missing".into(),
                 None if slot.error.read().await.is_some() => "error".into(),
                 None => "idle".into(),
@@ -690,27 +745,11 @@ impl LanguageService {
             return Err("language service is shutting down".into());
         }
         if !state.sweeping.swap(true, Ordering::SeqCst) {
-            let weak = Arc::downgrade(state);
-            let interval = Duration::from_millis((state.lsp.idle_timeout_ms / 2).clamp(10, 60_000));
-            tokio::spawn(async move {
-                loop {
-                    tokio::time::sleep(interval).await;
-                    let Some(state) = weak.upgrade() else {
-                        break;
-                    };
-                    let _lifecycle = state.lifecycle.lock().await;
-                    if state.closed.load(Ordering::SeqCst) {
-                        break;
-                    }
-                    reap(&state, false).await;
-                }
-            });
+            tokio::spawn(watch(Arc::downgrade(state), state.lsp.watch_interval()));
         }
-        let mut current = slot.clients.lock().await;
-        if let Some(client) = current.get(root)
-            && client.status.read().await.as_str() == "running"
-        {
-            return Ok(Lease::new(Arc::clone(client)).await);
+        let running = slot.clients.lock().await.get(root).cloned();
+        if let Some(client) = running.filter(|client| client.usable()) {
+            return Ok(Lease::new(client).await);
         }
         if slot.config.command.is_empty() {
             return Err("server command is empty".into());
@@ -726,16 +765,24 @@ impl LanguageService {
                     .unwrap_or_else(|| "server launch is in retry backoff".into()));
             }
         }
-        drop(current);
-        reap(state, true).await;
-        let mut count = 0;
-        for slot in state.servers.values() {
-            count += slot.clients.lock().await.len();
-        }
-        if count >= state.lsp.max_clients.max(1) {
+        // Said at once: measuring takes a while and would change nothing.
+        if all_at_work(state).await {
             return Err("language server capacity is busy".into());
         }
-        current = slot.clients.lock().await;
+        let held = measure(state).await;
+        let left = reap(state, true, &held).await;
+        if left.clients >= state.lsp.max_clients.max(1) {
+            return Err("language server capacity is busy".into());
+        }
+        if let Some(limit) = state.lsp.memory_limit_kib()
+            && left.kib > limit
+        {
+            return Err(format!(
+                "the language servers at work hold {} MB, more than their {} MB limit (lsp.max_memory_mb), so no other starts yet",
+                left.kib / 1_024,
+                limit / 1_024
+            ));
+        }
         match Client::spawn(
             id.to_owned(),
             slot.config.clone(),
@@ -751,7 +798,11 @@ impl LanguageService {
             Ok(client) => {
                 *slot.error.write().await = None;
                 *slot.retry_after.lock().await = None;
-                current.insert(root.to_path_buf(), Arc::clone(&client));
+                slot.clients
+                    .lock()
+                    .await
+                    .insert(root.to_path_buf(), Arc::clone(&client));
+                forget_when_gone(state, slot, root, &client);
                 Ok(Lease::new(client).await)
             }
             Err(error) => {
@@ -923,16 +974,118 @@ async fn shutdown_language_state(state: &LanguageState) {
     }
 }
 
-// A lease covers touch + all requests in one operation, including diagnostic waits.
+/// Takes a server that ended by itself out of its slot at once, so nothing
+/// waits on it or counts it as running, and keeps what to say of it until it
+/// is started again. One that was stopped on purpose is out already.
+fn forget_when_gone(
+    state: &Arc<LanguageState>,
+    slot: &Arc<ServerSlot>,
+    root: &Path,
+    client: &Arc<Client>,
+) {
+    let state = Arc::downgrade(state);
+    let slot = Arc::downgrade(slot);
+    let root = root.to_path_buf();
+    let gone = client.gone.clone();
+    let client = Arc::downgrade(client);
+    tokio::spawn(async move {
+        gone.cancelled().await;
+        let (Some(state), Some(slot), Some(client)) =
+            (state.upgrade(), slot.upgrade(), client.upgrade())
+        else {
+            return;
+        };
+        if state.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        let mut clients = slot.clients.lock().await;
+        if clients
+            .get(&root)
+            .is_some_and(|current| Arc::ptr_eq(current, &client))
+        {
+            clients.remove(&root);
+            let ended = client.ended_message();
+            tracing::warn!(server = client.id, %ended, "language server ended unexpectedly");
+            *slot.error.write().await = Some(ended);
+        }
+    });
+}
+
+/// Looks at the running servers every `interval` until the service closes.
+async fn watch(state: Weak<LanguageState>, interval: Duration) {
+    loop {
+        tokio::time::sleep(interval).await;
+        let Some(state) = state.upgrade() else {
+            break;
+        };
+        if state.closed.load(Ordering::SeqCst) {
+            break;
+        }
+        // Before the lifecycle lock: a slow process table holds up no call.
+        let held = measure(&state).await;
+        let _lifecycle = state.lifecycle.lock().await;
+        if state.closed.load(Ordering::SeqCst) {
+            break;
+        }
+        reap(&state, false, &held).await;
+    }
+}
+
+/// Whether as many servers as may run are all answering calls, so that none
+/// can make room for another.
+async fn all_at_work(state: &LanguageState) -> bool {
+    let mut at_work = 0;
+    for slot in state.servers.values() {
+        let clients = slot.clients.lock().await;
+        for client in clients.values().filter(|client| client.usable()) {
+            if client.activity.try_write().is_ok()
+                || client.silent_for() >= state.lsp.stuck_after(&slot.config)
+            {
+                return false;
+            }
+            at_work += 1;
+        }
+    }
+    at_work >= state.lsp.max_clients.max(1)
+}
+
+/// The memory, in KiB, each running server holds, by its process id. Empty
+/// without a limit, without a server, or when it cannot be measured.
+async fn measure(state: &LanguageState) -> HashMap<u32, u64> {
+    if state.lsp.memory_limit_kib().is_none() {
+        return HashMap::new();
+    }
+    let mut leaders = Vec::new();
+    for slot in state.servers.values() {
+        let clients = slot.clients.lock().await;
+        leaders.extend(
+            clients
+                .values()
+                .filter(|client| client.usable())
+                .map(|client| client.leader),
+        );
+    }
+    memory::held_by(&leaders).await.unwrap_or_else(|| {
+        tracing::debug!("could not measure the language servers' memory");
+        HashMap::new()
+    })
+}
+
+/// A lease covers a touch and every request of one operation, including the
+/// wait for diagnostics.
 struct Lease {
     client: Arc<Client>,
+    number: u64,
     _guard: tokio::sync::OwnedRwLockReadGuard<()>,
 }
 impl Lease {
     async fn new(client: Arc<Client>) -> Self {
         let guard = client.activity.clone().read_owned().await;
+        let number = client.next_lease.fetch_add(1, Ordering::SeqCst);
+        locked(&client.leases).insert(number, Instant::now());
         Self {
             client,
+            number,
             _guard: guard,
         }
     }
@@ -945,61 +1098,212 @@ impl std::ops::Deref for Lease {
 }
 impl Drop for Lease {
     fn drop(&mut self) {
-        *self
-            .client
-            .used
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
+        locked(&self.client.leases).remove(&self.number);
+        *locked(&self.client.used) = Instant::now();
     }
 }
 
-// Called under lifecycle: choosing a victim and taking a new lease cannot race.
-async fn reap(state: &LanguageState, capacity: bool) {
-    let mut count = 0;
-    let mut idle = Vec::new();
+fn locked<T>(mutex: &SyncMutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// What a sweep left running.
+struct Left {
+    clients: usize,
+    kib: u64,
+}
+
+/// One running server a sweep looks at. While `resting` is held, no call can
+/// take the server.
+struct Candidate {
+    slot: Arc<ServerSlot>,
+    root: PathBuf,
+    client: Arc<Client>,
+    tenant: Tenant,
+    resting: Option<tokio::sync::OwnedRwLockWriteGuard<()>>,
+}
+
+/// Forgets servers that ended and stops the ones idle too long, then as many
+/// of those unused longest as it takes to fit in the memory limit (`held`, by
+/// process id) and, when `starting` another, below the most that may run.
+///
+/// Called under `lifecycle`, so choosing a server to stop and taking a new
+/// lease on it cannot race.
+async fn reap(state: &LanguageState, starting: bool, held: &HashMap<u32, u64>) -> Left {
+    let mut running = Vec::new();
     for slot in state.servers.values() {
-        let current = slot.clients.lock().await;
-        for (root, client) in current.iter() {
-            count += 1;
-            if let Ok(guard) = client.activity.clone().try_write_owned() {
-                let used = *client
-                    .used
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                idle.push((used, slot.clone(), root.clone(), client.clone(), guard));
-            }
+        let mut clients = slot.clients.lock().await;
+        clients.retain(|_, client| client.usable());
+        for (root, client) in clients.iter() {
+            let resting = client.activity.clone().try_write_owned().ok();
+            let doing = if resting.is_some() {
+                Doing::Resting(locked(&client.used).elapsed())
+            } else if client.silent_for() >= state.lsp.stuck_after(&slot.config) {
+                Doing::Stuck
+            } else {
+                Doing::Working
+            };
+            running.push(Candidate {
+                slot: Arc::clone(slot),
+                root: root.clone(),
+                client: Arc::clone(client),
+                tenant: Tenant {
+                    kib: held.get(&client.leader).copied().unwrap_or(0),
+                    doing,
+                },
+                resting,
+            });
         }
     }
-    idle.sort_by_key(|entry| entry.0);
-    for (used, slot, root, client, _guard) in idle {
-        if used.elapsed() >= Duration::from_millis(state.lsp.idle_timeout_ms.max(1))
-            || (capacity && count >= state.lsp.max_clients.max(1))
-        {
-            slot.clients.lock().await.remove(&root);
-            client.shutdown().await;
-            count -= 1;
+    let idle_timeout = Duration::from_millis(state.lsp.idle_timeout_ms.max(1));
+    let (mut stopping, mut running): (Vec<_>, Vec<_>) = running.into_iter().partition(|candidate| {
+        matches!(candidate.tenant.doing, Doing::Resting(since) if since >= idle_timeout)
+    });
+    if let Some(limit) = state.lsp.memory_limit_kib() {
+        // One used since the last look is likely to be asked again at once,
+        // and starting it anew costs more than letting it be for one round.
+        let rested = if starting {
+            Duration::ZERO
+        } else {
+            state.lsp.watch_interval()
+        };
+        let tenants: Vec<Tenant> = running.iter().map(|candidate| candidate.tenant).collect();
+        let mut chosen = memory::over_limit(&tenants, limit, rested);
+        chosen.sort_unstable();
+        for index in chosen.into_iter().rev() {
+            let candidate = running.remove(index);
+            tracing::info!(
+                server = candidate.client.id,
+                memory_mb = candidate.tenant.kib / 1_024,
+                limit_mb = limit / 1_024,
+                stuck = candidate.tenant.doing == Doing::Stuck,
+                "stopping a language server to stay within the memory limit"
+            );
+            stopping.push(candidate);
         }
+    }
+    if starting {
+        while running.len() >= state.lsp.max_clients.max(1) {
+            let longest_unused = running
+                .iter()
+                .enumerate()
+                .filter_map(|(index, candidate)| match candidate.tenant.doing {
+                    Doing::Resting(since) => Some((since, index)),
+                    _ => None,
+                })
+                .max();
+            let Some((_, index)) = longest_unused else {
+                break;
+            };
+            stopping.push(running.remove(index));
+        }
+    }
+    for candidate in &stopping {
+        candidate.slot.clients.lock().await.remove(&candidate.root);
+    }
+    join_all(stopping.iter().map(|candidate| async {
+        if candidate.resting.is_some() {
+            candidate.client.shutdown().await;
+        } else {
+            candidate.client.kill().await;
+        }
+    }))
+    .await;
+    Left {
+        clients: running.len(),
+        kib: running.iter().map(|candidate| candidate.tenant.kib).sum(),
     }
 }
 
 struct Client {
     activity: Arc<RwLock<()>>,
-    used: std::sync::Mutex<Instant>,
+    used: SyncMutex<Instant>,
+    /// When each call now using the server took it, oldest first.
+    leases: SyncMutex<BTreeMap<u64, Instant>>,
+    next_lease: AtomicU64,
+    /// When the server last sent anything.
+    heard: SyncMutex<Instant>,
     id: String,
     config: LspServerConfig,
     workspace: PathBuf,
     stdin: Mutex<ChildStdin>,
-    child: Mutex<Child>,
-    /// The server's process group, noted as one Pengby started while it runs.
-    _recorded: haarness_core::process_groups::Recorded,
+    /// The server's first process, which leads its process group on Unix.
+    leader: u32,
+    /// Asks [`supervise`] to stop the process; dropping the client asks too.
+    stop: CancellationToken,
+    _stop_when_dropped: DropGuard,
+    /// The process has ended.
+    gone: CancellationToken,
+    /// Nothing more will be read from the server.
+    silent: CancellationToken,
+    ended: Arc<OnceLock<String>>,
     pending: Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>,
     diagnostics: RwLock<HashMap<String, Vec<Diagnostic>>>,
     diagnostic_generations: Mutex<HashMap<String, u64>>,
     opened: Mutex<HashMap<String, i32>>,
     diagnostics_changed: Notify,
     next: AtomicU64,
-    status: RwLock<String>,
 }
+
+/// Owns a server's process: waits for it to end or stops it when asked,
+/// then stops whatever it left running and says it is gone. The wait is for
+/// the process itself, so one that ended is known at once, though a process
+/// it started may still hold its output open.
+async fn supervise(
+    mut child: Child,
+    leader: u32,
+    stop: CancellationToken,
+    gone: CancellationToken,
+    ended: Arc<OnceLock<String>>,
+    _recorded: haarness_core::process_groups::Recorded,
+) {
+    let status = tokio::select! {
+        status = child.wait() => status,
+        () = stop.cancelled() => {
+            #[cfg(unix)]
+            stop_tree(leader);
+            #[cfg(not(unix))]
+            stop_tree(leader).await;
+            let _ = child.start_kill();
+            child.wait().await
+        }
+    };
+    #[cfg(unix)]
+    stop_tree(leader);
+    let _ = ended.set(status.map_or_else(|error| error.to_string(), |status| status.to_string()));
+    gone.cancel();
+}
+
+/// Stops everything in the process group `leader` leads.
+#[cfg(unix)]
+fn stop_tree(leader: u32) {
+    if let Ok(group) = i32::try_from(leader)
+        && group > 1
+    {
+        let _ = nix::sys::signal::killpg(
+            nix::unistd::Pid::from_raw(group),
+            nix::sys::signal::Signal::SIGKILL,
+        );
+    }
+}
+
+/// Stops `leader` and what it started, while it still runs to name them.
+#[cfg(windows)]
+async fn stop_tree(leader: u32) {
+    let mut command = Command::new("taskkill");
+    command
+        .args(["/F", "/T", "/PID", &leader.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let _ = tokio::time::timeout(Duration::from_secs(5), command.status()).await;
+}
+
+#[cfg(not(any(unix, windows)))]
+async fn stop_tree(_leader: u32) {}
 
 impl Client {
     async fn spawn(
@@ -1034,27 +1338,51 @@ impl Client {
             }
         })?;
         let recorded = haarness_core::process_groups::recorded(child.id());
+        let leader = child.id().ok_or("language server has already exited")?;
         let stdin = child.stdin.take().ok_or("language server has no stdin")?;
         let stdout = child.stdout.take().ok_or("language server has no stdout")?;
+        let stop = CancellationToken::new();
+        let gone = CancellationToken::new();
+        let ended = Arc::new(OnceLock::new());
+        tokio::spawn(supervise(
+            child,
+            leader,
+            stop.clone(),
+            gone.clone(),
+            Arc::clone(&ended),
+            recorded,
+        ));
         let client = Arc::new(Self {
             activity: Arc::new(RwLock::new(())),
-            used: std::sync::Mutex::new(Instant::now()),
+            used: SyncMutex::new(Instant::now()),
+            leases: SyncMutex::new(BTreeMap::new()),
+            next_lease: AtomicU64::new(1),
+            heard: SyncMutex::new(Instant::now()),
             id,
             config,
             workspace,
             stdin: Mutex::new(stdin),
-            child: Mutex::new(child),
-            _recorded: recorded,
+            leader,
+            _stop_when_dropped: stop.clone().drop_guard(),
+            stop,
+            gone,
+            silent: CancellationToken::new(),
+            ended,
             pending: Mutex::new(HashMap::new()),
             diagnostics: RwLock::new(HashMap::new()),
             diagnostic_generations: Mutex::new(HashMap::new()),
             opened: Mutex::new(HashMap::new()),
             diagnostics_changed: Notify::new(),
             next: AtomicU64::new(1),
-            status: RwLock::new("starting".into()),
         });
-        let reader = Arc::clone(&client);
-        tokio::spawn(async move { reader.read_loop(stdout).await });
+        // Weak, so a client nobody holds any more is dropped, which stops it.
+        tokio::spawn(read_loop(
+            Arc::downgrade(&client),
+            stdout,
+            client.stop.clone(),
+            client.gone.clone(),
+            client.silent.clone(),
+        ));
         let root_uri = file_uri(&client.workspace)?;
         let process_id = std::process::id();
         if let Err(error) = client
@@ -1082,15 +1410,35 @@ impl Client {
             )
             .await
         {
-            client.force_kill().await;
+            client.kill().await;
             return Err(error);
         }
         if let Err(error) = client.notify("initialized", json!({})).await {
-            client.force_kill().await;
+            client.kill().await;
             return Err(error);
         }
-        *client.status.write().await = "running".into();
         Ok(client)
+    }
+
+    /// Whether the server's process runs and nobody asked it to stop.
+    fn usable(&self) -> bool {
+        !self.stop.is_cancelled() && !self.gone.is_cancelled()
+    }
+
+    /// How long the call that has used the server longest has gone without
+    /// hearing anything from it.
+    fn silent_for(&self) -> Duration {
+        let Some(asked) = locked(&self.leases).values().next().copied() else {
+            return Duration::ZERO;
+        };
+        asked.max(*locked(&self.heard)).elapsed()
+    }
+
+    fn ended_message(&self) -> String {
+        match self.ended.get() {
+            Some(status) => format!("language server stopped ({status})"),
+            None => "language server stopped".into(),
+        }
     }
 
     async fn touch(
@@ -1159,6 +1507,7 @@ impl Client {
             };
             tokio::select! {
                 () = cancel.cancelled() => return Err("cancelled".into()),
+                () = self.silent.cancelled() => return Err(self.ended_message()),
                 _ = tokio::time::timeout(Duration::from_millis(diagnostic_timeout_ms), wait) => {}
             }
         }
@@ -1189,6 +1538,7 @@ impl Client {
             return Err(error);
         }
         tokio::select! {
+            biased;
             () = cancel.cancelled() => {
                 self.pending.lock().await.remove(&id);
                 Err("cancelled".into())
@@ -1203,6 +1553,10 @@ impl Client {
                     }
                 }
             }
+            () = self.silent.cancelled() => {
+                self.pending.lock().await.remove(&id);
+                Err(self.ended_message())
+            }
         }
     }
 
@@ -1213,72 +1567,70 @@ impl Client {
 
     async fn send(&self, value: &Value) -> Result<(), String> {
         let body = serde_json::to_vec(value).map_err(|error| error.to_string())?;
-        let mut stdin = self.stdin.lock().await;
-        stdin
-            .write_all(format!("Content-Length: {}\r\n\r\n", body.len()).as_bytes())
-            .await
-            .map_err(|error| error.to_string())?;
-        stdin
-            .write_all(&body)
-            .await
-            .map_err(|error| error.to_string())?;
-        stdin.flush().await.map_err(|error| error.to_string())
+        let write = async {
+            let mut stdin = self.stdin.lock().await;
+            let written = tokio::time::timeout(WRITE_WITHIN, async {
+                stdin
+                    .write_all(format!("Content-Length: {}\r\n\r\n", body.len()).as_bytes())
+                    .await?;
+                stdin.write_all(&body).await?;
+                stdin.flush().await
+            })
+            .await;
+            match written {
+                Ok(result) => result.map_err(|error| error.to_string()),
+                Err(_) => {
+                    // Half a message is on the way: the stream is no use now.
+                    self.stop.cancel();
+                    Err("language server stopped reading, so it was stopped".into())
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            () = self.gone.cancelled() => Err(self.ended_message()),
+            written = write => written,
+        }
     }
 
-    async fn read_loop<R>(self: Arc<Self>, stdout: R)
-    where
-        R: AsyncRead + Unpin,
-    {
-        let mut reader = BufReader::new(stdout);
-        loop {
-            let message = match read_message(&mut reader).await {
-                Ok(Some(message)) => message,
-                Ok(None) => break,
-                Err(error) => {
-                    tracing::warn!(server = self.id, %error, "language server stream failed");
-                    break;
-                }
-            };
-            if let Some(id) = message.get("id").and_then(Value::as_u64)
-                && message.get("method").is_none()
-            {
-                if let Some(sender) = self.pending.lock().await.remove(&id) {
-                    let result = if let Some(error) = message.get("error") {
-                        Err(error.to_string())
-                    } else {
-                        Ok(message.get("result").cloned().unwrap_or(Value::Null))
-                    };
-                    let _ = sender.send(result);
-                }
-                continue;
-            }
-            let Some(method) = message.get("method").and_then(Value::as_str) else {
-                continue;
-            };
-            if method == "textDocument/publishDiagnostics" {
-                self.publish_diagnostics(&message).await;
-                continue;
-            }
-            if let Some(id) = message.get("id").cloned() {
-                let result = match method {
-                    "workspace/configuration" => {
-                        let count = message["params"]["items"].as_array().map_or(0, Vec::len);
-                        Value::Array((0..count).map(|_| Value::Null).collect())
-                    }
-                    "workspace/applyEdit" => json!({
-                        "applied": false,
-                        "failureReason": "Pengby does not accept server-initiated workspace edits"
-                    }),
-                    _ => Value::Null,
+    /// Answers one message from the server, or hands it to who waits for it.
+    async fn receive(&self, message: Value) {
+        *locked(&self.heard) = Instant::now();
+        if let Some(id) = message.get("id").and_then(Value::as_u64)
+            && message.get("method").is_none()
+        {
+            if let Some(sender) = self.pending.lock().await.remove(&id) {
+                let result = if let Some(error) = message.get("error") {
+                    Err(error.to_string())
+                } else {
+                    Ok(message.get("result").cloned().unwrap_or(Value::Null))
                 };
-                let _ = self
-                    .send(&json!({"jsonrpc":"2.0", "id":id, "result":result}))
-                    .await;
+                let _ = sender.send(result);
             }
+            return;
         }
-        *self.status.write().await = "stopped".into();
-        for (_, sender) in self.pending.lock().await.drain() {
-            let _ = sender.send(Err("language server stopped".into()));
+        let Some(method) = message.get("method").and_then(Value::as_str) else {
+            return;
+        };
+        if method == "textDocument/publishDiagnostics" {
+            self.publish_diagnostics(&message).await;
+            return;
+        }
+        if let Some(id) = message.get("id").cloned() {
+            let result = match method {
+                "workspace/configuration" => {
+                    let count = message["params"]["items"].as_array().map_or(0, Vec::len);
+                    Value::Array((0..count).map(|_| Value::Null).collect())
+                }
+                "workspace/applyEdit" => json!({
+                    "applied": false,
+                    "failureReason": "Pengby does not accept server-initiated workspace edits"
+                }),
+                _ => Value::Null,
+            };
+            let _ = self
+                .send(&json!({"jsonrpc":"2.0", "id":id, "result":result}))
+                .await;
         }
     }
 
@@ -1308,25 +1660,71 @@ impl Client {
         self.diagnostics_changed.notify_waiters();
     }
 
+    /// Asks the server to leave, and stops it when it does not in time.
     async fn shutdown(&self) {
-        let cancel = CancellationToken::new();
-        let _ = self.request("shutdown", Value::Null, 1_000, &cancel).await;
-        let _ = self.notify("exit", Value::Null).await;
-        let mut child = self.child.lock().await;
-        if tokio::time::timeout(Duration::from_secs(1), child.wait())
-            .await
-            .is_err()
-        {
-            let _ = child.kill().await;
+        if self.usable() {
+            let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                let cancel = CancellationToken::new();
+                let _ = self.request("shutdown", Value::Null, 1_000, &cancel).await;
+                self.notify("exit", Value::Null).await
+            })
+            .await;
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.gone.cancelled()).await;
         }
-        *self.status.write().await = "stopped".into();
+        self.kill().await;
     }
 
-    async fn force_kill(&self) {
-        let mut child = self.child.lock().await;
-        let _ = child.kill().await;
-        *self.status.write().await = "error".into();
+    /// Stops the server and everything it started, and waits until it is
+    /// gone, though never long: a process stuck in the kernel ends in its
+    /// own time.
+    async fn kill(&self) {
+        self.stop.cancel();
+        let _ = tokio::time::timeout(Duration::from_secs(5), self.gone.cancelled()).await;
     }
+}
+
+/// Reads the server's messages until its output ends or, once its process is
+/// `gone`, for a moment longer; then says it is `silent`. A server whose
+/// output ends while it runs is of no more use and is asked to `stop`.
+async fn read_loop<R>(
+    client: Weak<Client>,
+    stdout: R,
+    stop: CancellationToken,
+    gone: CancellationToken,
+    silent: CancellationToken,
+) where
+    R: AsyncRead + Unpin,
+{
+    let mut reader = BufReader::new(stdout);
+    let over = async {
+        gone.cancelled().await;
+        tokio::time::sleep(LAST_WORDS).await;
+    };
+    tokio::pin!(over);
+    loop {
+        let message = tokio::select! {
+            biased;
+            () = &mut over => break,
+            message = read_message(&mut reader) => message,
+        };
+        let Some(client) = client.upgrade() else {
+            break;
+        };
+        match message {
+            Ok(Some(message)) => client.receive(message).await,
+            Ok(None) => {
+                // Most often the process is ending: how is worth a moment.
+                let _ = tokio::time::timeout(LAST_WORDS, gone.cancelled()).await;
+                break;
+            }
+            Err(error) => {
+                tracing::warn!(server = client.id, %error, "language server stream failed");
+                break;
+            }
+        }
+    }
+    stop.cancel();
+    silent.cancel();
 }
 
 async fn read_message<R>(reader: &mut BufReader<R>) -> Result<Option<Value>, String>
@@ -1723,6 +2121,106 @@ mod tests {
         let ghost = status.iter().find(|server| server.id == "ghost").unwrap();
         assert_eq!(ghost.status, "missing");
         assert_eq!(ghost.error, None);
+    }
+
+    #[test]
+    fn the_memory_limit_reads_in_either_spelling_and_zero_turns_it_off() {
+        let limit = |text: &str| {
+            serde_json::from_str::<LspConfig>(text)
+                .unwrap()
+                .memory_limit_kib()
+        };
+        assert_eq!(limit("{}"), Some(2_048 * 1_024));
+        assert_eq!(limit(r#"{"maxMemoryMb": 512}"#), Some(512 * 1_024));
+        assert_eq!(limit(r#"{"max_memory_mb": 512}"#), Some(512 * 1_024));
+        assert_eq!(limit(r#"{"maxMemoryMb": 0}"#), None);
+        assert_eq!(
+            limit(&format!(r#"{{"maxMemoryMb": {}}}"#, u64::MAX)),
+            Some(u64::MAX)
+        );
+    }
+
+    /// A server that takes a request and never says another word is stopped
+    /// though a call still waits on it, once it alone is over the limit and
+    /// has been silent past every timeout.
+    #[tokio::test]
+    async fn a_stuck_server_larger_than_the_limit_is_stopped_under_its_call() {
+        let workspace =
+            std::env::temp_dir().join(format!("haarness-stuck-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&workspace).unwrap();
+        let workspace = dunce::canonicalize(workspace).unwrap();
+        let file = workspace.join("a.mock");
+        std::fs::write(&file, "hello").unwrap();
+        let python = if cfg!(windows) { "python" } else { "python3" };
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mock_lsp.py");
+        let mut stuck = server(&[python, &fixture.display().to_string()], &[".mock"]);
+        stuck.request_timeout_ms = Some(60_000);
+        stuck.initialize_timeout_ms = Some(20_000);
+        stuck
+            .environment
+            .insert("HANG_ON".into(), "textDocument/hover".into());
+        let service = Arc::new(LanguageService::new(
+            workspace.clone(),
+            LspConfig {
+                builtins: false,
+                max_memory_mb: Some(1),
+                servers: BTreeMap::from([("stuck".into(), stuck)]),
+                ..LspConfig::default()
+            },
+            FormatterConfig::default(),
+        ));
+        let call = {
+            let (service, workspace) = (Arc::clone(&service), workspace.clone());
+            tokio::spawn(async move {
+                service
+                    .query(
+                        Operation::Hover,
+                        &file,
+                        &workspace,
+                        0,
+                        0,
+                        None,
+                        &CancellationToken::new(),
+                    )
+                    .await
+            })
+        };
+        let state = service.state();
+        let slot = Arc::clone(&state.servers["stuck"]);
+        let client = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                if let Some(client) = slot.clients.lock().await.values().next().cloned()
+                    && !client.pending.lock().await.is_empty()
+                {
+                    break client;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let held = measure(&state).await;
+        assert!(held[&client.leader] > 1_024, "{held:?}");
+        // At work, for all the sweep can tell.
+        assert_eq!(reap(&state, false, &held).await.clients, 1);
+        assert!(client.usable());
+        // More than a minute on, nothing has been heard.
+        let long_ago = Instant::now()
+            .checked_sub(Duration::from_secs(70))
+            .expect("this computer has been up that long");
+        *locked(&client.heard) = long_ago;
+        for asked in locked(&client.leases).values_mut() {
+            *asked = long_ago;
+        }
+        assert_eq!(reap(&state, false, &held).await.clients, 0);
+        let error = tokio::time::timeout(Duration::from_secs(20), call)
+            .await
+            .expect("the call still waits on a stopped server")
+            .unwrap()
+            .unwrap_err();
+        assert!(error.contains("language server stopped"), "{error}");
+        service.shutdown().await;
+        let _ = std::fs::remove_dir_all(workspace);
     }
 
     #[test]

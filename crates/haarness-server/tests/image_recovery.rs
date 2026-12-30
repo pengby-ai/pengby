@@ -532,3 +532,87 @@ async fn a_count_refusal_the_turns_own_images_answer_for_leaves_them_out_as_too_
         )]
     );
 }
+
+fn pdf(name: &str) -> String {
+    use base64::Engine as _;
+    let body = base64::engine::general_purpose::STANDARD.encode("%PDF-1.4\n");
+    format!("data:application/pdf;name={name};base64,{body}")
+}
+
+/// A damaged PDF used to fail its turn and every one after it.
+#[tokio::test]
+async fn a_refused_pdf_is_left_out_retried_once_and_stays_out_after_a_restart() {
+    let fixture = Fixture::new(
+        "HTTP 400 Bad Request: messages.0.content.1.document.source.base64.data: The PDF specified was not valid.",
+    );
+    fixture.provider.refusing.store(true, Ordering::SeqCst);
+    let runtime = fixture.runtime();
+    let chat = thread(&runtime).await;
+    let first = turn(&runtime, chat, "Read this", vec![pdf("report.pdf")]).await;
+    assert_eq!(first.status, TurnStatus::Completed);
+    let requests = fixture.requests();
+    assert_eq!(
+        requests.len(),
+        2,
+        "refused, then sent again without the PDF"
+    );
+    assert_eq!(images(&requests[1]), 0);
+    let told = serde_json::to_string(&requests[1].messages).unwrap();
+    assert!(
+        told.contains("[PDF report.pdf omitted: the provider refused it"),
+        "{told}"
+    );
+    let items = runtime.items(chat, None).await.unwrap();
+    let recorded = items
+        .iter()
+        .find_map(|item| match &item.data {
+            ItemData::MediaOmitted {
+                names,
+                guessed,
+                pdf,
+                reason,
+                ..
+            } => Some((names.clone(), *guessed, *pdf, reason.clone())),
+            _ => None,
+        })
+        .expect("the omission is kept in the chat");
+    assert_eq!(
+        (recorded.0, recorded.1, recorded.2),
+        (vec!["report.pdf".to_owned()], false, true)
+    );
+    assert!(
+        recorded.3.contains("The PDF specified was not valid"),
+        "{}",
+        recorded.3
+    );
+    drop(runtime);
+
+    let restarted = fixture.runtime();
+    let second = turn(&restarted, chat, "And now?", Vec::new()).await;
+    assert_eq!(second.status, TurnStatus::Completed);
+    let requests = fixture.requests();
+    assert_eq!(requests.len(), 1, "nothing left for the provider to refuse");
+    assert_eq!(images(&requests[0]), 0);
+}
+
+/// With several, the newest goes, and the others still reach the model.
+#[tokio::test]
+async fn a_page_limit_leaves_out_the_newest_pdf_and_keeps_the_ones_before() {
+    let fixture = Fixture::new("HTTP 400 Bad Request: A maximum of 100 PDF pages may be provided.");
+    *fixture.provider.most.lock().unwrap() = Some(1);
+    let runtime = fixture.runtime();
+    let chat = thread(&runtime).await;
+    turn(&runtime, chat, "Read this", vec![pdf("short.pdf")]).await;
+    assert_eq!(fixture.requests().len(), 1);
+    let both = turn(&runtime, chat, "And this", vec![pdf("long.pdf")]).await;
+    assert_eq!(both.status, TurnStatus::Completed);
+    let requests = fixture.requests();
+    assert_eq!(requests.len(), 2);
+    let sent = serde_json::to_string(&requests[1].messages).unwrap();
+    assert!(
+        sent.contains("name=short.pdf") && !sent.contains("name=long.pdf"),
+        "{sent}"
+    );
+    let items = runtime.items(chat, None).await.unwrap();
+    assert_eq!(omissions(&items), [(vec!["long.pdf".to_owned()], true)]);
+}

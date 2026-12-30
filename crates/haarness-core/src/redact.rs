@@ -5,11 +5,15 @@
 //!
 //! [`text`] and [`log_text`] are the free-text form, for log lines and
 //! messages that quote a command, a URL or a hook's output.
+//! [`output::credentials`] is the careful form, for what tools print: it
+//! leaves code, diffs and hashes as they are.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
+
+pub mod output;
 
 /// What a hidden value reads as. Saving a displayed setting unchanged keeps
 /// the value it stands for.

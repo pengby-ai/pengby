@@ -3371,5 +3371,22 @@
   "The server is busy.": "The server is busy.",
   "The connection closed.": "The connection closed.",
   "Pengby is connecting again.": "Pengby is connecting again.",
-  "Pengby tries again in {wait}.": "Pengby tries again in {wait}."
+  "Pengby tries again in {wait}.": "Pengby tries again in {wait}.",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.",
+  "Language server memory": "Language server memory",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.",
+  "No limit": "No limit",
+  "Default ({value})": "Default ({value})",
+  "This project has its own limit, {value}, set in {file}.": "This project has its own limit, {value}, set in {file}.",
+  "Also delete branch “{name}”": "Also delete branch “{name}”",
+  "Every commit on it is on another branch too.": "Every commit on it is on another branch too.",
+  "Not merged: 1 commit is only on this branch.": "Not merged: 1 commit is only on this branch.",
+  "Not merged: {count} commits are only on this branch.": "Not merged: {count} commits are only on this branch.",
+  "Delete the unmerged branch too?": "Delete the unmerged branch too?",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "1 commit is only on “{name}”. It is lost when the branch is deleted.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "{count} commits are only on “{name}”. They are lost when the branch is deleted.",
+  "Remove both": "Remove both",
+  "Worktree removed. Branch “{name}” was kept.": "Worktree removed. Branch “{name}” was kept.",
+  "Worktree and branch “{name}” removed.": "Worktree and branch “{name}” removed."
 }

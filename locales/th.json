@@ -3371,5 +3371,22 @@
   "The server is busy.": "เซิร์ฟเวอร์ไม่ว่าง",
   "The connection closed.": "การเชื่อมต่อปิดแล้ว",
   "Pengby is connecting again.": "Pengby กำลังเชื่อมต่ออีกครั้ง",
-  "Pengby tries again in {wait}.": "Pengby จะลองใหม่ใน {wait}"
+  "Pengby tries again in {wait}.": "Pengby จะลองใหม่ใน {wait}",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "ผู้ให้บริการปฏิเสธ PDF โดยไม่ระบุว่าไฟล์ใด จึงจะไม่ส่งไฟล์ล่าสุด {name} ในแชตนี้อีกต่อไป",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "ผู้ให้บริการปฏิเสธ PDF โดยไม่ระบุว่าไฟล์ใด จึงจะไม่ส่งไฟล์ล่าสุด ({names}) ในแชตนี้อีกต่อไป",
+  "Language server memory": "หน่วยความจำของเซิร์ฟเวอร์ภาษา",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "หน่วยความจำสูงสุดที่เซิร์ฟเวอร์ภาษาของโปรเจกต์ใช้ร่วมกันได้ เมื่อเกินค่านี้ Pengby จะหยุดตัวที่ไม่ได้ใช้นานที่สุด และเริ่มใหม่เมื่อจำเป็นต้องใช้",
+  "No limit": "ไม่จำกัด",
+  "Default ({value})": "ค่าเริ่มต้น ({value})",
+  "This project has its own limit, {value}, set in {file}.": "โปรเจกต์นี้มีขีดจำกัดของตัวเองคือ {value} ซึ่งตั้งไว้ใน {file}",
+  "Also delete branch “{name}”": "ลบแบรนช์ “{name}” ด้วย",
+  "Every commit on it is on another branch too.": "ทุกคอมมิตในแบรนช์นี้มีอยู่ในแบรนช์อื่นด้วย",
+  "Not merged: 1 commit is only on this branch.": "ยังไม่ได้ผสาน: มี 1 คอมมิตที่อยู่ในแบรนช์นี้เท่านั้น",
+  "Not merged: {count} commits are only on this branch.": "ยังไม่ได้ผสาน: มี {count} คอมมิตที่อยู่ในแบรนช์นี้เท่านั้น",
+  "Delete the unmerged branch too?": "ลบแบรนช์ที่ยังไม่ได้ผสานด้วยหรือไม่",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "มี 1 คอมมิตที่อยู่ใน “{name}” เท่านั้น และจะหายไปเมื่อลบแบรนช์",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "มี {count} คอมมิตที่อยู่ใน “{name}” เท่านั้น และจะหายไปเมื่อลบแบรนช์",
+  "Remove both": "ลบทั้งสองอย่าง",
+  "Worktree removed. Branch “{name}” was kept.": "ลบเวิร์กทรีแล้ว เก็บแบรนช์ “{name}” ไว้",
+  "Worktree and branch “{name}” removed.": "ลบเวิร์กทรีและแบรนช์ “{name}” แล้ว"
 }

@@ -28,7 +28,7 @@ pub const MAX_TEXT_ATTACHMENT_BYTES: usize = 512 * 1024;
 pub const MAX_IMAGE_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// How far into a file PDF readers look for its `%PDF-` header.
-const PDF_HEADER_WINDOW: usize = 1024;
+pub const PDF_HEADER_WINDOW: usize = 1024;
 
 /// The media type a provider receives for a file, by its extension.
 pub fn media_mime_for_path(path: &Path) -> Option<&'static str> {
@@ -298,7 +298,8 @@ fn text_data_url(name: Option<&str>, bytes: &[u8]) -> String {
 
 /// Whether bytes hold a PDF: readers take one whose `%PDF-` header lies
 /// within its first kilobyte, after any junk a mail or web gateway added.
-fn starts_like_pdf(bytes: &[u8]) -> bool {
+#[must_use]
+pub fn starts_like_pdf(bytes: &[u8]) -> bool {
     bytes[..bytes.len().min(PDF_HEADER_WINDOW)]
         .windows(5)
         .any(|part| part == b"%PDF-")
@@ -472,6 +473,15 @@ pub fn is_image_source(source: &str) -> bool {
     local_path(source)
         .and_then(|path| media_mime_for_path(&path))
         .is_some_and(|mime_type| mime_type.starts_with("image/"))
+}
+
+/// True for a source that holds a PDF, judged by its type or extension.
+#[must_use]
+pub fn is_pdf_source(source: &str) -> bool {
+    if let Some(data) = source.strip_prefix("data:") {
+        return data.starts_with("application/pdf");
+    }
+    local_path(source).and_then(|path| media_mime_for_path(&path)) == Some("application/pdf")
 }
 
 /// The file an attachment source names, when it is a file rather than a data

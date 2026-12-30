@@ -269,7 +269,15 @@ branches, remote branches, and commit-backed tags from the owning project;
 tags, branches, or commit IDs. Missing and blank references resolve to the same
 stable primary-checkout branch (or exact detached commit) used by create. Reset accepts
 `{confirm, discardChanges?, removeUntracked?, toRef?}`; removal accepts
-`{confirm, discardChanges?, deleteBranch?}`. Stale registration cleanup uses
+`{confirm, discardChanges?, deleteBranch?, forceDeleteBranch?}`. With
+`deleteBranch` the worktree's branch goes too unless it has commits that no
+other local or remote branch has: then the worktree is removed and the answer
+still names the branch in `workspace.branch`, which is absent once it was
+deleted. `forceDeleteBranch` (only together with `deleteBranch`) deletes it
+with those commits. `GET /v1/workspaces/{reference}/branch` tells a client what
+to offer before it asks: `branch` (absent for a detached checkout and for the
+repository's main branch) and `unmergedCommits`, how many commits would be
+lost. `workspace-branch.v1` advertises both. Stale registration cleanup uses
 the separate `/cleanup` endpoint with `{confirm}`; it returns `409 conflict` if
 the checkout path currently exists and never invokes Git or deletes a path.
 `workspace-cleanup.v1` advertises this version-safe endpoint so older attached
@@ -735,7 +743,10 @@ Todo state is available through `GET /v1/threads/{id}/todos` and
 Entries carry `content`, `status` (`pending`, `in_progress`, `completed`, or
 `cancelled`), and `priority` (`high`, `medium`, or `low`; old records default to
 `medium`). Fork, revert, unrevert, and revert confirmation all reconcile the
-current todo snapshot with transcript history.
+current todo snapshot with transcript history. While a list still has
+`pending` or `in_progress` items when a new turn starts, the turn begins with a
+hidden (`synthetic`) reminder that names them, at most ten, those in progress
+first, so work an earlier turn left open is not forgotten.
 
 Mutating turns and direct native workspace tools are enclosed by paired
 before/after checkpoints. Undo applies the newest complete pair with conflict
@@ -1109,7 +1120,7 @@ When a provider still refuses an image (its type, size, pixels or count, or a
 request too large because of images), the runtime appends a `media_omitted`
 item to the thread with the SHA-256 `fingerprints` of the refused attachment
 sources, their display `names`, the provider's `reason`, `guessed`, `oldest`,
-`too_large` and `too_many`. Every later request of that thread, after restarts
+`too_large`, `too_many` and `pdf`. Every later request of that thread, after restarts
 and in forks, sends a short note in place of those images, so the prompt stays
 stable for caching; the original attachments stay in their messages. When the
 provider names the image by its place in the request (Anthropic's
@@ -1129,6 +1140,12 @@ kept. Any other refusal that names no image leaves out the newest images
 refusal before anything streamed is retried once per turn; a second refusal in
 the same turn fails it, and the next turn sends without the images. TUI and
 Desktop show the item as a notice.
+
+A PDF the provider cannot take (damaged, locked with a password, of a kind it
+does not read, or with more pages than it allows) is left out the same way and
+recorded with `pdf: true`. The one the refusal names goes, by its place in the
+request or by its file name; when it names none, the PDFs of the newest message
+that carries any go (`guessed: true`) and those before them stay.
 
 When the provider's safety check stops a turn (`provider_blocked`, or a
 provider's check refusing the whole request), the turn's `error` item carries
@@ -1199,7 +1216,7 @@ treats a missing one as an older server.
 | `input-queue.v1` | `delivery: "queue"` and the revisioned `/input/queue` routes |
 | `lsp.v1`, `formatter.v1` | `GET /v1/lsp` and `GET /v1/formatter` |
 | `mcp-resource-mentions.v1` | `resources` on `/turns`, `/input` and `/commands` (left out for a published chat) |
-| `projects.v1`, `workspaces.v1`, `workspace-cleanup.v1` | The project and worktree routes, and the separate stale-registration `/cleanup` |
+| `projects.v1`, `workspaces.v1`, `workspace-cleanup.v1`, `workspace-branch.v1` | The project and worktree routes, the separate stale-registration `/cleanup`, and a worktree's `/branch` with `forceDeleteBranch` |
 | `providers.refresh.v1` | `POST /v1/providers/refresh` |
 | `pty.v1` | Terminals (`/v1/ptys`); `ifNone` and `created` came later, so a `pty.v1` server may ignore the one and leave out the other |
 | `remote-chat-scope.v1` | The server confines a published chat's requests to its chat tree; the Cloud connector does not serve through a server without it |
@@ -1210,7 +1227,7 @@ treats a missing one as an older server.
 | `browser.v1`, `browser-drafts.v1` | The browser host routes (servers with a browser broker) |
 | `browser-extension.v1` | Pengby for Chrome: the extension host route and its settings |
 | `background-commands.v1` | Shell commands in the background: `run_in_background`, `bash_output`, `bash_stop`, the `/commands` routes and events, `followsBackground` and `backgroundCommands` |
-| `input-settings.v1`, `browser-settings.v1`, `usage-statistics.v1` | The management resources of those names |
+| `input-settings.v1`, `language-settings.v1`, `browser-settings.v1`, `usage-statistics.v1` | The management resources of those names |
 | `computer-use.v1` | The `computer-use` management resource: computer use settings, status and `resume` on macOS, and the `computer_use.updated` event when the person pauses an agent (see [Computer use](COMPUTER-USE.md#settings-and-api)) |
 
 `rest`, `sse`, `network.attach`, `attachments.inline-upload`, `files.base64-write.v1`,
@@ -1226,15 +1243,22 @@ and `data`). The form resources are `providers`, `mcp`, `schedules`, `hooks`,
 `memory`, `profiles`, `sharing`, `remote-control` (see
 [remote access](REMOTE-ACCESS.md)), `marketplace-ui` and `capabilities-ui`.
 Begin with `{"action":"view"}`; `sharing` and `remote-control` also require
-`threadId`. `input-settings`, `browser-settings`, `usage-statistics` and
+`threadId`. `input-settings`, `language-settings`, `browser-settings`, `usage-statistics` and
 `computer-use` answer a view whose `data` holds their settings (advertised as
-`input-settings.v1`, `browser-settings.v1`, `usage-statistics.v1` and
+`input-settings.v1`, `language-settings.v1`, `browser-settings.v1`, `usage-statistics.v1` and
 `computer-use.v1`), and `capabilities` and
 `marketplace` answer plain JSON (the SDKs' `capabilities()` and
 `marketplace()`). Render fields, preserve the returned submit/revision metadata, merge
 edited values into that submit object, and send it to the same resource. An
 entry's `confirm` text requires explicit user confirmation before its request is
 submitted. `secret` fields must use masked input and never be copied to logs.
+
+`language-settings` takes `{"action":"get"}` and `{"action":"set","maxMemoryMb":4096}`,
+which saves the memory limit of language servers for every project (`0` for no
+limit, `null` to take the saved one out). Both answer `maxMemoryMb` (the one in
+effect), `globalMaxMemoryMb` (the saved one, or `null`), `inheritedMaxMemoryMb`
+(what stands without it), `source` (`default`, `system`, `global` or `project`)
+and `sourceFile`.
 
 TypeScript exposes `manageResource(resource, body)` (and `managementView()`,
 typed as a `ManagementView`); Python exposes `manage_resource(resource, body)`. These are user-management APIs, separate from

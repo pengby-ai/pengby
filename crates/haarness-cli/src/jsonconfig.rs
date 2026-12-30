@@ -429,6 +429,15 @@ pub fn load_layers_with_system(
                     .into_iter()
                     .map(projects),
             );
+            // Its rules for every file; those for some files are told with
+            // the files.
+            let (rules, unused) = instruction_files::rules::for_all_of(&directory);
+            local_files.extend(rules.into_iter().map(projects));
+            layers
+                .warnings
+                .extend(unused.into_iter().map(|(file, reason)| {
+                    format!("ignoring the rule file {}: {reason}", file.display())
+                }));
         } else {
             local_files.push(projects(directory.join("AGENTS.md")));
         }
@@ -2313,6 +2322,18 @@ fn definition_markdown<'a>(
     }
 }
 
+/// What a folder of commands, skills or agents holds, but for the files and
+/// folders macOS leaves beside them.
+fn definition_entries(folder: &Path) -> Vec<PathBuf> {
+    fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| !haarness_protocol::macos_clutter(&entry.file_name()))
+        .map(|entry| entry.path())
+        .collect()
+}
+
 /// Markdown slash commands: `<root>/**/*.md`, frontmatter `description`,
 /// `agent`, `model`, `argument-hint`; nested directories namespace the name
 /// (`git/review.md` → `git/review`).
@@ -2326,12 +2347,7 @@ fn discover_commands(
     let paths = if root.is_file() {
         vec![root.to_path_buf()]
     } else {
-        fs::read_dir(root)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .collect()
+        definition_entries(root)
     };
     for path in paths {
         if path.is_dir() {
@@ -2423,12 +2439,7 @@ fn discover_skill_commands_inner(
     } else if root.join("SKILL.md").is_file() {
         vec![root.join("SKILL.md")]
     } else {
-        fs::read_dir(root)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .collect()
+        definition_entries(root)
     };
     for path in paths {
         if path.is_dir() {
@@ -2510,12 +2521,7 @@ fn discover_agents_with(
     let paths = if root.is_file() {
         vec![root.to_path_buf()]
     } else {
-        fs::read_dir(root)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .collect()
+        definition_entries(root)
     };
     for path in paths {
         if path.is_dir() {
@@ -3518,6 +3524,48 @@ mod tests {
             }
         }
         files
+    }
+
+    #[test]
+    fn what_macos_leaves_beside_definitions_is_never_read_as_one() {
+        let root = std::env::temp_dir().join(format!("haarness-clutter-{}", uuid::Uuid::now_v7()));
+        // A twin is binary; one that would parse shows that it is skipped by
+        // its name, not for what it holds.
+        let text = "---\nname: probe\ndescription: Probe\n---\nDo it.\n";
+        for file in [
+            "commands/git/review.md",
+            "commands/._deploy.md",
+            "commands/__MACOSX/git/review2.md",
+            "agents/helper.md",
+            "agents/._helper.md",
+            "agents/__MACOSX/other.md",
+            "skills/probe/SKILL.md",
+            "skills/__MACOSX/probe2/SKILL.md",
+        ] {
+            let path = root.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text.replace("probe", file)).unwrap();
+        }
+        fs::write(root.join("commands/.DS_Store"), b"\0").unwrap();
+        let (mut commands, mut agents, mut notices) = (Vec::new(), Vec::new(), Vec::new());
+        let folder = root.join("commands");
+        super::discover_commands(&mut commands, &mut notices, &folder, &folder, None);
+        super::discover_skill_commands(&mut commands, &mut notices, &root.join("skills"), None);
+        let folder = root.join("agents");
+        super::discover_agents(&mut agents, &mut notices, &folder, &folder, None, false);
+        let names: Vec<_> = commands
+            .iter()
+            .map(|command| command.name.as_str())
+            .collect();
+        assert_eq!(names, ["git/review", "skills/probe/SKILL.md"]);
+        assert_eq!(agents.len(), 1, "{agents:?}");
+        assert!(notices.is_empty(), "{notices:?}");
+        let system = crate::layout::SystemFolder::at(root.clone(), Path::new("/nowhere"));
+        assert_eq!(
+            system.files("commands"),
+            [root.join("commands/git/review.md")]
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -5158,6 +5206,20 @@ mod tests {
         )
         .unwrap();
         fs::write(project.join(".claude/commands/lint.md"), "CLAUDE_LINT").unwrap();
+        fs::create_dir_all(project.join(".claude/rules/web")).unwrap();
+        for (file, text) in [
+            (
+                ".claude/rules/web/style.md",
+                "---\ndescription: x\n---\nPROJECT_RULE",
+            ),
+            (
+                ".claude/rules/handlers.md",
+                "---\npaths: [\"src/**\"]\n---\nSCOPED_RULE",
+            ),
+            (".claude/rules/broken.md", "---\npaths: src/**\nBROKEN_RULE"),
+        ] {
+            fs::write(project.join(file), text).unwrap();
+        }
         fs::write(
             project.join(".claude/agents/fixer.md"),
             "---\ndescription: Fixer\nallowed-tools: [Edit, Bash]\ncolor: \"#123ABC\"\nmodel: sonnet\n---\nFix things.",
@@ -5180,6 +5242,7 @@ mod tests {
             "PROJECT_LOCAL",
             "WORKSPACE_CLAUDE",
             "CONTEXT",
+            "_RULE",
         ] {
             assert!(!instructions.contains(absent), "{absent}");
         }
@@ -5198,13 +5261,13 @@ mod tests {
             r#"{"compatibility":{"claude_code":{"instructions":true}}}"#,
         )
         .unwrap();
-        let instructions = load_layers(&config, Some(&home), &workspace, true, &[])
-            .instructions
-            .unwrap();
+        let layers = load_layers(&config, Some(&home), &workspace, true, &[]);
+        let instructions = layers.instructions.unwrap();
         for expected in [
             "HOME_CLAUDE",
             "PROJECT_AGENTS",
             "PROJECT_LOCAL",
+            "PROJECT_RULE",
             "WORKSPACE_CLAUDE",
         ] {
             assert_eq!(
@@ -5216,6 +5279,20 @@ mod tests {
         assert!(
             !instructions.contains("PROJECT_CLAUDE_LOSES"),
             "AGENTS.md wins in its directory"
+        );
+        // A rule for some files waits for them, one that does not say which
+        // is left out with a warning, and none shows its frontmatter.
+        for absent in ["SCOPED_RULE", "BROKEN_RULE", "description: x"] {
+            assert!(!instructions.contains(absent), "{absent}\n{instructions}");
+        }
+        assert!(
+            layers
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("ignoring the rule file")
+                    && warning.contains("broken.md")),
+            "{:?}",
+            layers.warnings
         );
         assert!(
             !instructions.contains("WORKSPACE_CONTEXT_LOSES"),

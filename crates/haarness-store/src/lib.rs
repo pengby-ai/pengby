@@ -1589,8 +1589,9 @@ impl ThreadRepository for SqliteStore {
         &self,
         thread: ThreadId,
         turn: Option<TurnId>,
-        data: ItemData,
+        mut data: ItemData,
     ) -> CoreResult<Item> {
+        haarness_core::redact::output::stored(&mut data);
         let mut connection = self.connection.lock();
         // IMMEDIATE, not the default DEFERRED: a deferred read-to-write
         // upgrade racing the other connection returns SQLITE_BUSY without
@@ -1609,8 +1610,11 @@ impl ThreadRepository for SqliteStore {
         &self,
         thread: ThreadId,
         turn: Option<TurnId>,
-        items: Vec<ItemData>,
+        mut items: Vec<ItemData>,
     ) -> CoreResult<Vec<Item>> {
+        items
+            .iter_mut()
+            .for_each(haarness_core::redact::output::stored);
         let mut connection = self.connection.lock();
         let tx = connection
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)

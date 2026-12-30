@@ -510,7 +510,11 @@ impl SystemFolder {
             let Ok(entries) = fs::read_dir(path) else {
                 return;
             };
-            let mut children: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+            let mut children: Vec<PathBuf> = entries
+                .flatten()
+                .filter(|entry| !haarness_protocol::macos_clutter(&entry.file_name()))
+                .map(|entry| entry.path())
+                .collect();
             children.sort();
             for child in children {
                 walk(base, &child, depth + 1, out);

@@ -459,6 +459,19 @@ impl ManagementService {
                 ..View::default()
             });
         }
+        if resource == "language-settings" {
+            let result = crate::language_settings::request(
+                self.trust_project,
+                self.paths.config_dir(),
+                &self.workspace,
+                input,
+            )?;
+            return output(View {
+                title: "Language server settings".into(),
+                data: Some(result),
+                ..View::default()
+            });
+        }
         let action = required_string(input, "action")?;
         if resource == "assets" {
             let kind = required_string(input, "kind")?;

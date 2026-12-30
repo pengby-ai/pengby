@@ -10,6 +10,7 @@ import { ComputerUseSettings } from "./ComputerUseSettings";
 import { Notifications } from "./Notifications";
 import { formatNumber, splitAround, t, languages } from "./i18n";
 import { InputSettings } from "./InputSettings";
+import { LanguageMemory } from "./LanguageMemory";
 import { openServerConnection } from "./ServerConnect";
 import { ManagementPanel } from "./ManagementPanel";
 import { ProviderLabel } from "./ProviderIcon";
@@ -1722,6 +1723,7 @@ function Tools() {
           ]}
         />
       </Row>
+      <LanguageMemory />
       <div class="toolbar tools-toolbar">
         <input
           aria-label={t("Search tools")}

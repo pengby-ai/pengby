@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 import json
+import subprocess
 import sys
 import os
 import time
+
+# Memory the server keeps, written to so the system really gives it.
+held = bytearray(os.urandom(1024)) * (int(os.environ.get("HOLD_MB", "0")) * 1024)
 
 
 def receive():
@@ -48,6 +52,14 @@ def call_item(uri):
     }
 
 
+def leave():
+    """End at once, as a crash does, leaving a process that keeps the output open."""
+    orphan = subprocess.Popen(["sleep", "60"], stdin=subprocess.DEVNULL)
+    with open(os.environ["CRASH_NOTE"], "w") as note:
+        note.write(str(orphan.pid))
+    os._exit(3)
+
+
 documents = {}
 while True:
     message = receive()
@@ -56,6 +68,12 @@ while True:
     method = message.get("method")
     request_id = message.get("id")
     params = message.get("params") or {}
+    # A server that has crashed once stays up after that.
+    crash = os.environ.get("CRASH_ON")
+    if crash and method == crash and not os.path.exists(os.environ["CRASH_NOTE"]):
+        leave()
+    if method == os.environ.get("HANG_ON"):
+        time.sleep(600)
     if request_id is not None:
         time.sleep(float(os.environ.get("INIT_DELAY" if method == "initialize" else "REQUEST_DELAY", "0")))
     if method == "initialize":
