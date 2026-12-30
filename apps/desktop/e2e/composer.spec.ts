@@ -613,6 +613,65 @@ test("someone who had turned Show reasoning on keeps seeing thinking in full", a
   }
 });
 
+test("what is typed while a first message's chat is being made is all there once it shows, whatever else the window does meanwhile", async ({}, info) => {
+  const { app, page, errors, close } = await launch(info);
+  try {
+    // A new chat, made with the draft of that moment, shows only once let.
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: any[]) => any> })._invokeHandlers;
+      const adopt = handlers.get("haarness:browserAdopt")!;
+      handlers.set("haarness:browserAdopt", async (...args) => {
+        await new Promise<void>((done) => ((globalThis as { showChat?: () => void }).showChat = done));
+        return adopt(...args);
+      });
+    });
+    const made = () => app.evaluate(() => !!(globalThis as { showChat?: () => void }).showChat);
+    const show = () =>
+      app.evaluate(() => {
+        const held = globalThis as { showChat?: () => void };
+        held.showChat!();
+        delete held.showChat;
+      });
+    const input = page.getByRole("textbox", { name: "Message", exact: true });
+    const model = page.getByRole("combobox", { name: "Model", exact: true });
+    // Each takes parts of the window down, which reorders what follows the
+    // chat on screen.
+    const meanwhile = {
+      "the sidebar goes and comes back": async () => {
+        const chats = page.locator(".sidebar-lists");
+        await page.getByRole("button", { name: "Hide sidebar", exact: true }).click();
+        await expect(chats).toBeHidden();
+        await page.waitForTimeout(300);
+        await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
+        await expect(chats).toBeVisible();
+      },
+      "the model picker opens and closes": async () => {
+        await model.click();
+        await expect(model).toHaveAttribute("aria-expanded", "true");
+        await page.keyboard.press("Escape");
+        await expect(model).toHaveAttribute("aria-expanded", "false");
+      },
+    };
+    // Twice each: what a first round leaves subscribed decides the next one.
+    for (const [round, [what, happens]] of [...Object.entries(meanwhile), ...Object.entries(meanwhile)].entries()) {
+      await page.getByRole("button", { name: "New chat", exact: true }).click();
+      await expect(input).toHaveValue("");
+      await input.fill(`Sent ${round} before ${what}`);
+      await input.press("Enter");
+      await expect.poll(made).toBe(true);
+      await page.keyboard.type("typed while it is made");
+      await happens();
+      await expect(input, what).toHaveValue("typed while it is made");
+      await show();
+      await expect(page.locator(".transcript")).toContainText(`Echo: Sent ${round} before ${what}`);
+      await expect.soft(input, what).toHaveValue("typed while it is made", { timeout: 3_000 });
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
 test("the message box keeps the keyboard through a send, and what is typed right after Enter is the next message", async ({}, info) => {
   const { app, page, errors, close } = await launch(info);
   try {

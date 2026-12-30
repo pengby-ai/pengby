@@ -2142,6 +2142,10 @@ export function Session() {
     on(
       () => state.drafts[draftKey()],
       (value) => {
+        // The box is on its way to this chat with what it holds, which the
+        // draft the chat was made with is behind: it is taken over above.
+        // Either of the two may come first.
+        if (carriedTo?.to === owner()) return;
         if (typeof value === "string" && value !== draft()) setDraft(value);
       },
     ),
