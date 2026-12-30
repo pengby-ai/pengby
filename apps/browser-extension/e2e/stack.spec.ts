@@ -85,8 +85,9 @@ test("snapshot, find, fill, fill_form, select, check, press, hover, scroll and c
   const page = await stack.page(tab.id);
   const found = value<{ content: string }>(await stack.tool(thread, "browser_find", { tabID: tab.id, text: "Send order" }));
   expect(found.content).toContain("Send order");
-  // A snapshot expires the refs of every earlier one, including find's.
   let snapshot = value<{ content: string }>(await stack.tool(thread, "browser_snapshot", { tabID: tab.id }));
+  // An element keeps the ref find gave it.
+  expect(ref(snapshot, "Send order")).toBe(ref(found, "Send order"));
   // Snapshots hide password values.
   expect(snapshot.content).not.toContain("hunter2");
 

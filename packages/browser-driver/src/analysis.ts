@@ -52,7 +52,7 @@ export function analyzeTrace(value: unknown, limit = 100) {
   const decoded = Schema.decodeUnknownOption(Trace)(value);
   if (decoded._tag === "None")
     throw new Error(
-      "Selected file is not a Chromium performance trace. Use a fileID returned by browser.trace.stop for this tab; CPU profiles and heap snapshots use their own analysis tools.",
+      "Selected file is not a Chromium performance trace. Use a fileID returned by browser_trace_stop for this tab; CPU profiles and heap snapshots use their own analysis tools.",
     );
   const trace = decoded.value;
   const events = new Map<
@@ -111,7 +111,7 @@ export function analyzeCpu(value: unknown, limit = 100) {
   const decoded = Schema.decodeUnknownOption(Cpu)(value);
   if (decoded._tag === "None")
     throw new Error(
-      "Selected file is not a CPU profile. Use a fileID returned by browser.cpu.stop for this tab, not a trace or heap snapshot.",
+      "Selected file is not a CPU profile. Use a fileID returned by browser_cpu_stop for this tab, not a trace or heap snapshot.",
     );
   const profile = decoded.value;
   const times = new Map<number, number>();
@@ -138,14 +138,14 @@ export function analyzeCpu(value: unknown, limit = 100) {
 
 const malformedHeap = () =>
   new Error(
-    "Heap snapshot layout is unsupported or incomplete. Use a complete capture from browser.heap.snapshot; if this tool produced it, report a parser/Chromium compatibility issue instead of repeatedly capturing the same heap.",
+    "Heap snapshot layout is unsupported or incomplete. Use a complete capture from browser_heap_snapshot; if this tool produced it, report a parser/Chromium compatibility issue instead of repeatedly capturing the same heap.",
   );
 
 export function parseHeap(value: unknown) {
   const decoded = Schema.decodeUnknownOption(Heap)(value);
   if (decoded._tag === "None")
     throw new Error(
-      "Selected file is not a V8 heap snapshot. Use a fileID returned by browser.heap.snapshot for this tab, not a trace or CPU profile.",
+      "Selected file is not a V8 heap snapshot. Use a fileID returned by browser_heap_snapshot for this tab, not a trace or CPU profile.",
     );
   const heap = decoded.value;
   const fields = heap.snapshot.meta.node_fields;
@@ -174,7 +174,7 @@ export function parseHeap(value: unknown) {
   const edgeTypes = heap.snapshot.meta.edge_types[indexes.edgeType];
   if (!Array.isArray(types) || !Array.isArray(edgeTypes))
     throw new Error(
-      "Heap snapshot type tables are unsupported. Use a complete capture from browser.heap.snapshot and report the compatibility issue if it persists.",
+      "Heap snapshot type tables are unsupported. Use a complete capture from browser_heap_snapshot and report the compatibility issue if it persists.",
     );
   const node = (offset: number) => ({
     id: heap.nodes[offset + indexes.id],
@@ -251,7 +251,7 @@ export function parseHeap(value: unknown) {
         ) - indexes.id;
       if (target < 0)
         throw new Error(
-          "Object ID was not found in this heap snapshot. Call browser.heap.query with the same tabID and fileID, then copy an exact returned object id. Object IDs cannot be reused across snapshots.",
+          "Object ID was not found in this heap snapshot. Call browser_heap_query with the same tabID and fileID, then copy an exact returned object id. Object IDs cannot be reused across snapshots.",
         );
       const references: { name: string; node: ReturnType<typeof node> }[] = [];
       const retainers: { name: string; node: ReturnType<typeof node> }[] = [];

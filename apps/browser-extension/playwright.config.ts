@@ -14,7 +14,7 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never" }]],
   use: { trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [
-    { name: "fake-bridge", testMatch: ["bridge.spec.ts", "ui.spec.ts"] },
+    { name: "fake-bridge", testMatch: ["background.spec.ts", "bridge.spec.ts", "ui.spec.ts"] },
     { name: "full-stack", testMatch: ["stack*.spec.ts"], timeout: 180_000 },
   ],
 });

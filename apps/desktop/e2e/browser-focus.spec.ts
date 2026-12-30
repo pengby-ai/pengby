@@ -353,7 +353,7 @@ test("a file chooser a page opens during or just after the agent's click never a
   const tabID = (await tool("tabs_open", { url: siteURL + "/focus?files" })).id;
   let snapshot = (await tool("snapshot", { tabID })).content;
   const clicked = await tool("click", { tabID, ref: ref(snapshot, "Choose file") });
-  expect(clicked.fileChooser).toMatch(/^The page opened a file chooser, which Pengby kept from appearing.*browser\.files\.upload/);
+  expect(clicked.fileChooser).toMatch(/^The page opened a file chooser, which Pengby kept from appearing.*browser_files_upload/);
   await expect.poll(picked).toBe("cancelled");
   // A widget that opens its chooser a moment after the click (once a request
   // returns, say) is held too, and the agent's next result says so.

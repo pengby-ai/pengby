@@ -309,9 +309,16 @@ test("browser UI, server tools, forms, frames, console and WebSocket work togeth
       })
     ).value.responseBody,
   ).toBeTruthy();
-  await expect(
-    tool("click", { tabID, ref: ref(snapshot, "Submit order") }),
-  ).rejects.toThrow(/ref|snapshot|element/i);
+  // The frame's own snapshot came after this ref, which still names the button:
+  // refs last as long as the page they were read from.
+  await tool("click", { tabID, ref: ref(snapshot, "Submit order") });
+  await expect
+    .poll(
+      async () =>
+        (await tool("network_list", { tabID, urlContains: "/api" })).value
+          .requests.length,
+    )
+    .toBe(2);
 });
 test("screenshots, upload and downloads cross the server boundary as real bytes", async () => {
   await tool("tabs_focus", { tabID });

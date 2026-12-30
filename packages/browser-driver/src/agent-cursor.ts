@@ -142,7 +142,8 @@ export const cursorScript = String.raw`globalThis.__haarnessCursor ??= (() => {
     const from = at ?? last ?? { x: x - 48, y: y + 64 };
     at = { x, y };
     const distance = Math.hypot(x - from.x, y - from.y);
-    if (reduced() || distance < 2) { place(x, y); return Promise.resolve(); }
+    // A hidden tab draws no frames: its animations stand still, and nobody watches.
+    if (doc.hidden || reduced() || distance < 2) { place(x, y); return Promise.resolve(); }
     // A gentle arc, eased in and out: it reads as a hand moving, not a teleport.
     // Quick enough to keep a long task moving, slow enough to follow.
     const duration = Math.min(420, Math.max(180, 140 + distance * 0.32));
@@ -158,7 +159,9 @@ export const cursorScript = String.raw`globalThis.__haarnessCursor ??= (() => {
     }
     place(x, y);
     motion = cursor.animate(frames, { duration, easing: "linear" });
-    return motion.finished.then(() => undefined, () => undefined);
+    // The tab can be hidden midway; the action must not wait for it to be shown again.
+    const late = new Promise((done) => setTimeout(done, duration + 250));
+    return Promise.race([motion.finished, late]).then(() => undefined, () => undefined);
   };
   const click = (x, y) => {
     awake();

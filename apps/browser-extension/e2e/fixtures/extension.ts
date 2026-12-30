@@ -26,6 +26,22 @@ const LOCAL_CHROMIUM = join(
   "Library/Caches/ms-playwright/chromium-1200/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
 );
 
+/** Registers the fake native host in a Chromium profile, as `pengby browser setup` registers the real one. */
+export function writeHostManifest(profile: string) {
+  chmodSync(HOST, 0o755);
+  mkdirSync(join(profile, "NativeMessagingHosts"), { recursive: true });
+  writeFileSync(
+    join(profile, "NativeMessagingHosts", "ai.haarness.browser.json"),
+    JSON.stringify({
+      name: "ai.haarness.browser",
+      description: "Pengby for Chrome (test bridge)",
+      path: HOST,
+      type: "stdio",
+      allowed_origins: [`chrome-extension://${EXTENSION_ID}/`],
+    }),
+  );
+}
+
 export interface Site {
   origin: string;
   /** The same server under another origin (localhost instead of 127.0.0.1). */
@@ -76,20 +92,7 @@ export const test = base.extend<Fixtures>({
     rmSync(directory, { recursive: true, force: true });
   },
   installHost: async ({ profile }, use) => {
-    await use(() => {
-      chmodSync(HOST, 0o755);
-      mkdirSync(join(profile, "NativeMessagingHosts"), { recursive: true });
-      writeFileSync(
-        join(profile, "NativeMessagingHosts", "ai.haarness.browser.json"),
-        JSON.stringify({
-          name: "ai.haarness.browser",
-          description: "Pengby for Chrome (test bridge)",
-          path: HOST,
-          type: "stdio",
-          allowed_origins: [`chrome-extension://${EXTENSION_ID}/`],
-        }),
-      );
-    });
+    await use(() => writeHostManifest(profile));
   },
   context: async ({ setUp, bridge, profile, installHost }, use, info) => {
     if (!existsSync(join(EXTENSION, "manifest.json")))
