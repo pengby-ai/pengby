@@ -181,7 +181,11 @@ fn init_log(data: &Path) -> Option<()> {
             )
         })
         .unwrap_or_else(|| "info".into());
-    let filter = tracing_subscriber::EnvFilter::new(format!("warn,haarness={level}"));
+    // The program's own modules go by its executable's name, the libraries by theirs.
+    let filter = tracing_subscriber::EnvFilter::new(format!(
+        "warn,haarness={level},{}={level}",
+        env!("CARGO_CRATE_NAME")
+    ));
     tracing_subscriber::fmt()
         .with_writer(std::sync::Mutex::new(file))
         .with_ansi(false)
