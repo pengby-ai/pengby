@@ -37,13 +37,40 @@ use rmcp::{
 };
 use sse_stream::{Sse, SseStream};
 
-use crate::pace::{Pause, WORTH_WAITING, describe_wait};
+use crate::{
+    elicitation::Calls,
+    pace::{Pause, WORTH_WAITING, describe_wait},
+};
 
 /// The HTTP client of a Streamable HTTP connection, which reads a server's
 /// refusal of a session it forgot as rmcp's expired session, and an error
 /// that names no request as the answer to the request it came back to.
 #[derive(Clone)]
-pub(super) struct SessionClient<C>(pub(super) C);
+pub(super) struct SessionClient<C> {
+    pub http: C,
+    pub calls: Arc<Calls>,
+}
+
+impl<C> SessionClient<C> {
+    /// `answer`, unless it would have rmcp send the call `request` a second
+    /// time although the server already asked the person something for it.
+    fn once<E: std::error::Error + Send + Sync + 'static>(
+        &self,
+        request: Option<&RequestId>,
+        answer: Result<StreamableHttpPostResponse, StreamableHttpError<E>>,
+    ) -> Result<StreamableHttpPostResponse, StreamableHttpError<E>> {
+        match answer {
+            Err(StreamableHttpError::SessionExpired)
+                if request.is_some_and(|id| self.calls.asked(id)) =>
+            {
+                Err(StreamableHttpError::UnexpectedServerResponse(
+                    "the server disconnected: it no longer knows its session".into(),
+                ))
+            }
+            answer => answer,
+        }
+    }
+}
 
 impl<C: StreamableHttpClient + Sync> StreamableHttpClient for SessionClient<C> {
     type Error = C::Error;
@@ -59,10 +86,10 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for SessionClient<C> {
         let request = request_id(&message);
         let named = session_id.is_some();
         let answer = self
-            .0
+            .http
             .post_message(uri, message, session_id, auth_header, custom_headers)
             .await;
-        read(answer, request, named)
+        self.once(request.as_ref(), read(answer, request.clone(), named))
     }
 
     async fn post_message_with_max_sse_event_size(
@@ -77,7 +104,7 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for SessionClient<C> {
         let request = request_id(&message);
         let named = session_id.is_some();
         let answer = self
-            .0
+            .http
             .post_message_with_max_sse_event_size(
                 uri,
                 message,
@@ -87,7 +114,7 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for SessionClient<C> {
                 max_sse_event_size,
             )
             .await;
-        read(answer, request, named)
+        self.once(request.as_ref(), read(answer, request.clone(), named))
     }
 
     async fn delete_session(
@@ -97,7 +124,7 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for SessionClient<C> {
         auth_header: Option<String>,
         custom_headers: HashMap<HeaderName, HeaderValue>,
     ) -> Result<(), StreamableHttpError<Self::Error>> {
-        self.0
+        self.http
             .delete_session(uri, session_id, auth_header, custom_headers)
             .await
     }
@@ -110,7 +137,7 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for SessionClient<C> {
         auth_header: Option<String>,
         custom_headers: HashMap<HeaderName, HeaderValue>,
     ) -> Result<BoxedSseResponse, StreamableHttpError<Self::Error>> {
-        self.0
+        self.http
             .get_stream(uri, session_id, last_event_id, auth_header, custom_headers)
             .await
     }
@@ -124,7 +151,7 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for SessionClient<C> {
         custom_headers: HashMap<HeaderName, HeaderValue>,
         max_sse_event_size: usize,
     ) -> Result<BoxedSseResponse, StreamableHttpError<Self::Error>> {
-        self.0
+        self.http
             .get_stream_with_max_sse_event_size(
                 uri,
                 session_id,
@@ -208,6 +235,8 @@ pub(super) struct PacedClient {
     http: reqwest::Client,
     pause: Pause,
     limits: Limits,
+    /// The calls in flight, whose time stands still while the person is asked.
+    calls: Arc<Calls>,
     /// Set once the server's own stream sent an event past the limit: the
     /// stream is not opened again, since it would send that event again.
     flooded: Arc<AtomicBool>,
@@ -223,11 +252,12 @@ pub(super) struct Limits {
 }
 
 impl PacedClient {
-    pub fn new(http: reqwest::Client, pause: Pause, limits: Limits) -> Self {
+    pub fn new(http: reqwest::Client, pause: Pause, limits: Limits, calls: Arc<Calls>) -> Self {
         Self {
             http,
             pause,
             limits,
+            calls,
             flooded: Arc::default(),
         }
     }
@@ -382,17 +412,20 @@ impl StreamableHttpClient for PacedClient {
         custom_headers: HashMap<HeaderName, HeaderValue>,
         max_sse_event_size: usize,
     ) -> Result<StreamableHttpPostResponse, Refused> {
-        let limit = match &message {
-            ClientJsonRpcMessage::Request(request) => {
-                self.hold().await?;
-                match &request.request {
-                    ClientRequest::CallToolRequest(_) => self.limits.call,
-                    _ => self.limits.other,
-                }
+        let mut call = None;
+        if let ClientJsonRpcMessage::Request(request) = &message {
+            self.hold().await?;
+            if matches!(&request.request, ClientRequest::CallToolRequest(_)) {
+                call = Some(request.id.clone());
             }
-            // An answer to the server, or word that a call is over, goes
-            // out all the same.
-            _ => self.limits.other,
+        }
+        // An answer to the server, or word that a call is over, goes out
+        // all the same.
+        let time_is_up = async {
+            match &call {
+                Some(call) => self.calls.past(call, self.limits.call).await,
+                None => tokio::time::sleep(self.limits.other).await,
+            }
         };
         let post = self.post(
             &uri,
@@ -402,12 +435,14 @@ impl StreamableHttpClient for PacedClient {
             custom_headers,
             max_sse_event_size,
         );
-        tokio::time::timeout(limit, post).await.unwrap_or_else(|_| {
-            Err(StreamableHttpError::Io(std::io::Error::new(
+        tokio::select! {
+            biased;
+            answer = post => answer,
+            () = time_is_up => Err(StreamableHttpError::Io(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 "the server did not answer in time",
-            )))
-        })
+            ))),
+        }
     }
 
     async fn delete_session(

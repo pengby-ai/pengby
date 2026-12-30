@@ -1064,7 +1064,7 @@ fn printable(line: &str) -> String {
 /// `line` cut into rows of at most `width` cells, where they fall: code is
 /// not reflowed at spaces, so its indentation reads as written. The rows it
 /// continues on hang two cells in, so they do not read as lines of their own.
-fn hard_wrap(line: &str, width: usize) -> Vec<String> {
+pub(super) fn hard_wrap(line: &str, width: usize) -> Vec<String> {
     const HANG: &str = "  ";
     let mut rows = vec![String::new()];
     let mut used = 0;

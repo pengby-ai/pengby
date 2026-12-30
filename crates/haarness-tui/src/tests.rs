@@ -24829,6 +24829,9 @@ mod long_session_tests;
 #[path = "panel_tests.rs"]
 mod panel_tests;
 
+#[path = "elicitation_tests.rs"]
+mod elicitation_tests;
+
 fn remote_control_text(app: &App, size: (u32, u32)) -> String {
     app.lines(size)
         .iter()

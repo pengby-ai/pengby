@@ -701,7 +701,7 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
 const fn waiting_sign(waiting: crate::state::Waiting) -> &'static str {
     match waiting {
         crate::state::Waiting::Approval => "⚠",
-        crate::state::Waiting::Answer => "?",
+        crate::state::Waiting::Answer | crate::state::Waiting::Input => "?",
     }
 }
 

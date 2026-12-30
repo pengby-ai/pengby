@@ -3221,10 +3221,19 @@ impl Tool for McpProjectedTool {
     async fn execute(&self, arguments: Value, context: ToolContext) -> CoreResult<ToolOutput> {
         // MCP calls have no time limit of their own, so Stop must be able to
         // abandon one that hangs.
+        let elicitor = context
+            .invoker
+            .as_ref()
+            .and_then(|invoker| invoker.elicitor(&self.definition.name));
         let result = tokio::select! {
             biased;
             () = context.cancel.cancelled() => Err(CoreError::Cancelled),
-            result = self.registry.call(&self.server, &self.definition.name, arguments) => result,
+            result = self.registry.call_for(
+                &self.server,
+                &self.definition.name,
+                arguments,
+                elicitor,
+            ) => result,
         };
         match result {
             Ok(output) => capped_mcp_output(output, &tool_output_dir()).await,

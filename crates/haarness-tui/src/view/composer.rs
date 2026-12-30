@@ -397,7 +397,10 @@ fn rule_state(app: &App, theme: &Theme) -> (char, Color) {
     if app.connection_lost.is_some() {
         return ('━', theme.pulse(theme.danger, breath(app.tick)));
     }
-    if !app.pending_permissions.is_empty() || !app.pending_questions.is_empty() {
+    if !app.pending_permissions.is_empty()
+        || !app.pending_questions.is_empty()
+        || !app.pending_elicitations.is_empty()
+    {
         return ('━', theme.accent);
     }
     if app.active_turn.is_some() || app.compacting_since().is_some() {
@@ -635,6 +638,8 @@ fn left_variants(app: &App) -> Vec<Vec<Span>> {
     // "what will this keystroke do?".
     let label = if app.permission_focus && !app.pending_permissions.is_empty() {
         app.language.text("approve").to_owned()
+    } else if app.elicitation_owns_keys() {
+        app.language.text("answer").to_owned()
     } else if child {
         app.language.text("child").to_owned()
     } else if app.shell_mode {
@@ -760,6 +765,7 @@ fn chip_tone(app: &App) -> Color {
     } else if app.shell_mode
         || !app.pending_permissions.is_empty()
         || !app.pending_questions.is_empty()
+        || !app.pending_elicitations.is_empty()
     {
         theme.accent
     } else if app.is_child_view() {
@@ -1272,6 +1278,15 @@ pub(crate) fn placeholder(app: &App) -> &'static str {
     }
 }
 
+/// What the empty prompt says while the card above it has the keyboard.
+pub(crate) fn card_hint(app: &App) -> &'static str {
+    if app.elicitation_owns_keys() {
+        "Fill in the request above · ctrl+g to type"
+    } else {
+        "Answer the approval above · ctrl+g to type"
+    }
+}
+
 /// Multiline input rows: logical lines soft-wrap to the frame width (long
 /// prompts stay fully visible while typing), windowed to `MAX_INPUT_ROWS`
 /// around the cursor, with the cursor cell on the selection background.
@@ -1280,12 +1295,11 @@ fn input_rows(app: &App, width: usize) -> Vec<Line> {
     // While the approval card owns the keyboard the prompt draws no live
     // cursor: keys answer the card until one is clearly typing, or ctrl+g
     // hands the keyboard back.
-    let card_owns_keys = app.permission_focus && !app.pending_permissions.is_empty();
+    let card_owns_keys =
+        app.elicitation_owns_keys() || app.permission_focus && !app.pending_permissions.is_empty();
     if app.composer.is_empty() && card_owns_keys {
         // Wrapped rather than cut: the way back to typing is its last words.
-        let hint = app
-            .language
-            .text("Answer the approval above · ctrl+g to type");
+        let hint = app.language.text(card_hint(app));
         return textwrap::wrap(hint, width.saturating_sub(INSET * 2).max(10))
             .into_iter()
             .map(|row| {

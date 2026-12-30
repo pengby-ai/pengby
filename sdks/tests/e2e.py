@@ -196,6 +196,7 @@ def scenario(mode):
                 "active_turns",
                 "list_permissions",
                 "list_questions",
+                "list_elicitations",
             ):
                 c(name)
             c("host_projects")
@@ -672,8 +673,7 @@ def scenario(mode):
                 },
             )
             c("reconnect_mcp", "fixture")
-            tool = c("mcp_tools", "fixture")[0]["name"]
-            assert tool.endswith("echo"), tool
+            tool = next(row["name"] for row in c("mcp_tools", "fixture") if row["name"].endswith("echo"))
             assert (
                 c("call_mcp_tool", "fixture", tool, {"text": "MCP_OK"})["text"]
                 == "MCP_OK"
@@ -688,6 +688,18 @@ def scenario(mode):
             assert "Review SDK" in json.dumps(
                 c("get_mcp_prompt", "fixture", "review", {"target": "SDK"})
             )
+            # What the server asks for while its tool runs is listed for the
+            # person, and an answer that leaves out a required value is refused.
+            signing = c("start_turn", tid, {"requestId": str(uuid4()), "text": "!tool mcp__fixture__sign {}"})
+            asked = runner.until("list_elicitations")[0]
+            assert asked["serverName"] == "fixture" and asked["threadId"] == tid, asked
+            assert [field["name"] for field in asked["request"]["fields"]] == ["name"], asked
+            c("reply_elicitation", asked["id"], {"action": "accept", "content": {}}, error=400)
+            c("reply_elicitation", asked["id"], {"action": "accept", "content": {"name": "SDK fixture"}})
+            assert c("wait_turn", signing["id"], {"timeout_ms": 10000})["status"] == "completed"
+            assert "Signed by SDK fixture" in json.dumps(c("list_items", tid))
+            assert c("list_elicitations") == []
+            runner.until("active_turn", tid, predicate=lambda value: value is None)
             c("disconnect_mcp", "fixture")
             engines(c, tid)
             # Plugin lifecycle operates only on temporary local fixtures.

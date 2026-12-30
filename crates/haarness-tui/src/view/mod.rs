@@ -4,6 +4,7 @@ pub mod approval;
 pub mod command_output;
 pub mod composer;
 pub mod diffview;
+pub mod elicitation;
 pub mod frame;
 pub mod home;
 pub mod menu;
@@ -299,6 +300,7 @@ impl App {
             let toast_repeats_card = matches!(self.overlay, Overlay::None)
                 && self.notification_toast.as_ref().is_some_and(|toast| {
                     (toast.approval && self.first_pending_permission().is_some())
+                        || (toast.elicitation && self.elicitation_card().is_some())
                         || (toast.question && question_shown)
                 });
             if !toast_repeats_card {
@@ -329,11 +331,12 @@ impl App {
         // the card trims its detail rather than push the prompt off screen,
         // leaving a transcript row and the gutter above the prompt.
         let queued = composer::queued_strip(self, width);
-        let approval = approval::approval_lines(
-            self,
-            width,
-            height.saturating_sub(lines.len() + composer.len() + queued.len() + 2),
-        );
+        let room = height.saturating_sub(lines.len() + composer.len() + queued.len() + 2);
+        let mut approval = elicitation::elicitation_lines(self, width, room);
+        let form_shown = !approval.is_empty();
+        if !form_shown {
+            approval = approval::approval_lines(self, width, room);
+        }
         let card_shown = !approval.is_empty();
         let docked = card_shown || !queued.is_empty();
         let mut bottom = frame::TaggedLines::default();
@@ -531,7 +534,12 @@ impl App {
                 // The approval card is a multi-row surface whose whole-card
                 // focus affordance must not flash on every pointer pass;
                 // its chips carry their own hover feedback.
-                paint_hover: !matches!(target, frame::HitTarget::PermissionFocus),
+                paint_hover: !matches!(
+                    target,
+                    frame::HitTarget::PermissionFocus
+                        | frame::HitTarget::ElicitationFocus
+                        | frame::HitTarget::ElicitationStop(_)
+                ),
             });
         }
         for (row, from, to, target) in &bottom.ranged {
@@ -557,7 +565,9 @@ impl App {
                     .any(|hit| matches!(hit.target, frame::HitTarget::QuestionChoice(_))));
         let toast_repeats_card = matches!(self.overlay, Overlay::None)
             && self.notification_toast.as_ref().is_some_and(|toast| {
-                (toast.approval && card_shown) || (toast.question && question_shown)
+                (toast.approval && card_shown && !form_shown)
+                    || (toast.elicitation && form_shown)
+                    || (toast.question && question_shown)
             });
         if !toast_repeats_card {
             apply_toast(self, &mut lines, &mut hits, width, height);
@@ -700,6 +710,7 @@ impl App {
             && self.active_turn.is_none()
             && self.pending_permissions.is_empty()
             && self.pending_questions.is_empty()
+            && self.pending_elicitations.is_empty()
     }
 
     /// Open or close the fold nearest the prompt among those on screen (a
@@ -819,11 +830,14 @@ fn compact_frame(
     }
     // The keyboard may already answer a waiting request here, so it is never
     // hidden: its subject, its answers, and the hint in the status row.
-    let card_owns_keys = app.permission_focus && app.first_pending_permission().is_some();
+    let card_owns_keys = app.elicitation_owns_keys()
+        || app.permission_focus && app.first_pending_permission().is_some();
     // Chrome goes first, the conversation last: the masthead, sidebar and
     // band's segments are gone, and every row above the prompt (and the
     // approval rows) reads the newest of the conversation, scrollable.
-    let card = app.first_pending_permission().is_some();
+    let small_card =
+        elicitation::compact_lines(app, width).or_else(|| approval::compact_lines(app, width));
+    let card = small_card.is_some();
     let reserved = match (height >= 3, card) {
         (false, _) => height,
         (true, false) => 3,
@@ -861,8 +875,7 @@ fn compact_frame(
     if height >= 3 {
         if !app.is_child_view() {
             let prompt = if app.composer.is_empty() && card_owns_keys {
-                app.language
-                    .text("Answer the approval above · ctrl+g to type")
+                app.language.text(composer::card_hint(app))
             } else if app.composer.is_empty() {
                 app.language.text(composer::placeholder(app))
             } else {
@@ -897,7 +910,7 @@ fn compact_frame(
             Span::new(" ".repeat(padding), app.theme.muted).on(app.theme.surface),
         ]);
     }
-    if let Some(card) = approval::compact_lines(app, width) {
+    if let Some(card) = small_card {
         // Above the prompt when there is room; on a tinier screen the answers
         // win over the title and then the prompt, and the status row still
         // names the request.

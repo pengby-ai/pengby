@@ -730,6 +730,7 @@ impl Service {
         // the turn are skipped below, so each request is taken once.
         self.refresh_pending(thread, &mut approvals, &mut children)
             .await;
+        self.turn_away_waiting(thread).await;
         // A turn that ends while the client shows a request (a background
         // subagent's, say) leaves it up until it is answered or settled, so
         // the person's answer is not lost; nothing else is shown meanwhile.
@@ -803,6 +804,17 @@ impl Service {
                     {
                         if let Some(id) = event.payload["permissionId"].as_str() {
                             approvals.settle(id);
+                        }
+                    }
+                    // An editor has no form to show for what an MCP server asks,
+                    // so the server is told at once rather than left waiting.
+                    SubscriptionEvent::Event(event)
+                        if event.event_type == "elicitation.requested"
+                            && (event.thread_id == Some(thread)
+                                || event.root_thread_id == Some(thread)) =>
+                    {
+                        if let Some(id) = event.payload["id"].as_str() {
+                            self.turn_away(id).await;
                         }
                     }
                     SubscriptionEvent::Event(event)
@@ -887,10 +899,12 @@ impl Service {
                         }
                         self.refresh_pending(thread, &mut approvals, &mut children)
                             .await;
+                        self.turn_away_waiting(thread).await;
                     }
                     SubscriptionEvent::Reconnected => {
                         self.refresh_pending(thread, &mut approvals, &mut children)
                             .await;
+                        self.turn_away_waiting(thread).await;
                     }
                     SubscriptionEvent::Event(_)
                     | SubscriptionEvent::ConnectionLost { .. }
@@ -1564,6 +1578,25 @@ impl Service {
             });
         }
         approvals.refresh(held);
+    }
+
+    /// Tells the MCP servers that ask the session's chats for input that this
+    /// client cannot give it: requests raised while no event was read.
+    async fn turn_away_waiting(&self, thread: ThreadId) {
+        let Ok(waiting) = super::elicitations_in(&self.client, thread).await else {
+            return;
+        };
+        for request in waiting {
+            self.turn_away(&request.id).await;
+        }
+    }
+
+    /// Cancels one MCP server's request for input. A failure is only logged:
+    /// the turn goes on, and Cancel still ends the call that asked.
+    async fn turn_away(&self, id: &str) {
+        if let Err(error) = super::dismiss_elicitation(&self.client, id).await {
+            tracing::warn!(%error, "an MCP server's request for input could not be cancelled");
+        }
     }
 
     /// Shows the oldest waiting request when none is up, skipping those the

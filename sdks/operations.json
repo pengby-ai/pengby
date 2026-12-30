@@ -1419,6 +1419,32 @@
     }
   },
   {
+    "name": "list_elicitations",
+    "method": "GET",
+    "path": "/v1/elicitations",
+    "pathParams": [],
+    "response": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/PendingElicitationInfo"
+      }
+    }
+  },
+  {
+    "name": "reply_elicitation",
+    "method": "POST",
+    "path": "/v1/elicitations/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "body": {
+      "$ref": "#/components/schemas/ElicitationReply"
+    }
+  },
+  {
     "name": "shutdown_server",
     "method": "POST",
     "path": "/v1/shutdown",

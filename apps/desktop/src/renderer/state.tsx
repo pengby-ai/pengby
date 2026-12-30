@@ -105,6 +105,7 @@ import { createProjectOverview } from "./project-overview";
 import { carryDraft } from "./draft-carry";
 import { commandBody, messageBody } from "./send-request";
 import { BACKGROUND_COMMANDS, goneKey, laterCommand, liveCommand } from "./shell-commands";
+import { keepElicitations, MCP_ELICITATION } from "./elicitation";
 import { attachmentBytes, checkAttachments, fileAttachments, relayRefusal, type Attachment } from "./media";
 import type { SearchEntry } from "./search";
 import { requestedReasoning } from "./reasoning";
@@ -296,6 +297,7 @@ function createApp(saved?: Preferences) {
     turns: [],
     permissions: [],
     questions: [],
+    elicitations: [],
     streams: {},
     tasks: {},
     reviews: {},
@@ -847,6 +849,11 @@ function createApp(saved?: Preferences) {
     ]);
     return [...running, ...listed];
   }
+  /** What MCP servers ask the person for. None from an older server. */
+  async function readElicitations() {
+    if (!state.connection?.info.capabilities.includes(MCP_ELICITATION)) return [];
+    return api<T.PendingElicitationInfo[]>("listElicitations");
+  }
   async function refresh() {
     const current = generation;
     const journal: T.EventEnvelope[] = [];
@@ -861,6 +868,7 @@ function createApp(saved?: Preferences) {
         // A failed read leaves the commands as they were: rows still show
         // what their chat's checkpoints say.
         readShellCommands(listed).catch(() => undefined),
+        readElicitations(),
       ]);
       if (current !== generation) return;
       batch(() => {
@@ -868,6 +876,9 @@ function createApp(saved?: Preferences) {
         set("turns", reconcile(values[1], { key: "id" }));
         set("permissions", values[2]);
         set("questions", values[3]);
+        // By id, so the card a person is filling in is not built again.
+        set("elicitations", reconcile(values[5], { key: "id" }));
+        keepElicitations(state.connection!.id, values[5]);
         if (values[4]) {
           set(
             "shellCommands",
@@ -997,7 +1008,7 @@ function createApp(saved?: Preferences) {
       !!attachmentDraft(key)?.length ||
       !!contexts()[key]?.length ||
       state.turns.some((turn) => turn.threadId === id || root(turn.threadId) === id) ||
-      [...state.permissions, ...state.questions].some(
+      [...state.permissions, ...state.questions, ...state.elicitations].some(
         (item) => (item.rootThreadId ?? item.threadId) === id,
       )
     )
@@ -1590,6 +1601,7 @@ function createApp(saved?: Preferences) {
       set("turns", []);
       set("permissions", []);
       set("questions", []);
+      set("elicitations", []);
       deltas.drop();
       set("streams", {});
       set("tasks", {});
@@ -1909,6 +1921,7 @@ function createApp(saved?: Preferences) {
                   turns: state.turns,
                   permissions: state.permissions,
                   questions: state.questions,
+                  elicitations: state.elicitations,
                   commands: Object.values(state.shellCommands).filter((command) => liveCommand(command.state)),
                 }
               : undefined,
@@ -1942,7 +1955,7 @@ function createApp(saved?: Preferences) {
           ? overview
           : undefined;
     if (!live) return;
-    const busy = !!(live.turns.length || live.permissions.length || live.questions.length);
+    const busy = !!(live.turns.length || live.permissions.length || live.questions.length || live.elicitations.length);
     if (busy === homeBusy) return;
     homeBusy = busy;
     void window.haarness.storage(HOME_BUSY, busy).catch(() => {});
@@ -1986,7 +1999,8 @@ function createApp(saved?: Preferences) {
             (item) => (item.rootThreadId ?? item.threadId) === thread.id,
           )
             ? "Needs approval"
-            : live?.questions.some(
+            : live &&
+                [...live.questions, ...live.elicitations].some(
                   (item) => (item.rootThreadId ?? item.threadId) === thread.id,
                 )
               ? "Needs an answer"
@@ -2339,6 +2353,7 @@ function createApp(saved?: Preferences) {
         set("activeServer", serverKey(view));
         set("permissions", []);
         set("questions", []);
+        set("elicitations", []);
       });
       // Read the project's tabs before its chats are listed: opening one
       // rewrites the record, and the chats can be chosen while catalogs load.
@@ -2429,7 +2444,9 @@ function createApp(saved?: Preferences) {
           state.permissions[0]?.rootThreadId ??
           state.permissions[0]?.threadId ??
           state.questions[0]?.rootThreadId ??
-          state.questions[0]?.threadId;
+          state.questions[0]?.threadId ??
+          state.elicitations[0]?.rootThreadId ??
+          state.elicitations[0]?.threadId;
         if (waiting) await choose(waiting);
       }
       if (!valid()) return false;

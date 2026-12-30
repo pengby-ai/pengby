@@ -9,6 +9,7 @@ mod config;
 mod connect;
 mod diff;
 mod diffview;
+mod elicitation;
 mod engines;
 mod escapes;
 mod file_search;
@@ -593,6 +594,9 @@ async fn run_with_client(
     if let Ok(questions) = client.pending_questions().await {
         app.hydrate_questions(questions);
     }
+    if let Ok(asked) = client.pending_elicitations().await {
+        app.hydrate_elicitations(asked);
+    }
     app.viewport_offset = restored_scroll;
     if let Some(view) = restored_view {
         app.expanded = view
@@ -676,6 +680,7 @@ async fn run_with_client(
         app.permission_focus = app.composer.is_empty();
         app.update_permission_notice();
     }
+    app.offer_elicitation_keys();
     let statusline_config = config::load_statusline();
     let (saved_theme, saved_variant) = config::load_theme_selection();
     app.theme_selected = saved_theme.is_some() || saved_variant.is_some();
@@ -902,6 +907,7 @@ async fn run_with_client(
             }
             settle_armed = due;
         }
+        input.form = app.elicitation_owns_keys();
         tokio::select! {
             // Events let go by the `@` list come first, in order.
             (terminal, replayed) = async {
@@ -1044,6 +1050,9 @@ async fn run_with_client(
                                     | crate::state::Overlay::CommandOutput
                             )
                         {
+                            continue;
+                        }
+                        if app.paste_into_elicitation(&text) {
                             continue;
                         }
                         // Bracketed paste and terminal file drops bypass the
@@ -1189,6 +1198,10 @@ async fn run_with_client(
                         app.hydrate_questions(
                             client.pending_questions().await.unwrap_or_default(),
                         );
+                        // Unread, what is half filled in stays as it is.
+                        if let Ok(asked) = client.pending_elicitations().await {
+                            app.hydrate_elicitations(asked);
+                        }
                         let _ = app.refresh_threads(&client).await;
                         app.refresh_engines(&client).await;
                         hydrate_goal_snapshot(&mut app, &client).await;
@@ -1196,7 +1209,9 @@ async fn run_with_client(
                         // Only an empty composer gives up the keyboard to a
                         // prompt, as when it arrives live.
                         app.permission_focus = !app.pending_permissions.is_empty()
+                            && !app.elicitation_owns_keys()
                             && (app.permission_focus || app.composer.is_empty());
+                        app.offer_elicitation_keys();
                         app.reveal_goal_completion();
                         app.preview.clear();
                         app.reasoning_preview.clear();

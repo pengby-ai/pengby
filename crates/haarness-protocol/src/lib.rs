@@ -7,6 +7,7 @@ mod btw;
 mod cloud;
 mod clutter;
 mod control_text;
+mod elicitation;
 mod engine;
 mod goal;
 mod home;
@@ -26,6 +27,7 @@ pub use btw::*;
 pub use cloud::*;
 pub use clutter::macos_clutter;
 pub use control_text::{clean_chat_title, readable_chat_title, without_escapes};
+pub use elicitation::*;
 pub use engine::*;
 pub use goal::*;
 pub use home::{
@@ -1955,6 +1957,14 @@ pub enum RefusalReason {
         PermissionScript,
         ScriptWithheld,
         PendingQuestionInfo,
+        PendingElicitationInfo,
+        ElicitationKind,
+        ElicitationField,
+        ElicitationInput,
+        ElicitationOption,
+        ElicitationReply,
+        ElicitationAction,
+        ElicitationResolvedEvent,
         BackgroundTaskInfo,
         ThreadActivity,
         StopTurnWorkRequest,

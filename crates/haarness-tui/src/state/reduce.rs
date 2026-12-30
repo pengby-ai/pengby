@@ -331,6 +331,9 @@ impl App {
             "question.requested" | "question.resolved" => {
                 (Waiting::Answer, event.payload["questionId"].as_str())
             }
+            "elicitation.requested" | "elicitation.resolved" => {
+                (Waiting::Input, event.payload["id"].as_str())
+            }
             _ => return,
         };
         let Some(id) = id else {
@@ -745,7 +748,10 @@ impl App {
                     // unanswered (its turn ended): a bare Enter must not
                     // confirm an old Always or Once + Auto here.
                     self.follow_permission_head();
-                    if self.composer.is_empty() && self.pending_questions.is_empty() {
+                    if self.composer.is_empty()
+                        && self.pending_questions.is_empty()
+                        && !self.elicitation_owns_keys()
+                    {
                         self.permission_focus = true;
                     }
                     self.update_permission_notice();
@@ -802,6 +808,7 @@ impl App {
                     }
                     if self.pending_permissions.is_empty() {
                         self.permission_focus = false;
+                        self.offer_elicitation_keys();
                     } else {
                         self.update_permission_notice();
                     }
@@ -845,6 +852,28 @@ impl App {
                     if let Some(toast) = &mut self.notification_toast {
                         toast.question = true;
                     }
+                }
+            }
+            "elicitation.requested" => {
+                if let Ok(asked) = serde_json::from_value(event.payload) {
+                    self.elicitation_requested(asked);
+                }
+            }
+            // Answered here or in another client, or withdrawn: its server
+            // left, or the turn stopped.
+            "elicitation.resolved" => {
+                if let Some(id) = event.payload["id"].as_str() {
+                    let notice = self
+                        .pending_elicitations
+                        .iter()
+                        .find(|asked| asked.id == id)
+                        .map(|asked| {
+                            self.language.format(
+                                "{server} no longer needs your input",
+                                &[("server", &asked.server_name)],
+                            )
+                        });
+                    self.elicitation_closed(id, notice);
                 }
             }
             "question.resolved" => {
@@ -1491,6 +1520,7 @@ impl App {
         if self.pending_permissions.is_empty() {
             self.permission_focus = false;
             self.notice = "Permission answered".into();
+            self.offer_elicitation_keys();
         } else {
             self.update_permission_notice();
         }
