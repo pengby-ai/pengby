@@ -1124,6 +1124,26 @@
         },
         "type": "object"
       },
+      "ConfigError": {
+        "description": "A settings file that could not be used, and why.",
+        "properties": {
+          "message": {
+            "description": "What is wrong, with the line and column where the parser gives them.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file, as an absolute path; absent when the problem is in no one\nfile.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
       "CreateEngineRequest": {
         "description": "Body of `POST /v1/engines`: add an engine of the person's own, or another\naccount of one Pengby knows (`driver` and `configDir` in `config`). It is\nwritten to the person's global settings, never a project's.",
         "properties": {
@@ -4395,6 +4415,15 @@
             },
             "type": "object"
           },
+          "executionTimeoutMs": {
+            "description": "How long one tool call may run before Pengby ends it and tells the\nserver to stop. Two minutes when absent; `timeoutMs` never shortens a\ncall.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "headers": {
             "additionalProperties": {
               "type": "string"
@@ -4442,6 +4471,15 @@
                 "$ref": "#/components/schemas/McpOwner",
                 "description": "The process that uses a server configured through the API (an\neditor's `pengby acp`). Each configure adds its owner and a\nconfigure with `enabled: false` from it releases it; the server goes\nonce no owner is left, or once no owner's process still runs on the\nserver's computer. Without one, the server stays until it is\nconfigured off. Never saved in a configuration file."
               }
+            ]
+          },
+          "startupTimeoutMs": {
+            "description": "How long the server may take to start or connect, its first listing\nof tools included. `timeoutMs` when absent.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
             ]
           },
           "timeoutMs": {
@@ -6513,6 +6551,13 @@
           "capabilities": {
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "configErrors": {
+            "description": "Settings files that do not parse now, each with what is wrong. The\nlast settings that did parse stay in use until the file is fixed,\nwhich empties this. Absent when every file reads, and from older\nservers.",
+            "items": {
+              "$ref": "#/components/schemas/ConfigError"
             },
             "type": "array"
           },

@@ -483,6 +483,7 @@ mod tests {
                                 default_agent: None,
                                 project_trusted: None,
                                 pid: None,
+                                config_errors: Vec::new(),
                             })
                             .unwrap()
                         }
@@ -855,6 +856,7 @@ mod tests {
             default_agent: None,
             project_trusted: None,
             pid: None,
+            config_errors: Vec::new(),
         };
         let workspace =
             std::env::temp_dir().join(format!("haarness-absent-{}", uuid::Uuid::now_v7()));

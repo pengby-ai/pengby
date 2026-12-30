@@ -31,6 +31,12 @@ mod tolerant;
 /// adapter owns platform paths, compatibility discovery, and credential I/O.
 #[async_trait]
 pub trait ManagementRegistry: Send + Sync {
+    /// The settings files that cannot be read now; the settings in use are
+    /// the last ones that could be.
+    fn config_errors(&self) -> Vec<haarness_protocol::ConfigError> {
+        Vec::new()
+    }
+
     async fn prepare(
         &self,
         resource: &str,
@@ -1245,6 +1251,9 @@ impl Tool for ManagementTool {
                     "oauth": {"type":"boolean","description":"Enable or disable generic OAuth discovery for a remote server."},
                     "oauthClientId": {"type":"string","description":"Optional public OAuth client id."},
                     "oauthScopes": {"type":"array","items":{"type":"string"},"description":"OAuth scopes."},
+                    "cwd": {"type":"string","description":"Folder a local server runs in, for add or edit; relative to the project. An empty string removes it."},
+                    "startupTimeoutMs": {"type":"integer","minimum":0,"description":"Milliseconds the server may take to start or connect; 0 means the default."},
+                    "executionTimeoutMs": {"type":"integer","minimum":0,"description":"Milliseconds one tool call may run before it is cancelled; 0 means the default of 120000."},
                     "enabled": {"type":"boolean","description":"Initial enabled state for add. Defaults to true."},
                     "apps": {"type":"boolean","description":"Interactive apps (MCP App pages) from this server, for add or edit. Defaults to true. false makes it a plain MCP server: it is not told pages render, its results carry no page and its pages are not served."},
                     "callbackPort": {"type":"integer","minimum":0,"maximum":65535,"description":"Loopback OAuth callback port for auth; 0 selects an ephemeral port."}

@@ -15,13 +15,16 @@ haarness-core = { path = "../haarness-core" }
 haarness-protocol = { path = "../haarness-protocol" }
 haarness-ripgrep = { path = "../haarness-ripgrep" }
 http.workspace = true
+httpdate.workspace = true
 parking_lot.workspace = true
 process-wrap = { version = "9.1", features = ["tokio1"] }
+rand.workspace = true
 reqwest.workspace = true
 rmcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+sse-stream.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true

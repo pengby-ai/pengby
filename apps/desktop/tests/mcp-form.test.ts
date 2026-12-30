@@ -1,6 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keychainEntry, keychainInput, mcpInput, newMcpDraft, renameKeychainReference, secretLooking } from "../src/renderer/mcp-form";
+import {
+  keychainEntry,
+  keychainInput,
+  mcpEdit,
+  mcpInput,
+  newMcpDraft,
+  renameKeychainReference,
+  savedMcpDraft,
+  secretLooking,
+  type SavedMcpServer,
+} from "../src/renderer/mcp-form";
 
 test("local MCP form preserves ordered argv and environment values without shell parsing", () => {
   const draft = newMcpDraft();
@@ -152,4 +162,133 @@ test("a secret-looking value offers the keychain, and a kept one is written as a
   Object.assign(local, { name: "files", command: "server" });
   local.environment = [{ key: "GITHUB_TOKEN", value: "ghp_x", vault: true }];
   assert.deepEqual(keychainInput(local).input.environment, { GITHUB_TOKEN: "${keychain:files-GITHUB_TOKEN}" });
+});
+
+/** A local server with a setting of every kind, as Pengby reports one. */
+const files: SavedMcpServer = {
+  name: "files",
+  scope: "local",
+  config: {
+    command: "npx",
+    args: ["-y", "@fixture/files", "--root", ".", "--api-key", "<redacted>", "", "--token=<redacted>"],
+    env: { TOKEN: "<redacted>", "odd.name": "<redacted>" },
+    cwd: "tools",
+    timeoutMs: 90_000,
+    startupTimeoutMs: 1_500,
+    enabled: true,
+  },
+};
+
+test("an edited server fills the form with its settings, its secrets left out", () => {
+  const draft = savedMcpDraft(files);
+  assert.equal(draft.command, "npx");
+  assert.deepEqual(
+    draft.args.map((row) => [row.key, row.value]),
+    [["-y", ""], ["@fixture/files", ""], ["--root", "."], ["--api-key", ""], ["", ""], ["--token=<redacted>", ""]],
+  );
+  assert.deepEqual(draft.environment.map((row) => [row.key, row.value]), [["TOKEN", ""], ["odd.name", ""]]);
+  assert.equal(draft.cwd, "tools");
+  assert.equal(draft.startLimit, "1.5");
+  assert.equal(draft.callLimit, "");
+});
+
+test("an edit saves only what is different", () => {
+  assert.equal(mcpEdit(savedMcpDraft(files), files), undefined);
+  const draft = savedMcpDraft(files);
+  draft.callLimit = "600";
+  draft.enabled = false;
+  assert.deepEqual(mcpEdit(draft, files), {
+    action: "edit",
+    name: "files",
+    scope: "local",
+    enabled: false,
+    executionTimeoutMs: 600_000,
+  });
+  // Emptied, a setting goes back to Pengby's own.
+  const cleared = savedMcpDraft(files);
+  cleared.cwd = " ";
+  cleared.startLimit = "";
+  assert.deepEqual(mcpEdit(cleared, files), {
+    action: "edit",
+    name: "files",
+    scope: "local",
+    cwd: "",
+    startupTimeoutMs: null,
+  });
+});
+
+test("a hidden value stays as saved until another is typed", () => {
+  const draft = savedMcpDraft(files);
+  draft.environment[0].value = "new";
+  draft.environment.push({ key: "LOG", value: "debug" });
+  draft.args[2].value = "/srv";
+  const change = mcpEdit(draft, files)!;
+  assert.deepEqual(change.environment, { TOKEN: "new", "odd.name": "<redacted>", LOG: "debug" });
+  assert.deepEqual(change.args, ["-y", "@fixture/files", "--root", "/srv", "--api-key", "<redacted>", "", "--token=<redacted>"]);
+  // Under another name nothing says what the value was.
+  const renamed = savedMcpDraft(files);
+  renamed.environment[0].key = "API_TOKEN";
+  assert.throws(() => mcpEdit(renamed, files), /Environment variable 1 has a new name/);
+  const flag = savedMcpDraft(files);
+  flag.args[3].key = "--key";
+  assert.throws(() => mcpEdit(flag, files), /Argument 4 has a new name/);
+});
+
+test("an edited remote server keeps an address it cannot show whole, and its OAuth settings", () => {
+  const remote: SavedMcpServer = {
+    name: "docs",
+    scope: "global",
+    config: {
+      url: "https://${DOCS_HOST}/mcp?key=<redacted>",
+      headers: { Authorization: "<redacted>" },
+      headersHelper: "<redacted>",
+      oauthClientId: "team",
+      oauthScopes: ["read", "write"],
+    },
+  };
+  assert.equal(mcpEdit(savedMcpDraft(remote), remote), undefined);
+  const draft = savedMcpDraft(remote);
+  draft.oauth = "disabled";
+  assert.deepEqual(mcpEdit(draft, remote), { action: "edit", name: "docs", scope: "global", oauth: false });
+  draft.oauth = "auto";
+  draft.oauthClientId = "";
+  draft.oauthScopes = "read";
+  assert.deepEqual(mcpEdit(draft, remote), {
+    action: "edit",
+    name: "docs",
+    scope: "global",
+    oauthClientId: "",
+    oauthScopes: ["read"],
+  });
+  draft.url = "ftp://example.test";
+  assert.throws(() => mcpEdit(draft, remote), /must use HTTP/);
+  // The system folder's server is changed in a version of the person's own.
+  const shared = { ...remote, scope: "system" as const };
+  const own = savedMcpDraft(shared);
+  own.enabled = false;
+  assert.deepEqual(mcpEdit(own, shared), { action: "edit", name: "docs", enabled: false });
+});
+
+test("an edited secret can move to the keychain, and an unchanged one is left where it is", () => {
+  const draft = savedMcpDraft(files);
+  draft.environment[0] = { ...draft.environment[0], value: "ghp_fixture", vault: true };
+  const { input, secrets } = keychainInput(draft, mcpEdit(draft, files));
+  assert.deepEqual(input.environment, { TOKEN: "${keychain:files-TOKEN}", "odd.name": "<redacted>" });
+  assert.deepEqual(secrets, [{ name: "files-TOKEN", secret: "ghp_fixture" }]);
+  const other = savedMcpDraft(files);
+  other.cwd = "elsewhere";
+  assert.deepEqual(keychainInput(other, mcpEdit(other, files)).secrets, []);
+});
+
+test("time limits are typed in seconds and saved in milliseconds", () => {
+  const draft = newMcpDraft();
+  Object.assign(draft, { name: "slow", command: "server", startLimit: "300", callLimit: "0.5", cwd: " tools " });
+  const input = mcpInput(draft);
+  assert.equal(input.startupTimeoutMs, 300_000);
+  assert.equal(input.executionTimeoutMs, 500);
+  assert.equal(input.cwd, "tools");
+  for (const wrong of ["0", "-1", "soon"]) {
+    draft.callLimit = wrong;
+    assert.throws(() => mcpInput(draft), /number of seconds above 0/);
+  }
 });

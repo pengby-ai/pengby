@@ -3,12 +3,20 @@
 mod credentials;
 mod executable;
 pub mod keychain;
+mod listings;
+mod pace;
 mod process;
 #[cfg(all(test, unix))]
 mod process_tests;
+#[cfg(test)]
+mod reliability_tests;
+mod secrets;
 mod session;
 use credentials::FileCredentialStore;
-use session::SessionClient;
+use listings::{Kind, Listings};
+use pace::{Losses, Pause, describe_wait};
+use secrets::Secrets;
+use session::{Limits, PacedClient, SessionClient};
 
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -109,6 +117,27 @@ const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 /// the server on its first run, which can outlast the 30 s its other
 /// requests keep ([`DEFAULT_TIMEOUT_MS`]).
 const LOCAL_START_TIMEOUT_MS: u64 = 120_000;
+/// How long one tool call may run when its server sets no
+/// `execution_timeout_ms`.
+const CALL_TIMEOUT_MS: u64 = 120_000;
+/// The longest limit a setting gives a tool call.
+const LONGEST_CALL_MS: u64 = 24 * 60 * 60 * 1_000;
+/// How much longer than its limit a call is waited for, so the server is
+/// told to stop, and what waits on the connection says so, before anything
+/// that waits for the call gives up on them.
+const CALL_GRACE: Duration = Duration::from_secs(5);
+/// How long after a call's limit its HTTP request is ended: the word to stop
+/// is on its way by then, and goes out once the request is over.
+const REQUEST_GRACE: Duration = Duration::from_millis(250);
+/// How often a program or folder a server could not start without is looked
+/// for again (see [`Missing`]).
+#[cfg(not(test))]
+const LOOK_AGAIN: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const LOOK_AGAIN: Duration = Duration::from_millis(300);
+/// A lost connection's next try is said in its status when it is further
+/// away than this.
+const SHORT_WAIT: Duration = Duration::from_secs(5);
 /// Servers a composed configuration starts at once. Each may take its whole
 /// start limit, so hung servers must not queue the rest behind them one limit
 /// at a time.
@@ -241,11 +270,46 @@ struct Entry {
     oversized: Option<Arc<AtomicBool>>,
     /// The server declared the resources capability when it last connected.
     resources: bool,
+    /// What the server could not start without, when that is why it failed.
+    missing: Option<Missing>,
+    /// The secrets the server is given, which its errors never show.
+    secrets: Secrets,
+    /// How often its connection was lost lately.
+    losses: Losses,
+    /// Until when a remote server asked for no requests.
+    pause: Pause,
+    /// What it last listed, for this connection.
+    listings: Arc<Listings>,
     /// The start in flight, until it ends.
     start: Option<Arc<Running>>,
     /// Set for a server a client configured (an editor's session, an SDK),
     /// which the configuration files do not hold: a reload keeps it.
     added: Option<Added>,
+}
+/// What a local server could not start without. Once it is there (the
+/// program was installed, the disk with the folder mounted), the server
+/// starts by itself (see [`NativeMcpRegistry::start_found`]).
+#[derive(Clone)]
+struct Missing {
+    what: Absent,
+    /// When it was last looked for.
+    looked: std::time::Instant,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Absent {
+    /// The server's program: a path, or a name on the `PATH`.
+    Program(String),
+    /// The folder it runs in.
+    Folder(PathBuf),
+}
+impl Absent {
+    /// Whether it is there now, for a server starting with `launch`.
+    fn found(&self, launch: &McpConfigureRequest) -> bool {
+        match self {
+            Self::Program(program) => executable::present(program, launch),
+            Self::Folder(folder) => folder.is_dir(),
+        }
+    }
 }
 /// What a server a client configured stands in for (see
 /// [`NativeMcpRegistry::replace_from`]).
@@ -297,6 +361,14 @@ impl Entry {
             })
             .collect();
         self.remembered = self.tools.clone();
+    }
+    /// Whether the server failed and is one Pengby tries again by itself: its
+    /// connection was lost before, or it asked for a pause.
+    fn awaits_recovery(&self) -> bool {
+        self.info.status == "failed"
+            && self.config.enabled
+            && self.start.is_none()
+            && (self.losses.trying() || self.pause.left().is_some())
     }
     fn forget_catalog(&mut self) {
         self.tools.clear();
@@ -429,6 +501,10 @@ struct CatalogClient {
     /// Told the server's name when it loses its sign-in (see
     /// [`Self::sign_in_lost`]), as when a start comes to an answer.
     announce: Announcer,
+    /// What no error of this connection may show.
+    secrets: Secrets,
+    /// How long one tool call may run.
+    call_limit: Duration,
 }
 impl CatalogClient {
     fn new(
@@ -436,8 +512,9 @@ impl CatalogClient {
         name: &str,
         generation: uuid::Uuid,
         credential: Option<FileCredentialStore>,
-        apps_on: bool,
+        config: &McpConfigureRequest,
         announce: Announcer,
+        secrets: Secrets,
     ) -> Self {
         Self {
             home,
@@ -446,11 +523,26 @@ impl CatalogClient {
             credential,
             apps: Arc::default(),
             resources: Arc::default(),
-            apps_on,
+            apps_on: config.apps != Some(false),
             skipped: Arc::default(),
             renewer: None,
             announce,
+            secrets,
+            call_limit: call_timeout(config),
         }
+    }
+    /// Forget what the server listed as `kinds`: it says that changed.
+    fn listing_changed(&self, kinds: &[Kind]) {
+        with_home(&self.home, |_, entries| {
+            if let Some(entry) = entries
+                .get(&self.name)
+                .filter(|entry| entry.generation == self.generation)
+            {
+                for kind in kinds {
+                    entry.listings.changed(*kind);
+                }
+            }
+        });
     }
     /// The moment a request goes out, as [`Self::stored_since`] compares
     /// against it.
@@ -735,6 +827,7 @@ impl rmcp::ClientHandler for CatalogClient {
         let connection = Connection {
             limit: None,
             sign_in: self.credential.is_some().then(|| self.clone()),
+            secrets: self.secrets.clone(),
         };
         let listed = connection
             .signed_in(&sent, first, || async {
@@ -760,6 +853,18 @@ impl rmcp::ClientHandler for CatalogClient {
         entry.set_catalog(&self.name, self.catalog(&tools));
         entry.info.detail = Some(self.discovered(entry.tools.len()));
         entry.info.app_tools = self.app_tools();
+    }
+    async fn on_resource_list_changed(
+        &self,
+        _context: rmcp::service::NotificationContext<RoleClient>,
+    ) {
+        self.listing_changed(&[Kind::Resources, Kind::ResourceTemplates]);
+    }
+    async fn on_prompt_list_changed(
+        &self,
+        _context: rmcp::service::NotificationContext<RoleClient>,
+    ) {
+        self.listing_changed(&[Kind::Prompts]);
     }
 }
 
@@ -792,14 +897,18 @@ enum WorkerCommand {
 pub struct McpOAuthSession {
     state: OAuthState,
     pub authorization_url: String,
+    secrets: Secrets,
 }
 
 impl McpOAuthSession {
     pub async fn complete(mut self, callback_url: &str) -> CoreResult<()> {
+        // The address the browser came back to holds the code that is
+        // traded for the tokens.
+        self.secrets.learn_url(callback_url);
         self.state
             .handle_callback_url(callback_url)
             .await
-            .map_err(mcp_error)
+            .map_err(|error| mcp_error(&self.secrets, error))
     }
 }
 
@@ -811,6 +920,8 @@ enum ActivationError {
     /// [`reachable_url`]): its status says so as it is, with no
     /// "connection failed" before it, since nothing was connected to.
     NotStarted(String),
+    /// The server's program or folder is not there (see [`Missing`]).
+    Absent(Absent, CoreError),
 }
 
 impl From<CoreError> for ActivationError {
@@ -869,6 +980,7 @@ impl McpRegistry for NativeMcpRegistry {
     async fn list(&self) -> CoreResult<Vec<McpServerInfo>> {
         self.revoke_stale();
         self.let_go_of_ended(false).await;
+        self.start_found(None, false);
         Ok(self
             .servers
             .read()
@@ -903,10 +1015,16 @@ impl McpRegistry for NativeMcpRegistry {
         self.finished(name, ended).await
     }
     async fn reconnect(&self, name: &str) -> CoreResult<McpServerInfo> {
+        // Asked for by a person, or by a call whose headers ran out: it goes
+        // now, whatever the server asked for before.
+        if let Some(entry) = self.servers.read().get(name) {
+            entry.pause.end();
+        }
         let ended = self.launch_with(name, None, false, false, Some(RECONNECT_JOINS_FOR))?;
         self.finished(name, ended).await
     }
     fn starting(&self) -> Option<BoxFuture<'static, ()>> {
+        self.start_found(None, true);
         let names: Vec<String> = self
             .servers
             .read()
@@ -936,6 +1054,9 @@ impl McpRegistry for NativeMcpRegistry {
         entry.forget_catalog();
         entry.identity = None;
         entry.auth_challenge = None;
+        entry.missing = None;
+        entry.losses = Losses::default();
+        entry.listings = Arc::default();
         entry.info.status = if entry.config.enabled {
             "disconnected"
         } else {
@@ -968,6 +1089,7 @@ impl McpRegistry for NativeMcpRegistry {
         if config.headers_helper.is_none()
             || !refreshable_helper_error(&error)
             || transport_failure(&error)
+            || call_overdue(&error)
         {
             return Err(error);
         }
@@ -975,18 +1097,10 @@ impl McpRegistry for NativeMcpRegistry {
         self.call_once(name, tool, arguments).await
     }
     async fn resources(&self, name: &str) -> CoreResult<Vec<Value>> {
-        self.bounded(
-            name,
-            self.worker_request(name, |reply| WorkerCommand::Resources { reply }),
-        )
-        .await
+        self.listed(name, Kind::Resources).await
     }
     async fn resource_templates(&self, name: &str) -> CoreResult<Vec<Value>> {
-        self.bounded(
-            name,
-            self.worker_request(name, |reply| WorkerCommand::ResourceTemplates { reply }),
-        )
-        .await
+        self.listed(name, Kind::ResourceTemplates).await
     }
     async fn read_resource(&self, name: &str, uri: &str) -> CoreResult<Value> {
         // An app page of a server whose apps are off is never served: its
@@ -1013,11 +1127,7 @@ impl McpRegistry for NativeMcpRegistry {
         .await
     }
     async fn prompts(&self, name: &str) -> CoreResult<Vec<Value>> {
-        self.bounded(
-            name,
-            self.worker_request(name, |reply| WorkerCommand::Prompts { reply }),
-        )
-        .await
+        self.listed(name, Kind::Prompts).await
     }
     async fn get_prompt(&self, name: &str, prompt: &str, arguments: Value) -> CoreResult<Value> {
         self.bounded(
@@ -1032,6 +1142,76 @@ impl McpRegistry for NativeMcpRegistry {
     }
 }
 impl NativeMcpRegistry {
+    /// What `name` lists as `kind`: what it listed a moment ago (see
+    /// [`Listings`]), or its answer now. Several who ask at once share one
+    /// request.
+    async fn listed(&self, name: &str, kind: Kind) -> CoreResult<Vec<Value>> {
+        let ask = || {
+            self.worker_request(name, move |reply| match kind {
+                Kind::Resources => WorkerCommand::Resources { reply },
+                Kind::ResourceTemplates => WorkerCommand::ResourceTemplates { reply },
+                Kind::Prompts => WorkerCommand::Prompts { reply },
+            })
+        };
+        self.bounded(name, async {
+            self.started(name).await;
+            self.revoke_stale();
+            // Only a server that answers now may be spoken for.
+            let listings = self.servers.read().get(name).and_then(|entry| {
+                entry
+                    .worker
+                    .as_ref()
+                    .is_some_and(|worker| !worker.is_closed())
+                    .then(|| entry.listings.clone())
+            });
+            match listings {
+                Some(listings) => listings.get(kind, ask).await,
+                None => ask().await,
+            }
+        })
+        .await
+    }
+    /// Start each server (only `name`, when given) that could not start for
+    /// want of its program or folder, once that is there. Looked for at most
+    /// every [`LOOK_AGAIN`], when someone asks for the servers, for a turn's
+    /// tools (which then wait for it, as for a `first` start) or for the
+    /// server itself.
+    fn start_found(&self, name: Option<&str>, first: bool) {
+        let due = |(server, entry): (&String, &Entry)| {
+            name.is_none_or(|name| name == server)
+                && entry.info.status == "failed"
+                && entry.config.enabled
+                && entry
+                    .missing
+                    .as_ref()
+                    .is_some_and(|missing| missing.looked.elapsed() >= LOOK_AGAIN)
+        };
+        if !self.servers.read().iter().any(due) {
+            return;
+        }
+        let looking: Vec<_> = self
+            .servers
+            .write()
+            .iter_mut()
+            .filter(|(server, entry)| due((server, entry)))
+            .filter_map(|(server, entry)| {
+                let missing = entry.missing.as_mut()?;
+                missing.looked = std::time::Instant::now();
+                Some((
+                    server.clone(),
+                    entry.generation,
+                    missing.what.clone(),
+                    entry.config.clone(),
+                ))
+            })
+            .collect();
+        for (server, generation, what, config) in looking {
+            if what.found(&launch_config(&config, self.folder.as_deref())) {
+                tracing::info!(server = %server, "what an MCP server could not start without is there now; starting it");
+                let _ = self.launch(&server, Some(generation), first, false);
+            }
+        }
+    }
     /// The tools `entry` offers the model: those of its connection, or, while
     /// it gets that connection back, the ones it had.
     fn offered<'a>(&self, name: &str, entry: &'a Entry) -> &'a [ToolDefinition] {
@@ -1084,10 +1264,11 @@ impl NativeMcpRegistry {
     fn register_owned(
         &self,
         name: &str,
-        mut config: McpConfigureRequest,
+        config: McpConfigureRequest,
         added: bool,
         mut owner: Option<(McpOwner, bool)>,
     ) -> CoreResult<(McpServerInfo, bool)> {
+        let mut config = config.normalized();
         config.owner = None;
         let rejoin = owner
             .as_mut()
@@ -1207,6 +1388,11 @@ impl NativeMcpRegistry {
             Entry {
                 generation: uuid::Uuid::now_v7(),
                 info: info.clone(),
+                missing: None,
+                secrets: Secrets::of(&config),
+                losses: Losses::default(),
+                pause: Pause::default(),
+                listings: Arc::default(),
                 config,
                 tools: Vec::new(),
                 remembered: Vec::new(),
@@ -1309,6 +1495,8 @@ impl NativeMcpRegistry {
         entry.info.detail = None;
         entry.worker = None;
         entry.oversized = None;
+        entry.missing = None;
+        entry.listings = Arc::default();
         entry.tools.clear();
         // Where the start reports: a hot reload that moves the entry into
         // the live registry retargets it (see `replace_from`).
@@ -1334,6 +1522,8 @@ impl NativeMcpRegistry {
             closed: self.closed.clone(),
             announce: self.announce.clone(),
             recovery: expected.is_some(),
+            secrets: entry.secrets.clone(),
+            pause: entry.pause.clone(),
             stop,
             queued,
             done,
@@ -1341,16 +1531,6 @@ impl NativeMcpRegistry {
         drop(servers);
         tokio::spawn(start.run());
         Ok(ended)
-    }
-    fn connect<'a>(
-        &'a self,
-        name: &'a str,
-        expected: Option<uuid::Uuid>,
-    ) -> BoxFuture<'a, CoreResult<McpServerInfo>> {
-        Box::pin(async move {
-            let ended = self.launch(name, expected, false, false)?;
-            self.finished(name, ended).await
-        })
     }
     /// What `ended` came to. A request that gives up on it leaves the start
     /// running; the wait ends when Pengby stops.
@@ -1369,6 +1549,7 @@ impl NativeMcpRegistry {
     /// Pengby started it (or a client configured or reconnected it)
     /// reaches it as one sent later does.
     async fn started(&self, name: &str) {
+        self.start_found(Some(name), false);
         self.until_started(&[name.to_owned()], false).await;
     }
     /// Wait while any of `names` is on a start (only its first one, for a
@@ -1411,16 +1592,25 @@ impl NativeMcpRegistry {
         name: &str,
         config: McpConfigureRequest,
     ) -> CoreResult<(McpServerInfo, Option<StartEnd>)> {
-        self.prepare_start(name, config, true)
+        self.prepare_start(name, config, true, None)
     }
+    /// `after` is the pace the same server was asked at until now, when this
+    /// start follows one that failed.
     fn prepare_start(
         &self,
         name: &str,
         config: McpConfigureRequest,
         first: bool,
+        after: Option<(Losses, Pause)>,
     ) -> CoreResult<(McpServerInfo, Option<StartEnd>)> {
         let enabled = config.enabled;
         let info = self.register(name, config, false)?;
+        if let Some((losses, pause)) = after
+            && let Some(entry) = self.servers.write().get_mut(name)
+        {
+            entry.losses = losses;
+            entry.pause = pause;
+        }
         if !enabled {
             return Ok((info, None));
         }
@@ -1526,6 +1716,7 @@ impl NativeMcpRegistry {
             .collect();
         let mut entries = staged.clone();
         let mut watch = Vec::new();
+        let mut recover = Vec::new();
         for (name, entry) in &mut entries {
             if kept.contains_key(name) {
                 continue;
@@ -1549,6 +1740,8 @@ impl NativeMcpRegistry {
             }
             if entry.info.status == "connected" {
                 watch.push((name.clone(), entry.generation));
+            } else if entry.awaits_recovery() {
+                recover.push((name.clone(), entry.generation));
             }
         }
         entries.extend(kept);
@@ -1586,6 +1779,9 @@ impl NativeMcpRegistry {
         for (name, generation) in watch {
             self.watch(&name, generation);
         }
+        for (name, generation) in recover {
+            self.recover(&name, generation);
+        }
         for name in stalled {
             let _ = self.launch(&name, None, false, true);
         }
@@ -1603,6 +1799,7 @@ impl NativeMcpRegistry {
         name: &str,
         config: McpConfigureRequest,
     ) -> CoreResult<(McpServerInfo, Option<StartEnd>)> {
+        let config = config.normalized();
         // A server a client configured in this entry's place keeps the name
         // while the entry is as it was then (see `replace_from`): nothing
         // starts for the entry.
@@ -1624,6 +1821,11 @@ impl NativeMcpRegistry {
         // (it failed, or was disconnected) starts again, but nothing waits
         // for it: a failed server holds up no turn.
         let first = current.is_none();
+        // It does not start any sooner for that: what it asked for, and how
+        // often it was lost, still hold.
+        let after = current
+            .as_ref()
+            .map(|entry| (entry.losses, entry.pause.clone()));
         let reusable = current.filter(|entry| {
             // A server stopped for an oversized reply stays stopped
             // through a reload that leaves its settings as they were:
@@ -1651,7 +1853,7 @@ impl NativeMcpRegistry {
                 && credential_valid(entry.credential.as_ref())
         });
         let Some(mut entry) = reusable else {
-            return self.prepare_start(name, config, first);
+            return self.prepare_start(name, config, first, after);
         };
         entry.config = config;
         entry.adopted = true;
@@ -1661,11 +1863,17 @@ impl NativeMcpRegistry {
     }
 
     pub async fn begin_oauth(&self, name: &str, redirect_uri: &str) -> CoreResult<McpOAuthSession> {
-        let (config, challenge) = self
+        let (config, challenge, secrets) = self
             .servers
             .read()
             .get(name)
-            .map(|entry| (entry.config.clone(), entry.auth_challenge.clone()))
+            .map(|entry| {
+                (
+                    entry.config.clone().normalized(),
+                    entry.auth_challenge.clone(),
+                    entry.secrets.clone(),
+                )
+            })
             .ok_or_else(|| CoreError::NotFound(format!("MCP server {name}")))?;
         if config.transport != "streamable_http" {
             return Err(CoreError::Invalid(
@@ -1682,8 +1890,13 @@ impl NativeMcpRegistry {
             .as_deref()
             .ok_or_else(|| CoreError::Invalid("Streamable HTTP MCP requires url".into()))?;
         let url = reachable_url(url).map_err(|problem| unreachable_server(name, &problem))?;
-        let (manager, _) =
-            authorization_manager(&url, manager_store(name, self.auth_dir.as_deref())).await?;
+        secrets.learn_url(&url);
+        let failed = |error| mcp_error(&secrets, error);
+        let (manager, _) = authorization_manager(
+            &url,
+            manager_store(name, self.auth_dir.as_deref()).telling(&secrets),
+        )
+        .await?;
         let mut request = AuthorizationRequest::new(redirect_uri).with_client_name("Pengby");
         if let Some(client_id) = config.oauth_client_id {
             request = request.with_preregistered_client(client_id);
@@ -1695,11 +1908,8 @@ impl NativeMcpRegistry {
             request = request.with_challenge(challenge);
         }
         let mut state = OAuthState::Unauthorized(manager);
-        state
-            .start_authorization(request)
-            .await
-            .map_err(mcp_error)?;
-        let authorization_url = state.get_authorization_url().await.map_err(mcp_error)?;
+        state.start_authorization(request).await.map_err(failed)?;
+        let authorization_url = state.get_authorization_url().await.map_err(failed)?;
         // The server picks this address and every client opens it in a
         // browser: a `file:` or custom-scheme link would open a local file or
         // start an app instead, so it stops here, before any client sees it.
@@ -1717,11 +1927,12 @@ impl NativeMcpRegistry {
         Ok(McpOAuthSession {
             state,
             authorization_url,
+            secrets,
         })
     }
 
     pub async fn clear_oauth(&self, name: &str) -> CoreResult<()> {
-        {
+        let secrets = {
             let mut servers = self.servers.write();
             let entry = servers
                 .get_mut(name)
@@ -1746,11 +1957,12 @@ impl NativeMcpRegistry {
             }
             .into();
             entry.info.detail = Some("OAuth credentials cleared".into());
-        }
+            entry.secrets.clone()
+        };
         manager_store(name, self.auth_dir.as_deref())
             .clear()
             .await
-            .map_err(mcp_error)
+            .map_err(|error| mcp_error(&secrets, error))
     }
 
     async fn call_once(&self, name: &str, tool: &str, arguments: Value) -> CoreResult<ToolOutput> {
@@ -1766,12 +1978,27 @@ impl NativeMcpRegistry {
                 .unwrap_or(tool)
                 .to_owned()
         });
-        self.worker_request(name, |reply| WorkerCommand::Call {
-            tool: raw,
-            arguments,
-            reply,
-        })
+        // A server still starting has its own limit for that.
+        self.started(name).await;
+        let limit = self
+            .servers
+            .read()
+            .get(name)
+            .map(|entry| call_timeout(&entry.config))
+            .unwrap_or(Duration::from_millis(CALL_TIMEOUT_MS));
+        let overdue = overdue_call(name, &raw, limit);
+        // The connection ends the call at its limit; this is for one that
+        // no longer answers at all, so a turn goes on whatever became of it.
+        tokio::time::timeout(
+            limit + CALL_GRACE * 2,
+            self.worker_request(name, |reply| WorkerCommand::Call {
+                tool: raw,
+                arguments,
+                reply,
+            }),
+        )
         .await
+        .unwrap_or_else(|_| Err(CoreError::Tool(overdue)))
     }
 
     async fn worker_request<T: Send + 'static>(
@@ -1900,19 +2127,9 @@ impl NativeMcpRegistry {
                     entry.info.status = "failed".into();
                     entry.info.detail = Some("Transport closed; reconnecting".into());
                 }
-                drop(servers);
-                tokio::time::sleep(Duration::from_secs(1)).await;
-                let Some(servers) = weak.upgrade() else {
-                    return;
-                };
-                if !servers.read().get(&name).is_some_and(|entry| {
-                    entry.generation == generation && entry.info.status == "failed"
-                }) {
-                    return;
-                }
                 // Restore the connection for subsequent calls, never replay a
                 // call whose side effects may already have reached the server.
-                let registry = Self {
+                Self {
                     servers,
                     auth_dir,
                     folder,
@@ -1920,9 +2137,90 @@ impl NativeMcpRegistry {
                     announce,
                     sweeping: Arc::default(),
                     turned_off: Arc::default(),
-                };
-                let _ = registry.connect(&name, Some(generation)).await;
+                }
+                .recover(&name, generation);
                 return;
+            }
+        });
+    }
+
+    /// Get back the connection of `name`, which failed as `generation`: a
+    /// try after a moment, then others after longer and longer waits (see
+    /// [`Losses`]), and none before the time a busy server named. It ends
+    /// once the server connects, needs a sign-in, cannot come back by itself,
+    /// or is disconnected, reconnected or configured by someone else.
+    fn recover(&self, name: &str, mut generation: uuid::Uuid) {
+        // Held weakly while waiting: a registry nobody has any more goes.
+        let servers = Arc::downgrade(&self.servers);
+        let mut idle = self.clone();
+        idle.servers = Arc::default();
+        let name = name.to_owned();
+        tokio::spawn(async move {
+            loop {
+                let wait = {
+                    let Some(servers) = servers.upgrade() else {
+                        return;
+                    };
+                    let mut entries = servers.write();
+                    let Some(entry) = entries.get_mut(&name).filter(|entry| {
+                        entry.generation == generation
+                            && entry.info.status == "failed"
+                            && entry.missing.is_none()
+                            && !entry
+                                .oversized
+                                .as_ref()
+                                .is_some_and(|passed| passed.load(Ordering::Acquire))
+                    }) else {
+                        return;
+                    };
+                    let asked = entry.pause.left();
+                    let wait = entry.losses.next_wait().max(asked.unwrap_or_default());
+                    if asked.is_some() {
+                        entry.info.detail = Some(format!(
+                            "The server is busy and asked Pengby to wait. Next try in {}.",
+                            describe_wait(wait)
+                        ));
+                    } else if wait > SHORT_WAIT {
+                        entry.info.detail = Some(format!(
+                            "{}. Next try in {}.",
+                            entry
+                                .info
+                                .detail
+                                .as_deref()
+                                .unwrap_or("Transport closed")
+                                .trim_end_matches("; reconnecting")
+                                .trim_end_matches('.'),
+                            describe_wait(wait)
+                        ));
+                    }
+                    wait
+                };
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = idle.closed.cancelled() => return,
+                }
+                let (ended, attempt) = {
+                    let Some(servers) = servers.upgrade() else {
+                        return;
+                    };
+                    let registry = Self {
+                        servers,
+                        ..idle.clone()
+                    };
+                    let Ok(ended) = registry.launch(&name, Some(generation), false, false) else {
+                        return;
+                    };
+                    let attempt = registry
+                        .servers
+                        .read()
+                        .get(&name)
+                        .map(|entry| entry.generation);
+                    (ended, attempt)
+                };
+                let (Some(Err(_)), Some(attempt)) = (ended.await, attempt) else {
+                    return;
+                };
+                generation = attempt;
             }
         });
     }
@@ -1941,11 +2239,16 @@ struct McpStart {
     folder: Option<PathBuf>,
     closed: CancellationToken,
     announce: Announcer,
-    /// Begun to get a connection back after its transport closed: it is
-    /// announced only when the server ends up other than connected, so a
-    /// server that keeps crashing does not have clients read their catalogs
+    /// Begun by Pengby to get a failed server back, not asked for: it is
+    /// announced only when clients were told otherwise, so a server that
+    /// keeps crashing, or stays away, does not have them read their catalogs
     /// again each time.
     recovery: bool,
+    /// What no error of the start may show; it learns what the server is
+    /// given.
+    secrets: Secrets,
+    /// Until when the server asked for no requests.
+    pause: Pause,
     /// Cancelled when the start is to stop (see [`Running`]), or Pengby
     /// stops.
     stop: CancellationToken,
@@ -1972,6 +2275,8 @@ impl McpStart {
             closed,
             announce,
             recovery,
+            secrets,
+            pause,
             stop,
             queued,
             done,
@@ -2000,14 +2305,15 @@ impl McpStart {
         let identity = schema_identity(name, &config, auth_dir.as_deref());
         let credential = (config.transport == "streamable_http"
             && oauth_enabled(&config, &config.headers))
-        .then(|| manager_store(name, auth_dir.as_deref()));
+        .then(|| manager_store(name, auth_dir.as_deref()).telling(&secrets));
         let handler = CatalogClient::new(
             home.clone(),
             name,
             generation,
             credential.clone(),
-            config.apps != Some(false),
+            &config,
             announce.clone(),
+            secrets.clone(),
         );
         let oversized = (config.transport == "stdio").then(Arc::<AtomicBool>::default);
         let mut launch = launch_config(&config, folder.as_deref());
@@ -2017,7 +2323,10 @@ impl McpStart {
             && let Some(url) = launch.url.as_deref()
         {
             match reachable_url(url) {
-                Ok(url) => launch.url = Some(url),
+                Ok(url) => {
+                    secrets.learn_url(&url);
+                    launch.url = Some(url);
+                }
                 Err(problem) => not_started = Some(problem),
             }
         }
@@ -2028,52 +2337,59 @@ impl McpStart {
             }
             match config.transport.as_str() {
                 "stdio" => {
-                    let result = async {
-                        let program = config.command.as_deref().ok_or_else(|| {
-                            CoreError::Invalid("stdio MCP requires command".into())
-                        })?;
-                        let resolved = executable::resolve(program, config);
-                        let mut command =
-                            tokio::process::Command::new(resolved.as_ref().map_or_else(
-                                || std::ffi::OsStr::new(program),
-                                |(path, _)| path.as_os_str(),
-                            ));
-                        command.args(&config.args);
-                        if let Some(cwd) = &config.cwd {
-                            check_working_dir(name, Path::new(cwd))?;
-                            command.current_dir(cwd);
-                        }
-                        for name in haarness_core::private_env_names() {
-                            command.env_remove(name);
-                        }
-                        command.envs(resolve_references(&config.env, lookup_limit(config)).await?);
-                        if let Some((_, path)) = resolved {
-                            command.env("PATH", path);
-                        }
-                        let passed = oversized.clone().unwrap_or_default();
-                        let transport =
-                            process::Process::new(command, passed.clone()).map_err(|error| {
-                                CoreError::Tool(format!("cannot start {program}: {error}"))
-                            })?;
-                        let client = handler.clone().serve(transport).await.map_err(mcp_error)?;
-                        let tools = client
-                            .service()
-                            .list_tools(client.peer())
-                            .await
-                            .map_err(mcp_error)?;
-                        let definitions = client.service().connected(client.peer(), &tools);
-                        let limit = Limit {
-                            name: name.to_owned(),
-                            passed,
-                        };
-                        let tx = spawn_worker(client, None, Some(limit));
-                        CoreResult::Ok((definitions, tx, None))
+                    let program = config
+                        .command
+                        .as_deref()
+                        .ok_or_else(|| CoreError::Invalid("stdio MCP requires command".into()))?;
+                    let resolved = executable::resolve(program, config);
+                    let mut command = tokio::process::Command::new(resolved.as_ref().map_or_else(
+                        || std::ffi::OsStr::new(program),
+                        |(path, _)| path.as_os_str(),
+                    ));
+                    command.args(&config.args);
+                    if let Some(cwd) = &config.cwd {
+                        let folder = Path::new(cwd);
+                        check_working_dir(name, folder).map_err(|error| absent(folder, error))?;
+                        command.current_dir(cwd);
                     }
-                    .await;
-                    result.map_err(ActivationError::Core)
+                    for name in haarness_core::private_env_names() {
+                        command.env_remove(name);
+                    }
+                    let env = resolve_references(&config.env, lookup_limit(config)).await?;
+                    secrets.learn_inherited();
+                    secrets.learn_env(&config.env, &env);
+                    command.envs(env);
+                    if let Some((_, path)) = resolved {
+                        command.env("PATH", path);
+                    }
+                    let passed = oversized.clone().unwrap_or_default();
+                    let transport = process::Process::new(command, passed.clone())
+                        .map_err(|error| not_startable(program, config, &error))?;
+                    let failed = |error: &dyn fmt::Display| mcp_error(&secrets, error);
+                    let client = handler
+                        .clone()
+                        .serve(transport)
+                        .await
+                        .map_err(|error| failed(&error))?;
+                    let tools = client
+                        .service()
+                        .list_tools(client.peer())
+                        .await
+                        .map_err(|error| failed(&error))?;
+                    let definitions = client.service().connected(client.peer(), &tools);
+                    let limit = Limit {
+                        name: name.to_owned(),
+                        passed,
+                    };
+                    let tx = spawn_worker(client, None, Some(limit));
+                    Ok((definitions, tx, None))
                 }
                 "streamable_http" => {
-                    activate_remote(name, config, credential.clone(), handler.clone()).await
+                    let paced = Paced {
+                        pause: pause.clone(),
+                        limits: request_limits(config),
+                    };
+                    activate_remote(name, config, credential.clone(), handler.clone(), &paced).await
                 }
                 "sse" => activate_legacy_sse(name, config, handler.clone())
                     .await
@@ -2138,14 +2454,24 @@ impl McpStart {
                     entry.info.detail = Some(problem);
                     return (Err(error), None);
                 }
+                // Clients, the model's `mcp_manage` and logs show these: no
+                // secret the server was given is in them.
                 Err(ActivationError::Core(error)) => {
+                    let error = secrets.error(error);
                     entry.info.status = "failed".into();
-                    // Clients, the model's `mcp_manage` and logs show this:
-                    // a URL in it keeps its host but not its credentials.
-                    entry.info.detail = Some(format!(
-                        "connection failed: {}",
-                        haarness_core::redact::urls_in(&concise_error(&error))
-                    ));
+                    entry.info.detail =
+                        Some(format!("connection failed: {}", concise_error(&error)));
+                    return (Err(error), None);
+                }
+                Err(ActivationError::Absent(what, error)) => {
+                    let error = secrets.error(error);
+                    entry.info.status = "failed".into();
+                    entry.info.detail =
+                        Some(format!("connection failed: {}", concise_error(&error)));
+                    entry.missing = Some(Missing {
+                        what,
+                        looked: std::time::Instant::now(),
+                    });
                     return (Err(error), None);
                 }
             };
@@ -2175,8 +2501,27 @@ impl McpStart {
         let Some((result, connected)) = settled else {
             return;
         };
-        if let Some(servers) = connected {
-            NativeMcpRegistry {
+        let state = result
+            .as_ref()
+            .map_or("failed", |info| info.status.as_str())
+            .to_owned();
+        // What clients were told last, and whether Pengby is to try again
+        // where nothing else would (a try to recover goes on by itself).
+        let (told, again) = with_home(&home, |servers, entries| {
+            let entry = entries
+                .get_mut(name)
+                .filter(|entry| entry.generation == generation)?;
+            let told = std::mem::replace(&mut entry.losses.told, state == "failed");
+            if state == "connected" {
+                entry.losses.connected();
+            }
+            let again = !recovery && entry.awaits_recovery();
+            Some((told, again.then(|| servers.clone())))
+        })
+        .flatten()
+        .unwrap_or_default();
+        if let Some(servers) = connected.or(again) {
+            let registry = NativeMcpRegistry {
                 servers,
                 auth_dir,
                 folder,
@@ -2184,19 +2529,69 @@ impl McpStart {
                 announce: announce.clone(),
                 sweeping: Arc::default(),
                 turned_off: Arc::default(),
+            };
+            if state == "connected" {
+                registry.watch(name, generation);
+            } else {
+                registry.recover(name, generation);
             }
-            .watch(name, generation);
         }
-        let reconnected = result.as_ref().is_ok_and(|info| info.status == "connected");
         let _ = done.send(result);
-        let told = announce.read().clone();
-        if let Some(announce) = told
-            && !(recovery && reconnected)
+        let announce = announce.read().clone();
+        let news = match state.as_str() {
+            "connected" => told,
+            "failed" => !told,
+            _ => true,
+        };
+        if let Some(announce) = announce
+            && (!recovery || news)
         {
             announce(name);
         }
     }
 }
+
+/// `error`, why a server cannot run in `folder`, noting when that is only
+/// because the folder is not there.
+fn absent(folder: &Path, error: CoreError) -> ActivationError {
+    let gone =
+        std::fs::metadata(folder).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+    match error {
+        CoreError::Tool(text) if gone => ActivationError::Absent(
+            Absent::Folder(folder.to_path_buf()),
+            CoreError::Tool(format!("{text}. {STARTS_ONCE_THERE}")),
+        ),
+        error => ActivationError::Core(error),
+    }
+}
+
+/// Why `program` did not start. A program that is not there is one Pengby
+/// looks for again; one that is there and still cannot run (its interpreter
+/// is missing, say) failed as any other start does.
+fn not_startable(
+    program: &str,
+    config: &McpConfigureRequest,
+    error: &std::io::Error,
+) -> ActivationError {
+    if error.kind() != std::io::ErrorKind::NotFound || executable::present(program, config) {
+        return ActivationError::Core(CoreError::Tool(format!("cannot start {program}: {error}")));
+    }
+    let why = if program.contains(['/', '\\']) {
+        "there is no such program"
+    } else {
+        "it is not installed, or not in a folder Pengby looks in"
+    };
+    ActivationError::Absent(
+        Absent::Program(program.to_owned()),
+        CoreError::Tool(format!(
+            "cannot start {program}: {why}. {STARTS_ONCE_THERE}"
+        )),
+    )
+}
+
+/// What the status of a server that waits for its program or folder ends
+/// with.
+const STARTS_ONCE_THERE: &str = "Pengby starts this server once it is there.";
 
 /// Run `write` on the entries of the registry `home` names when their lock
 /// is taken, so a hot reload moving the entry into the live registry
@@ -2554,25 +2949,77 @@ fn capped_description(text: &str, limit: usize) -> String {
     capped
 }
 
+/// The first of `limits` that is set, or `default`: at most ten minutes. A
+/// limit of 0 counts as not set.
+fn first_limit(limits: &[Option<u64>], default: u64) -> Duration {
+    let set = limits.iter().flatten().copied().find(|limit| *limit > 0);
+    Duration::from_millis(set.unwrap_or(default).min(600_000))
+}
+
+/// How long a listing, a resource read or a prompt may take.
 fn connection_timeout(config: &McpConfigureRequest) -> Duration {
-    Duration::from_millis(
-        config
-            .timeout_ms
-            .unwrap_or(DEFAULT_TIMEOUT_MS)
-            .clamp(1, 600_000),
-    )
+    first_limit(&[config.timeout_ms], DEFAULT_TIMEOUT_MS)
 }
 
 /// How long a start (spawning or reaching the server, initializing it and
-/// listing its tools) may take: its `timeout_ms` when set; otherwise 2
-/// minutes for a local server, which a launcher may still be fetching, and
-/// 30 s for a remote one.
+/// listing its tools) may take: its `startup_timeout_ms`, else its
+/// `timeout_ms`; otherwise 2 minutes for a local server, which a launcher may
+/// still be fetching, and 30 s for a remote one.
 fn start_timeout(config: &McpConfigureRequest) -> Duration {
-    if config.timeout_ms.is_none() && config.transport == "stdio" {
-        Duration::from_millis(LOCAL_START_TIMEOUT_MS)
-    } else {
-        connection_timeout(config)
+    first_limit(
+        &[config.startup_timeout_ms, config.timeout_ms],
+        if config.transport == "stdio" {
+            LOCAL_START_TIMEOUT_MS
+        } else {
+            DEFAULT_TIMEOUT_MS
+        },
+    )
+}
+
+/// How long one step of a start may take: reaching the server, running its
+/// headers helper.
+fn step_timeout(config: &McpConfigureRequest) -> Duration {
+    first_limit(
+        &[config.startup_timeout_ms, config.timeout_ms],
+        DEFAULT_TIMEOUT_MS,
+    )
+}
+
+/// How long one tool call may run: its server's `execution_timeout_ms`,
+/// else [`CALL_TIMEOUT_MS`]. `timeout_ms`, which came before it, never
+/// limited calls and does not now.
+fn call_timeout(config: &McpConfigureRequest) -> Duration {
+    Duration::from_millis(
+        config
+            .execution_timeout_ms
+            .filter(|limit| *limit > 0)
+            .unwrap_or(CALL_TIMEOUT_MS)
+            .min(LONGEST_CALL_MS),
+    )
+}
+
+/// How long the HTTP requests to a remote server wait for their answers to
+/// begin (see [`PacedClient`]).
+fn request_limits(config: &McpConfigureRequest) -> Limits {
+    Limits {
+        call: call_timeout(config) + REQUEST_GRACE,
+        other: connection_timeout(config).max(start_timeout(config)) + REQUEST_GRACE,
     }
+}
+
+/// What a call that ran past its limit ends with. The model reads it: the
+/// tool may have done its work, so calling it again is not the answer.
+fn overdue_call(server: &str, tool: &str, limit: Duration) -> String {
+    format!(
+        "MCP tool \"{tool}\" of server \"{server}\" {OVERDUE} {}, so Pengby stopped waiting and told the server to cancel it. It may have done part of its work. A longer limit is set with the server's executionTimeoutMs.",
+        describe_timeout(limit)
+    )
+}
+const OVERDUE: &str = "gave no result within";
+
+/// Whether `error` is [`overdue_call`]: such a call is never sent again.
+fn call_overdue(error: &CoreError) -> bool {
+    matches!(error, CoreError::Tool(text) if text.contains(OVERDUE))
 }
 
 /// `config` as its server starts in the project in `folder`: a relative
@@ -2706,11 +3153,18 @@ fn unset_references(value: &str, lookup: &dyn Fn(&str) -> Option<String>) -> Vec
     names
 }
 
+/// The pace a remote server is asked at.
+struct Paced {
+    pause: Pause,
+    limits: Limits,
+}
+
 async fn activate_remote(
     name: &str,
     config: &McpConfigureRequest,
     credential: Option<FileCredentialStore>,
     handler: CatalogClient,
+    paced: &Paced,
 ) -> Result<
     (
         Vec<ToolDefinition>,
@@ -2723,8 +3177,9 @@ async fn activate_remote(
         .url
         .as_deref()
         .ok_or_else(|| CoreError::Invalid("Streamable HTTP MCP requires url".into()))?;
+    let secrets = &handler.secrets;
     for attempt in 0..2 {
-        let headers = resolve_headers(name, config).await?;
+        let headers = resolve_headers(name, config, secrets).await?;
         let transport_config = StreamableHttpClientTransportConfig::with_uri(url)
             .custom_headers(mcp_headers(&headers)?);
         // Only the socket connect shares the connection timeout here; the
@@ -2732,10 +3187,11 @@ async fn activate_remote(
         // whole-request timeout would also cut off a tool call, and the SSE
         // stream carrying its answer, that runs longer.
         let http = reqwest::Client::builder()
-            .connect_timeout(connection_timeout(config))
+            .connect_timeout(step_timeout(config))
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .map_err(mcp_error)?;
+            .map_err(|error| mcp_error(secrets, error))?;
+        let http = SessionClient(PacedClient::new(http, paced.pause.clone(), paced.limits));
         let credential = credential
             .clone()
             .filter(|_| oauth_enabled(config, &headers));
@@ -2752,7 +3208,7 @@ async fn activate_remote(
             )
             .await?;
             if authorized {
-                let client = AuthClient::new(SessionClient(http), manager);
+                let client = AuthClient::new(http, manager);
                 let handler = CatalogClient {
                     renewer: Some(client.auth_manager.clone()),
                     ..handler.clone()
@@ -2766,10 +3222,7 @@ async fn activate_remote(
             } else {
                 activate_streamable(
                     handler.clone(),
-                    StreamableHttpClientTransport::with_client(
-                        SessionClient(http),
-                        transport_config,
-                    ),
+                    StreamableHttpClientTransport::with_client(http, transport_config),
                     url,
                 )
                 .await
@@ -2777,7 +3230,7 @@ async fn activate_remote(
         } else {
             activate_streamable(
                 handler.clone(),
-                StreamableHttpClientTransport::with_client(SessionClient(http), transport_config),
+                StreamableHttpClientTransport::with_client(http, transport_config),
                 url,
             )
             .await
@@ -2804,6 +3257,7 @@ where
     E: std::error::Error + Send + Sync + 'static,
 {
     let credential = handler.credential.clone();
+    let secrets = handler.secrets.clone();
     let client = match handler.serve(transport).await {
         Ok(client) => client,
         Err(error) if error.is_authorization_required() => {
@@ -2811,14 +3265,17 @@ where
                 error.auth_challenge().map(str::to_owned),
             ));
         }
-        Err(error) => return Err(ActivationError::Core(initialize_error(&error, url))),
+        Err(error) => {
+            return Err(ActivationError::Core(initialize_error(
+                &secrets, &error, url,
+            )));
+        }
     };
     let tools = client
         .service()
         .list_tools(client.peer())
         .await
-        .map_err(mcp_error)
-        .map_err(ActivationError::Core)?;
+        .map_err(|error| mcp_error(&secrets, error))?;
     let definitions = client.service().connected(client.peer(), &tools);
     let tx = spawn_worker(client, credential, None);
     Ok((definitions, tx))
@@ -2839,7 +3296,9 @@ fn spawn_worker(
         // for its server can lose it: a configured Authorization header or
         // a headers helper is the setting's to fix.
         sign_in: credential.is_some().then(|| client.service().clone()),
+        secrets: client.service().secrets.clone(),
     };
+    let call_limit = client.service().call_limit;
     let (tx, mut rx) = mpsc::channel(64);
     tokio::spawn(async move {
         let peer = client.peer().clone();
@@ -2876,21 +3335,25 @@ fn spawn_worker(
                         rmcp::model::CallToolRequest::new(params),
                     );
                     let server = server.clone();
-                    // A call runs to its end even when nobody waits for it,
-                    // as it always has: it may change something.
+                    // A call runs on even when nobody waits for it: it may
+                    // change something. It ends at its limit all the same.
+                    let patience = Patience::Until {
+                        at: tokio::time::Instant::now() + call_limit,
+                        overdue: overdue_call(&server, &tool, call_limit),
+                    };
                     dispatch(
                         &peer,
                         &mut calls,
                         request,
                         reply,
                         &connection,
-                        false,
+                        patience,
                         move |result| match call_result(result, &server, &tool) {
                             Some(result) => match &app {
                                 Some(app) => app_output(result, &tool, app),
                                 None => to_output(result, &tool),
                             },
-                            None => Err(mcp_error("unexpected response to tools/call")),
+                            None => Err(unexpected("tools/call")),
                         },
                     )
                     .await;
@@ -2941,12 +3404,12 @@ fn spawn_worker(
                         request,
                         reply,
                         &connection,
-                        true,
+                        Patience::Wanted,
                         |result| match result {
                             rmcp::model::ServerResult::ReadResourceResult(result) => {
                                 json_value(result)
                             }
-                            _ => Err(mcp_error("unexpected response to resources/read")),
+                            _ => Err(unexpected("resources/read")),
                         },
                     )
                     .await;
@@ -2987,12 +3450,12 @@ fn spawn_worker(
                         request,
                         reply,
                         &connection,
-                        true,
+                        Patience::Wanted,
                         |result| match result {
                             rmcp::model::ServerResult::GetPromptResult(result) => {
                                 json_value(result)
                             }
-                            _ => Err(mcp_error("unexpected response to prompts/get")),
+                            _ => Err(unexpected("prompts/get")),
                         },
                     )
                     .await;
@@ -3013,18 +3476,61 @@ fn spawn_worker(
     tx
 }
 
+/// How long a request that went out is waited for.
+#[derive(Clone)]
+enum Patience {
+    /// For as long as somebody wants the answer; then the server is told to
+    /// stop.
+    Wanted,
+    /// Until `at`, whether somebody still waits or not. The server is then
+    /// told to stop, and the request fails with `overdue`.
+    Until {
+        at: tokio::time::Instant,
+        overdue: String,
+    },
+}
+
+impl Patience {
+    /// A request's options: rmcp itself cancels one that runs out of time,
+    /// so the server stops working on it.
+    fn options(&self) -> rmcp::service::PeerRequestOptions {
+        match self {
+            Self::Wanted => rmcp::service::PeerRequestOptions::no_options(),
+            Self::Until { at, .. } => rmcp::service::PeerRequestOptions::with_timeout(
+                at.saturating_duration_since(tokio::time::Instant::now()),
+            ),
+        }
+    }
+
+    /// What a request that failed fails with when its time was up. The end
+    /// of its HTTP request may be told first, with words of its own.
+    fn overdue(&self) -> Option<CoreError> {
+        match self {
+            Self::Until { at, overdue } if *at <= tokio::time::Instant::now() => {
+                Some(CoreError::Tool(overdue.clone()))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// An answer that is not one to a request for `method`.
+fn unexpected(method: &str) -> CoreError {
+    CoreError::Tool(format!("unexpected response to {method}"))
+}
+
 /// Sends `request` now, after the requests before it, and answers `reply`
 /// from a task of its own once the server does, through `answer`, which
 /// runs off the async executor (it may shrink a large image). A request
-/// nobody waits for any more is not sent. With `cancel`, the server is told
-/// to stop once nobody waits for the answer.
+/// nobody waits for any more is not sent; `patience` says when one that was
+/// sent is given up.
 async fn dispatch<T: Send + 'static>(
     peer: &rmcp::service::Peer<RoleClient>,
     calls: &mut tokio::task::JoinSet<()>,
     request: rmcp::model::ClientRequest,
     mut reply: oneshot::Sender<CoreResult<T>>,
     connection: &Connection,
-    cancel: bool,
+    patience: Patience,
     answer: impl FnOnce(rmcp::model::ServerResult) -> CoreResult<T> + Send + 'static,
 ) {
     if reply.is_closed() {
@@ -3035,29 +3541,27 @@ async fn dispatch<T: Send + 'static>(
     // process renewed meanwhile (see `Connection::signed_in`).
     let again = connection.sign_in.is_some().then(|| request.clone());
     let handle = match peer
-        .send_cancellable_request(request, rmcp::service::PeerRequestOptions::no_options())
+        .send_cancellable_request(request, patience.options())
         .await
     {
         Ok(handle) => handle,
         Err(error) => {
-            let _ = reply.send(connection.settled(Err(mcp_error(error))));
+            let error = mcp_error(&connection.secrets, error);
+            let _ = reply.send(connection.settled(Err(error)));
             return;
         }
     };
     let peer = peer.clone();
     let connection = connection.clone();
     calls.spawn(async move {
-        let Some(first) = answered(&peer, handle, &mut reply, cancel).await else {
+        let Some(first) = answered(&peer, handle, &mut reply, &patience).await else {
             return;
         };
-        let (to, waiting) = (&peer, &mut reply);
+        let (to, waiting, left) = (&peer, &mut reply, &patience);
         let resend = move || async move {
             let request = again?;
-            match to
-                .send_cancellable_request(request, rmcp::service::PeerRequestOptions::no_options())
-                .await
-            {
-                Ok(handle) => answered(to, handle, waiting, cancel).await,
+            match to.send_cancellable_request(request, left.options()).await {
+                Ok(handle) => answered(to, handle, waiting, left).await,
                 Err(error) => Some(Err(error)),
             }
         };
@@ -3067,24 +3571,29 @@ async fn dispatch<T: Send + 'static>(
         let result = match result {
             Ok(result) => tokio::task::spawn_blocking(move || answer(result))
                 .await
-                .unwrap_or_else(|error| Err(mcp_error(error))),
-            Err(error) => Err(error),
+                .unwrap_or_else(|error| Err(CoreError::Tool(error.to_string()))),
+            Err(error) => Err(patience.overdue().unwrap_or(error)),
         };
         let _ = reply.send(connection.settled(result));
     });
 }
 
-/// The server's answer to the request `handle` stands for, or `None` when,
-/// with `cancel`, nobody waits for it any more: the server is then told to
-/// stop.
+/// The server's answer to the request `handle` stands for, or `None` when
+/// its `patience` is over because nobody waits for it any more: the server is
+/// then told to stop.
 async fn answered<T>(
     peer: &rmcp::service::Peer<RoleClient>,
     handle: rmcp::service::RequestHandle<RoleClient>,
     reply: &mut oneshot::Sender<CoreResult<T>>,
-    cancel: bool,
+    patience: &Patience,
 ) -> Option<Result<rmcp::model::ServerResult, rmcp::ServiceError>> {
-    if !cancel {
-        return Some(handle.await_response().await);
+    if let Patience::Until { at, .. } = patience {
+        // rmcp ends the wait at the limit and tells the server; a server
+        // that does not even take that word is not waited for much longer.
+        let ended = tokio::time::timeout_at(*at + CALL_GRACE, handle.await_response()).await;
+        return Some(ended.unwrap_or(Err(rmcp::ServiceError::Timeout {
+            timeout: CALL_GRACE,
+        })));
     }
     let id = handle.id.clone();
     tokio::select! {
@@ -3108,12 +3617,20 @@ async fn answered<T>(
 struct Connection {
     limit: Option<Arc<Limit>>,
     sign_in: Option<CatalogClient>,
+    /// What no answer that is an error may show.
+    secrets: Secrets,
 }
 
 impl Connection {
-    /// `result`, as [`settled`] gives it.
+    /// `result`, as [`settled`] gives it, an error without the server's
+    /// secrets. Every answer of the worker leaves through here, a tool's own
+    /// failure included: a server may well quote the token it refused.
     fn settled<T>(&self, result: CoreResult<T>) -> CoreResult<T> {
-        settled(self.limit.as_deref(), result)
+        settled(self.limit.as_deref(), result).map_err(|error| self.secrets.error(error))
+    }
+
+    fn failed(&self, error: impl fmt::Display) -> CoreError {
+        mcp_error(&self.secrets, error)
     }
 
     /// When a request goes out (see [`CatalogClient::stamp`]); nothing is
@@ -3138,7 +3655,11 @@ impl Connection {
         let first = list().await;
         self.signed_in(&sent, first, || async { Some(list().await) })
             .await
-            .unwrap_or_else(|| Err(mcp_error("the listing ended without an answer")))
+            .unwrap_or_else(|| {
+                Err(CoreError::Tool(
+                    "the listing ended without an answer".into(),
+                ))
+            })
     }
 
     /// `first`, the answer to a request that went out at `sent`. When the server refused it for want of a sign-in, on a
@@ -3164,11 +3685,11 @@ impl Connection {
         Fut: std::future::Future<Output = Option<Result<T, rmcp::ServiceError>>>,
     {
         let Some(sign_in) = &self.sign_in else {
-            return Some(first.map_err(mcp_error));
+            return Some(first.map_err(|error| self.failed(error)));
         };
         let mut result = first;
         let Some(mut challenge) = result.as_ref().err().and_then(sign_in_refused) else {
-            return Some(result.map_err(mcp_error));
+            return Some(result.map_err(|error| self.failed(error)));
         };
         let mut newer = sign_in.stored_since(sent).await;
         let mut known = None;
@@ -3189,7 +3710,7 @@ impl Connection {
             result = again().await?;
             match result.as_ref().err().and_then(sign_in_refused) {
                 Some(refused) => challenge = refused,
-                None => return Some(result.map_err(mcp_error)),
+                None => return Some(result.map_err(|error| self.failed(error))),
             }
         }
         let state = match known {
@@ -3197,7 +3718,7 @@ impl Connection {
             None => sign_in.sign_in_state(false).await,
         };
         if state != SignInState::Unusable {
-            return Some(result.map_err(mcp_error));
+            return Some(result.map_err(|error| self.failed(error)));
         }
         sign_in.sign_in_lost(challenge.0);
         Some(Err(signed_out(&sign_in.name)))
@@ -3289,7 +3810,7 @@ fn json_values<T: serde::Serialize>(values: Vec<T>) -> CoreResult<Vec<Value>> {
 }
 
 fn json_value(value: impl serde::Serialize) -> CoreResult<Value> {
-    serde_json::to_value(value).map_err(mcp_error)
+    serde_json::to_value(value).map_err(|error| CoreError::Tool(error.to_string()))
 }
 
 fn oauth_enabled(config: &McpConfigureRequest, headers: &BTreeMap<String, String>) -> bool {
@@ -3314,9 +3835,11 @@ async fn authorization_manager(
     url: &str,
     store: FileCredentialStore,
 ) -> CoreResult<(AuthorizationManager, bool)> {
-    let mut manager = AuthorizationManager::new(url).await.map_err(mcp_error)?;
+    let secrets = store.secrets.clone();
+    let failed = |error| mcp_error(&secrets, error);
+    let mut manager = AuthorizationManager::new(url).await.map_err(failed)?;
     manager.set_credential_store(store);
-    let initialized = manager.initialize_from_store().await.map_err(mcp_error)?;
+    let initialized = manager.initialize_from_store().await.map_err(failed)?;
     Ok((manager, initialized))
 }
 
@@ -3340,6 +3863,8 @@ fn stopping() -> CoreError {
     CoreError::Conflict("Pengby is stopping".into())
 }
 
+/// Cut only once the secrets are out of it (see [`Secrets::error`]): half a
+/// token is no longer found.
 fn concise_error(error: &CoreError) -> String {
     match error {
         CoreError::Tool(message) => message.clone(),
@@ -3359,21 +3884,23 @@ async fn activate_legacy_sse(
         .url
         .as_deref()
         .ok_or_else(|| CoreError::Invalid("legacy SSE MCP requires url".into()))?;
+    let secrets = &handler.secrets;
     for attempt in 0..2 {
-        let headers = resolve_headers(name, config).await?;
+        let headers = resolve_headers(name, config, secrets).await?;
         let result = async {
-            let transport = LegacySseTransport::connect(
-                url,
-                mcp_headers(&headers)?,
-                connection_timeout(config),
-            )
-            .await?;
-            let client = handler.clone().serve(transport).await.map_err(mcp_error)?;
+            let transport =
+                LegacySseTransport::connect(url, mcp_headers(&headers)?, step_timeout(config))
+                    .await?;
+            let client = handler
+                .clone()
+                .serve(transport)
+                .await
+                .map_err(|error| mcp_error(secrets, error))?;
             let tools = client
                 .service()
                 .list_tools(client.peer())
                 .await
-                .map_err(mcp_error)?;
+                .map_err(|error| mcp_error(secrets, error))?;
             let definitions = client.service().connected(client.peer(), &tools);
             let tx = spawn_worker(client, None, None);
             CoreResult::Ok((definitions, tx))
@@ -3424,7 +3951,7 @@ impl LegacySseTransport {
             .header(http::header::ACCEPT, "text/event-stream")
             .send()
             .await
-            .map_err(mcp_error)?;
+            .map_err(raw_error)?;
         let status = response.status();
         if !status.is_success() {
             return Err(CoreError::Tool(format!(
@@ -3503,7 +4030,7 @@ async fn pump_legacy_sse(
     let mut buffer = Vec::new();
     let mut chunks = response.bytes_stream();
     while let Some(chunk) = chunks.next().await {
-        buffer.extend_from_slice(&chunk.map_err(mcp_error)?);
+        buffer.extend_from_slice(&chunk.map_err(raw_error)?);
         if buffer.len() > MAX_EVENT_BYTES {
             return Err(CoreError::Tool(
                 "legacy MCP SSE event exceeded 1 MiB".into(),
@@ -3518,7 +4045,7 @@ async fn pump_legacy_sse(
                     let endpoint = base
                         .join(data.trim())
                         .map(|url| url.to_string())
-                        .map_err(mcp_error);
+                        .map_err(raw_error);
                     let failed = endpoint.is_err();
                     let _ = sender.send(endpoint);
                     if failed {
@@ -4072,26 +4599,36 @@ fn image_blob(uri: &str, mime: &str, blob: &str, total: &mut usize) -> (Option<S
 
 /// A server that could not be reached reads as that, with the innermost
 /// reason ("Connection refused"), not as rmcp's transport type names.
-fn initialize_error(error: &(dyn std::error::Error + 'static), url: &str) -> CoreError {
-    let url = haarness_core::redact::url(url);
+fn initialize_error(
+    secrets: &Secrets,
+    error: &(dyn std::error::Error + 'static),
+    url: &str,
+) -> CoreError {
     let text = error.to_string();
     if text.contains("error sending request") {
         if let Some(cause) = std::iter::successors(Some(error), |error| error.source()).last()
             && !std::ptr::addr_eq(cause, error)
         {
-            return CoreError::Tool(format!("cannot reach {url}: {cause}"));
+            return mcp_error(secrets, format!("cannot reach {url}: {cause}"));
         }
-        return CoreError::Tool(format!("cannot reach {url}"));
+        return mcp_error(secrets, format!("cannot reach {url}"));
     }
-    mcp_error(text)
+    mcp_error(secrets, text)
 }
 
 /// An rmcp or transport error as Pengby passes it on. Clients, the
-/// model's `mcp_manage` and the CLI's stderr show it, and rmcp quotes the
-/// server's address in OAuth errors (`issuer mismatch: expected …`), so a URL
-/// in it keeps its host but not its credentials.
-fn mcp_error(error: impl std::fmt::Display) -> CoreError {
-    CoreError::Tool(haarness_core::redact::urls_in(&error.to_string()).into_owned())
+/// model's `mcp_manage` and the CLI's stderr show it, and it may quote the
+/// request that failed or the server's address (`issuer mismatch: expected
+/// …`), so what the server was given to sign in with is taken out of it, and
+/// a URL in it keeps its host but not its credentials.
+fn mcp_error(secrets: &Secrets, error: impl fmt::Display) -> CoreError {
+    CoreError::Tool(secrets.scrub(&error.to_string()))
+}
+
+/// An error of a transport that does not know the server's secrets. The
+/// start it ends takes them out (see [`McpStart::run`]).
+fn raw_error(error: impl fmt::Display) -> CoreError {
+    CoreError::Tool(error.to_string())
 }
 
 /// The headers [`resolve_headers`] returned, already resolved.
@@ -4114,16 +4651,20 @@ const HEADERS_HELPER_OUTPUT_LIMIT: usize = 64 * 1024;
 /// The headers a connection sends: the configured ones with their `${VAR}`
 /// and `${keychain:NAME}` references resolved, once, then whatever the
 /// headers helper printed, as printed.
+/// What they hold is learned as `secrets` before any request carries it.
 async fn resolve_headers(
     name: &str,
     config: &McpConfigureRequest,
+    secrets: &Secrets,
 ) -> CoreResult<BTreeMap<String, String>> {
     let limit = lookup_limit(config);
     let mut headers = resolve_references(&config.headers, limit).await?;
+    secrets.learn_headers(&headers);
     let Some(helper) = &config.headers_helper else {
         return Ok(headers);
     };
     let env = resolve_references(&config.env, limit).await?;
+    secrets.learn_env(&config.env, &env);
     let url = config.url.as_deref().unwrap_or_default();
     // cmd.exe expands `%NAME%`, not `${NAME}`: the helper's references are
     // written that way and their values set in its environment, so no value
@@ -4196,7 +4737,7 @@ async fn resolve_headers(
         let (stdout, stderr) = tokio::try_join!(helper_output(&mut out), helper_output(&mut err))?;
         Ok::<_, std::io::Error>((child.wait().await?, stdout, stderr))
     };
-    let timeout = connection_timeout(config);
+    let timeout = step_timeout(config);
     let ended = tokio::time::timeout(timeout, finished).await;
     let too_much = || {
         CoreError::Tool(format!(
@@ -4238,6 +4779,7 @@ async fn resolve_headers(
             "headersHelper for MCP server \"{name}\" returned malformed JSON"
         ))
     })?;
+    secrets.learn_headers(&dynamic);
     for (name, value) in dynamic {
         let previous = headers
             .keys()
@@ -4370,10 +4912,10 @@ fn expand_env_reference(value: &str) -> String {
     })
 }
 
-/// How long one secret lookup may take: the server's connection timeout when
-/// that is shorter than [`keychain::LOOKUP_LIMIT`].
+/// How long one secret lookup may take: as long as any step of the server's
+/// start, when that is shorter than [`keychain::LOOKUP_LIMIT`].
 fn lookup_limit(config: &McpConfigureRequest) -> Duration {
-    connection_timeout(config).min(keychain::LOOKUP_LIMIT)
+    step_timeout(config).min(keychain::LOOKUP_LIMIT)
 }
 
 /// A secret lookup: the entry named, or why there is none.
@@ -4749,6 +5291,8 @@ mod tests {
                     headers: BTreeMap::new(),
                     headers_helper: None,
                     timeout_ms: Some(2_000),
+                    startup_timeout_ms: None,
+                    execution_timeout_ms: None,
                     oauth: None,
                     oauth_client_id: None,
                     oauth_scopes: Vec::new(),
@@ -4790,6 +5334,8 @@ mod tests {
                     headers: BTreeMap::new(),
                     headers_helper: None,
                     timeout_ms: Some(2_000),
+                    startup_timeout_ms: None,
+                    execution_timeout_ms: None,
                     oauth: None,
                     oauth_client_id: None,
                     oauth_scopes: Vec::new(),
@@ -4826,6 +5372,7 @@ mod tests {
     #[test]
     fn an_mcp_error_quoting_the_server_address_hides_its_credentials() {
         let error = mcp_error(
+            &Secrets::default(),
             "Authorization server issuer mismatch: expected http://someone:PRIVATE%40PASS@127.0.0.1:9/mcp?api_key=PRIVATE_KEY, received http://127.0.0.1:9",
         );
         assert_eq!(
@@ -4862,6 +5409,8 @@ mod tests {
                 headers: BTreeMap::new(),
                 headers_helper: None,
                 timeout_ms: Some(2_000),
+                startup_timeout_ms: None,
+                execution_timeout_ms: None,
                 oauth: Some(true),
                 oauth_client_id: Some("fixture-client".into()),
                 oauth_scopes: vec!["mcp".into()],
@@ -5048,6 +5597,8 @@ mod tests {
             headers: BTreeMap::new(),
             headers_helper: None,
             timeout_ms: Some(2_000),
+            startup_timeout_ms: None,
+            execution_timeout_ms: None,
             oauth: Some(true),
             oauth_client_id: Some("fixture-client".into()),
             oauth_scopes: vec!["mcp".into()],
@@ -6374,6 +6925,8 @@ mod tests {
                     headers: BTreeMap::new(),
                     headers_helper: None,
                     timeout_ms: None,
+                    startup_timeout_ms: None,
+                    execution_timeout_ms: None,
                     oauth: None,
                     oauth_client_id: None,
                     oauth_scopes: Vec::new(),
@@ -6400,6 +6953,8 @@ mod tests {
             headers: BTreeMap::new(),
             headers_helper: None,
             timeout_ms: None,
+            startup_timeout_ms: None,
+            execution_timeout_ms: None,
             oauth: None,
             oauth_client_id: None,
             oauth_scopes: Vec::new(),
@@ -6639,6 +7194,8 @@ mod tests {
             ]),
             headers_helper: Some(format!("sh {}", script.display())),
             timeout_ms: Some(2_000),
+            startup_timeout_ms: None,
+            execution_timeout_ms: None,
             oauth: None,
             oauth_client_id: None,
             oauth_scopes: Vec::new(),
@@ -6646,7 +7203,9 @@ mod tests {
             apps: None,
             owner: None,
         };
-        let headers = resolve_headers("weather", &config).await.unwrap();
+        let headers = resolve_headers("weather", &config, &Secrets::default())
+            .await
+            .unwrap();
         assert_eq!(
             headers.get("authorization").map(String::as_str),
             Some("Bearer dynamic")
@@ -6681,7 +7240,9 @@ mod tests {
             "enabled": true
         }))
         .unwrap();
-        let error = resolve_headers("slow", &config).await.unwrap_err();
+        let error = resolve_headers("slow", &config, &Secrets::default())
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("timed out"), "{error}");
         let pid: i32 = std::fs::read_to_string(&pid_file)
             .unwrap()
@@ -6728,7 +7289,9 @@ mod tests {
         }))
         .unwrap();
         let started = std::time::Instant::now();
-        let error = resolve_headers("chatty", &config).await.unwrap_err();
+        let error = resolve_headers("chatty", &config, &Secrets::default())
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("more than 64 KiB"), "{error}");
         assert!(
             started.elapsed() < Duration::from_secs(10),
@@ -6777,7 +7340,9 @@ mod tests {
             "enabled": true
         }))
         .unwrap();
-        let error = resolve_headers("detached", &config).await.unwrap_err();
+        let error = resolve_headers("detached", &config, &Secrets::default())
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("timed out"), "{error}");
         let pid: i32 = std::fs::read_to_string(&pid_file)
             .unwrap()
@@ -6831,7 +7396,9 @@ mod tests {
             "timeoutMs": 5_000
         }))
         .unwrap();
-        let headers = resolve_headers("weather", &config).await.unwrap();
+        let headers = resolve_headers("weather", &config, &Secrets::default())
+            .await
+            .unwrap();
         assert_eq!(headers.get("X-Single"), Some(&value));
         assert_eq!(headers.get("X-Fallback").map(String::as_str), Some("none"));
         assert!(!marker.exists(), "the value ran as a command");
@@ -6840,7 +7407,9 @@ mod tests {
         config.headers_helper = Some(
             "sh \"${CLAUDE_PLUGIN_ROOT}/headers.sh\" \"${FIXTURE_VALUE}\" ${FIXTURE_VALUE}".into(),
         );
-        let headers = resolve_headers("weather", &config).await.unwrap();
+        let headers = resolve_headers("weather", &config, &Secrets::default())
+            .await
+            .unwrap();
         assert_eq!(headers.get("X-Bare").map(String::as_str), Some("v"));
         assert_eq!(headers.get("X-Double"), Some(&value));
         assert!(!marker.exists(), "the value ran as a command");
@@ -6869,7 +7438,12 @@ mod tests {
             "timeoutMs": 2_000
         }))
         .unwrap();
-        let sent = mcp_headers(&resolve_headers("weather", &config).await.unwrap()).unwrap();
+        let sent = mcp_headers(
+            &resolve_headers("weather", &config, &Secrets::default())
+                .await
+                .unwrap(),
+        )
+        .unwrap();
         let header = |name: &'static str| {
             sent[&HeaderName::from_static(name)]
                 .to_str()
@@ -6881,7 +7455,12 @@ mod tests {
         assert_eq!(header("x-env"), home);
         assert_eq!(header("x-helper"), "${HOME}");
         config.headers_helper = None;
-        let sent = mcp_headers(&resolve_headers("weather", &config).await.unwrap()).unwrap();
+        let sent = mcp_headers(
+            &resolve_headers("weather", &config, &Secrets::default())
+                .await
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(sent.len(), 2);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -9102,6 +9681,8 @@ mod recovery_tests {
             url: Some("http://127.0.0.1:9/mcp".into()),
             command: None,
             timeout_ms: None,
+            startup_timeout_ms: None,
+            execution_timeout_ms: None,
             ..local
         };
         assert_eq!(start_timeout(&remote), Duration::from_secs(30));

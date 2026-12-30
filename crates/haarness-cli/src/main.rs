@@ -19,6 +19,7 @@ mod layout;
 mod logs;
 mod management;
 mod marketplace;
+mod mcp_settings;
 mod memory_settings;
 mod otel;
 mod plugins;
@@ -42,12 +43,12 @@ use haarness_core::{
 };
 use haarness_mcp::{NativeMcpRegistry, StartEnd};
 use haarness_protocol::{
-    CreateThreadRequest, GoalActionRequest, GoalState, GoalStatus, ItemData, McpConfigureRequest,
-    PTY_CAPABILITY, PermissionReply, PermissionReplyDecision, QuestionReply, RequestId,
-    SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo, SessionArchive, StartTurnRequest,
-    Thread, ThreadId, TurnId, TurnStatus, UpdateThreadRequest, WORKSPACE_HISTORY_CAPABILITY,
-    WorkflowId, WorkflowRun, WorkflowStartRequest, WorkspaceCreateRequest, WorkspaceRemoveRequest,
-    WorkspaceResetRequest, brand,
+    ConfigError, CreateThreadRequest, GoalActionRequest, GoalState, GoalStatus, ItemData,
+    McpConfigureRequest, PTY_CAPABILITY, PermissionReply, PermissionReplyDecision, QuestionReply,
+    RequestId, SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo, SessionArchive,
+    StartTurnRequest, Thread, ThreadId, TurnId, TurnStatus, UpdateThreadRequest,
+    WORKSPACE_HISTORY_CAPABILITY, WorkflowId, WorkflowRun, WorkflowStartRequest,
+    WorkspaceCreateRequest, WorkspaceRemoveRequest, WorkspaceResetRequest, brand,
 };
 use haarness_providers::{
     CopilotOAuthClient, Credential, CredentialStore, NativeProviderRegistry, OpenAiOAuthClient,
@@ -1078,44 +1079,33 @@ enum McpCommand {
         #[arg(long)]
         show_secrets: bool,
     },
-    /// Add (or overwrite) an MCP server in the global config.
+    /// Add an MCP server to the global config, or change the one of that name.
     /// Stdio: --command with optional --arg (repeatable) and --env KEY=VALUE.
     /// Remote: --url with optional --header KEY=VALUE (Streamable HTTP).
+    /// What the options do not name stays as it was.
     Add {
         /// MCP server name.
         name: String,
-        /// Program that runs a local (stdio) server.
-        #[arg(long)]
-        command: Option<String>,
-        /// Argument for --command (repeatable).
-        #[arg(long = "arg", allow_hyphen_values = true)]
-        args: Vec<String>,
-        /// Environment variable for --command as KEY=VALUE (repeatable).
-        #[arg(long = "env", value_name = "KEY=VALUE")]
-        env: Vec<String>,
-        /// URL of a remote (Streamable HTTP) server.
-        #[arg(long)]
-        url: Option<String>,
-        /// Request header for --url as KEY=VALUE (repeatable).
-        #[arg(long = "header", value_name = "KEY=VALUE")]
-        headers: Vec<String>,
-        /// Force generic MCP OAuth discovery for this remote server.
-        #[arg(long, conflicts_with = "no_oauth")]
-        oauth: bool,
-        /// Disable generic OAuth auto-detection for this remote server.
-        #[arg(long, conflicts_with = "oauth")]
-        no_oauth: bool,
-        /// Pre-registered public OAuth client id (otherwise use discovery/DCR).
-        #[arg(long, requires = "url")]
-        oauth_client_id: Option<String>,
-        /// OAuth scope to request. Repeat for multiple scopes.
-        #[arg(long = "oauth-scope", requires = "url")]
-        oauth_scopes: Vec<String>,
+        #[command(flatten)]
+        settings: mcp_settings::McpSettings,
         /// Add the entry without connecting it.
         #[arg(long)]
         disabled: bool,
         /// Write to this project's configuration (pengby.json) instead of
         /// the global one.
+        #[arg(long, visible_alias = "local")]
+        project: bool,
+    },
+    /// Change settings of one configured MCP server, leaving the others as
+    /// they are.
+    Edit {
+        /// MCP server name.
+        name: String,
+        #[command(flatten)]
+        settings: mcp_settings::McpSettings,
+        #[command(flatten)]
+        removals: mcp_settings::McpRemovals,
+        /// Use this project's configuration instead of the global one.
         #[arg(long, visible_alias = "local")]
         project: bool,
     },
@@ -9715,7 +9705,7 @@ fn compose_runtime_sources(
         &plugin_roots,
     );
     if reject_json_errors && !json_layers.errors.is_empty() {
-        anyhow::bail!(json_layers.errors.join("; "));
+        return Err(BrokenSettings(json_layers.errors).into());
     }
     file_config.mcp.extend(json_layers.mcp.clone());
     file_config.base_mcp.clone_from(&json_layers.base_mcp);
@@ -10170,10 +10160,28 @@ impl HotReloadController {
         true
     }
 
+    /// Every settings file reads now, save `errors`. When that is news,
+    /// clients that show a broken one hear of it at once, whether or not
+    /// anything in use changes.
+    fn settings_read(&self, errors: Vec<ConfigError>) {
+        if self.management.set_config_errors(errors) {
+            self.runtime.events().publish(
+                "assets.updated",
+                None,
+                None,
+                None,
+                json!({"resource":"configuration","action":"read"}),
+            );
+        }
+    }
+
     async fn run(self, shutdown: tokio_util::sync::CancellationToken) {
         let mut observed = self.initial_fingerprint.clone();
         // The sources the live generation was composed from.
         let mut applied = self.initial_fingerprint.clone();
+        // The files that generation had to do without.
+        let mut applied_errors =
+            haarness_server::ManagementRegistry::config_errors(self.management.as_ref());
         let mut settle_since = None;
         let mut pending: Option<HotReloadCandidate> = None;
         let mut queued = false;
@@ -10218,7 +10226,9 @@ impl HotReloadController {
                 if observed == applied {
                     // The sources settled back on the live generation (an
                     // edit undone, a scratch file come and gone): no reload.
+                    // What was wrong with the edit is no longer so.
                     settle_since = None;
+                    self.settings_read(applied_errors.clone());
                     continue;
                 }
                 // A fault while composing (a bug, not a bad file) rejects the
@@ -10244,16 +10254,21 @@ impl HotReloadController {
                         if let Some(engines) = &self.engines {
                             engines.reload().await;
                         }
+                        // They are known to be good before they are in use,
+                        // which waits for running work.
+                        self.settings_read(Vec::new());
                         pending = Some(candidate);
                     }
                     Err(error) => {
+                        let problems = reload_problems(&error);
+                        self.management.set_config_errors(problems.clone());
                         tracing::warn!(%error, "configuration hot reload rejected; retaining last-known-good generation");
                         self.runtime.events().publish(
                             "configuration.reload_failed",
                             None,
                             None,
                             None,
-                            json!({"error": concise_reload_error(&error)}),
+                            json!({"error": concise_reload_error(&error), "errors": problems}),
                         );
                         settle_since = None;
                     }
@@ -10270,6 +10285,7 @@ impl HotReloadController {
             let agents_only = observed.without_agents == applied.without_agents;
             if self.apply(candidate) {
                 applied = observed.clone();
+                applied_errors.clear();
                 // The new providers' lists start loading now; a read waits
                 // for one with nothing to show, and the rest announce
                 // themselves when they come.
@@ -10312,6 +10328,7 @@ impl HotReloadController {
                 queued = false;
             } else if agents_only && self.apply_agents_in_place(candidate) {
                 applied = observed.clone();
+                applied_errors.clear();
                 pending = None;
                 settle_since = None;
                 queued = false;
@@ -10326,6 +10343,37 @@ impl HotReloadController {
                 queued = true;
             }
         }
+    }
+}
+
+/// Settings files Pengby cannot use: configuration made from the others
+/// alone could leave out a permission rule or a provider without a word.
+#[derive(Debug)]
+struct BrokenSettings(Vec<ConfigError>);
+
+impl std::fmt::Display for BrokenSettings {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (index, error) in self.0.iter().enumerate() {
+            if index > 0 {
+                formatter.write_str("; ")?;
+            }
+            write!(formatter, "{error}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for BrokenSettings {}
+
+/// What kept a reload from being used, file by file where files are at
+/// fault, for clients to show.
+fn reload_problems(error: &anyhow::Error) -> Vec<ConfigError> {
+    match error.downcast_ref::<BrokenSettings>() {
+        Some(BrokenSettings(errors)) => errors.clone(),
+        None => vec![ConfigError {
+            path: None,
+            message: haarness_core::redact::text(&concise_reload_error(error)),
+        }],
     }
 }
 
@@ -10807,6 +10855,7 @@ async fn application_at(
     for error in &json_layers.errors {
         tracing::warn!("config: {error}");
     }
+    let config_errors = json_layers.errors.clone();
     for notice in config_specs::startup_notices(paths, workspace, trust) {
         tracing::warn!("config: {notice}");
     }
@@ -10853,6 +10902,7 @@ async fn application_at(
         skills.clone(),
         mcp.clone(),
     ));
+    management.set_config_errors(config_errors);
     let language = Arc::new(haarness_language::LanguageService::new(
         workspace.to_path_buf(),
         file_config.lsp.clone().unwrap_or_default(),
@@ -11580,102 +11630,25 @@ async fn mcp_command(
         }
         McpCommand::Add {
             name,
-            command,
-            args,
-            env,
-            url,
-            headers,
-            oauth,
-            no_oauth,
-            oauth_client_id,
-            oauth_scopes,
+            settings,
             disabled,
             project,
         } => {
             validate_mcp_name(&name)?;
-            let env = parse_mcp_key_values(&env, "environment variable")?;
-            let headers = parse_mcp_key_values(&headers, "header")?;
-            let entry = match (&command, &url) {
-                (Some(command), None) => {
-                    if !headers.is_empty()
-                        || oauth
-                        || no_oauth
-                        || oauth_client_id.is_some()
-                        || !oauth_scopes.is_empty()
-                    {
-                        anyhow::bail!("remote headers and OAuth options are only valid with --url");
-                    }
-                    McpConfigureRequest {
-                        transport: "stdio".into(),
-                        command: Some(command.clone()),
-                        args: args.clone(),
-                        env,
-                        cwd: None,
-                        url: None,
-                        headers: BTreeMap::new(),
-                        headers_helper: None,
-                        timeout_ms: None,
-                        oauth: None,
-                        oauth_client_id: None,
-                        oauth_scopes: Vec::new(),
-                        enabled: !disabled,
-                        apps: None,
-                        owner: None,
-                    }
-                }
-                (None, Some(url)) => {
-                    if !args.is_empty() || !env.is_empty() {
-                        anyhow::bail!("--arg and --env are only valid with --command");
-                    }
-                    McpConfigureRequest {
-                        transport: "streamable_http".into(),
-                        command: None,
-                        args: Vec::new(),
-                        env: BTreeMap::new(),
-                        cwd: None,
-                        url: Some(url.clone()),
-                        headers,
-                        headers_helper: None,
-                        timeout_ms: None,
-                        oauth: if oauth {
-                            Some(true)
-                        } else if no_oauth {
-                            Some(false)
-                        } else {
-                            None
-                        },
-                        oauth_client_id: oauth_client_id.clone(),
-                        oauth_scopes: oauth_scopes.clone(),
-                        enabled: !disabled,
-                        apps: None,
-                        owner: None,
-                    }
-                }
-                _ => anyhow::bail!("provide exactly one of --command or --url"),
-            };
-            let target = mcp_entry_target(paths, workspace, project, &name);
-            let scope = jsonconfig::SaveScope::of(project, workspace);
-            write_mcp_entry(&target, &scope, &name, Some(&entry))?;
-            // The entry stays saved when the server cannot start: fixing the
-            // program or the URL and reconnecting is the usual next step.
-            let entry = composed_mcp_entry(paths, workspace, trust, &name)
-                .unwrap_or_else(|| loaded_mcp_entry(&target, entry));
-            match client.configure_mcp(&name, &entry).await {
-                Ok(server) => println!(
-                    "Added MCP server '{name}' to {} ({}).",
-                    target.display(),
-                    server.status
-                ),
-                Err(error) => {
-                    println!(
-                        "Added MCP server '{name}' to {} (failed: {error}).",
-                        target.display()
-                    );
-                    eprintln!(
-                        "Fix it and run `pengby mcp reconnect {name}`, or remove it with `pengby mcp remove {name}`."
-                    );
-                }
+            let saved = add_mcp_server(paths, workspace, &name, project, &settings, disabled)?;
+            apply_saved_mcp_server(&client, paths, workspace, trust, &name, saved).await;
+            if project && !trust {
+                println!("Note: project configuration is turned off for this invocation.");
             }
+        }
+        McpCommand::Edit {
+            name,
+            settings,
+            removals,
+            project,
+        } => {
+            let saved = edit_mcp_server(paths, workspace, &name, project, &settings, &removals)?;
+            apply_saved_mcp_server(&client, paths, workspace, trust, &name, saved).await;
             if project && !trust {
                 println!("Note: project configuration is turned off for this invocation.");
             }
@@ -11713,6 +11686,117 @@ async fn mcp_command(
         }
     }
     Ok(())
+}
+
+/// An MCP server `pengby mcp add` or `edit` wrote to its settings file.
+struct SavedMcpServer {
+    target: PathBuf,
+    entry: McpConfigureRequest,
+    /// It was set up before, and now has other settings.
+    updated: bool,
+}
+
+/// Saves MCP server `name` with `settings`. One that is set up already, in
+/// the system folder included, keeps what they do not name.
+fn add_mcp_server(
+    paths: &Paths,
+    workspace: &Path,
+    name: &str,
+    project: bool,
+    settings: &mcp_settings::McpSettings,
+    disabled: bool,
+) -> Result<SavedMcpServer> {
+    let existing = |target: &Path| read_mcp_entry(target, name).ok();
+    let known = existing(&mcp_entry_target(paths, workspace, project, name)).or_else(|| {
+        (!mcp_defined_above_system(paths, workspace, name))
+            .then(|| system_mcp_entry(workspace, name).map(|(_, entry)| entry))
+            .flatten()
+    });
+    // Settings that do not go together are refused before anything is saved.
+    let mut entry = match &known {
+        Some(before) => settings.update(before)?,
+        None => settings.create()?,
+    };
+    if disabled {
+        entry.enabled = false;
+    }
+    if known.is_some() {
+        adopt_system_mcp_entry(paths, workspace, name, project)?;
+    }
+    let target = mcp_entry_target(paths, workspace, project, name);
+    let scope = jsonconfig::SaveScope::of(project, workspace);
+    match existing(&target) {
+        Some(before) => write_mcp_changes(&target, &scope, name, &before, &entry)?,
+        None => write_mcp_entry(&target, &scope, name, Some(&entry))?,
+    }
+    Ok(SavedMcpServer {
+        target,
+        entry,
+        updated: known.is_some(),
+    })
+}
+
+/// Saves `settings` over MCP server `name`, whose other settings, and keys
+/// Pengby does not know, stay as written.
+fn edit_mcp_server(
+    paths: &Paths,
+    workspace: &Path,
+    name: &str,
+    project: bool,
+    settings: &mcp_settings::McpSettings,
+    removals: &mcp_settings::McpRemovals,
+) -> Result<SavedMcpServer> {
+    let (_, before) = mcp_entry_or_system(paths, workspace, project, name)?;
+    let entry = settings.edit(removals, &before)?;
+    adopt_system_mcp_entry(paths, workspace, name, project)?;
+    let target = mcp_entry_target(paths, workspace, project, name);
+    let before = read_mcp_entry(&target, name)?;
+    write_mcp_changes(
+        &target,
+        &jsonconfig::SaveScope::of(project, workspace),
+        name,
+        &before,
+        &entry,
+    )?;
+    Ok(SavedMcpServer {
+        target,
+        entry,
+        updated: true,
+    })
+}
+
+/// Has the running server use an entry just saved, and says how that went.
+/// The entry stays saved when the server cannot start: fixing the program or
+/// the URL and reconnecting is the usual next step.
+async fn apply_saved_mcp_server(
+    client: &haarness_tui::api::ApiClient,
+    paths: &Paths,
+    workspace: &Path,
+    trust: bool,
+    name: &str,
+    saved: SavedMcpServer,
+) {
+    let SavedMcpServer {
+        target,
+        entry,
+        updated,
+    } = saved;
+    let done = if updated {
+        format!("Updated MCP server '{name}' in {}", target.display())
+    } else {
+        format!("Added MCP server '{name}' to {}", target.display())
+    };
+    let entry = composed_mcp_entry(paths, workspace, trust, name)
+        .unwrap_or_else(|| loaded_mcp_entry(&target, entry));
+    match client.configure_mcp(name, &entry).await {
+        Ok(server) => println!("{done} ({}).", server.status),
+        Err(error) => {
+            println!("{done} (failed: {error}).");
+            eprintln!(
+                "Fix it and run `pengby mcp reconnect {name}`, or remove it with `pengby mcp remove {name}`."
+            );
+        }
+    }
 }
 
 /// MCP server `name` as the project's server composes it on a reload: from
@@ -12100,8 +12184,8 @@ fn read_mcp_entry(path: &Path, name: &str) -> Result<McpConfigureRequest> {
         .and_then(|mcp| mcp.get(name))
         .cloned()
         .with_context(|| format!("no MCP server named '{name}' in {}", path.display()))?;
-    value
-        .try_into()
+    serde_json::to_value(value)
+        .and_then(jsonconfig::toml_mcp_entry)
         .with_context(|| format!("invalid MCP server '{name}' in {}", path.display()))
 }
 
@@ -12410,8 +12494,14 @@ fn mcp_changes(
     after: &McpConfigureRequest,
 ) -> Vec<(String, Option<serde_json::Value>)> {
     use serde_json::{Value, json};
+    if let Some(change) = mcp_settings::kind_change(raw, before, after) {
+        let mut fields = change.fields;
+        fields.extend(mcp_changes(&change.raw, &change.before, after));
+        return fields;
+    }
     let has = |key: &str| raw.get(key).is_some();
-    let mut fields: Vec<(String, Option<Value>)> = Vec::new();
+    let opencode = jsonconfig::opencode_mcp(raw);
+    let mut fields = mcp_settings::wait_changes(raw, before, after);
     if before.command != after.command || before.args != after.args {
         if raw.get("command").is_some_and(Value::is_array) {
             // `command` names the program and its arguments together.
@@ -12435,10 +12525,6 @@ fn mcp_changes(
         }
     }
     if before.env != after.env {
-        let opencode = matches!(
-            raw.get("type").and_then(Value::as_str),
-            Some("local" | "remote")
-        );
         let key = if has("environment") || (opencode && !has("env")) {
             "environment"
         } else {
@@ -12446,8 +12532,18 @@ fn mcp_changes(
         };
         fields.push((key.into(), Some(json!(after.env))));
     }
-    if before.url != after.url {
-        fields.push(("url".into(), after.url.clone().map(Value::String)));
+    for (key, before, after) in [
+        ("url", &before.url, &after.url),
+        ("cwd", &before.cwd, &after.cwd),
+        (
+            "headersHelper",
+            &before.headers_helper,
+            &after.headers_helper,
+        ),
+    ] {
+        if before != after {
+            fields.push((key.into(), after.clone().map(Value::String)));
+        }
     }
     if before.headers != after.headers {
         fields.push(("headers".into(), Some(json!(after.headers))));
@@ -12456,10 +12552,6 @@ fn mcp_changes(
         // On is the default, so turning apps back on drops the key.
         fields.push(("apps".into(), after.apps.filter(|on| !on).map(Value::Bool)));
     }
-    let opencode = matches!(
-        raw.get("type").and_then(Value::as_str),
-        Some("local" | "remote")
-    );
     if opencode {
         // opencode takes `oauth` as `false` or an object holding `clientId`
         // and a space-separated `scope`, never `true` or the other keys.
@@ -12630,11 +12722,17 @@ fn write_mcp_entry(
                 if let Some(helper) = &entry.headers_helper {
                     server.insert("headersHelper".into(), toml::Value::String(helper.clone()));
                 }
-                if let Some(timeout) = entry.timeout_ms {
-                    server.insert(
-                        "timeoutMs".into(),
-                        toml::Value::Integer(i64::try_from(timeout).unwrap_or(i64::MAX)),
-                    );
+                for (key, wait) in [
+                    ("timeoutMs", entry.timeout_ms),
+                    ("startupTimeoutMs", entry.startup_timeout_ms),
+                    ("executionTimeoutMs", entry.execution_timeout_ms),
+                ] {
+                    if let Some(wait) = wait {
+                        server.insert(
+                            key.into(),
+                            toml::Value::Integer(i64::try_from(wait).unwrap_or(i64::MAX)),
+                        );
+                    }
                 }
                 if let Some(oauth) = entry.oauth {
                     server.insert("oauth".into(), toml::Value::Boolean(oauth));
@@ -12909,6 +13007,7 @@ struct FileConfig {
     /// [`key_addresses`]).
     #[serde(skip)]
     project_providers: std::collections::BTreeSet<String>,
+    #[serde(deserialize_with = "jsonconfig::toml_mcp_entries")]
     mcp: BTreeMap<String, McpConfigureRequest>,
     /// The servers of `mcp` the system folder defines and no layer above it.
     #[serde(skip)]
@@ -13651,7 +13750,7 @@ fn load_config(paths: &Paths, workspace: &Path, trust: bool) -> Result<FileConfi
     let layers =
         jsonconfig::load_layers(paths.config_dir(), home.as_deref(), workspace, trust, &[]);
     if !layers.errors.is_empty() {
-        anyhow::bail!(layers.errors.join("; "));
+        return Err(BrokenSettings(layers.errors).into());
     }
     let mut config = layers.native;
     config.mcp.extend(layers.mcp);
@@ -17333,8 +17432,7 @@ mod tests {
         let Some(Command::Mcp {
             command:
                 McpCommand::Add {
-                    args,
-                    env,
+                    settings,
                     disabled,
                     project,
                     ..
@@ -17343,8 +17441,8 @@ mod tests {
         else {
             panic!("expected MCP add command");
         };
-        assert_eq!(args, vec!["--stdio"]);
-        assert_eq!(env, vec!["TOKEN=${TOKEN}"]);
+        assert_eq!(settings.args, vec!["--stdio"]);
+        assert_eq!(settings.env, vec!["TOKEN=${TOKEN}"]);
         assert!(disabled);
         assert!(project);
 
@@ -17859,6 +17957,8 @@ mod tests {
             ]),
             headers_helper: None,
             timeout_ms: None,
+            startup_timeout_ms: None,
+            execution_timeout_ms: None,
             oauth: Some(true),
             oauth_client_id: Some("fixture-client".into()),
             oauth_scopes: vec!["mcp:read".into(), "mcp:write".into()],
@@ -17923,6 +18023,8 @@ mod tests {
             headers: BTreeMap::new(),
             headers_helper: None,
             timeout_ms: None,
+            startup_timeout_ms: None,
+            execution_timeout_ms: None,
             oauth: None,
             oauth_client_id: None,
             oauth_scopes: Vec::new(),
@@ -17988,6 +18090,8 @@ mod tests {
             headers: BTreeMap::new(),
             headers_helper: None,
             timeout_ms: None,
+            startup_timeout_ms: None,
+            execution_timeout_ms: None,
             oauth: None,
             oauth_client_id: None,
             oauth_scopes: Vec::new(),
@@ -18989,6 +19093,7 @@ request_timeout = 0
             default_agent: None,
             project_trusted: None,
             pid: None,
+            config_errors: Vec::new(),
         }
     }
 

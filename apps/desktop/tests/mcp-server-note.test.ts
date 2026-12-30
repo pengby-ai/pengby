@@ -32,3 +32,26 @@ test("a working server says only what it left out, quietly", () => {
   );
   assert.equal(mcpServerNote({ status: "connecting", detail: null }), undefined);
 });
+
+test("a server that waits for its program, its folder or its next try says so", () => {
+  const says = (detail: string) => mcpServerNote({ status: "failed", detail })?.text;
+  assert.equal(
+    says("connection failed: cannot start uvx: it is not installed, or not in a folder Pengby looks in. Pengby starts this server once it is there."),
+    "Pengby cannot find uvx. The server starts by itself once it is there.",
+  );
+  assert.equal(
+    says("connection failed: cannot start /opt/my server: there is no such program. Pengby starts this server once it is there."),
+    "Pengby cannot find /opt/my server. The server starts by itself once it is there.",
+  );
+  assert.equal(
+    says('MCP server "a" could not start: folder /Volumes/work does not exist (it may have been moved, deleted, or unmounted). Pengby starts this server once it is there.'),
+    "The folder /Volumes/work does not exist. The server starts by itself once it is there.",
+  );
+  assert.equal(says("Transport closed; reconnecting"), "The connection closed. Pengby is connecting again.");
+  assert.equal(says("Transport closed. Next try in 8 s."), "The connection closed. Pengby tries again in 8 s.");
+  assert.equal(
+    says("The server is busy and asked Pengby to wait. Next try in 2 min."),
+    "The server is busy. Pengby tries again in 2 min.",
+  );
+  assert.equal(says("connection failed: refused. Next try in 30 s."), "connection failed: refused. Pengby tries again in 30 s.");
+});

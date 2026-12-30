@@ -5,6 +5,7 @@ use super::{
     validate_qualified_model, write_mcp_changes, write_mcp_entry,
 };
 use crate::jsonconfig::SaveScope;
+use crate::mcp_settings::blank;
 use crate::plugins;
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
@@ -14,8 +15,8 @@ use haarness_core::{
 };
 use haarness_mcp::NativeMcpRegistry;
 use haarness_protocol::{
-    ItemData, McpConfigureRequest, QueueInputRequest, RequestId, StartTurnRequest, Thread,
-    ThreadId, UpdateThreadRequest,
+    ConfigError, ItemData, McpConfigureRequest, QueueInputRequest, RequestId, StartTurnRequest,
+    Thread, ThreadId, UpdateThreadRequest,
 };
 use haarness_server::ManagementRegistry;
 use serde_json::{Map, Value, json};
@@ -45,6 +46,9 @@ pub struct ManagementService {
     skills: Arc<dyn SkillRegistry>,
     mcp: Arc<NativeMcpRegistry>,
     runtime: Arc<OnceLock<Weak<AgentRuntime>>>,
+    /// The settings files that cannot be read now (see
+    /// [`Self::set_config_errors`]).
+    config_errors: Arc<std::sync::RwLock<Vec<ConfigError>>>,
 }
 
 fn internal_agent(name: &str) -> bool {
@@ -248,7 +252,20 @@ impl ManagementService {
             skills,
             mcp,
             runtime: Arc::new(OnceLock::new()),
+            config_errors: Arc::default(),
         }
+    }
+
+    /// Records which settings files cannot be read now, for clients that ask
+    /// (`/v1/info`). Returns whether that differs from before.
+    pub(super) fn set_config_errors(&self, errors: Vec<ConfigError>) -> bool {
+        let mut known = self
+            .config_errors
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let changed = *known != errors;
+        *known = errors;
+        changed
     }
 
     #[cfg(test)]
@@ -1924,6 +1941,13 @@ pub(super) fn memory_root_for(paths: &Paths, workspace: &Path) -> PathBuf {
 
 #[async_trait]
 impl ManagementRegistry for ManagementService {
+    fn config_errors(&self) -> Vec<ConfigError> {
+        self.config_errors
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     async fn prepare(
         &self,
         resource: &str,
@@ -2677,9 +2701,9 @@ fn mcp_entry_from_add(input: &Value) -> Result<McpConfigureRequest> {
         .get("enabled")
         .and_then(Value::as_bool)
         .unwrap_or(true);
-    let entry = match kind {
+    let apps = input.get("apps").and_then(Value::as_bool).filter(|on| !on);
+    let mut entry = match kind {
         "local" => McpConfigureRequest {
-            transport: "stdio".into(),
             command: Some(required_string(input, "command")?.into()),
             args: string_array(input, "args")?,
             env: string_map(
@@ -2690,39 +2714,68 @@ fn mcp_entry_from_add(input: &Value) -> Result<McpConfigureRequest> {
                     "env"
                 },
             )?,
-            cwd: None,
-            url: None,
-            headers: BTreeMap::new(),
-            headers_helper: None,
-            timeout_ms: None,
-            oauth: None,
-            oauth_client_id: None,
-            oauth_scopes: Vec::new(),
             enabled,
-            apps: input.get("apps").and_then(Value::as_bool).filter(|on| !on),
-            owner: None,
+            apps,
+            ..blank(false)
         },
         "remote" => McpConfigureRequest {
-            transport: "streamable_http".into(),
-            command: None,
-            args: Vec::new(),
-            env: BTreeMap::new(),
-            cwd: None,
             url: Some(required_string(input, "url")?.into()),
             headers: string_map(input, "headers")?,
-            headers_helper: None,
-            timeout_ms: None,
             oauth: input.get("oauth").and_then(Value::as_bool),
             oauth_client_id: optional_string(input, "oauthClientId").map(ToOwned::to_owned),
             oauth_scopes: string_array(input, "oauthScopes")?,
             enabled,
-            apps: input.get("apps").and_then(Value::as_bool).filter(|on| !on),
-            owner: None,
+            apps,
+            ..blank(true)
         },
         _ => bail!("MCP type must be local or remote"),
     };
+    apply_mcp_start_settings(&mut entry, input)?;
+    let entry = entry.normalized();
     validate_mcp_entry(&entry)?;
     Ok(entry)
+}
+
+/// The folder, headers helper and waits of `input` onto `entry`: a key that
+/// is not there leaves its setting as it was, and an empty text, a null or a
+/// wait of 0 takes it away.
+fn apply_mcp_start_settings(entry: &mut McpConfigureRequest, input: &Value) -> Result<()> {
+    for (key, setting) in [
+        ("cwd", &mut entry.cwd),
+        ("headersHelper", &mut entry.headers_helper),
+    ] {
+        match input.get(key) {
+            None => {}
+            Some(Value::Null) => *setting = None,
+            // A helper is shown hidden; sent back so, it is as it was.
+            Some(Value::String(text)) if text == haarness_core::redact::REDACTED => {
+                if setting.is_none() {
+                    bail!("Provide a value for {key}");
+                }
+            }
+            Some(Value::String(text)) => {
+                *setting = Some(text.trim().to_owned()).filter(|text| !text.is_empty());
+            }
+            Some(_) => bail!("{key} must be text"),
+        }
+    }
+    for (key, setting) in [
+        ("timeoutMs", &mut entry.timeout_ms),
+        ("startupTimeoutMs", &mut entry.startup_timeout_ms),
+        ("executionTimeoutMs", &mut entry.execution_timeout_ms),
+    ] {
+        match input.get(key) {
+            None => {}
+            Some(Value::Null) => *setting = None,
+            Some(value) => {
+                let wait = value
+                    .as_u64()
+                    .with_context(|| format!("{key} must be a whole number of milliseconds"))?;
+                *setting = Some(wait).filter(|wait| *wait > 0);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn apply_mcp_edit(entry: &mut McpConfigureRequest, input: &Value) -> Result<()> {
@@ -2780,6 +2833,11 @@ fn apply_mcp_edit(entry: &mut McpConfigureRequest, input: &Value) -> Result<()> 
             _ => bail!("apps must be true or false"),
         };
     }
+    if let Some(enabled) = input.get("enabled") {
+        entry.enabled = enabled.as_bool().context("enabled must be true or false")?;
+    }
+    apply_mcp_start_settings(entry, input)?;
+    *entry = entry.clone().normalized();
     Ok(())
 }
 
@@ -2925,10 +2983,16 @@ fn mcp_entries(path: &Path) -> Result<BTreeMap<String, McpConfigureRequest>> {
             .collect());
     }
     let root: toml::Value = toml::from_str(&fs::read_to_string(path)?)?;
-    root.get("mcp").cloned().map_or_else(
-        || Ok(BTreeMap::new()),
-        |value| value.try_into().map_err(Into::into),
-    )
+    root.get("mcp")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flatten()
+        .map(|(name, entry)| {
+            let entry = crate::jsonconfig::toml_mcp_entry(serde_json::to_value(entry)?)
+                .with_context(|| format!("invalid MCP server '{name}' in {}", path.display()))?;
+            Ok((name.clone(), entry))
+        })
+        .collect()
 }
 
 fn redact_mcp(entry: &McpConfigureRequest) -> Result<Value> {
@@ -4172,6 +4236,118 @@ mod tests {
             error.contains("\"mcp.twice.enabled\" is written more than once"),
             "{error}"
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// An edit from a client's form changes the settings it names and leaves
+    /// the rest of the entry as written: its folder, its waits in the unit
+    /// they are in, its headers helper, and keys Pengby does not know.
+    #[tokio::test]
+    async fn mcp_edits_keep_the_settings_they_do_not_name() {
+        let (root, workspace, _, service) = isolated_service("mcp-edit-keeps");
+        let file = workspace.join("pengby.json");
+        fs::write(
+            &file,
+            r#"{
+  // Shared with the team.
+  "mcp": {
+    "files": {"command": "server", "args": ["--key", "s3cret"], "cwd": "tools", "timeout": 90,
+              "env": {"TOKEN": "s3cret"}, "apps": false, "x-team-note": "keep"},
+    "remote": {"type": "http", "url": "https://mcp.fixture.test/mcp", "headersHelper": "mint --all",
+               "headers": {"X-Tenant": "s3cret"}, "startupTimeoutMs": 45000,
+               "auth": {"clientId": "team-client", "scopes": ["read"]}}
+  }
+}
+"#,
+        )
+        .unwrap();
+        // What a form is filled in with names every setting and no secret.
+        let shown = service
+            .mcp(&json!({"action": "get", "name": "files"}))
+            .await
+            .unwrap();
+        assert_eq!(shown["scope"], "local");
+        assert_eq!(shown["config"]["cwd"], "tools");
+        assert_eq!(shown["config"]["timeoutMs"], 90_000);
+        assert!(!shown.to_string().contains("s3cret"), "{shown}");
+        for request in [
+            json!({"action": "edit", "name": "files", "scope": "local", "executionTimeoutMs": 600_000,
+                "environment": {"TOKEN": "<redacted>", "LOG": "debug"}}),
+            json!({"action": "edit", "name": "remote", "scope": "local", "headersHelper": "<redacted>",
+                "startupTimeoutMs": 60_000, "oauthClientId": "  ", "oauthScopes": ["", "write "]}),
+        ] {
+            service.mcp(&request).await.unwrap();
+        }
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("// Shared with the team."), "{text}");
+        let written: Value =
+            jsonc_parser::parse_to_serde_value(&text, &jsonc_parser::ParseOptions::default())
+                .unwrap();
+        assert_eq!(
+            written["mcp"]["files"],
+            json!({"command": "server", "args": ["--key", "s3cret"], "cwd": "tools", "timeout": 90,
+                "env": {"TOKEN": "s3cret", "LOG": "debug"}, "apps": false, "x-team-note": "keep",
+                "executionTimeoutMs": 600_000})
+        );
+        assert_eq!(
+            written["mcp"]["remote"],
+            json!({"type": "http", "url": "https://mcp.fixture.test/mcp", "headersHelper": "mint --all",
+                "headers": {"X-Tenant": "s3cret"}, "startupTimeoutMs": 60_000,
+                "auth": {"scopes": ["write"]}})
+        );
+        // Emptied, a setting goes; a wait that is no number is refused.
+        service
+            .mcp(
+                &json!({"action": "edit", "name": "files", "cwd": "", "timeoutMs": null,
+                "executionTimeoutMs": 0, "enabled": false}),
+            )
+            .await
+            .unwrap();
+        let written: Value = jsonc_parser::parse_to_serde_value(
+            &fs::read_to_string(&file).unwrap(),
+            &jsonc_parser::ParseOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            written["mcp"]["files"],
+            json!({"command": "server", "args": ["--key", "s3cret"],
+                "env": {"TOKEN": "s3cret", "LOG": "debug"}, "apps": false, "x-team-note": "keep",
+                "enabled": false})
+        );
+        let error = service
+            .mcp(&json!({"action": "edit", "name": "files", "startupTimeoutMs": "soon"}))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("startupTimeoutMs"), "{error}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A form sends what was left empty as empty text, which is no client id
+    /// to sign in with and no scope to ask for.
+    #[tokio::test]
+    async fn a_server_added_with_blank_oauth_fields_is_saved_without_them() {
+        let (root, workspace, _, service) = isolated_service("mcp-blank-oauth");
+        service
+            .mcp(
+                &json!({"action": "add", "name": "docs", "scope": "local", "type": "remote",
+                "url": "https://mcp.fixture.test/mcp", "oauthClientId": " ", "oauthScopes": ["", "  "],
+                "startupTimeoutMs": 45_000}),
+            )
+            .await
+            .unwrap();
+        let written: Value =
+            serde_json::from_str(&fs::read_to_string(workspace.join("pengby.json")).unwrap())
+                .unwrap();
+        let entry = &written["mcp"]["docs"];
+        assert!(entry.get("oauthClientId").is_none(), "{entry}");
+        assert!(
+            entry
+                .get("oauthScopes")
+                .is_none_or(|scopes| scopes == &json!([])),
+            "{entry}"
+        );
+        assert_eq!(entry["startupTimeoutMs"], 45_000);
         fs::remove_dir_all(root).unwrap();
     }
 

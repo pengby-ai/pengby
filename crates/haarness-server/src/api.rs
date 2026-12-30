@@ -949,6 +949,11 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
         default_approval_mode: Some(state.runtime.approval_mode_default()),
         default_reasoning_effort: state.runtime.default_reasoning_effort(),
         pid: Some(std::process::id()),
+        config_errors: state
+            .management
+            .as_ref()
+            .map(|management| management.config_errors())
+            .unwrap_or_default(),
     })
 }
 

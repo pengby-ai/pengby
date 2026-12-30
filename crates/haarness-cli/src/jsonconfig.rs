@@ -30,7 +30,7 @@ use haarness_core::instructions::{self as instruction_files, ImportBudget};
 use crate::layout::CONFIG_JSON;
 use anyhow::Result;
 use haarness_core::{CustomAgent, PermissionDecision, PermissionRule};
-use haarness_protocol::{CommandInfo, McpConfigureRequest, brand};
+use haarness_protocol::{CommandInfo, ConfigError, McpConfigureRequest, brand};
 use serde_json::Value;
 
 /// Everything the JSON/compat layers contribute on top of the TOML config.
@@ -82,7 +82,7 @@ pub struct JsonLayers {
     /// Existing JSON/JSONC inputs that could not be read or parsed. Startup
     /// may report and continue for compatibility; hot reload rejects the
     /// whole candidate and retains the last-known-good generation.
-    pub errors: Vec<String>,
+    pub errors: Vec<ConfigError>,
     /// `auto_review` from every layer: the base and global layers set it,
     /// a project's only add `block` entries (kept apart) and lower `timeout`.
     pub auto_review: haarness_core::AutoReviewSettings,
@@ -1329,7 +1329,8 @@ fn apply_toml(layers: &mut JsonLayers, path: &Path) {
     }
     let result = (|| -> anyhow::Result<()> {
         let text = fs::read_to_string(path)?;
-        let mut config: super::FileConfig = toml::from_str(&text)?;
+        let mut config: super::FileConfig =
+            toml::from_str(&text).map_err(|error| anyhow::anyhow!(toml_problem(&text, &error)))?;
         let engines = toml::from_str::<toml::Table>(&text)?.remove("engines");
         merge_engines(
             layers,
@@ -1361,8 +1362,34 @@ fn apply_toml(layers: &mut JsonLayers, path: &Path) {
     if let Err(error) = result {
         layers
             .errors
-            .push(format!("invalid configuration {}: {error}", path.display()));
+            .push(broken(path, format!("invalid configuration: {error}")));
     }
+}
+
+/// A settings file Pengby cannot use, for a person to find and fix. The
+/// parser's words may quote the file, so what looks like a credential is
+/// taken out.
+fn broken(path: &Path, message: String) -> ConfigError {
+    ConfigError {
+        path: Some(path.display().to_string()),
+        message: haarness_core::redact::text(&message),
+    }
+}
+
+/// What is wrong with a TOML file and where, on one line and without the
+/// excerpt of the file the parser prints, which may be a key's own line.
+fn toml_problem(text: &str, error: &toml::de::Error) -> String {
+    let message = error.message().trim().replace('\n', ", ");
+    let Some(before) = error.span().and_then(|span| text.get(..span.start)) else {
+        return message;
+    };
+    let line = before.matches('\n').count() + 1;
+    let column = before
+        .rsplit('\n')
+        .next()
+        .map_or(0, |line| line.chars().count())
+        + 1;
+    format!("{message} on line {line} column {column}")
 }
 
 /// One layer's `auto_review` onto what the layers below it set. A project's
@@ -1436,17 +1463,21 @@ fn merge_auto_review(
 
 /// Read a JSON or JSONC file into a `serde_json::Value` (order preserved).
 pub(super) fn read_json(path: &Path) -> Result<Option<Value>, String> {
+    parse_json(path).map_err(|error| error.to_string())
+}
+
+fn parse_json(path: &Path) -> Result<Option<Value>, ConfigError> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
+        Err(error) => return Err(broken(path, format!("cannot be read: {error}"))),
     };
     jsonc_parser::parse_to_serde_value(&text, &jsonc_parser::ParseOptions::default())
-        .map_err(|error| format!("invalid JSON in {}: {error}", path.display()))
+        .map_err(|error| broken(path, format!("invalid JSON: {error}")))
 }
 
 fn read_json_recording(layers: &mut JsonLayers, path: &Path) -> Option<Value> {
-    match read_json(path) {
+    match parse_json(path) {
         Ok(value) => value,
         Err(error) => {
             layers.errors.push(error);
@@ -1486,7 +1517,7 @@ fn apply_json_layer(layers: &mut JsonLayers, path: &Path, trusted: bool, base: b
             }
             Err(error) => layers
                 .errors
-                .push(format!("invalid configuration {}: {error}", path.display())),
+                .push(broken(path, format!("invalid configuration: {error}"))),
         }
     }
     if let Some(model) = value.get("model").and_then(Value::as_str) {
@@ -1830,7 +1861,7 @@ fn agent_permissions(value: Option<&Value>, file: &Path, key: &str) -> Vec<Permi
 /// `${VAR}` references stay text, so what is shown, edited and written back
 /// keeps them instead of the values they hold.
 pub(super) fn mcp_entry(entry: &Value) -> Option<McpConfigureRequest> {
-    mcp_entry_with_root(entry, None)
+    mcp_entry_with_root(entry, None).map(McpConfigureRequest::normalized)
 }
 
 /// The entry a configuration load registers: plugin-root placeholders are
@@ -1858,7 +1889,97 @@ pub(super) fn resolve_mcp_entry(mut entry: McpConfigureRequest) -> McpConfigureR
     {
         *value = expand_env(value);
     }
-    entry
+    // A reference to an unset variable leaves nothing, which is no client id.
+    entry.normalized()
+}
+
+/// The waits an MCP entry sets, by the names Pengby reads. A plain name is in
+/// the unit the entry writes (see [`McpWait::read`]), the others in
+/// milliseconds; the first one present counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum McpWait {
+    /// Both to start and, before the two below existed, every request.
+    General,
+    Startup,
+    Execution,
+}
+
+impl McpWait {
+    pub(super) const ALL: [Self; 3] = [Self::General, Self::Startup, Self::Execution];
+
+    pub(super) const fn plain_keys(self) -> &'static [&'static str] {
+        match self {
+            Self::General => &["timeout"],
+            Self::Startup => &["startupTimeout", "startup_timeout"],
+            Self::Execution => &["executionTimeout", "execution_timeout"],
+        }
+    }
+
+    pub(super) const fn millis_keys(self) -> &'static [&'static str] {
+        match self {
+            Self::General => &["timeoutMs", "timeout_ms"],
+            Self::Startup => &["startupTimeoutMs", "startup_timeout_ms"],
+            Self::Execution => &["executionTimeoutMs", "execution_timeout_ms"],
+        }
+    }
+
+    /// Milliseconds in one unit of the entry's plain names: opencode writes
+    /// `timeout` in milliseconds (its entries say `type: "local"` or
+    /// `"remote"`); a Claude Code or plugin entry writes seconds.
+    pub(super) fn plain_unit(entry: &Value) -> u64 {
+        if opencode_mcp(entry) { 1 } else { 1_000 }
+    }
+
+    fn read(self, entry: &Value) -> Option<u64> {
+        let first = |keys: &[&str]| {
+            keys.iter()
+                .find_map(|key| entry.get(*key).and_then(Value::as_u64))
+        };
+        first(self.plain_keys())
+            .map(|wait| wait.saturating_mul(Self::plain_unit(entry)))
+            .or_else(|| first(self.millis_keys()))
+    }
+
+    pub(super) fn of(self, entry: &mut McpConfigureRequest) -> &mut Option<u64> {
+        match self {
+            Self::General => &mut entry.timeout_ms,
+            Self::Startup => &mut entry.startup_timeout_ms,
+            Self::Execution => &mut entry.execution_timeout_ms,
+        }
+    }
+}
+
+/// Whether an MCP entry is written the way `opencode.json` writes them.
+pub(super) fn opencode_mcp(entry: &Value) -> bool {
+    matches!(
+        entry.get("type").and_then(Value::as_str),
+        Some("local" | "remote")
+    )
+}
+
+/// An MCP entry of a TOML file, whose keys are Pengby's own, with the plain
+/// spellings of its waits read as a JSON entry's are.
+pub(super) fn toml_mcp_entry(entry: Value) -> serde_json::Result<McpConfigureRequest> {
+    let waits = McpWait::ALL.map(|wait| (wait, wait.read(&entry)));
+    let mut entry: McpConfigureRequest = serde_json::from_value(entry)?;
+    for (wait, limit) in waits {
+        *wait.of(&mut entry) = limit;
+    }
+    Ok(entry.normalized())
+}
+
+/// The `[mcp]` table of a TOML file (see [`toml_mcp_entry`]).
+pub(super) fn toml_mcp_entries<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, McpConfigureRequest>, D::Error> {
+    let entries: BTreeMap<String, Value> = serde::Deserialize::deserialize(deserializer)?;
+    entries
+        .into_iter()
+        .map(|(name, entry)| match toml_mcp_entry(entry) {
+            Ok(entry) => Ok((name, entry)),
+            Err(error) => Err(serde::de::Error::custom(format!("mcp.{name}: {error}"))),
+        })
+        .collect()
 }
 
 fn mcp_entry_with_root(entry: &Value, plugin_root: Option<&Path>) -> Option<McpConfigureRequest> {
@@ -1873,23 +1994,8 @@ fn mcp_entry_with_root(entry: &Value, plugin_root: Option<&Path>) -> Option<McpC
         })
         .unwrap_or(true);
     let expand = |value: &str| plugin_placeholders(value, plugin_root);
-    // opencode writes `timeout` in milliseconds (its entries say `type:
-    // "local"` or `"remote"`); a Claude Code or plugin entry writes seconds.
-    let opencode = matches!(
-        entry.get("type").and_then(Value::as_str),
-        Some("local" | "remote")
-    );
-    let timeout_ms = entry
-        .get("timeout")
-        .and_then(Value::as_u64)
-        .map(|timeout| {
-            if opencode {
-                timeout
-            } else {
-                timeout.saturating_mul(1_000)
-            }
-        })
-        .or_else(|| entry.get("timeoutMs").and_then(Value::as_u64));
+    let [timeout_ms, startup_timeout_ms, execution_timeout_ms] =
+        McpWait::ALL.map(|wait| wait.read(entry));
     if let Some(url) = entry.get("url").and_then(Value::as_str) {
         let kind = entry
             .get("transport")
@@ -1922,6 +2028,8 @@ fn mcp_entry_with_root(entry: &Value, plugin_root: Option<&Path>) -> Option<McpC
                 .and_then(Value::as_str)
                 .map(str::to_owned),
             timeout_ms,
+            startup_timeout_ms,
+            execution_timeout_ms,
             // opencode writes `oauth` as `false` or an object with its
             // `clientId` and space-separated `scope`; an object auto-detects.
             oauth: entry.get("oauth").and_then(Value::as_bool),
@@ -1997,6 +2105,8 @@ fn mcp_entry_with_root(entry: &Value, plugin_root: Option<&Path>) -> Option<McpC
         headers: BTreeMap::new(),
         headers_helper: None,
         timeout_ms,
+        startup_timeout_ms,
+        execution_timeout_ms,
         oauth: None,
         oauth_client_id: None,
         oauth_scopes: Vec::new(),
@@ -2898,8 +3008,25 @@ fn edit_json_file(
             .object_value_or_create()
             .context("configuration must be an object")?;
         edit(&object)?;
-        Ok(root.to_string())
+        readable_settings(path, root.to_string())
     })
+}
+
+/// `text`, an edited settings file, once it reads back as one. An edit works
+/// on the file's text around comments a person wrote, so what it made is
+/// checked before it takes the file's place: a file Pengby could not read
+/// again would take every setting in it out of use.
+fn readable_settings(path: &Path, text: String) -> Result<String> {
+    let problem =
+        match jsonc_parser::parse_to_serde_value(&text, &jsonc_parser::ParseOptions::default()) {
+            Ok(Some(Value::Object(_))) => return Ok(text),
+            Ok(_) => "it would no longer hold a settings object".to_owned(),
+            Err(error) => haarness_core::redact::text(&error.to_string()),
+        };
+    anyhow::bail!(
+        "Pengby did not save {}: the change would leave a file it cannot read ({problem}). The file is as it was.",
+        path.display()
+    )
 }
 
 /// Whose configuration a save changes, which decides where its path may lead.
@@ -6999,8 +7126,10 @@ webfetch = "deny"
 
         let layers = load_layers(&config, None, &workspace, true, &[]);
         assert_eq!(layers.errors.len(), 1);
-        assert!(layers.errors[0].contains("haarness.jsonc"));
-        assert!(layers.errors[0].contains("invalid JSON"));
+        let file = workspace.join("haarness.jsonc").display().to_string();
+        assert_eq!(layers.errors[0].path.as_deref(), Some(file.as_str()));
+        assert!(layers.errors[0].message.contains("invalid JSON"));
+        assert!(layers.errors[0].message.contains("line 1"));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -7069,7 +7198,7 @@ webfetch = "deny"
                 .unwrap()
             });
             assert_eq!(entry.url.as_deref(), Some(url));
-            assert_eq!(entry.oauth_client_id.as_deref(), Some(""));
+            assert_eq!(entry.oauth_client_id, None);
         }
     }
 
@@ -7364,6 +7493,126 @@ webfetch = "deny"
                 "{entry}"
             );
         }
+    }
+
+    /// The start and the calls of a server each have a wait of their own,
+    /// under every spelling, in the unit of the entry's `timeout`.
+    #[test]
+    fn an_mcp_entry_sets_its_start_and_call_waits_apart() {
+        for (entry, startup, execution) in [
+            (
+                serde_json::json!({"command": "server", "startupTimeoutMs": 45_000, "executionTimeoutMs": 600_000}),
+                45_000,
+                600_000,
+            ),
+            (
+                serde_json::json!({"command": "server", "startup_timeout_ms": 45_000, "execution_timeout_ms": 600_000}),
+                45_000,
+                600_000,
+            ),
+            (
+                serde_json::json!({"command": "server", "startup_timeout": 45, "execution_timeout": 600}),
+                45_000,
+                600_000,
+            ),
+            (
+                serde_json::json!({"type": "remote", "url": "https://example.test/mcp",
+                    "startupTimeout": 45_000, "executionTimeout": 600_000}),
+                45_000,
+                600_000,
+            ),
+        ] {
+            let read = mcp_entry(&entry).unwrap();
+            assert_eq!(read.startup_timeout_ms, Some(startup), "{entry}");
+            assert_eq!(read.execution_timeout_ms, Some(execution), "{entry}");
+            assert_eq!(read.timeout_ms, None, "{entry}");
+        }
+        // The one wait of before still counts, and says nothing of the others.
+        let read =
+            mcp_entry(&serde_json::json!({"command": "server", "timeout_ms": 9_000})).unwrap();
+        assert_eq!(read.timeout_ms, Some(9_000));
+        assert_eq!(
+            (read.startup_timeout_ms, read.execution_timeout_ms),
+            (None, None)
+        );
+        // TOML entries read alike.
+        let config: crate::FileConfig = toml::from_str(
+            "[mcp.a]\ntransport = \"stdio\"\ncommand = \"server\"\ntimeout = 9\nstartup_timeout = 45\nexecution_timeout_ms = 600000\noauthClientId = \" \"\n",
+        )
+        .unwrap();
+        let read = &config.mcp["a"];
+        assert_eq!(read.timeout_ms, Some(9_000));
+        assert_eq!(read.startup_timeout_ms, Some(45_000));
+        assert_eq!(read.execution_timeout_ms, Some(600_000));
+        assert_eq!(read.oauth_client_id, None);
+        let error = toml::from_str::<crate::FileConfig>("[mcp.broken]\ncommand = \"server\"\n")
+            .err()
+            .unwrap();
+        assert!(error.message().contains("mcp.broken"), "{error}");
+    }
+
+    /// A save that would leave a file Pengby cannot read does not happen: the
+    /// file, and every setting in it, stays as it was.
+    #[test]
+    fn a_save_never_leaves_a_settings_file_that_does_not_parse() {
+        let root = std::env::temp_dir().join(format!(
+            "haarness-readable-settings-{}",
+            uuid::Uuid::now_v7()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("pengby.json");
+        let before = "{\n  // mine\n  \"model\": \"echo/echo-1\"\n}\n";
+        fs::write(&path, before).unwrap();
+        let error = edit_json_file(&path, &SaveScope::Global, |object| {
+            // A number the file's text takes as given, and no JSON has.
+            object.append(
+                "retries",
+                jsonc_parser::cst::CstInputValue::Number("1 2 }".into()),
+            );
+            Ok(())
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("pengby.json"), "{error}");
+        assert!(error.contains("did not save"), "{error}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        for (text, readable) in [
+            ("{\"a\": 1, /* why */ }", true),
+            ("[1]", false),
+            ("", false),
+            ("{\"a\": }", false),
+        ] {
+            assert_eq!(
+                readable_settings(&path, text.to_owned()).is_ok(),
+                readable,
+                "{text}"
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A TOML file that does not parse is named with the place, and without
+    /// the line itself, which may be the one that holds a key.
+    #[test]
+    fn a_broken_toml_file_is_named_without_its_text() {
+        let root =
+            std::env::temp_dir().join(format!("haarness-broken-toml-{}", uuid::Uuid::now_v7()));
+        let config = root.join("config");
+        fs::create_dir_all(&config).unwrap();
+        let file = config.join("config.toml");
+        fs::write(
+            &file,
+            "[mcp.a.headers]\nX-Tenant = \"plain-tenant-value\" oops\n",
+        )
+        .unwrap();
+        let layers = load_layers(&config, None, &root, true, &[]);
+        assert_eq!(layers.errors.len(), 1, "{:?}", layers.errors);
+        let error = &layers.errors[0];
+        assert_eq!(error.path.as_deref(), Some(file.to_str().unwrap()));
+        assert!(error.message.contains("line 2 column"), "{error}");
+        assert!(!error.message.contains("plain-tenant-value"), "{error}");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

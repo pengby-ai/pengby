@@ -822,6 +822,59 @@ async fn open_terminals_survive_configuration_reloads() {
     process.wait().await.expect("reap server");
 }
 
+/// A settings file saved broken is named in the server's info, with what is
+/// wrong, for as long as it is: put right by a change or by an undo, it no
+/// longer is, and nothing it says meanwhile replaces the working settings.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_broken_settings_file_is_reported_until_it_reads_again() {
+    let directory = TestDirectory::new();
+    let root = dunce::canonicalize(&directory.0).unwrap();
+    let workspace = root.join("workspace");
+    let data = root.join("data");
+    let home = root.join("home");
+    for path in [&workspace, &data, &home] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let file = workspace.join("pengby.json");
+    let working = r#"{"model": "echo/echo-1"}"#;
+    std::fs::write(&file, working).unwrap();
+    let address = unused_address().await;
+    let mut process = server_command(&workspace, &data, &home, address)
+        .spawn()
+        .expect("launch Pengby server");
+    wait_until_listening(address).await;
+    let client = Client::new();
+    let info = || get_json(&client, address, "/info");
+    let wait_for = async |broken: bool| {
+        timeout(Duration::from_secs(20), async {
+            loop {
+                let info = info().await;
+                if info.get("configErrors").is_some() == broken {
+                    return info;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the server's info follows the settings file")
+    };
+    assert!(info().await.get("configErrors").is_none());
+    for fixed in [working, r#"{"model": "echo/echo-2"}"#] {
+        std::fs::write(&file, "{\n  \"model\" \"echo/echo-3\"\n}").unwrap();
+        let broken = wait_for(true).await;
+        let errors = broken["configErrors"].as_array().unwrap();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0]["path"].as_str(), file.to_str());
+        let message = errors[0]["message"].as_str().unwrap();
+        assert!(message.contains("line 2"), "{message}");
+        assert_eq!(broken["defaultModel"], "echo-1");
+        std::fs::write(&file, fixed).unwrap();
+        wait_for(false).await;
+    }
+    process.kill().await.expect("stop server");
+    process.wait().await.expect("reap server");
+}
+
 /// A provider slow to list its models (an endpoint that accepts and never
 /// answers) once held every configuration reload for its whole timeout,
 /// since the new generation fetched every list before it was applied.

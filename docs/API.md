@@ -333,7 +333,14 @@ SSE envelopes include `schemaVersion`, `serverInstanceId`, monotonic `eventId`, 
 Runtime-source changes publish `configuration.reload_queued` when an active
 turn delays application, `configuration.reloaded` after the complete new
 generation is live, and `configuration.reload_failed` when validation rejects
-the candidate. `assets.updated` follows a successful reload and tells clients
+the candidate, with `error`, one sentence, and `errors`, what is wrong file by
+file: `path` (left out when no one file is at fault) and `message`, with the
+line and column a parser gives and without the file's own text. `GET /v1/info`
+lists the same under `configErrors` for as long as it holds, so a client that
+connects meanwhile knows too; the field is absent when every file reads. The
+moment the files read again the list is gone and an `assets.updated` event with
+`resource: "configuration"` and `action: "read"` says so, even when the fix put
+back what was in use and nothing reloads. `assets.updated` follows a successful reload and tells clients
 to refresh provider, command, agent, workflow, skill, MCP, and language-service
 catalogs; with `resource: "provider"` it follows model lists that came in after
 a catalog read stopped waiting for them (see [Model catalogs](MODELS.md)). The `serverInstanceId` does not change during a hot reload.
@@ -918,9 +925,28 @@ on its first run;
 its other requests keep 30 s. In a JSON file a
 `timeout` key counts too, in its ecosystem's unit: milliseconds in an opencode
 entry (`type: "local"` or `"remote"`), seconds in a Claude Code or plugin
-entry; edits leave the key and its unit as written. It does not bound tool
-calls or the Streamable HTTP response streams that carry their results; a
-timed-out connection names its limit ("MCP connection timed out after 30 s").
+entry; edits leave the key and its unit as written. A timed-out connection
+names its limit ("MCP connection timed out after 30 s").
+`startupTimeoutMs` sets the start's limit alone and `executionTimeoutMs` that of
+one tool call, which `timeoutMs` never shortens: a call without it may run 2
+minutes. Files may also write them `startup_timeout_ms` and
+`execution_timeout_ms`, or `startup_timeout` and `execution_timeout` in the unit
+of the entry's `timeout`. A call past its limit fails, the server is sent
+`notifications/cancelled` for it, and the connection stays up for the next one.
+An `oauthClientId` or a scope that is empty or blank counts as not set, as does
+a limit of 0.
+A server that answers 429 or 503 is asked for nothing more until its
+`Retry-After` (seconds or a date) has passed, an hour at most: a request due
+within 5 seconds waits, and a later one fails at once and says when to try
+again. A connection that keeps dropping is tried again after 1, 2, 4 seconds and
+so on up to a minute, then every 5 minutes, each wait varied by a fifth so many
+clients do not come back at once; a connection that held for a minute starts the
+count over. The listings of resources, resource templates and prompts are kept
+for 15 seconds, or until the server says they changed or its connection does.
+Errors, status details and tool results marked as errors never carry the
+server's configured credentials, whatever they look like: header and environment
+values, what `headersHelper` printed, credentials in the URL and OAuth tokens
+read `<redacted>`.
 Tool descriptions are capped at 2048 characters, ending in `… [truncated]`;
 set `PENGBY_MAX_MCP_DESCRIPTION_LENGTH` to a positive character count to
 change the budget. A tool schema without a root `type` gets `"object"`, as MCP

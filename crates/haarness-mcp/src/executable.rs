@@ -50,6 +50,31 @@ pub(super) fn resolve(program: &str, config: &McpConfigureRequest) -> Option<(Pa
     )
 }
 
+/// Whether `program` is there to start a server with `config`, looked for
+/// where its start looks: at its path, or on the server's own `PATH` or
+/// Pengby's, then in the folders [`resolve`] adds.
+pub(super) fn present(program: &str, config: &McpConfigureRequest) -> bool {
+    let cwd = config.cwd.as_ref().map_or_else(
+        || std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+        PathBuf::from,
+    );
+    let folders = if program.contains(['/', '\\']) {
+        vec![cwd]
+    } else {
+        let own = ["PATH", "Path"]
+            .iter()
+            .find_map(|name| config.env.get(*name))
+            .map(|value| OsString::from(super::expand_env_reference(value)));
+        let path = own.or_else(|| std::env::var_os("PATH")).unwrap_or_default();
+        std::env::split_paths(&path)
+            .map(|folder| cwd.join(folder))
+            .collect()
+    };
+    locate(program, &folders).is_some()
+        || (cfg!(windows) && locate(&format!("{program}.exe"), &folders).is_some())
+        || resolve(program, config).is_some()
+}
+
 /// Where nvm keeps its versions: `NVM_DIR` when it is absolute, else the
 /// first of `$XDG_CONFIG_HOME/nvm`, `~/.nvm` and `~/.config/nvm` that is a
 /// folder (nvm's installer picks the first when `XDG_CONFIG_HOME` is set,

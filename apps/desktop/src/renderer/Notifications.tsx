@@ -1,5 +1,6 @@
 import { t } from "./i18n";
 import { Show } from "solid-js";
+import { ConfigErrorNotice } from "./ConfigErrorNotice";
 import { useApp } from "./state";
 import { Button, ErrorWords, Icon } from "./ui";
 import { errorText } from "./error-text";
@@ -9,6 +10,7 @@ export function Notifications() {
   const { state, set } = useApp();
   return (
       <div class="notifications">
+        <ConfigErrorNotice />
         <Show when={state.notice}>
           <div class="toast" role="status" data-tone={state.noticeTone}>
             <Icon name={state.noticeTone === "blocked" ? "alert" : "check"} size="sm" />

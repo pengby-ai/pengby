@@ -4,7 +4,17 @@ import { createStore } from "solid-js/store";
 import { Select } from "./Select";
 import { Button, Icon, dismissOnBackdrop } from "./ui";
 import { cancelled } from "./error-text";
-import { keychainInput, newMcpDraft, renameKeychainReference, secretLooking, type McpPair } from "./mcp-form";
+import {
+  keychainInput,
+  mcpEdit,
+  newMcpDraft,
+  renameKeychainReference,
+  savedMcpDraft,
+  secretLooking,
+  seconds,
+  type McpPair,
+  type SavedMcpServer,
+} from "./mcp-form";
 
 /** What this computer calls the store a secret is kept in. */
 function keepLabel(platform: string) {
@@ -15,7 +25,11 @@ function keepLabel(platform: string) {
       : t("Store in keyring");
 }
 
+/** Adds an MCP server, or with `server` changes one that is set up already:
+ * the form then holds its settings and saves only what is different. */
 export function McpForm(props: {
+  /** The server to change, as it is saved now. */
+  server?: SavedMcpServer;
   save: (input: Record<string, unknown>) => Promise<unknown>;
   /** Keeps a secret in the system's keychain as a new entry, never replacing
    * one, and returns the entry's name (`name`, or `name-2` when that is taken). */
@@ -26,7 +40,11 @@ export function McpForm(props: {
   platform: string;
   close: () => void;
 }) {
-  const [draft, setDraft] = createStore(newMcpDraft());
+  // The form is made anew for each server, so what it opens with is settled.
+  const saved = props.server;
+  const [draft, setDraft] = createStore(saved ? savedMcpDraft(saved) : newMcpDraft());
+  const title = saved ? t("Edit {name}", { name: saved.name }) : t("Add MCP server");
+  const limited = !!(draft.cwd || draft.startLimit || draft.callLimit);
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
   let dialog!: HTMLDialogElement;
@@ -44,7 +62,9 @@ export function McpForm(props: {
     // Entries stored for this server, taken out again if it is not added.
     const stored: string[] = [];
     try {
-      const { input, secrets } = keychainInput(draft);
+      const change = saved ? mcpEdit(draft, saved) : undefined;
+      if (saved && !change) return close();
+      const { input, secrets } = keychainInput(draft, change);
       setSaving(true);
       // The secrets first: settings that name a missing entry would fail.
       for (const { name, secret } of secrets) {
@@ -67,7 +87,7 @@ export function McpForm(props: {
     <dialog
       ref={dialog}
       class="dialog mcp-dialog"
-      aria-label={t("Add MCP server")}
+      aria-label={title}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -81,8 +101,14 @@ export function McpForm(props: {
       >
         <header>
           <div>
-            <h2>{t("Add MCP server")}</h2>
-            <p class="muted">{t("Connect tools and resources to Pengby.")}</p>
+            <h2>{saved ? <bdi>{title}</bdi> : title}</h2>
+            <p class="muted">
+              {!saved
+                ? t("Connect tools and resources to Pengby.")
+                : saved.scope === "system"
+                  ? t("Saves your own version. The one from the system folder stays as it is.")
+                  : t("Settings you leave alone stay as they are.")}
+            </p>
           </div>
           <Button
             icon="close"
@@ -91,57 +117,59 @@ export function McpForm(props: {
           />
         </header>
         <fieldset disabled={saving()} class="mcp-fields">
-          <div class="mcp-columns">
-            <label class="field">
-              <span>{t("Name")}</span>
-              <input
-                autofocus
-                required
-                value={draft.name}
-                placeholder={t("e.g. project-tools")}
-                onInput={(event) => setDraft("name", event.currentTarget.value)}
-              />
-            </label>
-            <label class="field">
-              <span>{t("Available in")}</span>
-              <Select
-                aria-label={t("Available in")}
-                value={draft.scope}
-                disabled={saving()}
-                options={[
-                  { value: "global", label: t("All projects") },
-                  { value: "local", label: t("This project") },
-                ]}
-                onChange={(value) =>
-                  setDraft("scope", value as "local" | "global")
-                }
-              />
-            </label>
-          </div>
-          <div class="mcp-transport" role="group" aria-label={t("Server type")}>
-            <button
-              type="button"
-              aria-pressed={draft.type === "local"}
-              onClick={() => setDraft("type", "local")}
-            >
-              <Icon name="terminal" />
-              <span>
-                {t("Local command")}
-                <small>{t("Run an executable on this computer")}</small>
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={draft.type === "remote"}
-              onClick={() => setDraft("type", "remote")}
-            >
-              <Icon name="web" />
-              <span>
-                {t("Remote HTTP")}
-                <small>{t("Connect to a server URL")}</small>
-              </span>
-            </button>
-          </div>
+          <Show when={!saved}>
+            <div class="mcp-columns">
+              <label class="field">
+                <span>{t("Name")}</span>
+                <input
+                  autofocus
+                  required
+                  value={draft.name}
+                  placeholder={t("e.g. project-tools")}
+                  onInput={(event) => setDraft("name", event.currentTarget.value)}
+                />
+              </label>
+              <label class="field">
+                <span>{t("Available in")}</span>
+                <Select
+                  aria-label={t("Available in")}
+                  value={draft.scope}
+                  disabled={saving()}
+                  options={[
+                    { value: "global", label: t("All projects") },
+                    { value: "local", label: t("This project") },
+                  ]}
+                  onChange={(value) =>
+                    setDraft("scope", value as "local" | "global")
+                  }
+                />
+              </label>
+            </div>
+            <div class="mcp-transport" role="group" aria-label={t("Server type")}>
+              <button
+                type="button"
+                aria-pressed={draft.type === "local"}
+                onClick={() => setDraft("type", "local")}
+              >
+                <Icon name="terminal" />
+                <span>
+                  {t("Local command")}
+                  <small>{t("Run an executable on this computer")}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={draft.type === "remote"}
+                onClick={() => setDraft("type", "remote")}
+              >
+                <Icon name="web" />
+                <span>
+                  {t("Remote HTTP")}
+                  <small>{t("Connect to a server URL")}</small>
+                </span>
+              </button>
+            </div>
+          </Show>
           <Show
             when={draft.type === "local"}
             fallback={
@@ -149,7 +177,11 @@ export function McpForm(props: {
                 <label class="field">
                   <span>{t("Server URL")}</span>
                   <input
-                    type="url"
+                    // A saved address may hold a ${VAR} or a hidden part.
+                    type={saved ? "text" : "url"}
+                    inputmode="url"
+                    autofocus={!!saved}
+                    spellcheck={false}
                     required
                     value={draft.url}
                     placeholder="https://example.com/mcp"
@@ -159,6 +191,7 @@ export function McpForm(props: {
                   />
                 </label>
                 <Pairs
+                  editing={!!saved}
                   kind="headers"
                   rows={draft.headers}
                   disabled={saving()}
@@ -179,6 +212,11 @@ export function McpForm(props: {
                   }
                   vault={(index, on) => setDraft("headers", index, "vault", on)}
                 />
+                <Show when={saved?.config.headersHelper}>
+                  <p class="muted mcp-hint mcp-helper">
+                    {t("A command in the settings file adds more headers. It stays as it is.")}
+                  </p>
+                </Show>
                 <label class="field">
                   <span>{t("OAuth")}</span>
                   <Select
@@ -246,6 +284,7 @@ export function McpForm(props: {
               <span>{t("Executable")}</span>
               <input
                 required
+                autofocus={!!saved}
                 value={draft.command}
                 placeholder={t("npx, uvx, or /path/to/server")}
                 onInput={(event) =>
@@ -304,7 +343,7 @@ export function McpForm(props: {
                         index: index() + 1,
                       })}
                       value={row.value}
-                      placeholder={t("Value for this flag")}
+                      placeholder={row.saved ? t("Saved, not shown") : t("Value for this flag")}
                       onInput={(event) =>
                         setDraft(
                           "args",
@@ -357,6 +396,7 @@ export function McpForm(props: {
               </Show>
             </section>
             <Pairs
+              editing={!!saved}
               kind="environment"
               rows={draft.environment}
               disabled={saving()}
@@ -378,6 +418,47 @@ export function McpForm(props: {
               vault={(index, on) => setDraft("environment", index, "vault", on)}
             />
           </Show>
+          <details class="mcp-oauth" open={limited}>
+            <summary>
+              {draft.type === "local" ? t("Folder and time limits") : t("Time limits")}{" "}
+              <span class="muted">{t("Optional")}</span>
+            </summary>
+            <Show when={draft.type === "local"}>
+              <label class="field">
+                <span>{t("Folder it runs in")}</span>
+                <input
+                  value={draft.cwd}
+                  spellcheck={false}
+                  placeholder={t("This project's folder")}
+                  onInput={(event) => setDraft("cwd", event.currentTarget.value)}
+                />
+              </label>
+            </Show>
+            <div class="mcp-columns">
+              <label class="field">
+                <span>{t("Start limit in seconds")}</span>
+                <input
+                  inputmode="decimal"
+                  value={draft.startLimit}
+                  placeholder={
+                    seconds(saved?.config.timeoutMs) || (draft.type === "local" ? "120" : "30")
+                  }
+                  onInput={(event) => setDraft("startLimit", event.currentTarget.value)}
+                />
+                <small class="muted">{t("How long it may take to start or connect.")}</small>
+              </label>
+              <label class="field">
+                <span>{t("Tool call limit in seconds")}</span>
+                <input
+                  inputmode="decimal"
+                  value={draft.callLimit}
+                  placeholder="120"
+                  onInput={(event) => setDraft("callLimit", event.currentTarget.value)}
+                />
+                <small class="muted">{t("A tool that runs longer is stopped.")}</small>
+              </label>
+            </div>
+          </details>
           <label class="mcp-enabled">
             <input
               type="checkbox"
@@ -404,7 +485,7 @@ export function McpForm(props: {
             {t("Cancel")}
           </button>
           <button class="primary" type="submit" disabled={saving()}>
-            {saving() ? t("Saving…") : t("Add server")}
+            {saving() ? t("Saving…") : saved ? t("Save changes") : t("Add server")}
           </button>
         </footer>
       </form>
@@ -443,6 +524,8 @@ const pairText = {
 };
 
 function Pairs(props: {
+  /** The server is set up already, rather than being added. */
+  editing: boolean;
   kind: keyof typeof pairText;
   rows: McpPair[];
   disabled: boolean;
@@ -500,7 +583,11 @@ function Pairs(props: {
               autocomplete="off"
               spellcheck={false}
               value={row.value}
-              placeholder={text().valuePlaceholder()}
+              placeholder={
+                row.saved !== undefined && row.saved === row.key.trim()
+                  ? t("Saved, not shown")
+                  : text().valuePlaceholder()
+              }
               onInput={(event) =>
                 props.change(index(), "value", event.currentTarget.value)
               }
@@ -516,7 +603,11 @@ function Pairs(props: {
                   icon="key"
                   class="mcp-keep"
                   label={`${props.keep}: ${row.key || text().keyLabel()}`}
-                  hint={t("Saved there when you add the server; the settings keep only a reference.")}
+                  hint={
+                    props.editing
+                      ? t("Saved there with your changes; the settings keep only a reference.")
+                      : t("Saved there when you add the server; the settings keep only a reference.")
+                  }
                   active={!!row.vault}
                   disabled={props.disabled}
                   onClick={() => props.vault(index(), !row.vault)}
