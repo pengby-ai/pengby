@@ -158,7 +158,7 @@ export function ChromeSetupDialog(props: { close: () => void }) {
         <div>
           <h2>{t("Use Chrome with Pengby")}</h2>
           <p class="muted">
-            {t("Agents work in your own Chrome, with your sign-ins. Each new site asks you first.")}
+            {t("Agents work in your own Chrome, with your sign-ins. Each chat's approval mode decides whether a new site asks you first.")}
           </p>
         </div>
         <Button icon="close" label={t("Close dialog")} onClick={close} />

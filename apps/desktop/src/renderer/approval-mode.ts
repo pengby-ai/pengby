@@ -450,16 +450,16 @@ export function approvalModeHint(
 ): string {
   if (mode === "yolo")
     return chat
-      ? t("Yolo: every permission request in this chat and its agents is approved once without asking. Deny rules still hold, and requests only you can answer still ask.")
-      : t("Yolo: every permission request in new chats here is approved once without asking. Deny rules still hold, and requests only you can answer still ask.");
+      ? t("Yolo: every permission request in this chat and its agents is approved once without asking, including the browser, computer use, schedules and Cloud. Deny rules still hold, and only Pengby's own sign-in files still ask you.")
+      : t("Yolo: every permission request in new chats here is approved once without asking, including the browser, computer use, schedules and Cloud. Deny rules still hold, and only Pengby's own sign-in files still ask you.");
   if (mode === "auto") {
     if (reviewer)
       return chat
-        ? t("Auto: a reviewer model approves routine permission requests in this chat and its agents once, and asks you about the rest.")
-        : t("Auto: a reviewer model approves routine permission requests in new chats here once, and asks you about the rest.");
+        ? t("Auto: a reviewer model approves routine permission requests in this chat and its agents once, and asks you about the rest. This includes websites in Chrome and computer use.")
+        : t("Auto: a reviewer model approves routine permission requests in new chats here once, and asks you about the rest. This includes websites in Chrome and computer use.");
     return chat
-      ? t("Auto: permission requests in this chat and its agents are allowed once without asking.")
-      : t("Auto: permission requests in new chats here are allowed once without asking.");
+      ? t("Auto: permission requests in this chat and its agents are allowed once without asking. Websites in Chrome, computer use and requests that ask every time still wait for you.")
+      : t("Auto: permission requests in new chats here are allowed once without asking. Websites in Chrome, computer use and requests that ask every time still wait for you.");
   }
   return chat
     ? t("Review: edits and commands inside the project run without asking. By default this chat and its agents ask before using files outside the project, reading secrets such as .env, switching agents or generating paid media.")

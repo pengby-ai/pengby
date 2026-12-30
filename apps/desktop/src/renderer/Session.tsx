@@ -4729,32 +4729,35 @@ function Permission(props: {
       <Show
         when={!explicit()}
         fallback={
-          // Computer use is the one request only a person answers that Auto's reviewer may leave to them.
-          <Show when={!computer()} fallback={<ReviewNote review={props.review} />}>
-            <ul class="prompt-subject chrome-approval">
-              <For each={chromeApprovalLines(props.permission.patterns ?? [])}>
-                {(line) => (
-                  <li>
-                    {splitAround(
-                      chromeRequestText(line.category),
-                      () => <bdi><ApprovalText text={line.origin} /></bdi>,
-                      "{origin}",
-                    )}
-                  </li>
-                )}
-              </For>
-              <For each={otherPatterns()}>
-                {(pattern) => (
-                  <li>
-                    <code><ApprovalText text={pattern} /></code>
-                  </li>
-                )}
-              </For>
-            </ul>
-            <Show when={explicitDetail()}>
-              <pre class="prompt-subject prompt-detail"><ApprovalText text={explicitDetail()} /></pre>
+          <>
+            <Show when={!computer()}>
+              <ul class="prompt-subject chrome-approval">
+                <For each={chromeApprovalLines(props.permission.patterns ?? [])}>
+                  {(line) => (
+                    <li>
+                      {splitAround(
+                        chromeRequestText(line.category),
+                        () => <bdi><ApprovalText text={line.origin} /></bdi>,
+                        "{origin}",
+                      )}
+                    </li>
+                  )}
+                </For>
+                <For each={otherPatterns()}>
+                  {(pattern) => (
+                    <li>
+                      <code><ApprovalText text={pattern} /></code>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={explicitDetail()}>
+                <pre class="prompt-subject prompt-detail"><ApprovalText text={explicitDetail()} /></pre>
+              </Show>
             </Show>
-          </Show>
+            {/* Auto's reviewer may leave a site in Chrome or computer use to the person. */}
+            <ReviewNote review={props.review} />
+          </>
         }
       >
         <Show

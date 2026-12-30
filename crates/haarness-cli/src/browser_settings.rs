@@ -127,6 +127,7 @@ fn snapshot(
             default_browser: chrome.settings.default_browser,
             policy: effective,
             chrome: chrome.policy,
+            chrome_pins: chrome.pins,
             chrome_switched_off: !chrome.global_enabled,
             chrome_blocked_by: chrome.blocked_by,
         },

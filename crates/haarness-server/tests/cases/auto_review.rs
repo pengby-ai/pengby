@@ -789,19 +789,30 @@ impl ToolRegistry for WithFixtures {
     }
 }
 
-/// A tool only a person answers: every call asks, like a Cloud action that
-/// spends money (`forced`), or names a site in the person's Chrome
-/// (`explicit`).
-struct PersonOnly {
+/// A tool that asks whatever the rules allow: every time, like a Cloud
+/// action that spends money, or (`explicit`) until this chat's answer, like a
+/// site in the person's Chrome. Yolo answers both; the reviewer neither.
+struct AlwaysAsks {
     name: &'static str,
     explicit: bool,
+    /// Yolo leaves it to a person, as a tool that says nothing of Yolo does.
+    person_only: bool,
+}
+impl AlwaysAsks {
+    fn tool(name: &'static str, explicit: bool) -> Arc<dyn Tool> {
+        Arc::new(Self {
+            name,
+            explicit,
+            person_only: false,
+        })
+    }
 }
 #[async_trait]
-impl Tool for PersonOnly {
+impl Tool for AlwaysAsks {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: self.name.into(),
-            description: "Fixture a person answers".into(),
+            description: "Fixture that always asks".into(),
             input_schema: json!({"type":"object","properties":{}}),
         }
     }
@@ -813,6 +824,9 @@ impl Tool for PersonOnly {
     }
     fn explicit_approval(&self, _args: &Value, _operation: &str) -> bool {
         self.explicit
+    }
+    fn yolo_answers(&self, _args: &Value, _operation: &str) -> bool {
+        !self.person_only
     }
     async fn execute(&self, _args: Value, _context: ToolContext) -> CoreResult<ToolOutput> {
         Ok(ToolOutput {
@@ -836,25 +850,19 @@ async fn running(runtime: &AgentRuntime, count: usize) {
 }
 
 #[tokio::test]
-async fn spending_and_chrome_requests_are_never_reviewed() {
+async fn what_a_tool_keeps_from_the_reviewer_is_never_reviewed() {
     let workspace = Workspace::new();
     let (runtime, provider) = runtime_with_tools(
         &workspace.0,
         vec![
-            Arc::new(PersonOnly {
-                name: "spend_fixture",
-                explicit: false,
-            }),
-            Arc::new(PersonOnly {
-                name: "chrome_fixture",
-                explicit: true,
-            }),
+            AlwaysAsks::tool("spend_fixture", false),
+            AlwaysAsks::tool("site_fixture", true),
         ],
         |_| {},
     );
     let thread = echo_thread(&runtime).await;
     set_mode(&runtime, thread.id, ApprovalModeSetting::Auto).await;
-    for tool in ["spend_fixture", "chrome_fixture"] {
+    for tool in ["spend_fixture", "site_fixture"] {
         let turn = runtime
             .start_turn(
                 thread.id,
@@ -1678,35 +1686,35 @@ async fn a_stricter_default_counts_at_once_and_a_looser_one_does_not() {
     );
 }
 
-/// What Yolo leaves alone, as `--yolo` does: a deny rule still refuses, the
-/// plan agent still cannot write, a hook that refuses is not asked, and a
-/// request only a person answers (spending, a Chrome site, a configuration
-/// edit) still waits for one.
+/// Yolo is yes to whatever asks (spending, a person's site, an edit of
+/// Pengby's own configuration, a file outside the project) and to nothing a
+/// deny rule or the plan agent's ceiling refuses. No `PermissionRequest` hook
+/// is asked, and a tool that keeps a call for a person still gets one.
 #[tokio::test]
-async fn yolo_keeps_deny_rules_ceilings_and_what_only_a_person_answers() {
+async fn yolo_answers_what_always_asks_and_keeps_deny_rules_and_ceilings() {
     let workspace = Workspace::new();
     std::fs::create_dir_all(workspace.0.join(".haarness")).unwrap();
+    let outside = Workspace::new();
+    std::fs::write(outside.0.join("notes.txt"), "outside").unwrap();
     let (runtime, provider) = runtime_with_tools(
         &workspace.0,
         vec![
-            Arc::new(PersonOnly {
-                name: "spend_fixture",
+            AlwaysAsks::tool("spend_fixture", false),
+            AlwaysAsks::tool("site_fixture", true),
+            AlwaysAsks::tool("shut_fixture", false),
+            Arc::new(AlwaysAsks {
+                name: "person_fixture",
                 explicit: false,
-            }),
-            Arc::new(PersonOnly {
-                name: "chrome_fixture",
-                explicit: true,
+                person_only: true,
             }),
         ],
         |config| {
-            config.base_rules.push(PermissionRule {
-                pattern: "bash:rm *".into(),
-                decision: D::Deny,
-            });
-            config.base_rules.push(PermissionRule {
-                pattern: "edit:*".into(),
-                decision: D::Allow,
-            });
+            for pattern in ["bash:rm *", "shut_fixture:*", "edit:locked/*"] {
+                config.base_rules.push(PermissionRule {
+                    pattern: pattern.into(),
+                    decision: D::Deny,
+                });
+            }
         },
     );
     let thread = echo_thread(&runtime).await;
@@ -1719,24 +1727,70 @@ async fn yolo_keeps_deny_rules_ceilings_and_what_only_a_person_answers() {
     wait_done(&runtime, &turn).await;
     assert!(workspace.0.join("keep.txt").exists(), "a deny rule holds");
     assert!(runtime.pending_permissions().is_empty());
-    for (call, what) in [
-        ("!tool spend_fixture {}".to_owned(), "spending"),
-        ("!tool chrome_fixture {}".to_owned(), "a Chrome site"),
-        (
-            r#"!tool write {"path":".haarness/haarness.json","content":"{}"}"#.to_owned(),
-            "a configuration edit",
-        ),
+    let last = async |thread: ThreadId| {
+        let items = runtime.items(thread, None).await.unwrap();
+        results(&items).pop().expect("a tool result")
+    };
+    // Whatever always asks is approved, each time, with no card.
+    let read = json!({"path": outside.0.join("notes.txt").display().to_string()});
+    for call in [
+        "!tool spend_fixture {}".to_owned(),
+        "!tool spend_fixture {}".to_owned(),
+        "!tool site_fixture {}".to_owned(),
+        r#"!tool write {"path":".haarness/haarness.json","content":"{}"}"#.to_owned(),
+        r#"!tool write {"path":".mcp.json","content":"{}"}"#.to_owned(),
+        format!("!tool read {read}"),
     ] {
         let turn = runtime
             .start_turn(thread.id, turn_request(&call))
             .await
             .unwrap();
-        let asked = pending(&runtime).await;
-        assert!(asked.review.is_none(), "{what}");
-        reply(&runtime, &asked.permission_id, Reply::Reject).await;
-        wait_done(&runtime, &turn).await;
+        assert_eq!(
+            wait_done(&runtime, &turn).await.status,
+            TurnStatus::Completed
+        );
+        let (output, failed, _) = last(thread.id).await;
+        assert!(!failed, "{call}: {output}");
     }
-    assert!(!workspace.0.join(".haarness/haarness.json").exists());
+    assert!(workspace.0.join(".haarness/haarness.json").exists());
+    assert!(workspace.0.join(".mcp.json").exists());
+    assert!(runtime.session_rules().is_empty());
+    // A deny refuses the same kinds of call, in the chat and in an agent it
+    // delegates to.
+    for call in [
+        "!tool shut_fixture {}",
+        r#"!tool write {"path":"locked/haarness.json","content":"{}"}"#,
+    ] {
+        let turn = runtime
+            .start_turn(thread.id, turn_request(call))
+            .await
+            .unwrap();
+        wait_done(&runtime, &turn).await;
+        let (output, failed, _) = last(thread.id).await;
+        assert!(failed && output.contains("denied"), "{call}: {output}");
+    }
+    assert!(!workspace.0.join("locked").exists());
+    let turn = runtime
+        .start_turn(thread.id, turn_request(&tasks_prompt(1, "rm keep.txt")))
+        .await
+        .unwrap();
+    wait_done(&runtime, &turn).await;
+    assert!(workspace.0.join("keep.txt").exists());
+    let items = runtime.items(thread.id, None).await.unwrap();
+    assert_eq!(prompts(&items), 0);
+    // A tool that keeps its call for a person is asked about, and turning
+    // Yolo on once more does not answer it.
+    let turn = runtime
+        .start_turn(thread.id, turn_request("!tool person_fixture {}"))
+        .await
+        .unwrap();
+    let asked = pending(&runtime).await;
+    assert_eq!(asked.yolo_answers, Some(false));
+    set_mode(&runtime, thread.id, ApprovalModeSetting::Review).await;
+    set_mode(&runtime, thread.id, ApprovalModeSetting::Yolo).await;
+    assert_eq!(runtime.pending_permissions().len(), 1);
+    reply(&runtime, &asked.permission_id, Reply::Reject).await;
+    wait_done(&runtime, &turn).await;
     assert_eq!(reviews(&provider), 0);
 
     // The plan agent's read-only ceiling holds in Yolo.
@@ -1783,17 +1837,17 @@ async fn yolo_keeps_deny_rules_ceilings_and_what_only_a_person_answers() {
 }
 
 /// Turning Yolo on approves what already waits in the chat, a request the
-/// reviewer left to a person included, but not what only a person answers
-/// nor another chat's requests.
+/// reviewer left to a person and what always asks included, but not another
+/// chat's requests.
 #[tokio::test]
-async fn turning_yolo_on_approves_what_waits_except_what_only_a_person_answers() {
+async fn turning_yolo_on_approves_whatever_waits_in_its_chat() {
     let workspace = Workspace::new();
     let (runtime, provider) = runtime_with_tools(
         &workspace.0,
-        vec![Arc::new(PersonOnly {
-            name: "spend_fixture",
-            explicit: false,
-        })],
+        vec![
+            AlwaysAsks::tool("spend_fixture", false),
+            AlwaysAsks::tool("site_fixture", true),
+        ],
         |_| {},
     );
     let thread = echo_thread(&runtime).await;
@@ -1843,23 +1897,45 @@ async fn turning_yolo_on_approves_what_waits_except_what_only_a_person_answers()
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
-    // A spending request waiting when Yolo turns on stays a person's.
-    set_mode(&runtime, thread.id, ApprovalModeSetting::Review).await;
-    let turn = runtime
-        .start_turn(thread.id, turn_request("!tool spend_fixture {}"))
-        .await
-        .unwrap();
-    let spend = pending(&runtime).await;
-    set_mode(&runtime, thread.id, ApprovalModeSetting::Yolo).await;
-    assert!(
-        runtime
-            .pending_permissions()
-            .iter()
-            .any(|request| request.permission_id == spend.permission_id),
-        "spending waits for a person in Yolo"
-    );
-    reply(&runtime, &spend.permission_id, Reply::Reject).await;
-    wait_done(&runtime, &turn).await;
+    // What always asks waits in Review, and still in Auto, and goes ahead
+    // the moment Yolo comes on: the model's calls and a workflow's.
+    for tool in ["spend_fixture", "site_fixture"] {
+        set_mode(&runtime, thread.id, ApprovalModeSetting::Review).await;
+        let turn = runtime
+            .start_turn(thread.id, turn_request(&format!("!tool {tool} {{}}")))
+            .await
+            .unwrap();
+        let asked = pending(&runtime).await;
+        assert_eq!(asked.yolo_answers, Some(true), "{tool}");
+        set_mode(&runtime, thread.id, ApprovalModeSetting::Auto).await;
+        assert_eq!(
+            runtime.pending_permissions()[0].permission_id,
+            asked.permission_id,
+            "{tool} waits for a person in Auto"
+        );
+        set_mode(&runtime, thread.id, ApprovalModeSetting::Yolo).await;
+        assert_eq!(
+            wait_done(&runtime, &turn).await.status,
+            TurnStatus::Completed
+        );
+        let items = runtime.items(thread.id, None).await.unwrap();
+        let (output, failed, _) = results(&items).pop().unwrap();
+        assert!(!failed, "{tool}: {output}");
+        set_mode(&runtime, thread.id, ApprovalModeSetting::Review).await;
+        let call = tokio::spawn({
+            let runtime = runtime.clone();
+            let id = thread.id;
+            async move {
+                runtime
+                    .run_workflow_tool(id, tool, json!({}), CancellationToken::new())
+                    .await
+            }
+        });
+        pending(&runtime).await;
+        set_mode(&runtime, thread.id, ApprovalModeSetting::Yolo).await;
+        assert!(!call.await.unwrap().unwrap().is_error, "{tool}");
+        assert!(runtime.pending_permissions().is_empty());
+    }
     assert_eq!(reviews(&provider), 1, "only Auto's request was reviewed");
 }
 

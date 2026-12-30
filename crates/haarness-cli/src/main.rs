@@ -153,9 +153,9 @@ struct Cli {
     /// mode on its server, whichever app shows it, until someone changes it:
     /// review asks before risky steps, auto answers safe requests without
     /// asking (see --auto), yolo approves every request without asking.
-    /// Permission denials and requests that always ask still hold in every
-    /// mode. Unlike --yolo, which lasts for this command only, the chat keeps
-    /// the mode.
+    /// Permission denials hold in every mode, and requests about Pengby's own
+    /// sign-in files ask in every mode. Unlike --yolo, which lasts for this
+    /// command only, the chat keeps the mode.
     #[arg(long, global = true, value_name = "MODE", conflicts_with = "yolo")]
     approvals: Option<ApprovalsArg>,
     /// Open a specific chat by id. `--session` is an alias.
@@ -8399,9 +8399,30 @@ impl RunWatch {
                 feedback: None,
                 option_id: None,
             };
-            if self.approver == Approver::Nobody && pending.explicit {
-                // A site in the user's Chrome: neither a rule nor --yolo
-                // answers it, only a person.
+            // One the reviewer is deciding is the reviewer's to answer.
+            if self.approver == Approver::Nobody
+                && pending.review.as_ref().is_some_and(|review| {
+                    review.status == haarness_protocol::PermissionReviewStatus::Reviewing
+                })
+            {
+                continue;
+            }
+            // What --yolo would have answered, had the run been given it.
+            let or_yolo = if !self.yolo && pending.yolo_answers == Some(true) {
+                ", or run again with --yolo to approve every request"
+            } else {
+                ""
+            };
+            // Auto's reviewer may answer a site in the user's Chrome: one it
+            // left to a person is refused like any other below.
+            let reviewed = self.auto && pending.review.is_some();
+            let sites = chrome_sites(&pending);
+            if self.approver == Approver::Nobody
+                && pending.explicit
+                && !sites.is_empty()
+                && !reviewed
+            {
+                // A site in the user's Chrome: no rule answers it.
                 let _ = client.interrupt_session(root, false).await;
                 let _ = client
                     .reply_permission(
@@ -8410,12 +8431,15 @@ impl RunWatch {
                     )
                     .await;
                 anyhow::bail!(
-                    "Stopped: the agent asked to use {} in Chrome, which always needs a person. Answer in the TUI or Desktop, or allow the site under Settings → Browser → Chrome.",
-                    terminal_safe(&chrome_sites(&pending).join(", "), false)
+                    "Stopped: the agent asked to use {} in Chrome, which needs a person's answer. Answer in the TUI or Desktop, or allow the site under Settings → Browser → Chrome{or_yolo}.",
+                    terminal_safe(&sites.join(", "), false)
                 );
             }
-            if self.approver == Approver::Nobody && pending.allow_always == Some(false) {
-                // Neither a rule nor --yolo answers this kind of request.
+            if self.approver == Approver::Nobody
+                && (pending.allow_always == Some(false) || pending.explicit)
+                && !reviewed
+            {
+                // No rule answers this kind of request.
                 let _ = client.interrupt_session(root, false).await;
                 let _ = client
                     .reply_permission(
@@ -8424,27 +8448,24 @@ impl RunWatch {
                     )
                     .await;
                 anyhow::bail!(
-                    "Stopped: the agent asked to {request}, which always needs an answer, and nobody can give one in this run. Run it at a terminal, or from the terminal UI or Desktop."
+                    "Stopped: the agent asked to {request}, which always needs an answer, and nobody can give one in this run. Run it at a terminal, or from the terminal UI or Desktop{or_yolo}."
                 );
             }
-            let rule = allow_rule_example(&pending).map_or_else(
-                || "with a permission rule".to_owned(),
-                |rule| {
-                    format!(
-                        "by adding {rule} to haarness.json in the project or ~/.config/haarness/haarness.json"
-                    )
-                },
-            );
+            let rule = match allow_rule_example(&pending) {
+                // No rule allows a Chrome site or computer use: a setting does.
+                _ if pending.explicit && !sites.is_empty() => {
+                    "under Settings → Browser → Chrome".to_owned()
+                }
+                _ if pending.explicit => "under Settings → Computer use".to_owned(),
+                Some(rule) => format!(
+                    "by adding {rule} to haarness.json in the project or ~/.config/haarness/haarness.json"
+                ),
+                None => "with a permission rule".to_owned(),
+            };
             if self.approver == Approver::Nobody && self.auto {
                 // `--auto`: what still needs a person (the reviewer left it
                 // to one, or a rule asks for one) is refused with its reason,
-                // one line each, and the run goes on another way. A request
-                // the reviewer is deciding is the reviewer's to answer.
-                if pending.review.as_ref().is_some_and(|review| {
-                    review.status == haarness_protocol::PermissionReviewStatus::Reviewing
-                }) {
-                    continue;
-                }
+                // one line each, and the run goes on another way.
                 let why = pending.review.as_ref().map_or_else(
                     || "A permission rule asks a person for it.".to_owned(),
                     review_note,
@@ -8610,8 +8631,8 @@ fn explicit_answer(answer: &str) -> PermissionReplyDecision {
 }
 
 /// `--yolo` for one run: approve, once, every request in the run's chat (its
-/// agents, workflows and later turns included) that offers Always. Nothing is
-/// remembered, and a request that must ask every time is left to the caller.
+/// agents, workflows and later turns included) that Yolo answers. Nothing is
+/// remembered, and what it does not answer is left to the caller.
 /// The workspace server is never a yolo server on the run's behalf: it serves
 /// every chat in the folder and outlives the run.
 async fn approve_run_requests_once(
@@ -8651,14 +8672,16 @@ async fn approve_once(
     Ok(())
 }
 
-/// Whether `--yolo` may answer a request: not one that always asks (a Cloud
-/// action that spends money, a tool that requires approval each time), and
-/// never a site in the user's Chrome, which only a person answers. One a
-/// hook asked about (`hookAsked`, which the server never sets on a request
-/// that always asks) offers no Always, since the hook asks again, but it is
-/// answered once like any ask a person configured.
+/// Whether `--yolo` answers a request: what the server says Yolo does, which
+/// is everything but where Pengby keeps sign-ins. An older server does not
+/// say. There, `--yolo` leaves to a person what always asks and what only
+/// this chat's own answer settles (a site in the user's Chrome); one a hook
+/// asked about (`hookAsked`) offers no Always, since the hook asks again, but
+/// is answered once like any ask a person configured.
 fn yolo_answers(pending: &haarness_protocol::PendingPermissionInfo) -> bool {
-    (pending.allow_always != Some(false) || pending.hook_asked) && !pending.explicit
+    pending.yolo_answers.unwrap_or_else(|| {
+        (pending.allow_always != Some(false) || pending.hook_asked) && !pending.explicit
+    })
 }
 
 /// What a Chrome approval asks, one phrase per site and kind of access:
@@ -21815,10 +21838,11 @@ request_timeout = 0
     }
 
     #[test]
-    fn yolo_leaves_requests_that_always_ask_to_a_person() {
+    fn yolo_follows_the_server_and_an_older_ones_flags() {
         let pending = |allow_always| haarness_protocol::PendingPermissionInfo {
             allow_always,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "p".into(),
             operation: "cloud:workspace_create".into(),
@@ -21861,18 +21885,29 @@ request_timeout = 0
         assert!(!super::yolo_answers(&forced));
         chrome.hook_asked = true;
         assert!(!super::yolo_answers(&chrome));
+        // A server that says is taken at its word, whatever the other flags
+        // read: Chrome and Cloud actions are answered, the sign-ins are not.
+        chrome.yolo_answers = Some(true);
+        assert!(super::yolo_answers(&chrome));
+        forced.yolo_answers = Some(true);
+        assert!(super::yolo_answers(&forced));
+        let mut sign_ins = pending(None);
+        sign_ins.yolo_answers = Some(false);
+        assert!(!super::yolo_answers(&sign_ins));
     }
 
-    /// `--yolo` never answers a site in the user's Chrome; with nobody at the
-    /// terminal the run stops and says who can.
+    /// `--yolo` answers a site in the user's Chrome once where the server
+    /// says Yolo does. An older server does not say: with nobody at the
+    /// terminal the run stops there and says who can answer.
     #[tokio::test]
-    async fn a_yolo_run_leaves_chrome_sites_to_a_person() {
+    async fn a_yolo_run_answers_chrome_sites_where_the_server_says_so() {
         use axum::{Json, Router, extract::Path, routing::get};
 
         let root = ThreadId::new();
         let request = haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: true,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "chrome".into(),
             operation: format!("browser_site:chrome-browsing:{root}:https://mail.example.test"),
@@ -21897,6 +21932,7 @@ request_timeout = 0
             options: Vec::new(),
             subagent_title: None,
         };
+        let request = Arc::new(std::sync::Mutex::new(request));
         let replies = Arc::new(std::sync::Mutex::new(
             Vec::<(String, serde_json::Value)>::new(),
         ));
@@ -21911,9 +21947,12 @@ request_timeout = 0
             )
             .route(
                 "/v1/permissions",
-                get(move || {
+                get({
                     let request = request.clone();
-                    async move { Json(vec![request]) }
+                    move || {
+                        let request = request.lock().unwrap().clone();
+                        async move { Json(vec![request]) }
+                    }
                 }),
             )
             .route(
@@ -21931,43 +21970,67 @@ request_timeout = 0
         let url = format!("http://{}", listener.local_addr().unwrap());
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let client = haarness_tui::api::ApiClient::new(&url, "token").unwrap();
+        let watch = |approver, yolo| RunWatch {
+            approver,
+            yolo,
+            auto: false,
+            json: false,
+            refusals: std::sync::Mutex::default(),
+            progress: std::sync::OnceLock::new(),
+            activity: None,
+        };
         // Another client may answer: a scheduled run waits for it.
-        RunWatch {
-            approver: Approver::OtherClients,
-            yolo: true,
-            auto: false,
-            json: false,
-            refusals: std::sync::Mutex::default(),
-            progress: std::sync::OnceLock::new(),
-            activity: None,
-        }
-        .answer(&client, root)
-        .await
-        .unwrap();
+        watch(Approver::OtherClients, true)
+            .answer(&client, root)
+            .await
+            .unwrap();
         assert!(replies.lock().unwrap().is_empty());
-        let error = RunWatch {
-            approver: Approver::Nobody,
-            yolo: true,
-            auto: false,
-            json: false,
-            refusals: std::sync::Mutex::default(),
-            progress: std::sync::OnceLock::new(),
-            activity: None,
-        }
-        .answer(&client, root)
-        .await
-        .unwrap_err()
-        .to_string();
+        let error = watch(Approver::Nobody, true)
+            .answer(&client, root)
+            .await
+            .unwrap_err()
+            .to_string();
         assert_eq!(
             error,
-            "Stopped: the agent asked to use https://mail.example.test in Chrome, which always needs a person. Answer in the TUI or Desktop, or allow the site under Settings → Browser → Chrome."
+            "Stopped: the agent asked to use https://mail.example.test in Chrome, which needs a person's answer. Answer in the TUI or Desktop, or allow the site under Settings → Browser → Chrome."
         );
-        let replies = replies.lock().unwrap().clone();
-        assert_eq!(replies.len(), 1, "{replies:?}");
+        let taken = || std::mem::take(&mut *replies.lock().unwrap());
+        let refused = taken();
+        assert_eq!(refused.len(), 1, "{refused:?}");
         assert_eq!(
-            replies[0].1["decision"],
+            refused[0].1["decision"],
             serde_json::to_value(haarness_protocol::PermissionReplyDecision::Reject).unwrap()
         );
+        // This server says Yolo answers it: once, whoever else could.
+        request.lock().unwrap().yolo_answers = Some(true);
+        for approver in [Approver::Nobody, Approver::OtherClients] {
+            watch(approver, true).answer(&client, root).await.unwrap();
+            let approved = taken();
+            assert_eq!(approved.len(), 1, "{approved:?}");
+            assert_eq!(
+                approved[0].1["decision"],
+                serde_json::to_value(haarness_protocol::PermissionReplyDecision::Once).unwrap()
+            );
+        }
+        // Without --yolo, the run says it would have done.
+        let error = watch(Approver::Nobody, false)
+            .answer(&client, root)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.ends_with("Chrome, or run again with --yolo to approve every request."),
+            "{error}"
+        );
+        // One Auto's reviewer is deciding is left alone.
+        taken();
+        request.lock().unwrap().review =
+            serde_json::from_value(serde_json::json!({"status": "reviewing"})).unwrap();
+        watch(Approver::Nobody, false)
+            .answer(&client, root)
+            .await
+            .unwrap();
+        assert!(taken().is_empty());
         server.abort();
     }
 
@@ -22093,6 +22156,7 @@ request_timeout = 0
         let request = haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "late".into(),
             operation: "external_directory:/outside".into(),

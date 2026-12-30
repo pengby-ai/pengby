@@ -69,7 +69,8 @@ pub struct ApprovalRequest {
     pub diffs: Vec<FileDiff>,
     /// The engine's own explanation.
     pub reason: Option<String>,
-    /// Why a person is asked although the chat is in Auto or Yolo.
+    /// Why the engine leaves this to a person although the chat is in Auto;
+    /// Yolo approves it all the same.
     pub override_reason: Option<String>,
     /// The answers the engine offers.
     pub options: Vec<PermissionOptionInfo>,

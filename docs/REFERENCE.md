@@ -73,7 +73,8 @@ publishing, platform validation and rollback.
 
 - [Automatic approvals](AUTO-APPROVALS.md): each chat is in Review, Auto or Yolo, kept by the server
   for every client. In Auto a reviewer model approves routine requests once, blocks with a reason, or
-  leaves a request to a person with a note; in Yolo every request that would ask is approved once.
+  leaves a request to a person with a note; in Yolo every request that would ask is approved once,
+  the browser, computer use, schedules and Cloud included.
   Ctrl+Y in the TUI, the composer's approvals menu in Desktop, or `pengby --auto` /
   `--approvals <mode>` / `pengby run --approvals <mode>` switch it.
 

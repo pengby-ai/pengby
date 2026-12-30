@@ -498,6 +498,7 @@ mod tests {
             turn_id: TurnId::new(),
             workspace: std::env::temp_dir(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         }

@@ -1718,9 +1718,16 @@ impl TurnHost {
         }
     }
 
-    async fn yolo(&self) -> bool {
-        self.task.request.auto_approve
-            || self.task.approval_modes.mode(self.task.thread.id).await == ApprovalMode::Yolo
+    /// Whether `request` is, or may be, about where Pengby keeps sign-ins:
+    /// one of its files, whatever the engine calls the tool, or what the
+    /// rules judged so. A person answers it in every mode.
+    fn about_sign_ins(&self, request: &ExternalApproval) -> bool {
+        request.locations.iter().any(|path| {
+            crate::permissions::is_credential_store_path(&crate::resolve_permission_path(
+                &self.task.workspace,
+                path,
+            ))
+        })
     }
 
     fn refused_unattended(&self) -> ExternalApprovalAnswer {
@@ -1765,6 +1772,7 @@ impl TurnHost {
         request: ExternalApproval,
         plan: AskPlan,
         detail: Value,
+        judged: Judged,
     ) -> ExternalApprovalAnswer {
         let task = &self.task;
         let operation = format!(
@@ -1793,16 +1801,19 @@ impl TurnHost {
         // Ordered with a change of the chat's mode: either Yolo shows here,
         // or the change finds the request waiting and releases it.
         let gate = task.approval_modes.gate.lock().await;
-        if request.override_reason.is_none()
-            && task.approval_modes.mode(task.thread.id).await == ApprovalMode::Yolo
-        {
+        // What the engine leaves to a person, and a change of Pengby's own
+        // configuration, always ask outside Yolo.
+        let forced = request.override_reason.is_some() || judged.protected;
+        let yolo_answers = !judged.sign_ins
+            && !(forced && crate::shared_chats::contains(task.thread.id, task.root_thread_id));
+        if yolo_answers && task.approval_modes.mode(task.thread.id).await == ApprovalMode::Yolo {
             return ExternalApprovalAnswer::AllowOnce;
         }
         task.permissions.insert(
             id.clone(),
             PendingPermission {
                 repository_scope: None,
-                forced: request.override_reason.is_some(),
+                forced,
                 explicit_operations: Vec::new(),
                 operation: operation.clone(),
                 permission: plan.permission,
@@ -1825,6 +1836,7 @@ impl TurnHost {
                 reviewer: None,
                 review_abort: None,
                 own_call: false,
+                yolo_answers,
                 hook_asked: false,
                 hook_reason: None,
                 engine: Some(EngineAsk {
@@ -1933,6 +1945,16 @@ impl TurnHost {
     }
 }
 
+/// What the rules found an engine's request to be about, beyond a deny.
+#[derive(Debug, Clone, Copy)]
+struct Judged {
+    /// Pengby's own configuration, a line it could not read whole, or
+    /// `sign_ins`: outside Yolo a person answers it.
+    protected: bool,
+    /// Where Pengby keeps sign-ins: a person answers it in Yolo too.
+    sign_ins: bool,
+}
+
 /// The command an engine wants to run, as one line of shell.
 fn command_of(input: &Value) -> Option<String> {
     ["command", "CommandLine", "cmd"]
@@ -2010,8 +2032,12 @@ impl ExternalTurnHost for TurnHost {
         let rules = task.permission_engine(self.agent());
         let plans = self.plans(&request);
         let mut allowed = !plans.is_empty();
-        // What the person wants to be asked about, whatever the mode.
+        // What the person wants to be asked about outside Yolo.
         let mut held = false;
+        let mut about = Judged {
+            protected: false,
+            sign_ins: self.about_sign_ins(&request),
+        };
         for plan in &plans {
             for pattern in &plan.patterns {
                 let judged = plan.evaluate(&rules, pattern);
@@ -2021,6 +2047,8 @@ impl ExternalTurnHost for TurnHost {
                         message: Some(plan.refusal(pattern, &rule)),
                     };
                 }
+                about.protected |= judged.protected;
+                about.sign_ins |= judged.credential_store;
                 allowed &= judged.decision == PermissionDecision::Allow && !judged.protected;
                 held |= judged.protected
                     || judged.decision == PermissionDecision::Ask
@@ -2031,11 +2059,20 @@ impl ExternalTurnHost for TurnHost {
                             .is_some_and(super::whole_tool_rule);
             }
         }
-        // What the engine leaves to a person whatever the chat's mode is
-        // goes to one, whatever the rules say.
-        if request.routine && !held
-            || request.override_reason.is_none() && (allowed || self.yolo().await)
-        {
+        about.protected |= about.sign_ins;
+        // Yolo approves once whatever no rule denies, what the engine leaves
+        // to a person included. Otherwise that goes to one, whatever the
+        // rules say, and so does a change of Pengby's configuration. A
+        // schedule's own approval covers what is left, and no more.
+        let settled = if about.sign_ins {
+            false
+        } else if task.in_yolo().await {
+            true
+        } else {
+            let approved = allowed || task.request.auto_approve && !about.protected;
+            request.routine && !held || request.override_reason.is_none() && approved
+        };
+        if settled {
             return ExternalApprovalAnswer::AllowOnce;
         }
         let detail = self.detail(&request);
@@ -2063,7 +2100,7 @@ impl ExternalTurnHost for TurnHost {
         if task.unattended {
             return self.refused_unattended();
         }
-        self.card(request, plan, detail).await
+        self.card(request, plan, detail, about).await
     }
 
     async fn ask(&self, request: ExternalQuestions) -> Option<BTreeMap<String, Vec<String>>> {

@@ -1773,7 +1773,7 @@ fn remote_control_dialog(app: &App, width: usize, max_height: usize) -> TaggedLi
 /// Chrome, resume it there), above the two settings people change here.
 fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
     use crate::chrome::{LocalAction, Off, Unavailable, View};
-    const ABOUT: &str = "Agents can use your own Chrome — with your sign-ins — through the Pengby for Chrome extension. Each new site asks first.";
+    const ABOUT: &str = "Agents can use your own Chrome — with your sign-ins — through the Pengby for Chrome extension. Each chat's approval mode decides whether a new site asks you first.";
     let theme = &app.theme;
     let language = app.language;
     let card = ModalCard::new(app, width);
@@ -2165,7 +2165,7 @@ fn chrome_connected(
     body.extend(wrap_panel_text(&text, content, "", theme.text));
     body.extend(wrap_panel_text(
         language
-            .text("Agents work only in their own tab groups, and each new site asks you first."),
+            .text("Agents work only in their own tab groups, and each chat's approval mode decides whether a new site asks you first."),
         content,
         "",
         theme.muted,

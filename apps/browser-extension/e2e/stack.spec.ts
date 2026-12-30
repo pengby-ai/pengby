@@ -7,7 +7,7 @@
 import type { BrowserToolResponse } from "@haarness/sdk";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, value, type Stack } from "./fixtures/stack";
+import { ECHO_CONFIG, expect, test, value, type Stack } from "./fixtures/stack";
 
 type Tab = { id: string; url: string; title: string; generation: number; browser?: string };
 
@@ -278,9 +278,76 @@ async function evaluateAllowed(stack: Stack, thread: Awaited<ReturnType<Stack["t
   return call.done;
 }
 
-test("a Chrome site asks even in Auto mode, and Allow in this chat covers only that chat", async ({ stack }) => {
+/** Chrome's site rules, as Settings saves them: every site not named asks. */
+async function chromeSites(stack: Stack, sites: Record<string, "ask" | "deny">) {
+  const read = (await stack.api.manageResource("browser-settings", { action: "get", scope: "global" })) as { data: { revision: string } };
+  const all = (decision: string) => ({ browsing: decision, downloads: decision, uploads: decision, scripts: decision });
+  await stack.api.manageResource("browser-settings", {
+    action: "set",
+    scope: "global",
+    revision: read.data.revision,
+    chrome: {
+      enabled: true,
+      defaultBrowser: "auto",
+      defaults: all("ask"),
+      sites: Object.entries(sites).map(([name, decision]) => ({ origin: stack.site.origin(name), ...all(decision) })),
+    },
+  });
+}
+
+test("in Auto the reviewer answers an agent's call for a site, and one set to ask by name goes to the person", async ({ stack }) => {
+  await chromeSites(stack, { shop: "ask" });
   const thread = await stack.thread("Auto chat");
   await stack.api.setApprovalMode(thread.id, { mode: "auto" });
+  // Only the agent's own calls are reviewed: a turn makes them here.
+  const agentOpens = (name: string) =>
+    stack.api.startTurn(thread.id, {
+      requestId: crypto.randomUUID(),
+      text: `!tool browser_tabs_open ${JSON.stringify({ url: stack.site.url(name, "/"), browser: "chrome" })}`,
+    });
+  const ended = (id: string) =>
+    expect.poll(async () => (await stack.api.getTurn(id)).status, { timeout: 30_000 }).toBe("completed");
+  const titles = async () => value<{ tabs: Tab[] }>(await stack.tool(thread, "browser_tabs_list", {})).tabs.map((tab) => tab.title);
+  // The test provider's reviewer allows what it is asked, so nobody answers here.
+  await ended((await agentOpens("other")).id);
+  expect(await titles()).toEqual(["Home of other.test"]);
+  const turn = await agentOpens("shop");
+  const asked = await stack.answer(thread, "once");
+  expect(asked.explicit).toBe(true);
+  expect(asked.yoloAnswers).toBe(true);
+  expect(asked.patterns).toContain(`chrome-browsing:${thread.id}:${stack.site.origin("shop")}`);
+  await ended(turn.id);
+  expect(await titles()).toEqual(["Home of other.test", "Home of shop.test"]);
+});
+
+test("in Yolo no Chrome site asks, a redirect goes through, and a blocked site stays blocked", async ({ stack }) => {
+  await chromeSites(stack, { shop: "ask", blocked: "deny" });
+  const thread = await stack.thread("Yolo chat");
+  // A request that waits when Yolo is picked is approved with it.
+  const waiting = stack.call(thread, "browser_tabs_open", { url: stack.site.url("shop", "/"), browser: "chrome" });
+  await expect.poll(async () => (await stack.prompts(thread)).length).toBe(1);
+  await stack.api.setApprovalMode(thread.id, { mode: "yolo" });
+  const tab = value<Tab>(await waiting.done);
+  expect(tab.title).toBe("Home of shop.test");
+
+  // From here `tool` fails the test if anything asks.
+  const go = (url: string) => stack.tool(thread, "browser_navigate", { tabID: tab.id, url });
+  const through = (name: string) => stack.site.url("shop", `/redirect?to=${encodeURIComponent(stack.site.url(name, "/"))}`);
+  expect((await stack.tool(thread, "browser_evaluate", { tabID: tab.id, script: "document.title" })).isError).toBe(false);
+  // Chrome itself is not told to stop at a site that would have asked.
+  expect(value<Tab>(await go(through("other"))).title).toBe("Home of other.test");
+  // Nor does Yolo open a blocked site, by its address or through a redirect.
+  expect(failed(await go(stack.site.url("blocked", "/")))).toMatch(/denied|blocked|not allowed/i);
+  expect(failed(await go(through("blocked")))).toContain(stack.site.origin("blocked"));
+  expect(stack.site.requests.some((request) => request.host === "blocked.test")).toBe(false);
+  // Chrome's own pages and addresses with a password in them stay out of reach.
+  failed(await go("chrome://settings/"));
+  failed(await go(stack.site.url("other", "/").replace("://", "://user:secret@")));
+  expect(await stack.prompts(thread)).toHaveLength(0);
+});
+
+test("Allow in this chat covers only that chat", async ({ stack }) => {
+  const thread = await stack.thread("First chat");
   const call = stack.call(thread, "browser_tabs_open", { url: stack.site.url("shop", "/"), browser: "chrome" });
   const prompt = await stack.answer(thread, "always");
   expect(prompt.explicit).toBe(true);
@@ -297,7 +364,7 @@ test("a Chrome site asks even in Auto mode, and Allow in this chat covers only t
 });
 
 test.describe("with every tool allowed in the project's configuration", () => {
-  test.use({ projectConfig: '[defaults]\nprovider = "echo"\nmodel = "echo-1"\n[permissions]\n"*" = "allow"\nbrowser_site = "allow"\n' });
+  test.use({ projectConfig: ECHO_CONFIG + '[permissions]\n"*" = "allow"\nbrowser_site = "allow"\n' });
 
   test("Chrome sites still ask, and Allow once covers one call", async ({ stack }) => {
     const thread = await stack.thread("Configured chat");
@@ -311,19 +378,7 @@ test.describe("with every tool allowed in the project's configuration", () => {
 });
 
 test("a blocked site is refused, and a redirect to a blocked or unapproved site is stopped", async ({ stack }) => {
-  const read = (await stack.api.manageResource("browser-settings", { action: "get", scope: "global" })) as { data: { revision: string } };
-  const all = (decision: string) => ({ browsing: decision, downloads: decision, uploads: decision, scripts: decision });
-  await stack.api.manageResource("browser-settings", {
-    action: "set",
-    scope: "global",
-    revision: read.data.revision,
-    chrome: {
-      enabled: true,
-      defaultBrowser: "auto",
-      defaults: all("ask"),
-      sites: [{ origin: stack.site.origin("blocked"), ...all("deny") }],
-    },
-  });
+  await chromeSites(stack, { blocked: "deny" });
   const thread = await stack.thread("Blocked sites");
   expect(failed(await stack.tool(thread, "browser_tabs_open", { url: stack.site.url("blocked", "/"), browser: "chrome" }))).toMatch(/denied|blocked|not allowed/i);
   expect(stack.site.requests.some((request) => request.host === "blocked.test")).toBe(false);

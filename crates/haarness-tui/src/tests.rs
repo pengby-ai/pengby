@@ -2462,6 +2462,7 @@ fn new_item_kinds_render_in_the_transcript() {
         .push(haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "p1".into(),
             operation: "bash:rm -rf target".into(),
@@ -9742,6 +9743,7 @@ fn pending_permission_fixture(
     haarness_protocol::PendingPermissionInfo {
         allow_always: None,
         explicit: false,
+        yolo_answers: None,
         repository_scope: None,
         permission_id: id.into(),
         operation: "bash:git push origin main".into(),
@@ -10028,6 +10030,7 @@ fn an_always_rule_identical_to_the_subject_is_not_repeated() {
         .push(haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "perm-external".into(),
             operation: format!("external_directory:{path}"),
@@ -11925,6 +11928,7 @@ async fn a_compact_terminal_shows_the_waiting_request_and_its_answers() {
         vec![haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "perm-hydrated".into(),
             operation: "bash:rm -rf build".into(),
@@ -13675,6 +13679,7 @@ async fn mouse_hover_paints_chrome_but_keeps_transcript_rows_quiet() {
         .push(haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "permission-hover".into(),
             operation: "bash:echo hover".into(),
@@ -21046,35 +21051,58 @@ async fn auto_mode_failure_stays_manual_and_allow_once_auto_requires_success() {
 
 /// `pengby --yolo`: the TUI answers what its own conversation asks, once,
 /// even on a server with shared approval modes, and leaves other chats and
-/// requests that always ask alone. The server never becomes a yolo server.
+/// what Yolo does not answer alone. The server never becomes a yolo server.
 #[tokio::test]
 async fn yolo_answers_its_own_conversation_once_and_leaves_the_rest() {
     let thread = fixture_thread();
     let mut app = App::new(thread.clone(), vec![thread.clone()], vec![], vec![], vec![]);
     app.yolo = true;
     app.approval_server = true;
-    let (client, server) = workspace_http_status_client(vec![(200, "{}".into()); 3], false).await;
+    let (client, server) = workspace_http_status_client(vec![(200, "{}".into()); 4], false).await;
     let other_chat = ThreadId::new();
-    for (id, owner, root, always, hook) in [
-        ("own", thread.id, thread.id, true, false),
-        ("child", ThreadId::new(), thread.id, true, false),
-        ("other-chat", other_chat, other_chat, true, false),
-        ("always-asks", thread.id, thread.id, false, false),
+    for (id, owner, root, always, hook, answers) in [
+        ("own", thread.id, thread.id, true, false, None),
+        ("child", ThreadId::new(), thread.id, true, false, None),
+        (
+            "other-chat",
+            other_chat,
+            other_chat,
+            true,
+            false,
+            Some(true),
+        ),
+        ("always-asks", thread.id, thread.id, false, false, None),
         // A hook's ask offers no Always, yet --yolo answers it once.
-        ("hook-asked", thread.id, thread.id, false, true),
+        ("hook-asked", thread.id, thread.id, false, true, None),
+        // The server's word counts over what the other fields suggest: a
+        // configuration edit is Yolo's, a read of the sign-ins is not.
+        (
+            "config-edit",
+            thread.id,
+            thread.id,
+            false,
+            false,
+            Some(true),
+        ),
+        ("sign-ins", thread.id, thread.id, true, true, Some(false)),
     ] {
         let event = fixture_event(
             "permission.requested",
             owner,
             root,
-            serde_json::json!({"permissionId":id,"permission":"bash","allowAlways":always,"hookAsked":hook}),
+            serde_json::json!({"permissionId":id,"permission":"bash","allowAlways":always,"hookAsked":hook,"yoloAnswers":answers}),
         );
         app.reduce(event.clone(), &client).await.unwrap();
         // A replayed event is not answered twice.
         app.reduce(event, &client).await.unwrap();
     }
     let requests = server.await.unwrap();
-    assert_eq!(requests.len(), 3, "{requests:#?}");
+    assert_eq!(requests.len(), 4, "{requests:#?}");
+    assert!(
+        requests[3].contains("/permissions/config-edit"),
+        "{}",
+        requests[3]
+    );
     assert!(requests[0].contains("/permissions/own"), "{}", requests[0]);
     assert!(
         requests[1].contains("/permissions/child"),
@@ -21096,7 +21124,7 @@ async fn yolo_answers_its_own_conversation_once_and_leaves_the_rest() {
         .iter()
         .map(|pending| pending.permission_id.as_str())
         .collect();
-    assert_eq!(cards, ["always-asks"]);
+    assert_eq!(cards, ["always-asks", "sign-ins"]);
     assert!(frame_text(&app, (140, 40)).contains("approvals: --yolo"));
 
     // Opening a chat with requests already waiting answers its own only,
@@ -21129,6 +21157,7 @@ async fn yolo_answers_its_own_conversation_once_and_leaves_the_rest() {
     let waiting = |id: &str, thread_id, root| haarness_protocol::PendingPermissionInfo {
         allow_always: None,
         explicit: false,
+        yolo_answers: None,
         repository_scope: None,
         permission_id: id.into(),
         operation: "external_directory:/tmp/x".into(),

@@ -46,6 +46,9 @@ impl Tool for AlwaysAsks {
     fn permission_constraint(&self, _args: &Value, _operation: &str) -> Option<D> {
         Some(D::Ask)
     }
+    fn yolo_answers(&self, _args: &Value, _operation: &str) -> bool {
+        true
+    }
     async fn execute(&self, _args: Value, _context: ToolContext) -> CoreResult<ToolOutput> {
         self.executions.fetch_add(1, Ordering::SeqCst);
         Ok(ToolOutput {
@@ -321,10 +324,44 @@ async fn a_scheduled_run_refuses_a_request_that_always_asks_instead_of_waiting()
     );
     assert!(runtime.pending_permissions().is_empty());
     assert_eq!(fixture.executions.load(Ordering::SeqCst), 0);
+    // A schedule's chat a person set to Yolo spends unasked, the run itself
+    // and the workflow it starts.
+    let yolo = scheduled_thread(runtime).await;
+    runtime
+        .set_approval_mode(
+            yolo.id,
+            haarness_protocol::SetApprovalModeRequest {
+                mode: haarness_protocol::ApprovalModeSetting::Yolo,
+                revision: None,
+            },
+        )
+        .await
+        .unwrap();
+    let turn = runtime
+        .start_turn(yolo.id, approving("!tool spend_fixture {}"))
+        .await
+        .unwrap();
+    assert_eq!(
+        wait_done(runtime, &turn).await.status,
+        TurnStatus::Completed
+    );
+    let (workflow, _) = workflow_started_by(&fixture, yolo.id, approving(HOLD)).await;
+    let spent = direct(
+        runtime,
+        Caller::Workflow,
+        workflow.id,
+        "spend_fixture",
+        json!({}),
+    )
+    .await;
+    assert!(!spent.is_error, "{}", spent.output.text);
+    assert!(!refused_at_once(runtime, yolo.id).await);
+    assert!(runtime.pending_permissions().is_empty());
+    assert_eq!(fixture.executions.swap(0, Ordering::SeqCst), 2);
     // An ordinary chat still asks a person.
     let chat = echo_thread(runtime).await;
     let turn = runtime
-        .start_turn(chat.id, approving("!tool spend_fixture {}"))
+        .start_turn(chat.id, turn_request("!tool spend_fixture {}"))
         .await
         .unwrap();
     let pending = pending_for(runtime, chat.id).await;
@@ -447,9 +484,21 @@ async fn a_workflow_follows_the_turn_that_approves_its_own_requests() {
         .await;
         assert!(!call.is_error, "{}", call.output.text);
     }
-    // The request that always asks is still a person's.
-    still_asks(runtime, Caller::Workflow, workflow.id, "spend_fixture").await;
-    // So is the person's own `!` command in that chat.
+    // A request that always asks is approved the same way: that is Yolo.
+    let spent = direct(
+        runtime,
+        Caller::Workflow,
+        workflow.id,
+        "spend_fixture",
+        json!({}),
+    )
+    .await;
+    assert!(!spent.is_error, "{}", spent.output.text);
+    assert_eq!(fixture.executions.load(Ordering::SeqCst), 1);
+    // The person's own `!` command in that chat still asks.
     still_asks(runtime, Caller::Person, chat.id, "bash").await;
-    assert_eq!(fixture.executions.load(Ordering::SeqCst), 0);
+    // And so does a workflow of a turn that approves nothing.
+    let (workflow, _) = workflow_started_by(&fixture, chat.id, turn_request(HOLD)).await;
+    still_asks(runtime, Caller::Workflow, workflow.id, "spend_fixture").await;
+    assert_eq!(fixture.executions.load(Ordering::SeqCst), 1);
 }

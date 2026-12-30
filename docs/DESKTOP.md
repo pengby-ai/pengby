@@ -81,8 +81,10 @@ each of these.
    reason, and leaves the rest to you with a quiet note on the card; an ask you configured for a
    specific command still comes to you. Cloud actions that spend money or delete something still
    ask, and so does a site set to **Requires approval** unless **Remember site approvals** is on.
-   Auto never answers for a website in your own Chrome: its card, **Allow in Chrome**, offers
-   **Deny**, **Allow once** and **Allow in this chat**. A shell command's card can carry the
+   A website in your own Chrome is reviewed too, unless you set that site to **Requires approval**
+   by name; its card, **Allow in Chrome**, offers **Deny**, **Allow once** and
+   **Allow in this chat**. In Yolo none of these ask: every request is approved once, except one
+   about Pengby's own sign-in files, and deny rules and blocked sites still hold. A shell command's card can carry the
    script it runs behind a quiet **View script · N lines** toggle, closed by default (see
    [The script a command runs](PERMISSIONS-AND-EXECUTION.md#the-script-a-command-runs)). A
    character in a request that would not show, or would move the text around it (a direction

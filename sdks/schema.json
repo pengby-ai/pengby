@@ -5466,11 +5466,11 @@
             ]
           },
           "explicit": {
-            "description": "Only a person may answer: Auto, Yolo, `--yolo`, hooks and configured\nrules never do, so clients must not answer it automatically. Its\n\"always\" lasts for this chat only (a Chrome site approval).",
+            "description": "Asks whatever the rules allow, until this chat's own answer (a Chrome\nsite, computer use): hooks and configured rules never answer it, and\na client does so by itself only for `--yolo`, where `yoloAnswers`\nsays so. Its \"always\" lasts for this chat only.",
             "type": "boolean"
           },
           "hookAsked": {
-            "description": "A `PreToolUse` hook asked about the call, and nothing else makes the\nrequest a person's alone. The hook asks again next time, so the\nrequest offers no Always (`allowAlways` is `false`, apart from a\nChrome site's, whose Always is for this chat), yet `--yolo` and Yolo\nanswer it once, as any ask a person configured. Never set on a request\nthat always asks (a read of where sign-ins are kept, a Cloud action\nthat spends money), even when a hook asked too: `hookReason` still\nsays so there. Older servers send none.",
+            "description": "A `PreToolUse` hook asked about the call, and nothing else makes the\nrequest a person's alone. The hook asks again next time, so the\nrequest offers no Always (`allowAlways` is `false`, apart from a\nChrome site's, whose Always is for this chat), yet `--yolo` and Yolo\nanswer it once, as any ask a person configured. Never set on a request\nthat always asks (a read of where sign-ins are kept, a Cloud action\nthat spends money), even when a hook asked too: `hookReason` still\nsays so there, and `yoloAnswers` whether Yolo answers it. Older\nservers send none.",
             "type": "boolean"
           },
           "hookReason": {
@@ -5491,7 +5491,7 @@
             "type": "array"
           },
           "overrideReason": {
-            "description": "Why a person is asked although the chat is in Auto or Yolo, in a\nsentence the card can show.",
+            "description": "Why the engine leaves this to a person although the chat is in Auto,\nin a sentence the card can show. Yolo approves it all the same.",
             "type": [
               "string",
               "null"
@@ -5567,6 +5567,13 @@
               {
                 "$ref": "#/components/schemas/TurnId"
               }
+            ]
+          },
+          "yoloAnswers": {
+            "description": "Whether Yolo approves this request, and so whether a `--yolo` client\nanswers it once: true for everything but a request about where Pengby\nkeeps sign-ins and, in a published chat, one that always asks. This\nserver always says; an older one sends none, and a client then goes\nby `allowAlways`, `hookAsked` and `explicit`.",
+            "type": [
+              "boolean",
+              "null"
             ]
           }
         },

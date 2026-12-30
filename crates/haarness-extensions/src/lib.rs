@@ -753,6 +753,17 @@ impl Tool for RedefinedTool {
             .prepare_arguments(arguments, thread, cancel)
             .await
     }
+    async fn prepare_arguments_in(
+        &self,
+        arguments: Value,
+        thread: ThreadId,
+        root: ThreadId,
+        cancel: CancellationToken,
+    ) -> CoreResult<Value> {
+        self.inner
+            .prepare_arguments_in(arguments, thread, root, cancel)
+            .await
+    }
     fn permission_constraint(
         &self,
         arguments: &Value,
@@ -762,6 +773,12 @@ impl Tool for RedefinedTool {
     }
     fn explicit_approval(&self, arguments: &Value, operation: &str) -> bool {
         self.inner.explicit_approval(arguments, operation)
+    }
+    fn reviewer_may_answer(&self, arguments: &Value, operation: &str) -> bool {
+        self.inner.reviewer_may_answer(arguments, operation)
+    }
+    fn yolo_answers(&self, arguments: &Value, operation: &str) -> bool {
+        self.inner.yolo_answers(arguments, operation)
     }
     async fn execute(&self, arguments: Value, context: ToolContext) -> CoreResult<ToolOutput> {
         self.inner.execute(arguments, context).await
