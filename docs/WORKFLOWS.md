@@ -328,5 +328,5 @@ answers the agent's. A workflow started by a turn that approves its own
 requests (a schedule's own run, `pengby run --yolo`, ACP, a `--yolo` terminal
 UI) approves its direct calls once too, also after that turn ends, and in a
 scheduled run a request that always asks is refused at once instead of
-waiting. A workflow a person's later turn starts in a scheduled chat or its
+waiting, unless the chat is in Yolo. A workflow a person's later turn starts in a scheduled chat or its
 fork is asked as usual. See [Automatic approvals](AUTO-APPROVALS.md#the-server-keeps-the-mode).

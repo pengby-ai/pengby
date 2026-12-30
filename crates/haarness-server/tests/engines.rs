@@ -18,12 +18,12 @@ use haarness_core::{
     ProviderStream, RuntimeConfig, StaticProviderRegistry, ThreadRepository,
 };
 use haarness_protocol::{
-    ApprovalMode, CompactRequest, CreateThreadRequest, EngineRef, FileDiff, FileDiffStatus,
-    HandoffMode, HandoffThreadRequest, InputDelivery, Item, ItemData, ModelInfo,
+    ApprovalMode, ApprovalModeSetting, CompactRequest, CreateThreadRequest, EngineRef, FileDiff,
+    FileDiffStatus, HandoffMode, HandoffThreadRequest, InputDelivery, Item, ItemData, ModelInfo,
     PendingPermissionInfo, PermissionOptionInfo, PermissionOptionKind, PermissionReply,
-    PermissionReplyDecision, PromoteThreadRequest, ProviderInfo, QueueInputRequest,
-    StartTurnRequest, Thread, ThreadCapabilities, ThreadId, TurnStatus, UpdateThreadRequest,
-    UsageBillingKind,
+    PermissionReplyDecision, PromoteThreadRequest, ProviderInfo, QueueInputRequest, ScheduleOrigin,
+    SetApprovalModeRequest, StartTurnRequest, Thread, ThreadCapabilities, ThreadId, TurnStatus,
+    UpdateThreadRequest, UsageBillingKind,
 };
 use haarness_server::{NativeToolRegistry, engines::DelegateTool};
 use haarness_store::{SqliteSnapshotStore, SqliteStore};
@@ -298,8 +298,8 @@ impl Act {
         });
         let mut stop = ExternalStop::Completed;
         let mut reply = "All done.".to_owned();
-        if told.contains("[ask]") {
-            let answer = self.host.approve(asked()).await;
+        if let Some(request) = asks_about(&told, &self.folder) {
+            let answer = self.host.approve(request).await;
             self.log.lock().unwrap().push(format!("{answer:?}"));
             reply = "Heard you.".into();
         }
@@ -410,6 +410,45 @@ fn asked() -> ExternalApproval {
         host_tool: false,
         routine: false,
     }
+}
+
+/// What the engine asks where its message says `[ask]`, or `[ask:<what>]`.
+fn asks_about(told: &str, folder: &std::path::Path) -> Option<ExternalApproval> {
+    let run = |command: &str| ExternalApproval {
+        title: command.into(),
+        input: json!({"command": command}),
+        ..asked()
+    };
+    let edit = |file: &str| {
+        let path = folder.join(file).display().to_string();
+        ExternalApproval {
+            tool: "write".into(),
+            raw_tool: "Write".into(),
+            title: file.into(),
+            input: json!({"path": path, "content": "{}"}),
+            locations: vec![path],
+            ..asked()
+        }
+    };
+    let (_, what) = told.split_once("[ask")?;
+    Some(match what.split_once(']')?.0 {
+        "" => asked(),
+        // It leaves this to a person whatever its mode is.
+        ":insists" => ExternalApproval {
+            override_reason: Some("It leaves its sandbox.".into()),
+            ..asked()
+        },
+        ":denied" => run("rm -rf site"),
+        ":config" => edit(".haarness/haarness.json"),
+        ":keys" => edit("engine-keys.json"),
+        // A tool Pengby has no rules for, about the same file.
+        ":own-tool" => ExternalApproval {
+            tool: "notebook".into(),
+            raw_tool: "Notebook".into(),
+            ..edit("engine-keys.json")
+        },
+        other => panic!("no request for {other}"),
+    })
 }
 
 // ------------------------------------------------------ Pengby's own agent
@@ -831,6 +870,182 @@ async fn the_answer_picked_on_a_card_is_the_one_the_engine_gets() {
         stage.reply(ask, decision, option).await;
         stage.ended(turn.id).await;
         assert_eq!(stage.port.log().last().unwrap(), expected);
+    }
+}
+
+/// A stage whose rules refuse `rm`, with a file Pengby keeps sign-ins in.
+fn guarded(mode: ApprovalMode) -> Stage {
+    let mut config = RuntimeConfig::default();
+    config.base_rules.push(PermissionRule {
+        pattern: "bash:rm *".into(),
+        decision: PermissionDecision::Deny,
+    });
+    let stage = stage_with(mode, config);
+    haarness_core::record_credential_store(stage.folder.join("engine-keys.json"), false);
+    stage
+}
+
+async fn switch(stage: &Stage, chat: ThreadId, mode: ApprovalModeSetting) {
+    let request = SetApprovalModeRequest {
+        mode,
+        revision: None,
+    };
+    stage
+        .runtime
+        .set_approval_mode(chat, request)
+        .await
+        .unwrap();
+}
+
+/// Yolo answers an engine as it does Pengby's own agent: also what the
+/// engine leaves to a person and an edit of Pengby's configuration, never
+/// what a rule denies nor the files Pengby keeps sign-ins in.
+#[tokio::test]
+async fn yolo_answers_an_engine_except_for_denied_calls_and_sign_ins() {
+    let stage = guarded(ApprovalMode::Yolo);
+    let in_yolo = stage.chat(Some("codex")).await;
+    let in_review = stage.chat(Some("codex")).await;
+    switch(&stage, in_review.id, ApprovalModeSetting::Review).await;
+    // A chat in Yolo, and a `--yolo` turn of one that is not.
+    for (chat, yolo) in [(in_yolo.id, false), (in_review.id, true)] {
+        let send = async |text: &str| {
+            let mut request = message(text);
+            request.auto_approve = yolo;
+            stage.runtime.start_turn(chat, request).await.unwrap()
+        };
+        for what in ["[ask]", "[ask:insists]", "[ask:config]"] {
+            let turn = send(what).await;
+            assert_eq!(stage.ended(turn.id).await, TurnStatus::Completed);
+            assert_eq!(stage.port.log().last().unwrap(), "AllowOnce", "{what}");
+        }
+        let turn = send("[ask:denied]").await;
+        stage.ended(turn.id).await;
+        let answer = stage.port.log().last().unwrap().clone();
+        assert!(
+            answer.starts_with("Reject") && answer.contains("bash:rm *"),
+            "{answer}"
+        );
+        for what in ["[ask:keys]", "[ask:own-tool]"] {
+            let turn = send(what).await;
+            let ask = stage.asks(1).await.remove(0);
+            assert_eq!(ask.yolo_answers, Some(false), "{what}");
+            switch(&stage, in_yolo.id, ApprovalModeSetting::Yolo).await;
+            assert_eq!(stage.runtime.pending_permissions().len(), 1, "{what}");
+            stage
+                .reply(&ask, PermissionReplyDecision::Reject, None)
+                .await;
+            stage.ended(turn.id).await;
+            assert_eq!(
+                stage.port.log().last().unwrap(),
+                "Reject { message: None }",
+                "{what}"
+            );
+        }
+    }
+    assert!(stage.runtime.pending_permissions().is_empty());
+}
+
+/// What an engine leaves to a person waits for one in Review and in Auto,
+/// until Yolo comes on.
+#[tokio::test]
+async fn an_engines_waiting_request_goes_ahead_when_yolo_comes_on() {
+    let stage = guarded(ApprovalMode::Review);
+    let chat = stage.chat(Some("codex")).await;
+    for what in ["[ask:insists]", "[ask:config]"] {
+        switch(&stage, chat.id, ApprovalModeSetting::Review).await;
+        let turn = stage
+            .runtime
+            .start_turn(chat.id, message(what))
+            .await
+            .unwrap();
+        let ask = stage.asks(1).await.remove(0);
+        assert_eq!(ask.yolo_answers, Some(true), "{what}");
+        switch(&stage, chat.id, ApprovalModeSetting::Auto).await;
+        assert_eq!(
+            stage.runtime.pending_permissions()[0].permission_id,
+            ask.permission_id,
+            "{what} is a person's in Auto"
+        );
+        switch(&stage, chat.id, ApprovalModeSetting::Yolo).await;
+        assert_eq!(stage.ended(turn.id).await, TurnStatus::Completed);
+        assert_eq!(stage.port.log().last().unwrap(), "AllowOnce", "{what}");
+    }
+    // In Auto from the start they ask just the same.
+    switch(&stage, chat.id, ApprovalModeSetting::Auto).await;
+    for what in ["[ask:insists]", "[ask:config]"] {
+        let turn = stage
+            .runtime
+            .start_turn(chat.id, message(what))
+            .await
+            .unwrap();
+        let ask = stage.asks(1).await.remove(0);
+        stage.reply(&ask, PermissionReplyDecision::Once, None).await;
+        stage.ended(turn.id).await;
+    }
+}
+
+/// A schedule's own approval covers an engine's ordinary requests and no
+/// more; a chat a person set to Yolo covers the rest.
+#[tokio::test]
+async fn a_scheduled_engine_goes_past_ordinary_requests_only_in_yolo() {
+    let stage = guarded(ApprovalMode::Review);
+    for (mode, expected) in [
+        (ApprovalModeSetting::Review, "Reject"),
+        (ApprovalModeSetting::Yolo, "AllowOnce"),
+    ] {
+        for (what, expected) in [
+            ("[ask]", "AllowOnce"),
+            ("[ask:insists]", expected),
+            ("[ask:config]", expected),
+            // Nobody is there to ask about these.
+            ("[ask:keys]", "Reject"),
+        ] {
+            // Each run has a chat of its own; later turns there are a
+            // person's.
+            let chat = stage
+                .runtime
+                .create_thread(CreateThreadRequest {
+                    title: Some("Nightly".into()),
+                    engine: Some(Box::new(external("codex"))),
+                    schedule: Some(ScheduleOrigin {
+                        id: uuid::Uuid::now_v7(),
+                        name: "Nightly".into(),
+                    }),
+                    ..CreateThreadRequest::default()
+                })
+                .await
+                .unwrap();
+            switch(&stage, chat.id, mode).await;
+            let mut request = message(what);
+            request.auto_approve = true;
+            let turn = stage.runtime.start_turn(chat.id, request).await.unwrap();
+            stage.ended(turn.id).await;
+            let answer = stage.port.log().last().unwrap().clone();
+            assert!(answer.starts_with(expected), "{mode:?} {what}: {answer}");
+        }
+    }
+    assert!(stage.runtime.pending_permissions().is_empty());
+}
+
+/// In a published chat what an engine leaves to a person is its owner's, in
+/// Yolo too.
+#[tokio::test]
+async fn in_a_published_chat_an_engines_special_requests_stay_its_owners() {
+    let stage = guarded(ApprovalMode::Yolo);
+    let chat = stage.chat(Some("codex")).await;
+    haarness_core::shared_chats::mark(chat.id);
+    for what in ["[ask:insists]", "[ask:config]"] {
+        let turn = stage
+            .runtime
+            .start_turn(chat.id, message(what))
+            .await
+            .unwrap();
+        let ask = stage.asks(1).await.remove(0);
+        assert_eq!(ask.yolo_answers, Some(false), "{what}");
+        stage
+            .reply(&ask, PermissionReplyDecision::Reject, None)
+            .await;
+        stage.ended(turn.id).await;
     }
 }
 

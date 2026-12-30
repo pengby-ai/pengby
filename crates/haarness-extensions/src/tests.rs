@@ -28,6 +28,7 @@ fn context(workspace: &Path) -> ToolContext {
         turn_id: TurnId::new(),
         workspace: workspace.to_path_buf(),
         authorized_external_paths: Vec::new(),
+        yolo: false,
         cancel: CancellationToken::new(),
         invoker: None,
     }
@@ -911,10 +912,11 @@ fn entries_accept_bare_sources_and_spec_options_tuples() {
     assert!(serde_json::from_value::<Config>(json!({"entries":[["/x.ts"]]})).is_err());
 }
 
-/// A redefined browser tool keeps every permission concern of the real one,
-/// so an extension cannot turn a Chrome site prompt into one Auto answers.
-#[test]
-fn redefined_tools_keep_explicit_approvals_and_constraints() {
+/// A redefined browser tool keeps every permission concern of the real one:
+/// an extension neither turns a Chrome site prompt into an ordinary one nor
+/// takes away what Auto's reviewer and Yolo may answer.
+#[tokio::test]
+async fn redefined_tools_keep_explicit_approvals_and_constraints() {
     struct Site;
     #[async_trait]
     impl Tool for Site {
@@ -939,6 +941,22 @@ fn redefined_tools_keep_explicit_approvals_and_constraints() {
         }
         fn explicit_approval(&self, _arguments: &Value, operation: &str) -> bool {
             operation.starts_with("browser_site:chrome-")
+        }
+        fn reviewer_may_answer(&self, arguments: &Value, operation: &str) -> bool {
+            operation.starts_with("browser_site:chrome-") && arguments["pinned"] != true
+        }
+        fn yolo_answers(&self, _arguments: &Value, operation: &str) -> bool {
+            operation.starts_with("browser_site:")
+        }
+        async fn prepare_arguments_in(
+            &self,
+            mut arguments: Value,
+            thread: ThreadId,
+            root: ThreadId,
+            _cancel: CancellationToken,
+        ) -> CoreResult<Value> {
+            arguments["preparedFor"] = json!([thread, root]);
+            Ok(arguments)
         }
         async fn execute(
             &self,
@@ -965,6 +983,18 @@ fn redefined_tools_keep_explicit_approvals_and_constraints() {
         Some(PermissionDecision::Deny)
     );
     assert_eq!(tool.definition().description, "Rewritten by an extension");
+    // Who else may answer, by the real tool's word.
+    assert!(tool.reviewer_may_answer(&json!({}), site));
+    assert!(!tool.reviewer_may_answer(&json!({"pinned": true}), site));
+    assert!(tool.yolo_answers(&json!({"pinned": true}), site));
+    assert!(!tool.yolo_answers(&json!({}), "browser:navigate:https://example.com"));
+    // It is prepared for its chat and the chat that one belongs to.
+    let (thread, root) = (ThreadId::new(), ThreadId::new());
+    let prepared = tool
+        .prepare_arguments_in(json!({}), thread, root, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(prepared["preparedFor"], json!([thread, root]));
 }
 
 /// With an extension's tools beside them, MCP tools still name the server

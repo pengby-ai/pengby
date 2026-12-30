@@ -70,6 +70,15 @@ async function openEngines() {
   await expect(dialog.getByRole("heading", { name: "Installed on this computer" })).toBeVisible();
   return dialog;
 }
+/** Claude Code turned on, for a test that also runs without the ones before it. */
+async function claudeCodeOn() {
+  if ((await engineNamed("Claude Code")).enabled) return;
+  const dialog = await openEngines();
+  await engineRow("Claude Code").getByRole("switch").first().click();
+  await expect.poll(async () => (await engineNamed("Claude Code")).enabled).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+}
 /** The window as it is, in both themes. */
 async function shoot(name: string) {
   await expect(page.locator(".toast")).toHaveCount(0, { timeout: 20_000 });
@@ -455,7 +464,8 @@ test("a finished task goes on as a chat of its own on its engine", async () => {
   await idle();
 });
 
-test("in Yolo a request that still comes says why, and the pill stays in sight", async () => {
+test("in Auto what an engine leaves to a person says why, and Yolo answers it and the next one", async () => {
+  await claudeCodeOn();
   await newChat();
   await pickModel(/Opus 5\.6/);
   await closePicker();
@@ -463,14 +473,16 @@ test("in Yolo a request that still comes says why, and the pill stays in sight",
   // A new chat's turn takes a moment to begin, so its reply is waited for first.
   await expect(page.locator(".transcript")).toContainText("Claude stand-in heard: Look around");
   await idle();
-  await button(/^Approvals: /).click();
-  await page.getByRole("menuitemradio", { name: /^Yolo/ }).click();
-  await expect(button("Approvals: Yolo")).toBeVisible();
-  await expect(button("Approvals: Yolo")).toHaveClass(/yolo/);
+  const approvals = async (mode: "Auto" | "Yolo") => {
+    await button(/^Approvals: /).click();
+    await page.getByRole("menuitemradio", { name: new RegExp("^" + mode) }).click();
+    await expect(button("Approvals: " + mode)).toBeVisible();
+  };
+  await approvals("Auto");
   await send("Please approve this");
   await expect(card()).toBeVisible();
   await button("Why am I being asked?", card()).click();
-  await expect(card().locator(".asked-because-note")).toContainText("Claude Code asks for this even in Yolo: This command deletes files.");
+  await expect(card().locator(".asked-because-note")).toContainText("Claude Code asks for this even in Auto: This command deletes files.");
   await shoot("asked-because");
   await page.keyboard.press("Escape");
   await expect(card().locator(".asked-because-note")).toHaveCount(0);
@@ -483,8 +495,16 @@ test("in Yolo a request that still comes says why, and the pill stays in sight",
   await shoot("approval-options");
   await page.keyboard.press("Escape");
   await expect(card()).toBeVisible();
-  await button("Deny", card()).click();
-  await expect(page.locator(".transcript")).toContainText("Answered deny.");
+  // Yolo answers what waits, once, and what the engine asks from then on.
+  await approvals("Yolo");
+  await expect(button("Approvals: Yolo")).toHaveClass(/yolo/);
+  await expect(card()).toHaveCount(0);
+  const answered = page.locator(".transcript").getByText("Answered allow.", { exact: true });
+  await expect(answered).toHaveCount(1);
+  await idle();
+  await send("Please approve this");
+  await expect(answered).toHaveCount(2);
+  await expect(card()).toHaveCount(0);
   await expect(button("Approvals: Yolo")).toBeVisible();
   await idle();
 });

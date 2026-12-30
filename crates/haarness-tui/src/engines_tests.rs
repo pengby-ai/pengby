@@ -300,7 +300,8 @@ async fn an_engines_request_names_who_asks_marks_hidden_characters_and_sends_its
         ..fixture_thread()
     };
     app.threads.push(child.clone());
-    // `--yolo` leaves what the engine leaves to a person in every mode.
+    // A server that does not say whether Yolo answers keeps what the engine
+    // leaves to a person with one.
     app.yolo = true;
     app.reduce(engine_request(child.id, app.thread.id), &client)
         .await
@@ -337,6 +338,30 @@ async fn an_engines_request_names_who_asks_marks_hidden_characters_and_sends_its
         [json!({"decision":"once","feedback":null,"optionId":"yes-1"})]
     );
     assert!(app.pending_permissions.is_empty());
+}
+
+/// `--yolo` answers an engine once where the server says so, also what the
+/// engine itself leaves to a person.
+#[tokio::test]
+async fn yolo_answers_an_engines_request_where_the_server_says_so() {
+    let (client, asked) = serving(|line, _| {
+        line.starts_with("POST /v1/permissions/ask-1")
+            .then(|| json!({}))
+    })
+    .await;
+    for answers in [false, true] {
+        let mut app = native_app();
+        app.yolo = true;
+        let mut event = engine_request(app.thread.id, app.thread.id);
+        event.payload["yoloAnswers"] = json!(answers);
+        app.reduce(event, &client).await.unwrap();
+        assert_eq!(app.pending_permissions.is_empty(), answers);
+        assert_eq!(asked.lock().unwrap().len(), usize::from(answers));
+    }
+    let line = asked.lock().unwrap()[0].0.clone();
+    let body = &asked_for(&asked, &line)[0];
+    assert_eq!(body["decision"], "once");
+    assert!(body["optionId"].is_null(), "{body}");
 }
 
 #[tokio::test]

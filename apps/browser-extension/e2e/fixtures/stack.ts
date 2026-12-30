@@ -180,7 +180,8 @@ export interface StackOptions {
   install: "command-line" | "unpacked";
 }
 
-export const ECHO_CONFIG = '[defaults]\nprovider = "echo"\nmodel = "echo-1"\n';
+/** Chats start in Review, where the test answers for each site as a person does; Auto and Yolo are set where a test is about them. */
+export const ECHO_CONFIG = '[defaults]\nprovider = "echo"\nmodel = "echo-1"\napproval_mode = "review"\n';
 
 export const test = base.extend<StackOptions & { stack: Stack }>({
   projectConfig: [ECHO_CONFIG, { option: true }],

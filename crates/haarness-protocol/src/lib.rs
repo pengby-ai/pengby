@@ -1586,11 +1586,19 @@ pub struct McpOwner {
 pub struct PendingPermissionInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_always: Option<bool>,
-    /// Only a person may answer: Auto, Yolo, `--yolo`, hooks and configured
-    /// rules never do, so clients must not answer it automatically. Its
-    /// "always" lasts for this chat only (a Chrome site approval).
+    /// Asks whatever the rules allow, until this chat's own answer (a Chrome
+    /// site, computer use): hooks and configured rules never answer it, and
+    /// a client does so by itself only for `--yolo`, where `yoloAnswers`
+    /// says so. Its "always" lasts for this chat only.
     #[serde(default)]
     pub explicit: bool,
+    /// Whether Yolo approves this request, and so whether a `--yolo` client
+    /// answers it once: true for everything but a request about where Pengby
+    /// keeps sign-ins and, in a published chat, one that always asks. This
+    /// server always says; an older one sends none, and a client then goes
+    /// by `allowAlways`, `hookAsked` and `explicit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yolo_answers: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository_scope: Option<String>,
     pub permission_id: String,
@@ -1643,7 +1651,8 @@ pub struct PendingPermissionInfo {
     /// answer it once, as any ask a person configured. Never set on a request
     /// that always asks (a read of where sign-ins are kept, a Cloud action
     /// that spends money), even when a hook asked too: `hookReason` still
-    /// says so there. Older servers send none.
+    /// says so there, and `yoloAnswers` whether Yolo answers it. Older
+    /// servers send none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hook_asked: bool,
     /// Why a hook asked about the call, as it said (its
@@ -1655,8 +1664,8 @@ pub struct PendingPermissionInfo {
     /// agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_name: Option<String>,
-    /// Why a person is asked although the chat is in Auto or Yolo, in a
-    /// sentence the card can show.
+    /// Why the engine leaves this to a person although the chat is in Auto,
+    /// in a sentence the card can show. Yolo approves it all the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub override_reason: Option<String>,
     /// The answers the engine offers, with its own labels. Empty when the

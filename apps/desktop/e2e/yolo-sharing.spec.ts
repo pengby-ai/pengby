@@ -278,6 +278,9 @@ test("a shared chat waits too, and its dialog has the way on", async () => {
 });
 
 test("the notice reads well in French and Arabic, and in a narrow window", async () => {
+  // The control still catches up with the Review picked just before: its late
+  // answer would close the notice again.
+  await expect(control()).toHaveClass(/\bon\b/, { timeout: 40000 });
   await approvals("yolo");
   await expect(control()).toHaveClass(/\bblocked\b/, { timeout: 20000 });
   for (const language of ["fr", "ar"]) {

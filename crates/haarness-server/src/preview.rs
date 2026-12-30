@@ -453,6 +453,7 @@ mod tests {
                     turn_id: haarness_protocol::TurnId::new(),
                     workspace: workspace.clone(),
                     authorized_external_paths: Vec::new(),
+                    yolo: false,
                     cancel: tokio_util::sync::CancellationToken::new(),
                     invoker: None,
                 },
@@ -486,6 +487,7 @@ mod tests {
             turn_id: haarness_protocol::TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: tokio_util::sync::CancellationToken::new(),
             invoker: None,
         };
@@ -540,6 +542,7 @@ mod tests {
             turn_id: haarness_protocol::TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: tokio_util::sync::CancellationToken::new(),
             invoker: None,
         };

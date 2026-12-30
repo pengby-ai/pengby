@@ -7795,6 +7795,7 @@ mod tests {
             turn_id: TurnId::new(),
             workspace: workspace.to_path_buf(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         }
@@ -8624,6 +8625,7 @@ mod tests {
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -8743,6 +8745,7 @@ mod tests {
             turn_id: TurnId::new(),
             workspace: workspace.to_path_buf(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -9112,6 +9115,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -9162,6 +9166,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: vec![real.join("w/notes.md")],
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -9530,6 +9535,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -9644,6 +9650,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -9701,6 +9708,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -10011,6 +10019,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -10406,6 +10415,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -11140,6 +11150,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -11173,6 +11184,7 @@ export default workflow({
                 &workspace,
                 &target.to_string_lossy(),
             )],
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -11222,6 +11234,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -11282,6 +11295,7 @@ export default workflow({
                 turn_id: TurnId::new(),
                 workspace: workspace.clone(),
                 authorized_external_paths: Vec::new(),
+                yolo: false,
                 cancel: CancellationToken::new(),
                 invoker: None,
             };
@@ -11444,6 +11458,7 @@ export default workflow({
                 turn_id: TurnId::new(),
                 workspace: workspace.clone(),
                 authorized_external_paths: Vec::new(),
+                yolo: false,
                 cancel: CancellationToken::new(),
                 invoker: None,
             };
@@ -11682,6 +11697,7 @@ export default workflow({
                     turn_id: TurnId::new(),
                     workspace: workspace.clone(),
                     authorized_external_paths: Vec::new(),
+                    yolo: false,
                     cancel: CancellationToken::new(),
                     invoker: None,
                 },
@@ -13740,6 +13756,7 @@ mod webfetch_tests {
             turn_id: TurnId::new(),
             workspace: workspace.to_path_buf(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         }
@@ -13824,6 +13841,7 @@ mod webfetch_tests {
                     turn_id: TurnId::new(),
                     workspace,
                     authorized_external_paths: Vec::new(),
+                    yolo: false,
                     cancel: CancellationToken::new(),
                     invoker: None,
                 },

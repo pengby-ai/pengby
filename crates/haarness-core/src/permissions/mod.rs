@@ -37,9 +37,15 @@ pub struct Evaluation {
     pub decision: PermissionDecision,
     pub matched: Option<String>,
     /// The ask is about one of Pengby's own configuration files (see
-    /// [`is_config_path`]): only a person answers it, never Auto, a
-    /// `--yolo` or scheduled run, or a hook, and it offers no "always".
+    /// [`is_config_path`]), where it keeps sign-ins, or a command line it
+    /// could not read whole: Auto, a scheduled run and hooks never answer
+    /// it, and it offers no "always". Yolo does, unless it is about sign-ins
+    /// ([`Self::credential_store`]).
     pub protected: bool,
+    /// The ask is, or may be, about a file where Pengby keeps sign-ins (see
+    /// [`is_credential_store_path`]): a person answers it in every mode,
+    /// Yolo included. Always [`Self::protected`] too.
+    pub credential_store: bool,
     /// A rule someone configured decided (a person's, a project's or an
     /// agent's), not one of Pengby's defaults: Auto's reviewer leaves a
     /// configured ask about something narrower than a whole tool to a person.
@@ -170,6 +176,34 @@ pub fn is_credential_store_path(path: &Path) -> bool {
 pub(crate) fn may_name_credential_store(value: &str) -> bool {
     let stores = CREDENTIAL_STORES.read();
     !stores.is_empty() && names_a_store(&stores, Path::new(value))
+}
+
+/// Whether the text of a command line, quotes and backslashes aside, holds
+/// the name of a file or folder where Pengby keeps sign-ins. Only for a line
+/// Pengby could not read whole, whose paths nobody placed: a project's own
+/// `auth.json` counts too there, and a person looks at it.
+pub(crate) fn text_names_credential_store(text: &str) -> bool {
+    let stores = CREDENTIAL_STORES.read();
+    if stores.is_empty() {
+        return false;
+    }
+    let text: String = text
+        .chars()
+        .filter(|character| !matches!(character, '\'' | '"' | '\\'))
+        .collect::<String>()
+        .to_lowercase();
+    stores.iter().any(|(store, kind)| {
+        let Some(name) = store.file_name() else {
+            return false;
+        };
+        let name = file_name_key(&name.to_string_lossy());
+        // The copy written while saving `auth.json` is `auth.tmp-…`.
+        let copy = name
+            .rsplit_once('.')
+            .filter(|_| *kind != Store::Folder)
+            .map(|(stem, _)| format!("{stem}.tmp-"));
+        text.contains(&name) || copy.is_some_and(|copy| text.contains(&copy))
+    })
 }
 
 /// Whether `candidate`'s names are those of a store: its file name is a
@@ -913,6 +947,7 @@ impl PermissionEngine {
                     decision: PermissionDecision::Deny,
                     matched: Some(ceiling.pattern.clone()),
                     protected: false,
+                    credential_store: false,
                     configured: true,
                 };
             }
@@ -926,12 +961,13 @@ impl PermissionEngine {
                 decision: PermissionDecision::Deny,
                 matched: Some(self.floor[at].pattern.clone()),
                 protected: false,
+                credential_store: false,
                 configured: at >= self.floor_builtin,
             };
         }
         // A read or a change of a file where Pengby keeps sign-ins asks a
         // person every time unless a deny refuses it: no rule, Always
-        // answer, Auto, `--yolo` or hook answers it.
+        // answer, Auto, Yolo or hook answers it.
         if let Some((permission, target)) = operation
             .split_once(':')
             .filter(|(permission, _)| matches!(*permission, "read" | "edit"))
@@ -947,6 +983,7 @@ impl PermissionEngine {
                     decision: PermissionDecision::Deny,
                     matched: Some(rule.pattern.clone()),
                     protected: false,
+                    credential_store: false,
                     configured: true,
                 };
             }
@@ -961,6 +998,7 @@ impl PermissionEngine {
                     .into(),
                 ),
                 protected: true,
+                credential_store: true,
                 configured: false,
             };
         }
@@ -1040,6 +1078,7 @@ impl PermissionEngine {
                     decision: PermissionDecision::Deny,
                     matched: Some(rule.pattern.clone()),
                     protected: false,
+                    credential_store: false,
                     configured: true,
                 };
             }
@@ -1061,6 +1100,7 @@ impl PermissionEngine {
                     opener.map_or_else(|| CONFIG_EDIT_RULE.into(), |rule| rule.pattern.clone()),
                 ),
                 protected: opener.is_none(),
+                credential_store: false,
                 configured: opener.is_some(),
             };
         }
@@ -1073,6 +1113,7 @@ impl PermissionEngine {
             decision: matched.map_or(unmatched, |rule| rule.decision),
             matched: matched.map(|rule| rule.pattern.clone()),
             protected: false,
+            credential_store: false,
             configured: from_rules && configured_at.is_some_and(|index| index >= self.builtin),
         }
     }
@@ -3526,6 +3567,8 @@ mod tests {
             let evaluation = engine.evaluate_detailed(&operation);
             assert_eq!(evaluation.decision, PermissionDecision::Ask, "{operation}");
             assert!(evaluation.protected, "{operation}");
+            // Yolo may answer it, unlike a sign-in.
+            assert!(!evaluation.credential_store, "{operation}");
             assert_eq!(evaluation.matched.as_deref(), Some(CONFIG_EDIT_RULE));
         }
         let beside = format!("edit:{}-other/notes.txt", base.display());
@@ -3605,6 +3648,7 @@ mod tests {
             let evaluation = engine.evaluate_detailed(&operation);
             assert_eq!(evaluation.decision, Ask, "{operation}");
             assert!(evaluation.protected, "{operation}");
+            assert!(evaluation.credential_store, "{operation}");
             assert_eq!(evaluation.matched.as_deref(), Some(CREDENTIAL_READ_RULE));
         }
         assert_eq!(engine.evaluate("read:auth.json"), Allow);
@@ -3617,13 +3661,41 @@ mod tests {
             let evaluation = engine.evaluate_detailed(&operation);
             assert_eq!(evaluation.decision, Ask, "{operation}");
             assert!(evaluation.protected, "{operation}");
+            assert!(evaluation.credential_store, "{operation}");
             assert_eq!(evaluation.matched.as_deref(), Some(CREDENTIAL_EDIT_RULE));
         }
         assert_eq!(engine.evaluate("edit:auth.json"), Allow);
         // A deny still refuses it.
         engine.add_rule(rule("read:*auth.json", Deny));
-        assert_eq!(engine.evaluate(&format!("read:{}", store.display())), Deny);
+        let denied = engine.evaluate_detailed(&format!("read:{}", store.display()));
+        assert_eq!(denied.decision, Deny);
+        assert!(!denied.credential_store);
         std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    /// The text of a line nobody could read whole, by the names in it.
+    #[test]
+    fn the_text_of_a_line_gives_away_a_sign_in_store_it_names() {
+        let root = std::env::temp_dir().join(format!("haarness-named-{}", uuid::Uuid::now_v7()));
+        record_credential_store(root.join("unread-keys.json"), false);
+        record_credential_store(root.join("unread-logins"), true);
+        for text in [
+            "nice cat ~/data/unread-keys.json",
+            "cat ~/data/UNREAD-KEYS.JSON.lock",
+            "cat ~/data/unread-keys.tmp-41-x2Yz",
+            "cat ~/data/un'read'-\\k\"eys\".json",
+            "tar c ~/data/unread-logins",
+        ] {
+            assert!(text_names_credential_store(text), "{text}");
+        }
+        for text in [
+            "",
+            "cat keys.json",
+            "cat unread-keys.toml",
+            "echo unread keys json",
+        ] {
+            assert!(!text_names_credential_store(text), "{text}");
+        }
     }
 
     #[test]
@@ -3632,6 +3704,8 @@ mod tests {
             let evaluation = engine.evaluate_detailed(operation);
             assert_eq!(evaluation.decision, PermissionDecision::Ask, "{operation}");
             assert!(evaluation.protected, "{operation}");
+            // Yolo may answer it, unlike a sign-in.
+            assert!(!evaluation.credential_store, "{operation}");
             assert_eq!(evaluation.matched.as_deref(), Some(CONFIG_EDIT_RULE));
         };
         let mut engine = PermissionEngine::build_defaults();

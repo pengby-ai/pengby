@@ -5047,6 +5047,7 @@ mod tests {
             turn_id: haarness_protocol::TurnId::new(),
             workspace: root.join("project"),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: tokio_util::sync::CancellationToken::new(),
             invoker: None,
         };

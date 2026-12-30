@@ -303,7 +303,9 @@ configuration. The environment opt-out `PENGBY_DISABLE_PROJECT_CONFIG=1`
 also applies. Legacy `trustProject: false` / `trust_project=False` remain
 explicit opt-outs; omitted values use the new default. The legacy server
 info field `projectTrusted` reports whether project configuration is enabled.
-Automatic approval remains controlled separately by `yolo`.
+Automatic approval remains controlled separately by `yolo`, which approves every
+request but one about Pengby's own sign-in files; a pending permission's
+`yoloAnswers` says which it answers.
 
 ## Errors
 

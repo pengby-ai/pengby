@@ -204,9 +204,8 @@ impl App {
     }
 
     /// `--yolo`: answer a request in the conversation this TUI shows once,
-    /// as `pengby run --yolo` does for its run. A request that must ask
-    /// every time (no Always choice) and Chrome site access (`explicit`) still
-    /// get their card.
+    /// as `pengby run --yolo` does for its run. What Yolo does not answer,
+    /// as the server says (`yoloAnswers`), still gets its card.
     async fn yolo_permission(&mut self, id: &str, eligible: bool, client: &ApiClient) -> bool {
         if !self.yolo || !eligible {
             return false;
@@ -247,9 +246,8 @@ impl App {
         let mut pending = Vec::new();
         let mut waiting = Vec::new();
         for request in requests {
-            // Chrome site access always waits for a person, whatever this
-            // client's yolo or Auto says. So does what an engine leaves to
-            // a person in every mode.
+            // This client's own Auto leaves Chrome site access, and what an
+            // engine leaves to a person, to one.
             let answerable = !request.explicit
                 && request.override_reason.is_none()
                 && !matches!(request.permission.as_str(), "instruction_import");
@@ -257,9 +255,12 @@ impl App {
             // much this one request matters.
             let eligible = answerable
                 && (request.allow_always != Some(false) || request.engine_name.is_some());
-            // What a hook asked about offers no Always, yet nothing in it
-            // waits for a person alone: --yolo answers it once.
-            let yolo_eligible = (eligible || request.hook_asked) && answerable;
+            // The server says what --yolo answers. An older one does not:
+            // there, what a hook asked about offers no Always, yet nothing
+            // in it waits for a person alone.
+            let yolo_eligible = request
+                .yolo_answers
+                .unwrap_or((eligible || request.hook_asked) && answerable);
             let in_conversation = request.root_thread_id == Some(self.root_thread_id)
                 || request.thread_id == self.thread.id;
             if in_conversation
@@ -394,8 +395,11 @@ impl App {
             let eligible = answerable
                 && (event.payload["allowAlways"] != false
                     || event.payload["engineName"].is_string());
-            // As above: --yolo answers once what a hook asked about.
-            let yolo_eligible = eligible || (answerable && event.payload["hookAsked"] == true);
+            // As above: the server says what --yolo answers, and an older
+            // one's flags do otherwise.
+            let yolo_eligible = event.payload["yoloAnswers"]
+                .as_bool()
+                .unwrap_or(eligible || (answerable && event.payload["hookAsked"] == true));
             let in_conversation = event.thread_id == Some(self.thread.id)
                 || event.root_thread_id == Some(self.root_thread_id);
             if in_conversation && self.yolo_permission(id, yolo_eligible, client).await {
@@ -701,6 +705,7 @@ impl App {
                         self.pending_permissions.push(PendingPermissionInfo {
                             allow_always: event.payload["allowAlways"].as_bool(),
                             explicit: event.payload["explicit"].as_bool().unwrap_or(false),
+                            yolo_answers: event.payload["yoloAnswers"].as_bool(),
                             repository_scope: event.payload["repositoryScope"]
                                 .as_str()
                                 .map(str::to_owned),

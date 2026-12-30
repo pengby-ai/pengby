@@ -130,9 +130,9 @@ write-only environment secrets.
 Actions that start billable compute, submit remote work, or replace or delete Cloud resources ask
 for approval each time: `cloud_workspace` create/start/ask/update/save_agent/delete,
 `cloud_chat` ask, `cloud_agent_manage` create/update/delete and `cloud_schedule`
-create/update/resume/run/delete. The permissive default profile, an allow rule, `--yolo`, Auto
+create/update/resume/run/delete. The permissive default profile, an allow rule, Auto
 approvals and a `PermissionRequest`/`PreToolUse` hook cannot skip that prompt, and it offers no
-**Always** choice. A deny rule such as `cloud_workspace:delete:*` still refuses the action
+**Always** choice. A chat in Yolo and `--yolo` approve each one once. A deny rule such as `cloud_workspace:delete:*` still refuses the action
 without prompting.
 
 Reads (`list`, `get`, `messages`, `wait`, `history`, `models`, `ssh_public_key`) and actions that

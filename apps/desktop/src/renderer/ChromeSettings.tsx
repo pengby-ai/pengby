@@ -282,7 +282,7 @@ export function ChromeSettingsSection(props: {
       </Show>
       <Row
         title="Chrome"
-        description="Agents can use your own Chrome — with your sign-ins — through the Pengby for Chrome extension. Each new site asks first."
+        description="Agents can use your own Chrome — with your sign-ins — through the Pengby for Chrome extension. Each chat's approval mode decides whether a new site asks you first."
       >
         <span
           class="chrome-status"

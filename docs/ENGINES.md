@@ -132,8 +132,10 @@ answer that it runs Pengby's own agent only.
 - **Steer and Queue.** Queue works on every engine. Steer joins the running turn where the engine
   can take a message in (`steer`); elsewhere the message waits and becomes the next turn.
 - **Approvals.** What the engine asks becomes an ordinary Pengby request, with `engineName`, the
-  engine's own answers in `options`, and `overrideReason` when it asks although the chat is in Auto
-  or Yolo. A reply can name the answer with `optionId`; clients that only send `decision` still work.
+  engine's own answers in `options`, and `overrideReason` when the engine leaves the request to a person,
+  such as an escalation out of its sandbox. In Review and Auto a person answers that; Yolo approves
+  it once, as it does everything the engine asks except a request about Pengby's own sign-in files.
+  A reply can name the answer with `optionId`; clients that only send `decision` still work.
   Your deny rules, and your ask rules for particular files or commands, hold for everything the
   engine asks about.
 - **What an engine does not ask, Pengby cannot decide.** Its own settings come first: Antigravity

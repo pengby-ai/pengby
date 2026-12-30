@@ -8046,8 +8046,12 @@ impl AgentRuntime {
         let mut pending_plans = Vec::new();
         // Plans nothing asked about, for the card a hook's ask shows.
         let mut quiet = Vec::new();
-        // Asks only a person answers (a configuration file edit).
+        // Asks no rule, hook, reviewer or unattended run answers (a
+        // configuration file edit, a line Pengby could not read whole).
         let mut protected = HashSet::new();
+        // Those about where Pengby keeps sign-ins, which Yolo leaves to a
+        // person too.
+        let mut credentials = HashSet::new();
         // Asks a person configured about something narrower than a whole
         // tool: in Auto they go to a person, not to the reviewer.
         let mut personal = HashSet::new();
@@ -8107,6 +8111,9 @@ impl AgentRuntime {
                             constraint == Some(PermissionDecision::Ask),
                         );
                         causes.insert(operation.clone(), (cause, evaluation.matched));
+                        if evaluation.credential_store {
+                            credentials.insert(operation.clone());
+                        }
                         if evaluation.protected {
                             protected.insert(operation);
                         }
@@ -8153,14 +8160,23 @@ impl AgentRuntime {
             let explicit = !explicit_operations.is_empty();
             let operation = plan.describe(asked);
             let why = AskWhy::of(&plan, &causes);
-            let yolo_answers = yolo_may_answer(Some(tool.as_ref()), &arguments, &plan, &protected);
-            // As for model calls, a `--yolo` run approves computer use once;
-            // a schedule's run only in a chat set to Yolo.
+            let yolo_answers = yolo_may_answer(
+                Some(tool.as_ref()),
+                &arguments,
+                &plan,
+                &credentials,
+                forced || explicit,
+                crate::shared_chats::contains(thread_id, root),
+            );
+            // As for model calls, a `--yolo` run approves once what asks
+            // every time (a Chrome site, computer use, a configuration
+            // edit); a schedule's run only in a chat set to Yolo.
             let yolo_chat = stance.unattended && yolo_answers && {
                 let _gate = self.approval_modes.gate.lock().await;
                 self.approval_modes.mode(thread_id).await == ApprovalMode::Yolo
             };
-            if yolo_answers && stance.auto_approve && (!stance.unattended || yolo_chat) {
+            let automatic = components.config.auto_approve || stance.auto_approve;
+            if yolo_answers && (automatic && !stance.unattended || yolo_chat) {
                 tracing::info!(
                     thread = %thread_id,
                     operation = ?operation_for_log(&operation),
@@ -8180,10 +8196,11 @@ impl AgentRuntime {
                 });
                 break;
             }
-            // A workflow's own tool calls follow the turn that started it: a
-            // schedule, `run --yolo`, ACP or a `--yolo` terminal UI approves
-            // them once, as it does its agents' requests.
-            if !forced && !explicit && stance.auto_approve {
+            // A workflow's own tool calls follow the server's `--yolo` and
+            // the turn that started it: a schedule, `run --yolo`, ACP or a
+            // `--yolo` terminal UI approves them once, as it does its agents'
+            // requests.
+            if !forced && !explicit && automatic {
                 tracing::info!(
                     thread = %thread_id,
                     operation = ?operation_for_log(&operation),
@@ -8215,9 +8232,10 @@ impl AgentRuntime {
                     .iter()
                     .any(|pattern| personal.contains(&plan.operation(pattern)));
             // What only a person answers stays theirs, apart from what
-            // Auto's reviewer may answer while it is on (computer use, see
-            // `Tool::reviewer_may_answer`), and never in a published chat,
-            // whose viewers could set its mode and write what it reads.
+            // Auto's reviewer may answer while it is on (Chrome sites and
+            // computer use, see `Tool::reviewer_may_answer`), and never in a
+            // published chat, whose viewers could set its mode and write
+            // what it reads.
             let person_answers_only = forced
                 || (explicit
                     && !(review_on
@@ -8285,8 +8303,8 @@ impl AgentRuntime {
             }
             let approval_gate = self.approval_modes.gate.lock().await;
             let chat_mode = self.approval_modes.mode(thread_id).await;
-            // What only a person answers stays with them, apart from computer
-            // use in a chat in Yolo.
+            // What only a person answers stays with them, apart from what
+            // Yolo answers in a chat in Yolo.
             let mode = if person_answers_only && !(yolo_answers && chat_mode == ApprovalMode::Yolo)
             {
                 ApprovalMode::Review
@@ -8354,6 +8372,7 @@ impl AgentRuntime {
                     reviewer: reviewer.clone(),
                     review_abort: review_now.then(CancellationToken::new),
                     own_call: !agent_work,
+                    yolo_answers,
                     hook_asked: hook_asks,
                     hook_reason: hook_reason.clone(),
                     engine: None,
@@ -8450,6 +8469,7 @@ impl AgentRuntime {
                     "repositoryScope": self.repository_approvals.as_ref().map(|store| store.identity()),
                     "allowAlways": !forced && (explicit || !hook_asks),
                     "explicit": explicit,
+                    "yoloAnswers": yolo_answers,
                     "operation": operation,
                     "detail": card,
                     "script": script,
@@ -8593,6 +8613,8 @@ impl AgentRuntime {
             }
             Arc::new(DirectRules(rules)) as Arc<dyn crate::ToolInvoker>
         });
+        let yolo = (components.config.auto_approve || stance.auto_approve) && !stance.unattended
+            || self.approval_modes.mode(thread_id).await == ApprovalMode::Yolo;
         let (mut output, is_error) = match allowed {
             Ok(()) => {
                 match tool
@@ -8604,6 +8626,7 @@ impl AgentRuntime {
                             turn_id: TurnId::new(),
                             workspace: workspace.clone(),
                             authorized_external_paths,
+                            yolo: yolo && !crate::shared_chats::contains(thread_id, root),
                             cancel: cancel.clone(),
                             invoker,
                         },
@@ -8923,8 +8946,8 @@ impl AgentRuntime {
     /// Change a chat's approval mode for every client. Turning Auto on also
     /// approves, once, the eligible requests already waiting in that chat and
     /// in the agents that follow its setting (with the reviewer on, it
-    /// reviews them); turning Yolo on approves every one of them a `--yolo`
-    /// turn would, once.
+    /// reviews them, Chrome sites and computer use it may answer included);
+    /// turning Yolo on approves, once, every one of them Yolo answers.
     pub async fn set_approval_mode(
         &self,
         id: ThreadId,
@@ -8958,16 +8981,18 @@ impl AgentRuntime {
         let mut reviews_started = 0;
         let review_on = self.components().config.auto_review.enabled;
         if info.mode == ApprovalMode::Yolo {
-            // Whatever a `--yolo` turn approves: shown or not, left to a
-            // person by the reviewer or being reviewed now (its review ends
-            // with the approval). Only what a person alone answers stays.
+            // Whatever Yolo would have approved had it been on: shown or
+            // not, left to a person by the reviewer or being reviewed now
+            // (its review ends with the approval), Chrome sites, computer use
+            // and an engine's requests included. Only a request about where
+            // Pengby keeps sign-ins stays.
             let waiting: Vec<String> = self
                 .permissions
                 .iter()
                 .filter(|entry| {
-                    !entry.value().forced
-                        && entry.value().explicit_operations.is_empty()
+                    entry.value().yolo_answers
                         && yolo.contains(&entry.value().thread_id)
+                        && !entry.value().stays_with_owner()
                 })
                 .map(|entry| entry.key().clone())
                 .collect();
@@ -8983,14 +9008,21 @@ impl AgentRuntime {
             }
         }
         if info.mode == ApprovalMode::Auto {
+            // What always asks is only ever reviewed here, and only where
+            // the reviewer may answer it (a Chrome site, computer use): with
+            // the reviewer off it waits for a person.
             let waiting: Vec<String> = self
                 .permissions
                 .iter()
                 .filter(|entry| {
-                    entry.value().announced
-                        && !entry.value().forced
-                        && entry.value().explicit_operations.is_empty()
-                        && auto.contains(&entry.value().thread_id)
+                    let entry = entry.value();
+                    entry.announced
+                        && auto.contains(&entry.thread_id)
+                        && (!entry.always_asks()
+                            || review_on
+                                && !entry.own_call
+                                && entry.reviewer.is_some()
+                                && !entry.stays_with_owner())
                 })
                 .map(|entry| entry.key().clone())
                 .collect();
@@ -11013,8 +11045,10 @@ struct StatusState {
 struct PendingPermission {
     repository_scope: Option<String>,
     forced: bool,
-    /// The asked operations only a person may answer (Chrome sites). Auto,
-    /// `--yolo` and hooks never release them, and "always" covers this chat.
+    /// The asked operations a person answers (Chrome sites, computer use).
+    /// Rules and hooks never release them; Auto's reviewer may where
+    /// `reviewer` is set, Yolo where `yolo_answers` says so, and "always"
+    /// covers this chat.
     explicit_operations: Vec<String>,
     operation: String,
     /// Permission category (bash, edit, external_directory, …).
@@ -11058,6 +11092,9 @@ struct PendingPermission {
     /// A person's own call (`!`, a client's tool call), which Auto approves
     /// once without a review: turning Auto on releases it.
     own_call: bool,
+    /// Yolo approves it (see [`yolo_may_answer`]): switching the chat to
+    /// Yolo releases it, and a `--yolo` client is told it may answer.
+    yolo_answers: bool,
     /// A `PreToolUse` hook asked about the call. The hook asks again next
     /// time, so the request offers no Always (an Always answer is taken as
     /// once; a Chrome site's still lasts for this chat) and no other
@@ -11737,6 +11774,7 @@ impl PendingPermission {
             repository_scope: self.repository_scope.clone(),
             allow_always: (!self.offers_always()).then_some(false),
             explicit: !self.explicit_operations.is_empty(),
+            yolo_answers: Some(self.yolo_answers),
             operation: self.operation.clone(),
             permission: self.permission.clone(),
             patterns: self.patterns.clone(),
@@ -11769,6 +11807,18 @@ impl PendingPermission {
                 .as_ref()
                 .and_then(|ask| ask.subagent_title.clone()),
         }
+    }
+
+    /// Whether it asks whatever the rules allow: every time, or until this
+    /// chat's own answer.
+    fn always_asks(&self) -> bool {
+        self.forced || !self.explicit_operations.is_empty()
+    }
+
+    /// Whether only the owner answers it because the chat was published
+    /// after it asked (see [`yolo_may_answer`]).
+    fn stays_with_owner(&self) -> bool {
+        self.always_asks() && crate::shared_chats::contains(self.thread_id, self.root_thread_id)
     }
 
     /// Whether the request offers Always: not one that asks every time, nor
@@ -16353,8 +16403,12 @@ impl RunnerTask {
         let mut pending_plans = Vec::new();
         // Plans nothing asked about, for the card a hook's ask shows.
         let mut quiet = Vec::new();
-        // Asks only a person answers (a configuration file edit).
+        // Asks no rule, hook, reviewer or unattended run answers (a
+        // configuration file edit, a line Pengby could not read whole).
         let mut protected = HashSet::new();
+        // Those about where Pengby keeps sign-ins, which Yolo leaves to a
+        // person too.
+        let mut credentials = HashSet::new();
         // Asks a person configured about something narrower than a whole
         // tool: in Auto they go to a person, not to the reviewer.
         let mut personal = HashSet::new();
@@ -16406,6 +16460,9 @@ impl RunnerTask {
                                     && self.skill_engine().evaluate(&plan.operation(pattern))
                                         == PermissionDecision::Allow)) => {}
                     PermissionDecision::Ask => {
+                        if evaluation.credential_store {
+                            credentials.insert(plan.operation(pattern));
+                        }
                         if evaluation.protected {
                             protected.insert(plan.operation(pattern));
                         }
@@ -16466,7 +16523,14 @@ impl RunnerTask {
                     .patterns
                     .iter()
                     .any(|pattern| personal.contains(&plan.operation(pattern)));
-            let yolo_answers = yolo_may_answer(tool.as_deref(), &arguments, &plan, &protected);
+            let yolo_answers = yolo_may_answer(
+                tool.as_deref(),
+                &arguments,
+                &plan,
+                &credentials,
+                forced || !explicit.is_empty(),
+                crate::shared_chats::contains(self.thread.id, self.root_thread_id),
+            );
             let resolution = self
                 .ask_permission(
                     agent,
@@ -16614,6 +16678,7 @@ impl RunnerTask {
                 .map_err(|error| CoreError::Storage(error.to_string()))
         } else {
             let tool = tool.expect("non-internal tool resolved above");
+            let yolo = self.in_yolo().await;
             let running = tool.execute(
                 executed,
                 ToolContext {
@@ -16622,6 +16687,7 @@ impl RunnerTask {
                     turn_id: self.turn.id,
                     workspace: self.workspace.clone(),
                     authorized_external_paths,
+                    yolo,
                     cancel: self.cancel.clone(),
                     invoker: Some(Arc::new(TurnToolInvoker {
                         runner: Arc::clone(self),
@@ -16850,11 +16916,24 @@ impl RunnerTask {
         }
     }
 
+    /// Whether Yolo answers what this turn asks, for the tools that hold a
+    /// policy of their own ([`crate::ToolContext::yolo`]): its chat is in
+    /// Yolo, or a person started the turn or the server with `--yolo`. A
+    /// schedule's own approval does not count, and in a published chat
+    /// nothing does (see [`yolo_may_answer`]).
+    async fn in_yolo(&self) -> bool {
+        if crate::shared_chats::contains(self.thread.id, self.root_thread_id) {
+            return false;
+        }
+        (self.config.auto_approve || self.request.auto_approve) && !self.unattended
+            || self.approval_modes.mode(self.thread.id).await == ApprovalMode::Yolo
+    }
+
     /// `reviewable`: Auto's reviewer may answer it (no asked pattern is one
     /// a person configured an ask for). `tool`: the tool and call that raise
     /// it.
     /// `asks`: whether the request asks every time, whether Yolo answers
-    /// it all the same (see [`crate::Tool::yolo_answers`]), and whether
+    /// it (see [`yolo_may_answer`]), and whether
     /// anyone may be asked: when not, only Yolo (or `--yolo`) and the
     /// `PermissionRequest` hooks answer, and what would go to Auto's
     /// reviewer or a card comes back [`AnsweredBy::NotAsked`]; and whether a
@@ -16887,9 +16966,10 @@ impl RunnerTask {
         };
         let remembered = plan.remembered_rules();
         // Yolo is yes to everything: a `--yolo` turn or a chat in Yolo
-        // approves computer use once too, also where it asks every time. Read
+        // approves once what asks every time or asks a person too (a Chrome
+        // site, computer use, a Cloud action, a configuration edit). Read
         // under the gate, as below.
-        if yolo_answers {
+        if yolo_answers && (forced || explicit) {
             // A run nobody watches (a schedule) approves it only in a chat
             // set to Yolo: its own approval does not stretch that far.
             let automatic =
@@ -17033,9 +17113,9 @@ impl RunnerTask {
         };
         let review_on = self.config.auto_review.enabled;
         // What only a person answers stays theirs, apart from what Auto's
-        // reviewer may answer while it is on (computer use, see
-        // `Tool::reviewer_may_answer`), and never in a published chat, whose
-        // viewers could set its mode and write what it reads.
+        // reviewer may answer while it is on (Chrome sites and computer use,
+        // see `Tool::reviewer_may_answer`), and never in a published chat,
+        // whose viewers could set its mode and write what it reads.
         let person_answers_only = forced
             || (explicit
                 && !(review_on
@@ -17066,10 +17146,13 @@ impl RunnerTask {
         let reviewer = (!person_answers_only && reviewable && review_on)
             .then(|| Arc::new(self.reviewer(plan, detail, tool)));
         let approval_gate = self.approval_modes.gate.lock().await;
-        let mode = if person_answers_only {
+        let chat_mode = self.approval_modes.mode(self.thread.id).await;
+        // Yolo may have come on since the check above: the change released
+        // what waited then, and this request was not among it yet.
+        let mode = if person_answers_only && !(yolo_answers && chat_mode == ApprovalMode::Yolo) {
             ApprovalMode::Review
         } else {
-            self.approval_modes.mode(self.thread.id).await
+            chat_mode
         };
         let auto = mode == ApprovalMode::Auto;
         let review_now = auto && reviewer.is_some();
@@ -17153,6 +17236,7 @@ impl RunnerTask {
                     reviewer: reviewer.clone(),
                     review_abort: review_now.then(CancellationToken::new),
                     own_call: false,
+                    yolo_answers,
                     hook_asked,
                     hook_reason: hook_reason.map(str::to_owned),
                     engine: None,
@@ -17238,6 +17322,7 @@ impl RunnerTask {
                     "repositoryScope": self.repository_approvals.as_ref().map(|store| store.identity()),
                     "allowAlways": !forced && (explicit || !hook_asked),
                     "explicit": explicit,
+                    "yoloAnswers": yolo_answers,
                     "operation": operation,
                     "detail": detail,
                     "script": script,
@@ -20879,6 +20964,10 @@ struct ShellReadings {
     /// The line names a file where Pengby keeps sign-ins (a literal path
     /// a command is given, or a redirect): see [`AskPlan::evaluate`].
     credentials: bool,
+    /// The line could not be read whole and its text holds the name of a
+    /// place Pengby keeps sign-ins, so what was not read may open one: Yolo
+    /// leaves it to a person, where it approves any other such line.
+    unread_credentials: bool,
     /// The secret files (`.env`) the line reads, each once: see
     /// [`AskPlan::evaluate`].
     secrets: Vec<PathBuf>,
@@ -20892,7 +20981,7 @@ struct ShellReadings {
 }
 
 impl ShellReadings {
-    fn new(analysis: &crate::permissions::bash::BashAnalysis) -> Self {
+    fn new(analysis: &crate::permissions::bash::BashAnalysis, command: &str) -> Self {
         let mut sources: HashMap<String, Vec<usize>> = HashMap::new();
         let mut always = HashMap::new();
         for derived in &analysis.derived {
@@ -20931,6 +21020,9 @@ impl ShellReadings {
             credentials: analysis.paths.iter().any(|named| {
                 named.file && crate::permissions::is_credential_store_path(&named.path)
             }),
+            unread_credentials: (analysis.unreadable
+                || analysis.written.iter().any(|written| written.incomplete))
+                && crate::permissions::text_names_credential_store(command),
             secrets: Vec::new(),
             exact: HashMap::new(),
             exact_all: std::collections::BTreeSet::new(),
@@ -21098,6 +21190,7 @@ impl AskPlan {
         if tools.decision == PermissionDecision::Ask && tools.configured {
             crate::permissions::Evaluation {
                 protected: false,
+                credential_store: false,
                 ..tools
             }
         } else {
@@ -21123,6 +21216,7 @@ impl AskPlan {
             return crate::permissions::Evaluation {
                 decision: PermissionDecision::Allow,
                 protected: false,
+                credential_store: false,
                 ..evaluation
             };
         }
@@ -21157,8 +21251,8 @@ impl AskPlan {
         let evaluation = engine.evaluate_detailed(&operation);
         // A line too large to read, judged by its first command: no allow,
         // remembered answer or Always settles it, since what it runs is
-        // unknown. Any bash deny refuses it; otherwise only a person
-        // answers, every time.
+        // unknown. Any bash deny refuses it; otherwise a person answers,
+        // every time, or Yolo does, unless the line may open the sign-ins.
         if shell.unreadable
             && evaluation.decision != PermissionDecision::Deny
             && shell.index.get(pattern) == Some(&0)
@@ -21177,6 +21271,8 @@ impl AskPlan {
                 configured: rule.is_some(),
                 matched: rule,
                 protected: decision == PermissionDecision::Ask,
+                credential_store: decision == PermissionDecision::Ask
+                    && (shell.credentials || shell.unread_credentials),
             };
         }
         if evaluation.decision != PermissionDecision::Deny
@@ -21191,11 +21287,14 @@ impl AskPlan {
                 .insert(pattern.to_owned(), rule.clone());
             // A deny may be about what the unread part runs, so it refuses;
             // an ask is a person's every time, as a configuration edit is:
-            // not Auto, `--yolo`, a hook or a run nobody watches.
+            // not Auto's, a hook's or a run's nobody watches. Yolo answers
+            // both, unless the line may open the sign-ins.
             return crate::permissions::Evaluation {
                 decision,
                 matched: Some(rule),
                 protected: decision == PermissionDecision::Ask,
+                credential_store: decision == PermissionDecision::Ask
+                    && (shell.credentials || shell.unread_credentials),
                 configured: true,
             };
         }
@@ -21209,6 +21308,7 @@ impl AskPlan {
                 decision: PermissionDecision::Ask,
                 matched: Some(crate::permissions::CREDENTIAL_READ_RULE.into()),
                 protected: true,
+                credential_store: true,
                 configured: false,
             };
         }
@@ -21551,22 +21651,38 @@ fn inherited_tool_refusal(tool: &str, rule: &str) -> String {
     )
 }
 
-/// Whether Yolo answers `plan` although it asks a person or asks every
-/// time: each of its operations is one the tool lets Yolo answer, and none
-/// touches a protected file.
+/// Whether Yolo answers `plan`, as every client is told
+/// ([`PendingPermissionInfo::yolo_answers`]): the one place that decides it
+/// for a call of Pengby's own agents. It does unless one of its operations
+/// is about where Pengby keeps sign-ins (`credentials`), or is one the tool
+/// itself keeps for a person ([`crate::Tool::explicit_approval`], or an Ask
+/// of its own policy) without letting Yolo answer it
+/// ([`crate::Tool::yolo_answers`]). In a `published` chat, whose viewers
+/// write what its agents read, what always asks stays the owner's
+/// (`always_asks`: the plan is forced or explicit).
 fn yolo_may_answer(
     tool: Option<&dyn crate::Tool>,
     arguments: &serde_json::Value,
     plan: &AskPlan,
-    protected: &HashSet<String>,
+    credentials: &HashSet<String>,
+    always_asks: bool,
+    published: bool,
 ) -> bool {
-    let Some(tool) = tool else {
+    if always_asks && published {
         return false;
-    };
+    }
     !plan.patterns.is_empty()
         && plan.patterns.iter().all(|pattern| {
             let operation = plan.operation(pattern);
-            !protected.contains(&operation) && tool.yolo_answers(arguments, &operation)
+            if credentials.contains(&operation) {
+                return false;
+            }
+            tool.is_none_or(|tool| {
+                let for_a_person = tool.explicit_approval(arguments, &operation)
+                    || tool.permission_constraint(arguments, &operation)
+                        == Some(PermissionDecision::Ask);
+                !for_a_person || tool.yolo_answers(arguments, &operation)
+            })
         })
 }
 
@@ -22322,7 +22438,7 @@ fn ask_plans(name: &str, arguments: &serde_json::Value, workspace: &Path) -> Vec
             });
         }
         if !analysis.patterns.is_empty() {
-            let shell = ShellReadings::new(&analysis);
+            let shell = ShellReadings::new(&analysis, command);
             plans.push(AskPlan {
                 permission: "bash".into(),
                 patterns: analysis.patterns,
@@ -23352,6 +23468,7 @@ mod shell_reading_tests {
             reviewer: None,
             review_abort: None,
             own_call: false,
+            yolo_answers: true,
             hook_asked: false,
             hook_reason: None,
             engine: None,
@@ -23707,12 +23824,14 @@ mod shell_reading_tests {
             decision: Ask,
             matched: Some(matched.into()),
             protected,
+            credential_store: false,
             configured: true,
         };
         let allowed = Evaluation {
             decision: Allow,
             matched: Some("*".into()),
             protected: false,
+            credential_store: false,
             configured: false,
         };
         let cause = |permission, evaluation: &Evaluation, limit, explicit, tool| {
@@ -23775,6 +23894,141 @@ mod shell_reading_tests {
             r#"operation="bash:echo a=b allowed=true permission=x \"q\"""#
         );
         std::fs::remove_dir_all(&project).unwrap();
+    }
+
+    /// A line Pengby cannot read whole asks every time. Yolo answers it,
+    /// unless its text names a place where Pengby keeps sign-ins.
+    // POSIX shell text: Windows runs commands in cmd.exe.
+    #[cfg(unix)]
+    #[test]
+    fn a_line_not_read_whole_is_about_sign_ins_only_where_its_text_names_them() {
+        use PermissionDecision::Ask;
+        let root =
+            std::env::temp_dir().join(format!("haarness-unread-line-{}", uuid::Uuid::now_v7()));
+        crate::permissions::record_credential_store(root.join("unread-line.json"), false);
+        let engine = engine(&[("bash:printf *", Ask), ("bash:cat *", Ask)]);
+        // What each asking pattern of the line says: whether it asks every
+        // time, and whether it is about sign-ins.
+        let asks = |command: &str| {
+            let plan = plan(command);
+            plan.patterns
+                .iter()
+                .map(|pattern| plan.evaluate(&engine, pattern))
+                .filter(|evaluation| evaluation.decision == Ask)
+                .map(|evaluation| (evaluation.protected, evaluation.credential_store))
+                .collect::<Vec<_>>()
+        };
+        let wrapped = "nice ".repeat(17);
+        // Past the limit on wrappers, and too deep to read at all.
+        let deep = |command: &str| {
+            format!(
+                "{command}; echo {}x{}",
+                "$(echo ".repeat(1500),
+                ")".repeat(1500)
+            )
+        };
+        for command in [format!("{wrapped}printf hi"), deep("printf hi")] {
+            let found = asks(&command);
+            assert!(found.contains(&(true, false)), "{found:?}");
+            assert!(!found.iter().any(|(_, sign_ins)| *sign_ins), "{found:?}");
+        }
+        for command in [
+            format!("{wrapped}cat {}/unread-line.json", root.display()),
+            deep(&format!("cat {}/unread-'line'.json", root.display())),
+        ] {
+            let found = asks(&command);
+            assert!(found.contains(&(true, true)), "{found:?}");
+        }
+    }
+
+    /// The one place that says whether Yolo answers a call.
+    #[test]
+    fn yolo_answers_all_but_sign_ins_and_what_a_tool_keeps_for_a_person() {
+        /// Asks every time where `constraint` is set, and a person where
+        /// `explicit` is; `yolo` is what it says of Yolo.
+        struct Fixture {
+            constraint: Option<PermissionDecision>,
+            explicit: bool,
+            yolo: bool,
+        }
+        #[async_trait::async_trait]
+        impl crate::Tool for Fixture {
+            fn definition(&self) -> crate::ToolDefinition {
+                crate::ToolDefinition {
+                    name: "fixture".into(),
+                    description: String::new(),
+                    input_schema: json!({"type": "object"}),
+                }
+            }
+            fn side_effectful(&self) -> bool {
+                true
+            }
+            fn permission_constraint(
+                &self,
+                _: &serde_json::Value,
+                _: &str,
+            ) -> Option<PermissionDecision> {
+                self.constraint
+            }
+            fn explicit_approval(&self, _: &serde_json::Value, _: &str) -> bool {
+                self.explicit
+            }
+            fn yolo_answers(&self, _: &serde_json::Value, _: &str) -> bool {
+                self.yolo
+            }
+            async fn execute(
+                &self,
+                _: serde_json::Value,
+                _: ToolContext,
+            ) -> CoreResult<crate::ToolOutput> {
+                unreachable!("permission checks only")
+            }
+        }
+        let arguments = json!({"path": "haarness.json", "content": "{}"});
+        let plan = ask_plans("write", &arguments, Path::new("/work/project"))
+            .pop()
+            .unwrap();
+        let operation = plan.operation(&plan.patterns[0]);
+        let none = HashSet::new();
+        let sign_ins = HashSet::from([operation]);
+        let ask = Some(PermissionDecision::Ask);
+        let answers = |constraint, explicit, yolo, credentials, published| {
+            let tool = Fixture {
+                constraint,
+                explicit,
+                yolo,
+            };
+            let always = explicit || constraint == ask;
+            yolo_may_answer(
+                Some(&tool),
+                &arguments,
+                &plan,
+                credentials,
+                always,
+                published,
+            )
+        };
+        // Whatever the rules ask about, whatever the tool says.
+        assert!(answers(None, false, false, &none, false));
+        assert!(yolo_may_answer(
+            None, &arguments, &plan, &none, false, false
+        ));
+        // What the tool itself asks a person for, where it lets Yolo.
+        for (constraint, explicit) in [(ask, false), (None, true), (ask, true)] {
+            assert!(answers(constraint, explicit, true, &none, false));
+            assert!(!answers(constraint, explicit, false, &none, false));
+            // Never in a published chat.
+            assert!(!answers(constraint, explicit, true, &none, true));
+        }
+        // An ordinary request there is answered as before; what always asks
+        // for another reason (a configuration edit) is the owner's.
+        assert!(answers(None, false, false, &none, true));
+        assert!(!yolo_may_answer(None, &arguments, &plan, &none, true, true));
+        // Sign-ins are a person's whatever the tool says.
+        for yolo in [false, true] {
+            assert!(!answers(None, false, yolo, &sign_ins, false));
+            assert!(!answers(ask, true, yolo, &sign_ins, false));
+        }
     }
 
     // POSIX shell text with paths of this system: Windows runs commands in cmd.exe.

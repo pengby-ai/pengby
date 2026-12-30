@@ -15,7 +15,7 @@ Pengby as [engines](ENGINES.md). This page is about Pengby in your editor.
 ```sh
 pengby acp                                   # the current folder
 pengby acp --workspace ~/src/app -m openai/gpt-5.6 --agent build
-pengby acp --yolo                            # approve requests for this bridge (not Chrome sites)
+pengby acp --yolo                            # approve every request of this bridge's sessions
 ```
 
 `--provider`, `--model` and `--agent` apply to sessions the editor creates; a loaded session keeps

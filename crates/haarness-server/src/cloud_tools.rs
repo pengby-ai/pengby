@@ -31,8 +31,9 @@ const CHAT_QUIET: &[&str] = &[
 const SCHEDULE_QUIET: &[&str] = &["list", "get", "history", "pause"];
 
 /// Cloud actions that spend money or remove or replace something always ask:
-/// the permissive default profile, yolo, Auto, session rules and hook
-/// pre-approvals cannot skip the prompt, and no "Always" is offered. An
+/// the permissive default profile, Auto, session rules, hook pre-approvals
+/// and a schedule's own approval cannot skip the prompt, and no "Always" is
+/// offered. Yolo approves each one once (`Tool::yolo_answers`), and an
 /// explicit deny rule still wins. A missing or unknown action asks.
 fn cloud_constraint(quiet: &[&str], arguments: &Value) -> Option<PermissionDecision> {
     let ordinary = arguments["action"]
@@ -125,6 +126,10 @@ impl Tool for CloudTool {
             args,
         )
     }
+    /// Yolo is the person approving everything, Cloud spending included.
+    fn yolo_answers(&self, _args: &Value, _operation: &str) -> bool {
+        true
+    }
     async fn execute(&self, args: Value, context: ToolContext) -> CoreResult<ToolOutput> {
         self.registry.execute(self.name(), args, context).await
     }
@@ -183,6 +188,10 @@ impl Tool for CloudChatTool {
     fn permission_constraint(&self, args: &Value, _operation: &str) -> Option<PermissionDecision> {
         cloud_constraint(CHAT_QUIET, args)
     }
+    /// Yolo is the person approving everything, Cloud spending included.
+    fn yolo_answers(&self, _args: &Value, _operation: &str) -> bool {
+        true
+    }
     async fn execute(&self, args: Value, context: ToolContext) -> CoreResult<ToolOutput> {
         self.0.execute("cloud_chat", args, context).await
     }
@@ -213,6 +222,10 @@ impl Tool for CloudScheduleTool {
     fn permission_constraint(&self, args: &Value, _operation: &str) -> Option<PermissionDecision> {
         cloud_constraint(SCHEDULE_QUIET, args)
     }
+    /// Yolo is the person approving everything, Cloud spending included.
+    fn yolo_answers(&self, _args: &Value, _operation: &str) -> bool {
+        true
+    }
     async fn execute(&self, args: Value, context: ToolContext) -> CoreResult<ToolOutput> {
         self.0.execute("cloud_schedule", args, context).await
     }
@@ -229,8 +242,9 @@ mod tests {
         RuntimeConfig, StaticProviderRegistry, ToolRegistry,
     };
     use haarness_protocol::{
-        CreateThreadRequest, PermissionReply, PermissionReplyDecision, ProviderInfo, RequestId,
-        StartTurnRequest, TurnStatus,
+        ApprovalMode, ApprovalModeSetting, CreateThreadRequest, PermissionReply,
+        PermissionReplyDecision, ProviderInfo, RequestId, SetApprovalModeRequest, StartTurnRequest,
+        TurnStatus,
     };
     use haarness_store::SqliteStore;
     use std::sync::Mutex;
@@ -443,13 +457,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cloud_mutations_always_prompt_even_under_yolo_hooks_and_always() {
+    async fn cloud_mutations_prompt_whatever_hooks_and_always_say_and_yolo_approves_them() {
         let workspace =
             std::env::temp_dir().join(format!("haarness-cloud-approvals-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&workspace).unwrap();
         let recorder = Arc::new(Recorder::default());
         let mut config = RuntimeConfig {
-            auto_approve: true,
+            approval_mode: ApprovalMode::Review,
             ..RuntimeConfig::default()
         };
         config.base_rules.push(PermissionRule {
@@ -483,7 +497,7 @@ mod tests {
             attachments: vec![],
             resources: Vec::new(),
             synthetic: false,
-            auto_approve: true,
+            auto_approve: false,
             agent: None,
             provider: None,
             model: None,
@@ -547,6 +561,7 @@ mod tests {
             let pending = prompted(&runtime).await;
             assert_eq!(pending.permission, tool);
             assert_eq!(pending.allow_always, Some(false), "{tool}:{action}");
+            assert_eq!(pending.yolo_answers, Some(true), "{tool}:{action}");
             assert_eq!(
                 recorder.calls().len(),
                 before,
@@ -568,19 +583,106 @@ mod tests {
             assert_eq!(recorder.calls().len(), before + usize::from(!rejected));
         }
 
-        // An explicit deny still wins over the forced prompt.
+        // Auto leaves them to a person too, with its reviewer on.
+        let mode = |mode| SetApprovalModeRequest {
+            mode,
+            revision: None,
+        };
+        runtime
+            .set_approval_mode(thread.id, mode(ApprovalModeSetting::Auto))
+            .await
+            .unwrap();
         let turn = runtime
             .start_turn(
                 thread.id,
-                start(
-                    "cloud_agent_manage",
-                    arguments("cloud_agent_manage", "delete"),
-                ),
+                start("cloud_workspace", arguments("cloud_workspace", "create")),
+            )
+            .await
+            .unwrap();
+        let pending = prompted(&runtime).await;
+        assert!(pending.review.is_none(), "{pending:?}");
+        // Turning Yolo on approves the one that waits, once.
+        let before = recorder.calls().len();
+        runtime
+            .set_approval_mode(thread.id, mode(ApprovalModeSetting::Yolo))
+            .await
+            .unwrap();
+        assert_eq!(settle(&runtime, turn.id).await, TurnStatus::Completed);
+        assert_eq!(recorder.calls().len(), before + 1);
+
+        // In Yolo, and for a `--yolo` turn in a chat in Review, each runs
+        // without a prompt.
+        for (setting, auto_approve) in [
+            (ApprovalModeSetting::Yolo, false),
+            (ApprovalModeSetting::Review, true),
+        ] {
+            runtime
+                .set_approval_mode(thread.id, mode(setting))
+                .await
+                .unwrap();
+            for (tool, action) in [
+                ("cloud_workspace", "create"),
+                ("cloud_workspace", "delete"),
+                ("cloud_chat", "ask"),
+                ("cloud_schedule", "run"),
+                ("cloud_agent_manage", "update"),
+            ] {
+                let before = recorder.calls().len();
+                let request = StartTurnRequest {
+                    auto_approve,
+                    ..start(tool, arguments(tool, action))
+                };
+                let turn = runtime.start_turn(thread.id, request).await.unwrap();
+                assert_eq!(settle(&runtime, turn.id).await, TurnStatus::Completed);
+                assert!(runtime.pending_permissions().is_empty(), "{tool}:{action}");
+                assert_eq!(
+                    recorder.calls()[before..],
+                    [format!("{tool}:{action}")],
+                    "{setting:?}"
+                );
+            }
+        }
+        // It was approved once each time: Review asks again.
+        let turn = runtime
+            .start_turn(
+                thread.id,
+                start("cloud_workspace", arguments("cloud_workspace", "create")),
+            )
+            .await
+            .unwrap();
+        let pending = prompted(&runtime).await;
+        runtime
+            .reply_permission(
+                &pending.permission_id,
+                PermissionReply {
+                    decision: PermissionReplyDecision::Reject,
+                    feedback: None,
+                    option_id: None,
+                },
             )
             .await
             .unwrap();
         settle(&runtime, turn.id).await;
-        assert!(runtime.pending_permissions().is_empty());
+
+        // An explicit deny still wins, over the prompt and over Yolo.
+        for setting in [ApprovalModeSetting::Review, ApprovalModeSetting::Yolo] {
+            runtime
+                .set_approval_mode(thread.id, mode(setting))
+                .await
+                .unwrap();
+            let turn = runtime
+                .start_turn(
+                    thread.id,
+                    start(
+                        "cloud_agent_manage",
+                        arguments("cloud_agent_manage", "delete"),
+                    ),
+                )
+                .await
+                .unwrap();
+            settle(&runtime, turn.id).await;
+            assert!(runtime.pending_permissions().is_empty());
+        }
         assert!(
             !recorder
                 .calls()

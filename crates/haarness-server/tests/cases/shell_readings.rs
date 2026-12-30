@@ -467,45 +467,72 @@ async fn a_command_too_long_to_read_is_refused_by_a_deny_in_auto_yolo_schedules_
 }
 
 #[tokio::test]
-async fn a_command_too_long_to_read_under_an_ask_waits_for_a_person_in_auto_and_yolo() {
+async fn a_command_too_long_to_read_under_an_ask_waits_in_auto_and_runs_in_yolo() {
     let fixture = Fixture::new();
     let command = stacked("printf hi > hi.txt");
-    for config in [
-        RuntimeConfig {
-            approval_mode: haarness_protocol::ApprovalMode::Review,
-            ..RuntimeConfig::default()
-        },
-        RuntimeConfig {
-            approval_mode: haarness_protocol::ApprovalMode::Review,
-            auto_approve: true,
-            ..RuntimeConfig::default()
-        },
-    ] {
-        let yolo = config.auto_approve;
-        let runtime = configured(&fixture.0, &[("bash:printf *", D::Ask)], config);
-        let thread = echo_thread(&runtime).await;
-        auto(&runtime, &thread).await;
-        let turn = runtime
-            .start_turn(thread.id, turn_request(&bash(&command)))
-            .await
-            .unwrap();
-        wait_pending_permissions(&runtime, 1).await;
-        let pending = runtime.pending_permissions().remove(0);
-        // Only a person answers, once: no Always, and the card says why.
-        assert_eq!(pending.allow_always, Some(false), "yolo {yolo}");
-        assert_eq!(pending.detail["__readLimit"], "printf *");
-        assert_eq!(pending.detail["command"], command.as_str());
-        assert_eq!(pending.operation, format!("bash:{command}"));
-        reply(&runtime, &pending.permission_id, Reply::Once).await;
-        assert_eq!(
-            wait_done(&runtime, &turn).await.status,
-            TurnStatus::Completed
-        );
+    let ran = || {
         assert_eq!(
             std::fs::read_to_string(fixture.0.join("hi.txt")).unwrap(),
             "hi"
         );
         std::fs::remove_file(fixture.0.join("hi.txt")).unwrap();
+    };
+    let asking = runtime(&fixture.0, &[("bash:printf *", D::Ask)]);
+    let thread = echo_thread(&asking).await;
+    auto(&asking, &thread).await;
+    for yolo in [false, true] {
+        let turn = asking
+            .start_turn(thread.id, turn_request(&bash(&command)))
+            .await
+            .unwrap();
+        wait_pending_permissions(&asking, 1).await;
+        let pending = asking.pending_permissions().remove(0);
+        // Auto leaves it to a person, once: no Always, and the card says why.
+        assert_eq!(pending.allow_always, Some(false));
+        assert_eq!(pending.yolo_answers, Some(true));
+        assert!(pending.review.is_none(), "{pending:?}");
+        assert_eq!(pending.detail["__readLimit"], "printf *");
+        assert_eq!(pending.detail["command"], command.as_str());
+        assert_eq!(pending.operation, format!("bash:{command}"));
+        assert!(!fixture.0.join("hi.txt").exists());
+        if yolo {
+            // Yolo coming on answers the one that waits.
+            asking
+                .set_approval_mode(
+                    thread.id,
+                    haarness_protocol::SetApprovalModeRequest {
+                        mode: haarness_protocol::ApprovalModeSetting::Yolo,
+                        revision: None,
+                    },
+                )
+                .await
+                .unwrap();
+        } else {
+            reply(&asking, &pending.permission_id, Reply::Once).await;
+        }
+        assert_eq!(
+            wait_done(&asking, &turn).await.status,
+            TurnStatus::Completed
+        );
+        ran();
+    }
+    // In a chat in Yolo, and on a `--yolo` server, nobody is asked and
+    // nothing is remembered.
+    let server = configured(
+        &fixture.0,
+        &[("bash:printf *", D::Ask)],
+        RuntimeConfig {
+            approval_mode: haarness_protocol::ApprovalMode::Review,
+            auto_approve: true,
+            ..RuntimeConfig::default()
+        },
+    );
+    let on_server = echo_thread(&server).await;
+    for (runtime, thread) in [(&asking, &thread), (&server, &on_server)] {
+        run(runtime, thread, &command).await;
+        assert!(runtime.pending_permissions().is_empty());
+        assert!(runtime.session_rules().is_empty());
+        ran();
     }
     // A schedule cannot ask, so it is refused at once.
     let runtime = runtime(&fixture.0, &[("bash:printf *", D::Ask)]);

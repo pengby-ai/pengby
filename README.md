@@ -270,9 +270,10 @@ outside the project, reads secrets such as `.env`, switches agents or generates 
 wherever your own rules say to ask. In Auto, a reviewer model answers those requests: it approves
 routine ones once, blocks risky ones with a reason the agent reads, and leaves the rest to you with a
 short note; an ask you configured for a specific command or path still comes to you. In Yolo, every
-one of those requests is approved once without asking, and the chat shows it in red. In every mode,
-deny rules hold and some requests always come to a person: Pengby Cloud actions that spend money or
-delete something, edits of Pengby's own configuration, and websites in your own Chrome. See
+request is approved once without asking, websites in your Chrome, computer use, schedules and Cloud
+included, and the chat shows it in red. In every mode, deny rules hold and a request about Pengby's own
+sign-in files comes to you. In Auto, so do Pengby Cloud actions that spend money or delete something,
+edits of Pengby's own configuration, and Chrome sites you set to ask by name. See
 [automatic approvals](docs/AUTO-APPROVALS.md) and [permissions](docs/PERMISSIONS-AND-EXECUTION.md).
 
 In a chat on another engine, what the engine asks comes to you as the same kind of request and your deny
@@ -292,8 +293,9 @@ command. See [Permissions and approvals](https://pengby.com/docs/security/permis
 
 **Use your Chrome.** Agents can also work in your own Google Chrome, signed in as you, through the
 Pengby for Chrome extension: set it up with `/chrome` in the TUI, **Settings → Browser → Chrome** in
-Desktop, or `pengby browser setup`. Each new site asks in each chat (**Allow in Chrome**: `a` allows it
-in this chat), and Auto, `--yolo`, hooks and permission rules never answer for you. See
+Desktop, or `pengby browser setup`. In Review each new site asks in each chat (**Allow in Chrome**: `a`
+allows it in this chat); in Auto the reviewer answers for sites you have not set to ask by name, and in
+Yolo none ask. Sites you block stay blocked in every mode. See
 [Use your Chrome](https://pengby.com/docs/desktop/use-your-chrome).
 
 **Use this Mac.** On macOS, agents can see the screen and work in native apps with computer use: turn it
