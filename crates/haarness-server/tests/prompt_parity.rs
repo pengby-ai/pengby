@@ -285,6 +285,7 @@ async fn side_question_reuses_prepared_context_and_settled_history_without_mutat
             BtwRequest {
                 request_id: RequestId::new(),
                 question: "Explain the current plan".into(),
+                attachments: Vec::new(),
                 history: Vec::new(),
             },
         )
@@ -342,6 +343,7 @@ async fn side_question_reuses_prepared_context_and_settled_history_without_mutat
             BtwRequest {
                 request_id: RequestId::new(),
                 question: "Explain the result".into(),
+                attachments: Vec::new(),
                 history: Vec::new(),
             },
         )
@@ -393,6 +395,7 @@ async fn cold_side_context_and_repeated_refusals_are_bounded_and_do_not_execute(
                 BtwRequest {
                     request_id: RequestId::new(),
                     question: "Explain".into(),
+                    attachments: Vec::new(),
                     history: Vec::new(),
                 }
             )
@@ -671,6 +674,7 @@ async fn a_cold_side_question_offers_the_task_tool_the_turns_offer() {
                 BtwRequest {
                     request_id: RequestId::new(),
                     question: "Who can I delegate to?".into(),
+                    attachments: Vec::new(),
                     history: Vec::new(),
                 },
             )

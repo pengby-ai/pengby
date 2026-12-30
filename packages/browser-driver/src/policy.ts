@@ -152,7 +152,10 @@ export type SiteDecision = "allow" | "ask" | "deny";
  * otherwise the most specific subdomain rule (`https://*.example.com`) wins;
  * otherwise the defaults. Works for any set of categories (Desktop's three,
  * Chrome's four with scripts), taken from the defaults. `input` is an origin
- * or URL, read as `policyOrigin` reads it.
+ * or URL, read as `policyOrigin` reads it. With `twin`, as the built-in
+ * browser reads its rules, one naming a site's `www.` twin holds for the site
+ * too where no rule speaks of the site itself: most sites answer on one of
+ * the two and redirect the other there.
  */
 export function browserSiteAccess<Category extends string>(
   policy: {
@@ -162,6 +165,7 @@ export function browserSiteAccess<Category extends string>(
     })[];
   },
   input: string,
+  options: { twin?: boolean } = {},
 ): Record<Category, SiteDecision> {
   // Rules hold canonical origins; read the same site however it is spelled.
   const origin = policyOrigin(input)?.origin ?? input;
@@ -177,7 +181,11 @@ export function browserSiteAccess<Category extends string>(
     };
     return policy.sites.filter(site => match(site.origin)).sort((a,b) =>
       Number(a.origin.includes("*")) - Number(b.origin.includes("*")) || b.origin.length - a.origin.length
-    )[0] ?? policy.defaults;
+    )[0] ?? (options.twin ? twinRule(origin) : undefined) ?? policy.defaults;
+  };
+  const twinRule = (origin: string) => {
+    const twin = wwwTwin(origin);
+    return twin ? policy.sites.find((site) => site.origin === twin) : undefined;
   };
   const access = decide(origin);
   // An IPv6 address that carries an IPv4 one reaches that host: the IPv4

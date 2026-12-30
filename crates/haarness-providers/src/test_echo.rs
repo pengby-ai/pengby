@@ -138,13 +138,30 @@ impl ModelProvider for EchoProvider {
                 .rev()
                 .skip(1)
                 .find_map(|message| match message {
-                    ProviderMessage::Text { role, content } if role == "user" => {
+                    ProviderMessage::Text { role, content }
+                    | ProviderMessage::Media { role, content, .. }
+                        if role == "user" =>
+                    {
                         side_question(content)
                     }
                     _ => None,
                 });
             (question, earlier)
         });
+        // How many images the side chat sent, over all its questions, so a
+        // client test can see that they arrived and stay with a follow-up.
+        let side_images = request
+            .messages
+            .iter()
+            .filter_map(|message| match message {
+                ProviderMessage::Media {
+                    content,
+                    attachments,
+                    ..
+                } if side_question(content).is_some() => Some(attachments.len()),
+                _ => None,
+            })
+            .sum::<usize>();
         // Goal pursuit prepends a hidden user-role doctrine to the real user
         // text. A real model follows the trailing request; keep the
         // deterministic provider equally useful for goal/tmux coverage by
@@ -400,10 +417,15 @@ impl ModelProvider for EchoProvider {
             }
             events.push(Ok(ProviderEvent::TextDelta(body)));
         } else if let Some((_, earlier)) = &side {
-            events.push(Ok(ProviderEvent::TextDelta(match earlier {
+            let mut answer = match earlier {
                 Some(earlier) => format!("Echo: {directive} (after: {earlier})"),
                 None => format!("Echo: {directive}"),
-            })));
+            };
+            if side_images > 0 {
+                use std::fmt::Write as _;
+                let _ = write!(answer, " [images: {side_images}]");
+            }
+            events.push(Ok(ProviderEvent::TextDelta(answer)));
         } else {
             events.push(Ok(ProviderEvent::TextDelta(format!("Echo: {prompt}"))));
         }
@@ -682,6 +704,16 @@ mod tests {
         assert!(matches!(
             &follow[0],
             ProviderEvent::TextDelta(text) if text.contains("**bold**")
+        ));
+        let shown = events(vec![ProviderMessage::Media {
+            role: "user".into(),
+            content: first.into(),
+            attachments: vec!["data:image/png;base64,AAAA".into()],
+        }])
+        .await;
+        assert!(matches!(
+            &shown[0],
+            ProviderEvent::TextDelta(text) if text == "Echo: What changed? [images: 1]"
         ));
         let again = events(vec![
             user(first),

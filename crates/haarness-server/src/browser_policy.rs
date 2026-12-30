@@ -82,6 +82,7 @@ impl BrowserPolicy {
                             .map(|site| (site.origin.as_str(), &site.access)),
                         origin,
                     )
+                    .or_else(|| self.www_twin_rule(origin))
                 })
                 .unwrap_or(&self.defaults);
             match method {
@@ -99,6 +100,40 @@ impl BrowserPolicy {
             .and_then(carried_ipv4_origin)
             .map_or(decision, |ipv4| stricter(decision, decide(Some(&ipv4))))
     }
+    /// The rule naming `origin`'s `www.` twin. A site mostly answers on one
+    /// of the two and redirects the other there, so a rule for either holds
+    /// for both unless some rule speaks of `origin` itself.
+    fn www_twin_rule(&self, origin: &str) -> Option<&BrowserAccess> {
+        let twin = www_twin_of(origin)?;
+        self.sites
+            .iter()
+            .find(|site| site.origin == twin)
+            .map(|site| &site.access)
+    }
+}
+
+/// `origin` on its `www.` twin host (`https://www.example.com` for
+/// `https://example.com`, and back). None for an address, a host of one label
+/// (`localhost`) and `www.<tld>`. Desktop reads the same (`wwwTwin` in
+/// packages/browser-driver/src/policy.ts).
+#[must_use]
+pub fn www_twin_of(origin: &str) -> Option<String> {
+    let mut url = url::Url::parse(origin).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = match url.host()? {
+        url::Host::Domain(host) => host.to_owned(),
+        url::Host::Ipv4(_) | url::Host::Ipv6(_) => return None,
+    };
+    let twin = host
+        .strip_prefix("www.")
+        .map_or_else(|| format!("www.{host}"), str::to_owned);
+    if !host.contains('.') || !twin.contains('.') {
+        return None;
+    }
+    url.set_host(Some(&twin)).ok()?;
+    Some(url.origin().ascii_serialization())
 }
 
 /// A site rule's origin in canonical form: an exact HTTP(S) origin, or one
@@ -898,6 +933,58 @@ impl ChromeLayering {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_site_rule_holds_for_its_www_twin_unless_another_rule_speaks_of_it() {
+        use PermissionDecision::{Allow, Ask, Deny};
+        let rule = |origin: &str, browsing| BrowserSite {
+            origin: origin.into(),
+            access: BrowserAccess {
+                browsing,
+                ..BrowserAccess::default()
+            },
+        };
+        let mut policy = BrowserPolicy {
+            sites: vec![
+                rule("https://example.com", Allow),
+                rule("https://www.closed.example", Deny),
+                rule("https://both.example", Allow),
+                rule("https://www.both.example", Deny),
+                rule("https://wild.example", Allow),
+                rule("https://*.wild.example", Deny),
+            ],
+            ..BrowserPolicy::default()
+        };
+        policy.defaults.browsing = Ask;
+        for (url, decision) in [
+            ("https://example.com/a", Allow),
+            ("https://www.example.com/a", Allow),
+            ("https://closed.example", Deny),
+            ("https://both.example", Allow),
+            ("https://www.both.example", Deny),
+            ("https://www.wild.example", Deny),
+            // Only the www twin: no other subdomain, scheme or port.
+            ("https://app.example.com", Ask),
+            ("http://www.example.com", Ask),
+            ("https://www.example.com:8443", Ask),
+        ] {
+            assert_eq!(policy.decision("navigate", url), decision, "{url}");
+        }
+        for (origin, twin) in [
+            ("https://example.com", Some("https://www.example.com")),
+            (
+                "https://www.example.com:8443",
+                Some("https://example.com:8443"),
+            ),
+            ("http://localhost:3000", None),
+            ("http://127.0.0.1:8080", None),
+            ("http://[::1]:8080", None),
+            ("https://www.com", None),
+            ("about:blank", None),
+        ] {
+            assert_eq!(www_twin_of(origin).as_deref(), twin, "{origin}");
+        }
+    }
+
     #[test]
     fn wildcard_subdomains_are_scoped_and_exact_rules_win() {
         let mut policy = BrowserPolicy::default();

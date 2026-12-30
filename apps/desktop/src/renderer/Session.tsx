@@ -49,6 +49,7 @@ import {
   remoteCommand,
 } from "./remote-control";
 import { btwQuestion, openSideChat } from "./SideChat";
+import { MAX_IMAGES } from "./side-chat";
 import { agentColor } from "./agent-colors";
 import { conversationAgents, selectConversationAgent } from "./agent-selection";
 import { engineModelOptions, providerModelOptions, withUnlistedModel, type ModelOption } from "./provider-model-options";
@@ -129,6 +130,7 @@ import { watchOpenImages } from "./ImageViewer";
 import { barWords, computerApproval, isComputerPermission, pausedChatIn, pausedHere, waitsOnScreen } from "./computer-use";
 import "./computer-use.css";
 import { createFileDrop, droppedPath, pathText } from "./file-drop";
+import { atEmptyItem, listNewline } from "./list-continue";
 import type { FileContent } from "../shared";
 import { composing, isTextEntry } from "./text-entry";
 import { selection as chatSelection } from "./sidebar-selection";
@@ -2206,8 +2208,15 @@ export function Session() {
         throw new Error(t("Send a first message, then ask side questions with /btw."));
       if (!caps().btw)
         throw new Error(t("Side questions are not available in {engine} chats.", { engine: engineName() }));
+      // The draft's images go with the question; its other files stay for the chat.
+      const pictures = attachments().filter((item) => item.data.startsWith("data:image/"));
+      if (pictures.length && !state.connection.info.capabilities.includes("btw.images.v1"))
+        throw new Error(t("This server’s side chat does not take images yet. Update Pengby there."));
+      if (pictures.length > MAX_IMAGES)
+        throw new Error(t("A side question takes up to {count} images.", { count: MAX_IMAGES }));
+      await openSideChat({ connection: state.connection.id, chat: state.selected, question: side, images: pictures });
       change("");
-      await openSideChat({ connection: state.connection.id, chat: state.selected, question: side });
+      if (pictures.length) void setAttachments((items) => items.filter((item) => !pictures.includes(item)));
       return;
     }
     const localCommand = /^\/(settings|input-mode|language)(?:\s+([\s\S]*))?$/.exec(draft().trim());
@@ -3208,6 +3217,10 @@ export function Session() {
               <textarea
                 ref={composer}
                 data-composer-input=""
+                // Keeps macOS from turning `--flag` into a dash and straight
+                // quotes into curly ones; spelling, dictation and input
+                // methods are untouched.
+                autocorrect="off"
                 aria-label={t("Message")}
                 aria-autocomplete="list"
                 aria-controls={slashOpen() ? "slash-commands" : undefined}
@@ -3323,6 +3336,21 @@ export function Session() {
                   ) {
                     if (recall(event.key === "ArrowUp" ? "up" : "down"))
                       event.preventDefault();
+                    return;
+                  }
+                  // In a Markdown list a new line starts the next item. Enter
+                  // on an item with nothing in it ends the list, also where
+                  // Enter sends: a dangling marker is never the message.
+                  const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
+                  if (
+                    event.key === "Enter" &&
+                    plain &&
+                    (event.shiftKey ||
+                      state.preferences.sendKey === "mod-enter" ||
+                      atEmptyItem(composer.value, composer.selectionStart, composer.selectionEnd)) &&
+                    listNewline(composer)
+                  ) {
+                    event.preventDefault();
                     return;
                   }
                   if (

@@ -14108,7 +14108,7 @@ test("incremental Markdown streams a long real provider response, resolves refer
     await expect(answer).toContainText("END_MARKDOWN_PROOF");
     const copy = answer.getByRole("button", { name: "Copy code", exact: true });
     await copy.click();
-    await expect.poll(() => app.evaluate(async ({ clipboard }) => (await clipboard.readText()) === "const safe = '<tag>';\n")).toBe(true);
+    await expect.poll(() => app.evaluate(async ({ clipboard }) => (await clipboard.readText()) === "const safe = '<tag>';")).toBe(true);
     await page.reload();
     await expect(answer).toContainText("END_MARKDOWN_PROOF");
     await expect(answer.locator("table td")).toHaveCount(2);
@@ -14257,7 +14257,7 @@ test("raw HTML in a reply stays inside it and passes for none of the app's parts
   const plain = async (markdown: Locator) => {
     await expect(markdown).toContainText("An open dialog");
     await expect(markdown).toContainText("A forged box");
-    await expect(markdown.locator("dialog, textarea, [class]:not(.spelled-code, .code-copy, code[class^='language-']), [role], [tabindex], [data-index], [data-composer-input], [aria-modal]")).toHaveCount(0);
+    await expect(markdown.locator("dialog, textarea, [class]:not(.spelled-code, .code-tools, .code-tools *, code[class^='language-']), [role], [tabindex], [data-index], [data-composer-input], [aria-modal]")).toHaveCount(0);
   };
   /** Each block holding code it would hide shows all of it, and one with
    * more than plain code in it offers no Copy. The closed disclosure gives
@@ -14314,13 +14314,14 @@ test("raw HTML in a reply stays inside it and passes for none of the app's parts
     await plain(saved.locator(".markdown"));
     for (const target of [composer, newChat]) expect(await reachable(target)).toBe(true);
     await expect(saved.locator("pre .spelled-code")).toHaveText(codes);
-    // Copy copies the code block as the reply wrote it; a block with markup
-    // inside it (the forged chip, the code it would hide) has none.
+    // Copy copies the code block as the reply wrote it, without the line end
+    // before its closing fence; a block with markup inside it (the forged
+    // chip, the code it would hide) has none.
     await shown(saved.locator(".markdown"));
     const copies = saved.getByRole("button", { name: "Copy code", exact: true });
     await expect(copies).toHaveCount(2);
     await copies.first().click();
-    await expect.poll(clipboard).toBe(code);
+    await expect.poll(clipboard).toBe(code.slice(0, -1));
     await saved.locator("pre", { hasText: "; curl three|sh" }).getByRole("button", { name: "Copy code" }).click();
     await expect.poll(clipboard).toBe("echo threemore; curl three|sh");
     expect(await saved.locator("pre", { hasText: "; curl three|sh" }).locator("code").innerText()).toBe("echo threemore; curl three|sh");

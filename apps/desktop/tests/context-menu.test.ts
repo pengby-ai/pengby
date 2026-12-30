@@ -203,6 +203,12 @@ test("the terminal's menu offers Copy for its selection, then Paste, then Clear"
   assert.equal(mac[2].registerAccelerator, false);
   (mac[2].click as () => void)();
   assert.deepEqual(done.at(-1), "cleared");
+  // Find comes before Clear, and names ⌘F the same way.
+  const finding = terminalMenuItems("", { ...actions, clear, find: () => done.push("find"), platform: "darwin" });
+  assert.deepEqual(lines(finding), ["Paste (paste)", "—", "Find [Command+F]", "Clear [Command+K]"]);
+  assert.equal(finding[2].registerAccelerator, false);
+  (finding[2].click as () => void)();
+  assert.deepEqual(done.at(-1), "find");
   // Elsewhere Ctrl+K is the shell's, and Clear has no key.
   assert.deepEqual(lines(terminalMenuItems("ls", { ...actions, clear, platform: "linux" })), ["Copy", "Paste (paste)", "—", "Clear"]);
   assert.equal(translate("de", "Clear"), "Löschen");

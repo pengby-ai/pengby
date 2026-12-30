@@ -1285,6 +1285,97 @@ test("the new-chat heading holds still as the box grows, @ lists as wide as the 
   }
 });
 
+test("a new line in a Markdown list starts the next item, renumbers what follows, and leaves the list on an empty one", async ({}, info) => {
+  const { page, errors, close } = await launch(info);
+  try {
+    const input = page.getByRole("textbox", { name: "Message", exact: true });
+    // The system's smart dashes and quotes stay out of what is typed here.
+    await expect(input).toHaveAttribute("autocorrect", "off");
+    await input.click();
+    await page.keyboard.type("1. first");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("third");
+    await expect(input).toHaveValue("1. first\n2. third");
+    // Between two items, the numbers after it move on.
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("second");
+    await expect(input).toHaveValue("1. first\n2. second\n3. third");
+    // One step back in the box's own history undoes the new item whole.
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(input).toHaveValue("1. first\n2. third");
+    await input.fill("- one");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Shift+Enter");
+    await expect(input).toHaveValue("- one\n- ");
+    // Enter on an item with nothing in it ends the list and sends nothing.
+    await page.keyboard.press("Enter");
+    await expect(input).toHaveValue("- one\n");
+    await expect(page.locator(".message.user")).toHaveCount(0);
+    await page.keyboard.type("done --with flags");
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".message.user")).toHaveCount(1);
+    await expect(page.locator(".message.assistant").last()).toContainText("done --with flags");
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+test("a code block copies without its last line end, and long lines wrap when asked", async ({}, info) => {
+  const { app, page, errors, close } = await launch(info);
+  try {
+    await page.setViewportSize({ width: 1180, height: 820 });
+    const input = page.getByRole("textbox", { name: "Message", exact: true });
+    const long =
+      "const report = await buildWeeklyReport({ workspace: current.workspace, since: startOfWeek(today), until: today, include: ['signups', 'retention', 'churn'], format: 'markdown' });";
+    const code = `// Collects the week and posts it.\n${long}\nawait post(report);`;
+    await input.fill("Here is the script:\n\n```ts\n" + code + "\n```\n\nA short one has nothing to wrap:\n\n```sh\nnpm test\n```");
+    await input.press("Enter");
+    const reply = page.locator(".message.assistant").last();
+    const block = reply.locator("pre").first();
+    await expect(block).toContainText("buildWeeklyReport");
+    await expect(reply.locator("pre")).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Stop response", exact: true })).toHaveCount(0);
+    const wrap = block.getByRole("button", { name: "Wrap long lines", exact: true });
+    const wide = () => block.locator("code").evaluate((element) => {
+      const scroller = element.scrollWidth > element.clientWidth ? element : element.closest("pre")!;
+      return scroller.scrollWidth > scroller.clientWidth + 1;
+    });
+    await block.hover();
+    await expect(wrap).toBeVisible();
+    await expect(wrap).toHaveAttribute("aria-pressed", "false");
+    expect(await wide()).toBe(true);
+    await wrap.click();
+    await expect(wrap).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(wide).toBe(false);
+    await page.screenshot({ path: info.outputPath("wrapped.png") });
+    // Where every line fits, only Copy shows.
+    await reply.locator("pre").nth(1).hover();
+    await expect(reply.locator("pre").nth(1).getByRole("button", { name: "Wrap long lines", exact: true })).toBeHidden();
+    const shots = process.env.HAARNESS_SCREENSHOTS;
+    if (shots) {
+      await mkdir(shots, { recursive: true });
+      for (const value of ["light", "dark"] as const) {
+        await theme(page, value);
+        await block.hover();
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: join(shots, `code-wrap-${value}.png`) });
+      }
+    }
+    // Wrapped or not, Copy takes the code as written, without its last line end.
+    await block.hover();
+    expect(await copied(app, page, block.getByRole("button", { name: "Copy code", exact: true }))).toBe(code);
+    await wrap.click();
+    await expect.poll(wide).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
 test("a project whose server started again with another configuration offers its new level and commands", async ({}, info) => {
   const configured = (level: string) => `[defaults]\nprovider="echo"\nmodel="echo-1"\nreasoning_effort="${level}"\n`;
   const { page, errors, close, workspace, stopServer } = await launch(info, (folder) =>
@@ -1571,7 +1662,7 @@ test("a right-click offers what fits where it lands, nothing on the sidebar, and
     const screen = (await page.locator(".xterm-screen").boundingBox())!;
     const blank = { x: screen.x + screen.width - 20, y: screen.y + screen.height - 20 };
     await page.mouse.click(blank.x, blank.y, { button: "right" });
-    await expect.poll(async () => (await contextMenus(app)).at(-1)).toEqual(["Paste", "-", "Clear"]);
+    await expect.poll(async () => (await contextMenus(app)).at(-1)).toEqual(["Paste", "-", "Find", "Clear"]);
     await shell.focus();
     await page.keyboard.type("printf 'menu%sproof\\n' -");
     await page.keyboard.press("Enter");
@@ -1580,7 +1671,7 @@ test("a right-click offers what fits where it lands, nothing on the sidebar, and
     const word = (await proof.boundingBox())!;
     await page.mouse.dblclick(word.x + 12, word.y + word.height / 2);
     await page.mouse.click(word.x + 12, word.y + word.height / 2, { button: "right" });
-    await expect.poll(async () => (await contextMenus(app)).at(-1)).toEqual(["Copy", "Paste", "-", "Clear"]);
+    await expect.poll(async () => (await contextMenus(app)).at(-1)).toEqual(["Copy", "Paste", "-", "Find", "Clear"]);
     const saved = await app.evaluate(({ clipboard }) => clipboard.readText());
     try {
       await page.mouse.click(word.x + 12, word.y + word.height / 2, { button: "right" });

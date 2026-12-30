@@ -100,6 +100,7 @@ export const settingsControls = [
   ["general", "Chat text size", "chat font message size"],
   ["general", "Terminal text size", "terminal font size"],
   ["general", "Option as Meta key", "terminal option alt meta escape keyboard mac"],
+  ["general", "Terminal text for screen readers", "accessibility a11y voiceover nvda blind speech read output"],
   ["general", "Task notifications", "alerts notify background"],
   ["general", "Compact tool activity", "collapse expand tool output arguments"],
   ["general", "Thinking display", "thinking thought reasoning visibility compact show hide"],

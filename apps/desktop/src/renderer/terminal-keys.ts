@@ -39,6 +39,20 @@ export function optionKeys() {
 }
 
 /**
+ * Whether a key pressed in the terminal panel opens find there: ⌘F on macOS,
+ * Ctrl+F elsewhere. A full-screen program (vim, less) reads Ctrl+F itself,
+ * so while one has the terminal only Ctrl+Shift+F opens it.
+ */
+export function opensTerminalFind(
+  event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & { code?: string },
+  platform: string,
+  fullScreen: boolean,
+) {
+  if (matchesShortcut(event, "Mod+F", platform)) return platform === "darwin" || !fullScreen;
+  return platform !== "darwin" && matchesShortcut(event, "Mod+Shift+F", platform);
+}
+
+/**
  * Whether a key pressed with the keyboard in the terminal clears it: ⌘K on
  * macOS, as in Terminal, iTerm2 and VS Code. Elsewhere Ctrl+K belongs to the
  * shell, which cuts the line after the cursor, so there the terminal's

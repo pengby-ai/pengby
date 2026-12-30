@@ -673,3 +673,146 @@ async fn a_streamed_side_question_sends_its_answer_as_it_is_written() {
     drop(server.runtime);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// A picture every provider reads, as a data URL named `name`.
+fn picture(name: &str) -> String {
+    format!(
+        "data:image/png;name={name};base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    )
+}
+
+/// The images of each user message of `request` that has any, in order.
+fn images(request: &ProviderRequest) -> Vec<(String, Vec<String>)> {
+    request
+        .messages
+        .iter()
+        .filter_map(|message| match message {
+            haarness_core::ProviderMessage::Media {
+                content,
+                attachments,
+                ..
+            } => Some((content.clone(), attachments.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_side_question_takes_images_and_keeps_them_for_its_follow_ups() {
+    let root = std::env::temp_dir().join(format!("haarness-btw-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&root).unwrap();
+    let provider = SideQuestionProbe::default();
+    let server = start_server(root.clone(), root.join("state.db"), provider.clone()).await;
+    let thread = chat(&server).await;
+    let info: Value = server
+        .client
+        .get(format!("{}/v1/info", server.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        info["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item == haarness_protocol::BTW_IMAGES_CAPABILITY)
+    );
+    let base = format!("{}/v1/threads/{}", server.base, thread.id);
+    let ask = |route: &'static str, body: Value| {
+        let (client, base) = (&server.client, &base);
+        async move {
+            client
+                .post(format!("{base}/{route}"))
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+        }
+    };
+    let before: Value = chat_items(&server, &base).await;
+
+    // With words, and with the image alone.
+    let first = ask(
+        "btw",
+        json!({"question": "What is this?", "attachments": [picture("a.png")]}),
+    )
+    .await;
+    assert_eq!(first.status(), 200);
+    let events = streamed(
+        ask(
+            "btw/stream",
+            json!({
+                "question": "",
+                "attachments": [picture("b.png")],
+                "history": [{
+                    "question": "What is this?",
+                    "attachments": [picture("a.png")],
+                    "answer": "An isolated answer.",
+                }],
+            }),
+        )
+        .await,
+    )
+    .await;
+    assert!(matches!(events.last(), Some(BtwEvent::Done { .. })));
+    {
+        let requests = provider.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        let alone = images(&requests[0]);
+        assert_eq!(alone.len(), 1);
+        assert!(alone[0].0.contains("What is this?"));
+        assert_eq!(alone[0].1, [picture("a.png")]);
+        // The follow-up is the first question's request and more after it.
+        assert!(requests[1].messages.starts_with(&requests[0].messages));
+        let both = images(&requests[1]);
+        assert_eq!(both.len(), 2);
+        assert_eq!(both[0], alone[0]);
+        assert_eq!(both[1].1, [picture("b.png")]);
+    }
+
+    // What no model reads as an image is refused before the provider is asked
+    // and before a stream starts, saying why.
+    for (body, why) in [
+        (
+            json!({"question": "This?", "attachments": ["data:text/plain;name=a.txt;base64,aGVsbG8="]}),
+            "a.txt",
+        ),
+        (
+            json!({"question": "This?", "attachments": ["data:image/png;base64,aGVsbG8="]}),
+            "",
+        ),
+        (
+            json!({"question": "This?", "attachments": vec![picture("a.png"); haarness_protocol::BTW_IMAGE_LIMIT + 1]}),
+            "at most 20 images",
+        ),
+        (json!({"question": " ", "attachments": []}), "required"),
+    ] {
+        for route in ["btw", "btw/stream"] {
+            let refused = ask(route, body.clone()).await;
+            assert_eq!(refused.status(), 400, "{body}");
+            let text = refused.text().await.unwrap();
+            assert!(text.contains(why), "{text}");
+        }
+    }
+    assert_eq!(provider.requests.lock().unwrap().len(), 2);
+    assert_eq!(before, chat_items(&server, &base).await);
+    server.handle.shutdown().await.unwrap();
+    drop(server.runtime);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The chat's own items, which no side question changes.
+async fn chat_items(server: &TestServer, base: &str) -> Value {
+    server
+        .client
+        .get(format!("{base}/items"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}

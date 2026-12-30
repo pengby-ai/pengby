@@ -6,7 +6,7 @@
 use crate::api::ServerState;
 use crate::browser_policy::{
     BrowserPolicy, BrowserSettings, ChromeBlock, ChromeCategory, ChromePolicy, DefaultBrowser,
-    policy_origin, web_origin,
+    policy_origin, web_origin, www_twin_of,
 };
 use async_trait::async_trait;
 use axum::{
@@ -1140,7 +1140,25 @@ impl BrowserBroker {
             "files.get" => "downloads",
             _ => "browsing",
         };
-        let mut remember = Vec::new();
+        // The person can only see a refusal the agent was given in the chat;
+        // the Browser panel offers to allow the site where they look for the
+        // page. A Desktop from before this notice passes it over.
+        if category == "browsing" && policy.enabled {
+            let blocked: Vec<String> = target["resources"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|resource| policy.decision(method, resource) == PermissionDecision::Deny)
+                .filter_map(web_origin)
+                .collect();
+            if !blocked.is_empty() {
+                let _ = host
+                    .outbound
+                    .try_send(json!({"type":"blocked","origins":blocked}));
+            }
+        }
+        let mut remember: Vec<String> = Vec::new();
         if policy.remember_approvals {
             for resource in target["resources"]
                 .as_array()
@@ -1150,7 +1168,18 @@ impl BrowserBroker {
             {
                 if policy.decision(method, resource) == PermissionDecision::Ask {
                     let origin = policy_origin(resource).unwrap_or_else(|| resource.into());
-                    remember.push(format!("{category}:{origin}"));
+                    // Loading a site may land on its www twin: one answer
+                    // covers both, unless a rule decides the twin already.
+                    let twin = matches!(method, "navigate" | "tabs.open")
+                        .then(|| www_twin_of(&origin))
+                        .flatten()
+                        .filter(|twin| policy.decision(method, twin) == PermissionDecision::Ask);
+                    for origin in std::iter::once(origin).chain(twin) {
+                        let pattern = format!("{category}:{origin}");
+                        if !remember.contains(&pattern) {
+                            remember.push(pattern);
+                        }
+                    }
                 }
             }
             // Inventory has no site; it still needs an explicit, rememberable grant.
@@ -2321,6 +2350,83 @@ mod tests {
             started.elapsed() < Duration::from_millis(1500),
             "{:?}",
             started.elapsed()
+        );
+    }
+    #[tokio::test]
+    async fn an_approved_site_covers_its_www_twin_and_a_blocked_one_tells_the_panel() {
+        use PermissionDecision::{Ask, Deny};
+        let mut policy = crate::browser_policy::BrowserPolicy {
+            remember_approvals: true,
+            ..Default::default()
+        };
+        policy.defaults.browsing = Ask;
+        policy.sites = ["https://closed.example", "https://www.half.example"]
+            .map(|origin| crate::browser_policy::BrowserSite {
+                origin: origin.into(),
+                access: crate::browser_policy::BrowserAccess {
+                    browsing: Deny,
+                    ..Default::default()
+                },
+            })
+            .to_vec();
+        let broker = BrowserBroker::with_policy(Arc::new(move || Ok(policy.clone().into())));
+        let thread = ThreadId::new();
+        let (host, mut messages) = connected(&broker, thread);
+        let mut prepare = async |method: &'static str, url: &'static str| {
+            let task = tokio::spawn({
+                let broker = broker.clone();
+                async move {
+                    broker
+                        .prepare(
+                            thread,
+                            method,
+                            json!({"url":url}),
+                            &CancellationToken::new(),
+                        )
+                        .await
+                        .unwrap()
+                }
+            });
+            let inspect = messages.recv().await.unwrap();
+            assert_eq!(inspect["command"]["inspect"], true);
+            let reply = host
+                .pending
+                .lock()
+                .remove(inspect["id"].as_str().unwrap())
+                .unwrap();
+            let _ = reply.send(json!({
+                "type":"success",
+                "result":{"value":{"resources":[url],"key":"k"}},
+            }));
+            let prepared = task.await.unwrap();
+            (
+                prepared["__browser"]["remember"].clone(),
+                messages.try_recv().ok(),
+            )
+        };
+        let (remember, notice) = prepare("tabs.open", "https://example.com/start").await;
+        assert_eq!(
+            remember,
+            json!([
+                "browsing:https://example.com",
+                "browsing:https://www.example.com"
+            ])
+        );
+        assert_eq!(notice, None);
+        // An address has no twin, and a twin a rule blocks is not approved.
+        let (remember, _) = prepare("tabs.open", "http://127.0.0.1:3000/").await;
+        assert_eq!(remember, json!(["browsing:http://127.0.0.1:3000"]));
+        // `half.example` itself follows the rule for its twin.
+        let (remember, notice) = prepare("tabs.open", "https://half.example/").await;
+        assert_eq!(remember, json!([]));
+        assert_eq!(
+            notice,
+            Some(json!({"type":"blocked","origins":["https://half.example"]}))
+        );
+        let (_, notice) = prepare("tabs.open", "https://www.closed.example/a").await;
+        assert_eq!(
+            notice,
+            Some(json!({"type":"blocked","origins":["https://www.closed.example"]}))
         );
     }
     #[tokio::test]

@@ -4,10 +4,16 @@ import { resolve } from "node:path";
 import { withCloudImages } from "./src/image-policy";
 export default defineConfig({
   main: {
+    // An error in the log still says which function threw, though the bundle
+    // is minified; the source map beside it, which no package carries, has
+    // its lines.
+    esbuild: { keepNames: true },
     // The browser driver is linked TypeScript source with its own node_modules;
     // its effect imports must resolve to Desktop's copy, as Desktop's own do.
     resolve: { dedupe: ["effect"] },
     build: {
+      minify: "esbuild",
+      sourcemap: "hidden",
       rollupOptions: {
         input: resolve("src/main/index.ts"),
         external: ["electron"],
@@ -15,7 +21,10 @@ export default defineConfig({
     },
   },
   preload: {
+    esbuild: { keepNames: true },
     build: {
+      minify: "esbuild",
+      sourcemap: "hidden",
       rollupOptions: {
         input: resolve("src/preload/index.ts"),
         output: { format: "cjs", entryFileNames: "index.cjs" },

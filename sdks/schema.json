@@ -419,6 +419,13 @@
       },
       "BtwRequest": {
         "properties": {
+          "attachments": {
+            "description": "Images the question is about, as a message's attachments are sent:\n`data:image/\u2026;base64,\u2026` URLs, or paths the server reads. At most 20\nwith those of `history`; anything that is no image is refused.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "history": {
             "description": "Earlier questions of the same side chat and their answers, oldest\nfirst. The server keeps no side chat: a follow-up carries its thread,\nand it is sent after the chat's own history, so each follow-up reads\nback the previous question's request. At most 100.",
             "items": {
@@ -427,6 +434,7 @@
             "type": "array"
           },
           "question": {
+            "description": "May be empty when `attachments` holds an image.",
             "type": "string"
           },
           "requestId": {
@@ -466,6 +474,13 @@
         "properties": {
           "answer": {
             "type": "string"
+          },
+          "attachments": {
+            "description": "The images that question was asked with.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "question": {
             "type": "string"

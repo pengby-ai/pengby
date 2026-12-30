@@ -388,6 +388,17 @@ export function Explorer() {
     if (generation === workspaceGeneration && intent === selectionGeneration)
       setSelected(path);
   }
+  /** Saves a copy of a file, as it is on its computer's disk, where the person chooses. */
+  async function download(path: string, version?: string) {
+    const id = app.state.connection?.id;
+    if (!id) return;
+    const folder = app.chatFolder();
+    const saved = await window.haarness.download(
+      id,
+      version ? { path: forPreview(path), version } : { path, ...scope(), ...(folder ? { folder } : {}) },
+    );
+    if (saved) app.notify(t("Saved a copy of {name}", { name: path.split("/").pop()! }));
+  }
   /** The bar asking whether to reload a file that changed on disk. */
   let changedBar: HTMLDivElement | undefined;
   /** Save can't go ahead until the reader chooses Reload or Keep mine, so
@@ -745,6 +756,7 @@ export function Explorer() {
                 hidden={true}
                 selected={selected()}
                 open={(path) => app.run(() => openEntry(path))}
+                download={(path) => app.run(() => download(path))}
                 expanded={(path) => expanded().has(path)}
                 toggle={toggle}
               />
@@ -753,14 +765,17 @@ export function Explorer() {
           >
             <For each={results()}>
               {(path) => (
-                <button
-                  class="file-entry"
-                  title={path}
-                  onClick={() => app.run(() => open(path))}
-                >
-                  <Icon name="file" size="sm" />
-                  <span>{path}</span>
-                </button>
+                <div class="file-row">
+                  <button
+                    class="file-entry"
+                    title={path}
+                    onClick={() => app.run(() => open(path))}
+                  >
+                    <Icon name="file" size="sm" />
+                    <span>{path}</span>
+                  </button>
+                  <DownloadFile path={path} download={(path) => app.run(() => download(path))} />
+                </div>
               )}
             </For>
           </Show>
@@ -827,6 +842,12 @@ export function Explorer() {
                       }}
                     />
                   </Show>
+                  <Button
+                    icon="download"
+                    label={t("Save a copy of {name}", { name: file()!.path.split("/").pop()! })}
+                    hint={dirty(file()!.path) ? t("without your unsaved edits") : undefined}
+                    onClick={() => app.run(() => download(file()!.path, file()!.pin))}
+                  />
                   <Button
                     icon="edit"
                     label={t("Rename")}
@@ -996,6 +1017,7 @@ function Tree(props: {
   hidden: boolean;
   selected: string;
   open: (path: string) => void;
+  download: (path: string) => void;
   expanded: (path: string) => boolean;
   toggle: (path: string) => void;
 }) {
@@ -1036,12 +1058,30 @@ function Tree(props: {
     </div>
   );
 }
+/** Saves a file from its row. It shows with the pointer or the keyboard on
+ * the row, and is no stop of its own for Tab: the open file has Download too. */
+function DownloadFile(props: { path: string; download: (path: string) => void }) {
+  const label = () => t("Save a copy of {name}", { name: props.path.split("/").pop()! });
+  return (
+    <button
+      type="button"
+      class="icon-button file-download"
+      tabIndex={-1}
+      aria-label={label()}
+      title={label()}
+      onClick={() => props.download(props.path)}
+    >
+      <Icon name="download" size="xs" />
+    </button>
+  );
+}
 function Entry(props: {
   entry: FileEntry;
   version: number;
   hidden: boolean;
   selected: string;
   open: (path: string) => void;
+  download: (path: string) => void;
   expanded: (path: string) => boolean;
   toggle: (path: string) => void;
 }) {
@@ -1051,29 +1091,34 @@ function Entry(props: {
       role="treeitem"
       aria-expanded={props.entry.directory ? expanded() : undefined}
     >
-      <button
-        class="file-entry"
-        classList={{ selected: props.selected === props.entry.path }}
-        title={props.entry.path}
-        onClick={() =>
-          props.entry.directory
-            ? props.toggle(props.entry.path)
-            : props.open(props.entry.path)
-        }
-      >
-        <Icon
-          name={
-            props.entry.directory ? (expanded() ? "down" : "chevron") : "file"
+      <div class="file-row">
+        <button
+          class="file-entry"
+          classList={{ selected: props.selected === props.entry.path }}
+          title={props.entry.path}
+          onClick={() =>
+            props.entry.directory
+              ? props.toggle(props.entry.path)
+              : props.open(props.entry.path)
           }
-          size="sm"
-        />
-        <span>{props.entry.name}</span>
-        <Show when={props.entry.symlink}>
-          <span class="entry-symlink" title={t("Symbolic link")}>
-            <Icon name="link" size="xs" />
-          </span>
+        >
+          <Icon
+            name={
+              props.entry.directory ? (expanded() ? "down" : "chevron") : "file"
+            }
+            size="sm"
+          />
+          <span>{props.entry.name}</span>
+          <Show when={props.entry.symlink}>
+            <span class="entry-symlink" title={t("Symbolic link")}>
+              <Icon name="link" size="xs" />
+            </span>
+          </Show>
+        </button>
+        <Show when={!props.entry.directory}>
+          <DownloadFile path={props.entry.path} download={props.download} />
         </Show>
-      </button>
+      </div>
       <Show when={expanded()}>
         <div class="tree-children">
           <Tree
@@ -1082,6 +1127,7 @@ function Entry(props: {
             hidden={props.hidden}
             selected={props.selected}
             open={props.open}
+            download={props.download}
             expanded={props.expanded}
             toggle={props.toggle}
           />

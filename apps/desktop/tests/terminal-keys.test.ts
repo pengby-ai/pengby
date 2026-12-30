@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clearsTerminal, optionKeys } from "../src/renderer/terminal-keys";
+import { clearsTerminal, opensTerminalFind, optionKeys } from "../src/renderer/terminal-keys";
 
 const press = (code: string, altKey = true) => ({ type: "keydown", code, altKey });
 const release = (code: string) => ({ type: "keyup", code, altKey: false });
@@ -62,4 +62,18 @@ test("⌘K clears the terminal on macOS only, and no other chord does", () => {
     assert.equal(clearsTerminal(key({ ctrlKey: true }), platform), false);
     assert.equal(clearsTerminal(key({ metaKey: true }), platform), false);
   }
+});
+
+test("⌘F finds in the terminal on macOS, and elsewhere Ctrl+F does unless a full-screen program reads it", () => {
+  const key = (over: object) => ({ key: "f", code: "KeyF", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...over });
+  for (const fullScreen of [false, true]) {
+    assert.equal(opensTerminalFind(key({ metaKey: true }), "darwin", fullScreen), true);
+    // Ctrl+F on a Mac moves the shell's cursor.
+    assert.equal(opensTerminalFind(key({ ctrlKey: true }), "darwin", fullScreen), false);
+    assert.equal(opensTerminalFind(key({ ctrlKey: true, shiftKey: true, key: "F" }), "linux", fullScreen), true);
+  }
+  assert.equal(opensTerminalFind(key({ ctrlKey: true }), "linux", false), true);
+  assert.equal(opensTerminalFind(key({ ctrlKey: true }), "win32", true), false);
+  assert.equal(opensTerminalFind(key({ metaKey: true, altKey: true }), "darwin", false), false);
+  assert.equal(opensTerminalFind(key({}), "linux", false), false);
 });

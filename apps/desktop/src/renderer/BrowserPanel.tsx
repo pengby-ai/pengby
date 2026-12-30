@@ -1,5 +1,5 @@
 import { t, errorLine } from "./i18n";
-import { browserAddress } from "../browser-settings";
+import { allowBrowserSite, browserAddress, type BrowserSettingsValue } from "../browser-settings";
 import {
   createEffect,
   createMemo,
@@ -83,6 +83,10 @@ export function BrowserPanel(props: {
   let picks = 0;
   let pickDraft = "";
   let addressField!: HTMLInputElement;
+  /** Sites the agent was kept from in this chat, the latest last; each waits
+   * for the person to allow or dismiss it. */
+  const [blocked, setBlocked] = createSignal<string[]>([]);
+  const [allowing, setAllowing] = createSignal(false);
   // Tabs this chat holds in the user's Chrome, which this panel cannot show.
   const [chromeTabs, setChromeTabs] = createSignal(0);
   // The native page draws above the DOM, so a layer that must cover it gets
@@ -136,8 +140,35 @@ export function BrowserPanel(props: {
     setBrowser(empty());
     setConnected(false);
     setError("");
+    setBlocked([]);
     void attach(connection, thread, version);
   });
+  /** Adds a site rule that lets agents browse `origin`: the project's, or the
+   * global one where the project's own settings are not used. */
+  async function allowSite(origin: string) {
+    const { connection, thread } = owner();
+    if (!connection || allowing()) return;
+    const scope = state.connection?.info.projectTrusted === false ? "global" : "project";
+    const settings = (input: Record<string, unknown>) =>
+      window.haarness.api<{ data: BrowserSettingsValue }>(connection, "manageResource", [
+        "browser-settings",
+        { ...input, scope },
+      ]);
+    setAllowing(true);
+    try {
+      const { data } = await settings({ action: "get" });
+      await settings({
+        action: "set",
+        policy: allowBrowserSite(data.scopePolicy ?? data.inheritedPolicy, origin),
+        revision: data.revision,
+      });
+      if (belongs(connection, thread)) setBlocked((sites) => sites.filter((site) => site !== origin));
+    } catch (reason) {
+      if (belongs(connection, thread) && !cancelled(reason)) setError(errorLine(reason));
+    } finally {
+      setAllowing(false);
+    }
+  }
   // While the panel shows, ask now and then whether the chat also works in
   // Chrome. Servers without Chrome support are never asked.
   createEffect(() => {
@@ -383,8 +414,14 @@ export function BrowserPanel(props: {
         agent?: boolean;
         disconnected?: boolean;
         pick?: PickEvent;
+        blocked?: string[];
       };
       if (data.pick) return picked(data.pick);
+      if (data.blocked) {
+        const sites = data.blocked;
+        setBlocked((known) => [...known.filter((site) => !sites.includes(site)), ...sites].slice(-5));
+        return;
+      }
       if (data.state) setBrowser(data.state);
       if (data.error) setError(data.error);
       if (data.focus) props.onOpen(!!data.agent);
@@ -568,6 +605,34 @@ export function BrowserPanel(props: {
           {t("Go")}
         </button>
       </form>
+      <Show when={state.connection?.info.capabilities.includes("browser-settings.v1") && blocked().at(-1)}>
+        {(site) => (
+          <div class="browser-blocked" role="status">
+            <Icon name="blocked" size="sm" />
+            <span class="browser-blocked-text" title={site()}>
+              {t("Agents can’t open {site}", { site: site().replace(/^https:\/\//, "") })}
+            </span>
+            <button
+              type="button"
+              class="browser-allow"
+              disabled={allowing()}
+              title={t("Lets agents browse this site. You can change it in Settings → Browser.")}
+              onClick={() => void allowSite(site())}
+            >
+              {t("Allow this site")}
+            </button>
+            <button
+              type="button"
+              class="icon-button"
+              aria-label={t("Dismiss")}
+              title={t("Dismiss")}
+              onClick={() => setBlocked((sites) => sites.filter((other) => other !== site()))}
+            >
+              <Icon name="close" size="xs" />
+            </button>
+          </div>
+        )}
+      </Show>
       <Show when={error()}>
         <div class="browser-error" role="status">
           {error()}{" "}

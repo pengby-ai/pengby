@@ -21,7 +21,8 @@ import {
 } from "./update-install";
 import type { UpdateState } from "../updates";
 import { createAttachmentDraftStorage } from "./attachment-drafts";
-import { createSideChatStorage } from "./side-chat-storage";
+import { saveDownload } from "./download";
+import { createSideChatStorage, isImageData } from "./side-chat-storage";
 import { defaultScreenshotFolder, screenshotThumbnails } from "./screenshot-folder";
 import { listScreenshots, readListedScreenshots, type FileIdentity } from "./screenshot-files";
 import { isDeepLink, LINK_SCHEMES } from "../deep-link";
@@ -861,6 +862,7 @@ function installHandlers() {
     return target;
   });
   handle("boot", async (win) => ({
+    project: takeWindowProject(win.id),
     preferences: data().preferences,
     recent: data().recent,
     servers: data().servers,
@@ -921,6 +923,7 @@ function installHandlers() {
   handle("sideChats", (_, key: unknown, value: unknown) =>
     value === undefined ? sideChatStorage.get(key) : sideChatStorage.set(key, value),
   );
+  handle("sideChatImage", (_, key: unknown, id: unknown, data: unknown) => sideChatStorage.image(key, id, data));
   const reviewStorage = createReviewStorage(data().values, persist);
   handle("review", async (_, input: ReviewRequest) => {
     bounded(input, 2 * 1024 * 1024);
@@ -1403,54 +1406,77 @@ function installHandlers() {
       ? withThreadKinds(result, (id) => client.listItems(id))
       : result;
   });
-  handle(
-    "files",
-    async (_, id: string, action: string, input: Record<string, unknown>) => {
-      await handovers.get(id);
-      const item = connection(id);
-      const spec = (
-        {
-          list: ["GET", "list"],
-          read: ["GET", "content"],
-          preview: ["GET", "preview"],
-          previewCurrent: ["GET", "preview/current"],
-          restore: ["POST", "preview/restore"],
-          write: ["PUT", "content"],
-          action: ["POST", "action"],
-        } as Record<string, string[]>
-      )[action];
-      if (!spec) throw new Error("Unknown file operation");
-      // End-to-end tests hold a read of a path in `haarnessHeldReads` until
-      // they let it go, and see the reads done in `haarnessReadLog`.
-      const test = setting("PENGBY_DESKTOP_TEST") === "1" && action === "read";
-      if (test) {
-        const held = (globalThis as { haarnessHeldReads?: Set<string> }).haarnessHeldReads;
-        while (held?.has(String(input.path))) await new Promise((done) => setTimeout(done, 20));
-      }
-      const url = new URL(item.url + "/v1/files/" + spec[1]);
-      // A chat of This computer asks for its own folder's files: the chat
-      // goes in the URL for every action, and paths are its folder's.
-      const { threadId, ...fields } = input;
-      if (threadId !== undefined) url.searchParams.set("threadId", z.string().min(1).max(200).parse(threadId));
-      input = fields;
-      if (spec[0] === "GET")
-        for (const [key, value] of Object.entries(input))
-          url.searchParams.set(key, String(value));
-      const response = await (item.fetch ?? fetch)(url, {
-        method: spec[0],
-        headers: {
-          ...authorizationHeaders(await connectionAuth(item)),
-          "Content-Type": "application/json",
-        },
-        body: spec[0] === "GET" ? undefined : JSON.stringify(input),
-        signal: AbortSignal.timeout(30000),
-        redirect: "error",
-      });
-      if (test) (globalThis as { haarnessReadLog?: string[] }).haarnessReadLog?.push(String(input.path));
-      if (!response.ok) throw await responseFailure(response);
-      return response.json();
-    },
-  );
+  const fileRequest = async (id: string, action: string, input: Record<string, unknown>) => {
+    await handovers.get(id);
+    const item = connection(id);
+    const spec = (
+      {
+        list: ["GET", "list"],
+        read: ["GET", "content"],
+        preview: ["GET", "preview"],
+        previewCurrent: ["GET", "preview/current"],
+        restore: ["POST", "preview/restore"],
+        write: ["PUT", "content"],
+        action: ["POST", "action"],
+      } as Record<string, string[]>
+    )[action];
+    if (!spec) throw new Error("Unknown file operation");
+    // End-to-end tests hold a read of a path in `haarnessHeldReads` until
+    // they let it go, and see the reads done in `haarnessReadLog`.
+    const test = setting("PENGBY_DESKTOP_TEST") === "1" && action === "read";
+    if (test) {
+      const held = (globalThis as { haarnessHeldReads?: Set<string> }).haarnessHeldReads;
+      while (held?.has(String(input.path))) await new Promise((done) => setTimeout(done, 20));
+    }
+    const url = new URL(item.url + "/v1/files/" + spec[1]);
+    // A chat of This computer asks for its own folder's files: the chat
+    // goes in the URL for every action, and paths are its folder's.
+    const { threadId, ...fields } = input;
+    if (threadId !== undefined) url.searchParams.set("threadId", z.string().min(1).max(200).parse(threadId));
+    input = fields;
+    if (spec[0] === "GET")
+      for (const [key, value] of Object.entries(input))
+        url.searchParams.set(key, String(value));
+    const response = await (item.fetch ?? fetch)(url, {
+      method: spec[0],
+      headers: {
+        ...authorizationHeaders(await connectionAuth(item)),
+        "Content-Type": "application/json",
+      },
+      body: spec[0] === "GET" ? undefined : JSON.stringify(input),
+      signal: AbortSignal.timeout(30000),
+      redirect: "error",
+    });
+    if (test) (globalThis as { haarnessReadLog?: string[] }).haarnessReadLog?.push(String(input.path));
+    if (!response.ok) throw await responseFailure(response);
+    return response.json();
+  };
+  handle("files", (_, id: string, action: string, input: Record<string, unknown>) => fileRequest(id, action, input));
+  handle("download", async (win, id: string, raw: unknown) => {
+    const file = z
+      .object({
+        path: z.string().min(1).max(4096),
+        threadId: z.string().min(1).max(200).optional(),
+        folder: z.string().max(4096).optional(),
+        version: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      })
+      .strict()
+      .parse(raw);
+    const { version, folder, path, ...scope } = file;
+    const { view } = connection(id);
+    return saveDownload({
+      name: basename(path.replaceAll("\\", "/")),
+      // The server reads the file, as the file panel does; one of this
+      // computer that is too large to come that way is copied from disk.
+      read: () => fileRequest(id, version ? "preview" : "read", version ? { path, hash: version } : { path, ...scope }),
+      ...(view.remote || version ? {} : { local: { root: view.workspace, path: join(folder ?? "", path) } }),
+      choose: async (name) => {
+        const result = await dialog.showSaveDialog(win, { defaultPath: join(app.getPath("downloads"), name) });
+        return result.canceled ? undefined : result.filePath;
+      },
+      tooLarge: () => new Error(say("Files over 10 MiB can’t be saved from another computer yet.")),
+    });
+  });
   handle("native", async (_, id: string, input: Record<string, unknown>) => {
     const item = connection(id);
     if (item.view.remote) {
@@ -1501,17 +1527,31 @@ function installHandlers() {
   handle("btw", async (win, id: string, thread: string, raw: unknown, stream: string) => {
     z.string().uuid().parse(stream);
     z.string().min(1).max(200).parse(thread);
+    const attachments = z.array(z.string().refine(isImageData, "Not an image")).max(20).optional();
+    const asked = (turn: { question: string; attachments?: string[] }) => !!turn.question || !!turn.attachments?.length;
     const body = z
       .object({
-        question: z.string().trim().min(1).max(200_000),
+        question: z.string().trim().max(200_000),
+        attachments,
         history: z
-          .array(z.object({ question: z.string().trim().min(1), answer: z.string().trim().min(1) }).strict())
+          .array(
+            z
+              .object({ question: z.string().trim(), attachments, answer: z.string().trim().min(1) })
+              .strict()
+              .refine(asked, "An earlier question is empty"),
+          )
           .max(100)
           .optional(),
       })
       .strict()
+      .refine(asked, "The question is empty")
       .parse(raw);
     const item = connection(id);
+    // A server from before images would answer as if none came.
+    if (!item.view.info.capabilities.includes("btw.images.v1")) {
+      if (body.attachments) throw new Error(say("This server’s side chat does not take images yet. Update Pengby there."));
+      body.history = body.history?.map(({ question, answer }) => ({ question: question || "(an image)", answer }));
+    }
     if (sideQuestions.has(stream)) throw new Error("This side question is already being answered");
     const abort = new AbortController();
     sideQuestions.set(stream, { owner: win.id, abort });
@@ -1848,6 +1888,11 @@ function installHandlers() {
       throw new Error("Archive exceeds 64 MiB");
     return JSON.parse(await readFile(path, "utf8"));
   });
+  handle("newWindow", (_, project: unknown) => {
+    const id = z.string().min(1).max(4096).parse(project);
+    if (!data().recent.some((item) => item.id === id)) throw new Error("Saved project was not found");
+    createWindow(id);
+  });
   handle("windowAction", (win, action: string) => {
     if (action === "new") {
       createWindow();
@@ -1900,6 +1945,7 @@ function installHandlers() {
         t: say,
         copy: (text) => clipboard.writeText(text),
         platform: process.platform,
+        find: () => send(win, { kind: "menu", data: "terminal-find" }),
         ...(clearable === false
           ? {}
           : { clear: () => send(win, { kind: "menu", data: "terminal-clear" }) }),
@@ -2027,7 +2073,15 @@ function windowBackground() {
 function repaintWindows() {
   for (const win of windows) if (!win.isDestroyed()) win.setBackgroundColor(windowBackground());
 }
-function createWindow() {
+/** The project a new window opens on, until its page has asked. */
+const windowProjects = new Map<number, string>();
+function takeWindowProject(id: number) {
+  const project = windowProjects.get(id);
+  windowProjects.delete(id);
+  return project;
+}
+/** A new window, on the saved project `project` or on the one used last. */
+function createWindow(project?: string) {
   if (!initialized || quitting) return;
   const state = data().values.window as
     | { width?: number; height?: number }
@@ -2057,6 +2111,7 @@ function createWindow() {
     },
   });
   windows.add(win);
+  if (project) windowProjects.set(win.id, project);
   // Full screen hides macOS's window buttons; the title bar gives their room back.
   win.on("enter-full-screen", () => send(win, { kind: "window", data: { fullScreen: true } }));
   win.on("leave-full-screen", () => send(win, { kind: "window", data: { fullScreen: false } }));
@@ -2225,6 +2280,7 @@ function createWindow() {
       if (side.owner === win.id) side.abort.abort();
     sideChatKeyboard.delete(win.id);
     terminalKeyboard.delete(win.id);
+    windowProjects.delete(win.id);
     pageReloads.delete(win.id);
     terminals.close(win.id);
     answerers.forget(win.id);

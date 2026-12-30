@@ -14,14 +14,32 @@ export const SCROLLBACK = 5000;
  */
 export const MINIMUM_CONTRAST = 3;
 
-/** xterm's options for a terminal view, besides its colours. */
-export function terminalOptions(fontSize: number): ITerminalOptions {
+/** Matches find marks and counts at most; more would slow the terminal's output down. */
+export const FIND_LIMIT = 1000;
+
+/**
+ * A little air between lines. The box characters that frame tables and
+ * full-screen programs are drawn by the font, whose upright bars reach this
+ * far and no farther: at 1.2 they fall apart into dashes. Extra space
+ * between letters breaks the level bars the same way, so there is none.
+ */
+export const LINE_HEIGHT = 1.15;
+export const LETTER_SPACING = 0;
+
+/** xterm's options for a terminal view, besides its colours. With
+ * `screenReader` it also keeps its screen as text that VoiceOver and other
+ * screen readers read, which costs some speed. */
+export function terminalOptions(fontSize: number, screenReader = false): ITerminalOptions {
   return {
     fontFamily: "SFMono-Regular, Menlo, Consolas, monospace",
     fontSize,
+    lineHeight: LINE_HEIGHT,
+    letterSpacing: LETTER_SPACING,
+    screenReaderMode: screenReader,
     cursorBlink: true,
     scrollback: SCROLLBACK,
     minimumContrastRatio: MINIMUM_CONTRAST,
-    allowProposedApi: false,
+    // Find marks its matches with decorations, which xterm still calls proposed.
+    allowProposedApi: true,
   };
 }

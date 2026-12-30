@@ -335,8 +335,9 @@ pub async fn serve_with_access(
             "/threads/{id}/input/queue",
             get(input_queue).post(change_input_queue),
         )
-        // Room for a side chat's whole thread, so one that has grown too long
-        // is refused with a reason (400) rather than for its size alone (413).
+        // Room for a side chat's whole thread, its images included, so one that
+        // has grown too long is refused with a reason (400) rather than for its
+        // size alone (413).
         .route(
             "/threads/{id}/btw",
             post(btw).layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
@@ -881,6 +882,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             "subagents".into(),
             "btw.v1".into(),
             BTW_STREAM_CAPABILITY.into(),
+            haarness_protocol::BTW_IMAGES_CAPABILITY.into(),
             "projects.v1".into(),
             "workspaces.v1".into(),
             WORKSPACE_CLEANUP_CAPABILITY.into(),
@@ -1764,7 +1766,7 @@ async fn btw_stream(
     Path(id): Path<ThreadId>,
     Json(request): Json<BtwRequest>,
 ) -> ApiResult<Response> {
-    state.runtime.check_btw(id, &request).await?;
+    let question = state.runtime.check_btw(id, request).await?;
     let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
     let cancel = CancellationToken::new();
     let runtime = Arc::clone(&state.runtime);
@@ -1772,7 +1774,7 @@ async fn btw_stream(
     let work = tokio::spawn(async move {
         let progress = sender.clone();
         let result = runtime
-            .btw_streaming(id, request, token, move |event| {
+            .btw_streaming(id, question, token, move |event| {
                 let _ = progress.send(event);
             })
             .await;

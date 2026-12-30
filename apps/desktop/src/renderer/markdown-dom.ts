@@ -69,6 +69,10 @@ purifier.addHook("uponSanitizeAttribute", (node, data) => {
   if (loadsNetworkPath(data.attrValue)) data.keepAttr = false;
 });
 
+/** What the app says about a code block on its `pre`: its language, that its
+ * lines are wrapped, and that they all fit as they are. */
+const CODE_MARKS = ["data-language", "data-wrapped", "data-fits"];
+
 // Patch only the changed interval. Assigning textContent/innerHTML resets
 // browser Range endpoints, including a selection in an unchanged prefix.
 function text(current: Text, next: string) {
@@ -97,15 +101,15 @@ function nodes(parent: Node, previous: Node[], next: Node[], end: Node | null = 
     if (current instanceof Text) { text(current, target.textContent ?? ""); continue; }
     if (!(current instanceof Element) || !(target instanceof Element)) continue;
     for (const attribute of current.getAttributeNames()) {
-      // The language label and an image's marks for opening it are the app's, set after drawing.
-      if (attribute === "data-language" || openMark(current, attribute)) continue;
+      // A code block's marks and an image's for opening it are the app's, set after drawing.
+      if (CODE_MARKS.includes(attribute) || openMark(current, attribute)) continue;
       if (!target.hasAttribute(attribute)) current.removeAttribute(attribute);
     }
     for (const attribute of target.attributes) {
       if (current.getAttribute(attribute.name) !== attribute.value) current.setAttribute(attribute.name, attribute.value);
     }
-    const copy = current.querySelector(":scope > .code-copy");
-    nodes(current, Array.from(current.childNodes).filter((node) => node !== copy), Array.from(target.childNodes), copy);
+    const tools = current.querySelector(":scope > .code-tools");
+    nodes(current, Array.from(current.childNodes).filter((node) => node !== tools), Array.from(target.childNodes), tools);
   }
   for (const current of previous.slice(next.length)) parent.removeChild(current);
 }
@@ -214,7 +218,7 @@ function spellCode(fragment: DocumentFragment) {
 /**
  * The code a block's Copy copies, when the block shows it alone: one `code`
  * holding only text and the app's chips, and nothing else in the block but
- * whitespace and its Copy button. Markdown's code blocks are all so. Raw HTML
+ * whitespace and its own buttons. Markdown's code blocks are all so. Raw HTML
  * with more in its `pre` (text beside the code, several codes, markup inside
  * one) gets no Copy, since what Copy put on the clipboard could differ from
  * what the block shows.
@@ -223,7 +227,7 @@ export function copiedCode(block: Element): HTMLElement | undefined {
   let code: HTMLElement | undefined;
   for (const node of Array.from(block.childNodes)) {
     if (node instanceof Comment || (node instanceof Text && !node.data.trim())) continue;
-    if (node instanceof HTMLButtonElement && node.classList.contains("code-copy")) continue;
+    if (node instanceof HTMLElement && node.classList.contains("code-tools")) continue;
     if (!code && node instanceof HTMLElement && node.localName === "code") code = node;
     else return undefined;
   }
@@ -235,14 +239,16 @@ export function copiedCode(block: Element): HTMLElement | undefined {
 }
 
 /** What a code block shows of `code`, as Copy copies it: its text, with
- * each of the app's chips (`\u{1B}`) the character it stands for again. */
+ * each of the app's chips (`\u{1B}`) the character it stands for again, and
+ * without the line end Markdown puts after the last line, which would run a
+ * command as soon as it is pasted in a terminal. */
 export function shownCode(code: Element) {
   let text = "";
   for (const node of Array.from(code.childNodes)) {
     if (node instanceof Text) text += node.data;
     else if (node instanceof HTMLElement && madeHere(node)) text += spelledCharacter(node.textContent ?? "") ?? "";
   }
-  return text;
+  return text.replace(/\n$/, "");
 }
 
 export function createMarkdownDOM(

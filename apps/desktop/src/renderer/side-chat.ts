@@ -7,8 +7,17 @@
 
 export type SideTurnState = "pending" | "done" | "error" | "stopped";
 
+/** An image a question is asked with. Its data has a file of its own
+ * (side-images.ts), so the threads stay small enough to save as one types. */
+export interface SideImage {
+  id: string;
+  name: string;
+}
+
 export interface SideTurn {
+  /** Empty when the images ask on their own. */
   question: string;
+  images?: SideImage[];
   answer: string;
   state: SideTurnState;
   error?: string;
@@ -19,6 +28,8 @@ export interface SideThread {
   turns: SideTurn[];
   /** What its box holds, kept with the thread. */
   draft: string;
+  /** The images waiting in its box. */
+  images?: SideImage[];
   time: number;
 }
 
@@ -41,6 +52,17 @@ export const HISTORY_BLOCK = 20;
 export const HISTORY_SIZE = 256 * 1024;
 /** Stored size of one chat's side chats; the oldest questions give way. */
 export const MAX_STORED = 256 * 1024;
+/** Images one question takes. */
+export const MAX_IMAGES = 8;
+/** Images one request carries, its earlier questions' included (the server's limit). */
+export const REQUEST_IMAGES = 20;
+/** Characters of image data one request carries: the server reads 8 MiB of
+ * request, which leaves room for the words. */
+export const REQUEST_IMAGE_SIZE = 6 * 1024 * 1024;
+/** Images kept for one chat's side chats; the oldest give way. */
+export const KEPT_IMAGES = 60;
+
+const asked = (turn: Pick<SideTurn, "question" | "images">) => !!turn.question.trim() || !!turn.images?.length;
 
 /**
  * The finished questions, which are what a follow-up sends as its thread.
@@ -52,8 +74,12 @@ export const MAX_STORED = 256 * 1024;
  */
 export function sideHistory(turns: readonly SideTurn[]) {
   const finished = turns
-    .filter((turn) => turn.state === "done" && turn.answer.trim() && turn.question.trim())
-    .map((turn) => ({ question: turn.question, answer: turn.answer }));
+    .filter((turn) => turn.state === "done" && turn.answer.trim() && asked(turn))
+    .map((turn) => ({
+      question: turn.question,
+      answer: turn.answer,
+      ...(turn.images?.length ? { images: turn.images } : {}),
+    }));
   const size = (from: number) =>
     finished.slice(from).reduce((total, turn) => total + turn.question.length + turn.answer.length, 0);
   let start = Math.ceil(Math.max(0, finished.length - MAX_HISTORY) / HISTORY_BLOCK) * HISTORY_BLOCK;
@@ -63,9 +89,55 @@ export function sideHistory(turns: readonly SideTurn[]) {
   return finished.slice(start);
 }
 
-/** A tab's name: its first question, or nothing before one is asked. */
+/** One question as it is sent. */
+export interface SideQuestion {
+  question: string;
+  attachments?: string[];
+}
+
+/**
+ * What a question sends: itself and the thread before it, each with its
+ * images as `data` finds them. The newest images go first: once one does not
+ * fit {@link REQUEST_IMAGES} and {@link REQUEST_IMAGE_SIZE}, neither it nor
+ * any older one is sent, and their questions say so to the model.
+ */
+export function sideRequest(
+  turn: Pick<SideTurn, "question" | "images">,
+  history: ReturnType<typeof sideHistory>,
+  data: (image: SideImage) => string | undefined,
+): SideQuestion & { history?: (SideQuestion & { answer: string })[] } {
+  let count = 0;
+  let size = 0;
+  let full = false;
+  const take = (item: Pick<SideTurn, "question" | "images">): SideQuestion => {
+    const attachments: string[] = [];
+    const gone: string[] = [];
+    for (const image of item.images ?? []) {
+      const value = data(image);
+      full ||= !!value && (count >= REQUEST_IMAGES || size + value.length > REQUEST_IMAGE_SIZE);
+      if (!value || full) {
+        gone.push(`[An image was attached here and is no longer sent: ${image.name}]`);
+        continue;
+      }
+      attachments.push(value);
+      count += 1;
+      size += value.length;
+    }
+    return {
+      question: [item.question, ...gone].filter((text) => text.trim()).join("\n\n"),
+      ...(attachments.length ? { attachments } : {}),
+    };
+  };
+  const question = take(turn);
+  const before = [...history].reverse().map((item) => ({ ...take(item), answer: item.answer }));
+  return before.length ? { ...question, history: before.reverse() } : question;
+}
+
+/** A tab's name: its first question, or that question's first image when it
+ * has no words; nothing before one is asked. */
 export function sideTitle(thread: Pick<SideThread, "turns">) {
-  const question = thread.turns[0]?.question.replace(/\s+/g, " ").trim();
+  const first = thread.turns[0];
+  const question = (first?.question.trim() || first?.images?.[0]?.name || "").replace(/\s+/g, " ").trim();
   if (!question) return undefined;
   return question.length > 32 ? question.slice(0, 31).trimEnd() + "…" : question;
 }
@@ -97,6 +169,16 @@ export function sideRemove(chat: SideChats, id: string): SideChats {
   };
 }
 
+const isImage = (value: unknown): value is SideImage => {
+  const image = value as Partial<SideImage> | null;
+  return !!image && typeof image.id === "string" && typeof image.name === "string";
+};
+/** `images` as this version reads them, or no such field at all. */
+const readImages = (value: unknown): { images?: SideImage[] } => {
+  const images = Array.isArray(value) ? value.filter(isImage).map(({ id, name }) => ({ id, name })) : [];
+  return images.length ? { images } : {};
+};
+
 const isTurn = (value: unknown): value is SideTurn => {
   const turn = value as Partial<SideTurn> | null;
   return (
@@ -124,10 +206,15 @@ export function sideRestore(value: unknown): SideChats {
     .map((thread) => ({
       id: thread.id,
       draft: typeof thread.draft === "string" ? thread.draft : "",
+      ...readImages(thread.images),
       time: typeof thread.time === "number" ? thread.time : 0,
       turns: thread.turns
         .filter(isTurn)
-        .map((turn) => (turn.state === "pending" ? { ...turn, state: "stopped" as const } : turn)),
+        .map(({ images, ...turn }) => ({
+          ...turn,
+          ...readImages(images),
+          state: turn.state === "pending" ? ("stopped" as const) : turn.state,
+        })),
     }))
     .slice(-MAX_THREADS);
   const front = threads.some((thread) => thread.id === stored.front) ? stored.front : undefined;
@@ -139,7 +226,7 @@ export function sideRestore(value: unknown): SideChats {
  * first; null when nothing is worth keeping. */
 export function sideStored(chat: SideChats): SideChats | null {
   const threads = chat.threads
-    .filter((thread) => thread.turns.length || thread.draft.trim())
+    .filter((thread) => thread.turns.length || thread.draft.trim() || thread.images?.length)
     .map((thread) => ({ ...thread, turns: [...thread.turns] }));
   if (!threads.length) return null;
   const value: SideChats = {
@@ -153,6 +240,17 @@ export function sideStored(chat: SideChats): SideChats | null {
     else value.threads.shift();
   }
   return value;
+}
+
+/** The images stored side chats show, at most {@link KEPT_IMAGES}: those
+ * waiting in a box first, then the newest questions of the newest threads. */
+export function sideImageIds(value: unknown) {
+  const threads = sideRestore(value).threads.reverse();
+  const images = [
+    ...threads.flatMap((thread) => thread.images ?? []),
+    ...threads.flatMap((thread) => [...thread.turns].reverse().flatMap((turn) => turn.images ?? [])),
+  ];
+  return new Set(images.slice(0, KEPT_IMAGES).map((image) => image.id));
 }
 
 /** The most recently used chats first, at most {@link MAX_CHATS}, and the

@@ -1244,6 +1244,7 @@ async fn a_side_question_names_tools_as_the_turns_do() {
             thread.id,
             haarness_protocol::BtwRequest {
                 question: "what did it read?".into(),
+                attachments: Vec::new(),
                 request_id: RequestId::new(),
                 history: Vec::new(),
             },

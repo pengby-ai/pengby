@@ -36,3 +36,30 @@ test("commands run from the app can ask for calendars, reminders, camera and app
   assert.equal(manifest.build.mac.entitlementsInherit, manifest.build.mac.entitlements);
   assert.equal(manifest.build.mac.hardenedRuntime, true);
 });
+
+// What the window loads is bundled by Vite into out/renderer. Listed as a
+// runtime dependency as well, a package would carry all of it a second time.
+test("the package carries only what the main process loads at run time", () => {
+  assert.deepEqual(Object.keys(manifest.dependencies).sort(), [
+    "@haarness/sdk",
+    "devtools-protocol",
+    "effect",
+    "lighthouse",
+    "puppeteer-core",
+    "ws",
+    "zod",
+  ]);
+  for (const name of ["solid-js", "marked", "dompurify", "@xterm/xterm", "@xterm/addon-search", "@codemirror/view"])
+    assert.ok(manifest.devDependencies[name], name);
+  assert.ok(manifest.build.files.includes("!out/**/*.map"));
+});
+
+// Chromium's own words (dialogs, spelling, media controls) in the languages
+// Pengby speaks, and no others. macOS names them pt_BR, the rest pt-BR.
+test("the package keeps Chromium's text in every language Pengby has, and no other", () => {
+  const kept = new Set<string>(manifest.build.electronLanguages);
+  const languages = JSON.parse(readFileSync(new URL("../../locales/languages.json", root), "utf8")) as { code: string }[];
+  const wanted = new Set(["en-US"]);
+  for (const { code } of languages) wanted.add(code).add(code.replace("-", "_"));
+  assert.deepEqual([...kept].sort(), [...wanted].sort());
+});

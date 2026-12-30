@@ -376,18 +376,35 @@ function selectionColor(colors: Colors) {
   return colors.primary.slice(0, 7) + alpha;
 }
 
-/** Halfway between two `#rrggbb` colours. */
-function halfway(a: string, b: string) {
+/** `share` of `#rrggbb` colour `b` over colour `a`. */
+function blend(a: string, b: string, share: number) {
   return (
     "#" +
     [1, 3, 5]
       .map((offset) =>
-        Math.round((parseInt(a.slice(offset, offset + 2), 16) + parseInt(b.slice(offset, offset + 2), 16)) / 2)
+        Math.round(
+          parseInt(a.slice(offset, offset + 2), 16) * (1 - share) + parseInt(b.slice(offset, offset + 2), 16) * share,
+        )
           .toString(16)
           .padStart(2, "0"),
       )
       .join("")
   );
+}
+const halfway = (a: string, b: string) => blend(a, b, 0.5);
+
+/** The backgrounds of what find found in the terminal, and of the match it
+ * is at: the palette's warm colour, which no selection has. */
+export function terminalFindColors(id: ThemeId, appearance: Appearance) {
+  const colors = themeColors(id, appearance);
+  const match = blend(colors.page, colors["syntax-number"], 0.24);
+  const active = blend(colors.page, colors["syntax-number"], 0.55);
+  return {
+    matchBackground: match,
+    matchOverviewRuler: match,
+    activeMatchBackground: active,
+    activeMatchColorOverviewRuler: active,
+  };
 }
 
 /**
