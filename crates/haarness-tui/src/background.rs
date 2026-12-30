@@ -582,10 +582,7 @@ impl App {
             .get(BACKGROUND_ACTION)
             .map(String::as_str)
             .filter(|key| !key.is_empty() && *key != "none")?;
-        Some(
-            self.language
-                .format("{key} sends to background", &[("key", key)]),
-        )
+        Some(self.language.format("{key} to background", &[("key", key)]))
     }
 
     /// `/background [id]` and its key: send the conversation's running

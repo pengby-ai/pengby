@@ -314,7 +314,7 @@ mod tests {
         None
     }
 
-    /// A key handed to `text`, `format` or a hint list as a literal shows
+    /// A key handed to `text`, `format`, `count` or a hint list as a literal shows
     /// English in every language unless the catalog has it.
     #[test]
     fn literal_interface_keys_are_in_the_catalog() {
@@ -346,6 +346,29 @@ mod tests {
                     if let Some((key, _)) = literal_at(&source, index + call.len() - 1) {
                         keys.push(key);
                     }
+                }
+            }
+            // `count(n, "1 agent", "{count} agents")` names two keys; an
+            // iterator's `count()` names none.
+            for (index, call) in source.match_indices(".count(") {
+                let mut depth = 1;
+                let mut cursor = index + call.len();
+                while depth > 0 {
+                    match source.as_bytes().get(cursor) {
+                        Some(b'"') => {
+                            let Some((key, next)) = literal_at(&source, cursor) else {
+                                break;
+                            };
+                            keys.push(key);
+                            cursor = next;
+                            continue;
+                        }
+                        Some(b'(') => depth += 1,
+                        Some(b')') => depth -= 1,
+                        Some(_) => {}
+                        None => break,
+                    }
+                    cursor += 1;
                 }
             }
             for call in ["hints(&[", "range(&[", "hints(\n"] {

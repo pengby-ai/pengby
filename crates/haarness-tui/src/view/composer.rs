@@ -445,25 +445,26 @@ fn status_band(app: &App, width: usize) -> Line {
     // because on a 40-column terminal "how do I stop this" outranks "on what
     // model".
     //
-    // Permission mode names what it is: an agent can be called "review" too.
-    // Auto is plain "auto": it reads as the mode on its own.
-    // `--yolo` answers this TUI's requests whatever the chat's own mode is.
-    // In Auto, Yolo or --yolo, requests are answered without asking, which
-    // the band keeps saying ahead of a passing notice's detail (as "auto" or
-    // "yolo" when it must). In Review a notice wins and the mode takes what
-    // room is left. A chat that approves everything (Yolo, --yolo) is in the
-    // danger colour, so it is never unnoticed.
+    // The approval mode is one word, told apart by its colour and its place at
+    // the end of the left side, never by a label. `--yolo` answers this TUI's
+    // requests whatever the chat's own mode is. In Auto, Yolo or --yolo,
+    // requests are answered without asking, which the band keeps saying ahead
+    // of a passing notice's detail. In Review a notice wins and the mode takes
+    // what room is left. A chat that approves everything (Yolo, --yolo) is in
+    // the danger colour, so it is never unnoticed.
     let chat_mode = app.chat_approval_mode();
     let answering = app.yolo || chat_mode != haarness_protocol::ApprovalMode::Review;
-    let (long, short) = if app.yolo {
-        ("approvals: --yolo", "--yolo")
+    let mode = if app.yolo {
+        // The flag as it was typed, in every language.
+        "--yolo"
     } else {
-        match chat_mode {
-            haarness_protocol::ApprovalMode::Auto => ("auto", "auto"),
-            haarness_protocol::ApprovalMode::Yolo => ("approvals: yolo", "yolo"),
-            haarness_protocol::ApprovalMode::Review => ("approvals: review", "review"),
-        }
+        app.language.text(match chat_mode {
+            haarness_protocol::ApprovalMode::Auto => "auto",
+            haarness_protocol::ApprovalMode::Yolo => "yolo",
+            haarness_protocol::ApprovalMode::Review => "review",
+        })
     };
+    let mode = format!("  {mode}");
     let mode_style = if approves_everything(app) {
         theme.danger
     } else if answering {
@@ -471,24 +472,18 @@ fn status_band(app: &App, width: usize) -> Line {
     } else {
         theme.muted
     };
-    let mode = format!("  {}", app.language.text(long));
-    let modes = if answering {
-        vec![mode.clone(), format!("  {short}")]
-    } else {
-        Vec::new()
-    };
     let named = identity.len().saturating_sub(1).max(1);
     let fits = |left: &[Span], right: &[Span], reserved: usize| {
         measure(left) + measure(right) + reserved + 3 <= width
     };
     let mut fitted = None;
-    let mut kept_mode = None;
-    'mode: for mode in &modes {
-        for left in identity.iter().take(named) {
+    let mut keeps_mode = false;
+    if answering {
+        'mode: for left in identity.iter().take(named) {
             for right in state.iter().take(essential + 1) {
                 if fits(left, right, mode.width()) {
                     fitted = Some((left.clone(), right.clone()));
-                    kept_mode = Some(mode.clone());
+                    keeps_mode = true;
                     break 'mode;
                 }
             }
@@ -510,12 +505,12 @@ fn status_band(app: &App, width: usize) -> Line {
             })
     };
     // Auto keeps its room: the notice is cut first.
-    if fitted.is_none()
-        && let Some(short) = modes.last()
-        && let Some(cut) = cut_beside(short.width(), false)
+    if answering
+        && fitted.is_none()
+        && let Some(cut) = cut_beside(mode.width(), false)
     {
         fitted = Some(cut);
-        kept_mode = Some(short.clone());
+        keeps_mode = true;
     }
     // A running turn has shorter states of its own to fall back on; a
     // notice has only itself.
@@ -561,15 +556,18 @@ fn status_band(app: &App, width: usize) -> Line {
     }
     let (left, right) = fitted.or_else(|| cut_beside(0, true)).unwrap_or_default();
     // A chat that approves everything says so at every width: what is
-    // happening is cut for it, and the model gives way.
+    // happening is cut for it, the model gives way, and so does the end of an
+    // agent's name that would fill the row on its own.
     let (left, right) = if approves_everything(app)
-        && kept_mode.is_none()
+        && !keeps_mode
         && measure(&left) + measure(&right) + mode.width() + 3 > width
     {
-        let short = format!("  {short}");
-        let chip = identity.last().cloned().unwrap_or_default();
-        let room = width.saturating_sub(measure(&chip) + short.width() + 3);
-        kept_mode = Some(short);
+        let chip = cut(
+            identity.last().cloned().unwrap_or_default(),
+            width.saturating_sub(mode.width() + 3),
+        );
+        let room = width.saturating_sub(measure(&chip) + mode.width() + 3);
+        keeps_mode = true;
         (chip, cut(right, room))
     } else {
         (left, right)
@@ -579,7 +577,7 @@ fn status_band(app: &App, width: usize) -> Line {
     let right_width = measure(&right);
     // Where the session works takes the room left once state and a mode that
     // keeps its room have theirs: the folder goes before a notice is cut.
-    let reserved = kept_mode.as_ref().map_or(0, |mode| mode.width());
+    let reserved = if keeps_mode { mode.width() } else { 0 };
     if let Some(place) = place_segment(app) {
         let place_width = place.width() + 2;
         if left_width + place_width + right_width + reserved + 5 <= width {
@@ -587,12 +585,9 @@ fn status_band(app: &App, width: usize) -> Line {
             left_width += place_width;
         }
     }
-    let shown_mode = kept_mode
-        .or_else(|| (left_width + right_width + mode.width() + 3 <= width).then_some(mode));
-    if let Some(mode) = shown_mode {
-        let mode_width = mode.width();
+    if keeps_mode || left_width + right_width + mode.width() + 3 <= width {
+        left_width += mode.width();
         left.push(Span::new(mode, mode_style).on(theme.surface));
-        left_width += mode_width;
     }
     let mut spans = left;
     if !right.is_empty() {
@@ -673,13 +668,9 @@ fn left_variants(app: &App) -> Vec<Vec<Span>> {
         let model = app.engine_model_name();
         if label != *engine {
             spans.push(Span::new(format!("  {engine}"), theme.muted).on(theme.surface));
-            if model.is_some() {
-                spans.push(Span::new(" ·", theme.muted).on(theme.surface));
-            }
         }
         if let Some(model) = model {
-            let gap = if label == *engine { "  " } else { " " };
-            spans.push(Span::new(format!("{gap}{model}"), theme.text).on(theme.surface));
+            spans.push(Span::new(format!("  {model}"), theme.text).on(theme.surface));
         }
         spans
     } else if app.providers.is_empty() || app.any_provider_connected() {
@@ -883,20 +874,13 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
     // hours while the chat is done, so they are counted quietly.
     let commands = app.background_command_count();
     let running_commands = (commands > 0).then(|| {
-        app.language.count(
-            commands as u64,
-            "1 command in background",
-            "{count} commands in background",
-        )
+        app.language
+            .count(commands as u64, "1 background", "{count} background")
     });
     if background > 0 {
-        let mut activity = if background == 1 {
-            "1 child turn running".to_owned()
-        } else {
-            format!("{background} child turns running")
-        };
+        let mut activity = agent_count(app, background);
         if let Some(commands) = &running_commands {
-            activity = format!("{activity} · {commands}");
+            activity = format!("{activity}  {commands}");
         }
         let target = InterruptTarget::Session(app.root_thread_id);
         let hint = if app
@@ -905,7 +889,7 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
             .is_some_and(|(candidate, armed)| {
                 *candidate == target && armed.elapsed() <= std::time::Duration::from_secs(5)
             }) {
-            "ctrl+c again to stop"
+            app.language.text("ctrl+c to stop")
         } else if app
             .escape_interrupt
             .as_ref()
@@ -913,7 +897,7 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
                 *candidate == target && armed.elapsed() <= std::time::Duration::from_secs(5)
             })
         {
-            "esc again to stop"
+            app.language.text("esc to stop")
         } else {
             // Unarmed, the band says nothing about stopping: the first
             // ctrl+c or esc press is the moment to explain the second.
@@ -923,13 +907,13 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
             return detail(vec![plain(activity, theme.primary)]);
         }
         return detail(vec![
-            plain(format!("{activity}   {hint}"), theme.primary),
+            plain(format!("{activity}  {hint}"), theme.primary),
             plain(activity, theme.primary),
         ]);
     }
     if app.effective_viewport_offset() > 0 {
         return detail(vec![
-            plain("scrolled · end to resume".to_owned(), theme.muted),
+            plain(SCROLLED.to_owned(), theme.muted),
             plain("scrolled".to_owned(), theme.muted),
         ]);
     }
@@ -950,15 +934,15 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
             .context_fill()
             .filter(|fill| *fill >= 0.01)
             .map_or_else(String::new, |fill| {
-                format!("{:.0}% ctx   ", (fill * 100.0).clamp(0.0, 100.0))
+                format!("{:.0}% ctx  ", (fill * 100.0).clamp(0.0, 100.0))
             });
         let cost = app.usage_cost().map_or_else(String::new, |cost| {
             if cost <= 0.0 {
                 String::new()
             } else if cost < 0.005 {
-                "   <$0.01".to_owned()
+                "  <$0.01".to_owned()
             } else {
-                format!("   ${cost:.2}")
+                format!("  ${cost:.2}")
             }
         });
         let flow = format!(
@@ -977,10 +961,10 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
         let lead = if notice.is_empty() {
             commands.clone()
         } else {
-            format!("{notice}   {commands}")
+            format!("{notice}  {commands}")
         };
         for tier in tiers {
-            variants.push(plain(format!("{lead}   {tier}"), theme.muted));
+            variants.push(plain(format!("{lead}  {tier}"), theme.muted));
         }
         variants.push(plain(lead, theme.muted));
         // Narrow, a notice that answers what was just done keeps its place;
@@ -996,9 +980,9 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
     }
     match (notice.is_empty(), usage) {
         (false, Some((full, medium, flow))) => detail(vec![
-            plain(format!("{notice}   {full}"), theme.muted),
-            plain(format!("{notice}   {medium}"), theme.muted),
-            plain(format!("{notice}   {flow}"), theme.muted),
+            plain(format!("{notice}  {full}"), theme.muted),
+            plain(format!("{notice}  {medium}"), theme.muted),
+            plain(format!("{notice}  {flow}"), theme.muted),
             plain(notice.clone(), theme.muted),
         ]),
         (false, None) => detail(vec![plain(notice.clone(), theme.muted)]),
@@ -1018,24 +1002,41 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
     }
 }
 
+/// What the band says while the conversation is scrolled back, with the key
+/// that returns to the latest reply.
+const SCROLLED: &str = "scrolled  End";
+
+/// How many agents this chat has working ("1 agent", "3 agents").
+fn agent_count(app: &App, count: usize) -> String {
+    app.language
+        .count(count as u64, "1 agent", "{count} agents")
+}
+
 /// A running turn narrates what it is actually doing (from `turn.status`),
 /// never a stale free-text notice. Its interrupt escape hatch is the last
-/// thing dropped; optional queue text yields first.
+/// thing dropped; optional queue text and the key that opens the agents at
+/// work yield first.
 fn running_segments(app: &App, theme: &Theme) -> (Vec<Vec<Span>>, usize) {
     let phase = phase_text(app);
     let interrupt = interrupt_hint(app);
-    let queued = app.pending_follow_ups().len();
-    let verbose_queue = match queued {
-        0 => String::new(),
-        1 => "   follow-up steer".to_owned(),
-        count => format!("   {count} follow-ups steering"),
+    let agents_at_work = app
+        .phase
+        .as_ref()
+        .is_some_and(|phase| phase.state == "child_tasks")
+        && app.running_children() > 0;
+    let hint = if interrupt.is_empty() && agents_at_work {
+        "ctrl+o"
+    } else {
+        interrupt
     };
-    let compact_queue = match queued {
+    // The strip above the prompt already lists the messages themselves.
+    let steering = match app.pending_follow_ups().len() {
         0 => String::new(),
-        1 => "   steer".to_owned(),
-        count => format!("   {count} steering"),
+        count => app
+            .language
+            .count(count as u64, "1 steering", "{count} steering"),
     };
-    let build = |show_phase: bool, queue: &str, recovery: &str, hint: &str| {
+    let build = |show_phase: bool, details: [&str; 3]| {
         let mut spans = Vec::new();
         if show_phase {
             spans.push(
@@ -1044,67 +1045,44 @@ fn running_segments(app: &App, theme: &Theme) -> (Vec<Vec<Span>>, usize) {
                     .with_attributes(attr::BOLD),
             );
         }
-        if !queue.is_empty() {
-            spans.push(Span::new(queue.to_owned(), theme.muted).on(theme.surface));
-        }
-        if !recovery.is_empty() {
-            spans.push(
-                Span::new(
-                    format!("{}{}", if spans.is_empty() { "" } else { "   " }, recovery),
-                    theme.muted,
-                )
-                .on(theme.surface),
-            );
-        }
-        if !hint.is_empty() {
-            spans.push(
-                Span::new(
-                    format!("{}{}", if spans.is_empty() { "" } else { "   " }, hint),
-                    theme.muted,
-                )
-                .on(theme.surface),
-            );
+        for detail in details.into_iter().filter(|detail| !detail.is_empty()) {
+            let gap = if spans.is_empty() { "" } else { "  " };
+            spans.push(Span::new(format!("{gap}{detail}"), theme.muted).on(theme.surface));
         }
         spans
-    };
-    let brief = if interrupt == "ctrl+c twice to interrupt" {
-        "ctrl+c twice"
-    } else {
-        interrupt
     };
     if app.effective_viewport_offset() > 0 {
         return (
             vec![
-                build(true, &verbose_queue, "scrolled · end to resume", interrupt),
-                build(true, &compact_queue, "scrolled · end to resume", interrupt),
-                build(true, "", "scrolled · end to resume", interrupt),
-                build(false, "", "scrolled · end", brief),
-                build(false, "", "scrolled", brief),
-                build(true, "", "", brief),
-                build(true, "", "", ""),
+                build(true, [&steering, SCROLLED, hint]),
+                build(true, ["", SCROLLED, interrupt]),
+                build(false, ["", SCROLLED, interrupt]),
+                build(false, ["", "scrolled", interrupt]),
+                build(true, ["", "", interrupt]),
+                build(true, [""; 3]),
             ],
-            2,
+            1,
         );
     }
     (
         vec![
-            build(true, &verbose_queue, "", interrupt),
-            build(true, &compact_queue, "", interrupt),
-            build(true, "", "", interrupt),
-            build(true, "", "", brief),
-            build(true, "", "", ""),
+            build(true, [&steering, "", hint]),
+            build(true, ["", "", hint]),
+            build(true, ["", "", interrupt]),
+            build(true, [""; 3]),
         ],
         2,
     )
 }
 
-fn interrupt_hint(app: &App) -> &'static str {
+fn interrupt_hint(app: &App) -> &str {
+    // The phase itself says that the turn is stopping.
     if app
         .phase
         .as_ref()
         .is_some_and(|phase| phase.state == "stopping")
     {
-        return "interrupt requested";
+        return "";
     }
     // Unarmed, there is no hint: the band shows what the session is doing,
     // and the first ctrl+c or esc press explains the second one.
@@ -1117,7 +1095,7 @@ fn interrupt_hint(app: &App) -> &'static str {
                     && armed.elapsed() <= std::time::Duration::from_secs(5)
             })
         {
-            "ctrl+c again to interrupt"
+            app.language.text("ctrl+c to stop")
         } else if app
             .escape_interrupt
             .as_ref()
@@ -1126,7 +1104,7 @@ fn interrupt_hint(app: &App) -> &'static str {
                     && armed.elapsed() <= std::time::Duration::from_secs(5)
             })
         {
-            "esc again to interrupt"
+            app.language.text("esc to stop")
         } else {
             ""
         }
@@ -1209,11 +1187,11 @@ fn phase_text(app: &App) -> String {
         return app.language.text("paused").into();
     }
     let Some(phase) = &app.phase else {
-        return format!("{}   {turn_elapsed}s", app.language.text(waiting));
+        return format!("{} {turn_elapsed}s", app.language.text(waiting));
     };
     let elapsed = phase.elapsed_seconds();
     match phase.state.as_str() {
-        "responding" => format!("{}   {turn_elapsed}s", app.language.text("writing")),
+        "responding" => format!("{} {turn_elapsed}s", app.language.text("writing")),
         // A quick review shows as the tool it is about; a slow one says so,
         // with its seconds once there is a whole one to show.
         "reviewing" if phase.heard_millis() >= REVIEW_NOTICE_MS => {
@@ -1221,7 +1199,7 @@ fn phase_text(app: &App) -> String {
             if seconds == 0 {
                 app.language.text("reviewing…").to_owned()
             } else {
-                format!("{}   {seconds}s", app.language.text("reviewing…"))
+                format!("{} {seconds}s", app.language.text("reviewing…"))
             }
         }
         "tool" | "reviewing" => {
@@ -1232,28 +1210,21 @@ fn phase_text(app: &App) -> String {
                 app.running_children()
             };
             match agents {
-                0 => format!("{tool}   {elapsed}s"),
-                1 => format!("{tool} + 1 agent   {elapsed}s"),
-                count => format!("{tool} + {count} agents   {elapsed}s"),
+                0 => format!("{tool} {elapsed}s"),
+                count => format!("{tool} + {} {elapsed}s", agent_count(app, count)),
             }
         }
         "waiting_permission" => app.language.text("waiting for approval").into(),
         "waiting_question" => app.language.text("waiting for your answer").into(),
-        "child_tasks" => {
-            let running = app.running_children();
-            if running == 1 {
-                format!("1 child agent   {elapsed}s   ctrl+o opens")
-            } else if running > 0 {
-                format!("{running} child agents   {elapsed}s   ctrl+o opens")
-            } else {
-                format!("child agents   {elapsed}s")
-            }
-        }
+        "child_tasks" => match app.running_children() {
+            0 => format!("{} {elapsed}s", app.language.text("agents")),
+            running => format!("{} {elapsed}s", agent_count(app, running)),
+        },
         "compacting" => crate::compaction::compacting_text(elapsed),
-        "retrying" => format!("recovering incomplete response   {elapsed}s"),
+        "retrying" => format!("recovering incomplete response {elapsed}s"),
         "stopping" => app.language.text("stopping").into(),
         "done" => app.language.text("finishing").into(),
-        _ => format!("{}   {turn_elapsed}s", app.language.text(waiting)),
+        _ => format!("{} {turn_elapsed}s", app.language.text(waiting)),
     }
 }
 
@@ -1271,7 +1242,7 @@ pub(crate) fn placeholder(app: &App) -> &'static str {
     {
         if app.only_queues() || app.input_delivery == Some(haarness_protocol::InputDelivery::Queue)
         {
-            "Enter queues until this work is done"
+            "Enter queues"
         } else {
             "Enter steers · alt+enter queues"
         }

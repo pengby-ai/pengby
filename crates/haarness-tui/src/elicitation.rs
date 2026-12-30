@@ -631,7 +631,7 @@ impl App {
             self.notice = if self.elicitation_focus {
                 title
             } else {
-                format!("{title}  ·  {}", self.language.text("ctrl+g to answer"))
+                format!("{title} · {}", self.language.text("ctrl+g to answer"))
             };
         }
     }

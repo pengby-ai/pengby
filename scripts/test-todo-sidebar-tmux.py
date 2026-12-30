@@ -103,7 +103,7 @@ try:
         screen = pane()
         return screen if "ctrl+b shows the plan" in screen else None
     screen = until(plan_row, "hidden plan left no row in the transcript")
-    assert "[•] todo-alpha-proof  ·  0/2 done  ·  ctrl+b shows the plan" in screen, screen
+    assert "[•] todo-alpha-proof  0/2 done  ctrl+b shows the plan" in screen, screen
     assert screen.count("todo-alpha-proof") == 1 and "todo-beta-proof" not in screen, screen
     run("tmux", "send-keys", "-t", session, "C-b")
     assert_sidebar()

@@ -933,7 +933,10 @@ fn browser_rows_say_when_they_ran_in_chrome() {
         .lines()
         .find(|row| row.contains("https://mail.google.com"))
         .unwrap();
-    assert!(chrome.contains("·  Chrome"), "{frame}");
+    assert!(
+        chrome.contains("https://mail.google.com  Chrome"),
+        "{frame}"
+    );
     let haarness = frame
         .lines()
         .find(|row| row.contains("https://example.com"))
@@ -1039,8 +1042,119 @@ fn a_long_address_leaves_room_for_the_chrome_tag() {
         .lines()
         .find(|row| row.contains("browser_tabs_open https://www.example.com"))
         .unwrap();
-    assert!(row.trim_end().ends_with("·  Chrome"), "{frame}");
+    assert!(row.trim_end().ends_with("…  Chrome"), "{frame}");
     assert!(row.trim_end().chars().count() <= 80, "{frame}");
+}
+
+/// A browser step names what a person would: the address, the words, the key
+/// or the way it scrolls, then where it ran. One that only has ids shows its
+/// name alone, with no separator left hanging.
+#[test]
+fn browser_rows_name_their_target_and_never_an_element_or_tab_id() {
+    let tab = "tab_0a1b2c3d-0000-4000-8000-000000000000";
+    let cases = [
+        (
+            "browser_navigate",
+            serde_json::json!({"url": "https://pengby.com"}),
+            "browser_navigate https://pengby.com  Chrome",
+        ),
+        (
+            "browser_fill",
+            serde_json::json!({"ref": "@e4", "text": "alex@pengby.com"}),
+            "browser_fill alex@pengby.com  Chrome",
+        ),
+        (
+            "browser_press",
+            serde_json::json!({"key": "Enter"}),
+            "browser_press Enter  Chrome",
+        ),
+        (
+            "browser_scroll",
+            serde_json::json!({"deltaX": 0, "deltaY": 600}),
+            "browser_scroll down  Chrome",
+        ),
+        (
+            "browser_scroll",
+            serde_json::json!({"deltaX": -40, "deltaY": 0}),
+            "browser_scroll left  Chrome",
+        ),
+        (
+            "browser_select",
+            serde_json::json!({"ref": "@e9", "values": ["red", "blue"]}),
+            "browser_select red, blue  Chrome",
+        ),
+        (
+            "browser_find",
+            serde_json::json!({"text": "Sign in"}),
+            "browser_find Sign in  Chrome",
+        ),
+        (
+            "browser_evaluate",
+            serde_json::json!({"script": "document.title"}),
+            "browser_evaluate document.title  Chrome",
+        ),
+        (
+            "browser_files_upload",
+            serde_json::json!({"ref": "@e2", "paths": ["report.pdf"]}),
+            "browser_files_upload report.pdf  Chrome",
+        ),
+        (
+            "browser_dialog",
+            serde_json::json!({"action": "accept"}),
+            "browser_dialog accept  Chrome",
+        ),
+        (
+            "browser_click",
+            serde_json::json!({"ref": "@e4"}),
+            "browser_click  Chrome",
+        ),
+        (
+            "browser_click",
+            serde_json::json!({"selector": "@e4"}),
+            "browser_click  Chrome",
+        ),
+        (
+            "browser_snapshot",
+            serde_json::json!({}),
+            "browser_snapshot  Chrome",
+        ),
+    ];
+    for (name, mut arguments, expected) in cases {
+        arguments["browser"] = "chrome".into();
+        arguments["tabID"] = tab.into();
+        let thread = fixture_thread();
+        let items = vec![
+            message_item(
+                1,
+                &thread,
+                ItemData::ToolCall {
+                    call_id: "c1".into(),
+                    name: name.into(),
+                    arguments,
+                    provider_metadata: serde_json::Value::Null,
+                },
+            ),
+            message_item(
+                2,
+                &thread,
+                ItemData::ToolResult {
+                    call_id: "c1".into(),
+                    name: name.into(),
+                    output: "done".into(),
+                    is_error: false,
+                    metadata: serde_json::json!({"browser": "chrome"}),
+                },
+            ),
+        ];
+        let app = App::new(thread.clone(), vec![thread.clone()], items, vec![], vec![]);
+        let lines = app.lines((100, 30));
+        let row = lines
+            .iter()
+            .find(|line| line_text(line).contains(name))
+            .unwrap();
+        assert_eq!(line_text(row).trim(), format!("● {expected}"));
+        assert_eq!(span_of(row, "  Chrome").fg, app.theme.muted);
+    }
 }
 
 /// `/status` says whether this chat can use Chrome.

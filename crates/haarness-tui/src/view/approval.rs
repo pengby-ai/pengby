@@ -1315,7 +1315,7 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
     // prompts are stacked.
     let position = (app.pending_permissions.len() > 1).then(|| {
         format!(
-            "  ·  {}",
+            "  {}",
             language
                 .text("1 of {count}")
                 .replace("{count}", &app.pending_permissions.len().to_string())

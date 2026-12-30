@@ -233,7 +233,7 @@ try:
     command('/approvals review')
     until(lambda: len(pending()) == 1, 'switching to Review did not show the prompt', seconds=5)
     assert pending()[0].get('review') is None
-    until(lambda: 'approvals: review' in capture() and 'printf switched' in card(capture()), 'the TUI did not show the prompt')
+    until(lambda: 'review' in capture().split('\n')[-2].split() and 'printf switched' in card(capture()), 'the TUI did not show the prompt')
     time.sleep(.3)
     keys('n')
     finished()

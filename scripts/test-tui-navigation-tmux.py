@@ -211,11 +211,11 @@ with tempfile.TemporaryDirectory(prefix="haarness-navigation-") as directory:
         raw(*TERMINAL_APP_OPTION_UP * 3)
         time.sleep(1)
         assert api("/turns/active"), "a burst of Option+Up stopped the turn"
-        assert "[A" not in pane() and "esc again" not in pane().lower(), "a burst of Option+Up armed an interrupt"
+        assert "[A" not in pane() and "esc to stop" not in pane(), "a burst of Option+Up armed an interrupt"
         keys("C-End")
         until(lambda: "scrolled" not in pane(), "Ctrl+End did not return to the latest output")
         keys("Escape")
-        until(lambda: "esc again" in pane().lower(), "Escape did not arm the interrupt")
+        until(lambda: "esc to stop" in pane(), "Escape did not arm the interrupt")
         time.sleep(.3)
         keys("Escape")
         until(lambda: not api("/turns/active"), "a double Escape did not stop the turn", timeout=15)

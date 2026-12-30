@@ -1442,12 +1442,12 @@ impl App {
             (1, true) => summary,
             (count, true) => format!("[1/{count}] {summary}"),
             (1, false) => format!(
-                "{}: {summary}  ·  {}",
+                "{}: {summary} · {}",
                 language.text("Approval pending"),
                 language.text("ctrl+g to answer")
             ),
             (count, false) => format!(
-                "{}  ·  {}",
+                "{} · {}",
                 language
                     .text("{count} approvals pending")
                     .replace("{count}", &count.to_string()),

@@ -74,7 +74,7 @@ fn goal_header_line(app: &App, width: usize) -> Line {
     let marker = " ◆ ";
     let full_right = usage
         .as_ref()
-        .map_or_else(|| status.to_owned(), |usage| format!("{status} · {usage}"));
+        .map_or_else(|| status.to_owned(), |usage| format!("{status}  {usage}"));
     let full_right = format!("  {full_right} ");
     let compact_right = format!("  {status} ");
     let show_usage = usage.is_some() && marker.width() + 12 + full_right.width() <= width;
@@ -94,7 +94,7 @@ fn goal_header_line(app: &App, width: usize) -> Line {
     ];
     if show_usage {
         if let Some(usage) = usage {
-            spans.push(Span::new(format!(" · {usage} "), app.theme.muted));
+            spans.push(Span::new(format!("  {usage} "), app.theme.muted));
         } else {
             spans.push(Span::new(" ", app.theme.muted));
         }
@@ -892,7 +892,7 @@ fn compact_frame(
         let status = if let Some(notice) = &notice {
             notice.as_str()
         } else if app.active_turn.is_some() {
-            "working · ctrl+c twice to interrupt"
+            "working  ctrl+c twice to stop"
         } else {
             app.notice.as_str()
         };

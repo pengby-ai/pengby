@@ -68,7 +68,7 @@ pub fn elicitation_lines(app: &App, width: usize, max_rows: usize) -> TaggedLine
     let position = (app.pending_elicitations.len() > 1).then(|| {
         let count = app.pending_elicitations.len().to_string();
         format!(
-            "  ·  {}",
+            "  {}",
             app.language.format("1 of {count}", &[("count", &count)])
         )
     });

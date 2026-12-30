@@ -91,8 +91,8 @@ pub fn masthead(app: &App, width: usize, identity_in_panel: bool) -> Vec<Line> {
                     theme.muted,
                 ),
             ];
-            if INSET + sentence.width() + "  ·  /connect".width() <= width {
-                spans.push(Span::new("  ·  ", theme.muted));
+            if INSET + sentence.width() + "  /connect".width() <= width {
+                spans.push(Span::new("  ", theme.muted));
                 spans.push(Span::new("/connect", theme.accent).with_attributes(attr::BOLD));
             }
             lines.push(Line::new(spans));
@@ -127,11 +127,11 @@ fn missing_line(app: &App, width: usize, missing: &str, template: &str, command:
     let mut spans = vec![Span::new(" ".repeat(INSET), theme.muted)];
     spans.push(Span::new(missing.to_owned(), theme.accent).with_attributes(attr::BOLD));
     let room = width.saturating_sub(INSET + missing.width());
-    let separated = format!("  ·  {command}");
+    let separated = format!("  {command}");
     if room >= separated.width() {
         let (before, rest) = template.split_once(command).unwrap_or(("", template));
         let whole = room >= separated.width() + before.width() + rest.width();
-        spans.push(Span::new("  ·  ", theme.muted));
+        spans.push(Span::new("  ", theme.muted));
         if whole {
             spans.push(Span::new(before.to_owned(), theme.muted));
         }
@@ -231,8 +231,8 @@ fn update_line(app: &App, width: usize, version: &str) -> Line {
     let room = width.saturating_sub(INSET + 2);
     spans.push(Span::new(single_line(&sentence, room), theme.muted));
     // The command, where it fits whole; the sentence alone otherwise.
-    if sentence.width() + "  ·  ".width() + COMMAND.width() <= room {
-        spans.push(Span::new("  ·  ", theme.muted));
+    if sentence.width() + "  ".width() + COMMAND.width() <= room {
+        spans.push(Span::new("  ", theme.muted));
         spans.push(Span::new(COMMAND, theme.accent).with_attributes(attr::BOLD));
     }
     Line::new(spans)

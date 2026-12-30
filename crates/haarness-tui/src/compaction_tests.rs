@@ -159,7 +159,7 @@ async fn a_slow_compaction_leaves_the_tui_usable_and_ends_with_its_row() {
     compact(&mut app, &client).await;
     accepted(&server, 1).await;
     app.poll_compactions();
-    assert!(band(&app).contains("compacting   "), "{}", band(&app));
+    assert!(band(&app).contains("compacting "), "{}", band(&app));
     // The prompt is the person's meanwhile.
     app.composer.set_text("next, add docs".into());
     assert_eq!(app.composer.expanded_text(), "next, add docs");

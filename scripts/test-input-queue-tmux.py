@@ -82,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix='haarness-input-tmux-') as directory:
         until(lambda:'Queued messages' not in pane(),'queue list did not close')
         # Stop from the terminal (Esc twice): the queue pauses, and the unread
         # steering is answered instead of dropped.
-        keys('Escape');until(lambda:'esc again to interrupt' in pane(),'first Esc did not arm Stop')
+        keys('Escape');until(lambda:'esc to stop' in pane(),'first Esc did not arm Stop')
         keys('Escape')
         def steer_answered():
             items=api(f'/threads/{tid}/items')

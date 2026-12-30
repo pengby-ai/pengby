@@ -110,6 +110,9 @@ fn primary_argument(
     if same_tool(name, "mcp_resource_list") {
         return text("server");
     }
+    if let Some(action) = bare_tool(name).strip_prefix("browser_") {
+        return browser_argument(language, action, arguments);
+    }
     // A computer use row names the app, the key, the text or the element.
     if bare_tool(name).starts_with("mac_") {
         return ["app", "key", "text", "ref", "direction"]
@@ -142,6 +145,80 @@ fn primary_argument(
     ]
     .iter()
     .find_map(|key| text(key))
+}
+
+/// What a browser step (`action`, the name after `browser_`) acts on, as a
+/// person would put it: the address, the words, the key or the way it
+/// scrolls. Tab, frame, file and element ids (`@e4`) say nothing to a reader,
+/// so a step that has only those shows its name alone.
+fn browser_argument(
+    language: crate::locale::Language,
+    action: &str,
+    arguments: &serde_json::Value,
+) -> Option<String> {
+    let spelled = |value: &serde_json::Value| {
+        value
+            .as_str()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(crate::escapes::spelled_out)
+    };
+    let list = |key: &str| {
+        let values: Vec<String> = arguments
+            .get(key)?
+            .as_array()?
+            .iter()
+            .filter_map(spelled)
+            .collect();
+        (!values.is_empty()).then(|| values.join(", "))
+    };
+    let toward = |key: &str, back: &'static str, ahead: &'static str| {
+        let distance = arguments.get(key)?.as_f64()?;
+        (distance != 0.0).then(|| language.text(if distance < 0.0 { back } else { ahead }))
+    };
+    match action {
+        "scroll" => toward("deltaY", "up", "down")
+            .or_else(|| toward("deltaX", "left", "right"))
+            .map(str::to_owned)
+            .or_else(|| arguments.get("direction").and_then(spelled)),
+        "select" => list("values").or_else(|| arguments.get("value").and_then(spelled)),
+        "files_upload" | "files_drop" => list("paths"),
+        // Whether a dialog was accepted or dismissed is what matters of it.
+        "dialog" => arguments.get("action").and_then(spelled),
+        _ => [
+            "url",
+            "text",
+            "value",
+            "key",
+            "direction",
+            "query",
+            "script",
+            "expression",
+            "urlContains",
+            "name",
+            "selector",
+        ]
+        .iter()
+        .filter_map(|key| arguments.get(key).and_then(spelled))
+        .find(|value| !is_element_ref(value)),
+    }
+}
+
+/// An element's id in a page snapshot (`@e4`), which only the agent can read.
+fn is_element_ref(value: &str) -> bool {
+    value
+        .strip_prefix("@e")
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The lines a change added and removed (`+5 −1`), in a diff's own colours; a
+/// side with none stays quiet.
+fn line_stat_spans(added: u64, removed: u64, theme: &Theme) -> [Span; 2] {
+    let tone = |count: u64, color| if count == 0 { theme.muted } else { color };
+    [
+        Span::new(format!("  +{added}"), tone(added, theme.success())),
+        Span::new(format!(" −{removed}"), tone(removed, theme.danger)),
+    ]
 }
 
 /// What a tool row names after the tool: [`primary_argument`], or the files
@@ -426,7 +503,7 @@ fn delegation_detail_line(app: &App, task: &ChildTask, cut_off: bool, width: usi
             "background" => (
                 format!(
                     "↳ {} · {doing}{tools}{elapsed}",
-                    language.text("running in background")
+                    language.text("background")
                 ),
                 theme.muted,
             ),
@@ -2094,7 +2171,7 @@ fn plan_row(app: &App, width: usize) -> Line {
         .filter(|entry| entry.status == "completed")
         .count();
     let progress = format!(
-        "  ·  {}",
+        "  {}",
         app.language.format(
             "{done}/{total} done",
             &[
@@ -2103,7 +2180,7 @@ fn plan_row(app: &App, width: usize) -> Line {
             ]
         )
     );
-    let hint = format!("  ·  {}", app.language.text("ctrl+b shows the plan"));
+    let hint = format!("  {}", app.language.text("ctrl+b shows the plan"));
     let room = |suffix: usize| width.saturating_sub(marker.width() + suffix);
     // The step itself matters more than the hint on a narrow terminal.
     let hint = if room(progress.width() + hint.width()) >= 16 {
@@ -3199,14 +3276,14 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
                 .as_ref()
                 .filter(|_| result.is_none())
                 .and_then(|command| app.move_hint(command, call_id))
-                .map(|hint| format!("  ·  {hint}"))
+                .map(|hint| format!("  {hint}"))
                 .filter(|hint| {
                     let lead = (marker.chars().count() + name.chars().count() + 1).max(12);
                     lead + 16 + hint.chars().count() <= width
                 })
                 .unwrap_or_default();
             let resume = if paused {
-                format!("  ·  {RESUME_COMMAND}")
+                format!("  {RESUME_COMMAND}")
             } else {
                 String::new()
             };
@@ -3224,9 +3301,9 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
                 let total = batch_children.len();
                 let agents = if total == 1 { "agent" } else { "agents" };
                 if running > 0 {
-                    format!("  ·  {running} of {total} {agents} running")
+                    format!("  {running} of {total} {agents} running")
                 } else {
-                    format!("  ·  {total} {agents}")
+                    format!("  {total} {agents}")
                 }
             };
             let compact_result = result.filter(|item| folds_into_call_row(app, item));
@@ -3235,12 +3312,13 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
             // happened, while the tagged row remains available to expand.
             // Semantic empty states and mutation file counts still carry
             // useful information that is not implied by the call itself.
-            let disclosure = result.map_or_else(String::new, |item| {
+            let quiet = |text: String| vec![Span::new(format!("  {text}"), theme.muted)];
+            let disclosure = result.map_or_else(Vec::new, |item| {
                 // A task row already opens its durable child, where the
                 // complete response belongs; a command in the background
                 // its output.
                 if delegates || background.is_some() {
-                    return String::new();
+                    return Vec::new();
                 }
                 let ItemData::ToolResult {
                     name,
@@ -3250,10 +3328,10 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
                     ..
                 } = &item.data
                 else {
-                    return String::new();
+                    return Vec::new();
                 };
                 if *is_error {
-                    return String::new();
+                    return Vec::new();
                 }
                 let output = shown_output(app, item.id, name, output, metadata);
                 let output: &str = &output;
@@ -3262,12 +3340,16 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
                 if files > 0 && compact_result.is_some() {
                     // The row already names the file; the line counts
                     // are what a reader cannot infer from it.
-                    let stat = format!("+{added} −{removed}");
-                    return if files == 1 {
-                        format!("  ·  {stat}")
+                    let mut stat = if files == 1 {
+                        Vec::new()
                     } else {
-                        format!("  ·  {files} files  {stat}")
+                        quiet(
+                            app.language
+                                .format("{count} files", &[("count", &files.to_string())]),
+                        )
                     };
+                    stat.extend(line_stat_spans(added, removed, theme));
+                    return stat;
                 }
                 // What a command left running (`server &`) was stopped
                 // when it ended, or runs on unread (it left the
@@ -3281,16 +3363,22 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
                     } else {
                         "stopped what it left running"
                     };
-                    return format!("  ·  {}", app.language.text(said));
+                    return quiet(app.language.text(said).to_owned());
                 }
                 if let Some(label) = empty_result_label(output) {
-                    return format!("  ·  {label}");
+                    return quiet(label.to_owned());
+                }
+                // A search that found nothing says so, as its answer does.
+                if (same_tool(name, "grep") || same_tool(name, "glob"))
+                    && output.trim_start().starts_with("No files found")
+                {
+                    return quiet(app.language.text("0 matches").to_owned());
                 }
                 // An answered question's row says what was chosen.
                 if name == "question" && compact_result.is_some() {
-                    return format!("  ·  {}", single_line(&question_answer(output), 48));
+                    return quiet(single_line(&question_answer(output), 48));
                 }
-                String::new()
+                Vec::new()
             });
             // A browser call that ran in the person's own Chrome acts with
             // their sign-ins, which is worth a word on the row. Until the
@@ -3313,9 +3401,9 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
                         if metadata.get("answeredBy").and_then(serde_json::Value::as_str) == Some("hook"))
                 });
             let browser = if chrome {
-                format!("  ·  {}", app.language.text("Chrome"))
+                format!("  {}", app.language.text("Chrome"))
             } else if answered_by_hook {
-                format!("  ·  {}", app.language.text("Answered by hook"))
+                format!("  {}", app.language.text("Answered by hook"))
             } else {
                 String::new()
             };
@@ -3326,12 +3414,12 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
             let lead = (marker.chars().count() + shown_name.width() + 1).max(12);
             let argument_budget = width
                 .saturating_sub(
-                    lead + progress.chars().count()
-                        + suffix.chars().count()
-                        + browser.chars().count()
-                        + disclosure.chars().count()
-                        + hint.chars().count()
-                        + resume.chars().count(),
+                    lead + progress.width()
+                        + suffix.width()
+                        + browser.width()
+                        + disclosure.iter().map(Span::width).sum::<usize>()
+                        + hint.width()
+                        + resume.width(),
                 )
                 .max(16);
             let argument = if name == "workflow" {
@@ -3348,13 +3436,13 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
                 Span::new(format!("{argument}{suffix}"), color),
                 Span::new(browser, theme.muted),
                 Span::new(progress, theme.muted),
-                Span::new(disclosure, theme.muted),
-                Span::new(hint, theme.muted),
             ]);
+            row.spans.extend(disclosure);
+            row.spans.push(Span::new(hint, theme.muted));
             // Where `/mac resume` sits on the row, for a click on it.
             let resume_at = paused.then(|| {
-                let start = row.width() + "  ·  ".width();
-                row.spans.push(Span::new("  ·  ", theme.muted));
+                row.spans.push(Span::new("  ", theme.muted));
+                let start = row.width();
                 row.spans.push(Span::new(RESUME_COMMAND, theme.text));
                 (start, row.width())
             });

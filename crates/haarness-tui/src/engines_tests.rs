@@ -819,10 +819,7 @@ async fn a_message_to_an_engine_that_cannot_be_steered_waits_its_turn() {
 
     app.active_turn = Some(TurnId::new());
     let working = screen(&app, (100, 24));
-    assert!(
-        working.contains("Enter queues until this work is done"),
-        "{working}"
-    );
+    assert!(working.contains("  Enter queues "), "{working}");
     type_in(&mut app, "and then the tests");
     let typed = screen(&app, (100, 24));
     assert!(row_with(&typed, " Queue ").contains('━'), "{typed}");
