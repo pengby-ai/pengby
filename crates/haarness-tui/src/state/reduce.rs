@@ -18,6 +18,9 @@ use crate::state::{
     task_runs_in_background,
 };
 
+/// What the notice of a settings file that cannot be read starts with.
+const RELOAD_FAILED: &str = "Configuration reload failed · ";
+
 fn string_list(value: &serde_json::Value) -> Vec<String> {
     value
         .as_array()
@@ -466,6 +469,11 @@ impl App {
                 self.refresh_engines(client).await;
             }
             "assets.updated" => {
+                // A settings file that broke reads again, with nothing in it
+                // to reload: its error no longer holds.
+                if event.payload["action"] == "read" && self.notice.starts_with(RELOAD_FAILED) {
+                    self.notice.clear();
+                }
                 self.server_commands = client.commands().await.unwrap_or_default();
                 // The server may wait up to 10 s for a provider's list: keys,
                 // redraws and streaming go on meanwhile.
@@ -511,7 +519,7 @@ impl App {
                 let error = event.payload["error"]
                     .as_str()
                     .unwrap_or("invalid configuration");
-                self.notice = format!("Configuration reload failed · {error}");
+                self.notice = format!("{RELOAD_FAILED}{error}");
             }
             "turn.text_delta" => {
                 if let Some(delta) = event.payload["delta"].as_str() {

@@ -3162,6 +3162,7 @@ mod tests {
             default_agent: None,
             project_trusted: Some(true),
             pid: None,
+            config_errors: Vec::new(),
         }
     }
 

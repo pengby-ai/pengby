@@ -17,6 +17,7 @@ import { modelName } from "../model-names";
 import { Schedules } from "./Schedules";
 import { Hooks } from "./Hooks";
 import { McpForm } from "./McpForm";
+import type { SavedMcpServer } from "./mcp-form";
 import { appsOff, loadReadOnlyServers, noteMcpServers, offersApps, readOnlyServer, setApps } from "./mcp-servers";
 import { mcpServerNote } from "./mcp-server-note";
 import { AssetForm, type AssetRow } from "./AssetForm";
@@ -1771,6 +1772,14 @@ function Mcp(props: { cli: Cli }) {
     void app.run(refresh);
   });
   const [adding, setAdding] = createSignal(false);
+  /** The server whose settings are being changed, as they are saved now. */
+  const [editing, setEditing] = createSignal<SavedMcpServer>();
+  const edit = (name: string) =>
+    app.run(async () => {
+      setEditing(
+        await app.native<SavedMcpServer>({ action: "asset", kind: "mcp", input: { action: "get", name } }),
+      );
+    });
   return (
     <>
       <Show when={!app.state.connection?.remote}>
@@ -1778,9 +1787,13 @@ function Mcp(props: { cli: Cli }) {
           {t("Add MCP server")}
         </button>
       </Show>
-      <Show when={adding()}>
+      <Show when={adding() || editing()}>
         <McpForm
-          close={() => setAdding(false)}
+          server={editing()}
+          close={() => {
+            setAdding(false);
+            setEditing(undefined);
+          }}
           platform={app.state.platform}
           storeSecret={async (name, secret) =>
             (await app.native<{ name: string }>({ action: "store_mcp_secret", name, secret })).name
@@ -1844,6 +1857,15 @@ function Mcp(props: { cli: Cli }) {
                 >
                   {t("Authorize")}
                 </button>
+                {/* A plugin's server is changed in its plugin. */}
+                <Show when={fromSystem(server) || !readOnlyServer(connection(), server.name)}>
+                  <button
+                    aria-label={t("Edit {name}", { name: server.name })}
+                    onClick={() => void edit(server.name)}
+                  >
+                    {t("Edit")}
+                  </button>
+                </Show>
                 <MenuButton
                   text={t("Manage")}
                   label={t("Manage {name}", { name: server.name })}

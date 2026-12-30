@@ -1946,8 +1946,13 @@ function installHandlers() {
     if (view.remote) throw new Error("This path belongs to a remote server");
     const root = await realpath(view.workspace);
     const target = await realpath(resolve(root, path));
-    if (target !== root && !target.startsWith(root + sep))
-      throw new Error("Path escapes workspace");
+    if (target !== root && !target.startsWith(root + sep)) {
+      // A settings file the server cannot read may be the person's own, in
+      // their home folder: only one the server itself names is shown.
+      const info = await connections.get(id)?.client.info();
+      if (!info?.configErrors?.some((error) => error.path === path))
+        throw new Error("Path escapes workspace");
+    }
     shell.showItemInFolder(target);
   });
   handle("update", async (_, action: unknown) => {

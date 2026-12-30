@@ -4,15 +4,29 @@ use fs2::FileExt;
 use rmcp::transport::{AuthError, CredentialStore, StoredCredentials};
 use std::path::PathBuf;
 
+use crate::secrets::Secrets;
+
 #[derive(Clone)]
 pub(super) struct FileCredentialStore {
     pub(super) path: PathBuf,
     epoch: Result<Vec<u8>, ()>,
+    /// Told every token read from or written to the store, so the server's
+    /// errors never show the ones in use, a renewed one included.
+    pub(super) secrets: Secrets,
 }
 impl FileCredentialStore {
     pub(super) fn new(path: PathBuf) -> Self {
         let epoch = Self::read_epoch(&path);
-        Self { path, epoch }
+        Self {
+            path,
+            epoch,
+            secrets: Secrets::default(),
+        }
+    }
+    /// This store, telling `secrets` the tokens it holds.
+    pub(super) fn telling(mut self, secrets: &Secrets) -> Self {
+        self.secrets = secrets.clone();
+        self
     }
     fn read_epoch(path: &std::path::Path) -> Result<Vec<u8>, ()> {
         match std::fs::read(path.with_extension("revoked")) {
@@ -57,16 +71,24 @@ impl CredentialStore for FileCredentialStore {
         let _lock = self.lock()?;
         self.check()?;
         match std::fs::read(&self.path) {
-            Ok(body) => serde_json::from_slice(&body).map(Some).map_err(|error| {
-                AuthError::InternalError(format!(
-                    "stored MCP OAuth credentials are invalid: {error}"
-                ))
-            }),
+            Ok(body) => {
+                if let Ok(stored) = serde_json::from_slice(&body) {
+                    self.secrets.learn_sign_in(&stored);
+                }
+                serde_json::from_slice(&body).map(Some).map_err(|error| {
+                    AuthError::InternalError(format!(
+                        "stored MCP OAuth credentials are invalid: {error}"
+                    ))
+                })
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(store_error(error)),
         }
     }
     async fn save(&self, credentials: StoredCredentials) -> Result<(), AuthError> {
+        if let Ok(saved) = serde_json::to_value(&credentials) {
+            self.secrets.learn_sign_in(&saved);
+        }
         let _lock = self.lock()?;
         // Token refresh and OAuth callbacks must not restore an account after logout.
         self.check()?;

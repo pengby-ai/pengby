@@ -10,6 +10,7 @@ import { shareOrder, type RemoteAction, type RemoteShare } from "./remote-contro
 import { createAttachmentDrafts } from "./attachment-drafts";
 import { wakeClock } from "./clock";
 import { applyLanguage, t, errorLine } from "./i18n";
+import { reloadFailure } from "./config-errors";
 import { cancelled } from "./error-text";
 import {
   alreadySettled,
@@ -690,7 +691,15 @@ function createApp(saved?: Preferences) {
       { defer: true },
     ),
   );
+  /** The settings files the server cannot read now, set whole: the info
+   * leaves the list out when every file reads, and a merge would keep the
+   * old one. */
+  let settingsFailures = 0;
+  const setConfigErrors = (errors: T.ServerInfo["configErrors"]) => {
+    if (state.connection) set("connection", "info", "configErrors", errors ?? []);
+  };
   async function readCatalogs(force: boolean, knownInfo?: T.ServerInfo) {
+    const failures = settingsFailures;
     const request = ++catalogRequest;
     const current = generation;
     const values = await Promise.all([
@@ -711,6 +720,8 @@ function createApp(saved?: Preferences) {
       set("agents", values[1]);
       set("commands", values[2]);
       if (state.connection) set("connection", "info", values[3]);
+      // Unless a file broke after the server gave this answer.
+      if (failures === settingsFailures) setConfigErrors(values[3].configErrors);
       set("catalogVersion", (n) => n + 1);
     });
   }
@@ -1159,6 +1170,7 @@ function createApp(saved?: Preferences) {
       info = view.info;
     }
     if (!valid()) return;
+    setConfigErrors(info.configErrors);
     // The window's models, commands and the server's configured reasoning
     // level came from the run that answered when the project opened.
     if (serverRestarted(known, info.serverInstanceId))
@@ -3010,6 +3022,10 @@ function createApp(saved?: Preferences) {
     else if (item.type === "assets.updated" || item.type === "configuration.reloaded") {
       void catalogs().catch(showError);
       if (item.type === "configuration.reloaded") void readEngines();
+    }
+    if (item.type === "configuration.reload_failed") {
+      settingsFailures++;
+      setConfigErrors(reloadFailure(envelope.payload));
     }
     if (
       (replaced ||

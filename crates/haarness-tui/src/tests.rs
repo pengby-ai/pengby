@@ -393,6 +393,7 @@ fn side_server_info(capabilities: Vec<String>) -> haarness_protocol::ServerInfo 
         default_agent: None,
         project_trusted: None,
         pid: None,
+        config_errors: Vec::new(),
     }
 }
 
@@ -4039,6 +4040,7 @@ fn home_is_a_launch_masthead_settled_onto_the_composer() {
         default_agent: None,
         project_trusted: Some(false),
         pid: None,
+        config_errors: Vec::new(),
     });
     let lines = app.lines((100, 30));
     let text: String = lines.iter().map(|line| line_text(line) + "\n").collect();
@@ -4334,6 +4336,7 @@ fn masthead_names_the_session_without_repeating_its_id() {
         default_agent: None,
         project_trusted: Some(true),
         pid: None,
+        config_errors: Vec::new(),
     });
 
     let lines = app.lines((90, 24));
@@ -23787,6 +23790,7 @@ fn home_names_the_missing_provider_and_the_agent_mention() {
         default_agent: None,
         project_trusted: Some(false),
         pid: None,
+        config_errors: Vec::new(),
     });
     let text = app
         .lines((100, 30))
@@ -25609,6 +25613,7 @@ async fn the_band_cuts_a_notice_to_the_room_left_after_the_folder() {
         default_agent: None,
         project_trusted: Some(true),
         pid: None,
+        config_errors: Vec::new(),
     });
     let band = |app: &App, width| line_text(app.lines((width, 30)).last().unwrap());
     app.notice =

@@ -1122,6 +1122,33 @@ pub struct ServerInfo {
     /// runtime record can tell it from another process on a reused port.
     #[serde(default)]
     pub pid: Option<u32>,
+    /// Settings files that do not parse now, each with what is wrong. The
+    /// last settings that did parse stay in use until the file is fixed,
+    /// which empties this. Absent when every file reads, and from older
+    /// servers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub config_errors: Vec<ConfigError>,
+}
+
+/// A settings file that could not be used, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigError {
+    /// The file, as an absolute path; absent when the problem is in no one
+    /// file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// What is wrong, with the line and column where the parser gives them.
+    pub message: String,
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.path {
+            Some(path) => write!(formatter, "{path}: {}", self.message),
+            None => formatter.write_str(&self.message),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1433,8 +1460,25 @@ pub struct McpConfigureRequest {
     pub headers_helper: Option<String>,
     /// Optional connection/helper timeout. Plugin `timeout` seconds are
     /// normalized to milliseconds by configuration discovery.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, alias = "timeout_ms", skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
+    /// How long the server may take to start or connect, its first listing
+    /// of tools included. `timeoutMs` when absent.
+    #[serde(
+        default,
+        alias = "startup_timeout_ms",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub startup_timeout_ms: Option<u64>,
+    /// How long one tool call may run before Pengby ends it and tells the
+    /// server to stop. Two minutes when absent; `timeoutMs` never shortens a
+    /// call.
+    #[serde(
+        default,
+        alias = "execution_timeout_ms",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub execution_timeout_ms: Option<u64>,
     /// Generic public MCP OAuth. `None` auto-detects OAuth for Streamable HTTP;
     /// `Some(false)` disables discovery for servers using another auth scheme.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1463,6 +1507,34 @@ pub struct McpConfigureRequest {
 }
 fn default_true() -> bool {
     true
+}
+
+impl McpConfigureRequest {
+    /// These settings with what was left empty taken as not set: a form or a
+    /// variable without a value gives an empty client id or scope, which a
+    /// sign-in would otherwise send as it is, and no server can allow a wait
+    /// of no time.
+    #[must_use]
+    pub fn normalized(mut self) -> Self {
+        self.oauth_client_id = self
+            .oauth_client_id
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty());
+        self.oauth_scopes = self
+            .oauth_scopes
+            .iter()
+            .map(|scope| scope.trim().to_owned())
+            .filter(|scope| !scope.is_empty())
+            .collect();
+        for limit in [
+            &mut self.timeout_ms,
+            &mut self.startup_timeout_ms,
+            &mut self.execution_timeout_ms,
+        ] {
+            *limit = limit.filter(|limit| *limit > 0);
+        }
+        self
+    }
 }
 
 /// A process that uses an MCP server configured through the API.

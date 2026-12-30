@@ -2279,6 +2279,8 @@ fn mcp_config(server: McpServer, cwd: &Path) -> AcpResult<(String, McpConfigureR
             headers,
             headers_helper: None,
             timeout_ms: None,
+            startup_timeout_ms: None,
+            execution_timeout_ms: None,
             oauth: Some(false),
             oauth_client_id: None,
             oauth_scopes: Vec::new(),

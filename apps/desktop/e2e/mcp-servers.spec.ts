@@ -11,7 +11,8 @@ import { stopChatHome } from "./fixtures/chat-home";
 // quietly, the model's resource tools read in
 // plain words, a server's interactive apps turn off from its page's options or its row in Settings (and back
 // on with Undo) unless the server comes from a plugin, a server slow to start reads connecting and then
-// connected in open Settings, and a secret-looking value is kept in the keychain with
+// connected in open Settings, a server's settings are changed in a form that keeps what it does not touch, a
+// settings file that no longer parses is named in a quiet notice until it does, and a secret-looking value is kept in the keychain with
 // a click, never replacing another entry and taken out again when the server cannot be added. The keychain is
 // a test file (HAARNESS_TEST_KEYCHAIN_FILE, which only debug builds read), so the system's is never touched:
 // with a release build (CI's), the tests that store a secret are skipped.
@@ -24,6 +25,14 @@ let testKeychain = false;
 const errors: string[] = [];
 const fixtures = resolve("../../crates/haarness-mcp/tests/fixtures");
 const shots = process.env.HAARNESS_SCREENSHOTS;
+const tracker = () => ({
+  command: "python3",
+  args: [join(fixtures, "names.py"), "--label", "tracker"],
+  env: { LABEL: "tracker", TOOLS: JSON.stringify(["search"]), API_TOKEN: "e2e-saved-secret" },
+  cwd: "tools",
+  timeout: 90,
+  "x-team-note": "keep me",
+});
 const settingsFile = () => join(workspace, ".haarness/haarness.json");
 
 test.beforeAll(async () => {
@@ -37,6 +46,7 @@ test.beforeAll(async () => {
     args: [join(fixtures, fixture)],
     ...extra,
   });
+  await mkdir(join(workspace, "tools"), { recursive: true });
   // A project plugin's server: Pengby does not edit its settings.
   await mkdir(join(workspace, ".haarness/plugins/kit/.claude-plugin"), { recursive: true });
   await writeFile(
@@ -59,6 +69,8 @@ test.beforeAll(async () => {
           shelf: server("names.py", {
             env: { LABEL: "shelf", TOOLS: JSON.stringify(["first"]), LISTED: JSON.stringify([{ name: "broken" }]) },
           }),
+          // Has settings the form shows, hides and does not know.
+          tracker: tracker(),
         },
       },
       null,
@@ -111,6 +123,7 @@ test.beforeAll(async () => {
       docs: "connected",
       flood: "failed",
       shelf: "connected",
+      tracker: "connected",
       weather: "connected",
     });
   thread = (await client.createThread({ title: "MCP servers", provider: "echo", model: "echo-1" })).id;
@@ -308,6 +321,88 @@ test("a server slow to start reads connecting in Settings, then connected, while
   await expect(badge).toHaveText("connected", { timeout: 30000 });
   await pictures(block("slow"), "mcp-server-connected");
   await closeSettings();
+});
+
+test("a server's settings are changed in a form that leaves the others as they are", async () => {
+  await openMcpSettings();
+  // A plugin's server is changed in its plugin.
+  await expect(block("tracker").getByRole("button", { name: "Edit tracker", exact: true })).toBeVisible();
+  await expect(block("weather").getByRole("button", { name: "Edit weather", exact: true })).toHaveCount(0);
+  await pictures(block("tracker"), "mcp-edit-row");
+  await block("tracker").getByRole("button", { name: "Edit tracker", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Edit tracker", exact: true });
+  await expect(form.getByRole("textbox", { name: "Executable", exact: true })).toHaveValue("python3");
+  await expect(form.getByRole("textbox", { name: "Argument 2", exact: true })).toHaveValue("--label");
+  await expect(form.getByRole("textbox", { name: "Argument 2 value", exact: true })).toHaveValue("tracker");
+  await expect(form.getByRole("textbox", { name: "Folder it runs in" })).toHaveValue("tools");
+  // The general limit of 90 s governs the start until one of its own is set.
+  await expect(form.getByRole("textbox", { name: "Start limit in seconds" })).toHaveAttribute("placeholder", "90");
+  // A saved value is not shown, only that there is one.
+  const token = form.getByLabel("environment variable 1 value", { exact: true });
+  await expect(form.getByRole("textbox", { name: "Variable name 1", exact: true })).toHaveValue("API_TOKEN");
+  await expect(token).toHaveValue("");
+  await expect(token).toHaveAttribute("placeholder", "Saved, not shown");
+  await expect(form).not.toContainText("e2e-saved-secret");
+  // Nothing changed: nothing is written.
+  const before = await readFile(settingsFile(), "utf8");
+  await form.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect(await readFile(settingsFile(), "utf8")).toBe(before);
+  await block("tracker").getByRole("button", { name: "Edit tracker", exact: true }).click();
+  await form.getByRole("textbox", { name: "Tool call limit in seconds" }).fill("600");
+  // The buttons stay in reach in a window too short for the whole form.
+  await page.setViewportSize({ width: 1400, height: 640 });
+  await expect(form.getByRole("button", { name: "Save changes", exact: true })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1400, height: 1100 });
+  await pictures(form, "mcp-edit");
+  await page.setViewportSize({ width: 1400, height: 950 });
+  await form.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect(JSON.parse(await readFile(settingsFile(), "utf8")).mcp.tracker).toEqual({
+    ...tracker(),
+    executionTimeoutMs: 600_000,
+  });
+  await expect(block("tracker").locator(".badge")).toHaveText("connected", { timeout: 30000 });
+  await closeSettings();
+});
+
+test("a settings file that stops parsing is named in a quiet notice until it reads again", async () => {
+  const working = await readFile(settingsFile(), "utf8");
+  const notice = page.locator(".config-notice");
+  await expect(notice).toHaveCount(0);
+  await writeFile(settingsFile(), working.replace('"model":', '"model"'));
+  await expect(notice).toBeVisible({ timeout: 30000 });
+  await expect(notice.locator("strong")).toHaveText("haarness.json cannot be read");
+  await expect(notice.locator(".config-notice-path")).toContainText(".haarness");
+  await expect(notice.locator(".config-notice-reason")).toContainText("line 2");
+  await expect(notice).not.toContainText("e2e-saved-secret");
+  // A window that opens meanwhile learns it from the server's info.
+  expect((await client.info()).configErrors?.map((error) => error.path)).toEqual([settingsFile()]);
+  await pictures(page.locator(".application"), "config-error");
+  await pictures(notice, "config-error-notice");
+  // Nothing waits for it: the message box takes the keyboard, and the settings from before stay in use.
+  await expect(page.locator(".composer-area [contenteditable='true'], .composer-area textarea").first()).toBeEnabled();
+  expect((await client.mcpServers()).find((server) => server.name === "tracker")?.status).toBe("connected");
+  await app.evaluate(({ shell }) => {
+    shell.showItemInFolder = (path) => {
+      (globalThis as { revealed?: string }).revealed = path;
+    };
+  });
+  await notice.getByRole("button", { name: /Reveal in Finder|Show in Explorer|Show in file manager/ }).click();
+  await expect.poll(() => app.evaluate(() => (globalThis as { revealed?: string }).revealed)).toBe(settingsFile());
+  // Settings covers the window, so the notice comes along.
+  await notice.getByRole("button", { name: "Open settings", exact: true }).click();
+  await expect(settings().locator(".config-notice")).toBeVisible();
+  await settings().getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  await closeSettings();
+  await expect(notice).toHaveCount(0);
+  // Another mistake is news; the file put right ends it by itself, though nothing changed from before.
+  await writeFile(settingsFile(), working.replace(/\}\s*$/, ""));
+  await expect(notice).toBeVisible({ timeout: 30000 });
+  await writeFile(settingsFile(), working);
+  await expect(notice).toHaveCount(0, { timeout: 30000 });
+  expect((await client.info()).configErrors ?? []).toEqual([]);
 });
 
 test("a server that cannot be added takes the secrets it stored out again", async () => {

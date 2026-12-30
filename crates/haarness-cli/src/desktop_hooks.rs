@@ -146,8 +146,10 @@ pub fn execute(paths: &Paths, workspace: &Path, trust: bool, input: &Value) -> R
             .into_iter()
             .flatten()
             .collect::<Vec<_>>();
+        // Each names its file first, as one line for the pane to show.
+        let errors: Vec<_> = layers.errors.iter().map(ToString::to_string).collect();
         return Ok(
-            json!({"items":items,"events":EVENTS,"matchers":matchers(),"errors":layers.errors,"projectTrusted":trust}),
+            json!({"items":items,"events":EVENTS,"matchers":matchers(),"errors":errors,"projectTrusted":trust}),
         );
     }
     if action == "create" {
