@@ -4,7 +4,7 @@ use super::*;
 use anyhow::ensure;
 use haarness_core::KeyCheck;
 use haarness_protocol::{
-    ManagementEntry as Entry, ManagementField as Field, ManagementView as View,
+    ApprovalMode, ManagementEntry as Entry, ManagementField as Field, ManagementView as View,
 };
 use haarness_providers::auth::{
     CopilotOAuthClient, Credential, CredentialStore, OpenAiOAuthClient, XaiOAuthClient,
@@ -135,6 +135,7 @@ const SHARE_SCAN: &str =
 const SHARE_RUNS_HERE: &str = "The chat keeps running on this computer, with its files and model keys, until you stop sharing.";
 const SHARE_OFFER: &str = "Continue this chat from your phone or any browser. It keeps running on this computer, with its files and model keys.";
 const SHARE_STOPPED: &str = "Sharing was stopped from Pengby Cloud. Share again for a new link.";
+const SHARE_PAUSED: &str = "Yolo approves every request without asking, so nobody can reach this chat from elsewhere until approvals are on Auto or Review.";
 const SHARE_SIGN_IN: &str =
     "Sign in to Pengby Cloud to continue this chat from your phone or any browser.";
 /// A QR code as rows of `1` (dark) and `0` (light) modules, without the
@@ -1131,6 +1132,7 @@ impl ManagementService {
             "" | "view" => {
                 remote_cloud::chat_status(&self.paths, &self.workspace, thread.0, true).await?
             }
+            "approvals" => self.leave_yolo(thread, input).await?,
             other => bail!("Unknown remote control action {other}"),
         };
         let request = |action: &str| json!({"action":action,"threadId":thread});
@@ -1139,6 +1141,30 @@ impl ManagementService {
             ..View::default()
         };
         match share.state {
+            ShareState::On | ShareState::Connecting if share.sharing_blocked_reason.is_some() => {
+                view.lines.push("Sharing is paused".into());
+                view.lines.push(SHARE_PAUSED.into());
+                for (label, note, mode) in [
+                    (
+                        "Switch to Auto",
+                        "Answers safe requests without asking",
+                        ApprovalMode::Auto,
+                    ),
+                    (
+                        "Switch to Review",
+                        "Asks before risky steps",
+                        ApprovalMode::Review,
+                    ),
+                ] {
+                    view.entries.push(entry(
+                        label,
+                        note,
+                        json!({"action":"approvals","mode":mode,"threadId":thread}),
+                    ));
+                }
+                view.entries
+                    .push(destructive("Stop sharing", request("stop")));
+            }
             ShareState::On | ShareState::Connecting => {
                 view.lines.extend(share.url.clone());
                 view.lines.push(if share.state == ShareState::On {
@@ -1177,6 +1203,33 @@ impl ManagementService {
         data["qr"] = json!(share.url.as_deref().map(qr_rows).unwrap_or_default());
         view.data = Some(data);
         Ok(view)
+    }
+
+    /// Take a shared chat out of Yolo, whichever of its own mode and this
+    /// computer's default put it there, and see its sharing go on.
+    async fn leave_yolo(
+        &self,
+        thread: ThreadId,
+        input: &Value,
+    ) -> Result<crate::remote_cloud::ChatShare> {
+        let mode: ApprovalMode =
+            serde_json::from_value(input["mode"].clone()).context("Choose Auto or Review")?;
+        let runtime = self.runtime()?;
+        if crate::jsonconfig::leave_global_yolo(self.paths.config_dir(), mode)? {
+            runtime.tighten_approval_default(mode);
+        }
+        if runtime.approval_mode(thread).await?.mode == ApprovalMode::Yolo {
+            runtime
+                .set_approval_mode(
+                    thread,
+                    haarness_protocol::SetApprovalModeRequest {
+                        mode: mode.setting(),
+                        revision: None,
+                    },
+                )
+                .await?;
+        }
+        crate::remote_cloud::resume_chat(&self.paths, &self.workspace, thread.0).await
     }
 
     async fn ui_view(&self, resource: &str, input: &Value) -> Result<View> {

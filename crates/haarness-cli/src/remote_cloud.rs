@@ -2,12 +2,13 @@
 use super::{
     Paths, ensure_workspace_server_for_remote,
     reconnect::{Backoff, Link, Outage, Pacing},
-    remote_attention,
+    remote_attention, remote_hold,
 };
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use clap::{Args, Subcommand};
 use futures::{SinkExt, StreamExt};
+use haarness_server::remote::SharingHold;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
@@ -184,11 +185,11 @@ pub(crate) enum Frame {
     },
 }
 #[derive(Clone)]
-struct Target {
-    url: String,
-    token: String,
-    project: String,
-    thread: Option<Uuid>,
+pub(crate) struct Target {
+    pub url: String,
+    pub token: String,
+    pub project: String,
+    pub thread: Option<Uuid>,
 }
 struct Active {
     cancel: tokio_util::sync::CancellationToken,
@@ -333,7 +334,7 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: RemoteArgs)
                 .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(Duration::from_secs(5))
                 .build()?;
-            verify_runtime(&http, &target).await?;
+            let hold = runtime_hold(paths, &http, &target).await?;
             let title = if let Some(thread) = session {
                 let response = http
                     .get(format!("{}/v1/threads/{thread}", target.url))
@@ -374,8 +375,10 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: RemoteArgs)
             let stop_file = file.with_extension("stop");
             client.request(reqwest::Method::POST,"/api/v1/remote-hosts",Some(json!({"id":id,"accountId":account,"name":name,"mode":mode,"metadata":{"platform":std::env::consts::OS,"version":env!("CARGO_PKG_VERSION")}}))).await?;
             // From here a host Cloud no longer lists was removed there, not
-            // still on its way.
+            // still on its way. Whoever waits for that also learns whether
+            // the connection comes next.
             identity["registered"] = json!(true);
+            remote_hold::note(&mut identity, hold);
             super::write_private_json(&file, &identity)?;
             if let Some(thread) = session {
                 let published = client
@@ -394,7 +397,11 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: RemoteArgs)
                     println!("Open it from any browser: {url}");
                 }
             }
-            println!("Remote host {id}. Connecting to {}", client.config.api_url);
+            match hold {
+                Some(hold) => println!("Remote host {id}. {}", hold.message()),
+                None => println!("Remote host {id}. Connecting to {}", client.config.api_url),
+            }
+            let mut holding = remote_hold::Holding::new(&file, hold);
             let stop = tokio_util::sync::CancellationToken::new();
             let signal = stop.clone();
             tokio::spawn(async move {
@@ -434,23 +441,34 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: RemoteArgs)
                         () = stop.cancelled() => break,
                         result = local_runtime(paths, workspace, trust, &http, &mut target) => result,
                     };
-                    if let Err(error) = runtime {
-                        if error.downcast_ref::<OutdatedRuntime>().is_some() {
-                            return Err(error);
+                    let hold = match runtime {
+                        Ok(hold) => hold,
+                        Err(error) => {
+                            if error.downcast_ref::<OutdatedRuntime>().is_some() {
+                                return Err(error);
+                            }
+                            reconnect
+                                .outage
+                                .failed(&format!("Waiting for the local runtime: {error}"));
+                            let delay = local.wait(Link::Failed);
+                            tokio::select! {()=stop.cancelled()=>break,()=tokio::time::sleep(delay)=>{}}
+                            continue;
                         }
-                        reconnect
-                            .outage
-                            .failed(&format!("Waiting for the local runtime: {error}"));
-                        let delay = local.wait(Link::Failed);
-                        tokio::select! {()=stop.cancelled()=>break,()=tokio::time::sleep(delay)=>{}}
+                    };
+                    local = Backoff::new(LOCAL_PACING);
+                    holding.set(hold)?;
+                    if hold.is_some() {
+                        tokio::select! {()=stop.cancelled()=>break,()=tokio::time::sleep(remote_hold::RECHECK)=>{}}
                         continue;
                     }
-                    local = Backoff::new(LOCAL_PACING);
                     let link = tokio::select! {
                         () = stop.cancelled() => break,
                         // Boxed: a whole relay connection lives in this future.
                         link = Box::pin(reconnect_step(&client, &relay, &target, &http, &attention, &mut reconnect)) => link?,
                         () = follow_title(&client, &http, &target, id, &file, &mut shown_title) => continue,
+                        // Dropping the link ends what came in through it; the
+                        // next round records why there is none.
+                        () = remote_hold::begins(paths, &http, &target) => continue,
                     };
                     let delay = reconnect.backoff.wait(link);
                     tokio::select! {()=stop.cancelled()=>break,()=tokio::time::sleep(delay)=>{}}
@@ -524,7 +542,21 @@ async fn follow_title(
         }
     }
 }
-async fn verify_runtime(http: &reqwest::Client, target: &Target) -> Result<()> {
+/// Check the project's server can serve the relay ([`verify_runtime`]), and
+/// what keeps it from being reached now.
+async fn runtime_hold(
+    paths: &Paths,
+    http: &reqwest::Client,
+    target: &Target,
+) -> Result<Option<SharingHold>> {
+    let info = verify_runtime(http, target).await?;
+    match remote_hold::by_settings(paths).or_else(|| remote_hold::by_server(&info)) {
+        Some(hold) => Ok(Some(hold)),
+        None => remote_hold::by_chat(http, target).await,
+    }
+}
+/// What this project's server says about itself, once it can serve the relay.
+async fn verify_runtime(http: &reqwest::Client, target: &Target) -> Result<Value> {
     let info = tokio::time::timeout(Duration::from_secs(5), async {
         http.get(format!("{}/v1/info", target.url))
             .bearer_auth(&target.token)
@@ -542,7 +574,7 @@ async fn verify_runtime(http: &reqwest::Client, target: &Target) -> Result<()> {
     {
         return Err(OutdatedRuntime.into());
     }
-    Ok(())
+    Ok(info)
 }
 /// This project's server is from a build that cannot confine a published
 /// chat's requests; waiting does not change that, only restarting it does.
@@ -566,19 +598,24 @@ const LOCAL_PACING: Pacing = Pacing {
     cooldown_max: Duration::from_secs(30),
 };
 /// Find this project's server (starting it when none runs) and check it can
-/// serve the relay. A server that is starting, being replaced or too busy to
-/// answer is waited for; only an [`OutdatedRuntime`] ends the connector.
+/// serve the relay, and whether it may be reached now. A server that is
+/// starting, being replaced or too busy to answer is waited for; only an
+/// [`OutdatedRuntime`] ends the connector. While the settings hold sharing
+/// back the server is left alone: nothing would be asked of it.
 async fn local_runtime(
     paths: &Paths,
     workspace: &Path,
     trust: bool,
     http: &reqwest::Client,
     target: &mut Target,
-) -> Result<()> {
+) -> Result<Option<SharingHold>> {
+    if let Some(hold) = remote_hold::by_settings(paths) {
+        return Ok(Some(hold));
+    }
     let discovery = ensure_workspace_server_for_remote(paths, workspace, trust).await?;
     target.url = discovery.url;
     target.token = discovery.token;
-    verify_runtime(http, target).await
+    runtime_hold(paths, http, target).await
 }
 /// What a connector carries from one attempt to reach the relay to the next.
 struct Reconnect {
@@ -1382,6 +1419,7 @@ fn claim(
     if let Some(fields) = identity.as_object_mut() {
         fields.remove("error");
     }
+    remote_hold::note(&mut identity, None);
     super::write_private_json(&file, &identity)?;
     let stop_file = file.with_extension("stop");
     if stop_file.exists() {
@@ -1586,7 +1624,7 @@ fn refuse_unchecked(
     Ok(())
 }
 /// The identity in `file`, if it can be read.
-fn read_identity(file: &Path) -> Option<Value> {
+pub(crate) fn read_identity(file: &Path) -> Option<Value> {
     std::fs::read(file)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
@@ -1847,7 +1885,12 @@ fn local_status(paths: &Paths) -> Result<Vec<Value>> {
     identities(paths)?
         .into_iter()
         .map(|(path, mut value)| {
-            value["running"] = json!(running(&path)?);
+            let running = running(&path)?;
+            value["running"] = json!(running);
+            // What held a connector back says nothing once it is stopped.
+            if !running {
+                remote_hold::note(&mut value, None);
+            }
             Ok(value)
         })
         .collect()
@@ -1916,10 +1959,11 @@ fn chat_line(chat: &Value) -> String {
 
 fn connector_line(connector: &Value) -> String {
     let text = |key: &str| connector[key].as_str().unwrap_or_default();
-    let state = if connector["running"] == true {
-        "running"
-    } else {
-        "stopped"
+    let hold = remote_hold::recorded(connector);
+    let state = match (connector["running"] == true, hold) {
+        (true, Some(_)) => "paused",
+        (true, None) => "running",
+        (false, _) => "stopped",
     };
     let shares = match connector["chatId"].as_str() {
         Some(chat) => format!("chat {chat}"),
@@ -1932,6 +1976,10 @@ fn connector_line(connector: &Value) -> String {
     {
         line.push_str("\n  ");
         line.push_str(error);
+    }
+    if let (true, Some(hold)) = (connector["running"] == true, hold) {
+        line.push_str("\n  ");
+        line.push_str(hold.message());
     }
     line.push('\n');
     line
@@ -2107,6 +2155,10 @@ pub(crate) struct ChatShare {
     pub publication_id: Option<String>,
     pub computer: Option<String>,
     pub error: Option<String>,
+    /// Why sharing that is turned on does not reach Cloud yet; the state is
+    /// then `connecting`, which older clients know.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sharing_blocked_reason: Option<SharingHold>,
 }
 impl ChatShare {
     fn new(state: ShareState) -> Self {
@@ -2117,7 +2169,12 @@ impl ChatShare {
             publication_id: None,
             computer: None,
             error: None,
+            sharing_blocked_reason: None,
         }
+    }
+    /// Whether waiting longer may still tell more.
+    fn settling(&self) -> bool {
+        self.state == ShareState::Connecting && self.sharing_blocked_reason.is_none()
     }
 }
 /// The connector identity that publishes this chat of this project, under
@@ -2203,6 +2260,7 @@ async fn status_with(
         host_id: identity["id"].as_str().map(str::to_owned),
         publication_id: publication.clone(),
         computer: identity["name"].as_str().map(str::to_owned),
+        sharing_blocked_reason: remote_hold::recorded(&identity),
         ..ChatShare::new(ShareState::Connecting)
     };
     if let (true, Some(publication)) = (check_cloud, publication) {
@@ -2214,10 +2272,14 @@ async fn status_with(
             )
             .await
         {
-            Ok(value) if value["connected"] == true => share.state = ShareState::On,
+            // Cloud may take a moment to see that a link was dropped.
+            Ok(value) if value["connected"] == true && share.sharing_blocked_reason.is_none() => {
+                share.state = ShareState::On;
+            }
             Ok(_) => {}
             Err(error) if not_found(&error) => {
                 share.state = ShareState::Stopped;
+                share.sharing_blocked_reason = None;
                 share.url = None;
                 // Cloud ended it (Stop sharing, Remove access): the connector
                 // has nothing left to serve. Clean up now so the next share
@@ -2309,7 +2371,7 @@ pub(crate) async fn share_chat(paths: &Paths, workspace: &Path, thread: Uuid) ->
     // lets the first answer say "on" instead of "connecting".
     let mut share = chat_status(paths, workspace, thread, true).await?;
     for _ in 0..10 {
-        if share.state != ShareState::Connecting {
+        if !share.settling() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -2459,6 +2521,10 @@ pub(crate) struct HostAccess {
     /// open it too; none for a personal account.
     pub organization: Option<String>,
     pub error: Option<String>,
+    /// Why access that is turned on does not reach Cloud yet; the state is
+    /// then `connecting`, which older clients know.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sharing_blocked_reason: Option<SharingHold>,
 }
 impl HostAccess {
     fn new(state: AccessState) -> Self {
@@ -2467,7 +2533,12 @@ impl HostAccess {
             computer: None,
             organization: None,
             error: None,
+            sharing_blocked_reason: None,
         }
+    }
+    /// Whether waiting longer may still tell more.
+    fn settling(&self) -> bool {
+        self.state == AccessState::Connecting && self.sharing_blocked_reason.is_none()
     }
 }
 /// The connector identities that make this computer (with `hardware` id) a
@@ -2600,6 +2671,7 @@ pub(crate) async fn host_access(
         return Ok(access);
     }
     access.state = AccessState::Connecting;
+    access.sharing_blocked_reason = remote_hold::recorded(&identity);
     let Some(id) = identity["id"].as_str().filter(|_| reached) else {
         return Ok(access);
     };
@@ -2611,7 +2683,10 @@ pub(crate) async fn host_access(
         )
         .await
     {
-        Ok(host) if host["connected"] == true => access.state = AccessState::On,
+        // Cloud may take a moment to see that a link was dropped.
+        Ok(host) if host["connected"] == true && access.sharing_blocked_reason.is_none() => {
+            access.state = AccessState::On;
+        }
         // Removed in Cloud (Remove access on a phone or the web): the
         // connector has nothing left to serve. A host that is still
         // registering is not listed yet.
@@ -2619,6 +2694,7 @@ pub(crate) async fn host_access(
             stop_connector(&file).await?;
             std::fs::remove_file(&file)?;
             access.state = AccessState::Off;
+            access.sharing_blocked_reason = None;
         }
         Err(haarness_account::Error::NotLoggedIn) => access.state = AccessState::SignedOut,
         // Not connected or registered yet, or Cloud out of reach for a
@@ -2682,7 +2758,7 @@ async fn enable_for(
     // lets the first answer say "on" instead of "connecting".
     let mut access = host_access(client, paths, true).await?;
     for _ in 0..10 {
-        if access.state != AccessState::Connecting {
+        if !access.settling() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -2690,6 +2766,52 @@ async fn enable_for(
     }
     Ok(access)
 }
+/// Put this computer's approvals on `mode` when they are on Yolo, so sharing
+/// it holds back goes on, and wait until it does.
+pub(crate) async fn resume_host(
+    client: &haarness_account::Client,
+    paths: &Paths,
+    mode: haarness_protocol::ApprovalMode,
+) -> Result<HostAccess> {
+    crate::jsonconfig::leave_global_yolo(paths.config_dir(), mode)?;
+    let mut access = host_access(client, paths, true).await?;
+    for _ in 0..RESUME_CHECKS {
+        if access.state != AccessState::Connecting {
+            break;
+        }
+        tokio::time::sleep(RESUME_CHECK).await;
+        access = host_access(client, paths, true).await?;
+    }
+    if access.sharing_blocked_reason.is_some() {
+        access.error = Some(STILL_YOLO.into());
+    }
+    Ok(access)
+}
+/// The same for a shared chat, whose own mode the caller has put right.
+pub(crate) async fn resume_chat(
+    paths: &Paths,
+    workspace: &Path,
+    thread: Uuid,
+) -> Result<ChatShare> {
+    let mut share = chat_status(paths, workspace, thread, true).await?;
+    for _ in 0..RESUME_CHECKS {
+        if share.state != ShareState::Connecting {
+            break;
+        }
+        tokio::time::sleep(RESUME_CHECK).await;
+        share = chat_status(paths, workspace, thread, true).await?;
+    }
+    if share.sharing_blocked_reason.is_some() {
+        share.error = Some(STILL_YOLO.into());
+    }
+    Ok(share)
+}
+/// How long a client that put approvals right waits to hear sharing goes on.
+const RESUME_CHECKS: u32 = 20;
+const RESUME_CHECK: Duration = Duration::from_millis(300);
+/// A server started with `--yolo` keeps to it whatever the settings say.
+const STILL_YOLO: &str =
+    "A running Pengby server was started with --yolo. Restart it without that option to share.";
 /// Make this computer unreachable from Cloud: stop every connector that
 /// makes it a host of the configured Cloud. Their registrations stay, so
 /// phones keep the computer (shown offline) and turning access on again
@@ -3647,6 +3769,135 @@ mod tests {
             [format!("session {republished}"), format!("host {moved}")]
         );
         assert!(!file.exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn a_connector_yolo_holds_back_is_listed_as_paused() {
+        let mut connector = json!({"id": "h1", "name": "Desk", "running": true,
+            "sharingBlockedReason": "yolo"});
+        assert_eq!(
+            connector_line(&connector),
+            format!(
+                "h1  Desk  paused  shares this computer\n  {}\n",
+                SharingHold::Yolo.message()
+            )
+        );
+        connector["running"] = json!(false);
+        assert_eq!(
+            connector_line(&connector),
+            "h1  Desk  stopped  shares this computer\n"
+        );
+    }
+    /// A Cloud that sees every host and chat connected, which it may go on
+    /// doing for a moment after a link was dropped.
+    async fn cloud_that_sees_all(root: &Path, account: Uuid) -> haarness_account::Client {
+        use axum::{Json, Router, routing::get};
+        let seen = || async { Json(json!({"connected": true})) };
+        let router = Router::new()
+            .route(
+                "/api/v1/key",
+                get(move || async move {
+                    Json(json!({"key":{"id":Uuid::now_v7(),"accountId":account,"label":"Desk","scopes":[]},
+                        "accountName":"Personal"}))
+                }),
+            )
+            .route("/api/v1/remote-hosts/{id}", get(seen))
+            .route("/api/v1/remote-sessions/{id}", get(seen));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        haarness_account::Client::new(
+            haarness_account::Config::new(&api, root.join("cloud"), "test")
+                .unwrap()
+                .with_api_key("hck_fixture".into())
+                .unwrap(),
+        )
+        .unwrap()
+    }
+    #[tokio::test]
+    async fn yolo_pauses_access_until_approvals_ask_again() {
+        let root = std::env::temp_dir().join(format!("haarness-remote-yolo-{}", Uuid::now_v7()));
+        let paths = Paths::new(Some(&root)).unwrap();
+        std::fs::create_dir_all(paths.config_dir()).unwrap();
+        let account = Uuid::now_v7();
+        let client = cloud_that_sees_all(&root, account).await;
+        let settings = paths.config_dir().join("pengby.json");
+        std::fs::write(&settings, r#"{"defaults":{"approval_mode":"yolo"}}"#).unwrap();
+
+        let (host, chat) = (
+            paths.config_dir().join("remote-host.json"),
+            paths.config_dir().join("remote-chat.json"),
+        );
+        let (workspace, thread) = (root.join("project"), Uuid::now_v7());
+        for (file, identity) in [
+            (&host, json!({"id":Uuid::now_v7(),"chatId":null})),
+            (
+                &chat,
+                json!({"id":Uuid::now_v7(),"chatId":thread,"workspace":workspace,
+                    "publicationId":Uuid::now_v7()}),
+            ),
+        ] {
+            let mut identity = mine(identity);
+            identity["accountId"] = json!(account);
+            identity["apiUrl"] = json!(client.config.api_url);
+            identity["name"] = json!("Desk");
+            identity["registered"] = json!(true);
+            remote_hold::note(&mut identity, Some(SharingHold::Yolo));
+            std::fs::write(file, identity.to_string()).unwrap();
+        }
+        // A stopped connector is off, whatever held it back while it ran.
+        let off = host_access(&client, &paths, true).await.unwrap();
+        assert_eq!(
+            (off.state, off.sharing_blocked_reason),
+            (AccessState::Off, None)
+        );
+        assert!(
+            local_status(&paths)
+                .unwrap()
+                .iter()
+                .all(|connector| connector.get("sharingBlockedReason").is_none())
+        );
+
+        let _locks = [hold(&host), hold(&chat)];
+        // Never "on", though Cloud has not noticed the dropped link yet, and
+        // the reason is one a client can act on.
+        let paused = host_access(&client, &paths, true).await.unwrap();
+        let answer = serde_json::to_value(&paused).unwrap();
+        assert_eq!(answer["state"], "connecting");
+        assert_eq!(answer["sharingBlockedReason"], "yolo");
+        let share = status_with(&client, &paths, &workspace, thread, true)
+            .await
+            .unwrap();
+        let answer = serde_json::to_value(&share).unwrap();
+        assert_eq!(answer["state"], "connecting");
+        assert_eq!(answer["sharingBlockedReason"], "yolo");
+
+        // The connector notices by itself that approvals ask again.
+        let connector = {
+            let (paths, host) = (Paths::new(Some(&root)).unwrap(), host.clone());
+            std::thread::spawn(move || {
+                let mut holding = remote_hold::Holding::new(&host, Some(SharingHold::Yolo));
+                while remote_hold::by_settings(&paths).is_some() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                holding.set(None).unwrap();
+            })
+        };
+        let resumed = resume_host(&client, &paths, haarness_protocol::ApprovalMode::Auto)
+            .await
+            .unwrap();
+        connector.join().unwrap();
+        assert_eq!(
+            (resumed.state, resumed.error.as_deref()),
+            (AccessState::On, None)
+        );
+        let answer = serde_json::to_value(&resumed).unwrap();
+        assert!(answer.get("sharingBlockedReason").is_none(), "{answer}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&std::fs::read(&settings).unwrap()).unwrap()["defaults"]
+                ["approval_mode"],
+            "auto"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
     #[tokio::test]

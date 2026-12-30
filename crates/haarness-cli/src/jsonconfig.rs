@@ -132,18 +132,13 @@ pub fn load_layers(
     )
 }
 
-/// [`load_layers`] with the system folder given rather than read from the
-/// environment.
-pub fn load_layers_with_system(
+/// The settings files no project has a say in, in the order they merge: the
+/// system folder's, then those of the global configuration folder.
+fn apply_global_files(
+    layers: &mut JsonLayers,
     config_dir: &Path,
     base: Option<&crate::layout::SystemFolder>,
-    home: Option<&Path>,
-    workspace: &Path,
-    trust: bool,
-    plugin_roots: &[PathBuf],
-) -> JsonLayers {
-    let mut layers = JsonLayers::default();
-
+) {
     // The system folder: settings a team or device management ships, which
     // every other layer overrides. Only with one, so loading without it takes
     // exactly the steps it always has.
@@ -156,15 +151,84 @@ pub fn load_layers_with_system(
         }
         for name in CONFIG_JSON {
             if let Some(path) = base.entry(name) {
-                apply_json_layer(&mut layers, &path, true, true);
+                apply_json_layer(layers, &path, true, true);
             }
         }
     }
-    apply_toml(&mut layers, &config_dir.join("config.toml"));
+    apply_toml(layers, &config_dir.join("config.toml"));
     // Global JSON configuration.
     for name in CONFIG_JSON {
-        apply_json_config(&mut layers, &config_dir.join(name), true);
+        apply_json_config(layers, &config_dir.join(name), true);
     }
+}
+
+/// The approval mode this computer gives a chat that chooses none
+/// (`defaults.approval_mode`), before any project makes it stricter. Reads
+/// the settings files alone, not the commands, skills and agents beside
+/// them, so it can be asked every second.
+pub fn global_approval_mode(config_dir: &Path) -> Result<haarness_protocol::ApprovalMode> {
+    let mut layers = JsonLayers::default();
+    let base = crate::layout::SystemFolder::for_workspace(config_dir);
+    apply_global_files(&mut layers, config_dir, base.as_ref());
+    if !layers.errors.is_empty() {
+        return Err(super::BrokenSettings(layers.errors).into());
+    }
+    Ok(layers
+        .native
+        .defaults
+        .and_then(|defaults| defaults.approval_mode)
+        .unwrap_or_default())
+}
+
+/// Takes this computer's default out of Yolo, into `mode`, and says whether
+/// it was in Yolo. Any other default is a choice of its own and stays. The
+/// file that decides is the one changed, or the person's settings file when
+/// a file Pengby does not edit (`config.toml`, the system folder's) decides.
+pub fn leave_global_yolo(config_dir: &Path, mode: haarness_protocol::ApprovalMode) -> Result<bool> {
+    use haarness_protocol::ApprovalMode;
+    anyhow::ensure!(mode != ApprovalMode::Yolo, "Choose Auto or Review");
+    if global_approval_mode(config_dir)? != ApprovalMode::Yolo {
+        return Ok(false);
+    }
+    let mut decides = None;
+    for name in CONFIG_JSON {
+        let file = config_dir.join(name);
+        let set = read_json(&file)
+            .map_err(anyhow::Error::msg)?
+            .is_some_and(|value| value.pointer("/defaults/approval_mode").is_some());
+        if set {
+            decides = Some(file);
+        }
+    }
+    let file = decides.unwrap_or_else(|| brand::settings_file(config_dir));
+    write_entry(
+        &file,
+        &SaveScope::Global,
+        "defaults",
+        "approval_mode",
+        Some(serde_json::to_value(mode)?),
+    )?;
+    anyhow::ensure!(
+        global_approval_mode(config_dir)? == mode,
+        "{} still sets approvals to Yolo; change defaults.approval_mode there",
+        file.display()
+    );
+    Ok(true)
+}
+
+/// [`load_layers`] with the system folder given rather than read from the
+/// environment.
+pub fn load_layers_with_system(
+    config_dir: &Path,
+    base: Option<&crate::layout::SystemFolder>,
+    home: Option<&Path>,
+    workspace: &Path,
+    trust: bool,
+    plugin_roots: &[PathBuf],
+) -> JsonLayers {
+    let mut layers = JsonLayers::default();
+
+    apply_global_files(&mut layers, config_dir, base);
     let global_providers = layers.native.providers.clone();
     // The person's Claude Code toggles decide their `~/.claude` files, which
     // no project layer below may change.
@@ -3647,6 +3711,58 @@ mod tests {
         let layers = load_layers_with_system(&config, None, None, &workspace, true, &[]);
         assert_eq!(mode(&layers), Some(haarness_protocol::ApprovalMode::Auto));
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn leaving_yolo_changes_the_file_that_sets_it_and_nothing_else() {
+        use haarness_protocol::ApprovalMode::{Auto, Review, Yolo};
+        let config =
+            std::env::temp_dir().join(format!("haarness-leave-yolo-{}", uuid::Uuid::now_v7()));
+        fs::create_dir_all(&config).unwrap();
+        let mode = || global_approval_mode(&config).unwrap();
+        assert_eq!(mode(), Auto, "what a computer without settings does");
+        assert!(!leave_global_yolo(&config, Review).unwrap());
+        assert!(
+            fs::read_dir(&config).unwrap().next().is_none(),
+            "a default other than Yolo is left as it is"
+        );
+
+        // Set in a file Pengby does not edit: the person's settings decide.
+        fs::write(
+            config.join("config.toml"),
+            "[defaults]\napproval_mode = \"yolo\"\n",
+        )
+        .unwrap();
+        assert_eq!(mode(), Yolo);
+        assert!(leave_global_yolo(&config, Yolo).is_err());
+        assert!(leave_global_yolo(&config, Auto).unwrap());
+        assert_eq!(mode(), Auto);
+        assert!(!leave_global_yolo(&config, Review).unwrap());
+        assert_eq!(mode(), Auto);
+        fs::remove_dir_all(&config).unwrap();
+        fs::create_dir_all(&config).unwrap();
+
+        // Set beside comments and other settings, which stay.
+        let file = config.join("haarness.jsonc");
+        fs::write(
+            &file,
+            "{\n  // Mine.\n  \"defaults\": {\"agent\": \"plan\", \"approval_mode\": \"yolo\"}\n}\n",
+        )
+        .unwrap();
+        assert!(leave_global_yolo(&config, Review).unwrap());
+        assert_eq!(mode(), Review);
+        let saved = fs::read_to_string(&file).unwrap();
+        assert!(
+            saved.contains("// Mine.") && saved.contains("\"plan\""),
+            "{saved}"
+        );
+        assert!(!config.join("pengby.json").exists());
+
+        // Settings that cannot be read are an error, not a default.
+        fs::write(&file, "{ \"defaults\": ").unwrap();
+        assert!(global_approval_mode(&config).is_err());
+        assert!(leave_global_yolo(&config, Auto).is_err());
+        fs::remove_dir_all(config).unwrap();
     }
 
     #[test]

@@ -27,6 +27,8 @@ export const Button = (props: {
   dot?: boolean;
   /** What the dot means, for screen readers and the tooltip. */
   description?: string;
+  /** It opens a small dialog of its own rather than being on or off. */
+  popup?: { open: boolean; id: string };
 }) => (
   <button
     type="button"
@@ -35,7 +37,10 @@ export const Button = (props: {
     title={[props.label, props.hint, props.description].filter(Boolean).join(" — ")}
     aria-label={props.label}
     aria-description={props.description}
-    aria-pressed={props.active === undefined ? undefined : props.active}
+    aria-pressed={props.active === undefined || props.popup ? undefined : props.active}
+    aria-haspopup={props.popup ? "dialog" : undefined}
+    aria-expanded={props.popup?.open}
+    aria-controls={props.popup?.open ? props.popup.id : undefined}
     onClick={props.onClick}
     onMouseDown={props.keepSelection ? (event) => event.preventDefault() : undefined}
     disabled={props.disabled}

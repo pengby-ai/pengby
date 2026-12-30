@@ -22,6 +22,27 @@ import { ReviewRows } from "./ReviewRows";
 import { InlineComment } from "./InlineComment";
 import { ReviewCache } from "./review-cache";
 import { reviewProblem } from "./review-problem";
+import { ReviewThreadCard } from "./ReviewThread";
+import {
+  answerNote,
+  anchorKey,
+  lineOn,
+  rangeTo,
+  readAnchor,
+  reviewQuestion,
+  targetName,
+  type ReviewSide,
+  type ReviewTarget,
+  type ReviewTurn,
+} from "./review-qa";
+import {
+  askReview,
+  closeReviewThread,
+  focusReviewThread,
+  reviewThread,
+  reviewThreads,
+} from "./review-threads";
+import { shortcutText } from "./search";
 import { sessionKey } from "../projects";
 import { lines, split, patchText, type DiffLine } from "./diff";
 /** A file a step's Show in Review asked for, which the panel selects once
@@ -53,12 +74,13 @@ export function Review(props: { compact?: boolean } = {}) {
   const [active, setActive] = createSignal("");
   const [drafts, setDrafts] = createSignal<Record<string, ReviewDraft>>({});
   const [draftsReady, setDraftsReady] = createSignal(false);
-  const scope = () => JSON.stringify([app.state.connection?.id, app.state.selected, mode()]);
+  const viewOf = (connection: string | undefined, chat: string) => JSON.stringify([connection, chat, mode()]);
+  const scope = () => viewOf(app.state.connection?.id, app.state.selected);
   let draftGeneration = 0;
   let disposed = false;
   onCleanup(() => { disposed = true; draftGeneration++; });
-  async function saveDraft(key: string, text: string) {
-    const draft = { id: crypto.randomUUID(), text };
+  async function saveDraft(key: string, text: string, from = drafts()[key]?.from) {
+    const draft = { id: crypto.randomUUID(), text, ...(from === undefined ? {} : { from }) };
     setDrafts(values => ({ ...values, [key]: draft }));
     await window.haarness.review({ action: "save", scope: scope(), anchor: key, draft });
   }
@@ -217,17 +239,90 @@ export function Review(props: { compact?: boolean } = {}) {
     setSelected(path);
     if (all()) setRevealFile(shown().findIndex((file) => file.file === path));
   }
-  const anchor = (
-    file: FileDiff,
-    row: DiffLine,
-    side: "original" | "updated",
-  ) =>
-    JSON.stringify([file.file, side, side === "original" ? row.old : row.line]);
-  function start(key: string) {
-    if (!draftsReady()) return;
-    setActive(key);
-    root.querySelector<HTMLTextAreaElement>(".diff-comment textarea")?.focus();
+  const anchor = (file: FileDiff, row: DiffLine, side: ReviewSide) =>
+    anchorKey({ file: file.file, side, line: lineOn(row, side) ?? 0 });
+  /** What the card under `key` is about: its line, or the range ending there. */
+  function targetOf(key: string): ReviewTarget | undefined {
+    const at = readAnchor(key);
+    if (!at) return undefined;
+    const asked = reviewThread(scope(), key)?.target;
+    return { ...at, from: asked?.from ?? Math.min(drafts()[key]?.from ?? at.line, at.line) };
   }
+  /** What a card is about, in its title: the new lines unless it says otherwise. */
+  const titleOf = (target: ReviewTarget) =>
+    target.side === "updated"
+      ? targetName(target)
+      : t("{target}, before the change", { target: targetName(target) });
+  /** Open the card under `key`; with Shift, over the lines from the open card's to it. */
+  function start(key: string, extend?: DiffLine[]) {
+    if (!draftsReady()) return;
+    const open = active();
+    if (extend && open && !reviewThread(scope(), open)) {
+      const range = rangeTo(extend, targetOf(open), readAnchor(key)!);
+      const next = anchorKey(range);
+      if (range.from < range.line && !reviewThread(scope(), next)) {
+        const text = drafts()[open]?.text || drafts()[next]?.text || "";
+        // What was typed comes along to the line the range ends at.
+        if (next !== open) close(open);
+        setActive(next);
+        void app.run(() => saveDraft(next, text, range.from));
+        root.querySelector<HTMLTextAreaElement>("form.diff-comment textarea")?.focus();
+        return;
+      }
+    }
+    if (reviewThread(scope(), key)) return focusReviewThread(scope(), key);
+    setActive(key);
+    root.querySelector<HTMLTextAreaElement>("form.diff-comment textarea")?.focus();
+  }
+  /** Side questions need the server's side of `/btw`, and a chat it can ask. */
+  const canAsk = () => app.composerCapabilities().btw;
+  /** Ask under a line of the diff. The question goes to the chat with the
+   * lines and their hunk, and its answer streams into the card. */
+  async function ask(rows: DiffLine[], key: string, question: string) {
+    const owner = scope();
+    const target = targetOf(key);
+    const connection = app.state.connection;
+    if (!connection || !target) throw new Error("Open project first");
+    const row = rows.find((item) => lineOn(item, target.side) === target.line);
+    const source = mode();
+    const saved = drafts()[key];
+    const chat = app.state.selected || (await app.create()).id;
+    // A chat made for the question has a view of its own.
+    const view = JSON.stringify([connection.id, chat, source]);
+    const follows = !!reviewThread(view, key);
+    // A server that answers each question on its own needs the lines every time.
+    const alone = !connection.info.capabilities.includes("btw.stream.v1");
+    const sent = follows && !alone ? question : reviewQuestion(target, rows, question);
+    void askReview(view, key, { target, connection: connection.id, chat, code: row?.text ?? "" }, question, sent);
+    // The question is in the card now; what was typed meanwhile stays.
+    close(key, saved?.id, owner);
+    if (!disposed && scope() === view) focusReviewThread(view, key);
+  }
+  /** Put a question and its answer in the chat's message, and stay here. */
+  async function addAnswer(key: string, turn: ReviewTurn) {
+    const thread = reviewThread(scope(), key);
+    if (!thread) return;
+    const draft = sessionKey(thread.connection, thread.chat);
+    const text = [app.state.drafts[draft], answerNote(thread.target, turn)].filter(Boolean).join("\n\n");
+    app.set("drafts", draft, text);
+    await window.haarness.storage("draft:" + thread.connection + ":" + thread.chat, text);
+    app.notify(t("Answer added to your message"));
+  }
+  /** Put a card's questions away, with what is in its box. */
+  function dismiss(key: string) {
+    closeReviewThread(scope(), key);
+    close(key);
+    focusLine(key);
+  }
+  /** Whether the card under `key` is open on the page. */
+  const opened = (key: string) => {
+    const thread = reviewThread(scope(), key);
+    return thread ? !thread.collapsed : active() === key;
+  };
+  const focusLine = (key: string) =>
+    root
+      .querySelector<HTMLButtonElement>(`[data-comment-anchor="${CSS.escape(key)}"]`)
+      ?.focus({ preventScroll: true });
   function close(key: string, id = drafts()[key]?.id, owner = scope()) {
     if (id) void app.run(() => window.haarness.review({ action: "remove", scope: owner, anchor: key, id }));
     if (disposed || scope() !== owner || (drafts()[key] && drafts()[key].id !== id)) return;
@@ -238,22 +333,18 @@ export function Review(props: { compact?: boolean } = {}) {
       delete next[key];
       return next;
     });
-    if (current)
-      root
-        .querySelector<HTMLButtonElement>(
-          `[data-comment-anchor="${CSS.escape(key)}"]`,
-        )
-        ?.focus({ preventScroll: true });
+    if (current) focusLine(key);
   }
   async function comment(
     file: FileDiff,
     row: DiffLine,
-    side: "original" | "updated",
+    side: ReviewSide,
     value: string,
   ) {
     const owner = scope();
     const revision = draftGeneration;
     const anchorKey = anchor(file, row, side);
+    const about = targetOf(anchorKey)!;
     const saved = drafts()[anchorKey];
     if (!saved || saved.text.trim() !== value) throw new Error("Review comment changed; try again");
     const connection = app.state.connection?.id;
@@ -266,7 +357,7 @@ export function Review(props: { compact?: boolean } = {}) {
       setDrafts(values => ({ ...values, [anchorKey]: pending }));
     const key = sessionKey(target.connection, target.thread);
     const current = app.state.drafts[key] ?? "";
-    const note = `Review comment on ${file.file}:${side === "original" ? row.old : row.line} (${side}):\n${value}`;
+    const note = `Review comment on ${targetName(about)} (${side}):\n${value}`;
     const result = await window.haarness.review({ action: "deliver", scope: owner, anchor: anchorKey, draft: pending, note, current });
     const latest = app.state.drafts[key] ?? "";
     if (latest === current) app.set("drafts", key, result.text ?? current);
@@ -286,25 +377,79 @@ export function Review(props: { compact?: boolean } = {}) {
   function Comment(props: {
     file: FileDiff;
     row?: DiffLine;
-    side: "original" | "updated";
+    side: ReviewSide;
     split?: boolean;
+    /** The file's rows, whose lines a question is sent with. */
+    rows: DiffLine[];
   }) {
     const key = () =>
       props.row ? anchor(props.file, props.row, props.side) : "";
+    const thread = () => (props.row ? reviewThread(scope(), key()) : undefined);
+    const label = () => titleOf(targetOf(key())!);
+    const keys = (shortcut: string) => shortcutText(shortcut, app.state.platform);
     return (
-      <Show when={props.row && active() === key()}>
+      <Show when={props.row && (thread() || active() === key())}>
         <div class="diff-comment-row" classList={{ split: props.split }}>
-          <InlineComment
-            label={`${props.file.file}:${props.side === "original" ? props.row!.old : props.row!.line} (${props.side})`}
-            side={props.side}
-            value={drafts()[key()]?.text ?? ""}
-            onInput={(value) => void app.run(() => saveDraft(key(), value))}
-            onCancel={() => close(key())}
-            onSubmit={async (value) => {
-              await app.run(() => comment(props.file, props.row!, props.side, value));
-            }}
-          />
+          <Show
+            when={thread()}
+            fallback={
+              <InlineComment
+                label={label()}
+                side={props.side}
+                value={drafts()[key()]?.text ?? ""}
+                placeholder={canAsk() ? t("Ask about this line, or leave a comment…") : undefined}
+                onInput={(value) => void app.run(() => saveDraft(key(), value))}
+                onCancel={() => close(key())}
+                onSubmit={async (value) => {
+                  await app.run(() => comment(props.file, props.row!, props.side, value));
+                }}
+                ask={
+                  canAsk()
+                    ? {
+                        run: async (value) => {
+                          await app.run(() => ask(props.rows, key(), value));
+                        },
+                        askKeys: keys("Mod+Shift+Enter"),
+                        addKeys: keys("Mod+Enter"),
+                      }
+                    : undefined
+                }
+              />
+            }
+          >
+            <Thread anchor={key()} rows={props.rows} text={props.row!.text}
+              onComment={(value) => comment(props.file, props.row!, props.side, value)} />
+          </Show>
         </div>
+      </Show>
+    );
+  }
+  /** The card of the questions asked under `anchor`, whose line reads `text` now. */
+  function Thread(props: {
+    anchor: string;
+    rows: DiffLine[];
+    text?: string;
+    onComment?: (value: string) => Promise<void>;
+  }) {
+    return (
+      <Show when={reviewThread(scope(), props.anchor)}>
+        {(thread) => (
+          <ReviewThreadCard
+            view={scope()}
+            anchor={props.anchor}
+            thread={thread()}
+            label={titleOf(thread().target)}
+            changed={thread().code !== props.text}
+            draft={drafts()[props.anchor]?.text ?? ""}
+            onDraft={(value) => void app.run(() => saveDraft(props.anchor, value))}
+            onAsk={(question) => void app.run(() => ask(props.rows, props.anchor, question))}
+            onAddComment={
+              props.onComment && (async (value) => void (await app.run(() => props.onComment!(value))))
+            }
+            onAddAnswer={(turn) => addAnswer(props.anchor, turn)}
+            onClose={() => dismiss(props.anchor)}
+          />
+        )}
       </Show>
     );
   }
@@ -322,6 +467,30 @@ export function Review(props: { compact?: boolean } = {}) {
       !data.error && data() ? lines(data()!) : [],
     );
     const paired = createMemo(() => split(parsed()));
+    const shows = (at: ReviewTarget | undefined) => at?.file === props.metadata.file;
+    /** The ranges of lines this file's open cards are about. */
+    const asked = createMemo(() => {
+      const threads = Object.values(reviewThreads(scope())).filter((thread) => !thread.collapsed);
+      return [...threads.map((thread) => thread.target), targetOf(active())].filter(
+        (at): at is ReviewTarget => !!at && shows(at) && at.from < at.line,
+      );
+    });
+    const isAsked = (row: DiffLine | undefined, side: ReviewSide) => {
+      const line = lineOn(row, side);
+      return line !== undefined && asked().some((at) => at.side === side && line >= at.from && line <= at.line);
+    };
+    /** Questions about lines this diff no longer has: above it, not lost. */
+    const adrift = createMemo(() =>
+      data.error || !data()
+        ? []
+        : Object.entries(reviewThreads(scope()))
+            .filter(
+              ([, { target }]) =>
+                shows(target) && !parsed().some((row) => lineOn(row, target.side) === target.line),
+            )
+            .map(([key]) => key),
+    );
+    const press = (event: MouseEvent, key: string) => start(key, event.shiftKey ? parsed() : undefined);
     // A file added or deleted has one side only: it reads in one column,
     // whatever the layout, instead of beside an empty half.
     const splitLayout = () =>
@@ -434,6 +603,13 @@ export function Review(props: { compact?: boolean } = {}) {
                   {t("This diff was truncated by the server.")}
                 </p>
               </Show>
+              <For each={adrift()}>
+                {(key) => (
+                  <div class="diff-comment-row">
+                    <Thread anchor={key} rows={parsed()} />
+                  </div>
+                )}
+              </For>
               <div
                 ref={(element) => {
                   body = element;
@@ -462,6 +638,9 @@ export function Review(props: { compact?: boolean } = {}) {
                               <>
                                 <div
                                   class={"diff-line " + row.kind}
+                                  classList={{
+                                    asked: isAsked(row, row.kind === "remove" ? "original" : "updated"),
+                                  }}
                                   onDblClick={() =>
                                     start(
                                       anchor(
@@ -483,18 +662,20 @@ export function Review(props: { compact?: boolean } = {}) {
                                         ? "original"
                                         : "updated",
                                     )}
-                                    aria-expanded={
-                                      active() ===
+                                    aria-expanded={opened(
                                       anchor(
                                         file,
                                         row,
                                         row.kind === "remove"
                                           ? "original"
                                           : "updated",
-                                      )
-                                    }
-                                    onClick={() =>
-                                      start(
+                                      ),
+                                    )}
+                                    title={t("Shift+click another line to include the lines between")}
+                                    onMouseDown={keepSelection}
+                                    onClick={(event) =>
+                                      press(
+                                        event,
                                         anchor(
                                           file,
                                           row,
@@ -524,6 +705,7 @@ export function Review(props: { compact?: boolean } = {}) {
                                 </div>
                                 <Comment
                                   file={file}
+                                  rows={parsed()}
                                   row={row}
                                   side={
                                     row.kind === "remove"
@@ -534,6 +716,7 @@ export function Review(props: { compact?: boolean } = {}) {
                                 <Show when={row.kind === "context"}>
                                   <Comment
                                     file={file}
+                                    rows={parsed()}
                                     row={row}
                                     side="original"
                                   />
@@ -570,11 +753,11 @@ export function Review(props: { compact?: boolean } = {}) {
                                   }
                                   active={
                                     !!row.left &&
-                                    active() ===
-                                      anchor(file, row.left, "original")
+                                    opened(anchor(file, row.left, "original"))
                                   }
-                                  comment={(item) =>
-                                    start(anchor(file, item, "original"))
+                                  asked={isAsked(row.left, "original")}
+                                  comment={(item, event) =>
+                                    press(event, anchor(file, item, "original"))
                                   }
                                 />
                                 <DiffCell
@@ -587,22 +770,24 @@ export function Review(props: { compact?: boolean } = {}) {
                                   }
                                   active={
                                     !!row.right &&
-                                    active() ===
-                                      anchor(file, row.right, "updated")
+                                    opened(anchor(file, row.right, "updated"))
                                   }
-                                  comment={(item) =>
-                                    start(anchor(file, item, "updated"))
+                                  asked={isAsked(row.right, "updated")}
+                                  comment={(item, event) =>
+                                    press(event, anchor(file, item, "updated"))
                                   }
                                 />
                               </div>
                               <Comment
                                 file={file}
+                                rows={parsed()}
                                 row={row.left}
                                 side="original"
                                 split
                               />
                               <Comment
                                 file={file}
+                                rows={parsed()}
                                 row={row.right}
                                 side="updated"
                                 split
@@ -846,13 +1031,19 @@ export function Review(props: { compact?: boolean } = {}) {
     </section>
   );
 }
+/** Shift+click on a + picks lines; it must not also select the page's text. */
+const keepSelection = (event: MouseEvent) => {
+  if (event.shiftKey) event.preventDefault();
+};
 function DiffCell(props: {
   row?: DiffLine;
   other?: DiffLine;
   side: string;
   anchor?: string;
   active: boolean;
-  comment: (row: DiffLine) => void;
+  /** One of the lines an open card is about. */
+  asked: boolean;
+  comment: (row: DiffLine, event: MouseEvent) => void;
 }) {
   const words = createMemo(() => {
     if (
@@ -870,7 +1061,8 @@ function DiffCell(props: {
   return (
     <div
       class={"diff-cell " + (props.row?.kind ?? "blank")}
-      onDblClick={() => props.row && props.comment(props.row)}
+      classList={{ asked: props.asked }}
+      onDblClick={(event) => props.row && props.comment(props.row, event)}
     >
       <button
         aria-label={t(props.side === "left" ? "Comment on original line {line}" : "Comment on updated line {line}", {
@@ -879,7 +1071,9 @@ function DiffCell(props: {
         data-comment-anchor={props.anchor}
         aria-expanded={props.active}
         disabled={!props.row}
-        onClick={() => props.row && props.comment(props.row)}
+        title={props.row && t("Shift+click another line to include the lines between")}
+        onMouseDown={keepSelection}
+        onClick={(event) => props.row && props.comment(props.row, event)}
       >
         +
       </button>

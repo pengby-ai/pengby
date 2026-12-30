@@ -30,6 +30,7 @@ mod reconnect;
 mod remote;
 mod remote_attention;
 mod remote_cloud;
+mod remote_hold;
 mod rendezvous;
 mod router_connection;
 mod upgrade;
@@ -10339,15 +10340,20 @@ impl HotReloadController {
                 pending = None;
                 settle_since = None;
                 queued = false;
-            } else if !queued {
-                self.runtime.events().publish(
-                    "configuration.reload_queued",
-                    None,
-                    None,
-                    None,
-                    json!({"status":"waiting_for_idle"}),
-                );
-                queued = true;
+            } else {
+                // The rest waits for running work; asking more does not.
+                self.runtime
+                    .tighten_approval_default(candidate.runtime_config.approval_mode);
+                if !queued {
+                    self.runtime.events().publish(
+                        "configuration.reload_queued",
+                        None,
+                        None,
+                        None,
+                        json!({"status":"waiting_for_idle"}),
+                    );
+                    queued = true;
+                }
             }
         }
     }

@@ -463,6 +463,8 @@
   display: block;
   width: 100%;
   min-height: 76px;
+  /* Each line takes the direction of its own words, the placeholder too. */
+  unicode-bidi: plaintext;
 }
 .diff-comment footer {
   display: flex;

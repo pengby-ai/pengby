@@ -111,10 +111,79 @@
 .composer .remote-pill .remote-dot {
   background: var(--green);
 }
+.composer .remote-pill.paused .remote-dot {
+  background: var(--danger);
+}
+
+/* Why Yolo holds sharing back, and the way on (SharingPaused): one quiet
+   column whose buttons share a row while their words fit and wrap below one
+   another in longer languages or a narrow window. */
+.sharing-paused {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  font-size: var(--ui);
+  line-height: 1.5;
+}
+.sharing-paused p {
+  margin: 0;
+}
+.sharing-paused-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-weight: 600;
+}
+.sharing-paused .remote-dot {
+  flex: none;
+  background: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 20%, transparent);
+}
+.sharing-paused-why {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.sharing-paused-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s1);
+}
+.sharing-paused-actions button {
+  flex: 1 1 auto;
+  min-height: 30px;
+  height: auto;
+  padding: var(--s1) var(--s3);
+  white-space: normal;
+}
+.sharing-paused-actions .sharing-paused-end {
+  flex-basis: 100%;
+  border-color: transparent;
+  color: var(--muted);
+}
+.sharing-paused-actions .sharing-paused-end:hover:not(:disabled) {
+  color: var(--text);
+}
+.sharing-notice {
+  position: fixed;
+  z-index: 90;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
+  /* The last row is a quiet button, with room of its own. */
+  padding: var(--s4) var(--s4) var(--s2);
+}
+.remote-dialog .sharing-paused-actions button {
+  flex: 0 1 auto;
+}
 
 /* The title bar's remote access control (RemoteAccessButton): green while
    this computer is reachable, pulsing while it connects, red after a
-   problem. */
+   problem or while Yolo holds it back. */
+.remote-access-holder {
+  display: contents;
+}
 .remote-access.on .icon-button-dot {
   background: var(--green);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent);
@@ -122,7 +191,8 @@
 .remote-access.connecting .icon-button-dot {
   animation: pulse 0.9s ease-in-out infinite alternate;
 }
-.remote-access.error .icon-button-dot {
+.remote-access.error .icon-button-dot,
+.remote-access.blocked .icon-button-dot {
   background: var(--danger);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 22%, transparent);
 }

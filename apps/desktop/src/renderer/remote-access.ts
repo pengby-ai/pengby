@@ -18,10 +18,22 @@ export interface Access {
   /** An organization account whose members can open it too. */
   organization?: string;
   error?: string;
+  /** Turned on, yet out of reach for now, and why. */
+  sharingBlockedReason?: SharingBlock;
 }
+/** Why Pengby holds back sharing that is turned on: approvals are on Yolo,
+ * so whoever got in could have anything run here unasked. */
+export type SharingBlock = "yolo";
 type Notify = (text: string, tone?: "done" | "blocked") => void;
 
 const states: AccessState[] = ["signed_out", "off", "connecting", "on"];
+
+/** The reason in a remote access or remote control answer, when it holds
+ * back sharing that is turned on. */
+export function sharingBlock(data: Record<string, unknown>): SharingBlock | undefined {
+  const on = data.state === "connecting" || data.state === "on";
+  return on && data.sharingBlockedReason === "yolo" ? "yolo" : undefined;
+}
 
 /** The answer of the `remote-access` account request, checked. */
 export function parseAccess(value: unknown): Access {
@@ -35,6 +47,8 @@ export function parseAccess(value: unknown): Access {
     computer: text(data.computer),
     organization: text(data.organization),
     error: text(data.error),
+    // Always there, as undefined too: a store keeps a field an answer leaves out.
+    sharingBlockedReason: sharingBlock(data),
   };
 }
 
@@ -48,18 +62,26 @@ export function refreshAfter(access?: Access) {
 }
 
 /** What pressing the control does: sign in first when there is no account
- * to be reached from. Off with an error (the connector gave up) tries again. */
-export function pressAction(access?: Access): "on" | "off" | "sign-in" {
+ * to be reached from. Off with an error (the connector gave up) tries again.
+ * While Yolo holds access back, it says so and what helps. */
+export function pressAction(access?: Access): "on" | "off" | "sign-in" | "explain" {
   if (access?.state === "signed_out") return "sign-in";
-  return access?.state === "on" || access?.state === "connecting" ? "off" : "on";
+  if (access?.sharingBlockedReason) return "explain";
+  return isOn(access) ? "off" : "on";
 }
+
+const isOn = (access?: Access) => access?.state === "on" || access?.state === "connecting";
 
 const [remoteAccess, setRemoteAccess] = createStore<{
   access?: Access;
   /** A change on its way: shown before Cloud answers. */
-  busy: "" | "on" | "off";
-}>({ busy: "" });
+  busy: "" | "on" | "off" | ApprovalChoice;
+  /** The notice under the control, open while access is held back. */
+  explaining: boolean;
+}>({ busy: "", explaining: false });
 export { remoteAccess };
+/** The approval modes sharing goes on with. */
+export type ApprovalChoice = "auto" | "review";
 
 // Every read and every change takes the next number, and a read's answer
 // counts only while it is still the latest, so an answer that was overtaken
@@ -74,6 +96,7 @@ let afterSignIn: { notify: Notify; until: number } | undefined;
 
 function show(access: Access) {
   setRemoteAccess("access", access);
+  if (!access.sharingBlockedReason) setRemoteAccess("explaining", false);
   clearTimeout(timer);
   const after = refreshAfter(access);
   if (after) timer = setTimeout(() => void read(true), after);
@@ -115,10 +138,20 @@ export function watchRemoteAccess() {
       });
     }
   });
+  onApprovals = () => {
+    // The connector notices within a second; a change it is waiting on (a
+    // running turn holds back a server's reload) shows on the next read.
+    if (isOn(remoteAccess.access)) setTimeout(() => void read(true), 1_000);
+  };
   window.addEventListener("focus", () => {
     if (Date.now() - lastRead > 10_000) void read(true);
   });
 }
+
+let onApprovals = () => {};
+/** The default approval mode of the open project changed, which can hold
+ * access back or let it go on: do not wait for the next read. */
+export const approvalsChanged = () => onApprovals();
 
 async function change(to: "on" | "off", notify: Notify) {
   if (remoteAccess.busy) return;
@@ -141,6 +174,8 @@ async function change(to: "on" | "off", notify: Notify) {
   show(access);
   if (access.state === "signed_out") return void signIn(notify);
   if (access.error) return void notify(access.error, "blocked");
+  // Turned on, but Yolo holds it back: say so where it was turned on.
+  if (access.sharingBlockedReason) return void explainRemoteAccess(true);
   if (to === "off") return void notify(t("Remote access is off"));
   notify(
     t("Remote access is on. Open {computer} from Pengby on your phone or any browser.", {
@@ -148,6 +183,42 @@ async function change(to: "on" | "off", notify: Notify) {
     }),
   );
 }
+
+/** Open or close the notice that says why access is held back. */
+export function explainRemoteAccess(open: boolean) {
+  setRemoteAccess("explaining", open && !!remoteAccess.access?.sharingBlockedReason);
+}
+
+/** Take this computer's approvals out of Yolo; access it holds back goes on. */
+export async function leaveYolo(mode: ApprovalChoice, notify: Notify) {
+  if (remoteAccess.busy) return;
+  revision++;
+  clearTimeout(timer);
+  setRemoteAccess("busy", mode);
+  let access: Access | undefined;
+  try {
+    access = parseAccess(
+      await window.haarness.account({ action: "remote-access", approvals: mode }),
+    );
+  } catch (error) {
+    setRemoteAccess("busy", "");
+    if (!cancelled(error)) notify(errorLine(error), "blocked");
+    void read(true);
+    return;
+  }
+  revision++;
+  setRemoteAccess("busy", "");
+  show(access);
+  if (access.error) return void notify(access.error, "blocked");
+  notify(
+    mode === "auto"
+      ? t("Approvals are on Auto. Sharing goes on.")
+      : t("Approvals are on Review. Sharing goes on."),
+  );
+}
+
+/** Turn access off from the notice, or while it is on. */
+export const endRemoteAccess = (notify: Notify) => change("off", notify);
 
 function signIn(notify: Notify) {
   afterSignIn = { notify, until: Date.now() + 16 * 60_000 };
@@ -158,5 +229,6 @@ function signIn(notify: Notify) {
 export function pressRemoteAccess(notify: Notify) {
   const action = pressAction(remoteAccess.access);
   if (action === "sign-in") signIn(notify);
+  else if (action === "explain") explainRemoteAccess(!remoteAccess.explaining);
   else void change(action, notify);
 }

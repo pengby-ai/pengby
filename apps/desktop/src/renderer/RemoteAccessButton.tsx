@@ -1,23 +1,41 @@
-import { onMount } from "solid-js";
+import { Show, createEffect, createSignal, createUniqueId, on, onCleanup, onMount } from "solid-js";
+import { Portal } from "solid-js/web";
 import { t } from "./i18n";
 import { Button } from "./ui";
 import { useApp } from "./state";
-import { pressRemoteAccess, remoteAccess, watchRemoteAccess } from "./remote-access";
+import { floatingBox, onNativeArea } from "./native-area";
+import {
+  approvalsChanged,
+  endRemoteAccess,
+  explainRemoteAccess,
+  leaveYolo,
+  pressRemoteAccess,
+  remoteAccess,
+  watchRemoteAccess,
+} from "./remote-access";
+import { SharingPaused } from "./SharingPaused";
 import "./remote-control.css";
 
 /**
  * The title bar's remote access control: one press makes this whole
  * computer reachable from the Pengby app on a phone and from any browser
  * signed in to the same account, another press ends that. The dot says it
- * is on (green), on its way (pulsing) or stopped with a problem (red).
+ * is on (green), on its way (pulsing), or red after a problem or while Yolo
+ * holds it back; a press then says why and offers the way on.
  */
 export function RemoteAccessButton() {
   const app = useApp();
   onMount(watchRemoteAccess);
+  createEffect(
+    on(() => app.state.connection?.info.defaultApprovalMode, approvalsChanged, { defer: true }),
+  );
+  let holder!: HTMLSpanElement;
+  const noticeId = createUniqueId();
   const state = () => {
     if (remoteAccess.busy === "on") return "connecting";
     if (remoteAccess.busy === "off") return "stopping";
     const access = remoteAccess.access;
+    if (access?.sharingBlockedReason) return "blocked";
     if (access?.error) return "error";
     return access?.state ?? "off";
   };
@@ -28,6 +46,8 @@ export function RemoteAccessButton() {
         return t("Connecting to Pengby Cloud…");
       case "stopping":
         return t("Stopping…");
+      case "blocked":
+        return t("Sharing is paused while approvals are on Yolo.");
       case "error":
         return access?.error;
       case "on": {
@@ -42,16 +62,99 @@ export function RemoteAccessButton() {
         return undefined;
     }
   };
+  const control = () => holder.querySelector("button")!;
   return (
-    <Button
-      icon="remote"
-      class={`remote-access ${state()}`}
-      label={t("Remote access")}
-      hint={description() ? undefined : t("Open this computer's projects from your phone or any browser")}
-      active={state() === "on" || state() === "connecting"}
-      dot={state() !== "off" && state() !== "signed_out" && state() !== "stopping"}
-      description={description()}
-      onClick={() => pressRemoteAccess(app.notify)}
-    />
+    <span class="remote-access-holder" ref={holder}>
+      <Button
+        icon="remote"
+        class={`remote-access ${state()}`}
+        label={t("Remote access")}
+        hint={description() ? undefined : t("Open this computer's projects from your phone or any browser")}
+        active={state() === "on" || state() === "connecting" || state() === "blocked"}
+        dot={state() !== "off" && state() !== "signed_out" && state() !== "stopping"}
+        description={description()}
+        popup={state() === "blocked" ? { open: remoteAccess.explaining, id: noticeId } : undefined}
+        onClick={() => pressRemoteAccess(app.notify)}
+      />
+      <Show when={remoteAccess.explaining}>
+        <PausedNotice id={noticeId} anchor={control} />
+      </Show>
+    </span>
+  );
+}
+
+/** Under the control: why this computer cannot be reached now, and the one
+ * press that lets sharing go on. */
+function PausedNotice(props: { id: string; anchor: () => HTMLElement }) {
+  const app = useApp();
+  const width = 336;
+  const [place, setPlace] = createSignal({ left: 0, top: 0, width });
+  let notice!: HTMLDivElement;
+  /** The control gets the keyboard back, unless a press elsewhere closed it. */
+  let giveBack = true;
+  const close = (focus = true) => {
+    giveBack = focus;
+    explainRemoteAccess(false);
+  };
+  onMount(() => {
+    const position = () => {
+      const anchor = props.anchor().getBoundingClientRect();
+      const box = floatingBox(anchor, width, 240);
+      setPlace({ left: box.left, top: anchor.bottom + 6, width: box.width });
+    };
+    const away = (event: Event) => {
+      const target = event.target as Node;
+      if (!notice.contains(target) && !props.anchor().contains(target)) close(false);
+    };
+    position();
+    notice.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("focusin", away);
+    window.addEventListener("resize", position);
+    onCleanup(onNativeArea(position));
+    onCleanup(() => {
+      if (giveBack) props.anchor().focus({ preventScroll: true });
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("focusin", away);
+      window.removeEventListener("resize", position);
+    });
+  });
+  const mode = () => (remoteAccess.busy === "auto" || remoteAccess.busy === "review" ? remoteAccess.busy : "");
+  return (
+    <Portal>
+      <div
+        ref={notice}
+        id={props.id}
+        class="popover sharing-notice"
+        role="dialog"
+        aria-label={t("Remote access")}
+        style={{ left: place().left + "px", top: place().top + "px", width: place().width + "px" }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }}
+      >
+        <SharingPaused
+          computer
+          busy={mode()}
+          disabled={!!remoteAccess.busy}
+          onSwitch={(next) => void leaveYolo(next, app.notify)}
+        >
+          <button
+            type="button"
+            class="sharing-paused-end"
+            disabled={!!remoteAccess.busy}
+            onClick={() => {
+              close();
+              void endRemoteAccess(app.notify);
+            }}
+          >
+            {t("Turn off remote access")}
+          </button>
+        </SharingPaused>
+      </div>
+    </Portal>
   );
 }

@@ -9,7 +9,7 @@ use axum::{
     routing::{any, get, post},
 };
 use futures::{SinkExt, StreamExt};
-use haarness_protocol::{WorkspaceInfo, WorkspaceListResponse};
+use haarness_protocol::{ApprovalMode, WorkspaceInfo, WorkspaceListResponse};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio_tungstenite::tungstenite::{Message as UpstreamMessage, client::IntoClientRequest};
@@ -72,6 +72,36 @@ impl std::fmt::Display for ProjectBusy {
     }
 }
 impl std::error::Error for ProjectBusy {}
+/// Why sharing that is turned on waits instead of reaching Pengby Cloud. The
+/// connector keeps it in its identity and status answers carry it, both as
+/// `sharingBlockedReason`, so a client can say what would let it go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SharingHold {
+    /// Approvals are on Yolo: whoever reaches the computer could have
+    /// anything run on it, with nobody there to be asked.
+    Yolo,
+}
+impl SharingHold {
+    /// The field that carries it, in an identity and in a status answer.
+    pub const FIELD: &'static str = "sharingBlockedReason";
+    /// What `mode`, as a default or a shared chat's own, does to sharing.
+    #[must_use]
+    pub const fn of(mode: ApprovalMode) -> Option<Self> {
+        match mode {
+            ApprovalMode::Yolo => Some(Self::Yolo),
+            ApprovalMode::Auto | ApprovalMode::Review => None,
+        }
+    }
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::Yolo => {
+                "Sharing is paused while approvals are on Yolo. It goes on by itself once they are on Auto or Review."
+            }
+        }
+    }
+}
 #[async_trait::async_trait]
 pub trait WorkspaceHost: Send + Sync {
     async fn catalog(&self) -> anyhow::Result<WorkspaceListResponse>;
@@ -483,6 +513,18 @@ pub struct HostApi;
 mod tests {
     use super::*;
     use tower::ServiceExt as _;
+
+    #[test]
+    fn only_yolo_holds_sharing_back_and_says_so_in_one_word() {
+        assert_eq!(SharingHold::of(ApprovalMode::Auto), None);
+        assert_eq!(SharingHold::of(ApprovalMode::Review), None);
+        let hold = SharingHold::of(ApprovalMode::Yolo).unwrap();
+        assert_eq!(serde_json::to_value(hold).unwrap(), "yolo");
+        assert_eq!(
+            serde_json::from_value::<SharingHold>("yolo".into()).unwrap(),
+            hold
+        );
+    }
 
     /// A host whose project's server is still working and would have to be
     /// replaced: another Pengby build runs it, or it runs with the other

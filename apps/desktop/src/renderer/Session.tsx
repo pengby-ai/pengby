@@ -207,10 +207,38 @@ export function Session() {
     ]);
     if (state.connection?.id === connection) await app.refresh();
   }
+  /** Read what this computer knows of the open chat's share. */
+  function readShare(key: string) {
+    if (!state.connection || key !== sessionKey(state.connection.id, state.selected)) return;
+    const read = app.readRemoteShare(key);
+    void window.haarness
+      .api(state.connection.id, "manageResource", [
+        "remote-control",
+        { action: "status", threadId: state.selected },
+      ])
+      .then((view) => app.setRemoteShare(key, parseShare(view), read))
+      .catch(() => {});
+  }
   const remoteShared = () =>
     !!state.connection &&
     !!state.selected &&
     isLive(state.remoteShares[sessionKey(state.connection.id, state.selected)]);
+  const sharingPaused = () =>
+    remoteShared() &&
+    state.remoteShares[sessionKey(state.connection!.id, state.selected)]?.sharingBlockedReason;
+  /** A shared chat's approvals changed, which can hold its sharing back or
+   * let it go on; the connector notices within a second. */
+  createEffect(
+    on(
+      () => (remoteShared() ? app.approvalMode() : undefined),
+      (mode, before) => {
+        if (!mode || !before || mode === before) return;
+        const key = sessionKey(state.connection!.id, state.selected);
+        const timer = setTimeout(() => readShare(key), 1_000);
+        onCleanup(() => clearTimeout(timer));
+      },
+    ),
+  );
   const commandNoteKey = () =>
     state.connection && state.selected
       ? sessionKey(state.connection.id, state.selected)
@@ -291,15 +319,7 @@ export function Session() {
         ] as const,
       ([connection, selected, ready, connected]) => {
         if (!connection || !selected || !ready || !connected) return;
-        const key = sessionKey(connection, selected);
-        const read = app.readRemoteShare(key);
-        void window.haarness
-          .api(connection, "manageResource", [
-            "remote-control",
-            { action: "status", threadId: selected },
-          ])
-          .then((view) => app.setRemoteShare(key, parseShare(view), read))
-          .catch(() => {});
+        readShare(sessionKey(connection, selected));
       },
     ),
   );
@@ -3613,8 +3633,10 @@ export function Session() {
                   <Show when={remoteShared()}>
                     <button
                       class="pill-select remote-pill"
+                      classList={{ paused: !!sharingPaused() }}
                       aria-label={t("Remote control")}
-                      title={t("Live in Pengby Cloud")}
+                      aria-description={sharingPaused() ? t("Sharing is paused while approvals are on Yolo.") : undefined}
+                      title={sharingPaused() ? t("Sharing is paused while approvals are on Yolo.") : t("Live in Pengby Cloud")}
                       onClick={() => app.openRemoteControl("view")}
                     >
                       <span class="remote-dot" aria-hidden="true" />

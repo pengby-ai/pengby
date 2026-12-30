@@ -318,10 +318,10 @@ function restoreRemoteAccess(attempt = 1) {
     if (attempt < 10) setTimeout(() => restoreRemoteAccess(attempt + 1), 60_000);
   });
 }
-function remoteAccess(change?: "on" | "off" | "restore", check?: boolean) {
+function remoteAccess(change?: "on" | "off" | "restore" | { approvals: "auto" | "review" }, check?: boolean) {
   if (!change) return chatHomeFolder().then((chatHome) => accountRequest({ action: "remote-access", check: !!check, chatHome }));
   const next = accessQueue.then(async () => {
-    const access = await accountRequest({ action: "remote-access", change, chatHome: await chatHomeFolder() });
+    const access = await accountRequest({ action: "remote-access", ...(typeof change === "string" ? { change } : change), chatHome: await chatHomeFolder() });
     broadcast({ kind: "menu", data: { action: "remote-access", access } });
     return access;
   });
@@ -964,7 +964,7 @@ function installHandlers() {
   handle("review", async (_, input: ReviewRequest) => {
     bounded(input, 2 * 1024 * 1024);
     const target = z.object({ connection: z.string().min(1).max(200), thread: z.string().uuid() });
-    const draft = z.object({ id: z.string().uuid(), text: z.string(), target: target.optional() });
+    const draft = z.object({ id: z.string().uuid(), text: z.string(), from: z.number().int().nonnegative().optional(), target: target.optional() });
     const scope = z.string().min(1).max(1000);
     const anchor = z.string().min(1).max(4000);
     const request = z.discriminatedUnion("action", [
@@ -1000,9 +1000,9 @@ function installHandlers() {
     return data().values[key] ?? null;
   });
   handle("account", async (win, raw: unknown) => {
-    const input = z.object({ action: z.enum(["status", "login", "cancel", "logout", "select", "routers", "select-router", "agents", "workspaces", "workspace", "create-workspace", "workspace-start", "workspace-stop", "billing", "billing-state", "usage", "web", "remote-hosts", "remote-access"]), id: z.string().uuid().optional(), name: z.string().max(200).optional(), configuration: z.record(z.string(), z.unknown()).optional(), page: z.enum(["billing", "trial", "topup", "usage", "agents", "workspaces", "workspace-settings"]).optional(), device: z.boolean().optional(), change: z.enum(["on", "off"]).optional(), check: z.boolean().optional() }).strict().parse(raw);
+    const input = z.object({ action: z.enum(["status", "login", "cancel", "logout", "select", "routers", "select-router", "agents", "workspaces", "workspace", "create-workspace", "workspace-start", "workspace-stop", "billing", "billing-state", "usage", "web", "remote-hosts", "remote-access"]), id: z.string().uuid().optional(), name: z.string().max(200).optional(), configuration: z.record(z.string(), z.unknown()).optional(), page: z.enum(["billing", "trial", "topup", "usage", "agents", "workspaces", "workspace-settings"]).optional(), device: z.boolean().optional(), change: z.enum(["on", "off"]).optional(), approvals: z.enum(["auto", "review"]).optional(), check: z.boolean().optional() }).strict().parse(raw);
     if (input.action === "billing-state") return billingState();
-    if (input.action === "remote-access") return remoteAccess(input.change, input.check);
+    if (input.action === "remote-access") return remoteAccess(input.approvals ? { approvals: input.approvals } : input.change, input.check);
     if (input.action === "cancel") { cancelAccountLogin(); return null; }
     const closed: string[] = [];
     if (input.action === "login") {
