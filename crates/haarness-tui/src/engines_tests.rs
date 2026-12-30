@@ -383,6 +383,21 @@ async fn an_at_sign_offers_the_engines_that_take_work_and_writes_their_name() {
     assert_eq!(app.composer.text(), "@birch ");
     assert!(app.attachments.is_empty());
 
+    // What starts with the word typed is meant before what only holds it.
+    let mut app = native_app();
+    let mut codex = engine("codex", "Codex");
+    codex.aliases = vec!["openai codex".into()];
+    app.engines.list = vec![engine("claude-code", "Claude Code"), codex];
+    type_in(&mut app, "@cod");
+    crate::input::refresh_mentions(&mut app, &client);
+    crate::file_search::answered(&mut app, &client).await;
+    assert_eq!(
+        app.mention_suggestions,
+        ["engine://codex", "engine://claude-code"]
+    );
+    press(&mut app, &client, KeyCode::Enter).await;
+    assert_eq!(app.composer.text(), "@codex ");
+
     // Planning reads only, and an engine's chat has no one to hand on to.
     let plan = app
         .agents
@@ -1163,8 +1178,10 @@ fn agents_app() -> App {
         enabled: false,
         ..engine("dogwood", "Dogwood")
     });
+    // One that is not installed is off as well.
     app.engines.list.push(EngineInfo {
         available: false,
+        enabled: false,
         ..engine("elm", "Elm")
     });
     for (id, engine) in [
@@ -1370,27 +1387,38 @@ async fn a_request_to_hand_an_agent_work_says_who_gets_it_and_what_it_is_told() 
         &app,
         json!({
             "agent": "reviewer", "engine": "birch", "engineName": "Birch\u{202e} Agent",
-            "prompt": "Mend the date reader", "sandbox": "asks first",
+            "prompt": "Mend the date reader", "sandbox": "asks first", "folder": "/orchard",
         }),
     );
     app.reduce(named, &client).await.unwrap();
     let drawn = screen(&app, (110, 40));
     for words in [
         "Hand work to an external engine",
-        "reviewer · Birch[U+202E RLO] Agent",
+        "reviewer · Birch[U+202E RLO] Agent · /orchard",
+        "asks first",
         "Mend the date reader",
     ] {
         assert!(drawn.contains(words), "{words:?} is not in\n{drawn}");
     }
 
-    // An engine that works as itself is asked about as before.
+    // An engine that works as itself is asked about with the same detail.
     let mut app = agents_app();
     let unnamed = request(
         &app,
-        json!({"engine": "birch", "prompt": "Mend the date reader"}),
+        json!({
+            "engine": "birch", "engineName": "Birch Agent",
+            "prompt": "Mend the date reader", "sandbox": "asks first", "folder": "/orchard",
+        }),
     );
     app.reduce(unnamed, &client).await.unwrap();
     let drawn = screen(&app, (110, 40));
-    assert!(drawn.contains("Hand work to an external engine"), "{drawn}");
+    for expected in [
+        "Hand work to an external engine",
+        "Birch Agent · /orchard",
+        "asks first",
+        "Mend the date reader",
+    ] {
+        assert!(drawn.contains(expected), "{expected}\n{drawn}");
+    }
     assert!(!drawn.contains("reviewer · "), "{drawn}");
 }

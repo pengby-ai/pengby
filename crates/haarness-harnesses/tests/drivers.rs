@@ -706,6 +706,25 @@ async fn an_agent_that_takes_no_instructions_is_told_them_once() {
     assert_eq!(said[2], "work");
 }
 
+/// Claude Code names the path a call needs leave for even in the chat's own
+/// folder, which is no reason to say that the call reaches out of it.
+#[tokio::test]
+async fn claude_code_is_said_to_reach_outside_only_when_it_does() {
+    let stage = Stage::new("claude-code");
+    let host = Host::with(ApprovalOutcome::Reject);
+    let session = stage.open(stage.options(), &host).await;
+    all(session.prompt("work".into()).await.unwrap()).await;
+    all(session.prompt("outside".into()).await.unwrap()).await;
+    let asked = host.approvals.lock().clone();
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[0].reason, None);
+    assert_eq!(
+        asked[1].reason.as_deref(),
+        Some("It reaches /etc/pengby-test, outside the folders it may use.")
+    );
+    session.shutdown().await;
+}
+
 /// An agent Pengby has no entry for, held to Pengby's own rules.
 #[tokio::test]
 async fn a_custom_agent_works_in_the_project_and_asks_beyond_it() {
@@ -1146,6 +1165,7 @@ fn claude_turn(fake: &mut Fake, session: &str, message: &Value) {
         fake.say(
             &json!({"type": "control_request", "request_id": "ask-1", "request": {
             "subtype": "can_use_tool", "tool_name": name, "input": input, "tool_use_id": "toolu_1",
+            "blocked_path": input["file_path"],
             "permission_suggestions": [
                 {"type": "setMode", "mode": "acceptEdits", "destination": "session"}]}}),
         );
@@ -1162,13 +1182,18 @@ fn claude_turn(fake: &mut Fake, session: &str, message: &Value) {
     let mut reply = "All done.".to_owned();
     let mut stopped = false;
     match text.as_str() {
-        "work" => {
+        "work" | "outside" => {
             stream(
                 fake,
                 json!({"type": "content_block_delta", "index": 0,
                        "delta": {"type": "thinking_delta", "thinking": "Let me see."}}),
             );
-            let input = json!({"file_path": fake.file(), "content": "hi\n"});
+            let path = if text == "work" {
+                fake.file()
+            } else {
+                "/etc/pengby-test".to_owned()
+            };
+            let input = json!({"file_path": path, "content": "hi\n"});
             call(fake, "Write", input.clone());
             let answer = ask(fake, "Write", &input);
             stopped = answer["interrupt"] == true;

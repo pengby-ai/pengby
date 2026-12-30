@@ -241,12 +241,17 @@ async fn an_agent_never_opens_an_engine_the_person_keeps_shut() {
 
     for (change, words) in [
         (
-            (|engine: &mut ExternalEngine| engine.available = false) as fn(&mut ExternalEngine),
+            // Off as well, as every engine that is not installed is.
+            (|engine: &mut ExternalEngine| {
+                engine.available = false;
+                engine.enabled = false;
+            }) as fn(&mut ExternalEngine),
             "which was not found on this computer",
         ),
         (
             |engine| {
                 engine.available = true;
+                engine.enabled = true;
                 engine.direct = false;
             },
             "which is not set to run chats",

@@ -172,12 +172,14 @@ export function Select(props: {
         const row = rowsInList().find((row) => row.dataset.value === held!.value);
         if (!row) return;
         list.style.paddingBlockEnd = "";
-        const from = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
-        const top = from - held.at;
+        const start = list.getBoundingClientRect().top - list.scrollTop;
+        const top = row.getBoundingClientRect().top - start - held.at;
         // Too little below it yet to scroll that far: room is lent until more
-        // choices, or a search, fill it.
-        const missing = top - (list.scrollHeight - list.clientHeight);
-        if (missing > 0) list.style.paddingBlockEnd = missing + "px";
+        // choices, or a search, fill it. Measured from where the rows end, as
+        // a list they do not fill gives its own height as its scrollHeight.
+        const end = list.lastElementChild!.getBoundingClientRect().bottom - start;
+        const missing = top + list.clientHeight - end;
+        if (top > 0 && missing > 0) list.style.paddingBlockEnd = missing + "px";
         list.scrollTop = top;
       },
       { defer: true },

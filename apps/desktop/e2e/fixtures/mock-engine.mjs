@@ -12,6 +12,7 @@
  *   anything  answers with who it is and what it was asked
  */
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 /** Writes a program at `path` that runs as `kind` ("claude", "codex", "acp"). */
@@ -32,11 +33,19 @@ const released = async () => {
   while (!existsSync(process.env.MOCK_ENGINE_RELEASE ?? "")) await new Promise((done) => setTimeout(done, 50));
 };
 
-export function run(kind) {
+/** An engine that is slow to start: it answers nothing while a file named after
+ * its kind is in the folder MOCK_ENGINE_SLOW names. */
+const started = async (kind) => {
+  const folder = process.env.MOCK_ENGINE_SLOW;
+  while (folder && existsSync(join(folder, kind))) await new Promise((done) => setTimeout(done, 50));
+};
+
+export async function run(kind) {
   if (process.argv.includes("--version")) {
     console.log(kind === "claude" ? "2.1.90 (Claude Code)" : "engine 1.4.2");
     return;
   }
+  await started(kind);
   const engine = { claude, codex, acp }[kind]();
   createInterface({ input: process.stdin }).on("line", (line) => line.trim() && engine(JSON.parse(line)));
 }

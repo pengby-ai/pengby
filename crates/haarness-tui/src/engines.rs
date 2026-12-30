@@ -478,11 +478,13 @@ impl App {
             );
         };
         let name = spelled_out(&engine.name);
-        Some(if !engine.enabled {
-            self.language.format("{engine} (off)", &[("engine", &name)])
-        } else if !engine.available {
+        // One that is not installed is off too, and turning it on would not
+        // help.
+        Some(if !engine.available {
             self.language
                 .format("{engine} (not found)", &[("engine", &name)])
+        } else if !engine.enabled {
+            self.language.format("{engine} (off)", &[("engine", &name)])
         } else {
             name
         })
@@ -521,12 +523,12 @@ impl App {
             None => {
                 Some("Agent \"{agent}\" runs on {engine}, which is not available on this server.")
             }
-            Some(engine) if !engine.enabled => Some(
-                "Agent \"{agent}\" runs on {engine}, which is switched off. Turn it on in /engines.",
-            ),
             Some(engine) if !engine.available => {
                 Some("Agent \"{agent}\" runs on {engine}, which was not found on this computer.")
             }
+            Some(engine) if !engine.enabled => Some(
+                "Agent \"{agent}\" runs on {engine}, which is switched off. Turn it on in /engines.",
+            ),
             Some(engine) if !engine.direct_enabled => Some(
                 "Agent \"{agent}\" runs on {engine}, which is not set to run chats. Allow that in /engines.",
             ),
@@ -916,17 +918,22 @@ impl App {
             .filter(move |engine| offered && usable(engine) && engine.delegate_enabled)
     }
 
-    /// The `@` rows of the engines `query` names.
-    pub(crate) fn engine_mentions(&self, query: &str) -> Vec<String> {
+    /// The `@` rows of the engines `query` names, each with whether one of
+    /// its names starts that way.
+    pub(crate) fn engine_mentions(&self, query: &str) -> Vec<(bool, String)> {
         let wanted = query.to_lowercase();
         self.delegate_engines()
-            .filter(|engine| {
-                std::iter::once(&engine.id)
+            .filter_map(|engine| {
+                let names: Vec<String> = std::iter::once(&engine.id)
                     .chain([&engine.name])
                     .chain(&engine.aliases)
-                    .any(|name| name.to_lowercase().contains(&wanted))
+                    .map(|name| name.to_lowercase())
+                    .collect();
+                names.iter().any(|name| name.contains(&wanted)).then(|| {
+                    let starts = names.iter().any(|name| name.starts_with(&wanted));
+                    (starts, format!("{MENTION}{}", engine.id))
+                })
             })
-            .map(|engine| format!("{MENTION}{}", engine.id))
             .collect()
     }
 

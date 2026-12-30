@@ -69,6 +69,13 @@ export const contextLabel = (item: PromptContext) =>
           (item.startLine
             ? `:${item.startLine}${item.endLine !== item.startLine ? "-" + item.endLine : ""}`
             : "");
+/** `rows` with those that have a name starting with `query` ahead of those that only hold it
+ * somewhere, each in their own order: `@cod` means Codex before Claude Code. */
+export function startingFirst<Row>(rows: Row[], query: string, names: (row: Row) => string[]) {
+  const wanted = query.toLowerCase();
+  const starts = rows.map((row) => names(row).some((name) => name.toLowerCase().startsWith(wanted)));
+  return [...rows.filter((_, at) => starts[at]), ...rows.filter((_, at) => !starts[at])];
+}
 /** Agents `@` can hand work to: one with an engine of its own only where
  * that engine is among `delegates`, those that take work. */
 export const mentionAgents = (agents: AgentProfile[], delegates: EngineInfo[] = []) =>

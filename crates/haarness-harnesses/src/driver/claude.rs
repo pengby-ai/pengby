@@ -39,6 +39,7 @@ use crate::{
         ErrorKind, HOST_MCP_NAME, HarnessEvent, HarnessUsage, PlanStep, PlanStepStatus, StopReason,
         canonical_tool, content_text, host_tool, input_locations, tool_title, unix_time,
     },
+    policy,
     supervisor::{Messages, ProcessObserver, Supervised},
 };
 
@@ -814,7 +815,10 @@ impl Session {
             (state.approval, task.map(|(_, title)| title.clone()))
         };
         let reason = text("decision_reason").or_else(|| {
-            let path = text("blocked_path")?;
+            // It names the path a call needs leave for, wherever that is, so
+            // only one that lies elsewhere is said to.
+            let path =
+                text("blocked_path").filter(|path| policy::outside(&self.options.cwd, path))?;
             Some(format!(
                 "It reaches {path}, outside the folders it may use."
             ))

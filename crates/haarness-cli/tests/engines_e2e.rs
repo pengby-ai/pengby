@@ -182,12 +182,35 @@ fn an_agent_set_to_run_on_an_engine_opens_nothing_and_says_what_does_not_hold() 
     );
 
     // The file turns nothing on, and nothing answers in the engine's place.
+    // What stands in the way is that Codex is not here, not that it is off.
     let (worked, text) = pengby(root, &["run", "--agent", "gardener", "Prune the roses"]);
     assert!(
-        !worked && text.contains("Agent \"gardener\" runs on Codex, which "),
+        !worked && text.contains("Agent \"gardener\" runs on Codex, which was not found"),
         "{text}"
     );
     assert!(!root.join("work/opened").exists());
+    let (worked, text) = pengby(root, &["run", "--engine", "codex", "Prune the roses"]);
+    assert!(
+        !worked && text.contains("Codex is not installed") && !text.contains("engines enable"),
+        "{text}"
+    );
+
+    // `doctor` says so before anyone runs into it, and of a name no engine has.
+    fs::write(
+        agents.join("typist.md"),
+        "---\ndescription: Types\nengine: codxe\n---\nType.\n",
+    )
+    .unwrap();
+    let checked = done(&["doctor"]);
+    let notice = |agent: &str| {
+        let opening = format!("config notice: agent \"{agent}\" cannot run: ");
+        let line = checked.lines().find_map(|line| line.strip_prefix(&opening));
+        line.unwrap_or_else(|| panic!("nothing of {agent} in {checked}"))
+            .to_owned()
+    };
+    assert!(notice("gardener").starts_with("Codex is not installed"));
+    assert!(notice("typist").starts_with("There is no engine \"codxe\" here."));
+    fs::remove_file(agents.join("typist.md")).unwrap();
 
     done(&[
         "agent",
