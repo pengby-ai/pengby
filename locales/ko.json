@@ -3343,5 +3343,9 @@
   "{engine} still needs a sign-in": "{engine}에 아직 로그인이 필요합니다",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine}은(는) 하나의 독립된 에이전트로 작동합니다 · 여기서는 Pengby 에이전트를 사용할 수 없습니다",
   "Program": "프로그램",
-  "Ready on this computer": "이 컴퓨터에서 사용 가능"
+  "Ready on this computer": "이 컴퓨터에서 사용 가능",
+  "workflows": "워크플로",
+  "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]": "사이드바에 모든 하위 에이전트 또는 실행 중인 것만 표시 · /sidebar-agents [running|all]",
+  "Sidebar shows running subagents only": "사이드바에 실행 중인 하위 에이전트만 표시합니다",
+  "Sidebar shows every subagent": "사이드바에 모든 하위 에이전트를 표시합니다"
 }

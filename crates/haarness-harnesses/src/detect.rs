@@ -25,6 +25,7 @@ use crate::{
     env,
     error::{HarnessError, HarnessResult},
     instance::EngineInstance,
+    probe_sessions::ProbeSessions,
     supervisor::{ProcessObserver, Supervised},
 };
 
@@ -248,11 +249,22 @@ pub struct Detector {
     versions: Mutex<HashMap<Build, String>>,
     /// The last probe of each engine, with the settings it ran with.
     probed: Mutex<HashMap<String, (EngineInstance, ProbeResult)>>,
+    /// The sessions agents are probed in, one for each account.
+    sessions: ProbeSessions,
 }
 
 impl Detector {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A detector that keeps in `file` which session each agent was probed
+    /// in, to go back to it after a restart instead of opening another.
+    pub fn keeping_sessions_in(file: PathBuf) -> Self {
+        Self {
+            sessions: ProbeSessions::in_file(file),
+            ..Self::default()
+        }
     }
 
     /// Forgets what the files said, for a refresh.
@@ -473,7 +485,8 @@ impl Detector {
                             .await;
                     }
                 };
-                tokio::join!(ask(instance, program, observer), version).0
+                let asked = ask(instance, program, observer, &self.sessions);
+                tokio::join!(asked, version).0
             }
         };
         let result = result.map(Arc::new).map_err(|error| error.to_string());
@@ -488,6 +501,7 @@ async fn ask(
     instance: &EngineInstance,
     program: &Path,
     observer: &Arc<dyn ProcessObserver>,
+    sessions: &ProbeSessions,
 ) -> HarnessResult<Probed> {
     let folder = tempfile::Builder::new()
         .prefix("pengby-engine-")
@@ -509,7 +523,9 @@ async fn ask(
                 EngineProtocol::CodexAppServer => {
                     driver::probe_codex(instance, program, &cwd, observer).await
                 }
-                EngineProtocol::Acp => driver::probe_acp(instance, program, &cwd, observer).await,
+                EngineProtocol::Acp => {
+                    driver::probe_acp(instance, program, &cwd, observer, sessions).await
+                }
                 EngineProtocol::PiRpc => driver::probe_pi(instance, program, &cwd, observer).await,
             }
         });

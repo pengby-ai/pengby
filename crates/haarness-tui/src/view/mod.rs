@@ -319,9 +319,8 @@ impl App {
         // conversation starts, and never a second copy of the band's data.
         // With a panel on screen the identity heads that instead, and the
         // transcript opens on the conversation itself.
-        let mut body = frame::TaggedLines::default();
-        body.extend(home::masthead(self, content, sidebar_width > 0));
-        body.append(transcript::transcript_lines(self, content));
+        let mut masthead = home::masthead(self, content, sidebar_width > 0);
+        let mut transcript = transcript::lay_out(self, content);
         let composer = composer::composer_lines(self, width);
         // Blocking prompts and queued follow-ups dock directly above the
         // composer: the approval card is the loudest thing on screen while a
@@ -379,29 +378,28 @@ impl App {
         let region_height = height.saturating_sub(lines.len() + bottom.len());
         let gutter = usize::from(region_height >= 2);
         let transcript_height = region_height - gutter;
-        if self.items.is_empty() && body.lines.len() < transcript_height {
+        let body_height = masthead.len() + transcript.len();
+        if self.items.is_empty() && body_height < transcript_height {
             // A launch surface, not an empty top-anchored document: the
             // masthead settles onto the composer the way a shell banner does,
             // and the composer itself never moves when the session starts.
-            let padding = transcript_height - body.lines.len();
-            let mut settled = vec![Line::empty(); padding];
-            settled.append(&mut body.lines);
-            body.lines = settled;
-            for (row, _) in &mut body.tags {
-                *row += padding;
-            }
-            for entry in &mut body.ranged {
-                entry.0 += padding;
-            }
+            let padding = transcript_height - body_height;
+            masthead.splice(0..0, std::iter::repeat_with(Line::empty).take(padding));
         }
+        let head = masthead.len();
+        let body_len = head + transcript.len();
 
         // Windowed scrollback: `viewport_offset` counts lines from the bottom
         // and clamps to the transcript length.
-        let max_offset = body.lines.len().saturating_sub(transcript_height);
+        let max_offset = body_len.saturating_sub(transcript_height);
         self.max_viewport_offset.set(max_offset);
         self.transcript_rows.set(transcript_height);
         let previous_offset = self.effective_viewport_offset();
-        let previous_len = self.last_transcript_len.replace(body.lines.len());
+        let previous_len = self.last_transcript_len.replace(body_len);
+        let mut messages = std::mem::take(&mut transcript.messages);
+        for (_, row) in &mut messages {
+            *row += head;
+        }
         // Once the reader leaves the bottom, preserve the document-relative
         // end of their window. Streaming is append-only at the protocol level
         // but not at the rendered-line level: closing a Markdown link, table,
@@ -413,31 +411,31 @@ impl App {
             .take()
             .filter(|(thread, _)| *thread == self.thread.id)
             .and_then(|(_, id)| {
-                body.messages
+                messages
                     .iter()
                     .find(|(message, _)| *message == id)
                     .map(|(_, row)| *row)
             });
-        self.transcript_messages.replace(body.messages.clone());
+        self.transcript_messages.replace(messages);
         let offset = if let Some(row) = jump {
-            body.lines.len().saturating_sub(row + transcript_height)
+            body_len.saturating_sub(row + transcript_height)
         } else if previous_offset == 0 || previous_len == 0 {
             previous_offset
-        } else if body.lines.len() >= previous_len {
-            previous_offset.saturating_add(body.lines.len() - previous_len)
+        } else if body_len >= previous_len {
+            previous_offset.saturating_add(body_len - previous_len)
         } else {
-            previous_offset.saturating_sub(previous_len - body.lines.len())
+            previous_offset.saturating_sub(previous_len - body_len)
         }
         .min(max_offset);
         self.set_effective_viewport_offset(offset);
-        let end = body.lines.len() - offset;
+        let end = body_len - offset;
         let start = end.saturating_sub(transcript_height);
-        let window: Vec<Line> = body
-            .lines
-            .into_iter()
-            .skip(start)
-            .take(end - start)
-            .collect();
+        // Only these rows are drawn: the masthead's share of them, then the
+        // transcript's.
+        let mut window: Vec<Line> = masthead.drain(start.min(head)..end.min(head)).collect();
+        let opening = window.len();
+        let shown = transcript.window(start.saturating_sub(head)..end.saturating_sub(head));
+        window.extend(shown.lines);
 
         for _ in 0..gutter {
             lines.push(Line::empty());
@@ -449,27 +447,23 @@ impl App {
         let window_len = window.len();
         lines.extend(window);
         let transcript_end = main_width - overlay_width;
-        for (row, target) in body.tags {
-            if row >= start && row < end {
-                hits.push(frame::HitRegion {
-                    row: window_base + (row - start),
-                    start: 0,
-                    end: transcript_end,
-                    target,
-                    paint_hover: false,
-                });
-            }
+        for (row, target) in shown.tags {
+            hits.push(frame::HitRegion {
+                row: window_base + opening + row,
+                start: 0,
+                end: transcript_end,
+                target,
+                paint_hover: false,
+            });
         }
-        for (row, from, to, target) in body.ranged {
-            if row >= start && row < end {
-                hits.push(frame::HitRegion {
-                    row: window_base + (row - start),
-                    start: from.min(transcript_end),
-                    end: to.min(transcript_end),
-                    target,
-                    paint_hover: false,
-                });
-            }
+        for (row, from, to, target) in shown.ranged {
+            hits.push(frame::HitRegion {
+                row: window_base + opening + row,
+                start: from.min(transcript_end),
+                end: to.min(transcript_end),
+                target,
+                paint_hover: false,
+            });
         }
         reply_file_hits(
             self,
@@ -840,27 +834,26 @@ fn compact_frame(
     if app.is_home() || room == 0 {
         lines[0] = Line::plain(single_line("pengby", width), app.theme.primary);
     } else {
-        let body = transcript::transcript_lines(app, width);
-        let max_offset = body.lines.len().saturating_sub(room);
+        let body = transcript::lay_out(app, width);
+        let max_offset = body.len().saturating_sub(room);
         app.max_viewport_offset.set(max_offset);
         app.transcript_rows.set(room);
         let offset = app.effective_viewport_offset().min(max_offset);
         app.set_effective_viewport_offset(offset);
-        let end = body.lines.len() - offset;
+        let end = body.len() - offset;
         let start = end.saturating_sub(room);
-        for (row, line) in body.lines[start..end].iter().enumerate() {
-            lines[row] = line.clone();
+        let shown = body.window(start..end);
+        for (row, line) in shown.lines.into_iter().enumerate() {
+            lines[row] = line;
         }
-        for (row, target) in body.tags {
-            if row >= start && row < end {
-                hits.push(frame::HitRegion {
-                    row: row - start,
-                    start: 0,
-                    end: width,
-                    target,
-                    paint_hover: false,
-                });
-            }
+        for (row, target) in shown.tags {
+            hits.push(frame::HitRegion {
+                row,
+                start: 0,
+                end: width,
+                target,
+                paint_hover: false,
+            });
         }
         reply_file_hits(app, &lines[..end - start], 0, width, hits);
     }

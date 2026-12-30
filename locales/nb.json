@@ -3343,5 +3343,9 @@
   "{engine} still needs a sign-in": "{engine} trenger fortsatt innlogging",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} jobber som én egen agent · Pengbys agenter er ikke tilgjengelige her",
   "Program": "Program",
-  "Ready on this computer": "Klar på denne datamaskinen"
+  "Ready on this computer": "Klar på denne datamaskinen",
+  "workflows": "arbeidsflyter",
+  "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]": "Sidefeltet viser alle underagenter eller bare de som kjører · /sidebar-agents [running|all]",
+  "Sidebar shows running subagents only": "Sidefeltet viser bare underagenter som kjører",
+  "Sidebar shows every subagent": "Sidefeltet viser alle underagenter"
 }

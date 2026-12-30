@@ -334,6 +334,26 @@ fn result_command(result: Option<&Item>) -> Option<ShellCommandRef> {
     named_command(metadata)
 }
 
+/// The calls whose command this client knows to run, or have run, in the
+/// background.
+pub(crate) fn background_calls<'a>(app: &'a App, durable: &DurableStates<'a>) -> HashSet<&'a str> {
+    app.shell_commands
+        .by_id
+        .values()
+        .filter(|info| info.background)
+        .map(|info| info.call_id.as_str())
+        .chain(durable.by_call.keys().map(|(call_id, _)| *call_id))
+        .collect()
+}
+
+/// Whether a `bash` call's result says its command went to the background.
+pub(crate) fn answered_in_background(result: Option<&Item>) -> bool {
+    result.is_some_and(|result| {
+        matches!(&result.data, ItemData::ToolResult { metadata, .. }
+            if metadata["command"]["background"] == true)
+    })
+}
+
 /// `command` of a `bash` call's metadata.
 fn named_command(metadata: &serde_json::Value) -> Option<ShellCommandRef> {
     let command = metadata.get("command")?;

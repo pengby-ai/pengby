@@ -94,7 +94,7 @@ fn row_with<'a>(rows: &'a [String], text: &str) -> &'a str {
 
 /// A server that answers each request with `answer(request line, body)` and
 /// keeps every request it saw (its line and body).
-async fn recording_server(
+pub(super) async fn recording_server(
     answer: impl Fn(&str, &str) -> (&'static str, String) + Send + Sync + 'static,
 ) -> (crate::api::ApiClient, Arc<Mutex<Vec<(String, String)>>>) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -154,7 +154,7 @@ async fn recording_server(
     )
 }
 
-fn requested(seen: &Arc<Mutex<Vec<(String, String)>>>) -> Vec<String> {
+pub(super) fn requested(seen: &Arc<Mutex<Vec<(String, String)>>>) -> Vec<String> {
     seen.lock()
         .unwrap()
         .iter()

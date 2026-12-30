@@ -7,13 +7,17 @@
 //! Boxes for activity, open text for the conversation.
 
 use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::ops::Range;
 
 use haarness_opentui::{Line, Span, attr};
-use haarness_protocol::{FileDiff, FileDiffStatus, Item, ItemData, ItemId};
+use haarness_protocol::{FileDiff, FileDiffStatus, Item, ItemData, ItemId, TurnId};
 
 use crate::diff::{render_added, render_added_rows, render_diff, render_patch};
 use crate::diffview::{RowKind, rows_from_patch};
 use crate::markdown::render_markdown;
+use crate::state::cache::Measure;
 use crate::state::{App, ChildTask, unfinished};
 use crate::theme::Theme;
 use crate::view::frame::{HitTarget, TaggedLines};
@@ -512,21 +516,51 @@ fn workflow_run_id(
         })
 }
 
-/// Nearest preceding tool call paired with this result. Provider call IDs are
-/// not globally unique: some adapters reuse them in later turns, and goal
-/// continuations can even reuse them inside one durable turn.
-fn paired_call<'a>(app: &'a App, result: &Item, call_id: &str) -> Option<&'a Item> {
-    app.items.iter().rev().find(|item| {
-        item.sequence < result.sequence
-            && item.turn_id == result.turn_id
-            && matches!(
-                &item.data,
-                ItemData::ToolCall {
-                    call_id: candidate,
-                    ..
-                } if candidate == call_id
-            )
-    })
+/// Which result answers which call. Provider call IDs are not globally
+/// unique: some adapters reuse them in later turns, and goal continuations
+/// can even reuse them inside one durable turn, so a pair is told by its
+/// turn, its id and the order of the two.
+struct Pairs<'a> {
+    calls: HashMap<PairKey<'a>, Vec<&'a Item>>,
+    results: HashMap<PairKey<'a>, Vec<&'a Item>>,
+}
+
+type PairKey<'a> = (Option<TurnId>, &'a str);
+
+impl<'a> Pairs<'a> {
+    fn of(items: &'a [Item]) -> Self {
+        let (mut calls, mut results) = (HashMap::new(), HashMap::new());
+        for item in items {
+            let (side, call_id) = match &item.data {
+                ItemData::ToolCall { call_id, .. } => (&mut calls, call_id),
+                ItemData::ToolResult { call_id, .. } => (&mut results, call_id),
+                _ => continue,
+            };
+            side.entry((item.turn_id, call_id.as_str()))
+                .or_insert_with(|| Vec::with_capacity(1))
+                .push(item);
+        }
+        Self { calls, results }
+    }
+
+    /// The nearest call before `result` with its id, in its turn.
+    fn call(&self, result: &Item, call_id: &str) -> Option<&'a Item> {
+        let calls = self.calls.get(&(result.turn_id, call_id))?;
+        calls
+            .iter()
+            .rev()
+            .find(|call| call.sequence < result.sequence)
+            .copied()
+    }
+
+    /// The first result after `call` with its id, in its turn.
+    fn result(&self, call: &Item, call_id: &str) -> Option<&'a Item> {
+        let results = self.results.get(&(call.turn_id, call_id))?;
+        results
+            .iter()
+            .find(|result| result.sequence > call.sequence)
+            .copied()
+    }
 }
 
 /// The `tool_call` item a call id names; a batch's step (`<call id>:N`) is
@@ -538,20 +572,6 @@ fn call_item<'a>(app: &'a App, call: &str) -> Option<&'a Item> {
         )
     };
     named(call).or_else(|| crate::state::batch_parent_call(call).and_then(named))
-}
-
-fn paired_result<'a>(app: &'a App, call: &Item, call_id: &str) -> Option<&'a Item> {
-    app.items.iter().find(|item| {
-        item.sequence > call.sequence
-            && item.turn_id == call.turn_id
-            && matches!(
-                &item.data,
-                ItemData::ToolResult {
-                    call_id: result_id,
-                    ..
-                } if result_id == call_id
-            )
-    })
 }
 
 /// Empty machine-shaped values are not useful transcript prose. Keep the tool
@@ -1504,6 +1524,7 @@ fn render_question(
 
 fn render_tool_result(
     app: &App,
+    pairs: &Pairs<'_>,
     transcript: &mut TaggedLines,
     item: &Item,
     call_name: &str,
@@ -1552,7 +1573,7 @@ fn render_tool_result(
                     || unfinished(metadata)
                     || review_block(metadata).is_some()
                     || refused_by_hook(metadata))))
-        && paired_call(app, item, call_id).is_some()
+        && pairs.call(item, call_id).is_some()
     {
         return;
     }
@@ -1978,17 +1999,10 @@ fn blank(line: &Line) -> bool {
     line.text().trim().is_empty()
 }
 
-/// Append one semantic transcript block with exactly one boundary row. Tool
-/// calls (and task calls) remain dense within their own activity group; every
-/// other rendered item is a distinct reading block. Outer whitespace emitted
-/// by Markdown or specialized renderers is normalized without touching blank
-/// lines inside the block.
-fn append_block(
-    transcript: &mut TaggedLines,
-    mut block: TaggedLines,
-    group: TranscriptGroup,
-    previous: &mut Option<TranscriptGroup>,
-) {
+/// A block without the blank rows around it: what Markdown or a specialized
+/// renderer leaves there is normalized to the one boundary row between
+/// blocks, and blank rows inside the block stay.
+fn trimmed(mut block: TaggedLines) -> TaggedLines {
     let leading = block.lines.iter().take_while(|line| blank(line)).count();
     if leading > 0 {
         block.lines.drain(..leading);
@@ -2014,23 +2028,7 @@ fn append_block(
     }
     block.tags.retain(|(row, _)| *row < block.lines.len());
     block.ranged.retain(|entry| entry.0 < block.lines.len());
-    if block.is_empty() {
-        return;
-    }
-
-    let dense = matches!(
-        (*previous, group),
-        (Some(TranscriptGroup::Tool), TranscriptGroup::Tool)
-            | (Some(TranscriptGroup::Task), TranscriptGroup::Task)
-    );
-    while transcript.lines.last().is_some_and(blank) {
-        transcript.lines.pop();
-    }
-    if !transcript.is_empty() && !dense {
-        transcript.push(Line::empty());
-    }
-    transcript.append(block);
-    *previous = Some(group);
+    block
 }
 
 /// A todo snapshot, or the tool activity that reads or writes one.
@@ -2178,115 +2176,416 @@ fn unrestored_lines(app: &App) -> Vec<(String, bool)> {
     lines
 }
 
+/// What holds for the whole transcript while a frame draws its items.
+struct Surroundings<'a> {
+    pairs: Pairs<'a>,
+    /// Follow-ups the running turn has not consumed yet.
+    waiting: Vec<ItemId>,
+    approval_calls: Vec<&'a str>,
+    question_calls: Vec<&'a str>,
+    /// How far each turn has got.
+    reached: Vec<(TurnId, u64)>,
+    asked: bool,
+    command_states: crate::background::DurableStates<'a>,
+    /// Calls whose command runs, or ran, in the background.
+    background_calls: HashSet<&'a str>,
+    /// How many agents each `batch` call started.
+    batch_agents: HashMap<&'a str, usize>,
+    stop_to_edit: Option<ItemId>,
+}
+
+impl<'a> Surroundings<'a> {
+    fn of(app: &'a App) -> Self {
+        let pairs = Pairs::of(&app.items);
+        // Follow-ups the running turn has not consumed yet wait in the strip
+        // above the composer instead; they take their durable place here the
+        // moment a QueueConsumed marker lands.
+        let waiting: Vec<_> = app
+            .pending_follow_ups()
+            .iter()
+            .map(|item| item.id)
+            .collect();
+        // The turn is waiting for a person: to answer a request, or a question.
+        let person_wait = app.phase.as_ref().filter(|phase| {
+            matches!(
+                phase.state.as_str(),
+                "waiting_permission" | "waiting_question"
+            )
+        });
+        let waits_for_approval =
+            person_wait.is_some_and(|phase| phase.state == "waiting_permission");
+        // The calls a person is asked about, as the server names them: each
+        // request and question names its call (`<call id>:N` for a batch's
+        // step), and so does the waiting status. A request not answered yet
+        // keeps its call waiting while a sibling's call runs again.
+        let waiting_call = |state: &str| {
+            person_wait
+                .filter(|phase| phase.state == state)
+                .and_then(|phase| phase.call_id.as_deref())
+        };
+        let mut approval_calls: Vec<&str> = app
+            .pending_permissions
+            .iter()
+            .filter(|pending| pending.thread_id == app.thread.id)
+            .filter_map(|pending| pending.call_id.as_deref())
+            .chain(waiting_call("waiting_permission"))
+            .collect();
+        let mut question_calls: Vec<&str> = app
+            .pending_questions
+            .iter()
+            .filter(|pending| pending.thread_id == app.thread.id)
+            .filter_map(|pending| pending.call_id.as_deref())
+            .chain(waiting_call("waiting_question"))
+            .collect();
+        // A server that names none: the earliest call of the asking turn with no
+        // result yet (in a parallel group, a read still running may be the one
+        // taken); with that turn unknown, no call is marked waiting or queued.
+        let fallback = (approval_calls.is_empty() && question_calls.is_empty())
+            .then_some(person_wait)
+            .flatten()
+            .and_then(|_| {
+                if waits_for_approval {
+                    app.pending_permissions
+                        .iter()
+                        .find(|pending| pending.thread_id == app.thread.id)
+                        .and_then(|pending| pending.turn_id)
+                } else {
+                    app.pending_questions
+                        .iter()
+                        .find(|pending| pending.thread_id == app.thread.id)
+                        .and_then(|pending| pending.turn_id)
+                }
+            })
+            .and_then(|turn| {
+                app.items.iter().find_map(|item| match &item.data {
+                    ItemData::ToolCall { call_id, name, .. }
+                        if item.turn_id == Some(turn)
+                            && !crate::state::hands_off_work(name)
+                            && !call_id.trim().is_empty()
+                            && pairs.result(item, call_id).is_none() =>
+                    {
+                        Some(call_id.as_str())
+                    }
+                    _ => None,
+                })
+            });
+        if let Some(call) = fallback {
+            if waits_for_approval {
+                approval_calls.push(call);
+            } else {
+                question_calls.push(call);
+            }
+        }
+        // How far each turn has got: the calls that ask, and the one running.
+        // A call of that turn before one of them with no result yet runs beside
+        // it (a parallel group, whose results land in call order): never queued.
+        let reached: Vec<_> = approval_calls
+            .iter()
+            .chain(&question_calls)
+            .copied()
+            .chain(
+                app.phase
+                    .as_ref()
+                    .filter(|phase| matches!(phase.state.as_str(), "tool" | "reviewing"))
+                    .and_then(|phase| phase.call_id.as_deref()),
+            )
+            .filter_map(|call| call_item(app, call))
+            .filter_map(|item| Some((item.turn_id?, item.sequence)))
+            .collect();
+        let asked = !approval_calls.is_empty() || !question_calls.is_empty();
+        // How each command in the background last stood, from the chat's own
+        // checkpoints; read once rather than per row.
+        let command_states = crate::background::durable_states(&app.items);
+        let stop_to_edit = app.stopped_request().map(|item| item.id);
+        let background_calls = crate::background::background_calls(app, &command_states);
+        let mut batch_agents = HashMap::new();
+        for call in app.children.keys() {
+            if let Some(batch) = crate::state::batch_parent_call(call) {
+                *batch_agents.entry(batch).or_insert(0) += 1;
+            }
+        }
+        Self {
+            pairs,
+            waiting,
+            approval_calls,
+            question_calls,
+            reached,
+            asked,
+            command_states,
+            background_calls,
+            batch_agents,
+            stop_to_edit,
+        }
+    }
+
+    /// Everything the height of `item`'s block follows besides the frame's
+    /// [`Measure`], as one number: while it stays the same, so does the
+    /// height. Colours, spinners and words that keep a row a row are left
+    /// out, since a block on screen is drawn anew every frame. `None` for a
+    /// block measured every time, a question waiting for its answer.
+    fn height_state(&self, app: &App, item: &Item) -> Option<u64> {
+        let opened = |id: &ItemId| app.expanded.contains(id);
+        let mut state = DefaultHasher::new();
+        match &item.data {
+            ItemData::UserMessage {
+                text, command_line, ..
+            } => (
+                self.waiting.contains(&item.id),
+                opened(&item.id),
+                text.len(),
+                command_line.as_ref().map(String::len),
+            )
+                .hash(&mut state),
+            ItemData::AssistantMessage { text, .. } => text.len().hash(&mut state),
+            ItemData::Reasoning { text, .. } => (opened(&item.id), text.len()).hash(&mut state),
+            ItemData::ToolCall { call_id, name, .. } => {
+                let result = self.pairs.result(item, call_id);
+                let output = result.and_then(|result| match &result.data {
+                    ItemData::ToolResult { output, .. } => Some(output.len()),
+                    _ => None,
+                });
+                (
+                    result.map(|result| (result.id, opened(&result.id))),
+                    output,
+                    name == "bash"
+                        && (self.background_calls.contains(call_id.as_str())
+                            || crate::background::answered_in_background(result)),
+                    app.children.contains_key(call_id),
+                    self.batch_agents.get(call_id.as_str()),
+                )
+                    .hash(&mut state);
+            }
+            ItemData::ToolResult {
+                call_id, output, ..
+            } => (
+                self.pairs.call(item, call_id).is_some(),
+                opened(&item.id),
+                output.len(),
+            )
+                .hash(&mut state),
+            ItemData::Question { question_id, .. } => {
+                if app
+                    .pending_questions
+                    .iter()
+                    .any(|pending| pending.question_id == *question_id)
+                {
+                    return None;
+                }
+            }
+            ItemData::Error { message, .. } => {
+                (self.stop_to_edit == Some(item.id), message.len()).hash(&mut state);
+            }
+            ItemData::Plan { markdown } => markdown.len().hash(&mut state),
+            _ => {}
+        }
+        Some(state.finish())
+    }
+}
+
+/// One block of the transcript where the layout put it.
+struct Placed<'a> {
+    start: usize,
+    rows: usize,
+    content: Content<'a>,
+}
+
+enum Content<'a> {
+    /// Drawn once it is on screen.
+    Item(&'a Item),
+    Drawn(TaggedLines),
+}
+
+/// The transcript laid out: where every block sits, with only the live end
+/// of it drawn. [`Self::window`] draws the rows a screen shows, so a frame
+/// costs what is on screen however long the chat is.
+pub(crate) struct Transcript<'a> {
+    app: &'a App,
+    width: usize,
+    around: Surroundings<'a>,
+    placed: Vec<Placed<'a>>,
+    previous: Option<TranscriptGroup>,
+    rows: usize,
+    /// Stable message identities and the row each starts on.
+    pub messages: Vec<(ItemId, usize)>,
+}
+
+impl<'a> Transcript<'a> {
+    pub fn len(&self) -> usize {
+        self.rows
+    }
+
+    /// Place a block of `rows` rows with exactly one boundary row before it,
+    /// and say where it starts. Tool calls (and task calls) remain dense
+    /// within their own activity group; every other rendered item is a
+    /// distinct reading block. An empty block takes no place.
+    fn place(
+        &mut self,
+        group: TranscriptGroup,
+        rows: usize,
+        content: Content<'a>,
+    ) -> Option<usize> {
+        if rows == 0 {
+            return None;
+        }
+        let dense = matches!(
+            (self.previous, group),
+            (Some(TranscriptGroup::Tool), TranscriptGroup::Tool)
+                | (Some(TranscriptGroup::Task), TranscriptGroup::Task)
+        );
+        if self.rows > 0 && !dense {
+            self.rows += 1;
+        }
+        let start = self.rows;
+        self.rows += rows;
+        self.placed.push(Placed {
+            start,
+            rows,
+            content,
+        });
+        self.previous = Some(group);
+        Some(start)
+    }
+
+    /// Place a block already drawn.
+    fn push(&mut self, block: TaggedLines, group: TranscriptGroup) {
+        let block = trimmed(block);
+        self.place(group, block.len(), Content::Drawn(block));
+    }
+
+    /// Place an item, measuring it only when its height is not known.
+    fn push_item(&mut self, item: &'a Item) {
+        let app = self.app;
+        let group = transcript_group(item);
+        let state = self.around.height_state(app, item);
+        let known = state.and_then(|state| app.block_heights.borrow().get(item.id, state));
+        let (rows, content) = if let Some(rows) = known {
+            (rows, Content::Item(item))
+        } else {
+            let block = trimmed(item_block(app, &self.around, item, self.width));
+            let rows = block.len();
+            match state {
+                Some(state) => {
+                    app.block_heights.borrow_mut().set(item.id, state, rows);
+                    (rows, Content::Item(item))
+                }
+                None => (rows, Content::Drawn(block)),
+            }
+        };
+        if let Some(start) = self.place(group, rows, content)
+            && crate::messages::message_text(item).is_some()
+        {
+            self.messages.push((item.id, start));
+        }
+    }
+
+    /// The rows `range` of the transcript, drawn; their tags count from its
+    /// start.
+    pub fn window(self, range: Range<usize>) -> TaggedLines {
+        let Self {
+            app,
+            width,
+            around,
+            placed,
+            ..
+        } = self;
+        let mut window = TaggedLines::default();
+        let first = placed.partition_point(|block| block.start + block.rows <= range.start);
+        for block in placed.into_iter().skip(first) {
+            if block.start >= range.end {
+                break;
+            }
+            // The boundary row above the block.
+            while range.start + window.len() < block.start {
+                window.push(Line::empty());
+            }
+            let mut drawn = match block.content {
+                Content::Drawn(drawn) => drawn,
+                Content::Item(item) => {
+                    let drawn = trimmed(item_block(app, &around, item, width));
+                    // Never expected, so a test stops here.
+                    #[cfg(test)]
+                    assert_eq!(drawn.len(), block.rows, "rows of {:?}", item.data);
+                    if drawn.len() != block.rows {
+                        // Keep every other row where it was laid out, and
+                        // have the next frame measure this one.
+                        app.block_heights.borrow_mut().forget(item.id);
+                    }
+                    drawn
+                }
+            };
+            drawn.lines.resize_with(block.rows, Line::empty);
+            let shown =
+                range.start.saturating_sub(block.start)..(range.end - block.start).min(block.rows);
+            let base = window.len();
+            let on_screen = |row: usize| shown.contains(&row).then(|| base + (row - shown.start));
+            window.tags.extend(
+                drawn
+                    .tags
+                    .into_iter()
+                    .filter_map(|(row, tag)| Some((on_screen(row)?, tag))),
+            );
+            window.ranged.extend(
+                drawn
+                    .ranged
+                    .into_iter()
+                    .filter_map(|(row, from, to, tag)| Some((on_screen(row)?, from, to, tag))),
+            );
+            window
+                .lines
+                .extend(drawn.lines.drain(shown.start..shown.end));
+        }
+        window.lines.resize_with(range.len(), Line::empty);
+        window
+    }
+}
+
+/// The whole transcript drawn, as the tests read it.
+#[cfg(test)]
 pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
+    let mut transcript = lay_out(app, width);
+    let messages = std::mem::take(&mut transcript.messages);
+    let rows = transcript.len();
+    TaggedLines {
+        messages,
+        ..transcript.window(0..rows)
+    }
+}
+
+/// Lay out the open chat at `width`.
+pub(crate) fn lay_out(app: &App, width: usize) -> Transcript<'_> {
     let theme = &app.theme;
-    let mut transcript = TaggedLines::default();
-    let mut previous_group = None;
-    // Follow-ups the running turn has not consumed yet wait in the strip
-    // above the composer instead; they take their durable place here the
-    // moment a QueueConsumed marker lands.
-    let waiting: Vec<_> = app
-        .pending_follow_ups()
-        .iter()
-        .map(|item| item.id)
-        .collect();
+    app.block_heights.borrow_mut().start(
+        Measure {
+            width,
+            generation: app.render_generation,
+            language: app.language,
+            thinking: app.thinking,
+            tool_details: app.tool_details,
+            fold_key: fold_key(app).map(str::to_owned),
+            apps_off: app
+                .mcp_status
+                .iter()
+                .filter(|server| server.apps == Some(false))
+                .map(|server| server.name.clone())
+                .collect(),
+        },
+        &app.items,
+    );
+    let mut transcript = Transcript {
+        app,
+        width,
+        around: Surroundings::of(app),
+        placed: Vec::new(),
+        previous: None,
+        rows: 0,
+        messages: Vec::new(),
+    };
     // Undone work stays on the server until the next turn confirms it, but
     // it is no longer the conversation: fold it into one marker instead of
     // drawing it like live turns.
     let undone_after = app.thread.revert.as_ref().map(|revert| revert.sequence);
     let mut folded = false;
     let ordered = presentation_order(&app.items);
-    // The turn is waiting for a person: to answer a request, or a question.
-    let person_wait = app.phase.as_ref().filter(|phase| {
-        matches!(
-            phase.state.as_str(),
-            "waiting_permission" | "waiting_question"
-        )
-    });
-    let waits_for_approval = person_wait.is_some_and(|phase| phase.state == "waiting_permission");
-    // The calls a person is asked about, as the server names them: each
-    // request and question names its call (`<call id>:N` for a batch's
-    // step), and so does the waiting status. A request not answered yet
-    // keeps its call waiting while a sibling's call runs again.
-    let waiting_call = |state: &str| {
-        person_wait
-            .filter(|phase| phase.state == state)
-            .and_then(|phase| phase.call_id.as_deref())
-    };
-    let mut approval_calls: Vec<&str> = app
-        .pending_permissions
-        .iter()
-        .filter(|pending| pending.thread_id == app.thread.id)
-        .filter_map(|pending| pending.call_id.as_deref())
-        .chain(waiting_call("waiting_permission"))
-        .collect();
-    let mut question_calls: Vec<&str> = app
-        .pending_questions
-        .iter()
-        .filter(|pending| pending.thread_id == app.thread.id)
-        .filter_map(|pending| pending.call_id.as_deref())
-        .chain(waiting_call("waiting_question"))
-        .collect();
-    // A server that names none: the earliest call of the asking turn with no
-    // result yet (in a parallel group, a read still running may be the one
-    // taken); with that turn unknown, no call is marked waiting or queued.
-    let fallback = (approval_calls.is_empty() && question_calls.is_empty())
-        .then_some(person_wait)
-        .flatten()
-        .and_then(|_| {
-            if waits_for_approval {
-                app.pending_permissions
-                    .iter()
-                    .find(|pending| pending.thread_id == app.thread.id)
-                    .and_then(|pending| pending.turn_id)
-            } else {
-                app.pending_questions
-                    .iter()
-                    .find(|pending| pending.thread_id == app.thread.id)
-                    .and_then(|pending| pending.turn_id)
-            }
-        })
-        .and_then(|turn| {
-            app.items.iter().find_map(|item| match &item.data {
-                ItemData::ToolCall { call_id, name, .. }
-                    if item.turn_id == Some(turn)
-                        && !crate::state::hands_off_work(name)
-                        && !call_id.trim().is_empty()
-                        && paired_result(app, item, call_id).is_none() =>
-                {
-                    Some(call_id.as_str())
-                }
-                _ => None,
-            })
-        });
-    if let Some(call) = fallback {
-        if waits_for_approval {
-            approval_calls.push(call);
-        } else {
-            question_calls.push(call);
-        }
-    }
-    // How far each turn has got: the calls that ask, and the one running.
-    // A call of that turn before one of them with no result yet runs beside
-    // it (a parallel group, whose results land in call order): never queued.
-    let reached: Vec<_> = approval_calls
-        .iter()
-        .chain(&question_calls)
-        .copied()
-        .chain(
-            app.phase
-                .as_ref()
-                .filter(|phase| matches!(phase.state.as_str(), "tool" | "reviewing"))
-                .and_then(|phase| phase.call_id.as_deref()),
-        )
-        .filter_map(|call| call_item(app, call))
-        .filter_map(|item| Some((item.turn_id?, item.sequence)))
-        .collect();
-    let asked = !approval_calls.is_empty() || !question_calls.is_empty();
-    // How each command in the background last stood, from the chat's own
-    // checkpoints; read once rather than per row.
-    let command_states = crate::background::durable_states(&app.items);
-    let stop_to_edit = app.stopped_request().map(|item| item.id);
     // Off screen, the sidebar leaves one row in its place: the plan's
     // progress where it last changed, which opens the sidebar.
     let plan_at = (app.plan_inline.get() && open_plan(app))
@@ -2309,1014 +2608,11 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
             if plan_at == Some(item.id) {
                 let mut block = TaggedLines::default();
                 block.push_tagged(plan_row(app, width), HitTarget::SidebarToggle);
-                append_block(
-                    &mut transcript,
-                    block,
-                    TranscriptGroup::Tool,
-                    &mut previous_group,
-                );
+                transcript.push(block, TranscriptGroup::Tool);
             }
             continue;
         }
-        let group = transcript_group(item);
-        let mut block = TaggedLines::default();
-        match &item.data {
-            // A hook kept the turn going: one quiet line with what it said,
-            // not the message the model read.
-            ItemData::UserMessage {
-                text,
-                hook: Some(event),
-                ..
-            } => {
-                let label = app
-                    .language
-                    .format("{event} hook", &[("event", event.as_str())]);
-                let feedback =
-                    haarness_protocol::without_escapes(haarness_protocol::hook_feedback(text));
-                block.push(Line::new(vec![
-                    Span::new("  ↩ ", theme.muted),
-                    Span::new(
-                        single_line(&format!("{label} · {feedback}"), width.saturating_sub(4)),
-                        theme.muted,
-                    ),
-                ]));
-            }
-            ItemData::UserMessage {
-                text,
-                attachments,
-                command_line,
-                ..
-            } => {
-                if waiting.contains(&item.id) {
-                    continue;
-                }
-                let expanded = app.expanded.contains(&item.id);
-                // Muted rows inside the prompt's block: the fold toggles and
-                // the prompt a command expanded to.
-                let quiet = |value: &str| {
-                    let mut rows = user_block(value, width, theme, app.language, false);
-                    for span in rows.iter_mut().flat_map(|row| row.spans.iter_mut().skip(1)) {
-                        span.fg = theme.muted;
-                    }
-                    rows
-                };
-                // A slash command reads as the line typed; the prompt it
-                // expanded to is what the model got, folded below it.
-                let shown = command_line.as_deref().unwrap_or(text);
-                let prompt = command_line
-                    .as_deref()
-                    .and_then(|line| crate::prompt_context::command_prompt(line, text));
-                // A long paste reads as its opening lines until asked for;
-                // the whole of it is still what was sent.
-                let (rows, lines) = user_block_rows(shown, width, theme, app.language, expanded);
-                if rows.len() > USER_BLOCK_ROWS {
-                    let shown = if expanded {
-                        rows.len()
-                    } else {
-                        USER_PREVIEW_ROWS
-                    };
-                    // What the fold hides, in the lines the prompt was
-                    // written in: a line cut part way counts as hidden.
-                    let hidden =
-                        lines.len() - lines.iter().take_while(|end| **end <= shown).count();
-                    for row in rows.into_iter().take(shown) {
-                        block.push_tagged(row, HitTarget::ToolToggle(item.id));
-                    }
-                    let toggle = if expanded {
-                        collapse_hint(app)
-                    } else {
-                        more_lines_hint(app, hidden)
-                    };
-                    for row in quiet(&toggle) {
-                        block.push_tagged(row, HitTarget::ToolToggle(item.id));
-                    }
-                } else if prompt.is_some() || crate::prompt_context::has_paste(shown) {
-                    for row in rows {
-                        block.push_tagged(row, HitTarget::ToolToggle(item.id));
-                    }
-                } else {
-                    block.extend(rows);
-                }
-                if let Some(prompt) = prompt {
-                    let toggle = if expanded {
-                        format!("▾ {}", app.language.text("Hide prompt"))
-                    } else {
-                        format!(
-                            "▸ {}",
-                            crate::prompt_context::show_prompt(app.language, prompt)
-                        )
-                    };
-                    for row in quiet(&toggle) {
-                        block.push_tagged(row, HitTarget::ToolToggle(item.id));
-                    }
-                    if expanded {
-                        for row in quiet(prompt) {
-                            block.push_tagged(row, HitTarget::ToolToggle(item.id));
-                        }
-                    }
-                }
-                if !attachments.is_empty() {
-                    let mut spans = vec![Span::new("  ", theme.muted)];
-                    for (index, source) in attachments.iter().enumerate() {
-                        let (badge, name) = crate::media::attachment_display(source);
-                        if index > 0 {
-                            spans.push(Span::new("   ", theme.muted));
-                        }
-                        spans.extend(crate::view::span::media_chip(badge, &name, theme));
-                    }
-                    block.push(Line::new(spans));
-                }
-            }
-            ItemData::AssistantMessage { text, .. } => {
-                block.extend(app.cached_render(item.id, width, || {
-                    let mut lines = render_markdown(text, width, theme, "  ");
-                    mark_reply(&mut lines, theme);
-                    lines
-                }));
-            }
-            ItemData::Reasoning { text, duration_ms }
-                if app.thinking != crate::state::ThinkingMode::Hide =>
-            {
-                let mut rows = app.cached_render(item.id, width, || {
-                    render_markdown(text, width, theme, REASONING_INDENT)
-                });
-                for row in &mut rows {
-                    for span in &mut row.spans {
-                        span.fg = theme.muted;
-                    }
-                }
-                if app.thinking == crate::state::ThinkingMode::Compact {
-                    // One row that a click opens: the transcript keeps its
-                    // shape whatever the model thought. Its disclosure mark
-                    // is hollow, so it never reads as a reply's ▸.
-                    let open = app.expanded.contains(&item.id);
-                    block.push_tagged(
-                        Line::new(vec![
-                            Span::new(REASONING_INDENT, theme.muted),
-                            Span::new(if open { "▿ " } else { "▹ " }, theme.muted),
-                            Span::new(thought_label(app.language, *duration_ms), theme.muted),
-                        ]),
-                        HitTarget::ToolToggle(item.id),
-                    );
-                    if open {
-                        for row in rows {
-                            block.push_tagged(row, HitTarget::ToolToggle(item.id));
-                        }
-                    }
-                } else {
-                    block.extend(rows);
-                }
-            }
-            ItemData::ToolCall {
-                call_id,
-                name,
-                arguments,
-                ..
-            } if !call_id.trim().is_empty() && !name.trim().is_empty() => {
-                let result = paired_result(app, item, call_id);
-                // The command behind a shell call, when the server reports
-                // one: a row in the background says where it is instead of
-                // what its call answered.
-                let command = (name == "bash")
-                    .then(|| {
-                        crate::background::command_row(app, &command_states, item, call_id, result)
-                    })
-                    .flatten();
-                let background = command.as_ref().filter(|command| command.background);
-                // A command that ran and exited non-zero failed too, and its
-                // row says with which code.
-                let exit_code = result.and_then(|item| match &item.data {
-                    ItemData::ToolResult {
-                        name,
-                        is_error: false,
-                        metadata,
-                        ..
-                    } => failed_exit(name, metadata),
-                    _ => None,
-                });
-                // A batch succeeds as a call and reports its failed steps
-                // in its metadata; any failed step fails the row.
-                let steps = if name == "batch" {
-                    batch_steps(app, arguments, result)
-                } else {
-                    Vec::new()
-                };
-                let failed_steps = batch_failures(name, result, &steps);
-                // Auto's reviewer refused the call: like a person's reject,
-                // a decision rather than a failure, with its reason.
-                let blocked = result.and_then(|item| match &item.data {
-                    ItemData::ToolResult {
-                        is_error: true,
-                        metadata,
-                        ..
-                    } => review_block(metadata),
-                    _ => None,
-                });
-                let result_status = result.and_then(|item| match &item.data {
-                    // A person stopped the command while the agent waited
-                    // for it: their decision, which reads as quietly as a
-                    // cancel, whatever code it ended with.
-                    ItemData::ToolResult { metadata, .. }
-                        if name == "bash"
-                            && metadata
-                                .get("stoppedBy")
-                                .and_then(serde_json::Value::as_str)
-                                == Some("person") =>
-                    {
-                        Some("stopped")
-                    }
-                    // Pengby stopped before the call finished: quiet, as
-                    // the turn's own notice below says why.
-                    ItemData::ToolResult {
-                        is_error: true,
-                        metadata,
-                        ..
-                    } if unfinished(metadata) => Some("unfinished"),
-                    ItemData::ToolResult {
-                        output,
-                        is_error,
-                        metadata,
-                        ..
-                    } => Some(if *is_error && output.trim() == "operation cancelled" {
-                        "cancelled"
-                    } else if *is_error && refused_by_hook(metadata) {
-                        // A hook decided, before anyone saw it: as quiet as
-                        // a person's reject, with the hook's reason.
-                        "refused"
-                    } else if *is_error && rejected_by_user(output) {
-                        "rejected"
-                    } else if blocked.is_some() {
-                        "blocked"
-                    } else if *is_error || exit_code.is_some() || failed_steps > 0 {
-                        "failed"
-                    } else {
-                        "done"
-                    }),
-                    _ => None,
-                });
-                let delegates = crate::state::hands_off_work(name);
-                let child_state = delegates
-                    .then(|| app.children.get(call_id))
-                    .flatten()
-                    .map(|task| task.state.as_str());
-                // Agents launched from inside a batch are this call's live
-                // work: the batch row stays alive while any of them runs and
-                // each child gets its own row below.
-                let batch_children = batch_children(app, name, call_id);
-                let batch_active = batch_children.iter().any(|(_, _, task)| task.is_active());
-                let status = if batch_active {
-                    None
-                } else if let Some(state) = child_state {
-                    // The launch acknowledgement is not child completion.
-                    // Once a durable child exists, its lifecycle is the source
-                    // of truth for this row, including active/background and
-                    // permission-waiting states.
-                    match state {
-                        "done" => Some("done"),
-                        "failed" => Some("failed"),
-                        // Pengby stopped the call before it finished: the
-                        // row says so as any call's does. Only Pengby
-                        // leaves a child interrupted (a restart, say), one in
-                        // the background too.
-                        "cancelled" if result_status == Some("unfinished") => Some("unfinished"),
-                        "interrupted" => Some("unfinished"),
-                        "cancelled" => Some("cancelled"),
-                        _ => None,
-                    }
-                } else {
-                    // Invalid task calls never create a child link. Their
-                    // paired error is nevertheless terminal and must not
-                    // leave a spinner running forever.
-                    result_status
-                };
-                // A batch whose children are running is live work, never a
-                // call waiting its turn behind another tool; nor is one
-                // whose own step (`<call id>:N`) is the running tool.
-                let unfinished = !delegates && !batch_active && status.is_none();
-                let this_call = |active: &str| {
-                    active == call_id || crate::state::batch_parent_call(active) == Some(call_id)
-                };
-                // While a request waits for a person its call waits still,
-                // and the calls after it queue; one before it with no result
-                // yet runs beside it.
-                let asks_approval = approval_calls.iter().any(|call| this_call(call));
-                let awaiting = unfinished
-                    && (asks_approval || question_calls.iter().any(|call| this_call(call)));
-                let beside = item.turn_id.is_some_and(|turn| {
-                    reached
-                        .iter()
-                        .any(|&(at, sequence)| at == turn && item.sequence < sequence)
-                });
-                let queued = unfinished
-                    && !awaiting
-                    && !beside
-                    && app
-                        .phase
-                        .as_ref()
-                        .is_some_and(|phase| match phase.state.as_str() {
-                            "tool" | "reviewing" => phase
-                                .call_id
-                                .as_deref()
-                                .is_some_and(|active| !this_call(active)),
-                            "waiting_permission" | "waiting_question" => asked,
-                            _ => false,
-                        });
-                let color = child_state.map_or_else(
-                    || match status {
-                        Some("failed") => theme.danger,
-                        Some(_) => theme.muted,
-                        None if awaiting => theme.accent,
-                        None if queued => theme.muted,
-                        None => theme.accent,
-                    },
-                    |state| task_state_style(state, app.tick, theme).1,
-                );
-                // Running tools breathe: the dot becomes a spinner frame.
-                let marker = child_state.map_or_else(
-                    || match status {
-                        None if awaiting && asks_approval => "  ⚠ ".into(),
-                        None if awaiting => "  ? ".into(),
-                        None if queued => "  ○ ".into(),
-                        None => format!("  {} ", spinner(app.tick)),
-                        Some("failed") => "  ✗ ".into(),
-                        Some(
-                            "cancelled" | "rejected" | "refused" | "blocked" | "stopped"
-                            | "unfinished",
-                        ) => "  ⊘ ".into(),
-                        Some(_) => "  ● ".into(),
-                    },
-                    |state| format!("  {} ", task_state_style(state, app.tick, theme).0),
-                );
-                // A request the user turned down is their decision, not a
-                // failure: it reads as quietly as a cancel.
-                let suffix = match status {
-                    Some("failed") if failed_steps > 0 => format!(
-                        "  {}",
-                        app.language
-                            .format("{count} failed", &[("count", &failed_steps.to_string())])
-                    ),
-                    Some("failed") => exit_code.map_or_else(
-                        || format!("  {}", app.language.text("failed")),
-                        |code| format!("  exit {code}"),
-                    ),
-                    Some(state @ ("cancelled" | "rejected" | "stopped")) => {
-                        format!("  {}", app.language.text(state))
-                    }
-                    Some("unfinished") => format!("  {}", app.language.text("didn't finish")),
-                    Some("refused") => {
-                        let metadata = result.and_then(|item| match &item.data {
-                            ItemData::ToolResult { metadata, .. } => Some(metadata),
-                            _ => None,
-                        });
-                        // A hook that failed refused nothing of its own.
-                        let lead = app.language.text(
-                            if metadata.is_some_and(|metadata| metadata["failed"] == true) {
-                                "A hook could not answer"
-                            } else {
-                                "Refused by a hook"
-                            },
-                        );
-                        let reason = metadata
-                            .and_then(|metadata| metadata["reason"].as_str())
-                            .map(str::trim)
-                            .filter(|reason| !reason.is_empty());
-                        match reason {
-                            Some(reason) => format!("  {lead}: {}", single_line(reason, 160)),
-                            None => format!("  {lead}"),
-                        }
-                    }
-                    Some("blocked") => {
-                        let lead = app.language.text("Stopped by Auto's reviewer");
-                        let reason = blocked
-                            .as_ref()
-                            .map(|review| {
-                                crate::view::approval::review_reason_text(review, app.language)
-                            })
-                            .unwrap_or_default();
-                        if reason.is_empty() {
-                            format!("  {lead}")
-                        } else {
-                            format!("  {lead}: {}", single_line(&reason, 160))
-                        }
-                    }
-                    None if awaiting && asks_approval => {
-                        format!("  {}", app.language.text("waiting for approval"))
-                    }
-                    None if queued => "  queued".to_owned(),
-                    _ => String::new(),
-                };
-                // The person paused computer use on the strip: the step holds
-                // still, and says how to let it go on from here.
-                let paused = unfinished
-                    && !awaiting
-                    && !queued
-                    && bare_tool(name).starts_with("mac_")
-                    && item.turn_id.is_some()
-                    && item.turn_id == app.active_turn
-                    && app.screen_paused();
-                let (marker, color, suffix) = if paused {
-                    (
-                        "  ‖ ".to_owned(),
-                        theme.muted,
-                        format!("  {}", app.language.text("paused")),
-                    )
-                } else {
-                    (marker, color, suffix)
-                };
-                // A command in the background takes a task's marker and
-                // says where it is (`in background · 1m 12s`), then how it
-                // ended; a narrow row keeps the part that matters.
-                let (marker, color, suffix) = match background {
-                    Some(command) => {
-                        let (glyph, tone) = task_state_style(command.task_state(), app.tick, theme);
-                        let marker = format!("  {glyph} ");
-                        let lead = (marker.chars().count() + name.chars().count() + 1).max(12);
-                        let full = format!("  {}", command.status(app.language, false));
-                        let suffix = if lead + 16 + full.chars().count() > width {
-                            format!("  {}", command.status(app.language, true))
-                        } else {
-                            full
-                        };
-                        (marker, tone, suffix)
-                    }
-                    None => (marker, color, suffix),
-                };
-                // A foreground command that runs on names the key that
-                // sends it to the background, where there is room for it.
-                let hint = command
-                    .as_ref()
-                    .filter(|_| result.is_none())
-                    .and_then(|command| app.move_hint(command, call_id))
-                    .map(|hint| format!("  ·  {hint}"))
-                    .filter(|hint| {
-                        let lead = (marker.chars().count() + name.chars().count() + 1).max(12);
-                        lead + 16 + hint.chars().count() <= width
-                    })
-                    .unwrap_or_default();
-                let resume = if paused {
-                    format!("  ·  {RESUME_COMMAND}")
-                } else {
-                    String::new()
-                };
-                // Child-agent tasks are alive: show what the child is doing
-                // right now, not just that it was spawned.
-                // A delegation's live detail goes on its own line below the
-                // row; the row itself stays a plain name.
-                let progress = if batch_children.is_empty() {
-                    String::new()
-                } else {
-                    let running = batch_children
-                        .iter()
-                        .filter(|(_, _, task)| task.is_active())
-                        .count();
-                    let total = batch_children.len();
-                    let agents = if total == 1 { "agent" } else { "agents" };
-                    if running > 0 {
-                        format!("  ·  {running} of {total} {agents} running")
-                    } else {
-                        format!("  ·  {total} {agents}")
-                    }
-                };
-                let compact_result = result.filter(|item| folds_into_call_row(app, item));
-                // Keep ordinary successful activity rows quiet: the tool name,
-                // primary argument, and status dot already communicate what
-                // happened, while the tagged row remains available to expand.
-                // Semantic empty states and mutation file counts still carry
-                // useful information that is not implied by the call itself.
-                let disclosure = result.map_or_else(String::new, |item| {
-                    // A task row already opens its durable child, where the
-                    // complete response belongs; a command in the background
-                    // its output.
-                    if delegates || background.is_some() {
-                        return String::new();
-                    }
-                    let ItemData::ToolResult {
-                        name,
-                        output,
-                        is_error,
-                        metadata,
-                        ..
-                    } = &item.data
-                    else {
-                        return String::new();
-                    };
-                    if *is_error {
-                        return String::new();
-                    }
-                    let output = shown_output(app, item.id, name, output, metadata);
-                    let output: &str = &output;
-                    let (files, added, removed) =
-                        app.cached_diff_stat(item.id, || file_diff_stat(metadata));
-                    if files > 0 && compact_result.is_some() {
-                        // The row already names the file; the line counts
-                        // are what a reader cannot infer from it.
-                        let stat = format!("+{added} −{removed}");
-                        return if files == 1 {
-                            format!("  ·  {stat}")
-                        } else {
-                            format!("  ·  {files} files  {stat}")
-                        };
-                    }
-                    // What a command left running (`server &`) was stopped
-                    // when it ended, or runs on unread (it left the
-                    // command's process group), which the row says quietly.
-                    let flag = |key: &str| {
-                        metadata.get(key).and_then(serde_json::Value::as_bool) == Some(true)
-                    };
-                    if name == "bash" && flag("leftovers") {
-                        let said = if flag("leftoversRunning") {
-                            "left processes running"
-                        } else {
-                            "stopped what it left running"
-                        };
-                        return format!("  ·  {}", app.language.text(said));
-                    }
-                    if let Some(label) = empty_result_label(output) {
-                        return format!("  ·  {label}");
-                    }
-                    // An answered question's row says what was chosen.
-                    if name == "question" && compact_result.is_some() {
-                        return format!("  ·  {}", single_line(&question_answer(output), 48));
-                    }
-                    String::new()
-                });
-                // A browser call that ran in the person's own Chrome acts with
-                // their sign-ins, which is worth a word on the row. Until the
-                // result says where it ran, the call's own choice stands in.
-                let chrome = name.starts_with("browser_")
-                    && result.map_or_else(
-                        || arguments.get("browser").and_then(serde_json::Value::as_str),
-                        |item| match &item.data {
-                            ItemData::ToolResult { metadata, .. } => {
-                                metadata.get("browser").and_then(serde_json::Value::as_str)
-                            }
-                            _ => None,
-                        },
-                    ) == Some("chrome");
-                // A question a hook answered was never put to the person,
-                // which the row says as quietly as where a browser step ran.
-                let answered_by_hook = name == "question"
-                    && result.is_some_and(|item| {
-                        matches!(&item.data, ItemData::ToolResult { metadata, .. }
-                            if metadata.get("answeredBy").and_then(serde_json::Value::as_str) == Some("hook"))
-                    });
-                let browser = if chrome {
-                    format!("  ·  {}", app.language.text("Chrome"))
-                } else if answered_by_hook {
-                    format!("  ·  {}", app.language.text("Answered by hook"))
-                } else {
-                    String::new()
-                };
-                // The status suffix must survive truncation: a row that ends
-                // in a lone "f" instead of "failed" reads as a rendering bug.
-                // Long tool names (`browser_tabs_open`) take their own width.
-                let shown_name = delegate_name(app, name, arguments);
-                let lead = (marker.chars().count() + shown_name.width() + 1).max(12);
-                let argument_budget = width
-                    .saturating_sub(
-                        lead + progress.chars().count()
-                            + suffix.chars().count()
-                            + browser.chars().count()
-                            + disclosure.chars().count()
-                            + hint.chars().count()
-                            + resume.chars().count(),
-                    )
-                    .max(16);
-                let argument = if name == "workflow" {
-                    format!(" {}", workflow_argument(arguments))
-                } else {
-                    crate::background::command_tool_target(app, name, arguments)
-                        .or_else(|| tool_target(app.language, name, arguments))
-                        .map(|value| format!(" {}", single_line(&value, argument_budget)))
-                        .unwrap_or_default()
-                };
-                let mut row = Line::new(vec![
-                    Span::new(marker, color),
-                    Span::new(shown_name, theme.text),
-                    Span::new(format!("{argument}{suffix}"), color),
-                    Span::new(browser, theme.muted),
-                    Span::new(progress, theme.muted),
-                    Span::new(disclosure, theme.muted),
-                    Span::new(hint, theme.muted),
-                ]);
-                // Where `/mac resume` sits on the row, for a click on it.
-                let resume_at = paused.then(|| {
-                    let start = row.width() + "  ·  ".width();
-                    row.spans.push(Span::new("  ·  ", theme.muted));
-                    row.spans.push(Span::new(RESUME_COMMAND, theme.text));
-                    (start, row.width())
-                });
-                // A command this client follows opens its output on a click:
-                // one in the background, and one still running.
-                let opens_output = command
-                    .as_ref()
-                    .filter(|command| command.background || result.is_none())
-                    .map(|command| command.id.clone());
-                // A batch made only of delegations is an implementation
-                // detail: the wrapper stays invisible and every
-                // delegation is an ordinary task row of its own.
-                let wrapper_hidden = !batch_children.is_empty() && batch_is_only_tasks(arguments);
-                if wrapper_hidden {
-                    // rows follow below
-                } else if delegates && let Some(task) = app.children.get(call_id) {
-                    block.push_tagged(row, HitTarget::TaskOpen(call_id.clone()));
-                    block.push_tagged(
-                        delegation_detail_line(app, task, status == Some("unfinished"), width),
-                        HitTarget::TaskOpen(call_id.clone()),
-                    );
-                } else if name == "workflow"
-                    && let Some(run_id) = workflow_run_id(arguments, result)
-                {
-                    block.push_tagged(row, HitTarget::WorkflowOpen(run_id));
-                } else if let Some(id) = opens_output {
-                    block.push_tagged(row, HitTarget::CommandOpen(id));
-                } else if let Some(result) = compact_result
-                    .or(result
-                        .filter(|_| matches!(status, Some("rejected" | "refused" | "blocked"))))
-                {
-                    block.push_tagged(row, HitTarget::ToolToggle(result.id));
-                } else if let Some((start, end)) = resume_at {
-                    block.push_ranged(row, [(start, end, HitTarget::ComputerResume)]);
-                } else {
-                    block.push(row);
-                }
-                // An MCP tool whose server pairs it with a page: the page
-                // renders in Desktop, so the row says where to find it.
-                if result.is_some_and(|item| has_mcp_app(&item.data, &app.mcp_status)) {
-                    let notice = app.language.text(
-                        "This tool comes with an app; open the chat in Pengby Desktop to use it.",
-                    );
-                    block.extend(wrap_spans(
-                        &[Span::new(notice, theme.muted)],
-                        width,
-                        "    ↳ ",
-                        "      ",
-                        theme.muted,
-                    ));
-                }
-                // Every other step of a batch gets a line of its own, so the
-                // row says what it is doing and which step failed.
-                if !wrapper_hidden && !steps.is_empty() {
-                    let delegated: Vec<usize> =
-                        batch_children.iter().map(|(index, _, _)| *index).collect();
-                    let listed: Vec<&BatchStep> = steps
-                        .iter()
-                        .filter(|step| !(hands_off(step.tool) && delegated.contains(&step.index)))
-                        .collect();
-                    let expanded = result.is_some_and(|item| app.expanded.contains(&item.id));
-                    let shown = if expanded {
-                        listed.len()
-                    } else if listed.len() > BATCH_STEP_ROWS {
-                        BATCH_STEP_ROWS - 1
-                    } else {
-                        listed.len()
-                    };
-                    // The step running now: the turn's status names it as
-                    // `<call id>:N`, the batch's Nth step. While the batch
-                    // is the call a person is asked about, the steps that
-                    // ask are the ones their requests name; from a server
-                    // that names none, the one the last tool status named
-                    // when that was a step of this batch.
-                    let step_of = |active: &str| {
-                        active
-                            .strip_prefix(call_id.as_str())
-                            .and_then(|rest| rest.strip_prefix(':'))
-                            .and_then(|index| index.parse::<usize>().ok())
-                    };
-                    let asked_steps: Vec<usize> = approval_calls
-                        .iter()
-                        .chain(&question_calls)
-                        .filter_map(|call| step_of(call))
-                        .collect();
-                    let running = if awaiting {
-                        asked_steps.iter().copied().max().or_else(|| {
-                            app.last_tool_call
-                                .as_deref()
-                                .filter(|active| {
-                                    crate::state::batch_parent_call(active)
-                                        == Some(call_id.as_str())
-                                })
-                                .and_then(step_of)
-                        })
-                    } else {
-                        app.phase
-                            .as_ref()
-                            .filter(|phase| matches!(phase.state.as_str(), "tool" | "reviewing"))
-                            .and_then(|phase| phase.call_id.as_deref())
-                            .and_then(step_of)
-                    };
-                    let mut push = |row: Line, opens: Option<String>| match (opens, result) {
-                        (Some(id), _) => block.push_tagged(row, HitTarget::CommandOpen(id)),
-                        (None, Some(result)) => {
-                            block.push_tagged(row, HitTarget::ToolToggle(result.id));
-                        }
-                        (None, None) => block.push(row),
-                    };
-                    for step in &listed[..shown] {
-                        // A shell step runs as call `<call id>:<step>`: one in
-                        // the background reads as a command row does, and
-                        // opens its output.
-                        let command = same_tool(step.tool, "bash")
-                            .then(|| {
-                                crate::background::step_command_row(
-                                    app,
-                                    &command_states,
-                                    item,
-                                    call_id,
-                                    step.index,
-                                    result,
-                                )
-                            })
-                            .flatten();
-                        let in_background = command.as_ref().filter(|command| command.background);
-                        let (glyph, tone) = match (step.failed, status) {
-                            _ if in_background.is_some() => {
-                                let (glyph, tone) = task_state_style(
-                                    in_background.map_or("", |command| command.task_state()),
-                                    app.tick,
-                                    theme,
-                                );
-                                (glyph.to_string(), tone)
-                            }
-                            _ if step.blocked.is_some() => ("⊘".to_owned(), theme.muted),
-                            (Some(true), _) => ("✗".to_owned(), theme.danger),
-                            (Some(false), _) | (None, Some("done")) => {
-                                ("●".to_owned(), theme.muted)
-                            }
-                            (None, Some(_)) => ("⊘".to_owned(), theme.muted),
-                            (None, None)
-                                if awaiting
-                                    && (asked_steps.contains(&step.index)
-                                        || (asked_steps.is_empty()
-                                            && running == Some(step.index))) =>
-                            {
-                                (
-                                    if asks_approval { "⚠" } else { "?" }.to_owned(),
-                                    theme.accent,
-                                )
-                            }
-                            (None, None) if running == Some(step.index) => {
-                                (spinner(app.tick).to_string(), theme.accent)
-                            }
-                            // Steps run in order: one before the running step
-                            // has had its turn; its outcome comes with the batch.
-                            (None, None) if running.is_some_and(|running| step.index < running) => {
-                                ("●".to_owned(), theme.muted)
-                            }
-                            (None, None) => ("○".to_owned(), theme.muted),
-                        };
-                        let target = if hands_off(step.tool) {
-                            Some(batch_task_label(arguments, step.index))
-                        } else {
-                            crate::background::command_tool_target(app, step.tool, step.parameters)
-                                .or_else(|| tool_target(app.language, step.tool, step.parameters))
-                        };
-                        let state = in_background.map(|command| {
-                            let full = format!("  {}", command.status(app.language, false));
-                            if 7 + step.tool.chars().count() + 12 + full.chars().count() > width {
-                                format!("  {}", command.status(app.language, true))
-                            } else {
-                                full
-                            }
-                        });
-                        // A refused step says so after its target, as a
-                        // call of its own does.
-                        let blocked = step.blocked.as_ref().map(|review| {
-                            let reason =
-                                crate::view::approval::review_reason_text(review, app.language);
-                            let lead = app.language.text("Stopped by Auto's reviewer");
-                            if reason.is_empty() {
-                                format!("  {lead}")
-                            } else {
-                                format!("  {lead}: {reason}")
-                            }
-                        });
-                        let budget = width
-                            .saturating_sub(
-                                7 + step.tool.chars().count()
-                                    + blocked
-                                        .as_ref()
-                                        .map_or(0, |text| text.chars().count().min(60))
-                                    + state.as_ref().map_or(0, |state| state.chars().count()),
-                            )
-                            .max(12);
-                        let mut spans = vec![
-                            Span::new(format!("    {glyph} "), tone),
-                            Span::new(step.tool.to_owned(), theme.text),
-                            Span::new(
-                                target.map_or_else(String::new, |target| {
-                                    format!(" {}", single_line(&target, budget))
-                                }),
-                                tone,
-                            ),
-                        ];
-                        if let Some(blocked) = blocked {
-                            spans.push(Span::new(single_line(&blocked, 80), theme.muted));
-                        }
-                        if let Some(state) = state {
-                            spans.push(Span::new(state, tone));
-                        }
-                        // The step's command opens its output while it runs,
-                        // and once it is in the background.
-                        let opens = command
-                            .filter(|command| command.background || result.is_none())
-                            .map(|command| command.id);
-                        push(Line::new(spans), opens);
-                    }
-                    if listed.len() > shown {
-                        let more = app.language.format(
-                            "+{count} more",
-                            &[("count", &(listed.len() - shown).to_string())],
-                        );
-                        push(line(format!("    … {more}"), theme.muted), None);
-                    }
-                }
-                for (index, child_call_id, task) in &batch_children {
-                    let (glyph, tone) = task_state_style(&task.state, app.tick, theme);
-                    let label = batch_task_label(arguments, *index);
-                    let who = task.engine.as_ref().map_or_else(
-                        || "task".to_owned(),
-                        |work| single_line(&crate::escapes::spelled_out(&work.name), 32),
-                    );
-                    let room = width.saturating_sub(who.width() + 8).max(12);
-                    let child_row = Line::new(vec![
-                        Span::new(format!("  {glyph} "), tone),
-                        Span::new(who, theme.text),
-                        Span::new(format!(" {}", single_line(&label, room)), tone),
-                    ]);
-                    block.push_tagged(child_row, HitTarget::TaskOpen(child_call_id.clone()));
-                    block.push_tagged(
-                        delegation_detail_line(app, task, false, width),
-                        HitTarget::TaskOpen(child_call_id.clone()),
-                    );
-                }
-                // What a call in the background answered is the agent's
-                // note; its output opens from the row.
-                if let Some(result) = result.filter(|_| background.is_none()) {
-                    render_tool_result(app, &mut block, result, name, width);
-                }
-            }
-            ItemData::ToolResult { call_id, name, .. } if !call_id.trim().is_empty() => {
-                // Normal results are rendered beside the matching call above.
-                // Preserve malformed/orphan history rather than dropping it.
-                let has_call = paired_call(app, item, call_id).is_some();
-                if !has_call {
-                    render_tool_result(app, &mut block, item, name, width);
-                }
-            }
-            ItemData::Plan { markdown } => {
-                block.push(line("  plan", theme.primary));
-                block.extend(app.cached_render(item.id, width, || {
-                    render_markdown(markdown, width, theme, "    ")
-                }));
-            }
-            ItemData::Review { findings } => {
-                block.push(line("  review", theme.primary));
-                for finding in findings {
-                    let color = match finding.severity.as_str() {
-                        "high" | "error" | "critical" => theme.danger,
-                        "medium" | "warning" => theme.accent,
-                        _ => theme.muted,
-                    };
-                    let location = match (&finding.file, finding.line) {
-                        (Some(file), Some(line_number)) => format!("{file}:{line_number}  "),
-                        (Some(file), None) => format!("{file}  "),
-                        _ => String::new(),
-                    };
-                    block.push(line(
-                        format!(
-                            "    ● {location}{}",
-                            single_line(&finding.explanation, width.saturating_sub(12))
-                        ),
-                        color,
-                    ));
-                }
-            }
-            ItemData::Compaction { summary, .. } => {
-                block.push(line(
-                    format!(
-                        "  ── compacted · {}",
-                        single_line(summary, width.saturating_sub(20))
-                    ),
-                    theme.muted,
-                ));
-            }
-            ItemData::Handoff {
-                from_name, to_name, ..
-            } => {
-                block.push(handoff_divider(app, from_name, to_name, width));
-            }
-            ItemData::McpAction { server, action, .. } => {
-                block.push(line(
-                    format!(
-                        "  ◆ {server} · {}",
-                        single_line(action, width.saturating_sub(12))
-                    ),
-                    theme.muted,
-                ));
-            }
-            ItemData::Question {
-                question_id,
-                prompt,
-                choices,
-                multiple,
-                custom,
-            } => {
-                // The durable item records that a question was asked, while
-                // the root-wide pending queue is authoritative for whether it
-                // still needs an answer. Hide resolved requests just like
-                // resolved permission prompts; otherwise answering only
-                // removes focus and leaves a stale checklist in the chat,
-                // including after transcript replay/reconnect.
-                if !app
-                    .pending_questions
-                    .iter()
-                    .any(|pending| pending.question_id == *question_id)
-                {
-                    continue;
-                }
-                render_question(
-                    app,
-                    &mut block,
-                    QuestionView {
-                        id: question_id,
-                        prompt,
-                        choices,
-                        multiple: *multiple,
-                        custom: *custom,
-                    },
-                    width,
-                );
-            }
-            // The user's own stop is not a failure: a quiet marker.
-            ItemData::Error { message, .. } if message.trim() == "operation cancelled" => {
-                block.push(line(
-                    format!("  · {}", app.language.text("interrupted")),
-                    theme.muted,
-                ));
-            }
-            ItemData::Error { message, .. } => {
-                for (index, wrapped) in textwrap::wrap(message, width.saturating_sub(4).max(10))
-                    .into_iter()
-                    .enumerate()
-                {
-                    block.push(line(
-                        format!("{}{}", if index == 0 { "  × " } else { "    " }, wrapped),
-                        theme.danger,
-                    ));
-                }
-                if stop_to_edit == Some(item.id) {
-                    let hint = app.language.text("/undo to edit and resend");
-                    for wrapped in textwrap::wrap(hint, width.saturating_sub(4).max(10)) {
-                        block.push(line(format!("    {wrapped}"), theme.muted));
-                    }
-                }
-            }
-            ItemData::MediaOmitted {
-                names,
-                reason,
-                oldest,
-                ..
-            } => {
-                let refusal = Refusal::of(&item.data);
-                let notice = media_omitted_notice(app.language, names, refusal, *oldest);
-                for (index, wrapped) in textwrap::wrap(&notice, width.saturating_sub(4).max(10))
-                    .into_iter()
-                    .enumerate()
-                {
-                    block.push(line(
-                        format!("{}{}", if index == 0 { "  ! " } else { "    " }, wrapped),
-                        theme.accent,
-                    ));
-                }
-                if !reason.trim().is_empty() {
-                    block.push(line(
-                        format!(
-                            "    {}",
-                            single_line(reason, width.saturating_sub(8).max(10))
-                        ),
-                        theme.muted,
-                    ));
-                }
-            }
-            // Usage feeds the status bar totals instead of the transcript.
-            // Permission prompts live on the docked approval panel above the
-            // composer while pending; once answered, the tool call and its
-            // result already tell the story.
-            _ => {}
-        }
-        let visible_rows = block
-            .lines
-            .iter()
-            .position(|row| !blank(row))
-            .zip(block.lines.iter().rposition(|row| !blank(row)))
-            .map_or(0, |(first, last)| last - first + 1);
-        append_block(&mut transcript, block, group, &mut previous_group);
-        if visible_rows > 0 && crate::messages::message_text(item).is_some() {
-            transcript
-                .messages
-                .push((item.id, transcript.len() - visible_rows));
-        }
+        transcript.push_item(item);
     }
     if folded {
         let (_, steps) = app.undo_depth();
@@ -3343,12 +2639,7 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
                 Span::new(single_line(&text, width.saturating_sub(4)), tone),
             ]));
         }
-        append_block(
-            &mut transcript,
-            block,
-            TranscriptGroup::System,
-            &mut previous_group,
-        );
+        transcript.push(block, TranscriptGroup::System);
     }
     // Child-agent questions are durable on the child thread, not duplicated
     // into the root transcript. The structured root queue still renders the
@@ -3375,12 +2666,7 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
             },
             width,
         );
-        append_block(
-            &mut transcript,
-            block,
-            TranscriptGroup::Question,
-            &mut previous_group,
-        );
+        transcript.push(block, TranscriptGroup::Question);
     }
     if app.thinking != crate::state::ThinkingMode::Hide && !app.reasoning_preview.is_empty() {
         let mut block = TaggedLines::default();
@@ -3411,12 +2697,7 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
             }
             block.extend(live);
         }
-        append_block(
-            &mut transcript,
-            block,
-            TranscriptGroup::Reasoning,
-            &mut previous_group,
-        );
+        transcript.push(block, TranscriptGroup::Reasoning);
     }
     if !app.preview.is_empty() {
         // Render every streaming snapshot through the same Markdown pipeline
@@ -3445,12 +2726,1002 @@ pub fn transcript_lines(app: &App, width: usize) -> TaggedLines {
         }
         let mut block = TaggedLines::default();
         block.extend(live);
-        append_block(
-            &mut transcript,
-            block,
-            TranscriptGroup::Assistant,
-            &mut previous_group,
-        );
+        transcript.push(block, TranscriptGroup::Assistant);
     }
     transcript
+}
+
+/// Draw one item of the transcript, blank rows around it and all.
+#[allow(clippy::too_many_lines)] // one arm per kind of item
+fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -> TaggedLines {
+    let theme = &app.theme;
+    let Surroundings {
+        pairs,
+        waiting,
+        approval_calls,
+        question_calls,
+        reached,
+        asked,
+        command_states,
+        stop_to_edit,
+        ..
+    } = around;
+    let mut block = TaggedLines::default();
+    match &item.data {
+        // A hook kept the turn going: one quiet line with what it said,
+        // not the message the model read.
+        ItemData::UserMessage {
+            text,
+            hook: Some(event),
+            ..
+        } => {
+            let label = app
+                .language
+                .format("{event} hook", &[("event", event.as_str())]);
+            let feedback =
+                haarness_protocol::without_escapes(haarness_protocol::hook_feedback(text));
+            block.push(Line::new(vec![
+                Span::new("  ↩ ", theme.muted),
+                Span::new(
+                    single_line(&format!("{label} · {feedback}"), width.saturating_sub(4)),
+                    theme.muted,
+                ),
+            ]));
+        }
+        ItemData::UserMessage {
+            text,
+            attachments,
+            command_line,
+            ..
+        } => {
+            if waiting.contains(&item.id) {
+                return block;
+            }
+            let expanded = app.expanded.contains(&item.id);
+            // Muted rows inside the prompt's block: the fold toggles and
+            // the prompt a command expanded to.
+            let quiet = |value: &str| {
+                let mut rows = user_block(value, width, theme, app.language, false);
+                for span in rows.iter_mut().flat_map(|row| row.spans.iter_mut().skip(1)) {
+                    span.fg = theme.muted;
+                }
+                rows
+            };
+            // A slash command reads as the line typed; the prompt it
+            // expanded to is what the model got, folded below it.
+            let shown = command_line.as_deref().unwrap_or(text);
+            let prompt = command_line
+                .as_deref()
+                .and_then(|line| crate::prompt_context::command_prompt(line, text));
+            // A long paste reads as its opening lines until asked for;
+            // the whole of it is still what was sent.
+            let (rows, lines) = user_block_rows(shown, width, theme, app.language, expanded);
+            if rows.len() > USER_BLOCK_ROWS {
+                let shown = if expanded {
+                    rows.len()
+                } else {
+                    USER_PREVIEW_ROWS
+                };
+                // What the fold hides, in the lines the prompt was
+                // written in: a line cut part way counts as hidden.
+                let hidden = lines.len() - lines.iter().take_while(|end| **end <= shown).count();
+                for row in rows.into_iter().take(shown) {
+                    block.push_tagged(row, HitTarget::ToolToggle(item.id));
+                }
+                let toggle = if expanded {
+                    collapse_hint(app)
+                } else {
+                    more_lines_hint(app, hidden)
+                };
+                for row in quiet(&toggle) {
+                    block.push_tagged(row, HitTarget::ToolToggle(item.id));
+                }
+            } else if prompt.is_some() || crate::prompt_context::has_paste(shown) {
+                for row in rows {
+                    block.push_tagged(row, HitTarget::ToolToggle(item.id));
+                }
+            } else {
+                block.extend(rows);
+            }
+            if let Some(prompt) = prompt {
+                let toggle = if expanded {
+                    format!("▾ {}", app.language.text("Hide prompt"))
+                } else {
+                    format!(
+                        "▸ {}",
+                        crate::prompt_context::show_prompt(app.language, prompt)
+                    )
+                };
+                for row in quiet(&toggle) {
+                    block.push_tagged(row, HitTarget::ToolToggle(item.id));
+                }
+                if expanded {
+                    for row in quiet(prompt) {
+                        block.push_tagged(row, HitTarget::ToolToggle(item.id));
+                    }
+                }
+            }
+            if !attachments.is_empty() {
+                let mut spans = vec![Span::new("  ", theme.muted)];
+                for (index, source) in attachments.iter().enumerate() {
+                    let (badge, name) = crate::media::attachment_display(source);
+                    if index > 0 {
+                        spans.push(Span::new("   ", theme.muted));
+                    }
+                    spans.extend(crate::view::span::media_chip(badge, &name, theme));
+                }
+                block.push(Line::new(spans));
+            }
+        }
+        ItemData::AssistantMessage { text, .. } => {
+            block.extend(app.cached_render(item.id, width, || {
+                let mut lines = render_markdown(text, width, theme, "  ");
+                mark_reply(&mut lines, theme);
+                lines
+            }));
+        }
+        ItemData::Reasoning { text, duration_ms }
+            if app.thinking != crate::state::ThinkingMode::Hide =>
+        {
+            let mut rows = app.cached_render(item.id, width, || {
+                render_markdown(text, width, theme, REASONING_INDENT)
+            });
+            for row in &mut rows {
+                for span in &mut row.spans {
+                    span.fg = theme.muted;
+                }
+            }
+            if app.thinking == crate::state::ThinkingMode::Compact {
+                // One row that a click opens: the transcript keeps its
+                // shape whatever the model thought. Its disclosure mark
+                // is hollow, so it never reads as a reply's ▸.
+                let open = app.expanded.contains(&item.id);
+                block.push_tagged(
+                    Line::new(vec![
+                        Span::new(REASONING_INDENT, theme.muted),
+                        Span::new(if open { "▿ " } else { "▹ " }, theme.muted),
+                        Span::new(thought_label(app.language, *duration_ms), theme.muted),
+                    ]),
+                    HitTarget::ToolToggle(item.id),
+                );
+                if open {
+                    for row in rows {
+                        block.push_tagged(row, HitTarget::ToolToggle(item.id));
+                    }
+                }
+            } else {
+                block.extend(rows);
+            }
+        }
+        ItemData::ToolCall {
+            call_id,
+            name,
+            arguments,
+            ..
+        } if !call_id.trim().is_empty() && !name.trim().is_empty() => {
+            let result = pairs.result(item, call_id);
+            // The command behind a shell call, when the server reports
+            // one: a row in the background says where it is instead of
+            // what its call answered.
+            let command = (name == "bash")
+                .then(|| crate::background::command_row(app, command_states, item, call_id, result))
+                .flatten();
+            let background = command.as_ref().filter(|command| command.background);
+            // A command that ran and exited non-zero failed too, and its
+            // row says with which code.
+            let exit_code = result.and_then(|item| match &item.data {
+                ItemData::ToolResult {
+                    name,
+                    is_error: false,
+                    metadata,
+                    ..
+                } => failed_exit(name, metadata),
+                _ => None,
+            });
+            // A batch succeeds as a call and reports its failed steps
+            // in its metadata; any failed step fails the row.
+            let steps = if name == "batch" {
+                batch_steps(app, arguments, result)
+            } else {
+                Vec::new()
+            };
+            let failed_steps = batch_failures(name, result, &steps);
+            // Auto's reviewer refused the call: like a person's reject,
+            // a decision rather than a failure, with its reason.
+            let blocked = result.and_then(|item| match &item.data {
+                ItemData::ToolResult {
+                    is_error: true,
+                    metadata,
+                    ..
+                } => review_block(metadata),
+                _ => None,
+            });
+            let result_status = result.and_then(|item| match &item.data {
+                // A person stopped the command while the agent waited
+                // for it: their decision, which reads as quietly as a
+                // cancel, whatever code it ended with.
+                ItemData::ToolResult { metadata, .. }
+                    if name == "bash"
+                        && metadata
+                            .get("stoppedBy")
+                            .and_then(serde_json::Value::as_str)
+                            == Some("person") =>
+                {
+                    Some("stopped")
+                }
+                // Pengby stopped before the call finished: quiet, as
+                // the turn's own notice below says why.
+                ItemData::ToolResult {
+                    is_error: true,
+                    metadata,
+                    ..
+                } if unfinished(metadata) => Some("unfinished"),
+                ItemData::ToolResult {
+                    output,
+                    is_error,
+                    metadata,
+                    ..
+                } => Some(if *is_error && output.trim() == "operation cancelled" {
+                    "cancelled"
+                } else if *is_error && refused_by_hook(metadata) {
+                    // A hook decided, before anyone saw it: as quiet as
+                    // a person's reject, with the hook's reason.
+                    "refused"
+                } else if *is_error && rejected_by_user(output) {
+                    "rejected"
+                } else if blocked.is_some() {
+                    "blocked"
+                } else if *is_error || exit_code.is_some() || failed_steps > 0 {
+                    "failed"
+                } else {
+                    "done"
+                }),
+                _ => None,
+            });
+            let delegates = crate::state::hands_off_work(name);
+            let child_state = delegates
+                .then(|| app.children.get(call_id))
+                .flatten()
+                .map(|task| task.state.as_str());
+            // Agents launched from inside a batch are this call's live
+            // work: the batch row stays alive while any of them runs and
+            // each child gets its own row below.
+            let batch_children = batch_children(app, name, call_id);
+            let batch_active = batch_children.iter().any(|(_, _, task)| task.is_active());
+            let status = if batch_active {
+                None
+            } else if let Some(state) = child_state {
+                // The launch acknowledgement is not child completion.
+                // Once a durable child exists, its lifecycle is the source
+                // of truth for this row, including active/background and
+                // permission-waiting states.
+                match state {
+                    "done" => Some("done"),
+                    "failed" => Some("failed"),
+                    // Pengby stopped the call before it finished: the
+                    // row says so as any call's does. Only Pengby
+                    // leaves a child interrupted (a restart, say), one in
+                    // the background too.
+                    "cancelled" if result_status == Some("unfinished") => Some("unfinished"),
+                    "interrupted" => Some("unfinished"),
+                    "cancelled" => Some("cancelled"),
+                    _ => None,
+                }
+            } else {
+                // Invalid task calls never create a child link. Their
+                // paired error is nevertheless terminal and must not
+                // leave a spinner running forever.
+                result_status
+            };
+            // A batch whose children are running is live work, never a
+            // call waiting its turn behind another tool; nor is one
+            // whose own step (`<call id>:N`) is the running tool.
+            let unfinished = !delegates && !batch_active && status.is_none();
+            let this_call = |active: &str| {
+                active == call_id || crate::state::batch_parent_call(active) == Some(call_id)
+            };
+            // While a request waits for a person its call waits still,
+            // and the calls after it queue; one before it with no result
+            // yet runs beside it.
+            let asks_approval = approval_calls.iter().any(|call| this_call(call));
+            let awaiting =
+                unfinished && (asks_approval || question_calls.iter().any(|call| this_call(call)));
+            let beside = item.turn_id.is_some_and(|turn| {
+                reached
+                    .iter()
+                    .any(|&(at, sequence)| at == turn && item.sequence < sequence)
+            });
+            let queued = unfinished
+                && !awaiting
+                && !beside
+                && app
+                    .phase
+                    .as_ref()
+                    .is_some_and(|phase| match phase.state.as_str() {
+                        "tool" | "reviewing" => phase
+                            .call_id
+                            .as_deref()
+                            .is_some_and(|active| !this_call(active)),
+                        "waiting_permission" | "waiting_question" => *asked,
+                        _ => false,
+                    });
+            let color = child_state.map_or_else(
+                || match status {
+                    Some("failed") => theme.danger,
+                    Some(_) => theme.muted,
+                    None if awaiting => theme.accent,
+                    None if queued => theme.muted,
+                    None => theme.accent,
+                },
+                |state| task_state_style(state, app.tick, theme).1,
+            );
+            // Running tools breathe: the dot becomes a spinner frame.
+            let marker = child_state.map_or_else(
+                || match status {
+                    None if awaiting && asks_approval => "  ⚠ ".into(),
+                    None if awaiting => "  ? ".into(),
+                    None if queued => "  ○ ".into(),
+                    None => format!("  {} ", spinner(app.tick)),
+                    Some("failed") => "  ✗ ".into(),
+                    Some(
+                        "cancelled" | "rejected" | "refused" | "blocked" | "stopped" | "unfinished",
+                    ) => "  ⊘ ".into(),
+                    Some(_) => "  ● ".into(),
+                },
+                |state| format!("  {} ", task_state_style(state, app.tick, theme).0),
+            );
+            // A request the user turned down is their decision, not a
+            // failure: it reads as quietly as a cancel.
+            let suffix = match status {
+                Some("failed") if failed_steps > 0 => format!(
+                    "  {}",
+                    app.language
+                        .format("{count} failed", &[("count", &failed_steps.to_string())])
+                ),
+                Some("failed") => exit_code.map_or_else(
+                    || format!("  {}", app.language.text("failed")),
+                    |code| format!("  exit {code}"),
+                ),
+                Some(state @ ("cancelled" | "rejected" | "stopped")) => {
+                    format!("  {}", app.language.text(state))
+                }
+                Some("unfinished") => format!("  {}", app.language.text("didn't finish")),
+                Some("refused") => {
+                    let metadata = result.and_then(|item| match &item.data {
+                        ItemData::ToolResult { metadata, .. } => Some(metadata),
+                        _ => None,
+                    });
+                    // A hook that failed refused nothing of its own.
+                    let lead = app.language.text(
+                        if metadata.is_some_and(|metadata| metadata["failed"] == true) {
+                            "A hook could not answer"
+                        } else {
+                            "Refused by a hook"
+                        },
+                    );
+                    let reason = metadata
+                        .and_then(|metadata| metadata["reason"].as_str())
+                        .map(str::trim)
+                        .filter(|reason| !reason.is_empty());
+                    match reason {
+                        Some(reason) => format!("  {lead}: {}", single_line(reason, 160)),
+                        None => format!("  {lead}"),
+                    }
+                }
+                Some("blocked") => {
+                    let lead = app.language.text("Stopped by Auto's reviewer");
+                    let reason = blocked
+                        .as_ref()
+                        .map(|review| {
+                            crate::view::approval::review_reason_text(review, app.language)
+                        })
+                        .unwrap_or_default();
+                    if reason.is_empty() {
+                        format!("  {lead}")
+                    } else {
+                        format!("  {lead}: {}", single_line(&reason, 160))
+                    }
+                }
+                None if awaiting && asks_approval => {
+                    format!("  {}", app.language.text("waiting for approval"))
+                }
+                None if queued => "  queued".to_owned(),
+                _ => String::new(),
+            };
+            // The person paused computer use on the strip: the step holds
+            // still, and says how to let it go on from here.
+            let paused = unfinished
+                && !awaiting
+                && !queued
+                && bare_tool(name).starts_with("mac_")
+                && item.turn_id.is_some()
+                && item.turn_id == app.active_turn
+                && app.screen_paused();
+            let (marker, color, suffix) = if paused {
+                (
+                    "  ‖ ".to_owned(),
+                    theme.muted,
+                    format!("  {}", app.language.text("paused")),
+                )
+            } else {
+                (marker, color, suffix)
+            };
+            // A command in the background takes a task's marker and
+            // says where it is (`in background · 1m 12s`), then how it
+            // ended; a narrow row keeps the part that matters.
+            let (marker, color, suffix) = match background {
+                Some(command) => {
+                    let (glyph, tone) = task_state_style(command.task_state(), app.tick, theme);
+                    let marker = format!("  {glyph} ");
+                    let lead = (marker.chars().count() + name.chars().count() + 1).max(12);
+                    let full = format!("  {}", command.status(app.language, false));
+                    let suffix = if lead + 16 + full.chars().count() > width {
+                        format!("  {}", command.status(app.language, true))
+                    } else {
+                        full
+                    };
+                    (marker, tone, suffix)
+                }
+                None => (marker, color, suffix),
+            };
+            // A foreground command that runs on names the key that
+            // sends it to the background, where there is room for it.
+            let hint = command
+                .as_ref()
+                .filter(|_| result.is_none())
+                .and_then(|command| app.move_hint(command, call_id))
+                .map(|hint| format!("  ·  {hint}"))
+                .filter(|hint| {
+                    let lead = (marker.chars().count() + name.chars().count() + 1).max(12);
+                    lead + 16 + hint.chars().count() <= width
+                })
+                .unwrap_or_default();
+            let resume = if paused {
+                format!("  ·  {RESUME_COMMAND}")
+            } else {
+                String::new()
+            };
+            // Child-agent tasks are alive: show what the child is doing
+            // right now, not just that it was spawned.
+            // A delegation's live detail goes on its own line below the
+            // row; the row itself stays a plain name.
+            let progress = if batch_children.is_empty() {
+                String::new()
+            } else {
+                let running = batch_children
+                    .iter()
+                    .filter(|(_, _, task)| task.is_active())
+                    .count();
+                let total = batch_children.len();
+                let agents = if total == 1 { "agent" } else { "agents" };
+                if running > 0 {
+                    format!("  ·  {running} of {total} {agents} running")
+                } else {
+                    format!("  ·  {total} {agents}")
+                }
+            };
+            let compact_result = result.filter(|item| folds_into_call_row(app, item));
+            // Keep ordinary successful activity rows quiet: the tool name,
+            // primary argument, and status dot already communicate what
+            // happened, while the tagged row remains available to expand.
+            // Semantic empty states and mutation file counts still carry
+            // useful information that is not implied by the call itself.
+            let disclosure = result.map_or_else(String::new, |item| {
+                // A task row already opens its durable child, where the
+                // complete response belongs; a command in the background
+                // its output.
+                if delegates || background.is_some() {
+                    return String::new();
+                }
+                let ItemData::ToolResult {
+                    name,
+                    output,
+                    is_error,
+                    metadata,
+                    ..
+                } = &item.data
+                else {
+                    return String::new();
+                };
+                if *is_error {
+                    return String::new();
+                }
+                let output = shown_output(app, item.id, name, output, metadata);
+                let output: &str = &output;
+                let (files, added, removed) =
+                    app.cached_diff_stat(item.id, || file_diff_stat(metadata));
+                if files > 0 && compact_result.is_some() {
+                    // The row already names the file; the line counts
+                    // are what a reader cannot infer from it.
+                    let stat = format!("+{added} −{removed}");
+                    return if files == 1 {
+                        format!("  ·  {stat}")
+                    } else {
+                        format!("  ·  {files} files  {stat}")
+                    };
+                }
+                // What a command left running (`server &`) was stopped
+                // when it ended, or runs on unread (it left the
+                // command's process group), which the row says quietly.
+                let flag = |key: &str| {
+                    metadata.get(key).and_then(serde_json::Value::as_bool) == Some(true)
+                };
+                if name == "bash" && flag("leftovers") {
+                    let said = if flag("leftoversRunning") {
+                        "left processes running"
+                    } else {
+                        "stopped what it left running"
+                    };
+                    return format!("  ·  {}", app.language.text(said));
+                }
+                if let Some(label) = empty_result_label(output) {
+                    return format!("  ·  {label}");
+                }
+                // An answered question's row says what was chosen.
+                if name == "question" && compact_result.is_some() {
+                    return format!("  ·  {}", single_line(&question_answer(output), 48));
+                }
+                String::new()
+            });
+            // A browser call that ran in the person's own Chrome acts with
+            // their sign-ins, which is worth a word on the row. Until the
+            // result says where it ran, the call's own choice stands in.
+            let chrome = name.starts_with("browser_")
+                && result.map_or_else(
+                    || arguments.get("browser").and_then(serde_json::Value::as_str),
+                    |item| match &item.data {
+                        ItemData::ToolResult { metadata, .. } => {
+                            metadata.get("browser").and_then(serde_json::Value::as_str)
+                        }
+                        _ => None,
+                    },
+                ) == Some("chrome");
+            // A question a hook answered was never put to the person,
+            // which the row says as quietly as where a browser step ran.
+            let answered_by_hook = name == "question"
+                && result.is_some_and(|item| {
+                    matches!(&item.data, ItemData::ToolResult { metadata, .. }
+                        if metadata.get("answeredBy").and_then(serde_json::Value::as_str) == Some("hook"))
+                });
+            let browser = if chrome {
+                format!("  ·  {}", app.language.text("Chrome"))
+            } else if answered_by_hook {
+                format!("  ·  {}", app.language.text("Answered by hook"))
+            } else {
+                String::new()
+            };
+            // The status suffix must survive truncation: a row that ends
+            // in a lone "f" instead of "failed" reads as a rendering bug.
+            // Long tool names (`browser_tabs_open`) take their own width.
+            let shown_name = delegate_name(app, name, arguments);
+            let lead = (marker.chars().count() + shown_name.width() + 1).max(12);
+            let argument_budget = width
+                .saturating_sub(
+                    lead + progress.chars().count()
+                        + suffix.chars().count()
+                        + browser.chars().count()
+                        + disclosure.chars().count()
+                        + hint.chars().count()
+                        + resume.chars().count(),
+                )
+                .max(16);
+            let argument = if name == "workflow" {
+                format!(" {}", workflow_argument(arguments))
+            } else {
+                crate::background::command_tool_target(app, name, arguments)
+                    .or_else(|| tool_target(app.language, name, arguments))
+                    .map(|value| format!(" {}", single_line(&value, argument_budget)))
+                    .unwrap_or_default()
+            };
+            let mut row = Line::new(vec![
+                Span::new(marker, color),
+                Span::new(shown_name, theme.text),
+                Span::new(format!("{argument}{suffix}"), color),
+                Span::new(browser, theme.muted),
+                Span::new(progress, theme.muted),
+                Span::new(disclosure, theme.muted),
+                Span::new(hint, theme.muted),
+            ]);
+            // Where `/mac resume` sits on the row, for a click on it.
+            let resume_at = paused.then(|| {
+                let start = row.width() + "  ·  ".width();
+                row.spans.push(Span::new("  ·  ", theme.muted));
+                row.spans.push(Span::new(RESUME_COMMAND, theme.text));
+                (start, row.width())
+            });
+            // A command this client follows opens its output on a click:
+            // one in the background, and one still running.
+            let opens_output = command
+                .as_ref()
+                .filter(|command| command.background || result.is_none())
+                .map(|command| command.id.clone());
+            // A batch made only of delegations is an implementation
+            // detail: the wrapper stays invisible and every
+            // delegation is an ordinary task row of its own.
+            let wrapper_hidden = !batch_children.is_empty() && batch_is_only_tasks(arguments);
+            if wrapper_hidden {
+                // rows follow below
+            } else if delegates && let Some(task) = app.children.get(call_id) {
+                block.push_tagged(row, HitTarget::TaskOpen(call_id.clone()));
+                block.push_tagged(
+                    delegation_detail_line(app, task, status == Some("unfinished"), width),
+                    HitTarget::TaskOpen(call_id.clone()),
+                );
+            } else if name == "workflow"
+                && let Some(run_id) = workflow_run_id(arguments, result)
+            {
+                block.push_tagged(row, HitTarget::WorkflowOpen(run_id));
+            } else if let Some(id) = opens_output {
+                block.push_tagged(row, HitTarget::CommandOpen(id));
+            } else if let Some(result) = compact_result
+                .or(result.filter(|_| matches!(status, Some("rejected" | "refused" | "blocked"))))
+            {
+                block.push_tagged(row, HitTarget::ToolToggle(result.id));
+            } else if let Some((start, end)) = resume_at {
+                block.push_ranged(row, [(start, end, HitTarget::ComputerResume)]);
+            } else {
+                block.push(row);
+            }
+            // An MCP tool whose server pairs it with a page: the page
+            // renders in Desktop, so the row says where to find it.
+            if result.is_some_and(|item| has_mcp_app(&item.data, &app.mcp_status)) {
+                let notice = app.language.text(
+                    "This tool comes with an app; open the chat in Pengby Desktop to use it.",
+                );
+                block.extend(wrap_spans(
+                    &[Span::new(notice, theme.muted)],
+                    width,
+                    "    ↳ ",
+                    "      ",
+                    theme.muted,
+                ));
+            }
+            // Every other step of a batch gets a line of its own, so the
+            // row says what it is doing and which step failed.
+            if !wrapper_hidden && !steps.is_empty() {
+                let delegated: Vec<usize> =
+                    batch_children.iter().map(|(index, _, _)| *index).collect();
+                let listed: Vec<&BatchStep> = steps
+                    .iter()
+                    .filter(|step| !(hands_off(step.tool) && delegated.contains(&step.index)))
+                    .collect();
+                let expanded = result.is_some_and(|item| app.expanded.contains(&item.id));
+                let shown = if expanded {
+                    listed.len()
+                } else if listed.len() > BATCH_STEP_ROWS {
+                    BATCH_STEP_ROWS - 1
+                } else {
+                    listed.len()
+                };
+                // The step running now: the turn's status names it as
+                // `<call id>:N`, the batch's Nth step. While the batch
+                // is the call a person is asked about, the steps that
+                // ask are the ones their requests name; from a server
+                // that names none, the one the last tool status named
+                // when that was a step of this batch.
+                let step_of = |active: &str| {
+                    active
+                        .strip_prefix(call_id.as_str())
+                        .and_then(|rest| rest.strip_prefix(':'))
+                        .and_then(|index| index.parse::<usize>().ok())
+                };
+                let asked_steps: Vec<usize> = approval_calls
+                    .iter()
+                    .chain(question_calls)
+                    .filter_map(|call| step_of(call))
+                    .collect();
+                let running = if awaiting {
+                    asked_steps.iter().copied().max().or_else(|| {
+                        app.last_tool_call
+                            .as_deref()
+                            .filter(|active| {
+                                crate::state::batch_parent_call(active) == Some(call_id.as_str())
+                            })
+                            .and_then(step_of)
+                    })
+                } else {
+                    app.phase
+                        .as_ref()
+                        .filter(|phase| matches!(phase.state.as_str(), "tool" | "reviewing"))
+                        .and_then(|phase| phase.call_id.as_deref())
+                        .and_then(step_of)
+                };
+                let mut push = |row: Line, opens: Option<String>| match (opens, result) {
+                    (Some(id), _) => block.push_tagged(row, HitTarget::CommandOpen(id)),
+                    (None, Some(result)) => {
+                        block.push_tagged(row, HitTarget::ToolToggle(result.id));
+                    }
+                    (None, None) => block.push(row),
+                };
+                for step in &listed[..shown] {
+                    // A shell step runs as call `<call id>:<step>`: one in
+                    // the background reads as a command row does, and
+                    // opens its output.
+                    let command = same_tool(step.tool, "bash")
+                        .then(|| {
+                            crate::background::step_command_row(
+                                app,
+                                command_states,
+                                item,
+                                call_id,
+                                step.index,
+                                result,
+                            )
+                        })
+                        .flatten();
+                    let in_background = command.as_ref().filter(|command| command.background);
+                    let (glyph, tone) = match (step.failed, status) {
+                        _ if in_background.is_some() => {
+                            let (glyph, tone) = task_state_style(
+                                in_background.map_or("", |command| command.task_state()),
+                                app.tick,
+                                theme,
+                            );
+                            (glyph.to_string(), tone)
+                        }
+                        _ if step.blocked.is_some() => ("⊘".to_owned(), theme.muted),
+                        (Some(true), _) => ("✗".to_owned(), theme.danger),
+                        (Some(false), _) | (None, Some("done")) => ("●".to_owned(), theme.muted),
+                        (None, Some(_)) => ("⊘".to_owned(), theme.muted),
+                        (None, None)
+                            if awaiting
+                                && (asked_steps.contains(&step.index)
+                                    || (asked_steps.is_empty() && running == Some(step.index))) =>
+                        {
+                            (
+                                if asks_approval { "⚠" } else { "?" }.to_owned(),
+                                theme.accent,
+                            )
+                        }
+                        (None, None) if running == Some(step.index) => {
+                            (spinner(app.tick).to_string(), theme.accent)
+                        }
+                        // Steps run in order: one before the running step
+                        // has had its turn; its outcome comes with the batch.
+                        (None, None) if running.is_some_and(|running| step.index < running) => {
+                            ("●".to_owned(), theme.muted)
+                        }
+                        (None, None) => ("○".to_owned(), theme.muted),
+                    };
+                    let target = if hands_off(step.tool) {
+                        Some(batch_task_label(arguments, step.index))
+                    } else {
+                        crate::background::command_tool_target(app, step.tool, step.parameters)
+                            .or_else(|| tool_target(app.language, step.tool, step.parameters))
+                    };
+                    let state = in_background.map(|command| {
+                        let full = format!("  {}", command.status(app.language, false));
+                        if 7 + step.tool.chars().count() + 12 + full.chars().count() > width {
+                            format!("  {}", command.status(app.language, true))
+                        } else {
+                            full
+                        }
+                    });
+                    // A refused step says so after its target, as a
+                    // call of its own does.
+                    let blocked = step.blocked.as_ref().map(|review| {
+                        let reason =
+                            crate::view::approval::review_reason_text(review, app.language);
+                        let lead = app.language.text("Stopped by Auto's reviewer");
+                        if reason.is_empty() {
+                            format!("  {lead}")
+                        } else {
+                            format!("  {lead}: {reason}")
+                        }
+                    });
+                    let budget = width
+                        .saturating_sub(
+                            7 + step.tool.chars().count()
+                                + blocked
+                                    .as_ref()
+                                    .map_or(0, |text| text.chars().count().min(60))
+                                + state.as_ref().map_or(0, |state| state.chars().count()),
+                        )
+                        .max(12);
+                    let mut spans = vec![
+                        Span::new(format!("    {glyph} "), tone),
+                        Span::new(step.tool.to_owned(), theme.text),
+                        Span::new(
+                            target.map_or_else(String::new, |target| {
+                                format!(" {}", single_line(&target, budget))
+                            }),
+                            tone,
+                        ),
+                    ];
+                    if let Some(blocked) = blocked {
+                        spans.push(Span::new(single_line(&blocked, 80), theme.muted));
+                    }
+                    if let Some(state) = state {
+                        spans.push(Span::new(state, tone));
+                    }
+                    // The step's command opens its output while it runs,
+                    // and once it is in the background.
+                    let opens = command
+                        .filter(|command| command.background || result.is_none())
+                        .map(|command| command.id);
+                    push(Line::new(spans), opens);
+                }
+                if listed.len() > shown {
+                    let more = app.language.format(
+                        "+{count} more",
+                        &[("count", &(listed.len() - shown).to_string())],
+                    );
+                    push(line(format!("    … {more}"), theme.muted), None);
+                }
+            }
+            for (index, child_call_id, task) in &batch_children {
+                let (glyph, tone) = task_state_style(&task.state, app.tick, theme);
+                let label = batch_task_label(arguments, *index);
+                let who = task.engine.as_ref().map_or_else(
+                    || "task".to_owned(),
+                    |work| single_line(&crate::escapes::spelled_out(&work.name), 32),
+                );
+                let room = width.saturating_sub(who.width() + 8).max(12);
+                let child_row = Line::new(vec![
+                    Span::new(format!("  {glyph} "), tone),
+                    Span::new(who, theme.text),
+                    Span::new(format!(" {}", single_line(&label, room)), tone),
+                ]);
+                block.push_tagged(child_row, HitTarget::TaskOpen(child_call_id.clone()));
+                block.push_tagged(
+                    delegation_detail_line(app, task, false, width),
+                    HitTarget::TaskOpen(child_call_id.clone()),
+                );
+            }
+            // What a call in the background answered is the agent's
+            // note; its output opens from the row.
+            if let Some(result) = result.filter(|_| background.is_none()) {
+                render_tool_result(app, pairs, &mut block, result, name, width);
+            }
+        }
+        ItemData::ToolResult { call_id, name, .. } if !call_id.trim().is_empty() => {
+            // Normal results are rendered beside the matching call above.
+            // Preserve malformed/orphan history rather than dropping it.
+            let has_call = pairs.call(item, call_id).is_some();
+            if !has_call {
+                render_tool_result(app, pairs, &mut block, item, name, width);
+            }
+        }
+        ItemData::Plan { markdown } => {
+            block.push(line("  plan", theme.primary));
+            block.extend(app.cached_render(item.id, width, || {
+                render_markdown(markdown, width, theme, "    ")
+            }));
+        }
+        ItemData::Review { findings } => {
+            block.push(line("  review", theme.primary));
+            for finding in findings {
+                let color = match finding.severity.as_str() {
+                    "high" | "error" | "critical" => theme.danger,
+                    "medium" | "warning" => theme.accent,
+                    _ => theme.muted,
+                };
+                let location = match (&finding.file, finding.line) {
+                    (Some(file), Some(line_number)) => format!("{file}:{line_number}  "),
+                    (Some(file), None) => format!("{file}  "),
+                    _ => String::new(),
+                };
+                block.push(line(
+                    format!(
+                        "    ● {location}{}",
+                        single_line(&finding.explanation, width.saturating_sub(12))
+                    ),
+                    color,
+                ));
+            }
+        }
+        ItemData::Compaction { summary, .. } => {
+            block.push(line(
+                format!(
+                    "  ── compacted · {}",
+                    single_line(summary, width.saturating_sub(20))
+                ),
+                theme.muted,
+            ));
+        }
+        ItemData::Handoff {
+            from_name, to_name, ..
+        } => {
+            block.push(handoff_divider(app, from_name, to_name, width));
+        }
+        ItemData::McpAction { server, action, .. } => {
+            block.push(line(
+                format!(
+                    "  ◆ {server} · {}",
+                    single_line(action, width.saturating_sub(12))
+                ),
+                theme.muted,
+            ));
+        }
+        ItemData::Question {
+            question_id,
+            prompt,
+            choices,
+            multiple,
+            custom,
+        } => {
+            // The durable item records that a question was asked, while
+            // the root-wide pending queue is authoritative for whether it
+            // still needs an answer. Hide resolved requests just like
+            // resolved permission prompts; otherwise answering only
+            // removes focus and leaves a stale checklist in the chat,
+            // including after transcript replay/reconnect.
+            if !app
+                .pending_questions
+                .iter()
+                .any(|pending| pending.question_id == *question_id)
+            {
+                return block;
+            }
+            render_question(
+                app,
+                &mut block,
+                QuestionView {
+                    id: question_id,
+                    prompt,
+                    choices,
+                    multiple: *multiple,
+                    custom: *custom,
+                },
+                width,
+            );
+        }
+        // The user's own stop is not a failure: a quiet marker.
+        ItemData::Error { message, .. } if message.trim() == "operation cancelled" => {
+            block.push(line(
+                format!("  · {}", app.language.text("interrupted")),
+                theme.muted,
+            ));
+        }
+        ItemData::Error { message, .. } => {
+            for (index, wrapped) in textwrap::wrap(message, width.saturating_sub(4).max(10))
+                .into_iter()
+                .enumerate()
+            {
+                block.push(line(
+                    format!("{}{}", if index == 0 { "  × " } else { "    " }, wrapped),
+                    theme.danger,
+                ));
+            }
+            if *stop_to_edit == Some(item.id) {
+                let hint = app.language.text("/undo to edit and resend");
+                for wrapped in textwrap::wrap(hint, width.saturating_sub(4).max(10)) {
+                    block.push(line(format!("    {wrapped}"), theme.muted));
+                }
+            }
+        }
+        ItemData::MediaOmitted {
+            names,
+            reason,
+            oldest,
+            ..
+        } => {
+            let refusal = Refusal::of(&item.data);
+            let notice = media_omitted_notice(app.language, names, refusal, *oldest);
+            for (index, wrapped) in textwrap::wrap(&notice, width.saturating_sub(4).max(10))
+                .into_iter()
+                .enumerate()
+            {
+                block.push(line(
+                    format!("{}{}", if index == 0 { "  ! " } else { "    " }, wrapped),
+                    theme.accent,
+                ));
+            }
+            if !reason.trim().is_empty() {
+                block.push(line(
+                    format!(
+                        "    {}",
+                        single_line(reason, width.saturating_sub(8).max(10))
+                    ),
+                    theme.muted,
+                ));
+            }
+        }
+        // Usage feeds the status bar totals instead of the transcript.
+        // Permission prompts live on the docked approval panel above the
+        // composer while pending; once answered, the tool call and its
+        // result already tell the story.
+        _ => {}
+    }
+    block
 }

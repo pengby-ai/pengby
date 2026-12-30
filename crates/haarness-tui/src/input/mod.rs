@@ -42,20 +42,6 @@ fn request_interrupt(
     target: InterruptTarget,
     stop_background: bool,
 ) {
-    app.phase = Some(PhaseInfo {
-        state: "stopping".into(),
-        tool: None,
-        call_id: None,
-        since: Some(chrono::Utc::now()),
-        received: Some(std::time::Instant::now()),
-    });
-    let message = if matches!(target, InterruptTarget::Session(_)) {
-        "Stopping session work…"
-    } else {
-        "Stopping task…"
-    };
-    app.notice = message.into();
-    let client = client.clone();
     // A running turn belongs to the thread on screen. Stopping it stops that
     // whole tree, as Desktop's Stop does, and asks the server to answer any
     // steering the agent had not read yet rather than drop it; commands in
@@ -64,15 +50,34 @@ fn request_interrupt(
     // only Esc Esc's explicit stop of the session's work asks for that. A
     // session stop while the main reply still runs (from a child's view) is
     // a Stop of that reply, which answers steering.
-    let thread = app.thread.id;
-    let answer_steering = !stop_background || app.root_active_turn.is_some();
+    let (chat, answer_steering, message) = match target {
+        InterruptTarget::Turn(_) => (app.thread.id, true, "Stopping task…"),
+        InterruptTarget::Session(root) => (
+            root,
+            !stop_background || app.root_active_turn.is_some(),
+            "Stopping session work…",
+        ),
+        InterruptTarget::Quit => return,
+    };
+    app.notice = message.into();
+    // Pressed again while the server still has the first: nothing to add.
+    let Some(in_flight) = app
+        .stops
+        .begin(chat, !answer_steering, std::time::Instant::now())
+    else {
+        return;
+    };
+    app.phase = Some(PhaseInfo {
+        state: "stopping".into(),
+        tool: None,
+        call_id: None,
+        since: Some(chrono::Utc::now()),
+        received: Some(std::time::Instant::now()),
+    });
+    let client = client.clone();
     tokio::spawn(async move {
-        let result = match target {
-            InterruptTarget::Turn(_) => client.interrupt_session(thread, true).await,
-            InterruptTarget::Session(root) => client.interrupt_session(root, answer_steering).await,
-            InterruptTarget::Quit => return,
-        };
-        if let Err(error) = result {
+        let _in_flight = in_flight;
+        if let Err(error) = client.interrupt_session(chat, answer_steering).await {
             tracing::warn!(%error, "interrupt request failed");
         }
     });
@@ -337,7 +342,7 @@ pub(crate) fn settling_answer(app: &App) -> Option<&crate::state::SettlingAnswer
     let typed = app
         .permission_typed
         .as_ref()
-        .is_some_and(|(typed, _, _)| typed.ends_with(settling.letter));
+        .is_some_and(|(typed, _, _)| typed.ends_with(settling.pressed));
     let head = app
         .first_pending_permission()
         .is_some_and(|pending| pending.permission_id == settling.permission_id);
@@ -459,48 +464,61 @@ fn settle_key(key: KeyEvent) -> SettleKey {
 /// that letter again once it could be read (or Enter): typed at speed, "www…"
 /// or "uuid" are words, not a folder rule or Auto. Gaps are measured between
 /// the moments the keys were typed, not handled.
+///
+/// `1` to `9` do what the letter of the chip in that place does, but never
+/// confirm: numbers double their digits ("11 tests fail"), and once an answer
+/// is staged the chips in those places are others.
 async fn permission_letter(
     app: &mut App,
     client: &ApiClient,
-    letter: char,
+    pressed: char,
     typed: std::time::Instant,
 ) -> Result<bool> {
     if let Some(settling) = settling_answer(app) {
-        // A double tap confirms; any other letter began a message.
-        if settling.letter == letter {
+        // A double tap confirms; any other key began a message.
+        if settling.pressed == pressed && !pressed.is_ascii_digit() {
             send_settling_answer(app, client).await?;
             return Ok(true);
         }
         return Ok(false);
     }
-    if let Some(staged) = app.confirm_always
-        && let Some((letters, _, at)) = &app.permission_typed
-        && letters.ends_with(staged)
-    {
-        if letter != staged || typed.saturating_duration_since(*at) < STAGED_READ_TIME {
+    let choices = PermissionChoice::available(app);
+    if let Some(staged) = app.confirm_always {
+        // An engine's chip may show a digit as its key, which then confirms
+        // as the notice says.
+        if pressed.is_ascii_digit() && pressed != staged {
             return Ok(false);
         }
-        answer_permission(app, client, letter).await?;
-        return Ok(true);
+        if let Some((letters, _, at)) = &app.permission_typed
+            && let Some(last) = letters.chars().last()
+            && PermissionChoice::pressed(&choices, last)
+                .is_some_and(|index| choices[index].key() == staged)
+        {
+            if pressed != staged || typed.saturating_duration_since(*at) < STAGED_READ_TIME {
+                return Ok(false);
+            }
+            answer_permission(app, client, staged).await?;
+            return Ok(true);
+        }
     }
     let selection = app.permission_selection;
     let remember = |app: &mut App| {
         let letters = app
             .permission_typed
             .get_or_insert_with(|| (String::new(), selection, typed));
-        letters.0.push(letter);
+        letters.0.push(pressed);
         letters.2 = typed;
     };
-    if matches!(letter, 'h' | 'l') {
+    if matches!(pressed, 'h' | 'l') {
         remember(app);
-        move_permission_selection(app, if letter == 'h' { -1 } else { 1 });
+        move_permission_selection(app, if pressed == 'h' { -1 } else { 1 });
         return Ok(true);
     }
-    let choices = PermissionChoice::available(app);
-    let Some(index) = choices.iter().position(|choice| choice.key() == letter) else {
+    let Some(index) = PermissionChoice::pressed(&choices, pressed) else {
         return Ok(false);
     };
     let choice = choices[index];
+    let letter = choice.key();
     if answers_on_one_key(app, choice) {
         remember(app);
         app.permission_selection = index;
@@ -509,6 +527,7 @@ async fn permission_letter(
                 .map(|pending| crate::state::SettlingAnswer {
                     permission_id: pending.permission_id.clone(),
                     letter,
+                    pressed,
                     typed,
                 });
         return Ok(true);

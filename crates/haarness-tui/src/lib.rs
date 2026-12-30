@@ -606,6 +606,7 @@ async fn run_with_client(
     app.refresh_engines(&client).await;
     crate::management::send_computer_words(&mut app, &client).await;
     app.hydrate_shell_commands(&client).await;
+    app.hydrate_workflow_runs(&client).await;
     app.server_commands = client.commands().await.unwrap_or_default();
     // Workflow definitions are first-class slash commands (for example,
     // `.pengby/workflows/release.ts` becomes `/release`). Hydrate the
@@ -656,6 +657,7 @@ async fn run_with_client(
     app.language = config::load_language();
     app.thinking = config::load_thinking();
     app.sidebar_open = config::load_sidebar();
+    app.active_subagents_only = config::load_active_subagents_only();
     if let Some(unread) = unread_themes.first() {
         app.notice = app.language.format(
             "Theme {file} not loaded: {reason}",
@@ -1183,6 +1185,7 @@ async fn run_with_client(
                             app.hydrate_active_turns(turns);
                         }
                         app.hydrate_shell_commands(&client).await;
+                        app.hydrate_workflow_runs(&client).await;
                         app.hydrate_questions(
                             client.pending_questions().await.unwrap_or_default(),
                         );

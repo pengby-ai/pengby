@@ -3343,5 +3343,9 @@
   "{engine} still needs a sign-in": "{engine} nadal wymaga zalogowania",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} działa jako jeden własny agent · agenci Pengby nie są tu dostępni",
   "Program": "Program",
-  "Ready on this computer": "Gotowe na tym komputerze"
+  "Ready on this computer": "Gotowe na tym komputerze",
+  "workflows": "przepływy pracy",
+  "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]": "Panel boczny pokazuje wszystkich podagentów lub tylko działających · /sidebar-agents [running|all]",
+  "Sidebar shows running subagents only": "Panel boczny pokazuje tylko działających podagentów",
+  "Sidebar shows every subagent": "Panel boczny pokazuje wszystkich podagentów"
 }

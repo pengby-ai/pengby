@@ -3343,5 +3343,9 @@
   "{engine} still needs a sign-in": "{engine} はまだサインインが必要です",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} は単独のエージェントとして動きます · ここでは Pengby のエージェントは使えません",
   "Program": "プログラム",
-  "Ready on this computer": "このコンピュータで利用可能"
+  "Ready on this computer": "このコンピュータで利用可能",
+  "workflows": "ワークフロー",
+  "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]": "サイドバーに表示するサブエージェントをすべて、または実行中のみに切り替え · /sidebar-agents [running|all]",
+  "Sidebar shows running subagents only": "サイドバーには実行中のサブエージェントのみ表示します",
+  "Sidebar shows every subagent": "サイドバーにはすべてのサブエージェントを表示します"
 }

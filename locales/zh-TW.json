@@ -3343,5 +3343,9 @@
   "{engine} still needs a sign-in": "{engine} 仍需登入",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} 本身就是一個代理程式 · 此處無法使用 Pengby 的代理程式",
   "Program": "程式",
-  "Ready on this computer": "這部電腦上可用"
+  "Ready on this computer": "這部電腦上可用",
+  "workflows": "工作流程",
+  "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]": "側邊欄顯示全部子代理程式或僅顯示執行中的 · /sidebar-agents [running|all]",
+  "Sidebar shows running subagents only": "側邊欄僅顯示執行中的子代理程式",
+  "Sidebar shows every subagent": "側邊欄顯示全部子代理程式"
 }

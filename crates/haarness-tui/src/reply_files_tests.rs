@@ -703,7 +703,7 @@ fn a_chat_with_its_own_folder_resolves_paths_there() {
     assert_eq!(file_regions(&app).len(), 1);
 }
 
-fn mouse(kind: MouseEventKind, column: usize, row: usize) -> MouseEvent {
+pub(super) fn mouse(kind: MouseEventKind, column: usize, row: usize) -> MouseEvent {
     MouseEvent {
         kind,
         column: u16::try_from(column).unwrap(),

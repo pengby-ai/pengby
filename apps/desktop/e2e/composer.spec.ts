@@ -1147,6 +1147,65 @@ test("a patch far into a large file previews its real lines, and Review lists a 
   }
 });
 
+test("a chat whose Stop is still on its way holds up no other, and can be stopped again after five seconds", async ({}, info) => {
+  const { app, page, errors, close } = await launch(info);
+  try {
+    const input = page.getByRole("textbox", { name: "Message", exact: true });
+    const stop = page.getByRole("button", { name: "Stop response", exact: true });
+    const stopped = page.locator(".turn-stopped");
+    await input.fill("!linger 60000 the first chat");
+    await input.press("Enter");
+    await expect(stop).toBeEnabled();
+    // The first Stop never comes back, as from a computer that stalled.
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: any[]) => any> })._invokeHandlers;
+      const api = handlers.get("haarness:api")!;
+      const stops: string[] = ((globalThis as any).stops = []);
+      handlers.set("haarness:api", (event, raw) => {
+        const { method, args } = raw as { method: string; args: unknown[] };
+        if (method === "interruptThreadTree" && stops.push(String(args[0])) === 1) return new Promise(() => {});
+        return api(event, raw);
+      });
+    });
+    const stops = () => app.evaluate(() => (globalThis as any).stops as string[]);
+    await stop.dblclick();
+    const pressed = Date.now();
+    await expect(stop).toBeDisabled();
+    await input.focus();
+    for (let press = 0; press < 5; press++) await page.keyboard.press("Escape");
+    expect(await stops()).toHaveLength(1);
+    await page.screenshot({ path: info.outputPath("stopping.png") });
+
+    // Another chat meanwhile: it sends, runs, and its Stop works.
+    await page.getByRole("button", { name: "New chat", exact: true }).click();
+    await input.fill("!linger 60000 the second chat");
+    await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeEnabled();
+    await input.press("Enter");
+    await expect(page.locator(".transcript")).toContainText("the second chat");
+    await expect(stop).toBeEnabled();
+    await page.screenshot({ path: info.outputPath("other-chat.png") });
+    await stop.click();
+    await expect(stopped).toHaveCount(1);
+    await expect(stop).toHaveCount(0);
+    const [first, second, ...more] = await stops();
+    expect(second).not.toBe(first);
+    expect(more).toEqual([]);
+
+    // The first chat still runs. Its Stop is offered again and gets through.
+    await page.locator(".sessions").getByRole("button", { name: /the first chat/ }).first().click();
+    await expect(page.locator(".transcript")).toContainText("the first chat");
+    await expect(stop).toBeEnabled();
+    expect(Date.now() - pressed).toBeGreaterThan(4_500);
+    await stop.click();
+    await expect(stopped).toHaveCount(1);
+    await expect(stop).toHaveCount(0);
+    expect(await stops()).toEqual([first, second, first]);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
 test("the queue's Steer now has an arrow of its own, and Remove hands the keyboard on", async ({}, info) => {
   const { page, errors, close } = await launch(info);
   try {

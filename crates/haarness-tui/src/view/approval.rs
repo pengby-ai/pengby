@@ -2003,15 +2003,19 @@ fn footer(app: &App, width: usize, staged: bool) -> Vec<Span> {
         );
         return vec![Span::new(single_line(&text, width), theme.muted).on(surface)];
     }
+    let numbers = format!("1-{}", PermissionChoice::available(app).len().min(9));
     let pairs: &[(&str, &str)] = if !app.permission_focus {
         &[("ctrl+g", "answer"), ("click", "choose")]
     } else if staged {
         &[]
-    } else if explicit {
-        // Escape answers the same as the Deny chip beside it.
-        &[("←→", "select"), ("enter", "choose"), ("esc", "deny")]
     } else {
-        &[("←→", "select"), ("enter", "choose"), ("esc", "reject")]
+        &[
+            ("←→", "select"),
+            ("enter", "choose"),
+            // Escape answers the same as the Deny chip beside it.
+            ("esc", if explicit { "deny" } else { "reject" }),
+            (&numbers, "answer"),
+        ]
     };
     let mut count = pairs.len();
     loop {

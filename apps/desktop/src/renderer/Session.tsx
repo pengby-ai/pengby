@@ -1162,16 +1162,15 @@ export function Session() {
         ? t("Queue message")
         : t("Steer message")
       : sendLabel();
-  const [stopping, setStopping] = createSignal(false);
+  const stopping = () => app.stopping(state.selected);
   const stop = async () => {
-    setStopping(true);
-    try {
+    const chat = state.selected;
+    if (!chat) return;
+    await app.stopChat(chat, async () => {
       // An interactive Stop still answers steering the agent has not read.
-      await app.api("interruptThreadTree", state.selected, { resume: true });
+      await app.api("interruptThreadTree", chat, { resume: true });
       await app.refresh();
-    } finally {
-      setStopping(false);
-    }
+    });
   };
   // File → Stop response (Cmd+. on macOS, Ctrl+. elsewhere) stops the shown
   // chat's work; with nothing running it does nothing.

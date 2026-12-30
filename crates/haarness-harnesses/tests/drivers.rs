@@ -754,6 +754,89 @@ async fn a_probe_learns_models_and_sign_in_and_leaves_nothing_running() {
     }
 }
 
+/// How often the engine was asked for each way into a session.
+fn sessions_asked(stage: &Stage) -> [usize; 3] {
+    let received = stage.received();
+    ["session/new", "session/resume", "session/load"].map(|method| {
+        received
+            .iter()
+            .filter(|message| message["method"] == method)
+            .count()
+    })
+}
+
+/// Agents keep every session they open, so looking at one again and again,
+/// from one Pengby or after a restart, must not leave another behind.
+#[tokio::test]
+async fn probing_an_agent_again_goes_back_to_its_one_session() {
+    let host = Host::with(ApprovalOutcome::AllowOnce);
+    let observer: Arc<dyn ProcessObserver> = host.clone();
+    let data = tempfile::tempdir().unwrap();
+    let file = data.path().join("probe-sessions.json");
+    for (more, returns) in [
+        (json!({}), [1, 4, 0]),
+        (json!({"env": {"FAKE_ONLY_LOADS": "1"}}), [1, 0, 4]),
+    ] {
+        let _ = std::fs::remove_file(&file);
+        let stage = Stage::set("antigravity", more);
+        let detector = Detector::keeping_sessions_in(file.clone());
+        let first = within(detector.probe(&stage.instance, &observer)).await;
+        assert_eq!(first.error, None);
+        assert!(!first.models.is_empty() && !first.modes.is_empty());
+        // Two at once take turns.
+        let (second, third) = within(async {
+            tokio::join!(
+                detector.probe(&stage.instance, &observer),
+                detector.probe(&stage.instance, &observer)
+            )
+        })
+        .await;
+        assert_eq!([&second, &third], [&first, &first]);
+        let restarted = Detector::keeping_sessions_in(file.clone());
+        for _ in 0..2 {
+            let again = within(restarted.probe(&stage.instance, &observer)).await;
+            assert_eq!(again, first);
+        }
+        assert_eq!(sessions_asked(&stage), returns);
+        let returned = stage.received().into_iter().filter(|message| {
+            message["method"] == "session/resume" || message["method"] == "session/load"
+        });
+        for message in returned {
+            assert_eq!(message["params"]["sessionId"], "new");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_probe_opens_another_session_only_when_the_last_is_of_no_use() {
+    let host = Host::with(ApprovalOutcome::AllowOnce);
+    let observer: Arc<dyn ProcessObserver> = host.clone();
+    // Deleted meanwhile, or not telling its models a second time.
+    for env in [
+        json!({"FAKE_GONE": "new"}),
+        json!({"FAKE_QUIET_RETURN": "1"}),
+    ] {
+        let stage = Stage::set("antigravity", json!({"env": env}));
+        let detector = Detector::new();
+        for _ in 0..2 {
+            let info = within(detector.probe(&stage.instance, &observer)).await;
+            assert_eq!(info.error, None, "{env}");
+            assert!(!info.models.is_empty(), "{env}");
+        }
+        assert_eq!(sessions_asked(&stage), [2, 1, 0], "{env}");
+    }
+    // Signed out since: it says so, and opens nothing.
+    let stage = Stage::new("antigravity");
+    let detector = Detector::new();
+    within(detector.probe(&stage.instance, &observer)).await;
+    let mut config = stage.instance.config.clone();
+    config.env = Some([("FAKE_SIGN_IN".to_owned(), "none".to_owned())].into());
+    let signed_out = EngineInstance::new("antigravity", config).unwrap();
+    let info = within(detector.probe(&signed_out, &observer)).await;
+    assert_eq!(info.auth_status, EngineAuthStatus::SignedOut);
+    assert_eq!(sessions_asked(&stage), [1, 1, 0]);
+}
+
 #[tokio::test]
 async fn a_probe_gives_up_on_an_engine_that_says_nothing() {
     let stage = Stage::new("codex");
@@ -1349,6 +1432,10 @@ fn acp(fake: &mut Fake) {
     let mut settings = acp_settings();
     let mut sign_in = std::env::var("FAKE_SIGN_IN").unwrap_or_default();
     let mut session = "new".to_owned();
+    // A session the agent has no more, and one that tells nothing again.
+    let gone = std::env::var("FAKE_GONE").unwrap_or_default();
+    let quiet = std::env::var("FAKE_QUIET_RETURN").is_ok();
+    let only_loads = std::env::var("FAKE_ONLY_LOADS").is_ok();
     loop {
         let message = fake.read();
         let Some(id) = message.get("id").cloned() else {
@@ -1367,10 +1454,15 @@ fn acp(fake: &mut Fake) {
                 let can = &params["clientCapabilities"];
                 assert_ne!(can["fs"]["writeTextFile"], true);
                 assert_ne!(can["terminal"], true);
+                let sessions = if only_loads {
+                    json!({"close": {}})
+                } else {
+                    json!({"resume": {}, "close": {}, "fork": {}})
+                };
                 json!({"protocolVersion": 1, "agentInfo": {"name": "engine", "version": "9.8.7"},
                     "agentCapabilities": {"loadSession": true, "promptCapabilities": {"image": true},
                         "mcpCapabilities": {"http": true},
-                        "sessionCapabilities": {"resume": {}, "close": {}, "fork": {}},
+                        "sessionCapabilities": sessions,
                         "_meta": {"antigravity": {"systemPrompt": {"append": true}}}},
                     "authMethods": [{"id": "google", "name": "Google"}]})
             }
@@ -1379,13 +1471,19 @@ fn acp(fake: &mut Fake) {
                 sign_in.clear();
                 json!({})
             }
-            "authenticate" | "session/new" if !sign_in.is_empty() => {
+            "session/resume" | "session/load" if params["sessionId"] == gone.as_str() => {
+                fake.say(&json!({"jsonrpc": "2.0", "id": id, "error":
+                    {"code": -32603, "message": "Failed to read the session"}}));
+                continue;
+            }
+            "session/resume" if quiet => json!({}),
+            "authenticate" | "session/new" | "session/resume" if !sign_in.is_empty() => {
                 fake.say(&json!({"jsonrpc": "2.0", "id": id, "error":
                     {"code": -32000, "message": "Authentication required"}}));
                 continue;
             }
             "session/new" => opened(&settings, Some("new")),
-            "session/resume" => {
+            "session/resume" | "session/load" => {
                 session = params["sessionId"].as_str().unwrap().into();
                 opened(&settings, None)
             }

@@ -3343,5 +3343,9 @@
   "{engine} still needs a sign-in": "{engine} 仍需登录",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} 自身就是一个智能体 · 此处无法使用 Pengby 的智能体",
   "Program": "程序",
-  "Ready on this computer": "这台电脑上可用"
+  "Ready on this computer": "这台电脑上可用",
+  "workflows": "工作流",
+  "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]": "侧边栏显示全部子智能体或仅显示运行中的 · /sidebar-agents [running|all]",
+  "Sidebar shows running subagents only": "侧边栏仅显示运行中的子智能体",
+  "Sidebar shows every subagent": "侧边栏显示全部子智能体"
 }

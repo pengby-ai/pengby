@@ -394,6 +394,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     command("plugin", &["plugins"], "Manage and inspect Pengby plugins"),
     command("skills", &[], "Show discovered skills"),
     command(
+        "sidebar-agents",
+        &[],
+        "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]",
+    ),
+    command(
         "tools",
         &["details"],
         "Browse/toggle tools · /tools lazy auto|always|off · /tools show|hide",
@@ -3111,6 +3116,26 @@ impl App {
                     },
                 });
             }
+            "sidebar-agents" => {
+                self.active_subagents_only = match arguments.trim() {
+                    "" => !self.active_subagents_only,
+                    "running" => true,
+                    "all" => false,
+                    _ => {
+                        self.notice = "Usage: /sidebar-agents [running|all]".into();
+                        return Ok(AppAction::Continue);
+                    }
+                };
+                crate::config::save_active_subagents_only(self.active_subagents_only);
+                self.notice = self
+                    .language
+                    .text(if self.active_subagents_only {
+                        "Sidebar shows running subagents only"
+                    } else {
+                        "Sidebar shows every subagent"
+                    })
+                    .into();
+            }
             "tools" => {
                 let words = arguments.split_whitespace().collect::<Vec<_>>();
                 match words.as_slice() {
@@ -3454,8 +3479,16 @@ impl App {
                 if self.active_turn.is_some() {
                     // `/stop` is the typed form of Esc Esc: same tree-wide
                     // stop, same answer for steering the agent had not read.
-                    client.interrupt_session(self.thread.id, true).await?;
-                    self.notice = "Interrupted".into();
+                    match self
+                        .stops
+                        .begin(self.thread.id, false, std::time::Instant::now())
+                    {
+                        Some(_in_flight) => {
+                            client.interrupt_session(self.thread.id, true).await?;
+                            self.notice = "Interrupted".into();
+                        }
+                        None => self.notice = "Stopping task…".into(),
+                    }
                 } else {
                     self.notice = "No active turn".into();
                 }
@@ -4140,6 +4173,22 @@ impl App {
         Ok(Some(run))
     }
 
+    /// `/workflows` with `id` selected, from its row in the sidebar.
+    pub(crate) async fn open_workflow_dashboard_at(
+        &mut self,
+        id: WorkflowId,
+        client: &ApiClient,
+    ) -> Result<()> {
+        self.refresh_workflow_dashboard(client).await?;
+        let value = format!("run:{id}");
+        if let Overlay::Options { entries, .. } = &self.overlay
+            && let Some(row) = entries.iter().position(|entry| entry.value == value)
+        {
+            self.selection = row;
+        }
+        Ok(())
+    }
+
     /// Resolve a workflow row from the transcript and expose its authoritative
     /// lifecycle/actions without making the user copy an ID into /workflow.
     pub async fn open_workflow_run(&mut self, id: WorkflowId, client: &ApiClient) -> Result<()> {
@@ -4428,6 +4477,9 @@ impl App {
         self.viewport_offset = 0;
         self.scroll_adjustment.set(0);
         self.last_transcript_len.set(0);
+        if self.thread.id != previous_thread {
+            self.drop_renders();
+        }
         self.mention_suggestions.clear();
         self.selection = 0;
         self.selection_range = None;
@@ -4441,10 +4493,14 @@ impl App {
         if !self.is_child_view() {
             if self.root_thread_id != previous_root {
                 self.children.clear();
+                self.workflow_runs.clear();
             }
             self.hydrate_child_links();
             // A child's view shows its conversation's commands, read already.
             self.hydrate_shell_commands(client).await;
+            if self.root_thread_id != previous_root {
+                self.hydrate_workflow_runs(client).await;
+            }
         }
         if let Ok(turns) = client.active_turns().await {
             self.hydrate_active_turns(turns);

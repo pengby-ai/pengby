@@ -24,7 +24,7 @@ import {
 export function AgentTask(props: { task: Task }) {
   const app = useApp();
   let openButton!: HTMLButtonElement;
-  const [stopping, setStopping] = createSignal(false);
+  const stopping = () => app.stopping(childId());
   const childId = () => props.task.link?.child_thread_id;
   const child = () =>
     app.state.threads.find((thread) => thread.id === childId());
@@ -99,8 +99,7 @@ export function AgentTask(props: { task: Task }) {
     if (!target || stopping()) return;
     // Keep focus in the row when the stop control disappears on completion.
     openButton.focus({ preventScroll: true });
-    setStopping(true);
-    try {
+    await app.stopChat(target.threadId, async () => {
       const current = await app.api<Turn | null>(
         "activeTurn",
         target.threadId,
@@ -111,9 +110,7 @@ export function AgentTask(props: { task: Task }) {
       )
         await app.api("interruptThreadTree", target.threadId);
       await app.refresh();
-    } finally {
-      setStopping(false);
-    }
+    });
   };
   // A foreground subagent its parent waits for can go on in the background,
   // so the reply carries on (servers with background-commands.v1).

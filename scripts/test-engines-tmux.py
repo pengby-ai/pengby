@@ -314,8 +314,11 @@ try:
     line("and once more")
     sees("Claude stand-in heard: and once more")
 
+    # While the turn runs, Ctrl+C offers to stop it instead.
+    until(lambda _: not api("GET", "/turns/active"), "the last turn never ended")
+    time.sleep(0.5)
     keys("C-c")
-    time.sleep(0.3)
+    sees("Press Ctrl+C again to quit")
     keys("C-c")
     shown = sees("left with 0")
     assert "Claude Code wants" not in shown, shown

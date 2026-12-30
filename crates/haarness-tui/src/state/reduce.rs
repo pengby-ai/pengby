@@ -449,7 +449,13 @@ impl App {
                 self.chat_changed_while_compacting(item.thread_id);
             }
         }
-        if !on_current && !in_root && !following_workflows && !global_activity {
+        // A workflow a subagent started is that subagent's own, and still part
+        // of the conversation the sidebar shows.
+        let workflow_here = event.event_type.starts_with("workflow.")
+            && event
+                .root_thread_id
+                .is_some_and(|launch| self.in_conversation(launch));
+        if !on_current && !in_root && !following_workflows && !workflow_here && !global_activity {
             return Ok(());
         }
         match event.event_type.as_str() {
@@ -1258,6 +1264,7 @@ impl App {
                 });
                 if let Some(thread_id) = event.thread_id {
                     self.live_threads.remove(&thread_id);
+                    self.stops.turn_ended(thread_id);
                     // A pause ends with its turn.
                     if self.computer_paused == Some(thread_id) {
                         self.computer_paused = None;

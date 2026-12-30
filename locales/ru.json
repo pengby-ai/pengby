@@ -3343,5 +3343,9 @@
   "{engine} still needs a sign-in": "Для {engine} всё ещё нужен вход",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} работает как один собственный агент · агенты Pengby здесь недоступны",
   "Program": "Программа",
-  "Ready on this computer": "Готовы на этом компьютере"
+  "Ready on this computer": "Готовы на этом компьютере",
+  "workflows": "рабочие процессы",
+  "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]": "Боковая панель показывает всех субагентов или только работающих · /sidebar-agents [running|all]",
+  "Sidebar shows running subagents only": "Боковая панель показывает только работающих субагентов",
+  "Sidebar shows every subagent": "Боковая панель показывает всех субагентов"
 }

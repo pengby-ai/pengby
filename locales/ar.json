@@ -3343,5 +3343,9 @@
   "{engine} still needs a sign-in": "ما زال {engine} يحتاج إلى تسجيل الدخول",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "يعمل {engine} كوكيل واحد مستقل · وكلاء Pengby غير متاحين هنا",
   "Program": "البرنامج",
-  "Ready on this computer": "جاهزة على هذا الكمبيوتر"
+  "Ready on this computer": "جاهزة على هذا الكمبيوتر",
+  "workflows": "سير العمل",
+  "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]": "يعرض الشريط الجانبي كل الوكلاء الفرعيين أو قيد التشغيل فقط · /sidebar-agents [running|all]",
+  "Sidebar shows running subagents only": "يعرض الشريط الجانبي الوكلاء الفرعيين قيد التشغيل فقط",
+  "Sidebar shows every subagent": "يعرض الشريط الجانبي كل الوكلاء الفرعيين"
 }

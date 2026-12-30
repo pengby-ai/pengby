@@ -3343,5 +3343,9 @@
   "{engine} still needs a sign-in": "{engine} için hâlâ oturum açmak gerekiyor",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} kendi başına tek bir ajan olarak çalışır · Pengby ajanları burada kullanılamaz",
   "Program": "Program",
-  "Ready on this computer": "Bu bilgisayarda hazır"
+  "Ready on this computer": "Bu bilgisayarda hazır",
+  "workflows": "iş akışları",
+  "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]": "Kenar çubuğu tüm alt ajanları ya da yalnızca çalışanları gösterir · /sidebar-agents [running|all]",
+  "Sidebar shows running subagents only": "Kenar çubuğu yalnızca çalışan alt ajanları gösteriyor",
+  "Sidebar shows every subagent": "Kenar çubuğu tüm alt ajanları gösteriyor"
 }

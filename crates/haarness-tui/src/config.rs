@@ -487,6 +487,9 @@ pub struct TuiState {
     /// Whether the sidebar docks beside the conversation; absent until
     /// Ctrl+B changes it on a terminal wide enough to dock it.
     pub sidebar: Option<bool>,
+    /// The sidebar leaves out subagents that finished; `/sidebar-agents`
+    /// changes it.
+    pub active_subagents_only: bool,
     pub last_thread: Option<String>,
     /// Legacy single-thread scroll value; read as a fallback for two release
     /// cycles after per-thread view state shipped.
@@ -884,6 +887,15 @@ pub fn load_sidebar() -> bool {
 
 pub fn save_sidebar(open: bool) {
     save_state(move |state| state.sidebar = Some(open));
+}
+
+/// Whether the sidebar lists only the subagents still at work.
+pub fn load_active_subagents_only() -> bool {
+    load_state().active_subagents_only
+}
+
+pub fn save_active_subagents_only(only: bool) {
+    save_state(move |state| state.active_subagents_only = only);
 }
 
 pub(crate) fn load_client_json<T: serde::de::DeserializeOwned + Default>(

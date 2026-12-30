@@ -1,8 +1,10 @@
 //! Client-side application state. Everything here mirrors server state or
 //! holds pure UI concerns; nothing talks to the runtime directly.
 
+pub(crate) mod cache;
 mod completion;
 mod reduce;
+pub(crate) mod stops;
 
 #[cfg(test)]
 pub use completion::COMPLETION_GRACE;
@@ -56,8 +58,9 @@ pub enum PermissionChoice {
 /// The answers of an engine's request as chips: its plain yes first (what a
 /// bare Enter picks), then the rest as the engine lists them, its plain no
 /// last. The usual letters answer the usual things, and what they do not
-/// cover takes a digit. An engine that offers no way to refuse still gets
-/// Pengby's own Reject.
+/// cover shows the number of its place, which picks it as it does any chip
+/// ([`PermissionChoice::pressed`]). An engine that offers no way to refuse
+/// still gets Pengby's own Reject.
 fn offered_choices(options: &[haarness_protocol::PermissionOptionInfo]) -> Vec<PermissionChoice> {
     use haarness_protocol::PermissionOptionKind as Kind;
     let first = |kinds: &[Kind]| {
@@ -72,24 +75,26 @@ fn offered_choices(options: &[haarness_protocol::PermissionOptionInfo]) -> Vec<P
     order
         .extend((0..options.len()).filter(|index| Some(*index) != allow && Some(*index) != reject));
     order.extend(reject);
-    let mut spare = "123456789bcdfgijkmopqstvxz".chars();
-    let mut choices: Vec<_> = order
-        .into_iter()
-        .filter_map(|index| {
-            let lasting = options[index].kind == Kind::AllowAlways;
-            let key = match Some(index) {
-                index if index == reject => 'n',
-                index if index == always => 'a',
-                index if index == allow => 'y',
-                _ => spare.next()?,
-            };
-            Some(PermissionChoice::Offered {
-                index: u8::try_from(index).ok()?,
+    // Past the ninth place there is no digit left to show.
+    let mut spare = "bcdfgijkmopqstvxz".chars();
+    let mut choices = Vec::with_capacity(order.len() + 1);
+    for index in order {
+        let lasting = options[index].kind == Kind::AllowAlways;
+        let place = u32::try_from(choices.len() + 1).unwrap_or(u32::MAX);
+        let key = match Some(index) {
+            index if index == reject => Some('n'),
+            index if index == always => Some('a'),
+            index if index == allow => Some('y'),
+            _ => char::from_digit(place, 10).or_else(|| spare.next()),
+        };
+        if let (Some(key), Ok(index)) = (key, u8::try_from(index)) {
+            choices.push(PermissionChoice::Offered {
+                index,
                 key,
                 lasting,
-            })
-        })
-        .collect();
+            });
+        }
+    }
     if reject.is_none() {
         choices.push(PermissionChoice::Reject);
     }
@@ -197,6 +202,20 @@ impl PermissionChoice {
         choices
     }
 
+    /// The place among `choices` of the chip a typed character picks: `1` to
+    /// `9` the first to the ninth, whatever its answer, and any other
+    /// character the chip that shows it as its key.
+    #[must_use]
+    pub fn pressed(choices: &[Self], character: char) -> Option<usize> {
+        match character.to_digit(10) {
+            Some(place) => usize::try_from(place)
+                .ok()?
+                .checked_sub(1)
+                .filter(|index| *index < choices.len()),
+            None => choices.iter().position(|choice| choice.key() == character),
+        }
+    }
+
     #[must_use]
     pub const fn key(self) -> char {
         match self {
@@ -275,13 +294,16 @@ pub enum NoticeLasts {
     UntilNextCommand,
 }
 
-/// A one-key answer (`y`, `n`, a Chrome card's `a`) lit on its chip and not
-/// sent yet: its letter, the request it answers, and when the letter was
-/// typed (read from the terminal).
+/// A one-key answer (`y`, `n`, a Chrome card's `a`, or the number of such a
+/// chip) lit on its chip and not sent yet: the chip's letter, what was typed
+/// for it, the request it answers, and when it was typed (read from the
+/// terminal).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlingAnswer {
     pub permission_id: String,
     pub letter: char,
+    /// The character typed: the letter itself, or the chip's number.
+    pub pressed: char,
     pub typed: std::time::Instant,
 }
 
@@ -1271,6 +1293,8 @@ pub struct App {
     /// First empty Ctrl+C arms turn/session interruption or app quit; the
     /// matching second press confirms it.
     pub ctrl_c_action: Option<(InterruptTarget, std::time::Instant)>,
+    /// Stops the server has not answered yet, by chat.
+    pub(crate) stops: stops::Stops,
     /// Effort sent with new turns: a level the model lists, `default` for the
     /// model's own default over a configured level, or None for no pick (the
     /// configured level, else the model's default); see `requested_effort`.
@@ -1306,6 +1330,9 @@ pub struct App {
     /// Whether the last frame left the sidebar off screen, so the transcript
     /// carries a one-row summary of the plan in its place.
     pub plan_inline: std::cell::Cell<bool>,
+    /// The sidebar lists only the subagents still at work, not the ones that
+    /// finished in this turn (`/sidebar-agents`; kept for the next launch).
+    pub active_subagents_only: bool,
     /// Collapsed sidebar section indices.
     pub sidebar_collapsed: std::collections::HashSet<usize>,
     /// MCP status shown in the sidebar, refreshed when it opens.
@@ -1395,21 +1422,23 @@ pub struct App {
     /// Panes drawn into the frame being built (see
     /// [`crate::view::frame::CopyPane`]).
     pub copy_panes: std::cell::RefCell<Vec<crate::view::frame::CopyPane>>,
-    /// Rendered-lines cache for expensive items (markdown, diffs); entries
-    /// are keyed by item and invalidated by width or generation changes.
-    pub render_cache: std::cell::RefCell<std::collections::HashMap<ItemId, CachedRender>>,
+    /// Rendered lines of the expensive items last drawn (markdown, diffs);
+    /// an entry is rebuilt when the width or the generation changed.
+    pub render_cache: std::cell::RefCell<cache::RecentItems<CachedRender>>,
     /// Files and lines an edit result changed, keyed by the result item.
     /// Counting means diffing its bodies, too slow to repeat every frame.
-    pub diff_stats: std::cell::RefCell<std::collections::HashMap<ItemId, (usize, u64, u64)>>,
+    pub diff_stats: std::cell::RefCell<cache::RecentItems<(usize, u64, u64)>>,
     /// Each batch result's entries as (tool, failed), keyed by the result
     /// item. Its metadata holds every step's output, too much to walk or
     /// parse every frame.
-    pub batch_results: std::cell::RefCell<std::collections::HashMap<ItemId, BatchOutcomes>>,
+    pub batch_results: std::cell::RefCell<cache::RecentItems<BatchOutcomes>>,
     /// Each tool result's output without its escape sequences, keyed by the
     /// result item; `None` where that is the stored text itself. Several
     /// parts of a row read it every frame.
-    pub shown_outputs:
-        std::cell::RefCell<std::collections::HashMap<ItemId, Option<std::rc::Rc<str>>>>,
+    pub shown_outputs: std::cell::RefCell<cache::RecentItems<Option<std::rc::Rc<str>>>>,
+    /// The rows each transcript item takes, so that a frame draws only the
+    /// items on screen.
+    pub block_heights: std::cell::RefCell<cache::BlockHeights>,
     /// Bumped when rendering inputs beyond width change (theme switches).
     pub render_generation: u64,
 }
@@ -1580,6 +1609,7 @@ impl App {
             turn_started: None,
             escape_interrupt: None,
             ctrl_c_action: None,
+            stops: stops::Stops::default(),
             reasoning_effort: None,
             management: crate::management::Management::default(),
             connect: crate::connect::ConnectFlow::default(),
@@ -1604,6 +1634,7 @@ impl App {
             expanded: std::collections::HashSet::new(),
             tool_details: false,
             sidebar_open: true,
+            active_subagents_only: false,
             sidebar_overlay: false,
             frame_width: std::cell::Cell::new(0),
             plan_inline: std::cell::Cell::new(false),
@@ -1646,10 +1677,19 @@ impl App {
             selection_range: None,
             last_frame: std::cell::RefCell::default(),
             copy_panes: std::cell::RefCell::new(Vec::new()),
-            render_cache: std::cell::RefCell::new(std::collections::HashMap::new()),
-            diff_stats: std::cell::RefCell::new(std::collections::HashMap::new()),
-            batch_results: std::cell::RefCell::new(std::collections::HashMap::new()),
-            shown_outputs: std::cell::RefCell::new(std::collections::HashMap::new()),
+            render_cache: std::cell::RefCell::new(cache::RecentItems::weighed(
+                cache::KEPT_ITEMS,
+                cache::KEPT_ROWS,
+                |entry| entry.lines.len(),
+            )),
+            diff_stats: std::cell::RefCell::new(cache::RecentItems::new(cache::KEPT_ITEMS)),
+            batch_results: std::cell::RefCell::new(cache::RecentItems::new(cache::KEPT_ITEMS)),
+            shown_outputs: std::cell::RefCell::new(cache::RecentItems::weighed(
+                cache::KEPT_ITEMS,
+                cache::KEPT_OUTPUT_BYTES,
+                |text| text.as_ref().map_or(0, |text| text.len()),
+            )),
+            block_heights: std::cell::RefCell::default(),
             render_generation: 0,
         }
     }
@@ -1712,6 +1752,53 @@ impl App {
                     || task.invoked_turn_id == latest_turn_id
             })
             .collect()
+    }
+
+    /// Whether `chat` is part of the open conversation: its main chat, or a
+    /// subagent of it at any depth.
+    pub(crate) fn in_conversation(&self, chat: ThreadId) -> bool {
+        chat == self.thread.id
+            || compute_root(&self.threads, chat) == self.root_thread_id
+            || self
+                .children
+                .values()
+                .any(|task| task.child_thread_id == chat)
+    }
+
+    /// Workflow runs of the open conversation that are not over, a paused one
+    /// included, in the order they were started.
+    pub(crate) fn active_workflows(&self) -> Vec<&WorkflowRun> {
+        let mut runs: Vec<_> = self
+            .workflow_runs
+            .iter()
+            .filter(|run| {
+                matches!(
+                    run.status,
+                    WorkflowRunStatus::Running | WorkflowRunStatus::Paused
+                ) && run
+                    .definition
+                    .launch_thread_id
+                    .or(run.thread_id)
+                    .is_some_and(|launch| self.in_conversation(launch))
+            })
+            .collect();
+        runs.sort_by_key(|run| run.time.created);
+        runs
+    }
+
+    /// Read the open conversation's workflow runs, for the sidebar: events
+    /// say only what happens to them from here on. What was known stays when
+    /// the server does not answer.
+    pub(crate) async fn hydrate_workflow_runs(&mut self, client: &crate::api::ApiClient) {
+        match client.workflow_runs_in_tree(self.root_thread_id, 50).await {
+            Ok(runs) => {
+                for run in runs {
+                    self.upsert_workflow_run(run);
+                }
+                self.refresh_open_workflow_dashboard();
+            }
+            Err(error) => tracing::debug!(%error, "workflow runs not read"),
+        }
     }
 
     pub(crate) fn child_row_for_thread(&self, child_thread_id: ThreadId) -> Option<String> {
@@ -2483,6 +2570,14 @@ impl App {
     pub fn invalidate_renders(&mut self) {
         self.render_generation += 1;
     }
+
+    /// Let go of what was worked out for the rows of a chat being left.
+    pub fn drop_renders(&mut self) {
+        self.render_cache.get_mut().clear();
+        self.diff_stats.get_mut().clear();
+        self.batch_results.get_mut().clear();
+        self.shown_outputs.get_mut().clear();
+    }
     /// Cached per-item rendering: rebuilds when the width or generation moved.
     pub fn cached_render(
         &self,
@@ -2513,7 +2608,7 @@ impl App {
         id: ItemId,
         count: impl FnOnce() -> (usize, u64, u64),
     ) -> (usize, u64, u64) {
-        *self.diff_stats.borrow_mut().entry(id).or_insert_with(count)
+        *self.diff_stats.borrow_mut().get_or_insert_with(id, count)
     }
     /// A result's output as a row shows it, worked out once: results never
     /// change after they land.
@@ -2524,8 +2619,7 @@ impl App {
     ) -> Option<std::rc::Rc<str>> {
         self.shown_outputs
             .borrow_mut()
-            .entry(id)
-            .or_insert_with(clean)
+            .get_or_insert_with(id, clean)
             .clone()
     }
     /// A batch result's entries, read once: results never change after they land.
@@ -2536,8 +2630,7 @@ impl App {
     ) -> BatchOutcomes {
         self.batch_results
             .borrow_mut()
-            .entry(id)
-            .or_insert_with(|| read().into())
+            .get_or_insert_with(id, || read().into())
             .clone()
     }
     /// Scroll the transcript; positive steps move toward older content. The

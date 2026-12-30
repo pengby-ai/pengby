@@ -1,10 +1,12 @@
-//! The right pane: live child agents, todos, MCP status, context/cost, and
+//! The right pane: live child agents, running workflows, todos, MCP status, context/cost, and
 //! recent threads — collapsible sections, visible whenever the terminal is
 //! wide enough and `ctrl+b` hasn't hidden it.
 
 use haarness_opentui::{Line, Span, attr};
+use haarness_protocol::WorkflowRunStatus;
 
-use crate::state::App;
+use crate::escapes::without_escapes;
+use crate::state::{App, workflow_status, workflow_status_marker};
 use crate::view::frame::{HitTarget, TaggedLines};
 use crate::view::home::{INSET, wordmark};
 use crate::view::span::{compact_count, line, single_line, task_state_style, title_line};
@@ -15,6 +17,7 @@ pub const SECTION_MCP: usize = 2;
 pub const SECTION_CONTEXT: usize = 3;
 pub const SECTION_RECENT: usize = 4;
 pub const SECTION_BACKGROUND: usize = 5;
+pub const SECTION_WORKFLOWS: usize = 6;
 const MAX_TODO_ROWS: usize = 10;
 
 pub fn sidebar_lines(app: &App, width: usize, height: usize) -> TaggedLines {
@@ -120,10 +123,12 @@ pub fn sidebar_lines(app: &App, width: usize, height: usize) -> TaggedLines {
     // Child agents are actionable activity. Hide the entire section when a
     // turn has no child tasks instead of spending prime sidebar space on an
     // empty roster.
-    let visible_children = app.visible_children();
-    if !visible_children.is_empty() {
+    let mut tasks = app.visible_children();
+    if app.active_subagents_only {
+        tasks.retain(|(_, task)| task.is_active());
+    }
+    if !tasks.is_empty() {
         section(app, &mut out, SECTION_TASKS, "agents", |app, out| {
-            let mut tasks = app.visible_children();
             tasks.sort_by_key(|(row, task)| task.sibling_order(row));
             for (call_id, task) in tasks {
                 let (marker, color) = task_state_style(&task.state, app.tick, theme);
@@ -178,6 +183,50 @@ pub fn sidebar_lines(app: &App, width: usize, height: usize) -> TaggedLines {
                         theme.muted,
                     ),
                     HitTarget::TaskOpen(call_id.clone()),
+                );
+            }
+        });
+    }
+
+    // Workflows this conversation started that are not over: which one, and
+    // the step it is on. A row leads to that run in the `/workflows` list.
+    let workflows = app.active_workflows();
+    if !workflows.is_empty() {
+        section(app, &mut out, SECTION_WORKFLOWS, "workflows", |app, out| {
+            for run in workflows {
+                let color = crate::view::workflow::status_color(theme, run.status);
+                let marker = if run.status == WorkflowRunStatus::Running {
+                    task_state_style("running", app.tick, theme).0.to_string()
+                } else {
+                    workflow_status_marker(run.status).to_owned()
+                };
+                let state = app.language.text(workflow_status(run.status));
+                let state = match run.phase.as_deref().map(str::trim) {
+                    Some(step) if !step.is_empty() => {
+                        format!("{} · {state}", without_escapes(step))
+                    }
+                    _ => state.to_owned(),
+                };
+                let target = HitTarget::WorkflowList(run.id);
+                out.push_tagged(
+                    Line::new(vec![
+                        Span::new(format!("  {marker} "), color),
+                        Span::new(
+                            single_line(
+                                &without_escapes(&run.workflow_name),
+                                width.saturating_sub(5),
+                            ),
+                            theme.text,
+                        ),
+                    ]),
+                    target.clone(),
+                );
+                out.push_tagged(
+                    line(
+                        format!("    {}", single_line(&state, width.saturating_sub(4))),
+                        theme.muted,
+                    ),
+                    target,
                 );
             }
         });

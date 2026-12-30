@@ -110,7 +110,7 @@ impl EngineHub {
         let hub = Self {
             settings,
             set_up: RwLock::default(),
-            detector: Detector::new(),
+            detector: Detector::keeping_sessions_in(data.join("engine-probe-sessions.json")),
             probed: Mutex::default(),
             registry: Registry::new(data),
             observer: Arc::new(Processes),

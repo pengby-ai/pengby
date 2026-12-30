@@ -38,7 +38,16 @@ shows comes from that server over REST and SSE, and quitting it never stops the 
   without a list. Up, Down and Esc treat a list whose files are on their way as open. A picked row is
   what the server said it is (a folder ends with `/`); the TUI never looks for it on its own disk.
 - `view/`: frame composition (header, transcript, sidebar, menus, approval cards, composer), drawn into
-  OpenTUI buffers. Hit regions recorded while drawing route mouse clicks.
+  OpenTUI buffers. Hit regions recorded while drawing route mouse clicks. A frame lays the whole
+  transcript out from remembered block heights and draws only the blocks on screen
+  (`view/transcript.rs`: `lay_out`, then `window`). What a block's height depends on is listed in
+  `Surroundings::height_state` and `state/cache.rs`'s `Measure`: a new thing that adds or removes
+  rows has to be added there, and the tests fail on a block drawn at another height than laid out.
+- `state/cache.rs`: what the transcript keeps between frames (rendered blocks, diff counts, batch
+  outcomes, cleaned output), each held to a number of items and a size, the least recently used
+  dropped first. Leaving a chat empties them.
+- `state/stops.rs`: the Stop requests on their way, one for each chat: pressing again sends nothing
+  until the server answered, the turn ended or five seconds passed.
 - `commands.rs`: the slash-command catalog and dispatch. `management.rs` renders the server-authored
   forms (`POST /v1/manage/{resource}`) that Desktop's settings also use, so `/providers`, `/mcp`,
   `/hooks`, `/schedules`, `/marketplace` and others share their logic with Desktop.

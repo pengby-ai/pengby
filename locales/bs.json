@@ -3343,5 +3343,9 @@
   "{engine} still needs a sign-in": "{engine} još treba prijavu",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} radi kao jedan vlastiti agent · Pengbyjevi agenti ovdje nisu dostupni",
   "Program": "Program",
-  "Ready on this computer": "Spremno na ovom računaru"
+  "Ready on this computer": "Spremno na ovom računaru",
+  "workflows": "radni tokovi",
+  "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]": "Bočna traka prikazuje sve podagente ili samo pokrenute · /sidebar-agents [running|all]",
+  "Sidebar shows running subagents only": "Bočna traka prikazuje samo pokrenute podagente",
+  "Sidebar shows every subagent": "Bočna traka prikazuje sve podagente"
 }

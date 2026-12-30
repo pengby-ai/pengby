@@ -121,6 +121,7 @@ import {
 } from "./ordering";
 import { codeLinksConnection } from "./code-links";
 import { createEngineDiscovery } from "./engine-discovery";
+import { createStops } from "./stopping";
 import {
   delegateEngines,
   directEngines,
@@ -790,6 +791,9 @@ function createApp(saved?: Preferences) {
     storage: (key, value) => window.haarness.storage(key, value),
     turn: (id, enabled) => updateEngine(id, { enabled }),
   });
+  /** Stops on their way, so one chat's never holds up another. */
+  const stops = createStops();
+  const stopKey = (thread: string) => sessionKey(state.connection?.id ?? "", thread);
   /** The engines a chat may start on. One just turned off is out at once,
    * and one turned on is in when the server has it. */
   const enabledDirectEngines = () =>
@@ -2965,6 +2969,8 @@ function createApp(saved?: Preferences) {
     const replaced = !!undone;
     if (undone) set("items", (items) => withoutUndone(items, undone, envelope.turnId!));
     reduceEvent(state, set, item as T.EventEnvelope);
+    // Nothing is left for a Stop still on its way to stop.
+    if (envelope.type === "turn.finished" && envelope.threadId) stops.ended(stopKey(envelope.threadId));
     // Goals pause, block and finish on their own; the TUI shows the message
     // in its status line, and Desktop beside the goal's chat composer.
     if (envelope.type === "goal.updated" && envelope.threadId) {
@@ -3169,6 +3175,10 @@ function createApp(saved?: Preferences) {
     askEngines,
     engineAsked: (id: string) => asking().includes(id),
     engineDiscovery,
+    /** Whether a chat's Stop is on its way: it takes no other meanwhile. */
+    stopping: (thread: string | undefined) => !!thread && stops.stopping(stopKey(thread)),
+    /** Stops a chat with `request`, once however often it is pressed. */
+    stopChat: (thread: string, request: () => Promise<unknown>) => stops.stop(stopKey(thread), request),
     probeEngine,
     updateEngine,
     addEngine,

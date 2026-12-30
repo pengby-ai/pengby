@@ -3343,5 +3343,9 @@
   "{engine} still needs a sign-in": "{engine} still needs a sign-in",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} works as one agent of its own · Pengby's agents are not available here",
   "Program": "Program",
-  "Ready on this computer": "Ready on this computer"
+  "Ready on this computer": "Ready on this computer",
+  "workflows": "workflows",
+  "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]": "Sidebar shows every subagent or only running ones · /sidebar-agents [running|all]",
+  "Sidebar shows running subagents only": "Sidebar shows running subagents only",
+  "Sidebar shows every subagent": "Sidebar shows every subagent"
 }

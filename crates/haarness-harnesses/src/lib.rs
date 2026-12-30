@@ -23,6 +23,7 @@ mod error;
 pub mod instance;
 pub mod normalize;
 pub mod policy;
+mod probe_sessions;
 pub mod registry;
 mod rpc;
 pub mod supervisor;

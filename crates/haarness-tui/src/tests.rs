@@ -24272,7 +24272,7 @@ fn a_batch_result_is_read_once_and_without_metadata_from_its_text() {
     let cache = app.batch_results.borrow();
     assert_eq!(cache.len(), 1);
     assert_eq!(
-        cache[&result_id].as_ref(),
+        cache.get(&result_id).unwrap().as_ref(),
         &[
             crate::state::BatchOutcome {
                 tool: "read".to_owned(),
@@ -24817,6 +24817,12 @@ mod reply_files_tests;
 
 #[path = "engines_tests.rs"]
 mod engines_tests;
+
+#[path = "long_session_tests.rs"]
+mod long_session_tests;
+
+#[path = "panel_tests.rs"]
+mod panel_tests;
 
 fn remote_control_text(app: &App, size: (u32, u32)) -> String {
     app.lines(size)

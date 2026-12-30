@@ -46,6 +46,7 @@ use crate::{
         canonical_tool, content_text, host_tool, input_locations, tool_title,
     },
     policy::Verdict,
+    probe_sessions::{ProbeSession, ProbeSessions},
     rpc::{Incoming, Peer},
     supervisor::{ProcessObserver, Supervised},
     turn::Turn,
@@ -1330,13 +1331,69 @@ pub fn parse_antigravity_usage(printed: &str) -> Vec<EngineQuotaWindow> {
         .collect()
 }
 
-/// Reads models, modes and sign-in from a session that is opened in an empty
-/// folder, given nothing to do, and closed again.
+/// Whether what a session answered with names models, modes or any setting.
+fn tells_settings(opened: &Value) -> bool {
+    let some = |list: &Value| list.as_array().is_some_and(|list| !list.is_empty());
+    some(&opened["configOptions"])
+        || some(&opened["models"]["availableModels"])
+        || some(&opened["modes"]["availableModes"])
+}
+
+/// Opens the session a probe reads: the one the last probe opened, where the
+/// agent can go back to it, and a new one only when there is none. An agent
+/// without that session any more (a person deleted it) refuses it, and gets
+/// a new one in its place.
+async fn open_to_look(
+    peer: &Peer,
+    instance: &EngineInstance,
+    agent: &Agent,
+    cwd: &Path,
+    sessions: &ProbeSessions,
+) -> HarnessResult<Value> {
+    let returns = agent.resume || agent.load;
+    if let Some(last) = sessions.get(instance).filter(|_| returns) {
+        let id = SessionId::new(last.session.as_str());
+        let (method, request) = if agent.resume {
+            let request = ResumeSessionRequest::new(id, cwd);
+            ("session/resume", wire(&instance.name, request)?)
+        } else {
+            let request = LoadSessionRequest::new(id, cwd);
+            ("session/load", wire(&instance.name, request)?)
+        };
+        match peer.call(method, request).await {
+            Ok(mut opened) if tells_settings(&opened) || !last.told_settings => {
+                opened["sessionId"] = json!(last.session);
+                return Ok(opened);
+            }
+            Ok(_) => {}
+            Err(HarnessError::Refused { code, message }) if code != AUTH_REQUIRED => {
+                tracing::debug!(engine = instance.id, message, "its probe session is gone");
+            }
+            // Signed out, or not answering: another session would not help.
+            Err(error) => return Err(error),
+        }
+    }
+    let request = wire(&instance.name, NewSessionRequest::new(cwd))?;
+    let opened = peer.call("session/new", request).await?;
+    if let Some(id) = opened["sessionId"].as_str().filter(|_| returns) {
+        let session = ProbeSession {
+            session: id.to_owned(),
+            told_settings: tells_settings(&opened),
+        };
+        sessions.set(instance, session);
+    }
+    Ok(opened)
+}
+
+/// Reads models, modes and sign-in from a session in an empty folder that is
+/// given nothing to do and closed again. Every probe of an engine uses the
+/// same one ([`open_to_look`]).
 pub(crate) async fn probe(
     instance: &EngineInstance,
     program: &Path,
     cwd: &Path,
     observer: Arc<dyn ProcessObserver>,
+    sessions: &ProbeSessions,
 ) -> HarnessResult<Probed> {
     struct Quiet(Arc<Peer>);
     impl Incoming for Quiet {
@@ -1346,14 +1403,15 @@ pub(crate) async fn probe(
         }
         fn closed(self: Arc<Self>) {}
     }
+    let turn = sessions.turn(instance);
+    let _turn = turn.lock().await;
     let launch = instance.launch(program.to_path_buf(), cwd, [])?;
     let (process, messages) = Supervised::spawn(&launch, observer)?;
     let peer = Peer::new(process, true);
     let quiet = Arc::new(Quiet(peer.clone()));
     peer.listen(messages, &quiet);
     let agent = initialize(&peer, START_LIMIT).await?;
-    let request = wire(&instance.name, NewSessionRequest::new(cwd))?;
-    let opened = peer.call("session/new", request).await;
+    let opened = open_to_look(&peer, instance, &agent, cwd, sessions).await;
     let (status, opened) = match opened {
         Ok(opened) => (EngineAuthStatus::Authenticated, opened),
         Err(HarnessError::Refused {

@@ -31,6 +31,13 @@ needs `--allow-unverified`. An entry that npm or Python packages provide is not
 checked this way: `verified` is `false` for it, and `npx` or `uvx` fetches it when the engine
 starts.
 
+Some engines (Antigravity among them) name their models and modes only inside a session. Pengby
+opens one to look, remembers it for that engine and `configDir` in `engine-probe-sessions.json` in
+the server's data folder, and goes back to it for every later look, so checking an engine never
+fills its own history with empty conversations. A new one is opened only when the engine no longer
+has the last or no longer says what it can do on going back to it, or cannot go back to a session
+at all.
+
 `engines` in the **global** `pengby.json` holds the same settings:
 
 ```jsonc

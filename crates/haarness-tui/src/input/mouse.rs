@@ -223,6 +223,9 @@ async fn click(app: &mut App, row: usize, column: usize, client: &ApiClient) -> 
         HitTarget::WorkflowOpen(run_id) => {
             app.open_workflow_run(run_id, client).await?;
         }
+        HitTarget::WorkflowList(run_id) => {
+            app.open_workflow_dashboard_at(run_id, client).await?;
+        }
         HitTarget::CommandOpen(id) => app.open_command_output(&id, Some(client)),
         HitTarget::ChildParent => {
             app.leave_child(client).await?;
