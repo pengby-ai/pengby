@@ -210,6 +210,7 @@ fn skill_files(root: &Path, depth: usize) -> Vec<PathBuf> {
     };
     let mut paths = entries
         .flatten()
+        .filter(|entry| !haarness_protocol::macos_clutter(&entry.file_name()))
         .map(|entry| entry.path())
         .collect::<Vec<_>>();
     paths.sort();
@@ -228,6 +229,24 @@ fn skill_files(root: &Path, depth: usize) -> Vec<PathBuf> {
 mod tests {
     use super::FilesystemSkillRegistry;
     use haarness_core::SkillRegistry;
+
+    #[test]
+    fn what_macos_leaves_beside_a_skill_is_no_skill() {
+        let root =
+            std::env::temp_dir().join(format!("haarness-skill-clutter-{}", uuid::Uuid::now_v7()));
+        for folder in ["demo", "__MACOSX/demo", "._demo"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            std::fs::write(
+                root.join(folder).join("SKILL.md"),
+                "---\nname: demo\n---\nx",
+            )
+            .unwrap();
+        }
+        std::fs::write(root.join("demo/._SKILL.md"), b"\0\x05\x16\x07").unwrap();
+        std::fs::write(root.join(".DS_Store"), b"\0").unwrap();
+        assert_eq!(super::skill_files(&root, 0), [root.join("demo/SKILL.md")]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[tokio::test]
     async fn recursively_discovers_and_prefers_the_nearest_root() {

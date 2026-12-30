@@ -164,7 +164,7 @@ pengby worktree open review-fix
 # destructive operations require an explicit acknowledgement; dirty files
 # need the additional discard flags shown by `--help`
 pengby worktree reset review-fix --confirm
-pengby worktree remove review-fix --confirm --delete-branch
+pengby worktree remove review-fix --confirm --delete-branch  # keeps a branch with commits no other branch has; --force-delete-branch does not
 pengby mcp ls
 pengby mcp add files --command my-mcp-server --arg=--root --arg=. --env TOKEN='${TOKEN}'
 pengby mcp add remote --url https://example.test/mcp --header 'Authorization=Bearer ${TOKEN}'
@@ -759,6 +759,8 @@ enabled = true               # false disables every language server
 builtins = true
 diagnostic_timeout_ms = 2000
 request_timeout_ms = 10000
+max_memory_mb = 2048         # all running servers together, with what they start; 0 sets no limit
+                             # (maxMemoryMb in pengby.json, and in Desktop's Settings → Tools)
 
 # Disable one built-in without disabling the rest.
 [lsp.servers.rust]

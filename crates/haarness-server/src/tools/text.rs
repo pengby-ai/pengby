@@ -466,7 +466,9 @@ fn unreadable_handle(error: io::Error) -> io::Error {
 
 /// A file's bytes, as `tokio::fs::read` gives them, but checked on the open
 /// file (see [`open_regular`]).
+/// A file a cloud drive keeps elsewhere is waited for only so long.
 pub(super) async fn read_regular(path: &Path) -> io::Result<Vec<u8>> {
+    super::cloud::arrived(path).await?;
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || {
         let (mut file, length) = open_regular(&path, std::fs::OpenOptions::new().read(true))?;

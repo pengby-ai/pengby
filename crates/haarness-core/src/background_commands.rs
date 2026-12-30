@@ -1145,10 +1145,12 @@ impl CommandEntry {
         })
     }
 
-    /// The end of its output, at most `lines` lines and `bytes` bytes.
+    /// The end of its output, at most `lines` lines and `bytes` bytes, its
+    /// credentials hidden: it goes into messages the chat keeps.
     pub(crate) fn tail_text(&self, lines: usize, bytes: usize) -> (String, bool) {
         let (tail, cut) = self.process.output.tail(bytes);
         let text = String::from_utf8_lossy(&tail);
+        let text = crate::redact::output::credentials(&text);
         let all = text.lines().collect::<Vec<_>>();
         let kept = all.len().saturating_sub(lines);
         (all[kept..].join("\n"), cut || kept > 0)
@@ -1636,6 +1638,7 @@ pub fn output_reference(output: &CommandOutput) -> String {
     }
     let (tail, _) = output.tail(NOTICE_BYTES);
     let text = String::from_utf8_lossy(&tail);
+    let text = crate::redact::output::credentials(&text);
     let lines = text.lines().collect::<Vec<_>>();
     let end = lines[lines.len().saturating_sub(NOTICE_LINES)..].join("\n");
     let why = output

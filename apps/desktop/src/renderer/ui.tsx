@@ -57,6 +57,11 @@ export interface Field {
   options?: string[] | (() => string[]);
   required?: boolean;
   readonly?: boolean;
+  /** Whether a checkbox starts ticked. The form's value holds a ticked one
+   * as "on" and leaves any other out. */
+  checked?: boolean;
+  /** What the choice means, under a checkbox's label. */
+  note?: string;
 }
 /** One line of a dialog's list: shown as written (a path, an id), with an
  * optional short tag that is already translated. */
@@ -187,9 +192,11 @@ export function Forms() {
         };
         onMount(() => {
           dialog.showModal();
-          // A confirmation has no field: start on Cancel, so Enter never
-          // removes or deletes anything by accident.
-          focusFirstField(dialog, dialog.querySelector<HTMLElement>("footer button"));
+          // A confirmation has no field, or only boxes to tick: start on
+          // Cancel, so Enter never removes or deletes anything by accident.
+          const cancel = dialog.querySelector<HTMLElement>("footer button");
+          if (current.fields.every((field) => field.type === "checkbox")) cancel?.focus();
+          else focusFirstField(dialog, cancel);
         });
         return (
           <dialog
@@ -249,6 +256,16 @@ export function Forms() {
                 {(field) => {
                   const choices = () =>
                     (typeof field.options === "function" ? field.options() : field.options) ?? [];
+                  if (field.type === "checkbox")
+                    return (
+                      <label class="field field-check">
+                        <input name={field.name} type="checkbox" checked={field.checked} />
+                        <span>
+                          {t(field.label)}
+                          <Show when={field.note}>{(note) => <small>{t(note())}</small>}</Show>
+                        </span>
+                      </label>
+                    );
                   return (
                   <label class="field">
                     <span>{t(field.label)}</span>

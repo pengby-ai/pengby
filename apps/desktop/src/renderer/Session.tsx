@@ -3694,7 +3694,7 @@ function Timestamp(props: { value: string }) {
     </time>
   );
 }
-/** What the person reads when a provider refused images that later requests leave out. */
+/** What the person reads when a provider refused images or PDFs that later requests leave out. */
 function mediaOmittedNotice(data: Extract<T.ItemData, { type: "media_omitted" }>) {
   const names = data.names;
   const list = names.join(", ");
@@ -3717,6 +3717,10 @@ function mediaOmittedNotice(data: Extract<T.ItemData, { type: "media_omitted" }>
         : t("The request had too many images for the provider, so the newest images, {names}, are left out of this chat from now on.", { names: list });
   if (!data.guessed)
     return t("The provider refused {name}, so it is left out of this chat from now on.", { name: list });
+  if (data.pdf)
+    return one
+      ? t("The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.", { name: list })
+      : t("The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.", { names: list });
   return one
     ? t("The provider refused an image without saying which, so the newest one, {name}, is left out of this chat from now on.", { name: list })
     : t("The provider refused an image without saying which, so the newest ones, {names}, are left out of this chat from now on.", { names: list });

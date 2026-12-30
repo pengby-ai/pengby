@@ -412,6 +412,235 @@ async fn capacity_reaps_idle_clients_but_preserves_inflight_requests() {
     service.shutdown().await;
 }
 
+/// A server for files ending in `extension` that keeps `mib` MB in memory.
+fn holding(extension: &str, mib: u32) -> LspServerConfig {
+    let mut holding = server(&[extension]);
+    holding
+        .environment
+        .insert("HOLD_MB".into(), mib.to_string());
+    holding
+}
+
+/// Two servers, `first` and `second`, each for its own kind of file.
+fn two_servers(
+    workspace: &Workspace,
+    max_memory_mb: Option<u64>,
+    watch_interval_ms: u64,
+    first: LspServerConfig,
+    second: LspServerConfig,
+) -> Arc<LanguageService> {
+    for name in ["a.first", "b.second"] {
+        std::fs::write(workspace.0.join(name), "hello").unwrap();
+    }
+    Arc::new(LanguageService::new(
+        workspace.0.clone(),
+        LspConfig {
+            builtins: false,
+            max_memory_mb,
+            watch_interval_ms,
+            servers: BTreeMap::from([("first".into(), first), ("second".into(), second)]),
+            ..LspConfig::default()
+        },
+        FormatterConfig::default(),
+    ))
+}
+
+async fn hover(service: &LanguageService, workspace: &Workspace, name: &str) -> Result<(), String> {
+    service
+        .query(
+            Operation::Hover,
+            &workspace.0.join(name),
+            &workspace.0,
+            0,
+            0,
+            None,
+            &CancellationToken::new(),
+        )
+        .await
+        .map(|_| ())
+}
+
+async fn statuses(service: &LanguageService) -> Vec<String> {
+    let listed = service.status().await;
+    listed.into_iter().map(|one| one.status).collect()
+}
+
+/// Waits until the servers' statuses are `wanted`.
+async fn until(service: &LanguageService, wanted: &[&str]) {
+    let reached = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        while statuses(service).await != wanted {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(
+        reached.is_ok(),
+        "{:?}, not {wanted:?}",
+        statuses(service).await
+    );
+}
+
+#[tokio::test]
+async fn servers_over_the_memory_limit_stop_longest_unused_first_and_come_back() {
+    let workspace = Workspace::new();
+    // Either fits by itself; both together do not.
+    let service = two_servers(
+        &workspace,
+        Some(220),
+        100,
+        holding(".first", 150),
+        holding(".second", 150),
+    );
+    hover(&service, &workspace, "a.first").await.unwrap();
+    hover(&service, &workspace, "b.second").await.unwrap();
+    until(&service, &["idle", "running"]).await;
+    hover(&service, &workspace, "a.first").await.unwrap();
+    until(&service, &["running", "idle"]).await;
+    // Within the limit nothing more stops.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(statuses(&service).await, ["running", "idle"]);
+    service.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_idle_server_over_the_limit_makes_room_before_another_starts() {
+    let workspace = Workspace::new();
+    // Looked at once a minute: only the start of the second server can stop
+    // the first within this test.
+    let service = two_servers(
+        &workspace,
+        Some(100),
+        60_000,
+        holding(".first", 150),
+        server(&[".second"]),
+    );
+    hover(&service, &workspace, "a.first").await.unwrap();
+    assert_eq!(statuses(&service).await, ["running", "idle"]);
+    hover(&service, &workspace, "b.second").await.unwrap();
+    assert_eq!(statuses(&service).await, ["idle", "running"]);
+    service.shutdown().await;
+}
+
+#[tokio::test]
+async fn no_memory_limit_lets_every_server_run() {
+    let workspace = Workspace::new();
+    let service = two_servers(
+        &workspace,
+        Some(0),
+        20,
+        holding(".first", 60),
+        holding(".second", 60),
+    );
+    hover(&service, &workspace, "a.first").await.unwrap();
+    hover(&service, &workspace, "b.second").await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(statuses(&service).await, ["running", "running"]);
+    service.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_server_at_work_is_never_stopped_for_memory_and_holds_back_another() {
+    let workspace = Workspace::new();
+    let mut busy = holding(".first", 150);
+    busy.environment
+        .insert("REQUEST_DELAY".into(), "1.5".into());
+    let service = two_servers(&workspace, Some(100), 20, busy, server(&[".second"]));
+    let answer = {
+        let service = service.clone();
+        let file = workspace.0.join("a.first");
+        let root = workspace.0.clone();
+        tokio::spawn(async move {
+            service
+                .query(
+                    Operation::Hover,
+                    &file,
+                    &root,
+                    0,
+                    0,
+                    None,
+                    &CancellationToken::new(),
+                )
+                .await
+        })
+    };
+    until(&service, &["running", "idle"]).await;
+    let refused = hover(&service, &workspace, "b.second").await.unwrap_err();
+    assert!(refused.contains("100 MB limit"), "{refused}");
+    answer.await.unwrap().expect("the answer still arrives");
+    // Done, it is one more idle server over the limit.
+    until(&service, &["idle", "idle"]).await;
+    hover(&service, &workspace, "b.second").await.unwrap();
+    service.shutdown().await;
+}
+
+/// A server that dies while a process it started keeps its output open looks
+/// alive to anyone who only reads that output.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_dead_server_fails_its_call_at_once_and_the_next_call_starts_it_again() {
+    let workspace = Workspace::new();
+    let note = workspace.0.join("orphan");
+    let mut dying = server(&[".first"]);
+    dying.request_timeout_ms = Some(60_000);
+    dying.environment.extend([
+        ("CRASH_ON".into(), "textDocument/hover".into()),
+        ("CRASH_NOTE".into(), note.display().to_string()),
+    ]);
+    let service = two_servers(&workspace, None, 60_000, dying, server(&[".second"]));
+    let started = std::time::Instant::now();
+    let error = hover(&service, &workspace, "a.first").await.unwrap_err();
+    assert!(error.contains("stopped (exit status: 3)"), "{error}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "waited on a dead server"
+    );
+    // Out of the way at once, with why, though no one asked for it again.
+    until(&service, &["error", "idle"]).await;
+    let ended = service.status().await[0].error.clone().unwrap();
+    assert!(ended.contains("exit status: 3"), "{ended}");
+    // What it left running went with it.
+    let orphan: u32 = std::fs::read_to_string(&note).unwrap().parse().unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !haarness_core::process_groups::process_ended(orphan) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the process a dead server left still runs");
+    hover(&service, &workspace, "a.first").await.unwrap();
+    assert_eq!(statuses(&service).await, ["running", "idle"]);
+    assert_eq!(service.status().await[0].error, None);
+    service.shutdown().await;
+}
+
+/// The same while an edit waits for diagnostics, which no request times out.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_edit_never_waits_for_the_diagnostics_of_a_dead_server() {
+    let workspace = Workspace::new();
+    let mut dying = server(&[".first"]);
+    dying.diagnostic_timeout_ms = Some(60_000);
+    dying.environment.extend([
+        ("CRASH_ON".into(), "textDocument/didOpen".into()),
+        (
+            "CRASH_NOTE".into(),
+            workspace.0.join("orphan").display().to_string(),
+        ),
+    ]);
+    let service = two_servers(&workspace, None, 60_000, dying, server(&[".second"]));
+    let file = workspace.0.join("a.first");
+    std::fs::write(&file, "BROKEN").unwrap();
+    let edit = || service.process_file(file.clone(), &workspace.0, CancellationToken::new());
+    let report = tokio::time::timeout(std::time::Duration::from_secs(20), edit())
+        .await
+        .expect("the edit waited on a dead server");
+    assert!(report.diagnostics.is_empty());
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    // The next edit is diagnosed by a new one.
+    assert_eq!(edit().await.diagnostics.len(), 1);
+    service.shutdown().await;
+}
+
 /// Language servers and formatters do not inherit what no process the server
 /// starts may (`haarness_core::private_env_names`): the server's credentials,
 /// the OpenTelemetry settings (a collector key) and a chat id that a server

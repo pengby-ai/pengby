@@ -1167,6 +1167,19 @@ pub trait ToolRegistry: Send + Sync {
     fn starting(&self) -> Option<futures::future::BoxFuture<'static, ()>> {
         None
     }
+    /// The nested instruction files that apply to `files` of `workspace`, as
+    /// a `read` of each would attach them, without those in `seen` (which
+    /// takes the ones found) and those `rules` deny reading. It reads the
+    /// disk. The default finds none.
+    fn instructions_for(
+        &self,
+        _files: &[PathBuf],
+        _workspace: &Path,
+        _seen: &mut std::collections::HashSet<PathBuf>,
+        _rules: &crate::PermissionEngine,
+    ) -> Vec<crate::instructions::NestedInstruction> {
+        Vec::new()
+    }
 
     /// Exact registrations win. Repair only unambiguous capitalization or the
     /// known function namespace; never guess spellings or choose by permission.

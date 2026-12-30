@@ -3343,5 +3343,22 @@
   "{engine} still needs a sign-in": "ما زال {engine} يحتاج إلى تسجيل الدخول",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "يعمل {engine} كوكيل واحد مستقل · وكلاء Pengby غير متاحين هنا",
   "Program": "البرنامج",
-  "Ready on this computer": "جاهزة على هذا الكمبيوتر"
+  "Ready on this computer": "جاهزة على هذا الكمبيوتر",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "رفض الموفر ملف PDF دون أن يحدد أيها، لذا سيُستبعد أحدث ملف، {name}، من هذه المحادثة من الآن فصاعدًا.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "رفض الموفر ملف PDF دون أن يحدد أيها، لذا ستُستبعد أحدث الملفات، {names}، من هذه المحادثة من الآن فصاعدًا.",
+  "Language server memory": "ذاكرة خوادم اللغات",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "أقصى ذاكرة يمكن أن تستخدمها خوادم اللغات في المشروع معًا. عند تجاوزها يوقف Pengby الخوادم التي لم تُستخدم منذ أطول مدة، ويشغّلها من جديد عند الحاجة إليها.",
+  "No limit": "بلا حد",
+  "Default ({value})": "الافتراضي ({value})",
+  "This project has its own limit, {value}, set in {file}.": "لهذا المشروع حد خاص به، {value}، محدد في {file}.",
+  "Also delete branch “{name}”": "احذف الفرع “{name}” أيضًا",
+  "Every commit on it is on another branch too.": "كل عمليات الإيداع فيه موجودة على فرع آخر أيضًا.",
+  "Not merged: 1 commit is only on this branch.": "غير مدمج: توجد عملية إيداع واحدة على هذا الفرع فقط.",
+  "Not merged: {count} commits are only on this branch.": "غير مدمج: عدد عمليات الإيداع الموجودة على هذا الفرع فقط: {count}.",
+  "Delete the unmerged branch too?": "هل تريد حذف الفرع غير المدمج أيضًا؟",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "توجد عملية إيداع واحدة على “{name}” فقط، وستُفقد عند حذف الفرع.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "عدد عمليات الإيداع الموجودة على “{name}” فقط: {count}، وستُفقد عند حذف الفرع.",
+  "Remove both": "إزالة كليهما",
+  "Worktree removed. Branch “{name}” was kept.": "تمت إزالة شجرة العمل. تم الاحتفاظ بالفرع “{name}”.",
+  "Worktree and branch “{name}” removed.": "تمت إزالة شجرة العمل والفرع “{name}”."
 }

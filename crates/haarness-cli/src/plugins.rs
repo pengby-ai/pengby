@@ -276,7 +276,11 @@ fn local_plugin_directories(root: &Path, depth: usize) -> Vec<PathBuf> {
         return Vec::new();
     };
     let mut values = Vec::new();
-    for path in entries.flatten().map(|entry| entry.path()) {
+    for entry in entries.flatten() {
+        if haarness_protocol::macos_clutter(&entry.file_name()) {
+            continue;
+        }
+        let path = entry.path();
         if path.join(".claude-plugin/plugin.json").is_file() {
             values.push(path);
         } else if path.is_dir() {

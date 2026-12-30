@@ -183,7 +183,11 @@ pub fn sources(paths: &Paths, workspace: &Path, trust: bool) -> Result<Config> {
             continue;
         }
         for entry in std::fs::read_dir(root)? {
-            let path = entry?.path();
+            let entry = entry?;
+            if haarness_protocol::macos_clutter(&entry.file_name()) {
+                continue;
+            }
+            let path = entry.path();
             if path.is_file()
                 && matches!(
                     path.extension().and_then(|ext| ext.to_str()),

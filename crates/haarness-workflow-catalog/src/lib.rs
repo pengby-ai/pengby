@@ -511,6 +511,9 @@ fn candidates(root: &WorkflowRoot, invalid: &mut Vec<WorkflowInvalidDefinition>)
     };
     let mut files = Vec::new();
     for entry in entries.flatten() {
+        if haarness_protocol::macos_clutter(&entry.file_name()) {
+            continue;
+        }
         let path = entry.path();
         if !matches!(
             path.extension().and_then(|value| value.to_str()),
@@ -1240,6 +1243,20 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn the_twin_macos_writes_beside_a_workflow_is_not_offered_as_one() {
+        let folder = TempDir::new("clutter");
+        fs::write(folder.0.join("ship.ts"), "export default {};\n").unwrap();
+        fs::write(folder.0.join("._ship.ts"), b"\0\x05\x16\x07").unwrap();
+        fs::write(folder.0.join(".DS_Store"), b"\0").unwrap();
+        let root = WorkflowRoot::project(&folder.0, false);
+        let mut invalid = Vec::new();
+        let files = super::candidates(&root, &mut invalid);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert!(files[0].ends_with("ship.ts"));
+        assert!(invalid.is_empty());
     }
 
     #[test]

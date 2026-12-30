@@ -99,6 +99,10 @@ class Api(Transport):
         """DELETE /v1/workspaces/{reference}."""
         return cast("T.WorkspaceOperationResponse", self.request('DELETE', f'/v1/workspaces/{self.segment(reference)}', body=body, binary_body=False, binary_response=False, options=options))
 
+    def workspace_branch(self, reference: str, *, options: RequestOptions | None = None) -> T.WorkspaceBranchResponse:
+        """GET /v1/workspaces/{reference}/branch."""
+        return cast("T.WorkspaceBranchResponse", self.request('GET', f'/v1/workspaces/{self.segment(reference)}/branch', binary_body=False, binary_response=False, options=options))
+
     def open_workspace(self, reference: str, *, options: RequestOptions | None = None) -> T.WorkspaceOperationResponse:
         """POST /v1/workspaces/{reference}/open."""
         return cast("T.WorkspaceOperationResponse", self.request('POST', f'/v1/workspaces/{self.segment(reference)}/open', binary_body=False, binary_response=False, options=options))
@@ -667,6 +671,10 @@ class AsyncApi(AsyncTransport):
     async def remove_workspace(self, reference: str, body: T.WorkspaceRemoveRequest, *, options: RequestOptions | None = None) -> T.WorkspaceOperationResponse:
         """DELETE /v1/workspaces/{reference}."""
         return cast("T.WorkspaceOperationResponse", await self.request('DELETE', f'/v1/workspaces/{self.segment(reference)}', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def workspace_branch(self, reference: str, *, options: RequestOptions | None = None) -> T.WorkspaceBranchResponse:
+        """GET /v1/workspaces/{reference}/branch."""
+        return cast("T.WorkspaceBranchResponse", await self.request('GET', f'/v1/workspaces/{self.segment(reference)}/branch', binary_body=False, binary_response=False, options=options))
 
     async def open_workspace(self, reference: str, *, options: RequestOptions | None = None) -> T.WorkspaceOperationResponse:
         """POST /v1/workspaces/{reference}/open."""

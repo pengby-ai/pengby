@@ -211,3 +211,122 @@ async fn a_symlinked_or_differently_cased_instruction_file_is_attached_once() {
         assert!(reads(&runtime, thread, "cased/b.txt").await.is_empty());
     }
 }
+
+/// The hidden messages stored with the chat's latest turn.
+async fn told(runtime: &AgentRuntime, thread: ThreadId) -> Vec<String> {
+    let items = runtime.items(thread, None).await.unwrap();
+    let latest = items.iter().rev().find_map(|item| item.turn_id);
+    items
+        .iter()
+        .filter(|item| item.turn_id == latest)
+        .filter_map(|item| match &item.data {
+            ItemData::UserMessage {
+                text,
+                synthetic: true,
+                ..
+            } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_message_that_names_a_file_brings_its_folders_instructions_once() {
+    let fixture = Fixture::new();
+    let runtime = runtime(&fixture);
+    let thread = echo_thread(&runtime).await.id;
+    let rules = fixture.workspace().join("sub/AGENTS.md");
+    let rules_told = |told: &[String]| {
+        told.iter()
+            .filter(|text| {
+                text.contains("SUB_FOLDER_RULES") && text.contains(&rules.display().to_string())
+            })
+            .count()
+    };
+
+    turn(&runtime, thread, "Mail me@sub/a.txt about `@sub/a.txt`").await;
+    assert_eq!(rules_told(&told(&runtime, thread).await), 0);
+    turn(&runtime, thread, "Look at @sub/a.txt:1-2 and @missing.txt").await;
+    assert_eq!(rules_told(&told(&runtime, thread).await), 1);
+    // The model has them: neither another mention nor a read adds them.
+    turn(&runtime, thread, "And @sub/b.txt?").await;
+    assert_eq!(rules_told(&told(&runtime, thread).await), 0);
+    assert!(reads(&runtime, thread, "sub/a.txt").await.is_empty());
+    // A summary took them away: the next message that names the folder's
+    // files, here in a block a client added, brings them back.
+    turn(&runtime, thread, "Something else").await;
+    compact(&runtime, thread).await;
+    turn(
+        &runtime,
+        thread,
+        "Explain\n\n<details>\n<summary>File context: sub/b.txt (snapshot)</summary>\n\n```\nbeta\n```\n\n</details>",
+    )
+    .await;
+    assert_eq!(rules_told(&told(&runtime, thread).await), 1);
+    // And after a read brought them, a mention adds nothing.
+    let other = echo_thread(&runtime).await.id;
+    assert_eq!(reads(&runtime, other, "sub/a.txt").await.len(), 1);
+    turn(&runtime, other, "Now @sub").await;
+    assert_eq!(rules_told(&told(&runtime, other).await), 0);
+}
+
+#[tokio::test]
+async fn a_new_turn_names_the_to_dos_an_earlier_one_left_open() {
+    let fixture = Fixture::new();
+    let runtime = runtime(&fixture);
+    let thread = echo_thread(&runtime).await.id;
+    let list = |status: &str| {
+        format!(
+            "!tool todowrite {}",
+            json!({"todos": [
+                {"content": "Write the parser", "status": "completed", "priority": "high"},
+                {"content": "Test the parser", "status": status, "priority": "high"},
+            ]})
+        )
+    };
+    turn(&runtime, thread, &list("in_progress")).await;
+    assert!(told(&runtime, thread).await.is_empty());
+    for _ in 0..2 {
+        turn(&runtime, thread, "What is the time?").await;
+        let told = told(&runtime, thread).await;
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("- [in progress] Test the parser"));
+        assert!(!told[0].contains("Write the parser"), "{}", told[0]);
+    }
+}
+
+#[tokio::test]
+async fn a_credential_a_tool_prints_reaches_neither_the_chat_nor_the_model() {
+    let fixture = Fixture::new();
+    let workspace = fixture.workspace();
+    // Put together here, so that no scanner takes this file for a leak.
+    let key = ["ghp", "_", "x7Kd92LmQp4RtYvBn81ZsWcEf60HgJuAaTi3"].concat();
+    let hash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    std::fs::write(
+        workspace.join("notes.txt"),
+        format!("GITHUB_TOKEN={key}\nsha256 {hash}\n"),
+    )
+    .unwrap();
+    let provider = Capturing::default();
+    let requests = Arc::clone(&provider.requests);
+    let runtime = AgentRuntime::with_config(
+        Arc::new(SqliteStore::in_memory().unwrap()),
+        Arc::new(StaticProviderRegistry::new(vec![
+            Arc::new(provider) as Arc<dyn ModelProvider>
+        ])),
+        Arc::new(NativeToolRegistry::new(workspace.clone())),
+        EventBus::new(2048),
+        workspace,
+        String::new(),
+        RuntimeConfig::default(),
+    );
+    let thread = echo_thread(&runtime).await.id;
+    turn(&runtime, thread, r#"!tool read {"path":"notes.txt"}"#).await;
+    let stored = json!(runtime.items(thread, None).await.unwrap()).to_string();
+    let sent = format!("{:?}", requests.lock().unwrap());
+    for seen in [&stored, &sent] {
+        assert!(!seen.contains(&key), "{seen}");
+        assert!(seen.contains("GITHUB_TOKEN=[credential hidden by Pengby]"));
+        assert!(seen.contains(hash), "a hash is no credential: {seen}");
+    }
+}

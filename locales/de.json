@@ -3343,5 +3343,22 @@
   "{engine} still needs a sign-in": "{engine} braucht noch eine Anmeldung",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} arbeitet als ein eigener Agent · Pengbys Agenten sind hier nicht verfügbar",
   "Program": "Programm",
-  "Ready on this computer": "Auf diesem Computer bereit"
+  "Ready on this computer": "Auf diesem Computer bereit",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "Der Anbieter hat ein PDF abgelehnt, ohne zu sagen, welches. Daher bleibt das neueste, {name}, in diesem Chat ab jetzt außen vor.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "Der Anbieter hat ein PDF abgelehnt, ohne zu sagen, welches. Daher bleiben die neuesten, {names}, in diesem Chat ab jetzt außen vor.",
+  "Language server memory": "Speicher für Sprachserver",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "So viel Speicher dürfen die Sprachserver eines Projekts zusammen höchstens belegen. Darüber beendet Pengby die am längsten ungenutzten und startet sie wieder, sobald sie gebraucht werden.",
+  "No limit": "Unbegrenzt",
+  "Default ({value})": "Standard ({value})",
+  "This project has its own limit, {value}, set in {file}.": "Dieses Projekt hat ein eigenes Limit, {value}, festgelegt in {file}.",
+  "Also delete branch “{name}”": "Auch den Branch „{name}“ löschen",
+  "Every commit on it is on another branch too.": "Alle Commits darauf liegen auch auf einem anderen Branch.",
+  "Not merged: 1 commit is only on this branch.": "Nicht zusammengeführt: 1 Commit liegt nur auf diesem Branch.",
+  "Not merged: {count} commits are only on this branch.": "Nicht zusammengeführt: {count} Commits liegen nur auf diesem Branch.",
+  "Delete the unmerged branch too?": "Auch den nicht zusammengeführten Branch löschen?",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "1 Commit liegt nur auf „{name}“. Er geht verloren, wenn der Branch gelöscht wird.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "{count} Commits liegen nur auf „{name}“. Sie gehen verloren, wenn der Branch gelöscht wird.",
+  "Remove both": "Beide entfernen",
+  "Worktree removed. Branch “{name}” was kept.": "Worktree entfernt. Der Branch „{name}“ wurde behalten.",
+  "Worktree and branch “{name}” removed.": "Worktree und Branch „{name}“ entfernt."
 }

@@ -241,7 +241,11 @@ impl ModelProvider for Capturing {
         let mut last_tool_result = None;
         for (index, message) in request.messages.iter().enumerate() {
             match message {
-                ProviderMessage::Text { role, .. } if role == "user" => {
+                // What only informs the model (open to-dos, say) follows the
+                // prompt and is no script.
+                ProviderMessage::Text { role, content }
+                    if role == "user" && !haarness_core::is_turn_reminder(content) =>
+                {
                     last_user_index = Some(index);
                 }
                 ProviderMessage::ToolResult { .. } => last_tool_result = Some(index),
@@ -14305,6 +14309,22 @@ async fn workspace_rest_lifecycle_uses_real_git_and_enforces_activity_leases() {
         .unwrap();
     assert_eq!(feature_head.stdout, main_head.stdout);
 
+    let on = client
+        .get(format!("{base}/v1/workspaces/{}/branch", feature.id))
+        .bearer_auth("workspace-api-token")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<haarness_protocol::WorkspaceBranchResponse>()
+        .await
+        .unwrap();
+    assert_eq!(
+        (on.branch, on.unmerged_commits),
+        (feature.branch.clone(), 0)
+    );
+
     let removed = client
         .delete(format!("{base}/v1/workspaces/{}", feature.id))
         .bearer_auth("workspace-api-token")
@@ -14312,6 +14332,7 @@ async fn workspace_rest_lifecycle_uses_real_git_and_enforces_activity_leases() {
             confirm: true,
             discard_changes: false,
             delete_branch: true,
+            ..haarness_protocol::WorkspaceRemoveRequest::default()
         })
         .send()
         .await

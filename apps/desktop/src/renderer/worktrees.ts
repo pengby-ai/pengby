@@ -1,13 +1,16 @@
 import type {
+  WorkspaceBranchResponse,
   WorkspaceOperationResponse,
   WorkspaceRefsResponse,
+  WorkspaceRemoveRequest,
 } from "@haarness/sdk";
 import { createSignal } from "solid-js";
 import type { useApp } from "./state";
 import { ask, confirm } from "./ui";
 import { t } from "./i18n";
 import { primaryLocation, type DesktopProject } from "../projects";
-import type { Recent } from "../shared";
+import type { Connection, Recent } from "../shared";
+import { WORKTREE_BRANCH, branchNote, lossWarning, offeredBranch, removalRequest } from "./worktree-branch";
 
 export async function createWorktree(
   app: ReturnType<typeof useApp>,
@@ -156,24 +159,63 @@ export async function removeWorktree(
 ) {
   if (!location.checkout?.managed) return;
   // Before asking: a worktree the root cannot manage says so at once.
-  await rootConnection(app, project);
-  if (
-    !(await confirm(
-      t("Remove worktree?"),
-      location.checkout.exists
+  const connection = await rootConnection(app, project);
+  const branch = location.checkout.exists
+    ? await deletableBranch(connection, location.checkout.id)
+    : null;
+  const input = await ask(
+    t("Remove worktree?"),
+    branch
+      ? [
+          {
+            name: "deleteBranch",
+            type: "checkbox",
+            label: t("Also delete branch “{name}”", { name: branch.name }),
+            checked: !branch.unmerged,
+            note: t(...branchNote(branch)),
+          },
+        ]
+      : [],
+    {
+      description: location.checkout.exists
         ? t("Remove “{name}”. Dirty worktrees and running tasks are protected.", { name: location.checkout.name })
         : t("Remove the missing checkout's registration. Chat history is retained."),
-      { submit: t("Remove worktree"), danger: true },
-    ))
+      submit: t("Remove worktree"),
+      danger: true,
+    },
+  );
+  if (!input) return;
+  const picked = input.deleteBranch ? branch : null;
+  // Losing commits is a question of its own, whatever the box said.
+  if (
+    picked?.unmerged &&
+    !(await confirm(t("Delete the unmerged branch too?"), t(...lossWarning(picked)), {
+      submit: t("Remove both"),
+      danger: true,
+    }))
   )
     return;
-  const dropped = await dropWorktree(app, project, location);
-  if (dropped)
-    app.notify(
-      dropped === "kept"
-        ? t("Worktree forgotten. Its folder no longer links to its repository, so it was left on disk.")
-        : t("Worktree removed."),
-    );
+  const dropped = await dropWorktree(app, project, location, removalRequest(picked, true));
+  if (!dropped) return;
+  app.notify(
+    dropped === "kept"
+      ? t("Worktree forgotten. Its folder no longer links to its repository, so it was left on disk.")
+      : !picked
+        ? t("Worktree removed.")
+        : dropped === "branch-kept"
+          ? t("Worktree removed. Branch “{name}” was kept.", { name: picked.name })
+          : t("Worktree and branch “{name}” removed.", { name: picked.name }),
+  );
+}
+
+/** The branch that can go with the worktree. None when the server cannot
+ * tell: the worktree is then removed as before, and its branch stays. */
+async function deletableBranch(connection: Connection, worktree: string) {
+  if (!connection.info.capabilities.includes(WORKTREE_BRANCH)) return null;
+  return window.haarness
+    .api<WorkspaceBranchResponse>(connection.id, "workspaceBranch", [worktree])
+    .then(offeredBranch)
+    .catch(() => null);
 }
 
 /**
@@ -181,14 +223,17 @@ export async function removeWorktree(
  * only the registration of one whose folder is gone. The server keeps a
  * worktree with local changes or a running server and says why. A worktree
  * whose link to its repository broke is only forgotten, its folder left
- * where it is ("kept"). False when Desktop could not switch away from the
+ * where it is ("kept"). Its branch stays unless the `request` asks to delete
+ * it, and "branch-kept" says that it stayed all the same: it got commits no
+ * other branch has. False when Desktop could not switch away from the
  * worktree first.
  */
 export async function dropWorktree(
   app: ReturnType<typeof useApp>,
   project: DesktopProject,
   location: Recent,
-): Promise<false | "removed" | "kept"> {
+  request: WorkspaceRemoveRequest = { confirm: true },
+): Promise<false | "removed" | "kept" | "branch-kept"> {
   if (!location.checkout?.managed) return false;
   const connection = await rootConnection(app, project);
   if (
@@ -199,10 +244,11 @@ export async function dropWorktree(
   const response = await window.haarness.api<WorkspaceOperationResponse | undefined>(
     connection.id,
     location.checkout.exists ? "removeWorkspace" : "cleanupWorkspace",
-    [location.checkout.id, { confirm: true }],
+    [location.checkout.id, location.checkout.exists ? request : { confirm: true }],
   );
   await window.haarness.forget(location.id);
   await app.refreshProjects();
   // The server answers with the folder as it left it.
-  return response?.workspace?.exists ? "kept" : "removed";
+  if (response?.workspace?.exists) return "kept";
+  return request.deleteBranch && response?.workspace?.branch ? "branch-kept" : "removed";
 }

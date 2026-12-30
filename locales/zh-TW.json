@@ -3343,5 +3343,22 @@
   "{engine} still needs a sign-in": "{engine} 仍需登入",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} 本身就是一個代理程式 · 此處無法使用 Pengby 的代理程式",
   "Program": "程式",
-  "Ready on this computer": "這部電腦上可用"
+  "Ready on this computer": "這部電腦上可用",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "提供者拒絕了一個 PDF 但未說明是哪個，因此從現在起本聊天將略過最新的 PDF {name}。",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "提供者拒絕了一個 PDF 但未說明是哪個，因此從現在起本聊天將略過最新的幾個 PDF：{names}。",
+  "Language server memory": "語言伺服器記憶體",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "一個專案的所有語言伺服器合計可用的最大記憶體。超出後，Pengby 會停止閒置最久的伺服器，並在需要時重新啟動。",
+  "No limit": "不限制",
+  "Default ({value})": "預設（{value}）",
+  "This project has its own limit, {value}, set in {file}.": "此專案有自己的上限 {value}，在 {file} 中設定。",
+  "Also delete branch “{name}”": "同時刪除分支「{name}」",
+  "Every commit on it is on another branch too.": "它的所有提交也都在其他分支上。",
+  "Not merged: 1 commit is only on this branch.": "未合併：有 1 個提交僅在此分支上。",
+  "Not merged: {count} commits are only on this branch.": "未合併：有 {count} 個提交僅在此分支上。",
+  "Delete the unmerged branch too?": "要同時刪除未合併的分支嗎？",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "有 1 個提交僅在「{name}」上，刪除該分支後將會遺失。",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "有 {count} 個提交僅在「{name}」上，刪除該分支後將會遺失。",
+  "Remove both": "兩者都移除",
+  "Worktree removed. Branch “{name}” was kept.": "已移除工作樹。分支「{name}」已保留。",
+  "Worktree and branch “{name}” removed.": "已移除工作樹和分支「{name}」。"
 }

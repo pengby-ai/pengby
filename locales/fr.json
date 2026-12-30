@@ -3343,5 +3343,22 @@
   "{engine} still needs a sign-in": "{engine} attend encore une connexion",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} travaille comme un agent unique · les agents de Pengby ne sont pas disponibles ici",
   "Program": "Programme",
-  "Ready on this computer": "Prêts sur cet ordinateur"
+  "Ready on this computer": "Prêts sur cet ordinateur",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "Le fournisseur a refusé un PDF sans préciser lequel : le plus récent, {name}, est désormais omis de cette conversation.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "Le fournisseur a refusé un PDF sans préciser lequel : les plus récents, {names}, sont désormais omis de cette conversation.",
+  "Language server memory": "Mémoire des serveurs de langage",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "La mémoire maximale que les serveurs de langage d'un projet peuvent utiliser ensemble. Au-delà, Pengby arrête ceux qui n'ont pas servi depuis le plus longtemps et les relance dès qu'ils sont nécessaires.",
+  "No limit": "Sans limite",
+  "Default ({value})": "Par défaut ({value})",
+  "This project has its own limit, {value}, set in {file}.": "Ce projet a sa propre limite, {value}, définie dans {file}.",
+  "Also delete branch “{name}”": "Supprimer aussi la branche « {name} »",
+  "Every commit on it is on another branch too.": "Tous ses commits se trouvent aussi sur une autre branche.",
+  "Not merged: 1 commit is only on this branch.": "Non fusionnée : 1 commit se trouve uniquement sur cette branche.",
+  "Not merged: {count} commits are only on this branch.": "Non fusionnée : {count} commits se trouvent uniquement sur cette branche.",
+  "Delete the unmerged branch too?": "Supprimer aussi la branche non fusionnée ?",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "1 commit se trouve uniquement sur « {name} ». Il est perdu si la branche est supprimée.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "{count} commits se trouvent uniquement sur « {name} ». Ils sont perdus si la branche est supprimée.",
+  "Remove both": "Supprimer les deux",
+  "Worktree removed. Branch “{name}” was kept.": "Arbre de travail supprimé. La branche « {name} » a été conservée.",
+  "Worktree and branch “{name}” removed.": "Arbre de travail et branche « {name} » supprimés."
 }

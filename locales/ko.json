@@ -3343,5 +3343,22 @@
   "{engine} still needs a sign-in": "{engine}에 아직 로그인이 필요합니다",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine}은(는) 하나의 독립된 에이전트로 작동합니다 · 여기서는 Pengby 에이전트를 사용할 수 없습니다",
   "Program": "프로그램",
-  "Ready on this computer": "이 컴퓨터에서 사용 가능"
+  "Ready on this computer": "이 컴퓨터에서 사용 가능",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "공급자가 어떤 PDF인지 밝히지 않고 PDF를 거부했으므로 가장 최근 PDF {name}을(를) 이제부터 이 채팅에서 제외합니다.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "공급자가 어떤 PDF인지 밝히지 않고 PDF를 거부했으므로 가장 최근 PDF들({names})을 이제부터 이 채팅에서 제외합니다.",
+  "Language server memory": "언어 서버 메모리",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "프로젝트의 언어 서버들이 함께 사용할 수 있는 최대 메모리입니다. 이를 넘으면 Pengby가 가장 오래 사용하지 않은 서버부터 중지하고, 필요할 때 다시 시작합니다.",
+  "No limit": "제한 없음",
+  "Default ({value})": "기본값({value})",
+  "This project has its own limit, {value}, set in {file}.": "이 프로젝트에는 {file}에서 설정한 자체 제한 {value}이(가) 있습니다.",
+  "Also delete branch “{name}”": "‘{name}’ 브랜치도 삭제",
+  "Every commit on it is on another branch too.": "이 브랜치의 모든 커밋이 다른 브랜치에도 있습니다.",
+  "Not merged: 1 commit is only on this branch.": "병합되지 않음: 커밋 1개가 이 브랜치에만 있습니다.",
+  "Not merged: {count} commits are only on this branch.": "병합되지 않음: 커밋 {count}개가 이 브랜치에만 있습니다.",
+  "Delete the unmerged branch too?": "병합되지 않은 브랜치도 삭제할까요?",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "커밋 1개가 ‘{name}’에만 있습니다. 브랜치를 삭제하면 사라집니다.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "커밋 {count}개가 ‘{name}’에만 있습니다. 브랜치를 삭제하면 사라집니다.",
+  "Remove both": "둘 다 제거",
+  "Worktree removed. Branch “{name}” was kept.": "워크트리를 제거했습니다. ‘{name}’ 브랜치는 유지했습니다.",
+  "Worktree and branch “{name}” removed.": "워크트리와 ‘{name}’ 브랜치를 제거했습니다."
 }

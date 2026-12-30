@@ -5,6 +5,7 @@ mod archive;
 pub mod brand;
 mod btw;
 mod cloud;
+mod clutter;
 mod control_text;
 mod engine;
 mod goal;
@@ -23,6 +24,7 @@ pub use approval::*;
 pub use archive::*;
 pub use btw::*;
 pub use cloud::*;
+pub use clutter::macos_clutter;
 pub use control_text::{clean_chat_title, readable_chat_title, without_escapes};
 pub use engine::*;
 pub use goal::*;
@@ -57,6 +59,9 @@ pub const SCHEMA_VERSION: &str = "1";
 pub const WORKSPACE_HISTORY_CAPABILITY: &str = "workspace-history.v1";
 /// Server capability for the path-safe stale workspace cleanup endpoint.
 pub const WORKSPACE_CLEANUP_CAPABILITY: &str = "workspace-cleanup.v1";
+/// The server says which branch a worktree is on and what deleting it with
+/// the worktree would lose, and takes `forceDeleteBranch`.
+pub const WORKSPACE_BRANCH_CAPABILITY: &str = "workspace-branch.v1";
 /// Server capability for workspace-scoped interactive PTY sessions.
 pub const PTY_CAPABILITY: &str = "pty.v1";
 /// Server capability for [`CreateThreadRequest::id`]. Older servers ignore an
@@ -575,7 +580,7 @@ pub enum ItemData {
         reset_at: Option<DateTime<Utc>>,
     },
     /// Attachments a provider refused, left out of every later request of
-    /// this thread so one bad image does not fail each turn. The attachments
+    /// this thread so one bad image or PDF does not fail each turn. The attachments
     /// themselves stay in their messages; the model gets a short note instead.
     MediaOmitted {
         /// Hex SHA-256 of each omitted attachment source exactly as stored
@@ -585,8 +590,8 @@ pub enum ItemData {
         names: Vec<String>,
         /// The provider's reason, bounded.
         reason: String,
-        /// The provider did not say which image it refused, so the newest
-        /// ones were left out.
+        /// The provider did not say which image or PDF it refused, so the
+        /// newest ones were left out.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         guessed: bool,
         /// The provider refused the request for how many images it carried
@@ -602,6 +607,9 @@ pub enum ItemData {
         /// with `oldest` or `guessed`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         too_many: bool,
+        /// What it refused were PDFs, not images.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pdf: bool,
     },
     Usage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1937,6 +1945,7 @@ pub enum RefusalReason {
         WorkspaceRefKind,
         WorkspaceRefInfo,
         WorkspaceRefsResponse,
+        WorkspaceBranchResponse,
         WorkspaceResolveRefRequest,
         WorkspaceResolveRefResponse,
         WorkspaceCreateRequest,

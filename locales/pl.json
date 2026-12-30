@@ -3343,5 +3343,22 @@
   "{engine} still needs a sign-in": "{engine} nadal wymaga zalogowania",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} działa jako jeden własny agent · agenci Pengby nie są tu dostępni",
   "Program": "Program",
-  "Ready on this computer": "Gotowe na tym komputerze"
+  "Ready on this computer": "Gotowe na tym komputerze",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "Dostawca odrzucił plik PDF, nie podając który, więc od teraz najnowszy, {name}, jest pomijany w tym czacie.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "Dostawca odrzucił plik PDF, nie podając który, więc od teraz najnowsze, {names}, są pomijane w tym czacie.",
+  "Language server memory": "Pamięć serwerów językowych",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "Najwięcej pamięci, jaką serwery językowe projektu mogą zająć łącznie. Po jej przekroczeniu Pengby zatrzymuje te najdłużej nieużywane i uruchamia je ponownie, gdy są potrzebne.",
+  "No limit": "Bez limitu",
+  "Default ({value})": "Domyślnie ({value})",
+  "This project has its own limit, {value}, set in {file}.": "Ten projekt ma własny limit, {value}, ustawiony w {file}.",
+  "Also delete branch “{name}”": "Usuń też gałąź „{name}”",
+  "Every commit on it is on another branch too.": "Wszystkie jej commity są też na innej gałęzi.",
+  "Not merged: 1 commit is only on this branch.": "Niescalona: 1 commit jest tylko na tej gałęzi.",
+  "Not merged: {count} commits are only on this branch.": "Niescalona: liczba commitów tylko na tej gałęzi: {count}.",
+  "Delete the unmerged branch too?": "Usunąć też niescaloną gałąź?",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "1 commit jest tylko na gałęzi „{name}”. Przepadnie po jej usunięciu.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "Liczba commitów tylko na gałęzi „{name}”: {count}. Przepadną po jej usunięciu.",
+  "Remove both": "Usuń oba",
+  "Worktree removed. Branch “{name}” was kept.": "Usunięto drzewo robocze. Gałąź „{name}” została zachowana.",
+  "Worktree and branch “{name}” removed.": "Usunięto drzewo robocze i gałąź „{name}”."
 }

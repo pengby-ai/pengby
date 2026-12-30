@@ -3343,5 +3343,22 @@
   "{engine} still needs a sign-in": "{engine} todavía necesita un inicio de sesión",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} trabaja como un único agente propio · los agentes de Pengby no están disponibles aquí",
   "Program": "Programa",
-  "Ready on this computer": "Listos en este ordenador"
+  "Ready on this computer": "Listos en este ordenador",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "El proveedor rechazó un PDF sin decir cuál, así que a partir de ahora se omite en este chat el más reciente, {name}.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "El proveedor rechazó un PDF sin decir cuál, así que a partir de ahora se omiten en este chat los más recientes: {names}.",
+  "Language server memory": "Memoria de los servidores de lenguaje",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "La memoria máxima que pueden usar en conjunto los servidores de lenguaje de un proyecto. Si se supera, Pengby detiene los que llevan más tiempo sin usarse y los vuelve a iniciar cuando hacen falta.",
+  "No limit": "Sin límite",
+  "Default ({value})": "Predeterminado ({value})",
+  "This project has its own limit, {value}, set in {file}.": "Este proyecto tiene su propio límite, {value}, definido en {file}.",
+  "Also delete branch “{name}”": "Eliminar también la rama «{name}»",
+  "Every commit on it is on another branch too.": "Todos sus commits están también en otra rama.",
+  "Not merged: 1 commit is only on this branch.": "Sin fusionar: 1 commit está solo en esta rama.",
+  "Not merged: {count} commits are only on this branch.": "Sin fusionar: {count} commits están solo en esta rama.",
+  "Delete the unmerged branch too?": "¿Eliminar también la rama sin fusionar?",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "1 commit está solo en «{name}». Se pierde al eliminar la rama.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "{count} commits están solo en «{name}». Se pierden al eliminar la rama.",
+  "Remove both": "Quitar ambos",
+  "Worktree removed. Branch “{name}” was kept.": "Árbol de trabajo quitado. La rama «{name}» se ha conservado.",
+  "Worktree and branch “{name}” removed.": "Árbol de trabajo y rama «{name}» quitados."
 }

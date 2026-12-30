@@ -26,6 +26,7 @@
 | `resolve_workspace_ref` | `resolveWorkspaceRef` | `POST /v1/workspaces/resolve-ref` |
 | `get_workspace` | `getWorkspace` | `GET /v1/workspaces/{reference}` |
 | `remove_workspace` | `removeWorkspace` | `DELETE /v1/workspaces/{reference}` |
+| `workspace_branch` | `workspaceBranch` | `GET /v1/workspaces/{reference}/branch` |
 | `open_workspace` | `openWorkspace` | `POST /v1/workspaces/{reference}/open` |
 | `reset_workspace` | `resetWorkspace` | `POST /v1/workspaces/{reference}/reset` |
 | `cleanup_workspace` | `cleanupWorkspace` | `POST /v1/workspaces/{reference}/cleanup` |

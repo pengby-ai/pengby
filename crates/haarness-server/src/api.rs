@@ -30,11 +30,12 @@ use haarness_protocol::{
     ServerInfo, SessionArchive, SessionArchiveImportRequest, SessionArchiveImportResult,
     ShellCommandInfo, ShellCommandOutput, SkillInfo, StartTurnRequest, StopTurnWorkRequest,
     StopTurnWorkResult, Thread, ThreadActivity, ThreadId, ToolCatalogResponse, ToolSettingsUpdate,
-    Turn, TurnId, UpdateThreadRequest, WORKSPACE_CLEANUP_CAPABILITY, WORKSPACE_HISTORY_CAPABILITY,
-    WorkflowId, WorkflowRun, WorkflowRunStatus, WorkflowStartRequest, WorkspaceCleanupRequest,
-    WorkspaceCreateRequest, WorkspaceInfo, WorkspaceListResponse, WorkspaceOperationResponse,
-    WorkspaceRefsResponse, WorkspaceRemoveRequest, WorkspaceResetRequest,
-    WorkspaceResolveRefRequest, WorkspaceResolveRefResponse,
+    Turn, TurnId, UpdateThreadRequest, WORKSPACE_BRANCH_CAPABILITY, WORKSPACE_CLEANUP_CAPABILITY,
+    WORKSPACE_HISTORY_CAPABILITY, WorkflowId, WorkflowRun, WorkflowRunStatus, WorkflowStartRequest,
+    WorkspaceBranchResponse, WorkspaceCleanupRequest, WorkspaceCreateRequest, WorkspaceInfo,
+    WorkspaceListResponse, WorkspaceOperationResponse, WorkspaceRefsResponse,
+    WorkspaceRemoveRequest, WorkspaceResetRequest, WorkspaceResolveRefRequest,
+    WorkspaceResolveRefResponse,
 };
 use haarness_pty::{PtyManager, PtySubscription};
 use haarness_workflow_catalog::{CatalogError, WorkflowCatalog};
@@ -247,6 +248,7 @@ pub async fn serve_with_access(
             "/workspaces/{reference}",
             get(get_workspace).delete(remove_workspace),
         )
+        .route("/workspaces/{reference}/branch", get(workspace_branch))
         .route("/workspaces/{reference}/open", post(open_workspace))
         .route("/workspaces/{reference}/reset", post(reset_workspace))
         .route("/workspaces/{reference}/cleanup", post(cleanup_workspace))
@@ -882,6 +884,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             "projects.v1".into(),
             "workspaces.v1".into(),
             WORKSPACE_CLEANUP_CAPABILITY.into(),
+            WORKSPACE_BRANCH_CAPABILITY.into(),
             "workflows".into(),
             "ultracode".into(),
             "goals".into(),
@@ -933,6 +936,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
         .chain(state.management.as_ref().into_iter().flat_map(|_| {
             [
                 "input-settings.v1".into(),
+                "language-settings.v1".into(),
                 "browser-settings.v1".into(),
                 "usage-statistics.v1".into(),
                 // The `computer-use` resource; whether this Mac can use it is
@@ -1039,6 +1043,18 @@ async fn get_workspace(
         .map_err(|error| CoreError::Storage(error.to_string()))?
         .map_err(workspace_api_error)?;
     Ok(Json(workspace))
+}
+
+async fn workspace_branch(
+    State(state): State<ServerState>,
+    Path(reference): Path<String>,
+) -> ApiResult<Json<WorkspaceBranchResponse>> {
+    let manager = workspace_manager(&state)?;
+    let response = tokio::task::spawn_blocking(move || manager.worktree_branch(&reference))
+        .await
+        .map_err(|error| CoreError::Storage(error.to_string()))?
+        .map_err(workspace_api_error)?;
+    Ok(Json(response))
 }
 
 async fn create_workspace(

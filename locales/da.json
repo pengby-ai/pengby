@@ -3343,5 +3343,22 @@
   "{engine} still needs a sign-in": "{engine} mangler stadig et login",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} arbejder som sin egen agent · Pengbys agenter er ikke tilgængelige her",
   "Program": "Program",
-  "Ready on this computer": "Klar på denne computer"
+  "Ready on this computer": "Klar på denne computer",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "Udbyderen afviste en PDF uden at sige hvilken, så den nyeste, {name}, udelades fremover i denne chat.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "Udbyderen afviste en PDF uden at sige hvilken, så de nyeste, {names}, udelades fremover i denne chat.",
+  "Language server memory": "Hukommelse til sprogservere",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "Den mest hukommelse et projekts sprogservere må bruge tilsammen. Derover stopper Pengby dem, der har været ubrugte længst, og starter dem igen, når der er brug for dem.",
+  "No limit": "Ingen grænse",
+  "Default ({value})": "Standard ({value})",
+  "This project has its own limit, {value}, set in {file}.": "Dette projekt har sin egen grænse, {value}, angivet i {file}.",
+  "Also delete branch “{name}”": "Slet også branchen “{name}”",
+  "Every commit on it is on another branch too.": "Alle dens commits findes også på en anden branch.",
+  "Not merged: 1 commit is only on this branch.": "Ikke flettet: 1 commit findes kun på denne branch.",
+  "Not merged: {count} commits are only on this branch.": "Ikke flettet: {count} commits findes kun på denne branch.",
+  "Delete the unmerged branch too?": "Vil du også slette den ikke-flettede branch?",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "1 commit findes kun på “{name}”. Den går tabt, når branchen slettes.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "{count} commits findes kun på “{name}”. De går tabt, når branchen slettes.",
+  "Remove both": "Fjern begge",
+  "Worktree removed. Branch “{name}” was kept.": "Arbejdstræet er fjernet. Branchen “{name}” blev beholdt.",
+  "Worktree and branch “{name}” removed.": "Arbejdstræet og branchen “{name}” er fjernet."
 }

@@ -15,6 +15,7 @@ mod input_settings;
 mod insights;
 mod jsonconfig;
 mod key_addresses;
+mod language_settings;
 mod layout;
 mod logs;
 mod management;
@@ -1451,9 +1452,13 @@ enum WorkspaceCommand {
         /// Permit removal when the worktree has local changes.
         #[arg(long)]
         discard_changes: bool,
-        /// Delete the branch only when Git confirms it is merged.
+        /// Delete the branch too, unless it has commits no other branch has.
         #[arg(long)]
         delete_branch: bool,
+        /// With --delete-branch: delete it even with commits no other branch
+        /// has, which are lost.
+        #[arg(long, requires = "delete_branch")]
+        force_delete_branch: bool,
     },
 }
 
@@ -4070,6 +4075,7 @@ async fn workspace_command(
             confirm,
             discard_changes,
             delete_branch,
+            force_delete_branch,
         } => {
             let response = manager
                 .remove_worktree(
@@ -4078,6 +4084,7 @@ async fn workspace_command(
                         confirm,
                         discard_changes,
                         delete_branch,
+                        force_delete_branch,
                     },
                 )
                 .map_err(worktree_flag_words)?;
@@ -10085,7 +10092,7 @@ impl HotReloadController {
             skill_roots: sources.skill_roots,
             workflow_catalog: Arc::new(sources.workflow_catalog),
             mcp: candidate_mcp,
-            lsp: sources.file_config.lsp.unwrap_or_default(),
+            lsp: sources.file_config.lsp.unwrap_or_default().config,
             formatter: sources.file_config.formatter.unwrap_or_default(),
             memory_context,
             watch: ReloadWatch::from_layers(&sources.json_layers),
@@ -10405,6 +10412,7 @@ fn claude_watch_roots(
                 "CONTEXT.local.md",
                 ".claude/CLAUDE.md",
                 ".claude/CLAUDE.local.md",
+                ".claude/rules",
             ],
         );
     }
@@ -10855,7 +10863,7 @@ async fn application_at(
     ));
     let language = Arc::new(haarness_language::LanguageService::new(
         workspace.to_path_buf(),
-        file_config.lsp.clone().unwrap_or_default(),
+        file_config.lsp.clone().unwrap_or_default().config,
         file_config.formatter.clone().unwrap_or_default(),
     ));
     let scheduler = Scheduler::discover(std::env::current_exe()?, paths.root.clone())?;
@@ -12899,7 +12907,7 @@ struct FileConfig {
     tool_availability: BTreeMap<String, bool>,
     #[serde(alias = "lazyTools")]
     lazy_tools: Option<LazyToolsSection>,
-    lsp: Option<haarness_language::LspConfig>,
+    lsp: Option<language_settings::LspSection>,
     formatter: Option<haarness_language::FormatterConfig>,
     providers: BTreeMap<String, ProviderSection>,
     /// Project provider entries the configuration loader ignored, and why.
@@ -13687,8 +13695,8 @@ fn merge_file_config(config: &mut FileConfig, project_config: FileConfig) {
     if project_config.lazy_tools.is_some() {
         config.lazy_tools = project_config.lazy_tools;
     }
-    if project_config.lsp.is_some() {
-        config.lsp = project_config.lsp;
+    if let Some(lsp) = project_config.lsp {
+        config.lsp = Some(lsp.over(config.lsp.take()));
     }
     if project_config.formatter.is_some() {
         config.formatter = project_config.formatter;
@@ -22280,6 +22288,7 @@ request_timeout = 0
         for expected in [
             "CLAUDE.md",
             ".claude/CLAUDE.md",
+            ".claude/rules",
             ".claude/agents",
             ".claude/skills",
         ] {
@@ -22676,7 +22685,7 @@ request_timeout = 0
         );
         assert_eq!(runtime_config.lazy_tools.min_saved_tokens, 1_000);
         assert_eq!(runtime_config.lazy_tools.pin, ["session_*"]);
-        assert!(!trusted.lsp.as_ref().unwrap().enabled);
+        assert!(!trusted.lsp.as_ref().unwrap().config.enabled);
         assert!(trusted.formatter.as_ref().unwrap().enabled);
         assert!(!trusted.formatter.as_ref().unwrap().builtins);
 
@@ -22704,7 +22713,7 @@ request_timeout = 0
         );
         assert_eq!(untrusted_runtime.lazy_tools.min_saved_tokens, 3_000);
         assert_eq!(untrusted_runtime.lazy_tools.pin, ["mcp__github__*"]);
-        assert!(untrusted.lsp.as_ref().unwrap().enabled);
+        assert!(untrusted.lsp.as_ref().unwrap().config.enabled);
         assert!(!untrusted.formatter.as_ref().unwrap().enabled);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -22740,7 +22749,7 @@ request_timeout = 0
             "#,
         )
         .unwrap();
-        let lsp = config.lsp.unwrap();
+        let lsp = config.lsp.unwrap().config;
         assert!(!lsp.servers["rust"].enabled);
         assert_eq!(lsp.servers["acme"].command[0], "acme-lsp");
         assert_eq!(lsp.servers["acme"].language_ids["acme"], "acme-language");

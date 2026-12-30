@@ -9,7 +9,8 @@ import { stopChatHome } from "./fixtures/chat-home";
 // A worktree whose link to its repository broke (its repository moved, or
 // Git's record of it was pruned) cannot be checked or removed by Git. Remove
 // worktree then forgets it and leaves its folder, and the notice says so in
-// one line, in light, dark and right to left.
+// one line, in light, dark and right to left. One whose link works goes with
+// its branch, when the person leaves that ticked.
 test("removing a worktree whose link to its repository broke forgets it and keeps its folder", async ({}, info) => {
   test.setTimeout(240000);
   const temporary = await realpath(await mkdtemp(join(process.env.HAARNESS_E2E_DIR ?? tmpdir(), "haarness-worktree-links-")));
@@ -91,17 +92,75 @@ test("removing a worktree whose link to its repository broke forgets it and keep
       await expect(toast).toHaveCount(0, { timeout: 10000 });
     }
 
-    // A worktree whose link works is still removed whole, with the usual notice.
+    // A worktree whose link works is removed whole, and its branch with it
+    // when nothing on it is lost, unless the person takes the tick out.
     await theme("light");
-    const tree = await create("Linked");
-    const folder = (await registry()).workspaces.find(item => item.name === "Linked")!.path;
-    made.push(folder);
-    await tree.getByRole("button", { name: "Checkout options for Linked", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Remove worktree…", exact: true }).click();
-    await page.getByRole("dialog", { name: "Remove worktree?", exact: true }).getByRole("button", { name: "Remove worktree", exact: true }).click();
-    await expect(page.locator(".toast")).toHaveText("Worktree removed.");
-    await expect(tree).toHaveCount(0);
-    await expect.poll(() => stat(folder).then(() => "there", () => "gone")).toBe("gone");
+    const branches = () => execFileSync("git", ["branch", "--format=%(refname:short)"], { cwd: workspace, encoding: "utf8" }).split("\n");
+    const removal = page.getByRole("dialog", { name: "Remove worktree?", exact: true });
+    const toast = page.locator(".toast");
+    const open = async (name: string) => {
+      const tree = await create(name);
+      const { path: folder, branch } = (await registry()).workspaces.find(item => item.name === name)!;
+      made.push(folder);
+      return { tree, folder, branch: branch! };
+    };
+    const ask = async (tree: Awaited<ReturnType<typeof create>>, name: string) => {
+      await tree.getByRole("button", { name: `Checkout options for ${name}`, exact: true }).click();
+      await page.getByRole("menuitem", { name: "Remove worktree…", exact: true }).click();
+      await expect(removal).toBeVisible();
+    };
+    const submit = () => removal.getByRole("button", { name: "Remove worktree", exact: true }).click();
+    const gone = async (tree: Awaited<ReturnType<typeof create>>, folder: string) => {
+      await expect(tree).toHaveCount(0);
+      await expect.poll(() => stat(folder).then(() => "there", () => "gone")).toBe("gone");
+      await expect(toast).toHaveCount(0, { timeout: 10000 });
+    };
+
+    const merged = await open("Merged");
+    await ask(merged.tree, "Merged");
+    const box = removal.getByRole("checkbox", { name: new RegExp(`Also delete branch “${merged.branch}”`) });
+    await expect(box).toBeChecked();
+    await expect(removal).toContainText("Every commit on it is on another branch too.");
+    // Enter on the open dialog removes nothing.
+    await expect(removal.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    await page.screenshot({ path: info.outputPath("branch-merged.png") });
+    await submit();
+    await expect(toast).toHaveText(`Worktree and branch “${merged.branch}” removed.`);
+    expect(branches()).not.toContain(merged.branch);
+    await gone(merged.tree, merged.folder);
+
+    const kept = await open("Kept");
+    await ask(kept.tree, "Kept");
+    await removal.getByRole("checkbox").uncheck();
+    await submit();
+    await expect(toast).toHaveText("Worktree removed.");
+    expect(branches()).toContain(kept.branch);
+    await gone(kept.tree, kept.folder);
+
+    // One with a commit of its own is not ticked, and its loss is asked about.
+    const unmerged = await open("Unmerged");
+    execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-m", "Only here"], { cwd: unmerged.folder, stdio: "ignore" });
+    await theme("dark");
+    await ask(unmerged.tree, "Unmerged");
+    await expect(removal.getByRole("checkbox")).not.toBeChecked();
+    await expect(removal).toContainText("Not merged: 1 commit is only on this branch.");
+    await page.screenshot({ path: info.outputPath("branch-unmerged.png") });
+    const loss = page.getByRole("dialog", { name: "Delete the unmerged branch too?", exact: true });
+    await removal.getByRole("checkbox").check();
+    await submit();
+    await expect(loss).toContainText(`1 commit is only on “${unmerged.branch}”.`);
+    await page.screenshot({ path: info.outputPath("branch-loss.png") });
+    await loss.getByRole("button", { name: "Cancel", exact: true }).click();
+    // Cancelled: both are still there.
+    await expect(unmerged.tree).toBeVisible();
+    expect(branches()).toContain(unmerged.branch);
+    await ask(unmerged.tree, "Unmerged");
+    await removal.getByRole("checkbox").check();
+    await submit();
+    await loss.getByRole("button", { name: "Remove both", exact: true }).click();
+    await expect(toast).toHaveText(`Worktree and branch “${unmerged.branch}” removed.`);
+    expect(branches()).not.toContain(unmerged.branch);
+    await gone(unmerged.tree, unmerged.folder);
     expect(errors).toEqual([]);
   } finally {
     await app.close().catch(() => undefined);

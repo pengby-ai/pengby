@@ -99,6 +99,10 @@ export class Api extends Transport {
   removeWorkspace(reference: string, body: T.WorkspaceRemoveRequest, options: RequestOptions = {}): Promise<T.WorkspaceOperationResponse> {
     return this.request("DELETE", `/v1/workspaces/${this.segment(reference)}`, { body, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /v1/workspaces/{reference}/branch */
+  workspaceBranch(reference: string, options: RequestOptions = {}): Promise<T.WorkspaceBranchResponse> {
+    return this.request("GET", `/v1/workspaces/${this.segment(reference)}/branch`, { binaryBody: false, binaryResponse: false, ...options });
+  }
   /** POST /v1/workspaces/{reference}/open */
   openWorkspace(reference: string, options: RequestOptions = {}): Promise<T.WorkspaceOperationResponse> {
     return this.request("POST", `/v1/workspaces/${this.segment(reference)}/open`, { binaryBody: false, binaryResponse: false, ...options });

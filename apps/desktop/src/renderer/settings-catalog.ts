@@ -46,7 +46,7 @@ export const settingsKeywords: Record<string, string> = {
   agents: "agent profile instructions prompt permissions enable disable",
   commands: "slash custom prompt template command",
   skills: "skill instructions knowledge enable disable",
-  tools: "tool loading lazy schemas enable disable permission",
+  tools: "tool loading lazy schemas enable disable permission language server lsp memory limit",
   mcp: "model context protocol integrations servers oauth authentication interactive apps pages keychain secrets",
   plugins: "marketplace marketplaces install uninstall extensions bundles git repository update automatically",
   marketplace: "public private account catalog install update versions skills agents mcp plugins extensions",
@@ -110,6 +110,7 @@ export const settingsControls = [
   ["general", "Diagnostics", "logs export zip share support bug report problem troubleshoot"],
   ["general", "Detailed logging", "logs debug verbose trace diagnostics log level"],
   ["tools", "Tool loading", "lazy schema context auto optional tools"],
+  ["tools", "Language server memory", "lsp language servers memory limit budget ram gb diagnostics"],
   ["extensions", "Enable extensions", "javascript hooks scripts"],
   ["profiles", "Save a profile", "export snapshot configuration"],
   ["profiles", "Profile catalog", "manage catalog registry"],
@@ -132,6 +133,8 @@ export const macOnlySections: ReadonlySet<string> = new Set(["computer"]);
 /** Sections Settings lists only where the server has what they set, by the
  * capability that says so. */
 export const serverSections: Readonly<Record<string, string>> = { engines: "engines.v1" };
+/** Rows Settings shows only where the server has what they set, as `serverSections`. */
+export const serverControls: Readonly<Record<string, string>> = { "Language server memory": "language-settings.v1" };
 /** Rows Settings shows only for a copy that updates itself and restarts. */
 export const selfUpdateControls: ReadonlySet<string> = new Set(["Download updates automatically"]);
 export const shortcutTitles: Record<string, string> = {

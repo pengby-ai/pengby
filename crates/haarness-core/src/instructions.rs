@@ -10,6 +10,8 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub mod rules;
+
 /// Largest instruction file that is inlined; bigger files are skipped, by
 /// their size on disk, without being read.
 pub const MAX_FILE_BYTES: usize = 40 * 1024;
@@ -76,8 +78,10 @@ pub fn find_in(dir: &Path, claude: bool) -> Vec<PathBuf> {
 
 /// Instruction files that apply to `file` but are not part of the system
 /// prompt: every family match from the file's directory up to, excluding,
-/// the workspace root. Nearest directory first. Files outside the workspace
-/// yield nothing.
+/// the workspace root, nearest directory first, and under Claude Code
+/// compatibility the [`rules`] of those directories and, of the ones above
+/// them in the project, those scoped to paths `file` matches. Files outside
+/// the workspace yield nothing.
 #[must_use]
 pub fn nested(file: &Path, workspace: &Path, claude: bool) -> Vec<PathBuf> {
     let root = crate::paths::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
@@ -88,14 +92,103 @@ pub fn nested(file: &Path, workspace: &Path, claude: bool) -> Vec<PathBuf> {
         if dir == root || !dir.starts_with(&root) {
             break;
         }
-        out.extend(
-            find_in(dir, claude)
-                .into_iter()
-                .filter(|candidate| candidate != &target),
-        );
+        out.extend(find_in(dir, claude));
+        if claude {
+            out.extend(rules::for_file(dir, &target, true));
+        }
         current = dir.parent();
     }
+    if claude && target.starts_with(&root) {
+        let top = project_roots(workspace).into_iter().next();
+        for dir in root
+            .ancestors()
+            .take_while(|dir| top.as_ref().is_some_and(|top| dir.starts_with(top)))
+        {
+            out.extend(rules::for_file(dir, &target, false));
+        }
+    }
+    out.retain(|candidate| candidate != &target);
     out
+}
+
+/// A nested instruction file as it is told to a model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NestedInstruction {
+    /// The file as it was found.
+    pub source: PathBuf,
+    /// Where it really is, which tells whether the model has seen it.
+    pub resolved: PathBuf,
+    pub text: String,
+}
+
+/// The most files of one message whose nested instructions are looked for.
+const MOST_MENTIONED: usize = 50;
+
+/// The files and folders a person's message names: the ones a client put in
+/// it (`@file`, as a `File context:` or `Directory listing:` block), the ones
+/// it names as `@path`, and those it attaches. Only the text is looked at;
+/// [`mentioned`] finds which of them are there.
+#[must_use]
+pub fn names_in(text: &str, attachments: &[String]) -> Vec<String> {
+    let blocks = text.lines().filter_map(|line| {
+        let label = line.strip_prefix("<summary>")?.strip_suffix("</summary>")?;
+        let label = label
+            .strip_prefix("File context: ")
+            .or_else(|| label.strip_prefix("Directory listing: "))?;
+        let label = [" (snapshot)", " (unsaved editor snapshot)"]
+            .iter()
+            .find_map(|ending| label.strip_suffix(ending))
+            .unwrap_or(label);
+        Some(
+            label
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&amp;", "&"),
+        )
+    });
+    let referenced = references(text).into_iter().map(|reference| reference.path);
+    let attached = attachments
+        .iter()
+        .filter(|source| !source.starts_with("data:"))
+        .cloned();
+    blocks.chain(referenced).chain(attached).collect()
+}
+
+/// The files of the workspace that `names` stand for. A folder comes as a
+/// path in it, since its instructions apply to what is there.
+#[must_use]
+pub fn mentioned(names: &[String], workspace: &Path) -> Vec<PathBuf> {
+    let Ok(root) = crate::paths::canonicalize(workspace) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for name in names {
+        // Lines may follow the path: `:12`, `:12-20`, `#L12`.
+        let bare = name.rsplit_once([':', '#']).and_then(|(path, lines)| {
+            lines
+                .chars()
+                .all(|character| character.is_ascii_digit() || matches!(character, '-' | 'L'))
+                .then_some(path)
+        });
+        let Some(real) = std::iter::once(name.as_str())
+            .chain(bare)
+            .filter(|name| !name.is_empty())
+            .find_map(|name| crate::paths::canonicalize(root.join(name)).ok())
+            .filter(|real| real.starts_with(&root))
+        else {
+            continue;
+        };
+        let path = if real.is_dir() { real.join("*") } else { real };
+        if !found.contains(&path) {
+            found.push(path);
+        }
+        if found.len() == MOST_MENTIONED {
+            break;
+        }
+    }
+    found
 }
 
 /// The nested instruction files one turn's model can see: those attached to
@@ -106,9 +199,10 @@ pub fn nested(file: &Path, workspace: &Path, claude: bool) -> Vec<PathBuf> {
 pub type InContext = std::sync::Arc<parking_lot::Mutex<std::collections::HashSet<PathBuf>>>;
 
 /// The instruction files the tool results among `items` carried, also for a
-/// `read` inside a batch, keyed as `read` keys them: by the file each
-/// resolves to (`loadedResolved`), so an `AGENTS.md` that is a symlink or
-/// spelled in another case stays in view. A result stored before reads
+/// `read` inside a batch, and those told with a message that names files
+/// they apply to ([`crate::turn_context::file_instructions`]), keyed as
+/// `read` keys them: by the file each resolves to (`loadedResolved`), so an
+/// `AGENTS.md` that is a symlink or spelled in another case stays in view. A result stored before reads
 /// recorded that names them as `loaded` does. Nothing here touches the disk.
 #[must_use]
 pub fn attached<'a>(
@@ -127,9 +221,19 @@ pub fn attached<'a>(
             found.insert(PathBuf::from(path));
         }
     };
+    let mut told = Vec::new();
     for item in items {
-        let haarness_protocol::ItemData::ToolResult { metadata, .. } = &item.data else {
-            continue;
+        let metadata = match &item.data {
+            haarness_protocol::ItemData::ToolResult { metadata, .. } => metadata,
+            haarness_protocol::ItemData::UserMessage {
+                text,
+                synthetic: true,
+                ..
+            } => {
+                told.extend(crate::turn_context::files_instructed_by(text));
+                continue;
+            }
+            _ => continue,
         };
         add(metadata);
         for step in metadata
@@ -141,6 +245,7 @@ pub fn attached<'a>(
             add(&step["metadata"]);
         }
     }
+    found.extend(told);
     found
 }
 
@@ -840,10 +945,11 @@ fn resolve(
     if content.contains('\0') {
         return None;
     }
+    let content = rules::body(path, &content);
     budget.files -= 1;
     budget.bytes = budget.bytes.saturating_sub(content.len());
     let base = path.parent().unwrap_or(workspace);
-    let references = references(&content);
+    let references = references(content);
     let mut next = references.iter().peekable();
     let mut out = String::with_capacity(content.len());
     let mut offset = 0;
@@ -1288,6 +1394,38 @@ mod tests {
             None
         );
         assert_eq!(budget.files, ImportBudget::default().files);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_message_names_files_as_blocks_references_and_attachments() {
+        let root = crate::paths::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("haarness-mentioned-{}", uuid::Uuid::now_v7()));
+        fs::create_dir_all(root.join("web/a & b")).unwrap();
+        for file in ["web/main.ts", "web/a & b/x.ts", "notes.md", "shot.png"] {
+            fs::write(root.join(file), "x").unwrap();
+        }
+        let text = "Compare @web/main.ts:3-9 with @gone.ts, mail me@notes.md\n\n<details>\n\
+                    <summary>File context: web/a &amp; b/x.ts:1-2 (unsaved editor snapshot)</summary>\n\n\
+                    ```\n@notes.md\n```\n\n</details>\n<details>\n\
+                    <summary>Directory listing: web/</summary>\n\nmain.ts\n\n</details>";
+        let attachments = [
+            root.join("shot.png").display().to_string(),
+            "data:image/png;base64,AA==".into(),
+            "/etc/hosts".into(),
+        ];
+        let names = names_in(text, &attachments);
+        assert_eq!(
+            mentioned(&names, &root),
+            [
+                root.join("web/a & b/x.ts"),
+                root.join("web/*"),
+                root.join("web/main.ts"),
+                root.join("shot.png"),
+            ]
+        );
+        assert!(names_in("Mail me@example.com about `@notes.md`", &[]).is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 

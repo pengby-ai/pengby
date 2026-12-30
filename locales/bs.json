@@ -3343,5 +3343,22 @@
   "{engine} still needs a sign-in": "{engine} još treba prijavu",
   "{engine} works as one agent of its own · Pengby's agents are not available here": "{engine} radi kao jedan vlastiti agent · Pengbyjevi agenti ovdje nisu dostupni",
   "Program": "Program",
-  "Ready on this computer": "Spremno na ovom računaru"
+  "Ready on this computer": "Spremno na ovom računaru",
+  "The provider refused a PDF without saying which, so the newest one, {name}, is left out of this chat from now on.": "Provajder je odbio PDF bez navođenja koji, pa se od sada najnoviji, {name}, izostavlja iz ovog chata.",
+  "The provider refused a PDF without saying which, so the newest ones, {names}, are left out of this chat from now on.": "Provajder je odbio PDF bez navođenja koji, pa se od sada najnoviji, {names}, izostavljaju iz ovog chata.",
+  "Language server memory": "Memorija jezičkih servera",
+  "The most memory a project's language servers may use together. Past it, Pengby stops those unused longest and starts them again when they are needed.": "Najviše memorije koju jezički serveri projekta smiju zajedno koristiti. Iznad toga Pengby zaustavlja one koji se najduže nisu koristili i ponovo ih pokreće kad zatrebaju.",
+  "No limit": "Bez ograničenja",
+  "Default ({value})": "Zadano ({value})",
+  "This project has its own limit, {value}, set in {file}.": "Ovaj projekat ima vlastito ograničenje, {value}, postavljeno u {file}.",
+  "Also delete branch “{name}”": "Izbriši i granu “{name}”",
+  "Every commit on it is on another branch too.": "Svaki commit s nje postoji i na drugoj grani.",
+  "Not merged: 1 commit is only on this branch.": "Nije spojeno: 1 commit postoji samo na ovoj grani.",
+  "Not merged: {count} commits are only on this branch.": "Nije spojeno: broj commitova samo na ovoj grani: {count}.",
+  "Delete the unmerged branch too?": "Izbrisati i nespojenu granu?",
+  "1 commit is only on “{name}”. It is lost when the branch is deleted.": "1 commit postoji samo na grani “{name}”. Gubi se kada se grana izbriše.",
+  "{count} commits are only on “{name}”. They are lost when the branch is deleted.": "Broj commitova samo na grani “{name}”: {count}. Gube se kada se grana izbriše.",
+  "Remove both": "Ukloni oboje",
+  "Worktree removed. Branch “{name}” was kept.": "Radno stablo uklonjeno. Grana “{name}” je zadržana.",
+  "Worktree and branch “{name}” removed.": "Radno stablo i grana “{name}” su uklonjeni."
 }

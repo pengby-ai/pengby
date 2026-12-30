@@ -19,10 +19,10 @@ use std::{
 use chrono::Utc;
 use fs2::FileExt as _;
 use haarness_protocol::{
-    ProjectInfo, WorkspaceCleanupRequest, WorkspaceCreateRequest, WorkspaceInfo, WorkspaceKind,
-    WorkspaceListResponse, WorkspaceOperationResponse, WorkspaceRefInfo, WorkspaceRefKind,
-    WorkspaceRefsResponse, WorkspaceRemoveRequest, WorkspaceResetRequest,
-    WorkspaceResolveRefRequest, WorkspaceResolveRefResponse,
+    ProjectInfo, WorkspaceBranchResponse, WorkspaceCleanupRequest, WorkspaceCreateRequest,
+    WorkspaceInfo, WorkspaceKind, WorkspaceListResponse, WorkspaceOperationResponse,
+    WorkspaceRefInfo, WorkspaceRefKind, WorkspaceRefsResponse, WorkspaceRemoveRequest,
+    WorkspaceResetRequest, WorkspaceResolveRefRequest, WorkspaceResolveRefResponse,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -699,6 +699,25 @@ impl WorkspaceManager {
         })
     }
 
+    /// The branch of a managed worktree and how many commits only it has, for
+    /// asking whether to delete it with the worktree.
+    pub fn worktree_branch(&self, reference: &str) -> Result<WorkspaceBranchResponse> {
+        let registry = self.read_registry_locked()?;
+        let workspace = resolve_workspace(&registry, reference)?;
+        ensure_managed_worktree(workspace)?;
+        let project = project_for(&registry, workspace)?;
+        verify_workspace_identity(workspace, project)?;
+        let path = PathBuf::from(&workspace.path);
+        let home = repository_home(project, &path)?;
+        let Some(branch) = git_branch(&path).filter(|branch| !is_main_branch(&home, branch)) else {
+            return Ok(WorkspaceBranchResponse::default());
+        };
+        Ok(WorkspaceBranchResponse {
+            unmerged_commits: commits_only_on(&home, &branch)?,
+            branch: Some(branch),
+        })
+    }
+
     pub fn remove_worktree(
         &self,
         reference: &str,
@@ -707,6 +726,11 @@ impl WorkspaceManager {
         if !request.confirm {
             return Err(WorkspaceError::Invalid(
                 "remove requires confirm=true because it deletes the checkout directory".into(),
+            ));
+        }
+        if request.force_delete_branch && !request.delete_branch {
+            return Err(WorkspaceError::Invalid(
+                "forceDeleteBranch requires deleteBranch=true".into(),
             ));
         }
         let _registry_lock = self.lock_registry()?;
@@ -732,7 +756,7 @@ impl WorkspaceManager {
         // The registry's branch is a discovery cache, not deletion authority:
         // users may switch branches inside a worktree between registry writes.
         // Resolve the live branch while the checkout still exists and use only
-        // that value for the optional `git branch -d` below.
+        // that value for the optional branch deletion below.
         verify_workspace_identity(&workspace, &project)?;
         let live_branch = git_branch(&path);
         let retained_branch = live_branch.clone().or_else(|| workspace.branch.clone());
@@ -769,10 +793,17 @@ impl WorkspaceManager {
         let mut branch_deleted = false;
         if request.delete_branch {
             if let Some(branch) = live_branch.as_deref() {
-                match git_checked(&home, ["branch", "-d", branch]) {
-                    Ok(_) => {
+                match delete_branch(&home, branch, request.force_delete_branch) {
+                    Ok(merged) => {
                         branch_deleted = true;
-                        let _ = write!(&mut message, " and deleted merged branch {branch}");
+                        let _ = if merged {
+                            write!(&mut message, " and deleted merged branch {branch}")
+                        } else {
+                            write!(
+                                &mut message,
+                                " and deleted branch {branch} with its unmerged commits"
+                            )
+                        };
                     }
                     Err(error) => {
                         let _ = write!(&mut message, "; branch {branch} was retained ({error})");
@@ -1718,6 +1749,54 @@ fn validate_branch(root: &Path, branch: &str) -> Result<()> {
         return Err(WorkspaceError::Invalid("invalid Git branch name".into()));
     }
     git_checked(root, ["check-ref-format", "--branch", branch]).map(|_| ())
+}
+
+/// Whether `branch` is the one the repository is built around: the one its
+/// `origin` points at, or without that word the usual names.
+fn is_main_branch(home: &Path, branch: &str) -> bool {
+    match git_optional(
+        home,
+        ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    ) {
+        Ok(Some(main)) => main.trim().strip_prefix("refs/remotes/origin/") == Some(branch),
+        _ => matches!(branch, "main" | "master"),
+    }
+}
+
+/// How many commits of `branch` no other branch has, local or remote: what
+/// is lost when it is deleted.
+fn commits_only_on(home: &Path, branch: &str) -> Result<u64> {
+    let count = git_checked(
+        home,
+        [
+            "rev-list",
+            "--count",
+            &format!("refs/heads/{branch}"),
+            "--not",
+            &format!("--exclude={branch}"),
+            "--branches",
+            "--remotes",
+        ],
+    )?;
+    count
+        .trim()
+        .parse()
+        .map_err(|_| WorkspaceError::Git(format!("Git counted the commits as {}", count.trim())))
+}
+
+/// Deletes `branch`, and says whether all its commits stay on others. Git
+/// compares it with one branch only (its upstream, or what the project's
+/// folder is on); one whose commits any other branch has is merged too. With
+/// `force` one that is not merged goes as well.
+fn delete_branch(home: &Path, branch: &str, force: bool) -> Result<bool> {
+    let Err(refused) = git_checked(home, ["branch", "-d", branch]) else {
+        return Ok(true);
+    };
+    let merged = commits_only_on(home, branch).is_ok_and(|commits| commits == 0);
+    if !merged && !force {
+        return Err(refused);
+    }
+    git_checked(home, ["branch", "-D", branch]).map(|_| merged)
 }
 
 fn git_branch(path: &Path) -> Option<String> {
@@ -2667,6 +2746,7 @@ mod tests {
                         confirm: true,
                         discard_changes: true,
                         delete_branch: false,
+                        ..WorkspaceRemoveRequest::default()
                     },
                 );
             }
@@ -2786,6 +2866,7 @@ mod tests {
                     confirm: true,
                     discard_changes: true,
                     delete_branch: false,
+                    ..WorkspaceRemoveRequest::default()
                 },
             )
             .unwrap();
@@ -2994,6 +3075,7 @@ mod tests {
                         confirm: true,
                         discard_changes: true,
                         delete_branch: true,
+                        ..WorkspaceRemoveRequest::default()
                     },
                 )
                 .expect_err("remove must reject a reoccupied path"),
@@ -3044,6 +3126,7 @@ mod tests {
                 confirm: true,
                 discard_changes: true,
                 delete_branch: true,
+                ..WorkspaceRemoveRequest::default()
             },
         );
         assert!(matches!(ordinary_remove, Err(WorkspaceError::Conflict(_))));
@@ -3185,6 +3268,7 @@ mod tests {
                         confirm: true,
                         discard_changes: true,
                         delete_branch: true,
+                        ..WorkspaceRemoveRequest::default()
                     },
                 )
             }
@@ -3943,6 +4027,7 @@ mod tests {
                     confirm: true,
                     discard_changes: false,
                     delete_branch: true,
+                    ..WorkspaceRemoveRequest::default()
                 },
             )
             .unwrap();
@@ -3965,6 +4050,120 @@ mod tests {
     }
 
     #[test]
+    fn a_branch_is_deleted_with_its_worktree_when_nothing_is_lost_or_by_force() {
+        let fixture = Fixture::new();
+        let exists = |branch: &str| {
+            git_success(
+                &fixture.repository,
+                [
+                    "show-ref",
+                    "--verify",
+                    "--quiet",
+                    &format!("refs/heads/{branch}"),
+                ],
+            )
+            .unwrap()
+        };
+        let commit = |workspace: &WorkspaceInfo, file: &str| {
+            let worktree = PathBuf::from(&workspace.path);
+            fs::write(worktree.join(file), "work\n").unwrap();
+            command(&worktree, ["add", file]);
+            command(&worktree, ["commit", "-m", file]);
+        };
+        let remove = |workspace: &WorkspaceInfo, force_delete_branch: bool| {
+            fixture
+                .manager
+                .remove_worktree(
+                    &workspace.id,
+                    &WorkspaceRemoveRequest {
+                        confirm: true,
+                        delete_branch: true,
+                        force_delete_branch,
+                        ..WorkspaceRemoveRequest::default()
+                    },
+                )
+                .unwrap()
+        };
+        let told = |workspace: &WorkspaceInfo| {
+            let told = fixture.manager.worktree_branch(&workspace.id).unwrap();
+            (told.branch, told.unmerged_commits)
+        };
+
+        // Nothing on it yet.
+        let fresh = fixture.create("nothing yet");
+        let fresh_branch = fresh.branch.clone().unwrap();
+        assert_eq!(told(&fresh), (Some(fresh_branch.clone()), 0));
+        assert_eq!(remove(&fresh, false).workspace.branch, None);
+        assert!(!exists(&fresh_branch));
+
+        // Merged into a branch the project's folder is not on, which Git's
+        // own check does not see.
+        let merged = fixture.create("merged elsewhere");
+        let merged_branch = merged.branch.clone().unwrap();
+        commit(&merged, "merged.txt");
+        assert_eq!(told(&merged), (Some(merged_branch.clone()), 1));
+        command(&fixture.repository, ["branch", "release", &merged_branch]);
+        assert_eq!(told(&merged), (Some(merged_branch.clone()), 0));
+        let removed = remove(&merged, false);
+        assert!(
+            removed.message.contains("deleted merged branch"),
+            "{}",
+            removed.message
+        );
+        assert!(!exists(&merged_branch) && exists("release"));
+
+        // Not merged: kept, unless the person said to delete it all the same.
+        let kept = fixture.create("kept");
+        let kept_branch = kept.branch.clone().unwrap();
+        commit(&kept, "kept.txt");
+        assert_eq!(
+            remove(&kept, false).workspace.branch.as_deref(),
+            Some(kept_branch.as_str())
+        );
+        assert!(exists(&kept_branch));
+        let forced = fixture.create("forced");
+        let forced_branch = forced.branch.clone().unwrap();
+        commit(&forced, "one.txt");
+        commit(&forced, "two.txt");
+        assert_eq!(told(&forced), (Some(forced_branch.clone()), 2));
+        let removed = remove(&forced, true);
+        assert_eq!(removed.workspace.branch, None);
+        assert!(
+            removed.message.contains("with its unmerged commits"),
+            "{}",
+            removed.message
+        );
+        assert!(!exists(&forced_branch));
+
+        // Force alone names no branch to delete.
+        let other = fixture.create("other");
+        assert!(matches!(
+            fixture.manager.remove_worktree(
+                &other.id,
+                &WorkspaceRemoveRequest {
+                    confirm: true,
+                    force_delete_branch: true,
+                    ..WorkspaceRemoveRequest::default()
+                },
+            ),
+            Err(WorkspaceError::Invalid(_))
+        ));
+        assert!(Path::new(&other.path).is_dir());
+
+        // A detached checkout and the main branch have none to offer.
+        let worktree = PathBuf::from(&other.path);
+        command(&worktree, ["checkout", "--detach"]);
+        assert_eq!(told(&other), (None, 0));
+        command(&fixture.repository, ["checkout", "-b", "aside"]);
+        command(&worktree, ["checkout", "-B", "main"]);
+        assert_eq!(told(&other), (None, 0));
+        assert!(matches!(
+            fixture.manager.worktree_branch(&fixture.local.id),
+            Err(WorkspaceError::Invalid(_))
+        ));
+    }
+
+    #[test]
     fn removal_never_deletes_a_stale_registered_branch() {
         let fixture = Fixture::new();
         let workspace = fixture.create("switch branch");
@@ -3984,6 +4183,7 @@ mod tests {
                     confirm: true,
                     discard_changes: false,
                     delete_branch: true,
+                    ..WorkspaceRemoveRequest::default()
                 },
             )
             .unwrap();
@@ -4016,6 +4216,7 @@ mod tests {
                 confirm: true,
                 discard_changes: true,
                 delete_branch: false,
+                ..WorkspaceRemoveRequest::default()
             },
         );
         assert!(matches!(result, Err(WorkspaceError::Invalid(_))));

@@ -615,7 +615,7 @@ fn parse_workspace_remove(value: &str) -> Result<(String, WorkspaceRemoveRequest
     let reference = words
         .next()
         .ok_or_else(|| {
-            "Usage: /worktree remove <name-or-id> --confirm [--discard-changes] [--delete-branch]"
+            "Usage: /worktree remove <name-or-id> --confirm [--discard-changes] [--delete-branch [--force-delete-branch]]"
                 .to_owned()
         })?
         .to_owned();
@@ -625,6 +625,7 @@ fn parse_workspace_remove(value: &str) -> Result<(String, WorkspaceRemoveRequest
             "--confirm" => request.confirm = true,
             "--discard-changes" => request.discard_changes = true,
             "--delete-branch" => request.delete_branch = true,
+            "--force-delete-branch" => request.force_delete_branch = true,
             _ => return Err(format!("Unknown worktree remove option: {flag}")),
         }
     }
@@ -1997,7 +1998,13 @@ impl App {
             WorkspaceMutation::Remove { request, .. } => {
                 let branch = if request.delete_branch {
                     response.workspace.branch.as_deref().map_or_else(
-                        || " · deleted merged branch".to_owned(),
+                        || {
+                            if request.force_delete_branch {
+                                " · deleted its branch".to_owned()
+                            } else {
+                                " · deleted merged branch".to_owned()
+                            }
+                        },
                         |branch| format!(" · retained branch {branch}"),
                     )
                 } else {
@@ -2184,6 +2191,7 @@ impl App {
                     confirm: true,
                     discard_changes: true,
                     delete_branch: false,
+                    ..WorkspaceRemoveRequest::default()
                 },
                 2,
             ),
@@ -2192,6 +2200,7 @@ impl App {
                     confirm: true,
                     discard_changes: false,
                     delete_branch: true,
+                    ..WorkspaceRemoveRequest::default()
                 },
                 3,
             ),
@@ -2200,6 +2209,7 @@ impl App {
                     confirm: true,
                     discard_changes: true,
                     delete_branch: true,
+                    ..WorkspaceRemoveRequest::default()
                 },
                 4,
             ),
