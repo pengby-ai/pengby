@@ -562,6 +562,11 @@ function General() {
         each={
           [
             [
+              "terminalScreenReader",
+              "Terminal text for screen readers",
+              "Let VoiceOver and other screen readers read the terminal's output. Heavy output draws a little slower.",
+            ],
+            [
               "notifications",
               "Task notifications",
               "Enable desktop notifications. Choose which alerts appear below.",
@@ -796,6 +801,9 @@ function Shortcuts() {
         <kbd dir="ltr">{shortcutLabel("Mod+S", app.state.platform)}</kbd>
       </Row>
       <Row title="Find in file">
+        <kbd dir="ltr">{shortcutLabel("Mod+F", app.state.platform)}</kbd>
+      </Row>
+      <Row title="Find in this terminal">
         <kbd dir="ltr">{shortcutLabel("Mod+F", app.state.platform)}</kbd>
       </Row>
       <Row title="Close dialog">

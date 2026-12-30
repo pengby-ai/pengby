@@ -5743,16 +5743,23 @@ impl AgentRuntime {
     /// Schemas are context only: this path never invokes tools, hooks, or writes
     /// transcript/usage/turn records. Cold sessions use current stable context.
     pub async fn btw(&self, thread_id: ThreadId, request: BtwRequest) -> CoreResult<BtwResponse> {
-        self.btw_streaming(thread_id, request, CancellationToken::new(), |_| {})
+        let question = self.check_btw(thread_id, request).await?;
+        self.btw_streaming(thread_id, question, CancellationToken::new(), |_| {})
             .await
     }
 
-    /// Whether a side question can be asked: the chat exists, the question is
-    /// not empty, and its side chat's earlier questions are whole. A streamed
-    /// question checks this before its response starts, so a bad request is
-    /// an HTTP error rather than an error event.
-    pub async fn check_btw(&self, thread_id: ThreadId, request: &BtwRequest) -> CoreResult<()> {
-        if request.question.trim().is_empty() {
+    /// Whether a side question can be asked: the chat exists, the question
+    /// holds words or an image, its side chat's earlier questions are whole,
+    /// and every image is one a model reads (it comes back as a message's
+    /// attachment is kept). A streamed question checks this before its
+    /// response starts, so a bad request is an HTTP error rather than an
+    /// error event.
+    pub async fn check_btw(
+        &self,
+        thread_id: ThreadId,
+        mut request: BtwRequest,
+    ) -> CoreResult<crate::side_question::SideQuestion> {
+        if request.question.trim().is_empty() && request.attachments.is_empty() {
             return Err(CoreError::Invalid("btw question is required".into()));
         }
         if request.history.len() > haarness_protocol::BTW_HISTORY_LIMIT {
@@ -5761,11 +5768,10 @@ impl AgentRuntime {
                 haarness_protocol::BTW_HISTORY_LIMIT
             )));
         }
-        if request
-            .history
-            .iter()
-            .any(|turn| turn.question.trim().is_empty() || turn.answer.trim().is_empty())
-        {
+        if request.history.iter().any(|turn| {
+            (turn.question.trim().is_empty() && turn.attachments.is_empty())
+                || turn.answer.trim().is_empty()
+        }) {
             return Err(CoreError::Invalid(
                 "each earlier side question needs its question and answer".into(),
             ));
@@ -5780,8 +5786,60 @@ impl AgentRuntime {
                 "this side chat's earlier questions and answers are larger than 1 MiB; start a new side chat".into(),
             ));
         }
+        let images = request.attachments.len()
+            + request
+                .history
+                .iter()
+                .map(|turn| turn.attachments.len())
+                .sum::<usize>();
+        if images > haarness_protocol::BTW_IMAGE_LIMIT {
+            return Err(CoreError::Invalid(format!(
+                "a side question carries at most {} images, its earlier questions' included",
+                haarness_protocol::BTW_IMAGE_LIMIT
+            )));
+        }
         let thread = self.repository.get_thread(thread_id).await?;
-        self.native_only(&thread, "Side questions work")
+        self.native_only(&thread, "Side questions work")?;
+        if images > 0 {
+            // Admitted together, so the media limit of one message holds for
+            // the whole side chat, then given back to their questions.
+            let mut sources = Vec::with_capacity(images);
+            let counts = request
+                .history
+                .iter_mut()
+                .map(|turn| &mut turn.attachments)
+                .chain(std::iter::once(&mut request.attachments))
+                .map(|attachments| {
+                    let count = attachments.len();
+                    sources.append(attachments);
+                    count
+                })
+                .collect::<Vec<_>>();
+            let mut admitted = self
+                .admitted_attachments(thread_id, sources)
+                .await?
+                .into_iter();
+            if let Some(other) = admitted
+                .as_slice()
+                .iter()
+                .find(|source| !crate::attachments::is_image_source(source))
+            {
+                return Err(CoreError::Invalid(format!(
+                    "a side question takes only images; {} is not one",
+                    crate::attachments::display_name(other)
+                )));
+            }
+            for (attachments, count) in request
+                .history
+                .iter_mut()
+                .map(|turn| &mut turn.attachments)
+                .chain(std::iter::once(&mut request.attachments))
+                .zip(counts)
+            {
+                attachments.extend(admitted.by_ref().take(count));
+            }
+        }
+        Ok(crate::side_question::SideQuestion(request))
     }
 
     /// [`Self::btw`], telling `progress` the answer as it is written: `delta`
@@ -5790,11 +5848,11 @@ impl AgentRuntime {
     pub async fn btw_streaming(
         &self,
         thread_id: ThreadId,
-        request: BtwRequest,
+        question: crate::side_question::SideQuestion,
         cancel: CancellationToken,
         mut progress: impl FnMut(BtwEvent) + Send,
     ) -> CoreResult<BtwResponse> {
-        self.check_btw(thread_id, &request).await?;
+        let crate::side_question::SideQuestion(request) = question;
         let components = self.components();
         let thread = self.reading_thread(thread_id).await?;
         let mut items = self.repository.list_items(thread_id, None).await?;
@@ -5963,20 +6021,8 @@ impl AgentRuntime {
         // only its first question carries the instructions: a follow-up sends
         // the previous question's request plus its answer and the new
         // question, so it reads back what the previous one wrote.
-        for (index, turn) in request.history.iter().enumerate() {
-            prepared.messages.push(ProviderMessage::Text {
-                role: "user".into(),
-                content: crate::side_question::prompt(&turn.question, index == 0),
-            });
-            prepared.messages.push(ProviderMessage::Text {
-                role: "assistant".into(),
-                content: turn.answer.trim().to_owned(),
-            });
-        }
-        prepared.messages.push(ProviderMessage::Text {
-            role: "user".into(),
-            content: crate::side_question::prompt(&request.question, request.history.is_empty()),
-        });
+        let limits = provider.image_limits(&prepared.model);
+        crate::side_question::append(&mut prepared.messages, request, limits);
         let mut input_tokens = 0_u64;
         let mut output_tokens = 0_u64;
         // Some models call a schema even after being told it is read-only.

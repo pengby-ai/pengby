@@ -27,6 +27,13 @@ cache it wrote. Only the first question carries the instructions, which allow
 follow-ups and a longer answer when a question needs one. A side chat always
 asks with the chat's own provider, model and agent.
 
+A question can bring images, and the images of the thread's earlier questions
+come along with each follow-up, so "and the second one?" still has the picture
+in front of it. They go through the same reading and size limits as a message's
+images. Where a provider takes fewer images than the chat and the side chat
+hold together, the oldest are left out first and those of the question being
+asked stay.
+
 Clients send the finished questions, up to 40 of them and 256 KiB of text. A
 longer thread loses its oldest questions 20 at a time, so the first question
 sent stays the same from one trim to the next and the prompt cache still holds
@@ -38,7 +45,12 @@ longer remembers what was dropped.
 
 - `POST /v1/threads/{threadId}/btw` with `{ "question": "...", "history": [{ "question": "...", "answer": "..." }] }`
   answers once the whole answer is in, with request-local token usage.
-  `history` is optional.
+  `history` is optional. The question and each entry of `history` may hold
+  `attachments`: images, written as in a message (`data:image/…;base64,…` or a
+  path the server reads), at most 20 in the whole request. With one, `question`
+  may be empty. Anything that is not an image is refused (400). Servers that
+  take them list `btw.images.v1`; an older one ignores the field, so a client
+  checks for it first.
 - `POST /v1/threads/{threadId}/btw/stream` takes the same body and answers with
   an event stream: one JSON `data:` event per step, `delta` (`text` extends the
   answer), `text` (replaces it; an attempt after a refused tool call starts
@@ -86,7 +98,11 @@ has a tab per thread, named after its first question, **+** for another, and
 at the far end **×** to put it away. The answer streams in the conversation's
 own style, with **Copy** on a finished answer, **Retry** under one that failed
 or was stopped, and a slim box of its own at the bottom whose send key turns
-into **Stop** while an answer is written. Drag the divider on its left to
+into **Stop** while an answer is written. The picture button beside it adds
+images: **Choose images** or **Attach screenshots**. Pasting one into the box
+or dropping one on the side chat does the same. Each waits as a small preview
+over the box, up to 8 for a question, and then stands under the question in the
+thread, where a click opens it full size. Drag the divider on its left to
 resize it (arrow keys on the focused divider, double-click to reset); its width
 and whether it is open are remembered.
 
@@ -118,7 +134,10 @@ with Retry. They live in files of their own beside Desktop's preferences
 (`side-chats/` in its data folder): at most 12 threads and 256 KiB per chat,
 the oldest questions giving way first, for the 20 chats whose side chats were
 used most recently. Threads with nothing asked and nothing typed are not kept,
-and removing a project forgets its side chats. An answer keeps streaming while
+and removing a project forgets its side chats. Images are stored beside their
+thread, up to 60 for a chat, and go when the question that holds them goes. A
+large picture is made smaller before it is attached, and a long thread sends its
+newest images, up to 20 and 6 MiB. An answer keeps streaming while
 another chat is shown and while previews or MCP apps load, and the side chat
 shows the chat in front. A chat that has not been started yet has nothing to
 ask about: `/btw` there says to send a first message. Against a server without

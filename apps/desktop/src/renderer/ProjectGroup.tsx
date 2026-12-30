@@ -277,6 +277,11 @@ function ProjectGroup(props: {
                   },
                 ]),
             {
+              label: t("Open in a new window"),
+              icon: "new-window",
+              run: () => void app.run(() => window.haarness.newWindow(primaryLocation(props.project).id)),
+            },
+            {
               divider: true,
               label: t("New chat"),
               icon: "plus",

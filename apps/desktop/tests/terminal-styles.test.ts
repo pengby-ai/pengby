@@ -7,7 +7,9 @@ import { readdir, readFile } from "node:fs/promises";
 // a rule in the renderer's stylesheets.
 test("every class the terminal panel uses is styled", async () => {
   const directory = new URL("../src/renderer/", import.meta.url);
-  const source = await readFile(new URL("Terminal.tsx", directory), "utf8");
+  const source =
+    (await readFile(new URL("Terminal.tsx", directory), "utf8")) +
+    (await readFile(new URL("TerminalFind.tsx", directory), "utf8"));
   let css = "";
   for (const name of await readdir(directory))
     if (name.endsWith(".css")) css += await readFile(new URL(name, directory), "utf8");

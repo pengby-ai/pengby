@@ -18,6 +18,7 @@ import type { Component, JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
 import Activity from "lucide-solid/icons/activity";
+import AppWindow from "lucide-solid/icons/app-window";
 import Archive from "lucide-solid/icons/archive";
 import ArchiveRestore from "lucide-solid/icons/archive-restore";
 import ArrowDown from "lucide-solid/icons/arrow-down";
@@ -28,6 +29,7 @@ import ArrowUp from "lucide-solid/icons/arrow-up";
 import ArrowUpRight from "lucide-solid/icons/arrow-up-right";
 import BookOpen from "lucide-solid/icons/book-open";
 import Bot from "lucide-solid/icons/bot";
+import CaseSensitive from "lucide-solid/icons/case-sensitive";
 import Check from "lucide-solid/icons/check";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import ChevronUp from "lucide-solid/icons/chevron-up";
@@ -94,6 +96,7 @@ import Split from "lucide-solid/icons/split";
 import Square from "lucide-solid/icons/square";
 import SquarePen from "lucide-solid/icons/square-pen";
 import SquareTerminal from "lucide-solid/icons/square-terminal";
+import TextWrap from "lucide-solid/icons/text-wrap";
 import Timer from "lucide-solid/icons/timer";
 import Trash from "lucide-solid/icons/trash-2";
 import TriangleAlert from "lucide-solid/icons/triangle-alert";
@@ -123,6 +126,9 @@ const catalog = {
   expand: Maximize,
   shrink: Minimize,
   search: Search,
+  "match-case": CaseSensitive,
+  wrap: TextWrap,
+  "new-window": AppWindow,
   settings: Settings,
   close: X,
   more: Ellipsis,
@@ -206,6 +212,8 @@ const catalog = {
   // everything. Three drawings, so the pill reads the same with only its
   // icon, in any colour; Yolo's bolt is the one every client draws.
   "approval-review": Shield,
+  /** A site or request a rule holds back. */
+  blocked: Shield,
   "approval-auto": Sparkles,
   "approval-yolo": Zap,
   mic: Mic,

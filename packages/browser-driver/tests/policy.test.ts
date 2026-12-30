@@ -87,6 +87,34 @@ test("site rules prefer exact origins, then the most specific wildcard, for any 
   assert.equal(browserSiteAccess(policy, "https://example.test"), ask);
 });
 
+test("the built-in browser reads a rule for its site's www twin too, and only for that twin", () => {
+  const access = (browsing: "allow" | "ask" | "deny") => ({ browsing });
+  const policy = {
+    defaults: access("ask"),
+    sites: [
+      { origin: "https://example.com", ...access("allow") },
+      { origin: "https://www.closed.example", ...access("deny") },
+      { origin: "https://both.example", ...access("allow") },
+      { origin: "https://www.both.example", ...access("deny") },
+      { origin: "https://wild.example", ...access("allow") },
+      { origin: "https://*.wild.example", ...access("deny") },
+    ],
+  };
+  for (const [url, decision] of [
+    ["https://www.example.com/a", "allow"],
+    ["https://closed.example", "deny"],
+    ["https://both.example", "allow"],
+    ["https://www.both.example", "deny"],
+    ["https://www.wild.example", "deny"],
+    ["https://app.example.com", "ask"],
+    ["http://www.example.com", "ask"],
+    ["https://www.example.com:8443", "ask"],
+  ] as const)
+    assert.equal(browserSiteAccess(policy, url, { twin: true }).browsing, decision, url);
+  // Chrome keeps its own rule: a twin rides along with its site's prompt.
+  assert.equal(browserSiteAccess(policy, "https://www.example.com").browsing, "ask");
+});
+
 test("shared site cases decide alike in every browser, trailing dots included", () => {
   let checked = 0;
   for (const decision of ["deny", "ask", "allow"] as const)

@@ -69,6 +69,7 @@ impl Thread {
             .filter(|turn| turn.state == TurnState::Done && !turn.answer.trim().is_empty())
             .map(|turn| BtwTurn {
                 question: turn.question.clone(),
+                attachments: Vec::new(),
                 answer: turn.answer.clone(),
             })
             .collect::<Vec<_>>();

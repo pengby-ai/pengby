@@ -208,6 +208,7 @@ export function createSettingsSearch(
       ["New line", "Shift+Enter"],
       ["Save file", "Mod+S"],
       ["Find in file", "Mod+F"],
+      ["Find in this terminal", "Mod+F"],
       ["Close dialog", "Escape"],
     ].map(([name, value]) => ({
       ...entry("shortcuts", "Shortcut: " + name, name, value),

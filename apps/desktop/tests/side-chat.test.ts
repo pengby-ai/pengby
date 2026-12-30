@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   HISTORY_BLOCK,
+  KEPT_IMAGES,
+  REQUEST_IMAGES,
+  REQUEST_IMAGE_SIZE,
   HISTORY_SIZE,
   CHAT_MIN,
   DOCK_MIN,
@@ -19,6 +22,8 @@ import {
   sideAdd,
   sideBusy,
   sideHistory,
+  sideImageIds,
+  sideRequest,
   sideRecent,
   sideRemove,
   sideRestore,
@@ -162,4 +167,57 @@ test("the side chat is a column of its own while it fits, then takes the side pa
   assert.deepEqual(sidePlace({ width: 1000, wanted: 380, dock: "expanded" }), { place: "column", width: 380 });
   assert.equal(sidePlace({ width: 1000, wanted: 900, dock: "expanded" }).width, 639);
   assert.equal(sidePlace({ width: 1000, wanted: 380, dock: "overlay" }).place, "over");
+});
+
+const image = (id: string) => ({ id, name: id + ".png" });
+
+test("a question's images go with it and with the follow-ups after it", () => {
+  const first = { ...turn("what is this?"), images: [image("a")] };
+  const alone = { ...turn(""), images: [image("b")], answer: "a cat" };
+  const history = sideHistory([first, { ...turn("failed", "error"), images: [image("x")] }, alone]);
+  assert.deepEqual(sideRequest({ question: "and now?", images: [image("c")] }, history, ({ id }) => "data:" + id), {
+    question: "and now?",
+    attachments: ["data:c"],
+    history: [
+      { question: "what is this?", answer: "A: what is this?", attachments: ["data:a"] },
+      { question: "", answer: "a cat", attachments: ["data:b"] },
+    ],
+  });
+  assert.deepEqual(sideRequest({ question: "why?" }, [], () => undefined), { question: "why?" });
+});
+
+test("when a side chat holds more images than a request, the newest go and the older questions say what is missing", () => {
+  const ask = (count: number, size: number) => {
+    const turns = Array.from({ length: count }, (_, at) => ({ ...turn("q" + at), images: [image("i" + at)] }));
+    return sideRequest({ question: "now", images: [image("new")] }, sideHistory(turns), () => "x".repeat(size));
+  };
+  const many = ask(REQUEST_IMAGES + 2, 10);
+  assert.equal(many.attachments?.length, 1);
+  assert.deepEqual(many.history!.map((item) => item.attachments?.length ?? 0), [0, 0, 0, ...Array(REQUEST_IMAGES - 1).fill(1)]);
+  assert.match(many.history![0].question, /^q0\n\n\[.*i0\.png\]$/);
+  // By size too; once one is left out, so is every older one, however small.
+  const heavy = ask(4, REQUEST_IMAGE_SIZE / 3);
+  assert.deepEqual(heavy.history!.map((item) => item.attachments?.length ?? 0), [0, 0, 1, 1]);
+  // An image whose file is gone is named as well.
+  assert.match(sideRequest({ question: "", images: [image("lost")] }, [], () => undefined).question, /lost\.png/);
+});
+
+test("images are stored by name, and a save keeps only those still shown", () => {
+  const chat: SideChats = {
+    threads: [
+      { ...thread("old", [{ ...turn("one"), images: [image("a")] }]), images: [image("draft")] },
+      thread("new", [{ ...turn(""), images: [image("b"), image("c")] }]),
+    ],
+  };
+  assert.deepEqual([...sideImageIds(sideStored(chat))], ["draft", "b", "c", "a"]);
+  assert.deepEqual(sideRestore(JSON.parse(JSON.stringify(chat))).threads, chat.threads);
+  assert.equal(sideTitle(chat.threads[1]), "b.png");
+  // A box with only images in it is worth keeping, and malformed images are left out.
+  assert.ok(sideStored({ threads: [{ ...thread("t"), images: [image("a")] }] }));
+  const odd = { threads: [{ ...thread("t", [{ ...turn("q"), images: [{ id: 1 }, image("ok")] as never }]), images: "no" as never }] };
+  assert.deepEqual(sideRestore(odd).threads, [thread("t", [{ ...turn("q"), images: [image("ok")] }])]);
+  const full = thread("t", Array.from({ length: KEPT_IMAGES + 5 }, (_, at) => ({ ...turn("q"), images: [image(String(at))] })));
+  const kept = sideImageIds({ threads: [full] });
+  assert.equal(kept.size, KEPT_IMAGES);
+  assert.ok(kept.has(String(KEPT_IMAGES + 4)) && !kept.has("0"));
 });

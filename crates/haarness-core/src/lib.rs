@@ -80,6 +80,7 @@ pub use runtime::{
     is_stream_cut, on_this_computer_or_network, prompt_blocked, refusal_reason, shorten_title,
     webfetch_address, webfetch_redirect_verdict,
 };
+pub use side_question::SideQuestion;
 pub use stream_limits::{
     DEFAULT_RESPONSE_TOTAL, DEFAULT_STREAM_IDLE, StreamLimits, response_timeout, stream_stall,
     stream_stall_silence,

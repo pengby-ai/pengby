@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SELECTION_SHARE, terminalTheme, themes, themeColors } from "../src/themes";
+import { SELECTION_SHARE, terminalTheme, themes, themeColors, terminalFindColors } from "../src/themes";
 import { terminalOptions } from "../src/renderer/terminal-options";
 
 function luminance(hex: string) {
@@ -148,4 +148,31 @@ test("the terminal's contrast floor lifts only the colours that would vanish on 
         assert.notEqual(colors.cyan, colors[other], `${name}: cyan is ${other}`);
       assert.ok(contrast(colors.cyan, colors.background) >= 4.5, `${name}: cyan on the page`);
     }
+});
+
+test("what find marks in the terminal stands out from the page and keeps its text readable", () => {
+  const contrast = (x: string, y: string) => {
+    const [a, b] = [luminance(x), luminance(y)];
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  };
+  for (const theme of themes)
+    for (const mode of ["light", "dark"] as const) {
+      const { background, foreground } = terminalTheme(theme.id, mode);
+      const marks = terminalFindColors(theme.id, mode);
+      const name = `${theme.name} ${mode}`;
+      // The addon draws only `#rrggbb`.
+      for (const color of Object.values(marks)) assert.match(color, /^#[0-9a-f]{6}$/i, name);
+      assert.ok(contrast(foreground, marks.matchBackground) >= 4.5, `${name}: text on a match`);
+      assert.ok(contrast(foreground, marks.activeMatchBackground) >= 3, `${name}: text on the match find is at`);
+      assert.ok(contrast(marks.matchBackground, background) >= 1.12, `${name}: a match on the page`);
+      assert.ok(contrast(marks.activeMatchBackground, marks.matchBackground) >= 1.2, `${name}: the match find is at`);
+    }
+});
+
+test("the terminal's lines stand a little apart, and its box characters still join", () => {
+  const options = terminalOptions(13);
+  assert.ok(options.lineHeight! > 1 && options.lineHeight! < 1.2);
+  assert.equal(options.letterSpacing, 0);
+  assert.equal(options.screenReaderMode, false);
+  assert.equal(terminalOptions(13, true).screenReaderMode, true);
 });

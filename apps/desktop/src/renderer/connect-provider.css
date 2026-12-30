@@ -6,6 +6,11 @@
   flex-direction: column;
   max-height: min(85vh, 640px);
 }
+/* Closed, it goes at once: laid out as a column it would show for a frame in
+   the page's corner, out of the top layer, before it is taken away. */
+.connect-dialog:not([open]) {
+  display: none;
+}
 /* The picker keeps its height while the search filters the list: a centred
    dialog that shrank would move the search field under the typing hand. */
 .connect-dialog.connect-picking {

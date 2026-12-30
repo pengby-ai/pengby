@@ -15,6 +15,8 @@ let app: ElectronApplication, page: Page, client: Pengby;
 let temporary: string, workspace: string, binary: string;
 let env: Record<string, string>;
 const errors: string[] = [];
+// HAARNESS_TERMINAL_SCREENSHOTS=<folder> keeps light and dark shots of the find bar there.
+const shots = process.env.HAARNESS_TERMINAL_SCREENSHOTS;
 const read = (name: string) => readFile(join(temporary, name), "utf8").catch(() => "");
 
 test.beforeAll(async () => {
@@ -25,15 +27,16 @@ test.beforeAll(async () => {
   await writeFile(join(workspace, ".haarness/config.toml"), '[defaults]\nprovider="echo"\nmodel="echo-1"\n');
   // Like fish or nvim at start, the shell asks the terminal for its device
   // attributes and waits for the answer, then records what it got. It asks
-  // a second after it starts, so a test can have it ask while no view of the
-  // terminal is connected.
+  // a second after it starts, and not while the file "hold" is there, so a
+  // test can have it ask while no view of the terminal is connected.
   const shell = join(temporary, "query-shell");
   await writeFile(
     shell,
     `#!/bin/bash
 sleep 1
+while [ -e ${JSON.stringify(join(temporary, "hold"))} ]; do sleep 0.1; done
 printf '\\033[c'
-if IFS= read -rs -t 10 -d c reply; then printf 'answered:%s' "\${#reply}"; else printf none; fi >> ${JSON.stringify(join(temporary, "start-answers.txt"))}
+if IFS= read -rs -t 60 -d c reply; then printf 'answered:%s' "\${#reply}"; else printf none; fi >> ${JSON.stringify(join(temporary, "start-answers.txt"))}
 printf '\\n' >> ${JSON.stringify(join(temporary, "start-answers.txt"))}
 export PS1='query-shell$ '
 exec /bin/bash --noprofile --norc -i
@@ -98,15 +101,19 @@ async function prompt() {
 
 test("a new terminal answers the query its shell sends as it starts, and one shown again answers nothing twice", async () => {
   const toggle = page.getByRole("button", { name: "Toggle terminal", exact: true });
+  await writeFile(join(temporary, "hold"), "");
   await toggle.click();
   await expect(input()).toBeFocused();
-  // Hidden at once, the panel is not connected when the shell asks; shown
-  // again, it replays the question, which it never showed, and answers it.
+  // Hidden, the panel is not connected when the shell asks; shown again, it
+  // replays the question, which it never showed, and answers it.
   await page.getByRole("button", { name: "Hide terminal", exact: true }).click();
+  await expect(page.locator(".terminal-view")).toHaveCount(0);
+  await rm(join(temporary, "hold"));
   await page.waitForTimeout(2000);
   expect(await read("start-answers.txt")).toBe("");
   await toggle.click();
-  await expect.poll(() => read("start-answers.txt")).toBe("answered:6\n");
+  // Connecting takes a while on a busy machine; the shell waits for it.
+  await expect.poll(() => read("start-answers.txt"), { timeout: 60_000 }).toBe("answered:6\n");
   await prompt();
   await input().fill(`cat -v > ${join(temporary, "typed.txt")}`);
   await input().press("Enter");
@@ -442,7 +449,7 @@ test("Clear in the terminal's menu leaves only the prompt line, and a terminal s
   if (!(await page.locator(".terminal-panel").count()))
     await page.getByRole("button", { name: "Toggle terminal", exact: true }).click();
   await settle("seq -f 'line %03g' 1 200", "line 200");
-  expect(await terminalMenu("Clear")).toEqual(["Paste", "-", "Clear"]);
+  expect(await terminalMenu("Clear")).toEqual(["Paste", "-", "Find", "Clear"]);
   // The prompt line is now the first, and nothing is left above it.
   await expect.poll(screen).toEqual(["query-shell$", ...Array((await screen()).length - 1).fill("")]);
   await page.locator(".terminal-view").hover();
@@ -463,11 +470,82 @@ test("Clear in the terminal's menu leaves only the prompt line, and a terminal s
   await input().fill("seq -f 'page %03g' 1 300 | LESS= less");
   await input().press("Enter");
   await expect(rows()).toContainText("page 001");
-  expect(await terminalMenu()).toEqual(["Paste"]);
+  expect(await terminalMenu()).toEqual(["Paste", "-", "Find"]);
   await input().focus();
   await input().press("q");
   await expect.poll(async () => (await written()).at(-1)).toBe("query-shell$");
   expect(await written()).toEqual([...after.slice(0, -1), "query-shell$ seq -f 'page %03g' 1 300 | LESS= less", "query-shell$"]);
+  expect(errors).toEqual([]);
+});
+
+test("Find in the terminal counts its matches, steps through them both ways, minds the case when asked, and Esc goes back to the shell", async () => {
+  if (!(await page.locator(".terminal-panel").count()))
+    await page.getByRole("button", { name: "Toggle terminal", exact: true }).click();
+  await settle("seq -f 'Build step %03g' 1 120; echo build finished", "build finished");
+  const bar = page.locator(".terminal-find");
+  const field = bar.getByRole("textbox", { name: "Find in this terminal", exact: true });
+  const count = bar.getByRole("status");
+  const openFind = () => page.keyboard.press(process.platform === "darwin" ? "Meta+f" : "Control+Shift+f");
+  await input().focus();
+  await openFind();
+  await expect(field).toBeFocused();
+  // The newest match comes first: the end of the output, where the prompt is.
+  await field.fill("step 11");
+  await expect(count).toHaveText("10 of 10");
+  await field.press("Shift+Enter");
+  await expect(count).toHaveText("9 of 10");
+  await field.press("Enter");
+  await field.press("Enter");
+  await expect(count).toHaveText("1 of 10");
+  await bar.getByRole("button", { name: "Previous match", exact: true }).click();
+  await expect(count).toHaveText("10 of 10");
+  await expect(field).toBeFocused();
+  // Case counts only while its button is on.
+  await field.fill("BUILD FINISHED");
+  await expect(count).toHaveText(/^\d of \d$/);
+  const matchCase = bar.getByRole("button", { name: "Match upper and lower case", exact: true });
+  await matchCase.click();
+  await expect(matchCase).toHaveAttribute("aria-pressed", "true");
+  await expect(count).toHaveText("No matches");
+  await expect(bar.getByRole("button", { name: "Next match", exact: true })).toBeDisabled();
+  await matchCase.click();
+  // The last line is whole: its row ends inside the view.
+  const [last, view] = await Promise.all([
+    rows().locator(":scope > div").last().boundingBox(),
+    page.locator(".terminal-view").boundingBox(),
+  ]);
+  expect(last!.y + last!.height).toBeLessThanOrEqual(view!.y + view!.height);
+  // What is left under it has the terminal's own colour, not xterm's black.
+  await expect(page.locator(".terminal-view .xterm-viewport")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  // A match far up scrolls into view.
+  await field.fill("step 001");
+  await expect(count).toHaveText("1 of 1");
+  await expect(rows()).toContainText("Build step 001");
+  if (shots) {
+    await field.fill("step 11");
+    await expect(count).toHaveText("10 of 10");
+    await mkdir(shots, { recursive: true });
+    for (const theme of ["light", "dark"] as const) {
+      await page.evaluate((theme) => window.haarness.preferences({ theme }), theme);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(count).toHaveText("10 of 10");
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(shots, `terminal-find-${theme}.png`) });
+      await page.locator(".terminal-panel").screenshot({ path: join(shots, `terminal-find-${theme}-panel.png`) });
+    }
+  }
+  // Esc puts the bar away and the shell has the keyboard: what is typed next reaches it.
+  await field.press("Escape");
+  await expect(bar).toHaveCount(0);
+  await expect(input()).toBeFocused();
+  await settle("printf 'found-%s\\n' again", "found-again");
+  // Opened again it has the last search, ready to be typed over; the menu opens it too.
+  await terminalMenu("Find");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(shots ? "step 11" : "step 001");
+  await bar.getByRole("button", { name: "Close terminal find", exact: true }).click();
+  await expect(input()).toBeFocused();
   expect(errors).toEqual([]);
 });
 

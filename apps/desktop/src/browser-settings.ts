@@ -1,3 +1,5 @@
+import { browserSiteAccess } from "@haarness/browser-driver/policy";
+
 /** Shared browser settings contract. Access rules are stored on the project server. */
 export type BrowserDecision = "allow" | "ask" | "deny";
 export interface BrowserAccess {
@@ -78,4 +80,19 @@ export function browserAddress(url: string, full: boolean) {
 }
 
 /** Exact origins take priority; otherwise the most specific subdomain rule wins. Shared with the browser driver. */
-export { browserSiteAccess } from "@haarness/browser-driver/policy";
+export { browserSiteAccess };
+
+/** `policy` with agents allowed to browse `origin`. What it says of the site's
+ * downloads and uploads, or of any site without a rule, stays as it is. */
+export function allowBrowserSite(policy: BrowserPolicy, origin: string): BrowserPolicy {
+  const rule: BrowserSite = {
+    ...browserSiteAccess(policy, origin, { twin: true }),
+    origin,
+    browsing: "allow",
+  };
+  const known = policy.sites.some((site) => site.origin === origin);
+  return {
+    ...policy,
+    sites: known ? policy.sites.map((site) => (site.origin === origin ? rule : site)) : [...policy.sites, rule],
+  };
+}

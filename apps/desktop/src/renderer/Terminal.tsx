@@ -10,10 +10,12 @@ import {
 } from "solid-js";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import { sizePusher } from "./terminal-size";
-import { optionKeys } from "./terminal-keys";
-import { terminalTheme, type ThemeId } from "../themes";
-import { SCROLLBACK, terminalOptions } from "./terminal-options";
+import { opensTerminalFind, optionKeys } from "./terminal-keys";
+import { terminalFindColors, terminalTheme, type ThemeId } from "../themes";
+import { FIND_LIMIT, SCROLLBACK, terminalOptions } from "./terminal-options";
+import { TerminalFind } from "./TerminalFind";
 import {
   clearPoints,
   inputQueue,
@@ -387,23 +389,36 @@ function TerminalView(props: { id: string; onGone: () => void; onNew: () => void
   const [link, setLink] = createSignal<Link>("connected");
   let retryNow = () => {};
   let host!: HTMLDivElement;
-  let terminal: Terminal;
+  let terminal!: Terminal;
   let fit: FitAddon;
+  let search!: SearchAddon;
+  /** The find bar: put away at 0, and one more each time it is asked for. */
+  const [finding, setFinding] = createSignal(0);
+  const [findColors, setFindColors] = createSignal(terminalFindColors("haarness", "dark"));
+  const closeFind = () => {
+    setFinding(0);
+    terminal.focus();
+  };
   let resize: ResizeObserver;
   let unsubscribe = () => {};
   let disposed = false;
   onMount(() => {
     const connection = app.state.connection!.id;
-    terminal = new Terminal(terminalOptions(app.state.preferences.terminalFontSize));
+    terminal = new Terminal(
+      terminalOptions(app.state.preferences.terminalFontSize, app.state.preferences.terminalScreenReader),
+    );
     fit = new FitAddon();
     terminal.loadAddon(fit);
+    search = new SearchAddon({ highlightLimit: FIND_LIMIT });
+    terminal.loadAddon(search);
     terminal.open(host);
     const applyTheme = () => {
       const root = document.documentElement;
-      terminal.options.theme = terminalTheme(
-        (root.dataset.palette ?? "haarness") as ThemeId,
-        root.dataset.theme === "light" ? "light" : "dark",
-      );
+      const palette = (root.dataset.palette ?? "haarness") as ThemeId;
+      const appearance = root.dataset.theme === "light" ? "light" : "dark";
+      terminal.options.theme = terminalTheme(palette, appearance);
+      const colors = terminalFindColors(palette, appearance);
+      if (colors.matchBackground !== findColors().matchBackground) setFindColors(colors);
     };
     applyTheme();
     const themeObserver = new MutationObserver(applyTheme);
@@ -416,6 +431,23 @@ function TerminalView(props: { id: string; onGone: () => void; onNew: () => void
       terminal.options.fontSize = app.state.preferences.terminalFontSize;
       fit.fit();
     });
+    createEffect(() => {
+      terminal.options.screenReaderMode = app.state.preferences.terminalScreenReader;
+    });
+    // Find opens from anywhere in the panel: the terminal, a tab, the bar
+    // itself (which then selects what it looks for). The terminal leaves the
+    // key to the panel, so no program hears it.
+    const findKey = (event: KeyboardEvent, inTerminal: boolean) =>
+      opensTerminalFind(event, app.state.platform, inTerminal && terminal.buffer.active.type === "alternate");
+    const panel = host.closest<HTMLElement>(".terminal-panel")!;
+    const openFind = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !findKey(event, host.contains(event.target as Node))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setFinding((value) => value + 1);
+    };
+    panel.addEventListener("keydown", openFind);
+    onCleanup(() => panel.removeEventListener("keydown", openFind));
     // Option as Meta (Settings, macOS only): xterm reads its switch as it
     // handles each key, so it is set for the Option key held just before.
     const option = optionKeys();
@@ -423,7 +455,7 @@ function TerminalView(props: { id: string; onGone: () => void; onNew: () => void
       app.state.platform === "darwin" ? app.state.preferences.terminalOptionAsMeta : "off";
     terminal.attachCustomKeyEventHandler((event) => {
       terminal.options.macOptionIsMeta = option.meta(event, optionMode());
-      return true;
+      return !findKey(event, true);
     });
     window.addEventListener("blur", option.reset);
     onCleanup(() => window.removeEventListener("blur", option.reset));
@@ -547,6 +579,7 @@ function TerminalView(props: { id: string; onGone: () => void; onNew: () => void
     unsubscribe = window.haarness.onEvent((event) => {
       // ⌘K in the terminal, or Clear in its menu.
       if (event.kind === "menu" && event.data === "terminal-clear") return stream.clear();
+      if (event.kind === "menu" && event.data === "terminal-find") return setFinding((value) => value + 1);
       if (
         event.kind !== "pty" ||
         event.connection !== connection ||
@@ -718,8 +751,11 @@ function TerminalView(props: { id: string; onGone: () => void; onNew: () => void
   // xterm owns the view's children, so what the view says about its
   // connection sits beside it.
   return (
-    <div class="terminal-stage" data-link={link()}>
+    <div class="terminal-stage" classList={{ finding: !!finding() }} data-link={link()}>
       <div class="terminal-view" aria-label={t("Workspace terminal")} ref={host} />
+      <Show when={finding()}>
+        <TerminalFind terminal={terminal} search={search} colors={findColors()} asked={finding()} close={closeFind} />
+      </Show>
       <Show when={link() === "reconnecting"}>
         <div class="terminal-reconnecting" role="status">
           <span class="spinner" />

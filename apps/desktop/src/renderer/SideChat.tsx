@@ -1,22 +1,41 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { Portal } from "solid-js/web";
 import { createStore, produce, unwrap } from "solid-js/store";
 import { t, errorLine } from "./i18n";
 import { Icon } from "./icons";
+import { watchOpenImages } from "./ImageViewer";
 import { Markdown } from "./Markdown";
+import { MenuButton } from "./MenuButton";
+import { ScreenshotPicker } from "./ScreenshotPicker";
 import { Shimmer } from "./Shimmer";
 import { useApp } from "./state";
 import { cancelled } from "./error-text";
+import { createFileDrop } from "./file-drop";
+import { atEmptyItem, listNewline } from "./list-continue";
+import { relabelAttachments, type Attachment } from "./media";
+import {
+  fitSideImages,
+  holdSideImages,
+  isImageFile,
+  keepSideImages,
+  loadSideImage,
+  sideImage,
+  sideImageFiles,
+} from "./side-images";
 import { composing } from "./text-entry";
 import { registerCyclePanel, tabButton } from "./tab-cycle";
 import { shortcutLabel } from "./search";
 import {
+  MAX_IMAGES,
   type SideChats,
+  type SideImage,
   type SideTurn,
   btwQuestion,
   sideAdd,
   sideBusy,
   sideHistory,
   sideRemove,
+  sideRequest,
   sideRestore,
   sideStored,
   sideTitle,
@@ -137,21 +156,34 @@ function create(key: string) {
 /**
  * Brings chat `connection`/`chat`'s side chat on screen with its box focused:
  * the thread in front, else the newest, else a new one; `fresh` always starts
- * a new one. `question` is then asked there, or left in its box while that
- * thread is still answering.
+ * a new one. `question` is then asked there with `images`, or left in its box
+ * with them while that thread is still answering.
  */
-export async function openSideChat(input: { connection: string; chat: string; fresh?: boolean; question?: string }) {
+export async function openSideChat(input: {
+  connection: string;
+  chat: string;
+  fresh?: boolean;
+  question?: string;
+  images?: Attachment[];
+}) {
   const key = sideChatKey(input.connection, input.chat);
+  const items = await fitSideImages(input.images ?? []);
   await load(key);
   const chat = store.chats[key];
   const id = input.fresh ? create(key) : (chat?.front ?? chat?.threads.at(-1)?.id ?? create(key));
   setStore("chats", key, "front", id);
   setShown((value) => value + 1);
   setWant({ id, at: Date.now() });
-  const question = input.question?.trim();
-  if (!question) return;
-  if (sideBusy(thread(key, id))) return setDraft(key, id, question);
-  void ask(key, id, question);
+  const question = input.question?.trim() ?? "";
+  // A bare /btw leaves its images in the box, for the question to be typed there.
+  if (!question || sideBusy(thread(key, id))) {
+    if (question) setDraft(key, id, question);
+    addImages(key, id, items);
+    return;
+  }
+  const images = holdSideImages(items);
+  void ask(key, id, question, images);
+  keepSideImages(key, images);
 }
 
 function setDraft(key: string, id: string, text: string) {
@@ -161,14 +193,38 @@ function setDraft(key: string, id: string, text: string) {
   save(key);
 }
 
-/** Streams the answer to `question` into thread `id`. */
-async function ask(key: string, id: string, question: string) {
+function setImages(key: string, id: string, images: SideImage[]) {
+  const at = index(key, id);
+  if (at < 0) return;
+  setStore("chats", key, "threads", at, "images", images.length ? images : undefined);
+  save(key);
+}
+
+/** Puts `items` in thread `id`'s box, as many as one question takes; whether all of them fit. */
+function addImages(key: string, id: string, items: Attachment[]) {
+  const waiting = thread(key, id)?.images ?? [];
+  const added = holdSideImages(items.slice(0, Math.max(0, MAX_IMAGES - waiting.length)));
+  if (added.length) {
+    // The thread names them first: a save removes the images no thread names.
+    setImages(key, id, [...waiting, ...added]);
+    keepSideImages(key, added);
+  }
+  return added.length === items.length;
+}
+
+/** Streams the answer to `question`, asked with `images`, into thread `id`. */
+async function ask(key: string, id: string, question: string, images: SideImage[] = []) {
   const current = thread(key, id);
   if (!current || sideBusy(current)) return;
   listen();
   const history = sideHistory(current.turns);
   const at = index(key, id);
-  setStore("chats", key, "threads", at, "turns", current.turns.length, { question, answer: "", state: "pending" });
+  setStore("chats", key, "threads", at, "turns", current.turns.length, {
+    question,
+    ...(images.length ? { images } : {}),
+    answer: "",
+    state: "pending",
+  });
   setStore("live", id, "");
   save(key);
   const stream = crypto.randomUUID();
@@ -176,7 +232,16 @@ async function ask(key: string, id: string, question: string) {
   running.set(id, stream);
   const [connection, chat] = [key.slice(0, key.lastIndexOf(":")), key.slice(key.lastIndexOf(":") + 1)];
   try {
-    const end = await window.haarness.btw(connection, chat, history.length ? { question, history } : { question }, stream);
+    const data = new Map<string, string | undefined>();
+    await Promise.all(
+      [...images, ...history.flatMap((turn) => turn.images ?? [])].map(async (image) =>
+        data.set(image.id, await loadSideImage(key, image.id)),
+      ),
+    );
+    // Stopped while its images were read.
+    if (running.get(id) !== stream) return;
+    const body = sideRequest({ question, images }, history, (image) => data.get(image.id));
+    const end = await window.haarness.btw(connection, chat, body, stream);
     if (end?.type === "done") settle(key, id, { answer: end.answer, state: "done" });
     else settle(key, id, { state: "error", error: end?.message ?? t("The answer was cut off.") });
   } catch (error) {
@@ -200,7 +265,7 @@ function retry(key: string, id: string) {
   const last = current?.turns.at(-1);
   if (!current || !last || last.state === "pending" || last.state === "done") return;
   setStore("chats", key, "threads", index(key, id), "turns", (turns) => turns.slice(0, -1));
-  void ask(key, id, last.question);
+  void ask(key, id, last.question, unwrap(last).images);
 }
 
 /** Closes thread `id`'s tab, which discards it. With none left, the panel goes away. */
@@ -380,6 +445,40 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
   const current = () => thread(props.chat, props.id);
   const turns = () => current()?.turns ?? [];
   const busy = () => sideBusy(current());
+  const images = () => current()?.images ?? [];
+  const takesImages = () => !!app.state.connection?.info.capabilities.includes("btw.images.v1");
+  /** Images being read and fitted; a question sent meanwhile waits for them. */
+  const [adding, setAdding] = createSignal(0);
+  let sendAfter = false;
+  const [screenshots, setScreenshots] = createSignal<Promise<string | null>>();
+  let screenshotMenu: Promise<string | null> | undefined;
+  let picker!: HTMLInputElement;
+  /** Adds what `read` gives to the box, or says quietly why it cannot. */
+  const attach = (read: () => Promise<Attachment[]>) => {
+    if (!takesImages())
+      return app.notify(t("This server’s side chat does not take images yet. Update Pengby there."), "blocked");
+    setAdding((count) => count + 1);
+    void app.run(async () => {
+      try {
+        if (!addImages(props.chat, props.id, await read()))
+          app.notify(t("A side question takes up to {count} images.", { count: MAX_IMAGES }), "blocked");
+      } catch (error) {
+        sendAfter = false;
+        throw error;
+      } finally {
+        setAdding((count) => count - 1);
+        if (sendAfter && !adding()) send();
+      }
+    });
+  };
+  const receive = (files: File[]) =>
+    attach(async () => {
+      const kept: File[] = [];
+      for (const file of files) if (await isImageFile(file)) kept.push(file);
+      if (kept.length < files.length) app.notify(t("A side chat takes only images."), "blocked");
+      return sideImageFiles(kept);
+    });
+  const drop = createFileDrop(receive);
   const [text, setText] = createSignal(current()?.draft ?? "");
   let input!: HTMLTextAreaElement;
   let scroller!: HTMLDivElement;
@@ -409,16 +508,22 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
     input.focus({ preventScroll: true });
     input.setSelectionRange(input.value.length, input.value.length);
   };
+  const ready = () => !!text().trim() || !!images().length;
   const send = () => {
+    if (busy()) return;
+    sendAfter = adding() > 0;
+    if (sendAfter || !ready()) return;
     const question = text().trim();
-    if (!question || busy()) return;
+    const asking = current()?.images ? [...unwrap(current()!).images!] : [];
     setText("");
     clearTimeout(saving);
     saving = undefined;
     setDraft(props.chat, props.id, "");
     queueMicrotask(resize);
     pinned = true;
-    void ask(props.chat, props.id, question);
+    // Asked before the box lets go of them, so some thread always names them.
+    void ask(props.chat, props.id, question, asking);
+    setImages(props.chat, props.id, []);
     requestAnimationFrame(bottom);
   };
   onMount(() => {
@@ -458,7 +563,7 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
     ),
   );
   return (
-    <div class="side-chat-thread">
+    <div class="side-chat-thread" ref={drop.ref}>
       <div
         class="side-chat-scroll"
         ref={scroller}
@@ -485,6 +590,7 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
             <For each={turns()}>
               {(turn, at) => (
                 <SideTurnView
+                  chat={props.chat}
                   turn={turn}
                   answer={answer(props.id, turn)}
                   last={at() === turns().length - 1}
@@ -500,7 +606,13 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
       </div>
       <form
         class="side-chat-composer"
-        classList={{ running: busy() }}
+        classList={{ running: busy(), dropping: drop.dragging() }}
+        onPaste={(event) => {
+          const files = Array.from(event.clipboardData?.files ?? []);
+          if (!files.length) return;
+          event.preventDefault();
+          receive(files);
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (busy()) return stop(props.chat, props.id);
@@ -512,13 +624,47 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
           focus();
         }}
       >
+        <Show when={images().length || adding()}>
+          <div class="composer-attachments side-chat-images">
+            <For each={images()}>
+              {(image) => (
+                <span class="attachment-chip">
+                  <SideImageView chat={props.chat} image={image} />
+                  <span class="attachment-name">{image.name}</span>
+                  <button
+                    type="button"
+                    aria-label={t("Remove {name}", { name: image.name })}
+                    title={t("Remove {name}", { name: image.name })}
+                    // Focus stays in the box, so the next paste still reaches it.
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setImages(props.chat, props.id, unwrap(current()!).images!.filter((item) => item.id !== image.id));
+                      focus();
+                    }}
+                  >
+                    <Icon name="close" size="xs" />
+                  </button>
+                </span>
+              )}
+            </For>
+            <Show when={adding()}>
+              <span class="attachment-chip" role="status" aria-label={t("Adding images…")}>
+                <span class="side-chat-spinner" />
+              </span>
+            </Show>
+          </div>
+        </Show>
         <textarea
           ref={input}
           rows={1}
           value={text()}
           data-side-chat-input=""
+          // No smart dashes or curly quotes (see the message box).
+          autocorrect="off"
           aria-label={t("Ask a side question")}
-          placeholder={t(turns().length ? "Ask a follow-up" : "Ask a side question")}
+          placeholder={
+            drop.dragging() ? t("Drop images to attach") : t(turns().length ? "Ask a follow-up" : "Ask a side question")
+          }
           onInput={(event) => {
             setText(event.currentTarget.value);
             keep(event.currentTarget.value);
@@ -534,16 +680,73 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
               else props.onEscape();
               return;
             }
-            if (event.key !== "Enter" || event.shiftKey || event.altKey) return;
+            if (event.key !== "Enter" || event.altKey) return;
+            // In a Markdown list a new line starts the next item, and Enter
+            // on one with nothing in it ends the list (as in the message box).
+            if (
+              !event.metaKey &&
+              !event.ctrlKey &&
+              (event.shiftKey || atEmptyItem(input.value, input.selectionStart, input.selectionEnd)) &&
+              listNewline(input)
+            )
+              return event.preventDefault();
+            if (event.shiftKey) return;
             event.preventDefault();
             send();
           }}
         />
+        <Show when={takesImages()}>
+          <MenuButton
+            label={t("Attach images")}
+            title={t("Attach images")}
+            icon="image"
+            class="side-chat-attach"
+            // Main lists screenshots for a choice in this menu only.
+            onOpen={() => (screenshotMenu = window.haarness.screenshotMenu().catch(() => null))}
+            items={[
+              { label: t("Choose images"), icon: "attach", run: () => picker.click() },
+              {
+                label: t("Attach screenshots"),
+                icon: "image",
+                run: () => setScreenshots(screenshotMenu ?? Promise.resolve(null)),
+              },
+            ]}
+          />
+          <input
+            ref={picker}
+            type="file"
+            accept="image/*,.heic,.heif"
+            multiple
+            hidden
+            data-side-chat-files=""
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              // The same file can be chosen again after its chip is removed.
+              event.currentTarget.value = "";
+              if (files.length) receive(files);
+              focus();
+            }}
+          />
+          <Show when={screenshots()}>
+            {(token) => (
+              <Portal>
+                <ScreenshotPicker
+                  token={token()}
+                  close={(values) => {
+                    setScreenshots(undefined);
+                    if (values?.length) attach(() => fitSideImages(relabelAttachments(values)));
+                    if (input.isConnected) focus();
+                  }}
+                />
+              </Portal>
+            )}
+          </Show>
+        </Show>
         <button
           type="submit"
           class="icon-button side-chat-send"
           classList={{ stop: busy() }}
-          disabled={!busy() && !text().trim()}
+          disabled={!busy() && !ready()}
           aria-label={busy() ? t("Stop") : t("Send")}
           title={busy() ? t("Stop") : t("Send")}
         >
@@ -554,7 +757,42 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
   );
 }
 
-function SideTurnView(props: { turn: SideTurn; answer: string; last: boolean; onRetry: () => void }) {
+/** An image's thumbnail, or a plain picture mark while its data is on the way or gone. */
+function SideImageView(props: { chat: string; image: SideImage; alt?: string }) {
+  const [broken, setBroken] = createSignal(false);
+  createEffect(() => void loadSideImage(props.chat, props.image.id));
+  return (
+    <Show when={!broken() && sideImage(props.image.id)} fallback={<Icon name="image" size="sm" />}>
+      {(data) => <img src={data()} alt={props.alt ?? props.image.name} onError={() => setBroken(true)} />}
+    </Show>
+  );
+}
+
+/** The images a question was asked with, under it. One shown smaller than it is opens full size. */
+function SideTurnImages(props: { chat: string; images: SideImage[] }) {
+  return (
+    <div
+      class="side-chat-turn-images"
+      ref={(element) => {
+        const opening = watchOpenImages(element, () => t("Attached image"));
+        onCleanup(opening.dispose);
+      }}
+    >
+      <For each={props.images}>
+        {(image) => (
+          <span class="attachment-chip attachment-image" title={image.name}>
+            <SideImageView chat={props.chat} image={image} />
+            <Show when={!sideImage(image.id)}>
+              <span class="attachment-name">{image.name}</span>
+            </Show>
+          </span>
+        )}
+      </For>
+    </div>
+  );
+}
+
+function SideTurnView(props: { chat: string; turn: SideTurn; answer: string; last: boolean; onRetry: () => void }) {
   const app = useApp();
   const [copied, setCopied] = createSignal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -569,7 +807,12 @@ function SideTurnView(props: { turn: SideTurn; answer: string; last: boolean; on
     <div class="side-chat-turn">
       <article class="message user">
         <div class="bubble">
-          <Markdown text={props.turn.question} />
+          <Show when={props.turn.question}>
+            <Markdown text={props.turn.question} />
+          </Show>
+          <Show when={props.turn.images?.length}>
+            <SideTurnImages chat={props.chat} images={props.turn.images!} />
+          </Show>
         </div>
       </article>
       <article class="message assistant side-chat-answer">

@@ -287,8 +287,9 @@
     opacity: 1;
     pointer-events: auto;
   }
-  /* Copy on a code block, which a touch screen cannot hover to reveal. More
+  /* A code block's buttons, which a touch screen cannot hover to reveal. More
      specific than the hidden rule below, which comes later. */
+  .markdown pre .code-wrap,
   .markdown pre .code-copy {
     opacity: 1;
   }
@@ -520,8 +521,8 @@ html[dir="rtl"] .markdown :is(p, li, h1, h2, h3, h4, h5, h6, th, td) {
   outline-offset: -1px;
 }
 
-/* Fenced code gets a quiet frame, its language, and a Copy control that only
-   appears once the pointer or keyboard is inside the block. It reads left to
+/* Fenced code gets a quiet frame, its language, and controls to wrap its long
+   lines and to copy it, that only appear once the pointer or keyboard is inside the block. It reads left to
    right whatever the interface or a reply's markup around it says, so it is
    shown in the order Copy copies it. */
 .markdown pre {
@@ -552,10 +553,21 @@ html[dir="rtl"] .markdown :is(p, li, h1, h2, h3, h4, h5, h6, th, td) {
   color: var(--muted);
   pointer-events: none;
 }
-.code-copy {
+.markdown pre[data-wrapped] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.code-tools {
   position: absolute;
   top: var(--s1);
   inset-inline-end: var(--s1);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+.code-wrap,
+.code-copy {
   min-height: var(--control-sm);
   padding: 0 var(--s2);
   font-size: var(--ui-xs);
@@ -567,9 +579,24 @@ html[dir="rtl"] .markdown :is(p, li, h1, h2, h3, h4, h5, h6, th, td) {
   opacity: 0;
   transition: opacity var(--fast) var(--ease);
 }
+.code-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-sm);
+  padding: 0;
+}
+.markdown pre[data-fits] .code-wrap {
+  display: none;
+}
+.markdown pre:hover .code-wrap,
 .markdown pre:hover .code-copy,
+.code-wrap:focus-visible,
 .code-copy:focus-visible {
   opacity: 1;
+}
+.code-wrap[aria-pressed="true"] {
+  color: var(--accent);
 }
 /* The app's own buttons in a reply (a code block's Copy, an image's Load)
    are not its text: a selection copied or quoted from it leaves them out. */

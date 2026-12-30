@@ -1,6 +1,8 @@
 import { language, t } from "./i18n";
 import { useApp } from "./state";
-import { createEffect, on, onCleanup, onMount } from "solid-js";
+import { createEffect, getOwner, on, onCleanup, onMount, runWithOwner } from "solid-js";
+import { insert } from "solid-js/web";
+import { Icon } from "./icons";
 import { createMarkdownClient } from "./markdown-client";
 import { copiedCode, createMarkdownDOM, shownCode } from "./markdown-dom";
 import { linkTarget } from "./link-target";
@@ -132,6 +134,24 @@ function keepReading(element: HTMLElement, host: HTMLElement, change: () => void
 /** Text up to this long is drawn on this thread (about 3 ms here); longer
  * text is drawn by the worker. */
 const DRAWN_HERE = 64 * 1024;
+
+/** Code blocks whose long lines are wrapped, by their code: a block scrolled
+ * away and drawn again comes back as it was left. */
+const wrappedCode = new Set<string>();
+function rememberWrap(code: string, wrapped: boolean) {
+  wrappedCode.delete(code);
+  if (!wrapped) return;
+  wrappedCode.add(code);
+  if (wrappedCode.size > 200) wrappedCode.delete(wrappedCode.values().next().value!);
+}
+/** Marks a code block that shows every line whole as it is, which hides its
+ * wrap button. Measured as the pointer or the keyboard comes to the block, so
+ * drawing a reply measures nothing. */
+function fitCode(target: Element) {
+  const block = target.closest?.("pre");
+  if (block?.querySelector(":scope > .code-tools"))
+    block.toggleAttribute("data-fits", !block.hasAttribute("data-wrapped") && block.scrollWidth <= block.clientWidth);
+}
 
 /**
  * `document` renders a Markdown file, where a lone newline is not a line
@@ -357,6 +377,7 @@ export function Markdown(props: {
     opening?.refresh();
   }
   if (conversation) onCleanup(onProjectImageSettled(projectSettled));
+  const owner = getOwner();
   let host!: HTMLDivElement;
   let opening: ReturnType<typeof watchOpenImages> | undefined;
   let patch: ReturnType<typeof createMarkdownDOM> | undefined;
@@ -406,15 +427,27 @@ export function Markdown(props: {
       else delete block.dataset.language;
       // Copy comes once the block is written, and only for a block that
       // shows its one code alone (`copiedCode`).
-      if (live || !copiedCode(block)) { block.querySelector(":scope > .code-copy")?.remove(); continue; }
-      if (block.querySelector(":scope > .code-copy")) continue;
+      const shown = live ? undefined : copiedCode(block);
+      if (!shown) { block.querySelector(":scope > .code-tools")?.remove(); continue; }
+      block.toggleAttribute("data-wrapped", wrappedCode.has(shownCode(shown)));
+      if (block.querySelector(":scope > .code-tools")) continue;
+      const tools = document.createElement("span");
+      tools.className = "code-tools";
+      const wrap = document.createElement("button");
+      wrap.type = "button";
+      wrap.className = "code-wrap";
+      wrap.setAttribute("aria-label", t("Wrap long lines"));
+      wrap.title = t("Wrap long lines");
+      wrap.setAttribute("aria-pressed", String(block.hasAttribute("data-wrapped")));
+      runWithOwner(owner, () => insert(wrap, () => <Icon name="wrap" size="xs" />));
       const button = document.createElement("button");
       button.type = "button";
       button.className = "code-copy";
       button.setAttribute("aria-label", t("Copy code"));
       button.title = t("Copy code");
       button.textContent = t("Copy");
-      block.append(button);
+      tools.append(wrap, button);
+      block.append(tools);
     }
     host.dataset.markdownReady = "true";
     host.dispatchEvent(new CustomEvent("markdown-ready", { bubbles: true }));
@@ -465,7 +498,8 @@ export function Markdown(props: {
         }
         const button = target.closest<HTMLButtonElement>(".code-copy");
         if (button && host.contains(button)) {
-          const code = button.parentElement ? copiedCode(button.parentElement) : undefined;
+          const block = button.closest("pre");
+          const code = block ? copiedCode(block) : undefined;
           if (!code?.checkVisibility()) return;
           void navigator.clipboard.writeText(shownCode(code)).then(() => {
             if (disposed || !button.isConnected) return;
@@ -480,6 +514,15 @@ export function Markdown(props: {
           }).catch(() => {});
           return;
         }
+        const wrap = target.closest<HTMLButtonElement>(".code-wrap");
+        const wrapping = wrap && host.contains(wrap) ? wrap.closest("pre") : null;
+        const code = wrapping && copiedCode(wrapping);
+        if (wrapping && code) {
+          const wrapped = wrapping.toggleAttribute("data-wrapped");
+          wrap!.setAttribute("aria-pressed", String(wrapped));
+          rememberWrap(shownCode(code), wrapped);
+          return;
+        }
         if (openCode(event)) return;
         const link = target.closest("a");
         if (link) {
@@ -490,6 +533,9 @@ export function Markdown(props: {
           else follow(href);
         }
       }}
+      onPointerOver={(event) => fitCode(event.target as Element)}
+      // Not from the wrap button itself, which would vanish under the keyboard.
+      onFocusIn={(event) => !(event.target as Element).closest(".code-wrap") && fitCode(event.target as Element)}
       onPointerDown={(event) => {
         const code = (event.target as Element).closest?.("code");
         pressed =

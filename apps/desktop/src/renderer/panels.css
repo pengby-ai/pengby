@@ -104,6 +104,40 @@
   background: var(--selected);
   color: var(--text);
 }
+/* A file's row, with Download at its end while the row is pointed at. */
+.file-row {
+  position: relative;
+}
+.file-download {
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-end: 2px;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  background: var(--raised);
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+.file-row:hover > .file-download,
+.file-row:has(> .file-entry:focus-visible) > .file-download,
+.file-download:focus-visible {
+  opacity: 1;
+}
+/* The name ends before the button instead of running under it. */
+.file-row:hover > .file-entry:has(+ .file-download) {
+  padding-inline-end: 28px;
+}
+@media (hover: none) {
+  .file-row > .file-download {
+    opacity: 1;
+  }
+  .file-entry:has(+ .file-download) {
+    padding-inline-end: 28px;
+  }
+}
 .tree-children {
   padding-inline-start: var(--s2);
   border-inline-start: 1px solid var(--hairline);

@@ -437,3 +437,123 @@ test("answers keep streaming across chats and page loads, and the side chat shar
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1440, 900));
   expect(errors).toEqual([]);
 });
+
+/** A PNG a person might ask about: bars in `color`, `width` by `height`. */
+const picture = (width: number, height: number, color: string) =>
+  page.evaluate(
+    ([width, height, color]) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width as number;
+      canvas.height = height as number;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "#f7f7f5";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = color as string;
+      const step = canvas.width / 8;
+      [0.35, 0.5, 0.42, 0.68, 0.6, 0.86, 0.74].forEach((share, index) =>
+        context.fillRect(step * (index + 0.65), canvas.height * (0.94 - share * 0.8), step * 0.7, canvas.height * share * 0.8),
+      );
+      return canvas.toDataURL("image/png").split(",")[1];
+    },
+    [width, height, color] as const,
+  );
+
+/** Hands files to the side chat's box as a paste, or to its column as a drop. */
+const hand = (how: "paste" | "drop", files: { name: string; type: string; data: string }[]) =>
+  page.evaluate(
+    ([how, files]) => {
+      const transfer = new DataTransfer();
+      for (const file of files)
+        transfer.items.add(
+          new File([Uint8Array.from(atob(file.data), (letter) => letter.charCodeAt(0))], file.name, { type: file.type }),
+        );
+      const options = { bubbles: true, cancelable: true };
+      if (how === "paste")
+        document
+          .querySelector("[data-side-chat-input]")!
+          .dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, ...options }));
+      else
+        for (const kind of ["dragenter", "dragover", "drop"])
+          document
+            .querySelector("[data-side-chat-input]")!
+            .dispatchEvent(new DragEvent(kind, { dataTransfer: transfer, ...options }));
+    },
+    [how, files] as const,
+  );
+
+test("a side question takes pasted, chosen and dropped images, shows them in its thread, and follow-ups still carry them", async () => {
+  test.setTimeout(180000);
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
+  await send("Compare this week's signups");
+  await expect(page.locator(".transcript")).toContainText("Echo: Compare this week's signups");
+  await send("/btw first, a quick check");
+  await expect(panel()).toContainText("Echo: first, a quick check");
+
+  const chips = panel().locator(".side-chat-images .attachment-chip");
+  const sendButton = panel().getByRole("button", { name: "Send", exact: true });
+  await expect(sendButton).toBeDisabled();
+  // One pasted, one from the picker, one dropped.
+  await box().focus();
+  await hand("paste", [{ name: "signups.png", type: "image/png", data: await picture(960, 600, "#4c6ef5") }]);
+  await expect(chips).toHaveCount(1);
+  await panel()
+    .locator("[data-side-chat-files]")
+    .setInputFiles({ name: "retention.png", mimeType: "image/png", buffer: Buffer.from(await picture(960, 600, "#12b886"), "base64") });
+  await expect(chips).toHaveCount(2);
+  await hand("drop", [{ name: "spare.png", type: "image/png", data: await picture(400, 400, "#fa5252") }]);
+  await expect(chips).toHaveCount(3);
+  await expect(chips.locator("img")).toHaveCount(3);
+  // Images alone are a question.
+  await expect(sendButton).toBeEnabled();
+  // Only images: a text file is refused in words, and what is attached stays.
+  await hand("drop", [{ name: "notes.txt", type: "text/plain", data: Buffer.from("notes").toString("base64") }]);
+  await expect(page.getByText("A side chat takes only images.")).toBeVisible();
+  await expect(chips).toHaveCount(3);
+  await chips.nth(2).getByRole("button", { name: "Remove spare.png", exact: true }).click();
+  await expect(chips).toHaveCount(2);
+  await expect(box()).toBeFocused();
+  // The button's menu, by keyboard.
+  await panel().getByRole("button", { name: "Attach images", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Choose images", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Attach screenshots", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await ask("Which of these two grew faster?");
+  await expect(panel()).toContainText("Echo: Which of these two grew faster?");
+  await expect(panel()).toContainText("[images: 2]");
+  await expect(chips).toHaveCount(0);
+  const shown = panel().locator(".side-chat-turn").nth(1).locator(".side-chat-turn-images img");
+  await expect(shown).toHaveCount(2);
+  for (const image of await shown.all())
+    await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
+
+  // A follow-up without images still sends the thread's.
+  await ask("and by how much?");
+  await expect(panel().locator(".side-chat-turn").last()).toContainText("Echo: and by how much?");
+  await expect(panel().locator(".side-chat-turn").last()).toContainText("[images: 2]");
+  await hand("paste", [{ name: "last-month.png", type: "image/png", data: await picture(960, 600, "#f59f00") }]);
+  await expect(chips).toHaveCount(1);
+  await box().fill("What about last month?");
+  if (shots) await expect(page.getByText("A side chat takes only images.")).toHaveCount(0, { timeout: 30000 });
+  await shoot("5-images");
+
+  // An image shown smaller than it is opens full size.
+  await shown.first().click();
+  const viewer = page.locator(".image-viewer");
+  await expect(viewer).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(viewer).toHaveCount(0);
+
+  // The thread, its images and the unsent question are all there after a reload.
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(page.locator(".application")).toHaveAttribute("data-project-ready", "true", { timeout: 60000 });
+  await expect(panel().locator(".side-chat-turn-images img")).toHaveCount(2);
+  await expect(chips.locator("img")).toHaveCount(1);
+  await expect(box()).toHaveValue("What about last month?");
+  await box().press("Enter");
+  await expect(panel().locator(".side-chat-turn").last()).toContainText("[images: 3]");
+  // None of it is in the chat.
+  await expect(page.locator(".transcript")).not.toContainText("grew faster");
+  expect(errors).toEqual([]);
+});

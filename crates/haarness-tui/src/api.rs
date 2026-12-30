@@ -1812,6 +1812,7 @@ impl ApiClient {
                 .timeout(Duration::from_secs(310))
                 .json(&BtwRequest {
                     question,
+                    attachments: Vec::new(),
                     request_id: haarness_protocol::RequestId::new(),
                     history,
                 })
@@ -1840,6 +1841,7 @@ impl ApiClient {
                 .headers(trace_headers())
                 .json(&BtwRequest {
                     question,
+                    attachments: Vec::new(),
                     request_id: haarness_protocol::RequestId::new(),
                     history,
                 })

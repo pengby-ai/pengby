@@ -1,4 +1,4 @@
-import { previewInfo } from "./preview-actions";
+import { previewToOpen } from "./preview-actions";
 import {
   RECONNECT_BASE_MS,
   createReconnectWait,
@@ -71,7 +71,7 @@ import {
   serverKey,
   serverProjects,
 } from "../servers";
-import { freshChat, landItems, reduceEvent, replacedUndo, withoutUndone, type Live } from "./sync";
+import { createDeltaBatch, freshChat, landItems, reduceEvent, replacedUndo, withoutUndone, type Live } from "./sync";
 import {
   archivedByReader,
   keptTabs,
@@ -359,6 +359,15 @@ function createApp(saved?: Preferences) {
   /** A stream main said opened before its subscription was known here. */
   let openedEarly = "";
   const journals = new Set<T.EventEnvelope[]>();
+  /** Replies' streamed words, drawn once a frame. */
+  const deltas = createDeltaBatch((events) =>
+    batch(() => {
+      for (const event of events) reduceEvent(state, set, event);
+    }),
+  );
+  onCleanup(() => deltas.drop());
+  /** Previews that came up by themselves, or were in the chat before: none does twice. */
+  const openedPreviews = new Set<string>();
   // The latest history read of the open chat after a revert or compaction;
   // an older one landing later is dropped.
   let historyReads = 0;
@@ -1178,6 +1187,7 @@ function createApp(saved?: Preferences) {
     }
     const resume = !forceSnapshot && lastInstance === info.serverInstanceId;
     if (!resume) {
+      deltas.drop();
       set("streams", {});
       set("tasks", {});
     }
@@ -1564,6 +1574,7 @@ function createApp(saved?: Preferences) {
       set("turns", []);
       set("permissions", []);
       set("questions", []);
+      deltas.drop();
       set("streams", {});
       set("tasks", {});
       set("limits", reconcile({}));
@@ -2292,6 +2303,7 @@ function createApp(saved?: Preferences) {
         set("tabs", []);
         set("preview", "");
         tabHistory = [];
+        deltas.drop();
         set("streams", {});
         set("tasks", {});
         set("limits", reconcile({}));
@@ -2859,8 +2871,10 @@ function createApp(saved?: Preferences) {
     if (value.update) set("update", reconcile(value.update));
     set("chatHomeAt", value.chatHome);
     void followHomeAtLaunch();
-    const savedProject = await window.haarness.storage("active-project");
-    const savedServer = await window.haarness.storage("active-server");
+    // A window opened for one project shows it, whatever the others show.
+    const wanted = value.recent.find((item) => item.id === value.project);
+    const savedProject = wanted?.id ?? (await window.haarness.storage("active-project"));
+    const savedServer = wanted ? serverKey(wanted) : await window.haarness.storage("active-server");
     const legacy = value.recent.find((item) => item.id === savedProject);
     const server =
       typeof savedServer === "string" &&
@@ -2870,9 +2884,9 @@ function createApp(saved?: Preferences) {
           ? serverKey(legacy)
           : "local";
     set("activeServer", server);
-    const remembered = await window.haarness.storage(
+    const remembered = wanted?.id ?? (await window.haarness.storage(
       "server-project:" + server,
-    );
+    ));
     const locations = serverProjects(value.recent, server);
     const project = locations.find(
       (item) => item.id === (remembered ?? savedProject),
@@ -2958,6 +2972,13 @@ function createApp(saved?: Preferences) {
     if (envelope.eventId <= lastCursor) return;
     lastCursor = envelope.eventId;
     for (const journal of journals) journal.push(item as T.EventEnvelope);
+    if (deltas.add(envelope)) return;
+    deltas.flush();
+    // Read before the event adds its item to the chat.
+    const preview =
+      envelope.threadId === state.selected && !state.loadingChat
+        ? previewToOpen(envelope, state.items, openedPreviews)
+        : undefined;
     // A message sent after an undo replaces the undone turns, which the
     // server then drops: the open chat drops them too, at once, and reads
     // its history again, or they would show once the undo is over.
@@ -2992,14 +3013,8 @@ function createApp(saved?: Preferences) {
         state.connection!.id,
         envelope.payload as T.ApprovalModeInfo,
       );
-    if (envelope.type === "item.created" && envelope.threadId === state.selected && !state.loadingChat) {
-      const entry = envelope.payload as T.Item;
-      const data = entry.data;
-      if (data?.type === "tool_result" && data.name === "preview" && !data.is_error) {
-        const info = previewInfo(data.metadata);
-        if (info) set("fileRequest", { connection: state.connection!.id, path: info.path, mode: info.mode, thread: state.selected, preview: true, automatic: true, fromHome: true, sequence: envelope.eventId });
-      }
-    }
+    if (preview)
+      set("fileRequest", { connection: state.connection!.id, path: preview.path, mode: preview.mode, thread: state.selected, preview: true, automatic: true, fromHome: true, sequence: envelope.eventId });
 
     if (item.type === "permission.resolved")
       retainPermissionErrors(state.connection!.id, state.permissions);

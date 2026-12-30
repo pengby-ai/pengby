@@ -79,6 +79,61 @@ export function landItems(read: T.Item[], events: T.EventEnvelope[], thread: str
   }
   return [...items.values()].sort((a, b) => a.sequence - b.sequence);
 }
+/** How long a streamed word waits at most for the frame that draws it. */
+const FRAME_AT_MOST = 32;
+/** Runs `flush` with the next frame. A window that draws no frames (behind
+ * others, or never shown) gets it from the timer. */
+function nextFrame(flush: () => void) {
+  const timer = setTimeout(flush, FRAME_AT_MOST);
+  const frame = requestAnimationFrame(flush);
+  return () => {
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+  };
+}
+/**
+ * Holds a reply's streamed words until the next frame and hands them over
+ * together, so a fast model redraws the reply once per frame and not once per
+ * word. What a turn wrote to its answer and to its reasoning keeps its order;
+ * any other event is taken after `flush`, so nothing overtakes the words that
+ * came before it.
+ */
+export function createDeltaBatch(
+  apply: (events: T.EventEnvelope[]) => void,
+  schedule: (flush: () => void) => () => void = nextFrame,
+) {
+  const waiting = new Map<string, T.EventEnvelope>();
+  let cancel: (() => void) | undefined;
+  const take = () => {
+    cancel?.();
+    cancel = undefined;
+    const events = [...waiting.values()];
+    waiting.clear();
+    return events;
+  };
+  const flush = () => {
+    const events = take();
+    if (events.length) apply(events);
+  };
+  return {
+    /** Whether `event` is streamed words, which it then keeps for the next frame. */
+    add(event: T.EventEnvelope) {
+      if ((event.type !== "turn.text_delta" && event.type !== "turn.reasoning_delta") || !event.turnId) return false;
+      const key = event.type + ":" + event.turnId;
+      const delta = String((event.payload as { delta?: unknown }).delta ?? "");
+      const before = waiting.get(key);
+      waiting.set(key, {
+        ...event,
+        payload: { delta: before ? (before.payload as { delta: string }).delta + delta : delta },
+      });
+      cancel ??= schedule(flush);
+      return true;
+    },
+    flush,
+    /** Forgets the words waiting: their chat or connection is left. */
+    drop: () => void take(),
+  };
+}
 export function reduceEvent<S extends Live>(
   state: S,
   set: SetStoreFunction<S>,

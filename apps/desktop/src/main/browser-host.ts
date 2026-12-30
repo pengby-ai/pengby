@@ -16,7 +16,7 @@ import { createModifiers } from "./browser-picker";
 import { createKeyboardHandoff } from "./browser-keyboard";
 import { createBrowserNetwork, type BrowserNetwork } from "./browser/network";
 import { browserFailure } from "@haarness/browser-driver/errors";
-import { destinationOrigin, normalizeURL, policyOrigin } from "@haarness/browser-driver/policy";
+import { destinationOrigin, normalizeURL, policyOrigin, wwwTwin } from "@haarness/browser-driver/policy";
 import { connectionAuth, connections } from "./runtime";
 import { responseFailure } from "./remote-projects";
 import { data, persist } from "./store";
@@ -54,7 +54,7 @@ type Entry = {
   keyboard: ReturnType<typeof createKeyboardHandoff>;
   save?: ReturnType<typeof setTimeout>;
   abort: AbortController;
-  access?: { policy: BrowserPolicy; approved: Set<string>; error?: string };
+  access?: { policy: BrowserPolicy; approved: Set<string>; blocked: Set<string>; error?: string };
 };
 export function createBrowserHost(
   emit: (win: BrowserWindow, event: DesktopEvent) => void,
@@ -105,6 +105,14 @@ export function createBrowserHost(
       void persist();
     }, 200);
     layout(e, e.layout);
+  }
+  /** Tells the window which sites its agent was kept from, so the panel can
+   * offer to allow one. Only web origins count, and a page that reaches for
+   * many of them names the first few. */
+  function siteBlocked(e: Entry, sites: Iterable<string>) {
+    const blocked = [...new Set([...sites].map(destinationOrigin).filter((origin) => !!origin))].slice(0, 5);
+    if (blocked.length && !e.disposed)
+      emit(e.win, { kind: "browser", connection: e.connection, id: e.thread, data: { blocked } });
   }
   /** An icon shows only while its tab is still on the site it came from. */
   function withIcons(e: Entry, inventory: Browser.State): Browser.State {
@@ -572,8 +580,9 @@ export function createBrowserHost(
                 access.error = `Browser site permission blocked an address on ${origin} that carries a user name or password; agents cannot use such addresses.`;
                 return false;
               }
-              const decision = browserSiteAccess(access.policy, origin).browsing;
+              const decision = browserSiteAccess(access.policy, origin, { twin: true }).browsing;
               if (access.policy.enabled && (decision === "allow" || (decision === "ask" && access.approved.has(origin)))) return true;
+              if (access.policy.enabled) access.blocked.add(origin);
               access.error = `Browser site permission blocked ${origin}. ${decision === "ask" ? "Navigate to this site directly to request approval." : "This site is blocked in Settings → Browser."}`;
               return false;
             },
@@ -591,6 +600,12 @@ export function createBrowserHost(
           entry.requests.get(message.id)?.abort();
           return;
         }
+        // The site rules refused an agent before anything ran here.
+        if (message.type === "blocked") {
+          const origins: unknown[] = Array.isArray(message.origins) ? message.origins : [];
+          siteBlocked(entry, origins.filter((origin): origin is string => typeof origin === "string"));
+          return;
+        }
         if (message.type !== "command") return;
         const abort = new AbortController();
         entry.requests.set(message.id, abort);
@@ -604,7 +619,13 @@ export function createBrowserHost(
               const command = decodeCommand(message.command);
               if (command.policy) entry.access = {
                 policy: command.policy as BrowserPolicy,
-                approved: new Set((command.target?.resources ?? (command.action.type === "tabs.open" ? [normalizeURL(command.action.url ?? "about:blank")] : [])).map(destinationOrigin).filter((origin): origin is string => !!origin)),
+                // An approved site covers its www twin, where many redirect at once.
+                approved: new Set(
+                  (command.target?.resources ?? (command.action.type === "tabs.open" ? [normalizeURL(command.action.url ?? "about:blank")] : []))
+                    .map(destinationOrigin)
+                    .flatMap((origin) => (origin ? [origin, wwwTwin(origin) ?? origin] : [])),
+                ),
+                blocked: new Set(),
               };
               const tab = "tabID" in command.action ? command.action.tabID : undefined;
               if (tab) entry.activity.begin(tab);
@@ -619,6 +640,7 @@ export function createBrowserHost(
                 error,
               );
             }
+            if (entry.access?.error) siteBlocked(entry, entry.access.blocked);
             entry.access = undefined;
             entry.requests.delete(message.id);
             entry.requestTabs.delete(message.id);

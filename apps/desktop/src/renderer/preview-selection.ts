@@ -79,7 +79,7 @@ function lastSelected(host: HTMLElement, range: Range): { node: Text; offset: nu
   const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
   const texts: Text[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode())
-    if (range.intersectsNode(node) && !(node.parentElement?.closest(".code-copy"))) texts.push(node as Text);
+    if (range.intersectsNode(node) && !(node.parentElement?.closest(".code-tools"))) texts.push(node as Text);
   for (let index = texts.length - 1; index >= 0; index--) {
     const node = texts[index];
     const from = node === range.startContainer ? range.startOffset : 0;

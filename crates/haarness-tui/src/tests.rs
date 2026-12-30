@@ -482,6 +482,7 @@ async fn btw_opens_a_side_chat_that_streams_answers_and_sends_follow_ups_with_th
         request.history,
         vec![haarness_protocol::BtwTurn {
             question: "what did the worker verify?".into(),
+            attachments: Vec::new(),
             answer: "The worker verified the release.".into(),
         }]
     );

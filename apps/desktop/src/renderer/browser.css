@@ -208,6 +208,46 @@
   overflow: auto;
   border-bottom: 1px solid var(--hairline);
 }
+/* A site the rules kept the agent from: one quiet line above the page, with
+   the one thing to do about it. */
+.browser-blocked {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 36px;
+  padding-block: var(--s1);
+  padding-inline: var(--s3) var(--s2);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--ui);
+}
+.browser-blocked > svg {
+  flex: none;
+}
+.browser-blocked-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-blocked button {
+  flex: none;
+  min-height: 0;
+}
+.browser-blocked .browser-allow {
+  height: 24px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--ui-sm);
+}
+.browser-blocked .browser-allow:hover:not(:disabled) {
+  background: var(--hover);
+}
 .browser-status {
   font-size: var(--ui-xs);
   color: var(--muted);

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createStore } from "solid-js/store";
-import { freshChat, landItems, reduceEvent, replacedUndo, withoutUndone, type Live } from "../src/renderer/sync";
+import { createDeltaBatch, freshChat, landItems, reduceEvent, replacedUndo, withoutUndone, type Live } from "../src/renderer/sync";
 import type { EventEnvelope, Item, Thread } from "@haarness/sdk";
 test("replayed durable items replace streamed text without duplicating the conversation", () => {
   const [state, set] = createStore<Live>({
@@ -370,4 +370,45 @@ test("an engine's limit stays with its chat until a later turn gets through", ()
   // Said without a word of what it is, it is nothing to show.
   event("engine.limit", "four", { engineId: "codex" });
   assert.equal(state.limits?.thread, undefined);
+});
+
+test("streamed words are drawn once a frame, in order, and before any event that follows them", () => {
+  const applied: EventEnvelope[][] = [];
+  let frame: (() => void) | undefined;
+  let frames = 0;
+  const batch = createDeltaBatch(
+    (events) => applied.push(events),
+    (flush) => {
+      frames++;
+      frame = flush;
+      return () => (frame = undefined);
+    },
+  );
+  const event = (type: string, delta: string, turnId = "turn") =>
+    ({ type, turnId, threadId: "thread", payload: { delta } }) as unknown as EventEnvelope;
+  const shown = () => applied.map((events) => events.map((item) => [item.type, item.turnId, (item.payload as { delta: string }).delta]));
+  for (const word of ["One ", "two ", "three"]) assert.equal(batch.add(event("turn.text_delta", word)), true);
+  batch.add(event("turn.reasoning_delta", "hm"));
+  batch.add(event("turn.text_delta", "other", "second"));
+  assert.deepEqual(shown(), []);
+  assert.equal(frames, 1);
+  frame!();
+  assert.deepEqual(shown(), [[
+    ["turn.text_delta", "turn", "One two three"],
+    ["turn.reasoning_delta", "turn", "hm"],
+    ["turn.text_delta", "second", "other"],
+  ]]);
+  // Any other event is the caller's, once the words before it are in.
+  batch.add(event("turn.text_delta", " four"));
+  assert.equal(batch.add(event("item.created", "")), false);
+  batch.flush();
+  assert.equal(shown().length, 2);
+  assert.equal(frame, undefined);
+  batch.flush();
+  assert.equal(shown().length, 2);
+  // A chat left behind takes its waiting words with it.
+  batch.add(event("turn.text_delta", "gone"));
+  batch.drop();
+  batch.flush();
+  assert.equal(shown().length, 2);
 });

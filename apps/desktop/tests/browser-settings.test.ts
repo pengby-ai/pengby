@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  allowBrowserSite,
   browserSiteAccess,
   browserAddress,
   browserLinkDestination,
@@ -94,4 +95,23 @@ test("wildcard site rules preserve origin boundaries and prefer exact rules", ()
   const policy={enabled:true,defaults:deny,sites:[{origin:"https://*.example.test",...allow},{origin:"https://private.example.test",...deny}]};
   for(const origin of ["https://a.example.test","https://a.b.example.test"]) assert.equal(browserSiteAccess(policy,origin).browsing,"allow");
   for(const origin of ["https://example.test","https://private.example.test","http://a.example.test","https://a.example.test:444","https://a.example.test.evil"]) assert.equal(browserSiteAccess(policy,origin).browsing,"deny");
+});
+
+test("Allow this site opens browsing there and leaves the site's other rules, and other sites, as they were", () => {
+  const policy = {
+    enabled: true,
+    sites: [
+      { origin: "https://www.example.test", browsing: "block", scripts: "block" },
+      { origin: "https://other.test", browsing: "block" },
+    ],
+  } as unknown as Parameters<typeof allowBrowserSite>[0];
+  const added = allowBrowserSite(policy, "https://example.test");
+  assert.equal(browserSiteAccess(added, "https://example.test").browsing, "allow");
+  assert.equal(browserSiteAccess(added, "https://www.example.test").browsing, "block");
+  assert.equal(added.sites.length, 3);
+  const changed = allowBrowserSite(added, "https://www.example.test");
+  assert.equal(changed.sites.length, 3);
+  assert.equal(browserSiteAccess(changed, "https://www.example.test").browsing, "allow");
+  assert.equal(browserSiteAccess(changed, "https://other.test").browsing, "block");
+  assert.equal(policy.sites.length, 2);
 });

@@ -211,6 +211,30 @@
 .side-chat-turn .message.user .bubble {
   max-width: 88%;
 }
+/* Its images stand on lines of their own under the words. */
+.side-chat-turn-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+.side-chat-turn-images:not(:first-child) {
+  margin-top: var(--s2);
+}
+.side-chat-turn .side-chat-turn-images .attachment-image {
+  margin: 0;
+}
+/* The image is its own frame; several stand two to a line. */
+.side-chat-turn .side-chat-turn-images .attachment-image:has(> img) {
+  padding: 0;
+  overflow: hidden;
+}
+.side-chat-turn .side-chat-turn-images .attachment-image > img {
+  border-radius: 0;
+}
+.side-chat-turn .side-chat-turn-images .attachment-image:not(:only-child) > img {
+  max-width: 100px;
+  max-height: 96px;
+}
 .side-chat-answer {
   min-width: 0;
 }
@@ -301,6 +325,7 @@
 .side-chat-composer {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--s1);
   margin: 0 var(--s3) var(--s3);
@@ -317,6 +342,18 @@
 }
 .side-chat-composer.running {
   border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+}
+.side-chat-composer.dropping {
+  border-color: var(--accent);
+  border-style: dashed;
+}
+.side-chat-images {
+  flex: 0 0 100%;
+  /* Clear of the box's rounded corner. */
+  padding: var(--s1) var(--s3) 0 0;
+}
+.side-chat-images .attachment-chip {
+  background: var(--page);
 }
 .side-chat-composer textarea {
   flex: 1;
@@ -335,6 +372,21 @@
 }
 .side-chat-composer textarea:focus {
   box-shadow: none;
+}
+.side-chat-composer .side-chat-attach {
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  flex: none;
+  border: 0;
+  background: transparent;
+  justify-content: center;
+  color: var(--faint);
+}
+.side-chat-composer .side-chat-attach:hover:not(:disabled),
+.side-chat-composer .side-chat-attach[aria-expanded="true"] {
+  color: var(--text);
 }
 .side-chat-composer .side-chat-send {
   width: 28px;

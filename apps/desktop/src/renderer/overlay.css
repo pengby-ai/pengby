@@ -73,6 +73,10 @@
   padding: var(--s5);
   box-shadow: var(--shadow-2);
 }
+/* A closed dialog never shows, whatever layout its own class gives it. */
+.dialog:not([open]) {
+  display: none;
+}
 /* A modal centres itself. Pane rules that style ordinary content must not be
    able to pull one off-centre by matching it as a child — which is what
    `.settings-content > :first-child` did to any dialog opened from Settings. */

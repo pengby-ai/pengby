@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Preview } from "../src/renderer/preview";
-import { previewInfo } from "../src/renderer/preview-actions";
+import { previewInfo, previewToOpen } from "../src/renderer/preview-actions";
 
 test("preview classifies HTML, markdown, SVG and images without treating source as HTML", () => {
   for (const [path, kind] of [
@@ -85,4 +85,31 @@ test("a button let go over the page is reported, through the outer frame, with t
   assert.ok(frame.includes('"navigation", "lift"]'));
   assert.deepEqual(Preview.message({ preview: "v3", type: "lift" }, "v3"), { type: "lift" });
   assert.equal(Preview.message({ preview: "v2", type: "lift" }, "v3"), undefined);
+});
+
+test("a preview comes up by itself once, and never for a result the chat already holds", () => {
+  const made = (id: string, data: Record<string, unknown> = {}) => ({
+    type: "item.created",
+    payload: {
+      id,
+      data: {
+        type: "tool_result",
+        name: "preview",
+        is_error: false,
+        metadata: { preview: { path: "page.html", version: "a".repeat(64) } },
+        ...data,
+      },
+    },
+  });
+  const opened = new Set<string>();
+  assert.equal(previewToOpen(made("one"), [], opened)?.path, "page.html");
+  // The same event again, after the chat was read anew or before.
+  assert.equal(previewToOpen(made("one"), [], opened), undefined);
+  // Read with the chat's history as the window reconnected, then replayed.
+  assert.equal(previewToOpen(made("two"), [{ id: "two" }], opened), undefined);
+  assert.equal(previewToOpen(made("two"), [], opened), undefined);
+  assert.equal(previewToOpen(made("three", { is_error: true }), [], opened), undefined);
+  assert.equal(previewToOpen(made("four", { name: "read" }), [], opened), undefined);
+  assert.equal(previewToOpen({ ...made("five"), type: "item.updated" }, [], opened), undefined);
+  assert.equal(previewToOpen(made("six"), [{ id: "one" }], opened)?.path, "page.html");
 });

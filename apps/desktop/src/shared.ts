@@ -71,6 +71,8 @@ export interface Preferences {
   /** Which Option keys send Meta (ESC and the key) in the terminal instead
    * of the character the layout composes; macOS only, off by default. */
   terminalOptionAsMeta: "off" | "left" | "both";
+  /** Keep the terminal's screen as text for VoiceOver and other screen readers. */
+  terminalScreenReader: boolean;
   shortcuts: Record<string, string>;
   /** Shows and hides Pengby from any app; off by default. */
   globalShortcut: GlobalShortcut;
@@ -114,6 +116,7 @@ export const defaults: Preferences = {
   diffLayout: "split",
   terminalFontSize: 13,
   terminalOptionAsMeta: "off",
+  terminalScreenReader: false,
   shortcuts: {
     new: "Mod+N",
     settings: "Mod+,",
@@ -390,6 +393,8 @@ export interface Bridge {
     listing: DirectoryListing;
   }>;
   windowAction(action: string): Promise<void>;
+  /** Opens a new window on the saved project `project`. */
+  newWindow(project: string): Promise<void>;
   /** This copy's own `pengby` program, to run in a terminal of this computer. */
   program(): Promise<string>;
   boot(): Promise<{
@@ -408,6 +413,8 @@ export interface Bridge {
      * not, and the location ID it is saved under. */
     chatHome: { id: string; workspace: string };
     update: import("./updates").UpdateState;
+    /** The saved project this window was opened for (`newWindow`), told once. */
+    project?: string;
   }>;
   /** Whether the chat home's daemon runs now, from its own record: nothing
    * is started for the answer. */
@@ -475,7 +482,12 @@ export interface Bridge {
   btw(
     connection: string,
     thread: string,
-    body: { question: string; history?: { question: string; answer: string }[] },
+    body: {
+      question: string;
+      /** Images as data URLs; here and in `history` for a server with `btw.images.v1`. */
+      attachments?: string[];
+      history?: { question: string; attachments?: string[]; answer: string }[];
+    },
     id: string,
   ): Promise<
     | { type: "done"; answer: string; inputTokens: number; outputTokens: number }
@@ -488,6 +500,10 @@ export interface Bridge {
   /** A chat's stored side chats (`key` is its project and chat), or with
    * `value` saves them; null forgets them. Kept in files of their own. */
   sideChats(key: string, value?: unknown): Promise<unknown>;
+  /** An image of those side chats as a data URL (null when it is gone), or
+   * with `data` saves it. The next save of the side chats removes the images
+   * they no longer show. */
+  sideChatImage(key: string, id: string, data?: string): Promise<string | null>;
   preferences(input: Partial<Preferences>): Promise<Preferences>;
   storage(key: string, value?: unknown): Promise<unknown>;
   review(input: import("./review-drafts").ReviewRequest): Promise<import("./review-drafts").ReviewResponse>;
@@ -512,14 +528,22 @@ export interface Bridge {
   /** Saves this computer's logs where the person chooses and shows the zip; null when cancelled. */
   exportLogs(): Promise<import("./diagnostics").ExportedLogs | null>;
   /** Opens the terminal's right-click menu: Copy for `selection`, when there
-   * is one, Paste, and Clear unless `clearable` is false (a full-screen
-   * program has the alternate screen). Clear comes back as a `menu` event,
-   * `terminal-clear`. */
+   * is one, Paste, Find, and Clear unless `clearable` is false (a full-screen
+   * program has the alternate screen). Find and Clear come back as `menu`
+   * events, `terminal-find` and `terminal-clear`. */
   terminalMenu(selection: string, clearable?: boolean): Promise<void>;
   /** The keyboard came into (or left) a terminal, where ⌘K clears it
    * instead of opening Search on macOS; main sends `terminal-clear`. */
   terminalFocus(focused: boolean): Promise<void>;
   reveal(connection: string, path?: string): Promise<void>;
+  /** Saves a copy of a project's file, of this computer or another, where
+   * the person chooses; false when they cancel. `threadId` as for `files`,
+   * with that chat's own `folder` in This computer; `version` is a preview
+   * the agent saved. */
+  download(
+    connection: string,
+    file: { path: string; threadId?: string; folder?: string; version?: string },
+  ): Promise<boolean>;
   /** `write` (the person's keys) and `answer` (xterm answering a program's
    * query, which only one window does per terminal) answer false when the
    * terminal has no connection now. */
