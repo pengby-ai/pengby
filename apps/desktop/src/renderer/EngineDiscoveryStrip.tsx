@@ -1,4 +1,3 @@
-import type { EngineInfo } from "@haarness/sdk";
 import { createSignal, For } from "solid-js";
 import { EngineMark } from "./EngineMark";
 import { t } from "./i18n";
@@ -19,16 +18,6 @@ export function EngineDiscoveryStrip(props: {
   const app = useApp();
   const found = app.engineDiscovery;
   const [leaving, setLeaving] = createSignal(false);
-  /** What each chip was just set to, until the server has it. */
-  const [asked, setAsked] = createSignal<Record<string, boolean>>({});
-  const on = (engine: EngineInfo) => asked()[engine.id] ?? engine.enabled;
-  async function toggle(engine: EngineInfo) {
-    if (engine.id in asked()) return;
-    const enabled = !engine.enabled;
-    setAsked((all) => ({ ...all, [engine.id]: enabled }));
-    await app.run(() => app.updateEngine(engine.id, { enabled }));
-    setAsked(({ [engine.id]: _, ...others }) => others);
-  }
   function dismiss() {
     if (leaving()) return;
     setLeaving(true);
@@ -47,10 +36,10 @@ export function EngineDiscoveryStrip(props: {
                 type="button"
                 class="engine-chip"
                 role="checkbox"
-                aria-checked={on(engine())}
-                aria-busy={id in asked() || undefined}
-                title={on(engine()) ? t("Turn off") : t("Turn on")}
-                onClick={() => void toggle(engine())}
+                aria-checked={found.isOn(engine())}
+                aria-busy={found.isChanging(id) || undefined}
+                title={found.isOn(engine()) ? t("Turn off") : t("Turn on")}
+                onClick={() => void app.run(() => found.toggle(engine()))}
               >
                 <EngineMark name={engine().name} size="sm" />
                 <bdi>{engine().name}</bdi>

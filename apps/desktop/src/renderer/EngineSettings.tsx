@@ -1,5 +1,5 @@
 import type { EngineInfo, EngineQuotaWindow, UpdateEngineRequest } from "@haarness/sdk";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { EngineForm } from "./EngineForm";
 import { EngineMark } from "./EngineMark";
 import { signInInTerminal, terminalSignIn } from "./engine-terminal";
@@ -114,26 +114,37 @@ function MissingEngine(props: { engine: EngineInfo }) {
     <li data-setting={"engine:" + props.engine.id}>
       <EngineMark name={props.engine.name} />
       <span class="engine-missing-name">{props.engine.name}</span>
-      <Show
-        when={hint().url}
+      <Switch
         fallback={
-          <code class="engine-hint" dir="ltr" title={hint().copy}>
-            {hint().copy}
-          </code>
+          <span class="engine-hint engine-hint-words" dir="auto" title={hint().copy}>
+            <For each={hint().copy.split("`")}>{(part, index) => (index() % 2 ? <code>{part}</code> : part)}</For>
+          </span>
         }
       >
-        {(url) => (
-          <button type="button" class="engine-hint engine-link" dir="ltr" onClick={() => void app.run(() => window.haarness.openExternal(url()))}>
-            {url().replace(/^https?:\/\//, "")}
-          </button>
-        )}
+        <Match when={hint().url}>
+          {(url) => (
+            <button type="button" class="engine-hint engine-link" dir="ltr" onClick={() => void app.run(() => window.haarness.openExternal(url()))}>
+              {url().replace(/^https?:\/\//, "")}
+            </button>
+          )}
+        </Match>
+        <Match when={hint().command}>
+          {(command) => (
+            <code class="engine-hint" dir="ltr" title={command()}>
+              {command()}
+            </code>
+          )}
+        </Match>
+      </Switch>
+      {/* Words to read are no use on the clipboard. */}
+      <Show when={hint().command || hint().url}>
+        <Button
+          icon={copied() ? "check" : "copy"}
+          size="sm"
+          label={copied() ? t("Copied") : t("Copy how to install {name}", { name: props.engine.name })}
+          onClick={copy}
+        />
       </Show>
-      <Button
-        icon={copied() ? "check" : "copy"}
-        size="sm"
-        label={copied() ? t("Copied") : t("Copy how to install {name}", { name: props.engine.name })}
-        onClick={copy}
-      />
       <Show when={props.engine.removable}>
         <Button
           icon="trash"
@@ -286,7 +297,7 @@ function EngineRow(props: { engine: EngineInfo }) {
                   title={method().command ?? undefined}
                   onClick={() => void app.run(() => signInInTerminal(app, engine()))}
                 >
-                  {t("Sign in in terminal")}
+                  {t("Sign in from the terminal")}
                 </button>
               )}
             </Show>
@@ -326,7 +337,7 @@ function EngineOptions(props: { engine: EngineInfo; change: (value: UpdateEngine
       ...listed,
     ];
   };
-  const Switch = (item: { label: string; on: boolean; disabled?: boolean; set: (value: boolean) => UpdateEngineRequest }) => (
+  const Toggle = (item: { label: string; on: boolean; disabled?: boolean; set: (value: boolean) => UpdateEngineRequest }) => (
     <input
       type="checkbox"
       role="switch"
@@ -343,17 +354,17 @@ function EngineOptions(props: { engine: EngineInfo; change: (value: UpdateEngine
   return (
     <>
       <Row title="Use directly in chats" description="Offers its models in the model picker." target={target("direct")}>
-        <Switch label={t("Use directly in chats")} on={engine().directEnabled} set={(direct) => ({ direct })} />
+        <Toggle label={t("Use directly in chats")} on={engine().directEnabled} set={(direct) => ({ direct })} />
       </Row>
-      <Row title="Allow @mention & natural-language handoffs" description="Pengby can give it part of the work when you ask for it by name." target={target("delegate")}>
-        <Switch label={t("Allow @mention & natural-language handoffs")} on={!!engine().delegateEnabled} set={(delegate) => ({ delegate })} />
+      <Row title="Take work by name" description="Pengby can give it part of the work when you ask for it by name." target={target("delegate")}>
+        <Toggle label={t("Take work by name")} on={!!engine().delegateEnabled} set={(delegate) => ({ delegate })} />
       </Row>
       <Row
         title="Allow Pengby to delegate automatically"
         description="Off by default: Pengby only hands off work when your message names this engine."
         target={target("autoDelegate")}
       >
-        <Switch
+        <Toggle
           label={t("Allow Pengby to delegate automatically")}
           on={engine().autoDelegate && !!engine().delegateEnabled}
           disabled={!engine().delegateEnabled}
@@ -362,11 +373,11 @@ function EngineOptions(props: { engine: EngineInfo; change: (value: UpdateEngine
       </Row>
       <Show when={engine().capabilities?.hostMcpBridge}>
         <Row
-          title="Share Pengby tools (Host MCP)"
-          description="Lets this engine use Pengby's Chrome browser, Computer Use, Previews, Memory, and transcript recall."
+          title="Share Pengby's tools"
+          description="Lets this engine use Pengby's browser, computer use, previews, memory and chat history."
           target={target("hostMcp")}
         >
-          <Switch label={t("Share Pengby tools (Host MCP)")} on={!!engine().hostMcp} set={(hostMcp) => ({ hostMcp })} />
+          <Toggle label={t("Share Pengby's tools")} on={!!engine().hostMcp} set={(hostMcp) => ({ hostMcp })} />
         </Row>
       </Show>
       <Row title="Default model" target={target("model")}>

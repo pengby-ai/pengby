@@ -23,6 +23,8 @@ export function ModelPicker(props: {
   onChange: (value: string) => unknown;
   onEffortChange?: (value: string) => void;
   onOpen?: () => void;
+  /** Whether some engine's models are still on their way. */
+  filling?: () => boolean;
   /** Opens where other coding agents are set up, while none is. */
   onConnectEngines?: () => void;
   disabled?: boolean;
@@ -74,6 +76,7 @@ export function ModelPicker(props: {
       searchable
       stayOpenOnSelect
       onOpen={props.onOpen}
+      filling={props.filling}
       onChange={(value) => void choose(value)}
       triggerSuffix={
         <Show when={props.onEffortChange && levels().length && valid()}>
@@ -123,9 +126,11 @@ export function ModelPicker(props: {
               when={levels().length}
               fallback={
                 <p class="reasoning-unavailable">
-                  {props.value
-                    ? t("This model has no adjustable reasoning levels.")
-                    : t("Choose a model to adjust reasoning.")}
+                  {!props.value
+                    ? t("Choose a model to adjust reasoning.")
+                    : selected()?.pending
+                      ? t("Loading models…")
+                      : t("This model has no adjustable reasoning levels.")}
                 </p>
               }
             >

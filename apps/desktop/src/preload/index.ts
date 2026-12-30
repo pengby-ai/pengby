@@ -79,4 +79,7 @@ const bridge: Bridge = {
     return () => ipcRenderer.removeListener("haarness:event", listener);
   },
 };
+// A dozen parts of the window listen, each for as long as it lives; past
+// this many, something stopped taking its listener away.
+ipcRenderer.setMaxListeners(32);
 contextBridge.exposeInMainWorld("haarness", bridge);

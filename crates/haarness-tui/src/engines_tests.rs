@@ -509,7 +509,7 @@ async fn a_chat_with_messages_asks_before_it_changes_engines() {
             "Switch to Birch Agent",
             "Hand off this chat",
             "Fork into Birch Agent",
-            "Starts a Birch Agent session with a summary of recent messages.",
+            "Starts a new Birch Agent session with a summary of recent messages.",
         ] {
             assert!(drawn.contains(words), "{words:?} is not in\n{drawn}");
         }
@@ -1092,4 +1092,63 @@ fn an_undo_says_when_the_engine_starts_over() {
     };
     assert!(engine_app(able).undo_consequence().is_none());
     assert!(native_app().undo_consequence().is_none());
+}
+
+#[tokio::test]
+async fn an_empty_chat_no_provider_can_answer_starts_on_an_engine_that_is_signed_in() {
+    use haarness_protocol::EngineAuthStatus;
+    let listed = |cedar: EngineAuthStatus| {
+        json!([
+            EngineInfo {
+                auth_status: EngineAuthStatus::SignedOut,
+                ..engine("birch", "Birch Agent")
+            },
+            EngineInfo {
+                auth_status: cedar,
+                ..engine("cedar", "Cedar")
+            },
+        ])
+    };
+    let bound = Thread {
+        engine: Some(Box::new(on(&engine("cedar", "Cedar")))),
+        provider: "cedar".into(),
+        model: "default".into(),
+        ..fixture_thread()
+    };
+    let start = async |engines: Value| {
+        let mut app = native_app();
+        app.engines.list.clear();
+        let (answer, threads) = (serde_json::to_value(&bound).unwrap(), json!([bound]));
+        let (client, asked) = serving(move |line, _| match line {
+            "GET /v1/engines" => Some(engines.clone()),
+            "POST /v1/threads" => Some(answer.clone()),
+            "GET /v1/threads" => Some(threads.clone()),
+            _ => None,
+        })
+        .await;
+        let started = app.start_on_engine(&client).await.unwrap();
+        (started, asked_for(&asked, "POST /v1/threads"), app)
+    };
+    let (started, sent, app) = start(listed(EngineAuthStatus::Authenticated)).await;
+    assert!(started);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["engine"]["instanceId"], "cedar");
+    assert_eq!(app.thread.id, bound.id);
+    assert!(!screen(&app, (110, 40)).contains("no provider connected"));
+
+    // Signed out, neither can: connecting stays the first thing to do.
+    let (started, sent, _) = start(listed(EngineAuthStatus::SignedOut)).await;
+    assert!(!started);
+    assert!(sent.is_empty());
+}
+
+#[test]
+fn a_model_an_engine_only_calls_its_default_goes_by_the_engine_alone() {
+    let mut app = engine_app(ThreadCapabilities::default());
+    app.thread.model = "default".into();
+    assert_eq!(app.engine_model_name().as_deref(), Some("Large"));
+    app.engines.list[0].default_model = Some("default".into());
+    app.engines.list[0].models[0].id = "default".into();
+    app.engines.list[0].models[0].name = "Default (the usual)".into();
+    assert_eq!(app.engine_model_name(), None);
 }

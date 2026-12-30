@@ -788,10 +788,17 @@ function createApp(saved?: Preferences) {
     server: () => (enginesOffered() ? state.activeServer : ""),
     engines: () => state.engines,
     storage: (key, value) => window.haarness.storage(key, value),
+    turn: (id, enabled) => updateEngine(id, { enabled }),
   });
+  /** The engines a chat may start on. One just turned off is out at once,
+   * and one turned on is in when the server has it. */
+  const enabledDirectEngines = () =>
+    directEngines(state.engines).filter((engine) => engineDiscovery.isOn(engine));
   /** Engines asked on their own in this window, so one that cannot answer is
    * not started again each time a list opens. */
   const asked = new Set<string>();
+  /** The engines asked now, by id: their models are on the way. */
+  const [asking, setAsking] = createSignal<readonly string[]>([]);
   /** Asks, quietly and once, every engine a chat could run on that has not
    * said yet which models it has. */
   function askEngines() {
@@ -799,7 +806,10 @@ function createApp(saved?: Preferences) {
       const key = [state.connection?.id, engine.id, engine.binary, engine.configDir].join("\n");
       if (wasAsked(engine) || asked.has(key)) continue;
       asked.add(key);
-      void probeEngine(engine.id).catch(() => {});
+      setAsking((ids) => [...ids, engine.id]);
+      void probeEngine(engine.id)
+        .catch(() => {})
+        .finally(() => setAsking((ids) => ids.filter((id) => id !== engine.id)));
     }
   }
   /** The agents' shell commands: those running in any chat, for the
@@ -3150,13 +3160,14 @@ function createApp(saved?: Preferences) {
      * thing: without it, nothing about engines shows. */
     engines: () => state.engines,
     enginesOffered,
-    enabledDirectEngines: () => directEngines(state.engines),
+    enabledDirectEngines,
     enabledDelegateEngines: () => delegateEngines(state.engines),
     engineForThread: (thread: T.Thread | null | undefined) => threadEngine(thread, state.engines),
     capabilitiesForThread,
     composerCapabilities,
     readEngines,
     askEngines,
+    engineAsked: (id: string) => asking().includes(id),
     engineDiscovery,
     probeEngine,
     updateEngine,

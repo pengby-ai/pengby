@@ -630,11 +630,20 @@ async fn run_with_client(
     }
     app.sync_prompt_history(&client);
     servers::restore_drafts(&mut app, &client)?;
-    // First run: nothing can answer a prompt yet, so connecting is the first
-    // thing to do. The picker is the welcome screen; Escape leaves it.
-    if app.items.is_empty()
+    // First run: no provider can answer a prompt yet. A coding agent signed in
+    // on this computer can, and takes the chat; without one, connecting is the
+    // first thing to do. The picker is the welcome screen; Escape leaves it.
+    let unanswered = app.items.is_empty()
         && engines::engine_of(&app.thread).is_none()
-        && !app.any_provider_connected()
+        && !app.any_provider_connected();
+    let started = unanswered
+        && app.is_new_chat()
+        && app.start_on_engine(&client).await.unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not start the first chat on an external engine");
+            false
+        });
+    if unanswered
+        && !started
         && haarness_protocol::brand::env_os("PENGBY_NO_CONNECT_PROMPT").is_none()
     {
         app.connect.onboarding = true;

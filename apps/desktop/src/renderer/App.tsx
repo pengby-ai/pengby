@@ -20,7 +20,9 @@ import {
   createSignal,
   onMount,
   onCleanup,
+  untrack,
 } from "solid-js";
+import { focusComposerWhenShown } from "./composer-focus";
 import { useApp } from "./state";
 import {
   isWorktree,
@@ -780,8 +782,16 @@ export function App() {
       ?.focus();
   }
   async function open() {
-    await app.openProject();
+    const from = document.activeElement;
+    if (await app.openProject()) focusComposerWhenShown(from);
   }
+  // A window that opens on a new chat has the keyboard in its message box, so
+  // the first thing typed is the first message.
+  createEffect((opened?: boolean) => {
+    if (opened || !app.composerShown()) return opened;
+    if (!untrack(() => state.selected)) focusComposerWhenShown(null);
+    return true;
+  });
   /** The panel owns startup for every entry point, including keyboard toggles. */
   function openTerminal() {
     set("terminal", true);

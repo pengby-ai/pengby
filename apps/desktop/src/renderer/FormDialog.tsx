@@ -24,7 +24,8 @@ export function FormDialog(props: {
   let alert!: HTMLParagraphElement;
   onMount(() => {
     dialog.showModal();
-    focusFirstField(dialog);
+    // With nothing to fill in, on what the dialog is for.
+    focusFirstField(dialog, dialog.querySelector<HTMLElement>("footer button[type=submit]:not(:disabled)"));
   });
   const locked = () => !!busy() || !!props.pending;
   const run = async (which: "main" | "extra", save: () => Promise<unknown>) => {

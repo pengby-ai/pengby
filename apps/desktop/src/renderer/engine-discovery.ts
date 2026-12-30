@@ -33,6 +33,8 @@ export function createEngineDiscovery(from: {
   server: () => string;
   engines: () => EngineInfo[];
   storage: (key: string, value?: unknown) => Promise<unknown>;
+  /** Has the server turn an engine on or off. */
+  turn: (id: string, enabled: boolean) => Promise<unknown>;
 }) {
   // Not known until it is read, so nothing seen before flashes up again.
   const [seen, setSeen] = createSignal<Acknowledged>();
@@ -67,5 +69,27 @@ export function createEngineDiscovery(from: {
     setShown((all) => ({ ...all, [server]: (all[server] ?? []).filter((id) => !ids.includes(id)) }));
     await stored;
   }
-  return { engines, acknowledge };
+  /** What each engine was last set to here, until the server has it. */
+  const [asked, setAsked] = createSignal<Record<string, boolean>>({});
+  const isChanging = (id: string) => id in asked();
+  const isOn = (engine: EngineInfo) => asked()[engine.id] ?? engine.enabled;
+  /** Turns an engine off, or back on. Pressed again before the server has
+   * answered, the change on its way is followed by the new one, so the last
+   * press is the one that counts. */
+  async function toggle(engine: EngineInfo) {
+    const { id } = engine;
+    const sending = untrack(() => isChanging(id));
+    const enabled = !untrack(() => isOn(engine));
+    setAsked((all) => ({ ...all, [id]: enabled }));
+    if (sending) return;
+    try {
+      for (let sent: boolean | undefined; sent !== untrack(asked)[id]; ) {
+        sent = untrack(asked)[id];
+        await from.turn(id, sent);
+      }
+    } finally {
+      setAsked(({ [id]: _, ...others }) => others);
+    }
+  }
+  return { engines, acknowledge, isOn, isChanging, toggle };
 }

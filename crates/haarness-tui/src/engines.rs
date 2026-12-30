@@ -769,6 +769,33 @@ impl App {
             .filter(|engine| usable(engine) && engine.direct_enabled)
     }
 
+    /// Starts the empty chat on screen on an engine, for when no provider can
+    /// answer it. False where no engine can either.
+    pub(crate) async fn start_on_engine(&mut self, client: &ApiClient) -> Result<bool> {
+        if !self.serves_engines() {
+            return Ok(false);
+        }
+        // Waited for, unlike `refresh_engines`: what shows first depends on it.
+        self.engines_answered(Update::Listed(client.engines().await?));
+        let Some(engine) = self.first_engine().map(engine_ref) else {
+            return Ok(false);
+        };
+        self.open_chat_on(engine, None, None, client).await?;
+        Ok(true)
+    }
+
+    /// The engine a chat starts on while nothing else can answer it: one known
+    /// to be signed in, else the first that does not say it is signed out.
+    fn first_engine(&self) -> Option<&EngineInfo> {
+        let status = |engine: &&EngineInfo| engine.auth_status;
+        self.direct_engines()
+            .find(|engine| status(engine) == EngineAuthStatus::Authenticated)
+            .or_else(|| {
+                self.direct_engines()
+                    .find(|engine| status(engine) != EngineAuthStatus::SignedOut)
+            })
+    }
+
     /// Engines a message in the open chat may hand work to by `@name`: from
     /// Pengby's own chats, and never while it only plans.
     pub(crate) fn delegate_engines(&self) -> impl Iterator<Item = &EngineInfo> {
@@ -899,7 +926,13 @@ impl App {
         let engine = self.chat_engine();
         let model = Some(self.thread.model.as_str())
             .filter(|model| !matches!(*model, "" | ENGINE_CHOICE))
-            .or_else(|| engine?.default_model.as_deref())?;
+            // One that only calls its choice the default has not named a model.
+            .or_else(|| {
+                engine?
+                    .default_model
+                    .as_deref()
+                    .filter(|model| *model != ENGINE_CHOICE)
+            })?;
         Some(spelled_out(
             engine
                 .and_then(|engine| engine.models.iter().find(|option| option.id == model))
@@ -1096,7 +1129,7 @@ impl App {
             .is_some_and(|engine| engine.host_mcp && engine.capabilities.host_mcp_bridge);
         vec![
             language.format(
-                "Starts a {engine} session with a summary of recent messages.",
+                "Starts a new {engine} session with a summary of recent messages.",
                 &[("engine", &switch.name)],
             ),
             language
@@ -1574,7 +1607,7 @@ impl App {
         let id = engine.id.as_str();
         let sign_in = terminal_sign_in(engine).map(|method| {
             entry(
-                language.text("Sign in in terminal"),
+                language.text("Sign in from the terminal"),
                 method
                     .description
                     .as_deref()

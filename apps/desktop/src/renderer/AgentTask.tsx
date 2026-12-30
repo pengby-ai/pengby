@@ -2,6 +2,7 @@ import { t } from "./i18n";
 import { ProviderLabel } from "./ProviderIcon";
 import { modelName } from "../model-names";
 import { formatNumber, language } from "./i18n";
+import { focusComposerWhenShown } from "./composer-focus";
 import { ENGINE_CHOICE } from "./engines";
 import { EngineMark } from "./EngineMark";
 import { ranFor } from "./shell-commands";
@@ -50,7 +51,13 @@ export function AgentTask(props: { task: Task }) {
     );
   };
   /** The external engine doing the task; undefined for Pengby's own agents. */
-  const engine = () => engineRun(props.task, progress());
+  const engine = createMemo(() => {
+    const run = engineRun(props.task, progress());
+    if (!run || run.name !== run.id) return run;
+    // Until the engine reports, its call only has what it was asked for by.
+    const listed = app.engines().find((item) => item.id === run.id || item.aliases?.includes(run.id));
+    return listed ? { ...run, name: listed.name } : run;
+  });
   const turn = () =>
     app.state.turns.find((turn) => turn.threadId === childId());
   const model = () => {
@@ -154,12 +161,15 @@ export function AgentTask(props: { task: Task }) {
     const id = childId();
     if (!id || promoting()) return;
     const connection = app.state.connection?.id;
+    const from = document.activeElement;
     setPromoting(true);
     try {
       await app.api("promoteThread", id, {});
       if (app.state.connection?.id !== connection) return;
       await app.refresh();
-      if (app.state.connection?.id === connection) await app.choose(id);
+      if (app.state.connection?.id !== connection) return;
+      await app.choose(id);
+      focusComposerWhenShown(from);
     } finally {
       setPromoting(false);
     }

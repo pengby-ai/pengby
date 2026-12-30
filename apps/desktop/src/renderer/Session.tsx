@@ -511,7 +511,10 @@ export function Session() {
     if (state.selected) return undefined;
     const direct = app.enabledDirectEngines();
     const chosen = choice().engine;
-    if (chosen !== undefined) return direct.find((item) => item.id === chosen);
+    // One turned off since it was chosen leaves the chat to whatever answers
+    // without it, and has it back once it is on again.
+    const kept = chosen ? direct.find((item) => item.id === chosen) : undefined;
+    if (kept) return kept;
     if (state.catalogLoading || nativeModel()) return undefined;
     return firstEngine(direct);
   });
@@ -522,9 +525,11 @@ export function Session() {
   const engine = () => state.engines.find((item) => item.id === engineHere());
   const engineName = () => engine()?.name ?? engineHere();
   const caps = app.composerCapabilities;
+  /** The model chosen for the new chat, on the engine it was chosen from. */
+  const draftEngineModel = () => (choice().engine === engineHere() ? choice().engineModel : undefined);
   const selectedModel = createMemo(() =>
     engineHere()
-      ? { provider: engineHere(), model: (thread() ? thread()!.model : choice().engineModel) || ENGINE_CHOICE }
+      ? { provider: engineHere(), model: (thread() ? thread()!.model : draftEngineModel()) || ENGINE_CHOICE }
       : nativeModel(),
   );
   /** The agents this chat can be given. An engine that is not told of
@@ -547,7 +552,7 @@ export function Session() {
     providerSetup = state.connection.id;
     // The last engine was turned off under the message box, where one press
     // has it back: no reason to cover that with a welcome.
-    if (untrack(app.engineDiscovery.engines).some((item) => !item.enabled)) return;
+    if (untrack(() => app.engineDiscovery.engines().some((item) => !app.engineDiscovery.isOn(item)))) return;
     // First run: nothing can answer a prompt yet, so connecting a provider is
     // the welcome screen. An open settings editor is left alone.
     if (!state.settings && !state.connect) app.openConnect({ onboarding: true });
@@ -625,6 +630,7 @@ export function Session() {
       ...engineModelOptions(
         own && !direct.includes(own) ? [...direct, own] : direct,
         here ? { engine: here, model: selectedModel()!.model, name: engineName() } : undefined,
+        app.engineAsked,
       ).map((option) =>
         placed(option, t("External engines"), parseEngineModel(String(option.value))!.engine),
       ),
@@ -3547,6 +3553,7 @@ export function Session() {
                         disabled={!state.ready || controls.busy()}
                         onChange={(value) => app.run(() => model(value))}
                         options={modelOptions()}
+                        filling={() => app.enabledDirectEngines().some((item) => app.engineAsked(item.id))}
                         effort={effort()}
                         configured={configuredEffort()}
                         onEffortChange={setEffort}

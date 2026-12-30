@@ -339,7 +339,7 @@ test("a chat goes to another engine only when the person says so, whole or as a 
 
   await pickModel(/Opus 5\.6/);
   const dialog = page.getByRole("dialog", { name: "Switch to Claude Code", exact: true });
-  await expect(dialog).toContainText("Starts a Claude Code session with a summary of recent messages.");
+  await expect(dialog).toContainText("Starts a new Claude Code session with a summary of recent messages.");
   await expect(dialog).toContainText("Earlier messages stay readable through Pengby's transcript tool.");
   await shoot("handoff-dialog");
   await button("Cancel", dialog).click();
@@ -460,6 +460,8 @@ test("in Yolo a request that still comes says why, and the pill stays in sight",
   await pickModel(/Opus 5\.6/);
   await closePicker();
   await send("Look around");
+  // A new chat's turn takes a moment to begin, so its reply is waited for first.
+  await expect(page.locator(".transcript")).toContainText("Claude stand-in heard: Look around");
   await idle();
   await button(/^Approvals: /).click();
   await page.getByRole("menuitemradio", { name: /^Yolo/ }).click();

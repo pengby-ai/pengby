@@ -18,6 +18,8 @@ const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const reviewDir = process.env.REVIEW_SHOTS_DIR;
 let app: ElectronApplication, page: Page, root: string, project: string, home: string;
 let env: Record<string, string>;
+/** The environment of the window with nothing connected, once there is one. */
+let bareEnv: Record<string, string> | undefined;
 const errors: string[] = [];
 test.describe.configure({ mode: "serial" });
 
@@ -118,10 +120,13 @@ test.afterAll(async () => {
     await app.close().catch(() => {});
   }
   if (!root) return;
-  try {
-    execFileSync(binary, ["--workspace", project, "serve", "--stop"], { env, stdio: "ignore", timeout: 30_000 });
-  } catch { /* Already stopped. */ }
-  stopChatHome(binary, env);
+  for (const [folder, of] of [[join(root, "meadow"), env], [join(root, "bare"), bareEnv]] as const) {
+    if (!of) continue;
+    try {
+      execFileSync(binary, ["--workspace", folder, "serve", "--stop"], { env: of, stdio: "ignore", timeout: 30_000 });
+    } catch { /* Already stopped. */ }
+    stopChatHome(binary, of);
+  }
   await rm(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -190,7 +195,7 @@ test("opening the Model Picker shows auto-enabled engines and lazily loads model
   await expect(page.getByRole("option", { name: /Antigravity/ })).toBeVisible();
   await expect(page.getByRole("option", { name: /Codex/ })).toHaveCount(0);
   // Lazy probe populates real models in the background.
-  await expect.poll(async () => (await engineNamed("claude-code")).models.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => (await engineNamed("claude-code")).models?.length ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
   await button("Done").click();
   await expect(page.getByRole("listbox")).toHaveCount(0);
 });
@@ -217,6 +222,96 @@ test("a newly discovered engine later surfaces alone, and sending a message ackn
   await idle();
   await button("New chat").click();
   await expect(composer()).toBeEnabled();
+  await expect(strip()).toHaveCount(0);
+});
+
+test("with no provider, the first thing typed goes to an engine, and turning engines off never asks for one", async () => {
+  // Another project, of a person who has connected nothing.
+  await app.close();
+  const bare = join(root, "bare");
+  await mkdir(bare);
+  bareEnv = { ...env, HAARNESS_HOME: join(root, "bare-home"), HAARNESS_DATA_DIR: join(root, "bare-data"), HAARNESS_DESKTOP_DATA: join(root, "bare-desktop") };
+  delete bareEnv.HAARNESS_TEST_PROVIDER;
+  app = await electron.launch({ args: ["."], env: bareEnv, timeout: 60_000 });
+  page = await app.firstWindow();
+  page.setDefaultTimeout(15_000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await expect(composer()).toBeFocused();
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+  }, bare);
+  await button("Open another project").click();
+  await expect(page.locator(".application")).toHaveAttribute("data-project-ready", "true", { timeout: 60_000 });
+  project = bare;
+  await expect(composer()).toBeFocused();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(picker()).toContainText("Claude Code default");
+
+  // In a narrow window the strip's buttons stay beside its words, with the chips
+  // under them, and no control of the message box is cut off by the engine's name.
+  const before = page.viewportSize() ?? { width: 1200, height: 820 };
+  for (const width of [760, 700, 640]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect.poll(() => page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const [words, end, chips, row] = [".engine-strip-label", ".engine-strip-end", ".engine-chips", ".composer-leading"].map(box);
+      const controls = [...document.querySelectorAll(".composer-leading > *")].map((item) => item.getBoundingClientRect());
+      return {
+        beside: end.top < words.bottom && end.left >= words.right,
+        under: chips.top >= Math.max(words.bottom, end.bottom) - 1,
+        whole: controls.every((item) => item.left >= row.left - 1 && item.right <= row.right + 1),
+      };
+    }), { message: `${width} pixels wide` }).toEqual({ beside: true, under: true, whole: true });
+  }
+  await page.setViewportSize(before);
+
+  // The composer goes on to the next engine at once, and asks for nothing when none is left.
+  const settled = (name: string) => expect(chip(name)).not.toHaveAttribute("aria-busy", "true", { timeout: 30_000 });
+  await chip("Claude Code").click();
+  await expect(picker()).toContainText("Codex default");
+  await chip("Codex").click();
+  await expect(picker()).toContainText("Antigravity default");
+  await chip("Antigravity").click();
+  await expect(button("Connect a provider")).toBeVisible();
+  for (const name of ["Claude Code", "Codex", "Antigravity"]) await settled(name);
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  for (const name of ["Antigravity", "Codex", "Claude Code"]) await chip(name).click();
+  await expect(picker()).toContainText("Claude Code default", { timeout: 30_000 });
+
+  // Two presses faster than the server answers: the last one counts.
+  await settled("Codex");
+  await chip("Codex").evaluate((chip: HTMLElement) => { chip.click(); chip.click(); });
+  await settled("Codex");
+  await expect(chip("Codex")).toHaveAttribute("aria-checked", "true");
+  expect((await engineNamed("codex")).enabled).toBe(true);
+
+  // Models that arrive while the picker is open move neither it nor the row in use.
+  await picker().click();
+  const popover = page.locator(".select-popover");
+  await page.keyboard.press("ArrowDown");
+  const row = popover.locator(".select-option.highlighted");
+  await expect(row).toContainText("Codex default");
+  const [box, at] = [await popover.boundingBox(), (await row.boundingBox())!.y];
+  await expect.poll(async () => (await engineNamed("claude-code")).models?.length ?? 0, { timeout: 30_000 }).toBeGreaterThan(0);
+  await expect(popover.getByText("Loading models…")).toHaveCount(0, { timeout: 30_000 });
+  await expect(row).toContainText("Codex default");
+  expect(await popover.boundingBox()).toEqual(box);
+  expect(Math.abs((await row.boundingBox())!.y - at)).toBeLessThanOrEqual(1);
+
+  // One chosen in the picker, then turned off, leaves the chat to the next; back on, it is chosen again.
+  await page.keyboard.press("Enter");
+  await button("Done").click();
+  await expect(picker()).toContainText("Codex");
+  await chip("Codex").click();
+  await expect(picker()).toContainText("Claude Code default");
+  await settled("Codex");
+  await chip("Codex").click();
+  await expect(picker()).toContainText("Codex", { timeout: 30_000 });
+
+  await composer().fill("Hello with nothing connected");
+  await composer().press("Enter");
+  await expect(page.locator(".transcript")).toContainText("Hello with nothing connected");
+  await idle();
   await expect(strip()).toHaveCount(0);
 });
 

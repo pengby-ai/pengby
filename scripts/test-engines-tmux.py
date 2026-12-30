@@ -210,7 +210,7 @@ try:
     assert "On" in row(shown, "Use in chats") and "Off" in row(shown, "Take work unasked"), shown
     step("engine-on")
     # Its own sign-in runs in Pengby's terminal, and leaving that asks it again.
-    choose("Sign in in terminal")
+    choose("Sign in from the terminal")
     sees("Claude Code", without=["Take work unasked"])
     step("sign-in-terminal")
     keys("C-]")
@@ -241,8 +241,8 @@ try:
     line("please approve the build")
     shown = sees("Claude Code wants to", "[U+202E RLO]", "[U+200B ZWSP]", "This command deletes files.")
     step("approval")
-    keys("y")
-    keys("y")
+    # In one go: apart, the first may answer alone and the second be typed.
+    keys("y", "y")
     sees("Answered allow.")
 
     line("hit the limit")
@@ -304,8 +304,7 @@ try:
     keys("Enter")
     sees("Claude Code Prune the oldest rows", "Claude Code wants to", "[U+202E RLO]")
     step("delegated-approval-in-its-parent")
-    keys("y")
-    keys("y")
+    keys("y", "y")
     shown = sees("The rows are pruned.", "/promote makes it a chat")
     assert "step" in row(shown, "/promote makes it a chat"), shown
     step("delegated-and-done")

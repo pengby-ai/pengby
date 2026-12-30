@@ -1788,6 +1788,11 @@ html[dir="rtl"] .tool-target {
   .composer .location-picker {
     min-width: 0;
   }
+  /* Down to their icons, the chips have nothing more to give: beside a long
+     model name the row becomes two rather than cut the last ones off. */
+  .composer .composer-leading {
+    min-width: min-content;
+  }
 }
 .composer .composer-folder > svg,
 .composer .location-picker > svg {

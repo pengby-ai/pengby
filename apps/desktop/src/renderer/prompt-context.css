@@ -96,6 +96,12 @@
 .mention-options [role="option"].highlighted {
   background: var(--selected);
 }
+/* A mark and an icon take the same room, so every name starts on one line. */
+.mention-options [role="option"] > svg {
+  box-sizing: content-box;
+  flex: none;
+  padding-inline: 2px;
+}
 .mention-options [role="option"] > span:not(.engine-mark) {
   flex: 1;
   min-width: 0;

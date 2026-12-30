@@ -11,11 +11,14 @@ import {
 import { ProviderIcon } from "./ProviderIcon";
 import type { SelectOption } from "./Select";
 import { t } from "./i18n";
+import { Shimmer } from "./Shimmer";
 import { unlistedModel } from "./model-selection";
 import { REASONING_SCALE, reasoningLevels } from "./reasoning";
 
 export interface ModelOption extends SelectOption {
   reasoningEfforts?: string[];
+  /** Its engine is still being asked what it offers. */
+  pending?: boolean;
 }
 export function providerModelOptions(
   providers: ProviderInfo[],
@@ -33,13 +36,16 @@ export function providerModelOptions(
       })),
     );
 }
-/** What to know of an engine before choosing it: that it waits for a sign-in,
- * else how much of its plan is used, when it says. */
-function EngineNote(props: { engine: EngineInfo }) {
+/** What to know of an engine before choosing it: that its models are on the
+ * way or it waits for a sign-in, else how much of its plan is used, when it
+ * says. */
+function EngineNote(props: { engine: EngineInfo; pending?: boolean }) {
   const quota = () => tightestQuota(props.engine);
   return (
     <span class="engine-note">
-      {needsSignIn(props.engine) ? (
+      {props.pending ? (
+        <Shimmer>{t("Loading models…")}</Shimmer>
+      ) : needsSignIn(props.engine) ? (
         <>
           <span class="engine-dot" data-tone="waiting" aria-hidden="true" />
           {t("Sign in needed")}
@@ -56,10 +62,12 @@ function EngineNote(props: { engine: EngineInfo }) {
 }
 /** The models of external engines, each engine a group, after one row that
  * leaves the model to the engine. `current` is the model the chat has, kept
- * in view when its engine does not list it (yet). */
+ * in view when its engine does not list it (yet), and `asked` says whether an
+ * engine is being asked for its models now. */
 export function engineModelOptions(
   engines: EngineInfo[],
   current?: { engine: string; model: string; name: string },
+  asked: (engine: string) => boolean = () => false,
 ): ModelOption[] {
   const listed = [...engines];
   return [
@@ -69,6 +77,7 @@ export function engineModelOptions(
       ? [{ id: current.engine, name: current.name } as EngineInfo]
       : []),
   ].flatMap((engine) => {
+    const pending = asked(engine.id);
     const row = (model: string, label: string, efforts?: string[], hint?: string): ModelOption => ({
       value: engineModelValue(engine.id, model),
       label,
@@ -76,8 +85,9 @@ export function engineModelOptions(
       group: engine.name,
       triggerIcon: () => <EngineMark name={engine.name} size="sm" />,
       groupIcon: () => <EngineMark name={engine.name} size="sm" />,
-      groupNote: () => <EngineNote engine={engine} />,
+      groupNote: () => <EngineNote engine={engine} pending={pending} />,
       reasoningEfforts: reasoningLevels(efforts),
+      pending,
     });
     const models = engine.models ?? [];
     const own = models.find((model) => model.id === engine.defaultModel);

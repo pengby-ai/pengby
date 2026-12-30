@@ -1,5 +1,6 @@
 import { t } from "./i18n";
 import {
+  createComputed,
   createEffect,
   createMemo,
   createSignal,
@@ -8,6 +9,7 @@ import {
   on,
   onCleanup,
   Show,
+  untrack,
   type JSX,
 } from "solid-js";
 import { Portal } from "solid-js/web";
@@ -40,6 +42,10 @@ export function Select(props: {
   defaultValue?: string | number;
   onChange?: (value: string) => void;
   onOpen?: () => void;
+  /** Whether more choices are on their way as it opens (`onOpen` may have
+   * asked for them): the list then takes all its room at once, so nothing
+   * moves as they land. */
+  filling?: () => boolean;
   "aria-label": string;
   name?: string;
   class?: string;
@@ -56,6 +62,7 @@ export function Select(props: {
   );
   const [query, setQuery] = createSignal("");
   const [cursor, setCursor] = createSignal("");
+  const [roomy, setRoomy] = createSignal(false);
   const [position, setPosition] = createSignal({
     left: 0,
     top: 0,
@@ -121,6 +128,7 @@ export function Select(props: {
     typed = "";
     typedAt = 0;
     setQuery("");
+    setRoomy(!!props.filling?.());
     setCursor(
       String(
         (selected()?.disabled ? undefined : selected())?.value ??
@@ -130,6 +138,49 @@ export function Select(props: {
     );
     setOpen(true);
   };
+  // Choices that land while the list is open go in around the row in use: it
+  // stays where it is on screen, whatever comes in above it. That row is the
+  // highlighted one, or the first in sight once that is scrolled away.
+  const rowsInList = () =>
+    Array.from(list.querySelectorAll<HTMLElement>('[role="option"]'));
+  let held: { value: string; at: number } | undefined;
+  createComputed(
+    on(
+      () => props.options,
+      () => {
+        held = undefined;
+        if (!untrack(open) || !list?.isConnected) return;
+        // The rows on screen are still the ones from before the change.
+        const box = list.getBoundingClientRect();
+        const seen = rowsInList().filter((row) => {
+          const { top, bottom } = row.getBoundingClientRect();
+          return bottom > box.top && top < box.bottom;
+        });
+        const row = seen.find((row) => row.dataset.value === untrack(cursor)) ?? seen[0];
+        if (row) held = { value: row.dataset.value!, at: row.getBoundingClientRect().top - box.top };
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      () => props.options,
+      () => {
+        if (!held || !untrack(open)) return;
+        const row = rowsInList().find((row) => row.dataset.value === held!.value);
+        if (!row) return;
+        list.style.paddingBlockEnd = "";
+        const from = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+        const top = from - held.at;
+        // Too little below it yet to scroll that far: room is lent until more
+        // choices, or a search, fill it.
+        const missing = top - (list.scrollHeight - list.clientHeight);
+        if (missing > 0) list.style.paddingBlockEnd = missing + "px";
+        list.scrollTop = top;
+      },
+      { defer: true },
+    ),
+  );
   // The highlight moves only when its row can no longer be chosen. While no
   // row can (a picker busy applying a choice disables them all) it stays put,
   // so the row just chosen keeps it once the rows come back. When it must
@@ -342,7 +393,7 @@ export function Select(props: {
           <div
             ref={popup}
             class="select-popover"
-            classList={{ searchable: searchable() }}
+            classList={{ searchable: searchable(), roomy: roomy() }}
             style={{
               left: position().left + "px",
               top: position().top + "px",
@@ -368,6 +419,7 @@ export function Select(props: {
                   // the popover opened with.
                   if (popup && !popup.style.minHeight)
                     popup.style.minHeight = popup.getBoundingClientRect().height + "px";
+                  list.style.paddingBlockEnd = "";
                   setQuery(event.currentTarget.value);
                   setCursor(String(enabled()[0]?.value ?? ""));
                   reveal();

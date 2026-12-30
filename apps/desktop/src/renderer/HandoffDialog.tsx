@@ -1,5 +1,6 @@
 import type { HandoffMode, HandoffThreadResponse } from "@haarness/sdk";
 import { createMemo, Show } from "solid-js";
+import { focusComposerWhenShown } from "./composer-focus";
 import { ENGINE_CHOICE, engineRef } from "./engines";
 import { FormDialog } from "./FormDialog";
 import { t } from "./i18n";
@@ -46,7 +47,11 @@ export function HandoffDialog() {
               pendingLabel: t("Forking…"),
               save: () => hand("fork"),
             }}
-            close={() => app.set("handoff", null)}
+            close={() => {
+              app.set("handoff", null);
+              // The picker this came from is gone by now.
+              focusComposerWhenShown(null);
+            }}
           >
             {() => (
               <>
@@ -55,7 +60,7 @@ export function HandoffDialog() {
                     when={request.engine}
                     fallback={t("Goes on with Pengby's own agent, which reads the messages of this chat itself.")}
                   >
-                    {t("Starts a {engine} session with a summary of recent messages.", { engine: name() })}{" "}
+                    {t("Starts a new {engine} session with a summary of recent messages.", { engine: name() })}{" "}
                     {reads()
                       ? t("Earlier messages stay readable through Pengby's transcript tool.")
                       : t("It cannot look up earlier messages, since Pengby's tools are not shared with it.")}
