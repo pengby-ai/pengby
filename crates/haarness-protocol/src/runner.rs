@@ -387,6 +387,9 @@ pub struct RunnerDownloadsResponse {
 pub struct RunnerPullRequest {
     /// A model of the hub (`qwen3:4b`), or one the runner knows how to find.
     pub model: String,
+    /// Only download this format, gguf or mlx; the runner chooses for this computer when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
 }
 
 /// `POST /v1/runner/engine`.
@@ -801,6 +804,27 @@ mod tests {
         assert_eq!(" MLX ".parse(), Ok(RunnerEngine::Mlx));
         assert!("gpu".parse::<RunnerEngine>().unwrap_err().contains("auto"));
         assert!(serde_json::from_value::<RunnerEngineRequest>(json!({"engine": "gpu"})).is_err());
+    }
+
+    #[test]
+    fn a_download_names_a_format_only_when_one_is_wanted() {
+        for (format, body) in [
+            (None, json!({"model": "qwen3:4b"})),
+            (
+                Some("mlx".to_owned()),
+                json!({"model": "qwen3:4b", "format": "mlx"}),
+            ),
+        ] {
+            let request = RunnerPullRequest {
+                model: "qwen3:4b".into(),
+                format,
+            };
+            assert_eq!(serde_json::to_value(&request).unwrap(), body);
+            assert_eq!(
+                serde_json::from_value::<RunnerPullRequest>(body).unwrap(),
+                request
+            );
+        }
     }
 
     #[test]

@@ -674,10 +674,12 @@ fn shown(entry: &Entry) -> String {
 fn action(request: &ReviewRequest, workspace: &Path) -> Option<String> {
     let mut arguments = request.detail.as_object().cloned().unwrap_or_default();
     // Internal fields: a browser lease and the pages a call in Chrome
-    // touches, the card's read-limit note, and what a computer use request
-    // resolved its target to. The pages and the target are shown apart below.
+    // touches, the card's read-limit note, and what a computer use or mobile
+    // request resolved its target to. The pages and the targets are shown
+    // apart below.
     let browser = arguments.remove("__browser");
     let mac = arguments.remove("__mac");
+    let mobile = arguments.remove("__mobile");
     arguments.remove("__readLimit");
     let claims = arguments
         .remove("description")
@@ -704,6 +706,9 @@ fn action(request: &ReviewRequest, workspace: &Path) -> Option<String> {
     }
     if let Some(chrome) = browser.as_ref().and_then(chrome_view) {
         shown.insert("chrome".into(), chrome);
+    }
+    if let Some(device) = mobile.as_ref().and_then(device_view) {
+        shown.insert("device".into(), device);
     }
     shown.insert("arguments".into(), Value::Object(arguments));
     if let Some(claims) = claims {
@@ -747,6 +752,19 @@ fn computer_view(mac: &Value) -> Option<Value> {
     })
     .collect();
     (!view.is_empty()).then_some(Value::Object(view))
+}
+
+/// The device a mobile request (`__mobile`, see the mobile crate's tools)
+/// would act on, and whether it is a person's own phone rather than a
+/// simulator.
+fn device_view(mobile: &Value) -> Option<Value> {
+    let name = mobile["name"].as_str()?;
+    Some(json!({
+        "name": name,
+        "id": mobile["id"],
+        "platform": mobile["platform"],
+        "kind": if mobile["physical"] == true { "a person's own phone" } else { "simulator" },
+    }))
 }
 
 /// The most page addresses of a Chrome request the reviewer is shown.
@@ -2042,6 +2060,37 @@ mod tests {
             pathdiff(Path::new("/cache/x"), Path::new("/project")).as_deref(),
             Some("../cache/x")
         );
+    }
+
+    #[test]
+    fn a_mobile_request_shows_the_device_it_resolved_to() {
+        let thread = ThreadId::new();
+        let request = |physical: bool| ReviewRequest {
+            permission: "mobile_action".into(),
+            patterns: vec!["launch:pixel-9:com.example.shop".into()],
+            detail: json!({
+                "action": "launch",
+                "app": "com.example.shop",
+                "__mobile": {
+                    "platform": "android", "id": "emulator-5554", "name": "pixel-9",
+                    "physical": physical, "pattern": "launch:pixel-9:com.example.shop",
+                },
+            }),
+            tool: Some(("mobile_action".into(), "c1".into())),
+            thread_id: thread,
+            root_thread_id: thread,
+            turn_id: None,
+        };
+        for (physical, kind) in [(false, "simulator"), (true, "a person's own phone")] {
+            let shown = action(&request(physical), Path::new("/project")).unwrap();
+            let value: Value = serde_json::from_str(&shown).unwrap();
+            assert_eq!(
+                value["device"],
+                json!({"name": "pixel-9", "id": "emulator-5554", "platform": "android", "kind": kind})
+            );
+            assert_eq!(value["arguments"]["app"], "com.example.shop");
+            assert!(!shown.contains("__mobile"), "{shown}");
+        }
     }
 
     #[test]

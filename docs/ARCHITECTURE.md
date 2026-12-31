@@ -25,12 +25,14 @@ How the Pengby code is put together: the crates and apps in this repository, the
 | `crates/haarness-profiles` | Portable configuration archives |
 | `crates/haarness-language` | Formatter and LSP processes |
 | `crates/haarness-computer` | Computer use on macOS: the embedded native helper, its settings, the screen lease and the `mac_*` tools |
+| `crates/haarness-mobile-sim` | The `mobile_*` tools: iOS Simulators, Android emulators and phones through `simctl`, `adb` and `emulator`, see [MOBILE.md](MOBILE.md) |
 | `crates/haarness-pty` | Server-owned terminal sessions |
 | `crates/haarness-ripgrep` | The embedded, checksummed ripgrep |
 | `apps/desktop` | Pengby Desktop (Electron and SolidJS), see [DESKTOP.md](DESKTOP.md) |
 | `apps/browser-extension` | Pengby for Chrome, see [CHROME-EXTENSION.md](CHROME-EXTENSION.md) |
 | `packages/browser-driver` | The page driver Desktop's browser and the Chrome extension share |
 | `sdks/` | The generated TypeScript and Python SDKs, see [sdks/README.md](../sdks/README.md) |
+| `sdks/vscode` | The extension for VS Code, Cursor and Windsurf, built on the TypeScript SDK, see [IDE.md](IDE.md) |
 | `locales/` | Interface strings for the TUI, Desktop and the Chrome extension, see [locales/README.md](../locales/README.md) |
 | `vendor/` | The pinned OpenTUI native source and its built archives, and the checksummed ripgrep binaries |
 | `xtask` | The architecture check below |

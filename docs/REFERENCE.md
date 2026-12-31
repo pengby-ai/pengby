@@ -36,11 +36,18 @@ publishing, platform validation and rollback.
   the Pengby button in Chrome pauses, stops or answers. Set up with `pengby browser setup`,
   `/chrome` or Settings → Browser → Chrome; see [Browser alongside chat](BROWSER.md).
 
+- [VS Code, Cursor and Windsurf](IDE.md): the project's chats in the side bar, with the selected code
+  or a file's errors sent by a key or a menu. Set up with `pengby ide install`.
+
 - [Computer use](COMPUTER-USE.md): on macOS, agents see the screen and work in native apps
   with the `mac_*` tools. It stays off until you switch it on (Settings → Computer use, `/mac` or
   `pengby mac on`); each app asks once per chat unless you allow it (in Auto with its reviewer on,
   the reviewer answers, except for terminals and apps set to ask every time), the agent works behind
   your window, a bar on the screen offers Pause and Stop, and a paused chat offers Resume too.
+
+- [Mobile simulators and phones](MOBILE.md): agents start iOS Simulators and Android emulators,
+  install and open apps, and read their screens and logs with the `mobile_*` tools. Offered where
+  Xcode or the Android SDK is installed; each change to a device asks first.
 
 - [Pengby Router integration](ROUTER.md): connect a self-hosted router by
   address in Desktop, TUI, or CLI. Access keys are optional, models refresh
@@ -153,6 +160,7 @@ pengby run --approvals yolo "Regenerate the fixtures"  # the chat stays in Yolo:
 pengby login                          # Pengby account (--device on a headless machine)
 pengby desktop                        # open Desktop, installing it first if needed
 pengby browser setup                  # let agents use your own Chrome
+pengby ide install                    # Pengby inside VS Code, Cursor and Windsurf; `ide status` lists them
 pengby mac on                         # let agents see and use this Mac (macOS)
 pengby remote enable --name "Studio Mac"
 pengby models openai --verbose
@@ -250,6 +258,7 @@ interrupted; it never blindly replays shell, edit, or other side-effecting tools
 Any active goal is restored as paused—not falsely pursuing—until new user input
 or an explicit resume safely restarts it.
 
+For VS Code, Cursor and Windsurf there is an extension ([IDE.md](IDE.md)); other editors use ACP.
 `pengby acp` exposes the selected workspace as an ACP v1 agent over
 newline-delimited JSON-RPC on stdin/stdout. It starts or reuses the same
 workspace server as the TUI and CLI, so editor-created sessions are durable and

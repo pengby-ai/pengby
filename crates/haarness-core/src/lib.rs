@@ -38,6 +38,7 @@ pub mod prompts;
 pub mod redact;
 mod request_ceilings;
 mod runtime;
+pub mod screenshots;
 pub mod shared_chats;
 pub mod shell_text;
 mod side_question;

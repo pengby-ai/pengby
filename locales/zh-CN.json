@@ -1760,6 +1760,7 @@
   "Access outside the project": "访问项目以外的位置",
   "Use the browser": "使用浏览器",
   "Allow site access": "允许访问网站",
+  "Use a mobile device": "使用移动设备",
   "Allow browser and file access": "允许访问浏览器和文件",
   "Fetch a URL": "获取 URL",
   "Switch the active agent": "切换当前智能体",

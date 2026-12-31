@@ -1571,6 +1571,7 @@ dependencies = [
  "haarness-insights",
  "haarness-language",
  "haarness-mcp",
+ "haarness-mobile-sim",
  "haarness-opentui",
  "haarness-profiles",
  "haarness-protocol",
@@ -1799,6 +1800,27 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "haarness-mobile-sim"
+version = "0.1.30"
+dependencies = [
+ "async-trait",
+ "futures",
+ "haarness-core",
+ "haarness-protocol",
+ "haarness-server",
+ "haarness-store",
+ "image",
+ "parking_lot",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
  "uuid",
 ]
 

@@ -1760,6 +1760,7 @@
   "Access outside the project": "เข้าถึงนอกโปรเจกต์",
   "Use the browser": "ใช้เบราว์เซอร์",
   "Allow site access": "อนุญาตให้เข้าถึงเว็บไซต์",
+  "Use a mobile device": "ใช้อุปกรณ์มือถือ",
   "Allow browser and file access": "อนุญาตให้เข้าถึงเบราว์เซอร์และไฟล์",
   "Fetch a URL": "ดึง URL",
   "Switch the active agent": "สลับเอเจนต์ที่ใช้งานอยู่",

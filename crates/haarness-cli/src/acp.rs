@@ -2384,7 +2384,8 @@ fn title(name: &str, arguments: &Value) -> String {
 
 fn tool_kind(name: &str) -> ToolKind {
     match name {
-        "read" | "list" | "bash_output" => ToolKind::Read,
+        "read" | "list" | "bash_output" | "mobile_devices" | "mobile_logs"
+        | "mobile_screenshot" => ToolKind::Read,
         "write" | "edit" | "multiedit" | "apply_patch" => ToolKind::Edit,
         "glob" | "grep" | "memory_search" | "session_search" => ToolKind::Search,
         "bash" | "execute" | "bash_stop" => ToolKind::Execute,

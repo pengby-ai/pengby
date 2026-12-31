@@ -1028,6 +1028,7 @@ impl ApiClient {
     ) -> Result<haarness_protocol::RunnerDownload> {
         let request = haarness_protocol::RunnerPullRequest {
             model: model.into(),
+            format: None,
         };
         self.change_runner(
             reqwest::Method::POST,

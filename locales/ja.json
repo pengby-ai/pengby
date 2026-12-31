@@ -1760,6 +1760,7 @@
   "Access outside the project": "プロジェクト外へのアクセス",
   "Use the browser": "ブラウザを使用",
   "Allow site access": "サイトへのアクセスを許可",
+  "Use a mobile device": "モバイルデバイスを使用",
   "Allow browser and file access": "ブラウザとファイルへのアクセスを許可",
   "Fetch a URL": "URL を取得",
   "Switch the active agent": "アクティブなエージェントを切り替え",

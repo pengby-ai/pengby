@@ -1760,6 +1760,7 @@
   "Access outside the project": "存取專案以外的位置",
   "Use the browser": "使用瀏覽器",
   "Allow site access": "允許存取網站",
+  "Use a mobile device": "使用行動裝置",
   "Allow browser and file access": "允許存取瀏覽器和檔案",
   "Fetch a URL": "擷取 URL",
   "Switch the active agent": "切換目前的代理程式",

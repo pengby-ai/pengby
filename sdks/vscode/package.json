@@ -1,0 +1,245 @@
+{
+  "name": "pengby-vscode",
+  "displayName": "Pengby",
+  "description": "Chat with Pengby beside your code: send it a selection or the errors in a file, approve what it does and review what it changed.",
+  "version": "0.1.30",
+  "publisher": "pengby",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pengby-ai/pengby.git",
+    "directory": "sdks/vscode"
+  },
+  "homepage": "https://pengby.com/docs",
+  "icon": "media/icon.png",
+  "categories": [
+    "AI",
+    "Chat",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "agent",
+    "ai",
+    "chat",
+    "pengby"
+  ],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Pengby runs commands and edits files in the folder it is opened in."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Pengby works on files on a disk."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "pengby.openChat",
+        "title": "Open Chat",
+        "category": "Pengby",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "pengby.newChat",
+        "title": "New Chat",
+        "category": "Pengby",
+        "icon": "$(add)"
+      },
+      {
+        "command": "pengby.pickChat",
+        "title": "Switch Chat",
+        "category": "Pengby",
+        "icon": "$(history)"
+      },
+      {
+        "command": "pengby.sendSelection",
+        "title": "Send Selection to Chat",
+        "category": "Pengby"
+      },
+      {
+        "command": "pengby.askDiagnostics",
+        "title": "Ask About Diagnostics",
+        "category": "Pengby"
+      },
+      {
+        "command": "pengby.showChanges",
+        "title": "Show Changes of the Last Turn",
+        "category": "Pengby",
+        "icon": "$(diff-multiple)"
+      },
+      {
+        "command": "pengby.openDesktop",
+        "title": "Open in Pengby Desktop",
+        "category": "Pengby"
+      },
+      {
+        "command": "pengby.openTerminal",
+        "title": "Open in Terminal",
+        "category": "Pengby",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "pengby.reconnect",
+        "title": "Reconnect",
+        "category": "Pengby"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "pengby.sendSelection",
+        "key": "ctrl+alt+l",
+        "mac": "cmd+alt+l",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "submenu": "pengby.editor",
+          "group": "z_pengby"
+        }
+      ],
+      "pengby.editor": [
+        {
+          "command": "pengby.sendSelection",
+          "group": "1_chat@1"
+        },
+        {
+          "command": "pengby.askDiagnostics",
+          "group": "1_chat@2"
+        },
+        {
+          "command": "pengby.openChat",
+          "group": "2_open@1"
+        },
+        {
+          "command": "pengby.openTerminal",
+          "group": "2_open@2"
+        },
+        {
+          "command": "pengby.openDesktop",
+          "group": "2_open@3"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "pengby.newChat",
+          "when": "view == pengby.chat",
+          "group": "navigation@1"
+        },
+        {
+          "command": "pengby.pickChat",
+          "when": "view == pengby.chat",
+          "group": "navigation@2"
+        },
+        {
+          "command": "pengby.showChanges",
+          "when": "view == pengby.chat",
+          "group": "navigation@3"
+        },
+        {
+          "command": "pengby.openTerminal",
+          "when": "view == pengby.chat",
+          "group": "2_open@1"
+        },
+        {
+          "command": "pengby.openDesktop",
+          "when": "view == pengby.chat",
+          "group": "2_open@2"
+        },
+        {
+          "command": "pengby.reconnect",
+          "when": "view == pengby.chat",
+          "group": "3_server@1"
+        }
+      ]
+    },
+    "submenus": [
+      {
+        "id": "pengby.editor",
+        "label": "Pengby"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "pengby",
+          "title": "Pengby",
+          "icon": "media/pengby.svg"
+        }
+      ]
+    },
+    "views": {
+      "pengby": [
+        {
+          "id": "pengby.chat",
+          "name": "Chat",
+          "type": "webview",
+          "contextualTitle": "Pengby"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Pengby",
+      "properties": {
+        "pengby.openMode": {
+          "type": "string",
+          "enum": [
+            "panel",
+            "terminal",
+            "desktop"
+          ],
+          "enumDescriptions": [
+            "The chat in the side bar.",
+            "The terminal UI, in a terminal beside the editor.",
+            "Pengby Desktop."
+          ],
+          "default": "panel",
+          "description": "Where Pengby: Open Chat opens."
+        },
+        "pengby.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "The `pengby` program to run. Empty looks on the `PATH` and in the folders it is usually installed in."
+        },
+        "pengby.autoStart": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Start this folder's Pengby server when the window opens, instead of when it is first needed. A server that already runs is always used."
+        },
+        "pengby.shareEditorContext": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Tell the chat which file is open and which lines are selected when you send a message from the side bar. The composer shows what is sent, and leaves it out for one message when you click it."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node build/bundle.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run build && node --import tsx --test tests/*.test.ts",
+    "package": "npm run typecheck && npm run build && node build/package.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "1.90.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.20.5",
+    "typescript": "~5.9.3"
+  }
+}

@@ -35,6 +35,7 @@ directories.workspace = true
 fs2.workspace = true
 glob.workspace = true
 haarness-computer = { path = "../haarness-computer" }
+haarness-mobile-sim = { path = "../haarness-mobile-sim" }
 haarness-core = { path = "../haarness-core" }
 haarness-extensions = { path = "../haarness-extensions" }
 haarness-insights = { path = "../haarness-insights" }

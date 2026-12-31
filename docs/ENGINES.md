@@ -279,6 +279,7 @@ Engines that take MCP servers over HTTP get one called `pengby`, at `POST /v1/th
 | `preview`, `preview_*` | Canvas and file previews |
 | `browser_*` | Desktop's browser or your Chrome |
 | `mac_*` | This Mac's apps, when computer use is on |
+| `mobile_*` | iOS Simulators, Android emulators and phones, where their SDKs are installed ([MOBILE.md](MOBILE.md)) |
 
 A call runs under the chat's rules and raises Pengby's own card, so nothing is asked twice, and
 only while a turn runs. The address is safe to hand to a program:

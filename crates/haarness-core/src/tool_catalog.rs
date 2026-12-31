@@ -175,6 +175,10 @@ fn classify(name: &str) -> Classification {
     } else if name.starts_with("mac_") {
         // Offered only while computer use is on; then they are the point.
         ("computer", "Computer use", true)
+    } else if name.starts_with("mobile_") {
+        // Listed on every computer with Xcode or an Android SDK, whatever the
+        // project is: only a mobile one ever loads them.
+        ("mobile", "Mobile simulators", false)
     } else if matches!(name, "image_generate" | "video_generate") {
         ("media", "Media", false)
     } else if name.starts_with("browser_") {

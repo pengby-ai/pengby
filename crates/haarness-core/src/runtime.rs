@@ -22435,6 +22435,33 @@ fn ask_plans(name: &str, arguments: &serde_json::Value, workspace: &Path) -> Vec
             own_temp: false,
         }];
     }
+    if name.starts_with("mobile_") {
+        // The mobile tools resolved the device before this, so a rule names
+        // the device a call means, whatever the call named it by.
+        let prepared = |key: &str| {
+            arguments["__mobile"][key]
+                .as_str()
+                .unwrap_or("*")
+                .to_owned()
+        };
+        let mut plans = vec![AskPlan {
+            permission: name.into(),
+            patterns: vec![prepared("pattern")],
+            always: vec![prepared("always")],
+            external_paths: Vec::new(),
+            resolved: Vec::new(),
+            shell: None,
+            globbed: HashMap::new(),
+            own_temp: false,
+        }];
+        // Installing an app reads it, wherever it is.
+        if arguments["action"] == "install"
+            && let Some(path) = arguments["path"].as_str()
+        {
+            plans.extend(ask_plans("read", &json!({"path": path}), workspace));
+        }
+        return plans;
+    }
     if name.starts_with("browser_") {
         let resources = arguments["__browser"]["target"]["resources"]
             .as_array()
@@ -30722,6 +30749,37 @@ mod tests {
                 .any(|plan| plan.permission == "external_directory")
         );
         assert!(plans.iter().any(|plan| plan.permission == "read"));
+    }
+
+    #[test]
+    fn a_mobile_action_names_its_device_and_an_install_the_app_it_reads() {
+        let plans = super::ask_plans(
+            "mobile_action",
+            &json!({
+                "action": "install",
+                "device": "the pixel",
+                "path": "/tmp/shop.apk",
+                "__mobile": {"pattern": "install:pixel-9:/tmp/shop.apk", "always": "install:pixel-9:*"}
+            }),
+            std::path::Path::new("/workspace"),
+        );
+        assert_eq!(plans[0].permission, "mobile_action");
+        assert_eq!(plans[0].patterns, vec!["install:pixel-9:/tmp/shop.apk"]);
+        assert_eq!(plans[0].always, vec!["install:pixel-9:*"]);
+        for wanted in ["external_directory", "read"] {
+            assert!(
+                plans.iter().any(|plan| plan.permission == wanted),
+                "{wanted}"
+            );
+        }
+        let look = super::ask_plans(
+            "mobile_screenshot",
+            &json!({"__mobile": {"pattern": "pixel-9", "always": "pixel-9"}}),
+            std::path::Path::new("/workspace"),
+        );
+        assert_eq!(look.len(), 1);
+        assert_eq!(look[0].permission, "mobile_screenshot");
+        assert_eq!(look[0].patterns, vec!["pixel-9"]);
     }
 
     // /tmp, as Unix systems have it (a link to /private/tmp on macOS).

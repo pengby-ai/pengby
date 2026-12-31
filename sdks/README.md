@@ -24,6 +24,9 @@ included. Both packages can be built, packed and installed locally.
   streamed side question (`btwStream` / `btw_stream`) and `workspace(id)` for a
   project behind a host gateway.
 
+The [extension for VS Code, Cursor and Windsurf](vscode/README.md) in `sdks/vscode` is built on the
+TypeScript client; [Pengby in your editor](../docs/IDE.md) covers it.
+
 [Every operation and method name](OPERATIONS.md) · [API schema](openapi.json)
 
 ## Local installation
