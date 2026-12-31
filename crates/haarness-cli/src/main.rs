@@ -4148,6 +4148,7 @@ fn session_archive_request(archived: bool) -> UpdateThreadRequest {
         model: None,
         ultracode: None,
         engine: None,
+        pinned: None,
     }
 }
 

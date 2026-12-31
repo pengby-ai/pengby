@@ -223,6 +223,7 @@ fn archived() -> haarness_protocol::UpdateThreadRequest {
         model: None,
         ultracode: None,
         engine: None,
+        pinned: None,
     }
 }
 

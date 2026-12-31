@@ -3493,5 +3493,9 @@
   "Fill in the request above · ctrl+g to type": "Fyll ut forespørselen over · ctrl+g for å skrive",
   "next field": "neste felt",
   "change": "endre",
-  "show or hide": "vis eller skjul"
+  "show or hide": "vis eller skjul",
+  "pinned": "festet",
+  "ctrl+f pin": "ctrl+f fest",
+  "Keep this session above the others": "Hold denne økten over de andre",
+  "Sort this session by its last activity again": "Sorter denne økten etter siste aktivitet igjen"
 }

@@ -28,10 +28,10 @@ pub fn menu_lines(app: &App, width: usize, max_height: usize) -> TaggedLines {
                 app.filtered_threads()
                     .into_iter()
                     .map(|thread| {
-                        let title = crate::escapes::without_escapes(&thread.title);
+                        let title = session_label(thread);
                         let title = match waiting.get(&thread.id).copied().map(waiting_sign) {
                             Some(sign) => format!("{sign} {title}"),
-                            None => title.into_owned(),
+                            None => title,
                         };
                         (title, short_id(&thread.id.to_string()).into())
                     })
@@ -420,11 +420,8 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                     .into_iter()
                     .map(|thread| {
                         let waits = waiting.get(&thread.id).copied();
-                        // A title an older server kept as written loses
-                        // its escape sequences whole, not only their
-                        // control characters.
                         let row = SelectorRow::new(
-                            crate::escapes::without_escapes(&thread.title),
+                            session_label(thread),
                             app.session_detail(thread, waits),
                             thread.id == app.thread.id,
                         );
@@ -706,6 +703,18 @@ const fn waiting_sign(waiting: crate::state::Waiting) -> &'static str {
     match waiting {
         crate::state::Waiting::Approval => "⚠",
         crate::state::Waiting::Answer | crate::state::Waiting::Input => "?",
+    }
+}
+
+/// A chat's title in the session list, after a small mark when it is pinned.
+/// A title an older server kept as written loses its escape sequences whole,
+/// not only their control characters.
+fn session_label(thread: &haarness_protocol::Thread) -> String {
+    let title = crate::escapes::without_escapes(&thread.title);
+    if thread.pinned {
+        format!("▴ {title}")
+    } else {
+        title.into_owned()
     }
 }
 
@@ -1104,7 +1113,9 @@ fn selector_footer(app: &App, start: usize, end: usize, total: usize) -> String 
     let language = app.language;
     let range = |keys: &[&str]| language.range_hints(start + 1, end, total, keys);
     let kind = match &app.overlay {
-        Overlay::Threads => return range(&["enter resume", "\u{2192} actions"]),
+        Overlay::Threads => {
+            return range(&["enter resume", "ctrl+f pin", "\u{2192} actions"]);
+        }
         Overlay::Models => return range(&["ctrl+f favorite", "enter select"]),
         Overlay::Options { kind, .. } => *kind,
         _ => return range(&["\u{2191}\u{2193} navigate", "enter select"]),

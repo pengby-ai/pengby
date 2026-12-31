@@ -806,6 +806,21 @@ impl SqliteStore {
                 .execute_batch("ALTER TABLE turns ADD COLUMN app_version TEXT;")
                 .map_err(storage)?;
         }
+        // Whether the person keeps the chat at the top of their lists.
+        // Checked like the columns above: an older server ignores it and
+        // leaves every chat's pin as it is.
+        let has_pinned: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('threads') WHERE name='pinned')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if !has_pinned {
+            connection
+                .execute_batch("ALTER TABLE threads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;")
+                .map_err(storage)?;
+        }
         connection
             .execute_batch(
                 "CREATE INDEX IF NOT EXISTS idx_threads_directory ON threads(directory) WHERE directory IS NOT NULL;",
@@ -930,7 +945,7 @@ impl SqliteStore {
             request.attachments = input.attachments;
         }
         let thread_raw = tx.query_row(
-            "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json FROM threads WHERE id=?1",
+            "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json,pinned FROM threads WHERE id=?1",
             [id.to_string()], raw_thread,
         ).optional().map_err(storage)?.ok_or_else(|| CoreError::NotFound(format!("thread {id}")))?;
         let thread = decode_thread(thread_raw)?;
@@ -1225,6 +1240,7 @@ impl ThreadRepository for SqliteStore {
             directory: request.directory,
             engine: request.engine.filter(|engine| !engine.is_native()),
             capabilities: None,
+            pinned: false,
         };
         // A client-chosen id can name an existing chat: report the conflict
         // instead of overwriting it (the runtime then returns that chat).
@@ -1248,7 +1264,7 @@ impl ThreadRepository for SqliteStore {
         let connection = self.connection.lock();
         let mut statement = connection
             .prepare(
-                "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json
+                "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json,pinned
              FROM threads WHERE (?1 OR archived = 0) ORDER BY updated_at DESC",
             )
             .map_err(storage)?;
@@ -1283,7 +1299,7 @@ impl ThreadRepository for SqliteStore {
 
     async fn get_thread(&self, id: ThreadId) -> CoreResult<Thread> {
         let raw = self.connection.lock().query_row(
-            "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json FROM threads WHERE id=?1",
+            "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json,pinned FROM threads WHERE id=?1",
             [id.to_string()], raw_thread,
         ).optional().map_err(storage)?.ok_or_else(|| CoreError::NotFound(format!("thread {id}")))?;
         decode_thread(raw)
@@ -1294,6 +1310,20 @@ impl ThreadRepository for SqliteStore {
         id: ThreadId,
         request: UpdateThreadRequest,
     ) -> CoreResult<Thread> {
+        // Pinning is about the list, not the chat: it keeps its time.
+        let only_pins = matches!(
+            &request,
+            UpdateThreadRequest {
+                title: None,
+                archived: None,
+                agent: None,
+                provider: None,
+                model: None,
+                ultracode: None,
+                engine: None,
+                pinned: Some(_),
+            }
+        );
         let mut current = self.get_thread(id).await?;
         if let Some(value) = request.title {
             current.title = if haarness_protocol::is_untitled_chat_title(&value) {
@@ -1320,10 +1350,15 @@ impl ThreadRepository for SqliteStore {
         if let Some(value) = request.engine {
             current.engine = (!value.is_native()).then_some(value);
         }
-        current.updated_at = Utc::now();
+        if let Some(value) = request.pinned {
+            current.pinned = value;
+        }
+        if !only_pins {
+            current.updated_at = Utc::now();
+        }
         self.connection.lock().execute(
-            "UPDATE threads SET title=?2,archived=?3,agent=?4,provider=?5,model=?6,updated_at=?7,ultracode=?8,engine_json=?9 WHERE id=?1",
-            params![id.to_string(), current.title, current.archived, current.agent, current.provider, current.model, time(current.updated_at), current.ultracode, external_sessions::encode_engine(current.engine.as_deref())?],
+            "UPDATE threads SET title=?2,archived=?3,agent=?4,provider=?5,model=?6,updated_at=?7,ultracode=?8,engine_json=?9,pinned=?10 WHERE id=?1",
+            params![id.to_string(), current.title, current.archived, current.agent, current.provider, current.model, time(current.updated_at), current.ultracode, external_sessions::encode_engine(current.engine.as_deref())?, current.pinned],
         ).map_err(storage)?;
         Ok(current)
     }
@@ -1353,7 +1388,7 @@ impl ThreadRepository for SqliteStore {
         };
         let raw = connection.query_row(
             "UPDATE threads SET title=?2,updated_at=?3 WHERE id=?1 AND title=?4
-             RETURNING id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json",
+             RETURNING id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json,pinned",
             params![id.to_string(), title, time(Utc::now()), stored], raw_thread,
         ).optional().map_err(storage)?;
         raw.map(decode_thread).transpose()
@@ -1772,6 +1807,7 @@ impl ThreadRepository for SqliteStore {
             // On its source's engine too, in a session of its own.
             engine: parent.engine,
             capabilities: None,
+            pinned: false,
         };
         let limit =
             up_to_sequence.map_or(i64::MAX, |value| i64::try_from(value).unwrap_or(i64::MAX));
@@ -2578,6 +2614,7 @@ type RawThread = (
     Option<String>,
     Option<String>,
     Option<String>,
+    bool,
 );
 type RawTurn = (
     String,
@@ -2617,6 +2654,7 @@ fn raw_thread(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawThread> {
         row.get(16)?,
         row.get(17)?,
         row.get(18)?,
+        row.get(19)?,
     ))
 }
 fn raw_turn(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawTurn> {
@@ -2723,6 +2761,7 @@ fn decode_thread(raw: RawThread) -> CoreResult<Thread> {
         directory: raw.16,
         engine: external_sessions::decode_engine(raw.18.as_deref())?,
         capabilities: None,
+        pinned: raw.19,
     })
 }
 /// The files a pending undo left as they are, as `revert_unrestored_json`
@@ -3459,6 +3498,7 @@ mod tests {
                     model: None,
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await
@@ -3724,6 +3764,7 @@ mod tests {
                     provider: None,
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await
@@ -3883,6 +3924,7 @@ mod tests {
                     model: None,
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await
@@ -4153,6 +4195,7 @@ mod tests {
                     model: None,
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await
@@ -4265,6 +4308,7 @@ mod tests {
                     model: None,
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await
@@ -5111,6 +5155,7 @@ mod tests {
                     model: None,
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await

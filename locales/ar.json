@@ -3493,5 +3493,9 @@
   "Fill in the request above · ctrl+g to type": "املأ الطلب أعلاه · ctrl+g للكتابة",
   "next field": "الحقل التالي",
   "change": "تغيير",
-  "show or hide": "إظهار أو إخفاء"
+  "show or hide": "إظهار أو إخفاء",
+  "pinned": "مثبّتة",
+  "ctrl+f pin": "ctrl+f تثبيت",
+  "Keep this session above the others": "أبقِ هذه الجلسة فوق الجلسات الأخرى",
+  "Sort this session by its last activity again": "رتّب هذه الجلسة حسب آخر نشاط لها من جديد"
 }

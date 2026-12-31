@@ -10323,6 +10323,7 @@ async fn a_refused_background_result_is_not_kept_in_an_archived_chat() {
                 model: None,
                 ultracode: None,
                 engine: None,
+                pinned: None,
             },
         )
         .await

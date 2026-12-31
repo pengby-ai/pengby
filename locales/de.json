@@ -3493,5 +3493,9 @@
   "Fill in the request above · ctrl+g to type": "Fülle die Anfrage oben aus · ctrl+g zum Schreiben",
   "next field": "nächstes Feld",
   "change": "ändern",
-  "show or hide": "ein- oder ausblenden"
+  "show or hide": "ein- oder ausblenden",
+  "pinned": "angeheftet",
+  "ctrl+f pin": "ctrl+f anheften",
+  "Keep this session above the others": "Diese Sitzung über den anderen halten",
+  "Sort this session by its last activity again": "Diese Sitzung wieder nach letzter Aktivität einordnen"
 }

@@ -3493,5 +3493,9 @@
   "Fill in the request above · ctrl+g to type": "Yukarıdaki isteği doldurun · yazmak için ctrl+g",
   "next field": "sonraki alan",
   "change": "değiştir",
-  "show or hide": "göster veya gizle"
+  "show or hide": "göster veya gizle",
+  "pinned": "sabitlenmiş",
+  "ctrl+f pin": "ctrl+f sabitle",
+  "Keep this session above the others": "Bu oturumu diğerlerinin üstünde tut",
+  "Sort this session by its last activity again": "Bu oturumu yeniden son etkinliğine göre sırala"
 }

@@ -3493,5 +3493,9 @@
   "Fill in the request above · ctrl+g to type": "Popuni zahtjev iznad · ctrl+g za pisanje",
   "next field": "sljedeće polje",
   "change": "promijeni",
-  "show or hide": "prikaži ili sakrij"
+  "show or hide": "prikaži ili sakrij",
+  "pinned": "prikvačena",
+  "ctrl+f pin": "ctrl+f prikvači",
+  "Keep this session above the others": "Zadrži ovu sesiju iznad ostalih",
+  "Sort this session by its last activity again": "Ponovo poredaj ovu sesiju po posljednjoj aktivnosti"
 }

@@ -521,6 +521,7 @@ impl Service {
                             model: Some(model.to_owned()),
                             ultracode: None,
                             engine: None,
+                            pinned: None,
                         },
                     )
                     .await

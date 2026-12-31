@@ -26476,6 +26476,7 @@ mod tests {
             directory: None,
             engine: None,
             capabilities: None,
+            pinned: false,
         };
         let ids = super::descendant_thread_ids(
             &[

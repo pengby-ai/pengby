@@ -656,6 +656,7 @@ impl AgentRuntime {
                 model: Some(model.to_owned()),
                 ultracode: (!engine.is_native()).then_some(false),
                 engine: Some(Box::new(engine)),
+                pinned: None,
             }
         };
         let thread = self

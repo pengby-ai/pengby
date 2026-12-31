@@ -2901,6 +2901,7 @@ impl App {
                                 model: None,
                                 ultracode: None,
                                 engine: None,
+                                pinned: None,
                             },
                         )
                         .await?;
@@ -3876,6 +3877,7 @@ impl App {
                         model: None,
                         ultracode: Some(false),
                         engine: None,
+                        pinned: None,
                     },
                 )
                 .await?;
@@ -3896,6 +3898,7 @@ impl App {
                     model: None,
                     ultracode: Some(enabled),
                     engine: None,
+                    pinned: None,
                 },
             )
             .await?;
@@ -4005,6 +4008,7 @@ impl App {
                 model: None,
                 ultracode: None,
                 engine: None,
+                pinned: None,
             };
             if let Ok(thread) = client.update_thread(self.thread.id, request).await {
                 if let Some(listed) = self.threads.iter_mut().find(|t| t.id == thread.id) {
@@ -5008,6 +5012,10 @@ impl App {
                 self.composer.set_text(format!("/rename {short_id} "));
                 self.notice = format!("Rename {} — type a title and press Enter", thread.title);
             }
+            "pin" => {
+                Box::pin(self.toggle_session_pin(id, client)).await?;
+                self.return_to_sessions();
+            }
             "archive" if id == self.thread.id => {
                 self.archive_current_session(client).await?;
             }
@@ -5024,6 +5032,7 @@ impl App {
                             model: None,
                             ultracode: None,
                             engine: None,
+                            pinned: None,
                         },
                     )
                     .await?;
@@ -5047,6 +5056,55 @@ impl App {
         Ok(())
     }
 
+    /// Ctrl+F in the session list: pins the chat under the cursor, or takes
+    /// its pin off. The cursor stays on it as it moves.
+    pub(crate) async fn toggle_selected_session_pin(&mut self, client: &ApiClient) -> Result<()> {
+        match self.session_list_anchor() {
+            Some(id) => self.toggle_session_pin(id, client).await,
+            None => {
+                self.notice = "No session selected".into();
+                Ok(())
+            }
+        }
+    }
+
+    async fn toggle_session_pin(
+        &mut self,
+        id: haarness_protocol::ThreadId,
+        client: &ApiClient,
+    ) -> Result<()> {
+        let Some(pin) = self
+            .threads
+            .iter()
+            .find(|thread| thread.id == id)
+            .map(|thread| !thread.pinned)
+        else {
+            self.notice = "Session is no longer available".into();
+            return Ok(());
+        };
+        let thread = client
+            .update_thread(
+                id,
+                UpdateThreadRequest {
+                    pinned: Some(pin),
+                    ..UpdateThreadRequest::default()
+                },
+            )
+            .await?;
+        // A server from before pins answers with the chat as it was.
+        self.notice = if thread.pinned != pin {
+            "This server cannot pin sessions yet — update and restart it".into()
+        } else if pin {
+            "Session pinned".into()
+        } else {
+            "Session unpinned".into()
+        };
+        let anchor = self.session_list_anchor();
+        self.show_thread(thread);
+        self.keep_session_list_anchor(anchor);
+        Ok(())
+    }
+
     async fn resume_session(&mut self, mut thread: Thread, client: &ApiClient) -> Result<()> {
         if thread.archived {
             thread = client
@@ -5060,6 +5118,7 @@ impl App {
                         model: None,
                         ultracode: None,
                         engine: None,
+                        pinned: None,
                     },
                 )
                 .await?;
@@ -5213,6 +5272,7 @@ impl App {
                     model: None,
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await?;
@@ -5410,6 +5470,7 @@ impl App {
                     model: Some(model.into()),
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await?;
@@ -5450,6 +5511,7 @@ impl App {
                     model: None,
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await?;
@@ -5785,6 +5847,7 @@ pub(crate) async fn archive_untouched(
         model: None,
         ultracode: None,
         engine: None,
+        pinned: None,
     };
     let archive = client.update_thread(id, request);
     if matches!(tokio::time::timeout(patience, archive).await, Ok(Ok(_))) {

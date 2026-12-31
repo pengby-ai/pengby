@@ -268,6 +268,7 @@ async fn archive(runtime: &AgentRuntime, thread: ThreadId, archived: bool) {
                 model: None,
                 ultracode: None,
                 engine: None,
+                pinned: None,
             },
         )
         .await

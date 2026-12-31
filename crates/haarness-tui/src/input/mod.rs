@@ -2067,6 +2067,13 @@ async fn handle_overlay_key(app: &mut App, key: KeyEvent, client: &ApiClient) ->
         app.toggle_model_favorite();
         return Ok(AppAction::Continue);
     }
+    if matches!(app.overlay, Overlay::Threads)
+        && key.code == KeyCode::Char('f')
+        && key.modifiers == KeyModifiers::CONTROL
+    {
+        Box::pin(app.toggle_selected_session_pin(client)).await?;
+        return Ok(AppAction::Continue);
+    }
     if key.code == KeyCode::Esc {
         if app.management.details
             || matches!(

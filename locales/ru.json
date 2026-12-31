@@ -3493,5 +3493,9 @@
   "Fill in the request above · ctrl+g to type": "Заполните запрос выше · ctrl+g, чтобы писать",
   "next field": "следующее поле",
   "change": "изменить",
-  "show or hide": "показать или скрыть"
+  "show or hide": "показать или скрыть",
+  "pinned": "закреплено",
+  "ctrl+f pin": "ctrl+f закрепить",
+  "Keep this session above the others": "Держать эту сессию выше остальных",
+  "Sort this session by its last activity again": "Снова сортировать эту сессию по последней активности"
 }

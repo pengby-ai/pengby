@@ -489,6 +489,7 @@ impl WorkflowRuntimeAdapter {
                     model: None,
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await
@@ -559,6 +560,7 @@ impl WorkflowRuntimeAdapter {
                         model: Some(model.clone()),
                         ultracode: Some(ultracode),
                         engine: None,
+                        pinned: None,
                     },
                 )
                 .await
@@ -824,6 +826,7 @@ impl WorkflowRuntimeHost for WorkflowRuntimeAdapter {
                         model: None,
                         ultracode: None,
                         engine: None,
+                        pinned: None,
                     },
                 )
                 .await

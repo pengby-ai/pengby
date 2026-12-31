@@ -3493,5 +3493,9 @@
   "Fill in the request above · ctrl+g to type": "上の依頼に入力 · ctrl+g で文字入力",
   "next field": "次の項目",
   "change": "変更",
-  "show or hide": "表示/非表示"
+  "show or hide": "表示/非表示",
+  "pinned": "ピン留め済み",
+  "ctrl+f pin": "ctrl+f ピン留め",
+  "Keep this session above the others": "このセッションをほかのセッションより上に表示します",
+  "Sort this session by its last activity again": "このセッションを再び最終アクティビティ順に並べます"
 }

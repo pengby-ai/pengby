@@ -3493,5 +3493,9 @@
   "Fill in the request above · ctrl+g to type": "กรอกคำขอด้านบน · ctrl+g เพื่อพิมพ์",
   "next field": "ช่องถัดไป",
   "change": "เปลี่ยน",
-  "show or hide": "แสดงหรือซ่อน"
+  "show or hide": "แสดงหรือซ่อน",
+  "pinned": "ปักหมุดแล้ว",
+  "ctrl+f pin": "ctrl+f ปักหมุด",
+  "Keep this session above the others": "ให้เซสชันนี้อยู่เหนือเซสชันอื่น",
+  "Sort this session by its last activity again": "เรียงเซสชันนี้ตามกิจกรรมล่าสุดอีกครั้ง"
 }

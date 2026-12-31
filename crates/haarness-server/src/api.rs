@@ -889,6 +889,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             BTW_STREAM_CAPABILITY.into(),
             haarness_protocol::BTW_IMAGES_CAPABILITY.into(),
             haarness_protocol::DICTATION_POLISH_CAPABILITY.into(),
+            haarness_protocol::PINNED_CHATS_CAPABILITY.into(),
             "projects.v1".into(),
             "workspaces.v1".into(),
             WORKSPACE_CLEANUP_CAPABILITY.into(),
@@ -1634,12 +1635,33 @@ async fn get_mcp_prompt(
 struct ThreadQuery {
     #[serde(default)]
     archived: bool,
+    /// Only pinned chats, or only the others.
+    pinned: Option<bool>,
+    #[serde(default)]
+    sort: ThreadSort,
+}
+/// The order chats are listed in. Both list the latest activity first.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ThreadSort {
+    #[default]
+    Recent,
+    /// Pinned chats, then the others.
+    Pinned,
 }
 async fn list_threads(
     State(state): State<ServerState>,
     Query(query): Query<ThreadQuery>,
 ) -> ApiResult<Json<Vec<Thread>>> {
-    Ok(Json(state.runtime.list_threads(query.archived).await?))
+    let mut threads = state.runtime.list_threads(query.archived).await?;
+    if let Some(pinned) = query.pinned {
+        threads.retain(|thread| thread.pinned == pinned);
+    }
+    if matches!(query.sort, ThreadSort::Pinned) {
+        // Stable, so each part keeps its order.
+        threads.sort_by_key(|thread| !thread.pinned);
+    }
+    Ok(Json(threads))
 }
 /// What an agent is told that starts work on another engine by itself: it
 /// has `delegate_harness`, which holds to what the person asked for.

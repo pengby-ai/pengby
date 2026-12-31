@@ -373,6 +373,7 @@ mod tests {
             directory: None,
             engine: None,
             capabilities: None,
+            pinned: false,
         };
         let agent = |id: &str, mode: &str| haarness_protocol::AgentProfile {
             id: id.into(),

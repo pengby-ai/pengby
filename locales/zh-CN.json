@@ -3493,5 +3493,9 @@
   "Fill in the request above · ctrl+g to type": "请填写上方的请求 · ctrl+g 输入",
   "next field": "下一项",
   "change": "更改",
-  "show or hide": "显示或隐藏"
+  "show or hide": "显示或隐藏",
+  "pinned": "已置顶",
+  "ctrl+f pin": "ctrl+f 置顶",
+  "Keep this session above the others": "将此会话保持在其他会话之上",
+  "Sort this session by its last activity again": "重新按最近活动时间排列此会话"
 }

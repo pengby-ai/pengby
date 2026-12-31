@@ -546,6 +546,7 @@ mod tests {
                         directory: None,
                         engine: None,
                         capabilities: None,
+                        pinned: false,
                     },
                     turns: Vec::new(),
                     items: Vec::new(),
@@ -571,6 +572,7 @@ mod tests {
                         directory: None,
                         engine: None,
                         capabilities: None,
+                        pinned: false,
                     },
                     turns: vec![Turn {
                         id: turn,

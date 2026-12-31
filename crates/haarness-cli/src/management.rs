@@ -1407,6 +1407,7 @@ impl ManagementService {
                     model: None,
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await
@@ -1631,6 +1632,7 @@ impl ManagementService {
                     model: model.clone(),
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await

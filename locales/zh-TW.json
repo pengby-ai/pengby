@@ -3493,5 +3493,9 @@
   "Fill in the request above · ctrl+g to type": "請填寫上方的請求 · ctrl+g 輸入",
   "next field": "下一欄",
   "change": "變更",
-  "show or hide": "顯示或隱藏"
+  "show or hide": "顯示或隱藏",
+  "pinned": "已釘選",
+  "ctrl+f pin": "ctrl+f 釘選",
+  "Keep this session above the others": "讓此工作階段保持在其他工作階段之上",
+  "Sort this session by its last activity again": "重新依最近活動時間排列此工作階段"
 }

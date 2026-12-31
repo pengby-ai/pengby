@@ -79,6 +79,10 @@ pub const THREAD_DIRECTORY_CAPABILITY: &str = "thread-directory.v1";
 /// Server capability for `POST /v1/threads/{id}/work/stop`
 /// ([`StopTurnWorkRequest`]), which a scheduled run needs to end its own work.
 pub const TURN_WORK_STOP_CAPABILITY: &str = "turn-work-stop.v1";
+/// Chats can be pinned: `pinned` on [`Thread`] and [`UpdateThreadRequest`],
+/// and `GET /v1/threads` filters by it and can list pinned chats first.
+/// Older servers ignore the field.
+pub const PINNED_CHATS_CAPABILITY: &str = "pinned-chats.v1";
 /// The most media (images, PDFs, audio, video) one message sends a provider
 /// inline, all its attachments together. Providers refuse a request past it,
 /// and a chat sends its stored attachments with every later request, so the
@@ -206,6 +210,7 @@ pub fn hook_feedback(text: &str) -> &str {
         .trim()
 }
 
+#[allow(clippy::struct_excessive_bools)] // independent facts about one chat
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
@@ -249,6 +254,10 @@ pub struct Thread {
     /// where everything Pengby's own agent does applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<Box<ThreadCapabilities>>,
+    /// Kept at the top of chat lists by the person. Always `false` from
+    /// servers without `pinned-chats.v1`.
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -877,7 +886,7 @@ pub struct CreateThreadRequest {
     pub engine: Option<Box<EngineRef>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateThreadRequest {
     pub title: Option<String>,
@@ -891,6 +900,10 @@ pub struct UpdateThreadRequest {
     /// through `POST /v1/threads/{id}/handoff`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<Box<EngineRef>>,
+    /// Pins or unpins the chat. On its own it leaves `updatedAt` as it is, so
+    /// an unpinned chat returns to its old place in a list by recency.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
