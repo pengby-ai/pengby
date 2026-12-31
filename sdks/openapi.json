@@ -8134,6 +8134,13 @@
       "RunnerPullRequest": {
         "description": "`POST /v1/runner/models/pull`.",
         "properties": {
+          "format": {
+            "description": "Only download this format, gguf or mlx; the runner chooses for this computer when absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "model": {
             "description": "A model of the hub (`qwen3:4b`), or one the runner knows how to find.",
             "type": "string"

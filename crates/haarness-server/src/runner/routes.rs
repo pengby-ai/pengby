@@ -192,7 +192,7 @@ async fn pull_runner_model(
 ) -> ApiResult<Json<RunnerDownload>> {
     guard(sender(&connection, &headers).await, REFUSAL)?;
     let hub = hub(&state)?;
-    let download = hub.pull(&request.model).await?;
+    let download = hub.pull(&request.model, request.format.as_deref()).await?;
     watch(hub, &state.runtime, &download);
     Ok(Json(download))
 }

@@ -596,17 +596,18 @@ impl RunnerHub {
     }
 
     /// Starts downloading `model`, after starting the runner if it is
-    /// installed and stopped. One already on its way is returned as it is.
-    pub async fn pull(&self, model: &str) -> RunnerResult<RunnerDownload> {
+    /// installed and stopped: its files in `format`, or in the one the runner
+    /// picks. One already on its way is returned as it is.
+    pub async fn pull(&self, model: &str, format: Option<&str>) -> RunnerResult<RunnerDownload> {
         let model = model_id(model)?;
+        // Left out unless it is named: a runner may refuse a null.
+        let wanted = match format {
+            Some(format) => json!({"model": model, "format": file_format(format)?}),
+            None => json!({"model": model}),
+        };
         self.ensure_running().await?;
         let answer = self
-            .ask(
-                Method::POST,
-                "models/pull",
-                Some(json!({"model": model})),
-                CHANGE_WAIT,
-            )
+            .ask(Method::POST, "models/pull", Some(wanted), CHANGE_WAIT)
             .await;
         let answer = match answer {
             Err(error) if error.kind == RunnerErrorKind::Conflict => {
@@ -783,6 +784,19 @@ fn model_id(model: &str) -> RunnerResult<&str> {
         Err(RunnerError::new(
             RunnerErrorKind::Invalid,
             "Name one model, such as qwen3:4b.",
+        ))
+    }
+}
+
+/// A format that a model's files come in, as the runner writes it.
+fn file_format(format: &str) -> RunnerResult<String> {
+    let format = format.trim().to_lowercase();
+    if matches!(format.as_str(), "gguf" | "mlx" | "safetensors") {
+        Ok(format)
+    } else {
+        Err(RunnerError::new(
+            RunnerErrorKind::Invalid,
+            "Name one format, such as gguf or mlx.",
         ))
     }
 }

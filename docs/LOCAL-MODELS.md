@@ -22,7 +22,7 @@ a model, and its models come and go in every model list.
 | `pengby runner status [--json]` | Whether it runs, its address, the computer, its engine, and how many models and paired computers it has |
 | `pengby runner start`, `stop` | Starts it and waits until it answers; stops it once it has finished its replies |
 | `pengby runner catalog [--json]` | The models of the Pengby Model Hub: size, files, what each can do and how it would run here |
-| `pengby runner pull <model>` | Downloads a model, with its progress until the model is ready |
+| `pengby runner pull <model> [--format gguf\|mlx]` | Downloads a model, with its progress until the model is ready. The runner picks the format that suits the computer unless you name one |
 | `pengby runner ls [--json]` | The models on this computer, and which are in memory |
 | `pengby runner unload <model>`, `rm <model> [--format gguf\|mlx]` | Frees a model's memory and keeps its files; deletes it, or only its files in one format |
 | `pengby runner engine [auto\|mlx\|ggml\|rack]` | Shows or changes the engine. `auto` picks one for each model |
