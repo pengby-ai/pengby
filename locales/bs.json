@@ -3584,6 +3584,7 @@
   "Unread": "Nepročitano",
   "Untitled": "Bez naslova",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "Nije priloženo: {names}. Možete priložiti tekst do 1 MB, slike, PDF-ove, audio i video.",
+  "Nothing was attached: the drag brought no file.": "Ništa nije priloženo: prevlačenje nije donijelo nijednu datoteku.",
   "Edit goal…": "Uredi cilj…",
   "Set a goal…": "Postavi cilj…",
   "Work goes on, turn after turn, until it is met": "Rad se nastavlja, potez za potezom, dok se cilj ne ispuni",

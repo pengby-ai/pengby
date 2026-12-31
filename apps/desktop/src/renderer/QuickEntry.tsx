@@ -1,5 +1,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { checkAttachments, type Attachment } from "../attachments";
 import {
+  QUICK_ENTRY_TEXTS,
   quickEntryScale,
   type QuickEntryBridge,
   type QuickEntryLook,
@@ -7,8 +9,11 @@ import {
   type QuickEntryView,
 } from "../quick-entry";
 import { applyAppearance } from "./appearance";
+import { errorText, errorTextLine } from "./error-text";
+import { createFileDrop, droppedPath, notAttached, nothingDropped, pathText, sortFiles } from "./file-drop";
 import { applyLanguage, t } from "./i18n";
 import { Icon } from "./icons";
+import { fileAttachments } from "./media";
 import { matchesShortcut, shortcutLabel, shortcutText } from "./search";
 
 declare global {
@@ -40,6 +45,12 @@ export function QuickEntry() {
   const [picking, setPicking] = createSignal(false);
   const [cursor, setCursor] = createSignal(0);
   const [sending, setSending] = createSignal(false);
+  const [attachments, setAttachments] = createSignal<Attachment[]>([]);
+  const [texts, setTexts] = createSignal<{ name: string; text: string }[]>([]);
+  /** Dropped files still being read; Send waits for them. */
+  const [reading, setReading] = createSignal(0);
+  /** Why files were not taken, until the next ones or the next words. */
+  const [notice, setNotice] = createSignal("");
   let box!: HTMLFormElement;
   let input!: HTMLTextAreaElement;
 
@@ -47,7 +58,8 @@ export function QuickEntry() {
   const chosen = () => projects().find((item) => item.id === project()) ?? projects()[0];
   const name = (item?: QuickEntryProject) => item?.label || t("No folder");
   const optionId = (index: number) => LIST + "-" + index;
-  const ready = () => !!text().trim() && !sending();
+  const holds = () => !!text().trim() || !!attachments().length || !!texts().length;
+  const ready = () => holds() && !sending() && !reading();
 
   function draw(look: QuickEntryLook) {
     applyAppearance(look, systemTheme.matches);
@@ -65,7 +77,7 @@ export function QuickEntry() {
         draw(event.look);
         return;
       }
-      const kept = text().trim() ? project() : undefined;
+      const kept = holds() ? project() : undefined;
       setView(event.view);
       draw(event.view.look);
       document.documentElement.dataset.platform = event.view.platform;
@@ -112,12 +124,61 @@ export function QuickEntry() {
     setCursor((index) => (index + step + projects().length) % projects().length);
     reveal();
   }
+  const say = (error: unknown) => {
+    const words = errorText(error);
+    setNotice(words.known ? t(errorTextLine(words)) : errorTextLine(words));
+  };
+  /** Dropped or pasted files, sorted as the chat's own message box sorts
+   * them. One of this computer goes in by its whole path: the chat may yet
+   * start in another folder than the one shown. */
+  async function receive(files: File[], uris: string) {
+    setNotice("");
+    if (!files.length) return void setNotice(nothingDropped());
+    setReading((count) => count + 1);
+    try {
+      const sorted = await sortFiles(files, (file) =>
+        chosen()?.remote ? "" : droppedPath(file, uris, bridge.pathForFile(file)),
+      );
+      if (sorted.paths.length) insert(sorted.paths);
+      const room = QUICK_ENTRY_TEXTS - texts().length;
+      setTexts((items) => [...items, ...sorted.texts.slice(0, room)]);
+      const refused = [...sorted.refused, ...sorted.texts.slice(room).map((item) => item.name)];
+      if (refused.length) setNotice(notAttached(refused));
+      if (sorted.media.length) {
+        const added = await fileAttachments(sorted.media);
+        setAttachments((items) => checkAttachments([...items, ...added]));
+      }
+    } catch (error) {
+      say(error);
+    } finally {
+      setReading((count) => count - 1);
+      input.focus();
+    }
+  }
+  /** Puts paths at the caret, where Undo takes them out again. */
+  function insert(paths: string[]) {
+    input.focus();
+    const words = pathText(paths, "", input.value.slice(0, input.selectionStart), input.value.slice(input.selectionEnd));
+    if (document.execCommand("insertText", false, words)) return;
+    input.setRangeText(words, input.selectionStart, input.selectionEnd, "end");
+    setText(input.value);
+  }
+  const drop = createFileDrop((files, transfer) => void receive(files, transfer.getData("text/uri-list")));
   async function send() {
     if (!ready()) return;
     setSending(true);
     try {
-      await bridge.submit({ id: crypto.randomUUID(), text: text().trim(), project: chosen()?.id ?? "" });
+      await bridge.submit({
+        id: crypto.randomUUID(),
+        text: text().trim(),
+        project: chosen()?.id ?? "",
+        ...(attachments().length ? { attachments: attachments() } : {}),
+        ...(texts().length ? { texts: texts() } : {}),
+      });
       setText("");
+      setAttachments([]);
+      setTexts([]);
+      setNotice("");
     } finally {
       setSending(false);
     }
@@ -161,18 +222,46 @@ export function QuickEntry() {
 
   return (
     <form
-      ref={box}
+      ref={(element) => {
+        box = element;
+        drop.ref(element);
+      }}
       class="quick-entry"
+      classList={{ dropping: drop.dragging() }}
       aria-label={t("New chat")}
       onSubmit={(event) => {
         event.preventDefault();
         void send();
       }}
       onKeyDown={keys}
+      onPaste={(event) => {
+        const files = Array.from(event.clipboardData?.files ?? []);
+        if (!files.length) return;
+        event.preventDefault();
+        void receive(files, event.clipboardData!.getData("text/uri-list"));
+      }}
       onMouseDown={(event) => {
         if (event.target !== input) keepKeyboard(event);
       }}
     >
+      <Show when={attachments().length || texts().length}>
+        <div class="quick-entry-files">
+          <For each={attachments()}>
+            {(item) => (
+              <QuickFile
+                name={item.name}
+                image={item.data.startsWith("data:image/") ? item.data : undefined}
+                remove={() => setAttachments((items) => items.filter((other) => other !== item))}
+              />
+            )}
+          </For>
+          <For each={texts()}>
+            {(item) => (
+              <QuickFile name={item.name} remove={() => setTexts((items) => items.filter((other) => other !== item))} />
+            )}
+          </For>
+        </div>
+      </Show>
       <textarea
         ref={input}
         rows={1}
@@ -180,13 +269,17 @@ export function QuickEntry() {
         aria-label={t("Message")}
         aria-controls={picking() ? LIST : undefined}
         aria-activedescendant={picking() ? optionId(cursor()) : undefined}
-        placeholder={t("Ask Pengby anything…")}
+        placeholder={drop.dragging() ? t("Drop files to attach") : t("Ask Pengby anything…")}
         value={text()}
         onInput={(event) => {
           setText(event.currentTarget.value);
           setPicking(false);
+          setNotice("");
         }}
       />
+      <Show when={notice()}>
+        <p class="quick-entry-notice" role="status">{notice()}</p>
+      </Show>
       <footer>
         <button
           type="button"
@@ -250,5 +343,20 @@ export function QuickEntry() {
         </div>
       </Show>
     </form>
+  );
+}
+
+/** A file that goes with the message, and the button that takes it out. */
+function QuickFile(props: { name: string; image?: string; remove: () => void }) {
+  return (
+    <span class="quick-entry-file">
+      <Show when={props.image} fallback={<Icon name="file" size="sm" />}>
+        <img src={props.image} alt="" />
+      </Show>
+      <span class="quick-entry-name">{props.name}</span>
+      <button type="button" aria-label={t("Remove {name}", { name: props.name })} onClick={props.remove}>
+        <Icon name="close" size="xs" />
+      </button>
+    </span>
   );
 }

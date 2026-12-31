@@ -3584,6 +3584,7 @@
   "Unread": "غير مقروءة",
   "Untitled": "بلا اسم",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "لم يُرفق: {names}. يمكن إرفاق نصوص حتى 1 MB وصور وملفات PDF وصوت وفيديو.",
+  "Nothing was attached: the drag brought no file.": "لم يُرفق شيء: السحب لم يحمل أي ملف.",
   "Edit goal…": "تحرير الهدف…",
   "Set a goal…": "تعيين هدف…",
   "Work goes on, turn after turn, until it is met": "يستمر العمل دورًا بعد دور حتى يتحقق الهدف",

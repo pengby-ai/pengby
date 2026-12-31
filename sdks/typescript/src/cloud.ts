@@ -196,13 +196,14 @@ export class CloudWorkspace {
 
 export class CloudChats {
   constructor(readonly workspace: CloudWorkspace) {}
+  /** The workspace's chats, forks included; the threads of subagents are left out. */
   async list(
     query: ThreadQuery = {},
     options?: RequestOptions,
   ): Promise<Thread[]> {
     return (
       await (await this.workspace.connect()).listThreads(query, options)
-    ).filter((thread) => !thread.parentId);
+    ).filter((thread) => !thread.isSubagent);
   }
   async create(
     body: CreateThreadRequest = {},

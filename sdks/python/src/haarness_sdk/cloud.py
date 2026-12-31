@@ -205,11 +205,12 @@ class CloudChats:
         *,
         options: RequestOptions | None = None,
     ) -> list[T.Thread]:
+        """The workspace's chats, forks included; the threads of subagents are left out."""
         runtime = self.workspace.connect()
         return [
             t
             for t in runtime.list_threads(query, options=options)
-            if not t.get("parentId")
+            if not t.get("isSubagent")
         ]
 
     def create(
@@ -473,11 +474,12 @@ class AsyncCloudChats:
         *,
         options: RequestOptions | None = None,
     ) -> list[T.Thread]:
+        """The workspace's chats, forks included; the threads of subagents are left out."""
         runtime = await self.workspace.connect()
         return [
             t
             for t in (await runtime.list_threads(query, options=options))
-            if not t.get("parentId")
+            if not t.get("isSubagent")
         ]
 
     async def create(

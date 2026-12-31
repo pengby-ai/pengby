@@ -279,6 +279,35 @@ test("a workspace's runtime and a host workspace use the client's own fetch and 
   }
 });
 
+test("a workspace's chats are its roots and forks, without the threads of subagents", async () => {
+  const threads = [
+    { id: "root", parentId: null, isSubagent: false },
+    { id: "fork", parentId: "root", isSubagent: false },
+    { id: "older-fork", parentId: "root" },
+    { id: "subagent", parentId: "root", isSubagent: true },
+    { id: "subagent-of-fork", parentId: "fork", isSubagent: true },
+  ];
+  const queries = [];
+  const reply = (body) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+  const fetcher = async (input) => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    if (url.pathname === "/api/v1/workspaces/workspace/attach")
+      return reply({ gatewayUrl: "http://127.0.0.1:9/runtime", ticket: "ticket", expiresAt: new Date(Date.now() + 3600000).toISOString() });
+    assert.equal(url.pathname, "/runtime/v1/threads");
+    queries.push(url.search);
+    return reply(threads);
+  };
+  const workspace = new PengbyCloud({ baseUrl: "http://127.0.0.1:9", token: "account", fetch: fetcher }).workspace("workspace");
+  try {
+    const listed = await workspace.chats.list({ archived: true });
+    assert.deepEqual(listed.map((thread) => thread.id), ["root", "fork", "older-fork"]);
+    assert.deepEqual(listed[1], threads[1], "a fork keeps its parent");
+    assert.deepEqual(queries, ["?archived=true"]);
+  } finally {
+    await workspace.close();
+  }
+});
+
 test("the Cloud address defaults like the CLI's, and newWorkspace keeps where the first message goes", async () => {
   const saved = process.env.HAARNESS_CLOUD_API_URL;
   try {

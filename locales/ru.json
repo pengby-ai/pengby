@@ -3584,6 +3584,7 @@
   "Unread": "Не прочитан",
   "Untitled": "Без имени",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "Не прикреплено: {names}. Можно прикрепить текст до 1 МБ, изображения, PDF, аудио и видео.",
+  "Nothing was attached: the drag brought no file.": "Ничего не прикреплено: перетаскивание не передало ни одного файла.",
   "Edit goal…": "Изменить цель…",
   "Set a goal…": "Задать цель…",
   "Work goes on, turn after turn, until it is met": "Работа идёт ход за ходом, пока цель не достигнута",

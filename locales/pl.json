@@ -3584,6 +3584,7 @@
   "Unread": "Nieprzeczytany",
   "Untitled": "Bez nazwy",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "Nie załączono: {names}. Można załączyć tekst do 1 MB, obrazy, pliki PDF, audio i wideo.",
+  "Nothing was attached: the drag brought no file.": "Nic nie załączono: przeciągnięty element nie zawierał pliku.",
   "Edit goal…": "Edytuj cel…",
   "Set a goal…": "Ustaw cel…",
   "Work goes on, turn after turn, until it is met": "Praca trwa, tura po turze, aż cel zostanie osiągnięty",

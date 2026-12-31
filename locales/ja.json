@@ -3584,6 +3584,7 @@
   "Unread": "未読",
   "Untitled": "無題",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "添付できませんでした: {names}。添付できるのは、1 MB までのテキストと、画像、PDF、音声、動画です。",
+  "Nothing was attached: the drag brought no file.": "何も添付されませんでした。ドラッグにファイルが含まれていません。",
   "Edit goal…": "目標を編集…",
   "Set a goal…": "目標を設定…",
   "Work goes on, turn after turn, until it is met": "達成するまで、ターンを重ねて作業を続けます",

@@ -332,6 +332,50 @@ def test_concurrent_chat_connections_share_one_runtime_client(asynchronous):
                 workspace.close()
     assert calls == ["workspace"]
 
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_chats_are_roots_and_forks_without_subagents(asynchronous):
+    threads = [
+        {"id": "root", "parentId": None, "isSubagent": False},
+        {"id": "fork", "parentId": "root", "isSubagent": False},
+        {"id": "older-fork", "parentId": "root"},
+        {"id": "subagent", "parentId": "root", "isSubagent": True},
+        {"id": "subagent-of-fork", "parentId": "fork", "isSubagent": True},
+    ]
+    queries = []
+
+    class Runtime:
+        def list_threads(self, query=None, *, options=None):
+            queries.append(query)
+            return threads
+
+    class AsyncRuntime:
+        async def list_threads(self, query=None, *, options=None):
+            queries.append(query)
+            return threads
+
+    async def run():
+        async with AsyncPengbyCloud("http://localhost", token="account") as cloud:
+            workspace = cloud.workspace("workspace")
+
+            async def connect():
+                return AsyncRuntime()
+
+            workspace.connect = connect
+            return await workspace.chats.list({"archived": True})
+
+    if asynchronous:
+        listed = asyncio.run(run())
+    else:
+        with PengbyCloud("http://localhost", token="account") as cloud:
+            workspace = cloud.workspace("workspace")
+            workspace.connect = Runtime
+            listed = workspace.chats.list({"archived": True})
+    assert [t["id"] for t in listed] == ["root", "fork", "older-fork"]
+    assert listed[1]["parentId"] == "root"
+    assert queries == [{"archived": True}]
+
+
 @pytest.mark.parametrize("asynchronous", [False, True])
 def test_unified_key_env_precedence_and_explicit_override(monkeypatch, asynchronous):
     monkeypatch.setenv("HAARNESS_API_KEY", "hck_unified")

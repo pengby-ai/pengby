@@ -10,7 +10,7 @@ import { ScreenshotPicker } from "./ScreenshotPicker";
 import { Shimmer } from "./Shimmer";
 import { useApp } from "./state";
 import { cancelled } from "./error-text";
-import { createFileDrop } from "./file-drop";
+import { createFileDrop, nothingDropped } from "./file-drop";
 import { atEmptyItem, listNewline } from "./list-continue";
 import { relabelAttachments, type Attachment } from "./media";
 import {
@@ -478,7 +478,9 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
       if (kept.length < files.length) app.notify(t("A side chat takes only images."), "blocked");
       return sideImageFiles(kept);
     });
-  const drop = createFileDrop(receive);
+  const drop = createFileDrop((files) =>
+    files.length ? receive(files) : app.notify(nothingDropped(), "blocked"),
+  );
   const [text, setText] = createSignal(current()?.draft ?? "");
   let input!: HTMLTextAreaElement;
   let scroller!: HTMLDivElement;

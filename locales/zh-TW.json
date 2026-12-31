@@ -3584,6 +3584,7 @@
   "Unread": "未讀",
   "Untitled": "未命名",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "未附加：{names}。可以附加 1 MB 以內的文字，以及圖片、PDF、音訊和影片。",
+  "Nothing was attached: the drag brought no file.": "未附加任何內容：拖入的內容中沒有檔案。",
   "Edit goal…": "編輯目標…",
   "Set a goal…": "設定目標…",
   "Work goes on, turn after turn, until it is met": "一回合接一回合地持續工作，直到達成目標",

@@ -1,3 +1,4 @@
+import type { Attachment } from "./attachments";
 import type { Preferences, Recent, SavedServer } from "./shared";
 import { groupProjects, primaryLocation, projectKey, projectLocations, readProjectMeta } from "./projects";
 import { orderedIds, readOrdering } from "./renderer/ordering";
@@ -18,6 +19,8 @@ export interface QuickEntryProject {
   /** What tells it from another: its server, or where it is when two have
    * one name. */
   detail?: string;
+  /** On another computer, which cannot read the paths of this one. */
+  remote?: true;
 }
 
 /** The settings of the app its page follows. */
@@ -36,12 +39,19 @@ export interface QuickEntryView {
   room: number;
 }
 
+/** The most files one message takes as their text. */
+export const QUICK_ENTRY_TEXTS = 20;
+
 /** A message on its way from Quick Entry to a window. */
 export interface QuickEntryMessage {
   id: string;
   text: string;
   /** The saved location its chat starts in; `""` without a folder. */
   project: string;
+  /** Images, PDFs, audio and video dropped or pasted there. */
+  attachments?: Attachment[];
+  /** Files without a path on this computer, as their text. */
+  texts?: { name: string; text: string }[];
 }
 
 /** `open`: about to be shown, answered with `ready`. `look`: settings changed. */
@@ -60,6 +70,8 @@ export interface QuickEntryBridge {
   dismiss(): Promise<void>;
   /** Shows Pengby's main window instead. */
   openMain(): Promise<void>;
+  /** Where a dropped or pasted file is on this computer; "" without a path. */
+  pathForFile(file: File): string;
   onEvent(callback: (event: QuickEntryEvent) => void): () => void;
 }
 
@@ -125,6 +137,7 @@ export function quickEntryProjects(
       id: location.id,
       label,
       ...(server || twin ? { detail: server ?? group.root } : {}),
+      ...(location.remote ? { remote: true as const } : {}),
     };
   });
   const active = recent.find((item) => item.id === values["active-project"]);
