@@ -179,7 +179,9 @@ impl HaarnessCloudProvider {
         }
         let credentials =
             haarness_account::credentials::load(&self.client.config.path()).ok()??;
-        if credentials.api_url != self.client.config.api_url.as_str() {
+        // Production is one service at two addresses, and a sign-in names it by
+        // the former: comparing the text alone took every one for another's.
+        if !self.client.config.serves(Some(&credentials.api_url)) {
             return None;
         }
         // Be conservative across sign-in changes, including opaque tokens. A renewed
@@ -228,9 +230,12 @@ impl HaarnessCloudProvider {
 
 async fn router_transport(client: &Client, grant: &Grant) -> CoreResult<OpenAiCompatibleProvider> {
     let bearer = client.bearer(None).await.map_err(error)?;
+    let mut grant = grant.lock().await;
+    // Read once it is this request's turn: waiting for another's grant can
+    // take seconds, and one issued after a switch must not be kept under the
+    // account or router chosen before it.
     let account = client.config.selected_account();
     let router = client.config.selected_router().map_err(error)?;
-    let mut grant = grant.lock().await;
     if grant
         .as_ref()
         .is_none_or(|(token, selected, selected_router, g)| {
@@ -794,7 +799,10 @@ impl ModelProvider for HaarnessCloudProvider {
             .with_model_info(models.clone())
             .stream(request.clone(), cancel.clone())
             .await;
-        Self::note(&paying, identity, started.as_ref().map(|_| ()));
+        // A started stream says nothing yet: a refusal comes as its first item.
+        if let Err(failure) = &started {
+            Self::note(&paying, identity, Err(failure));
+        }
         let mut stream = started.map_err(|failure| {
             readable(
                 failure,
@@ -818,6 +826,7 @@ impl ModelProvider for HaarnessCloudProvider {
         // a changed plan), and the router then answers 401 to every request
         // until the cached copy ages out. Fetch a new grant and ask once more.
         let mut retry = Some(request);
+        let mut admitted = false;
         Ok(Box::pin(async_stream::try_stream! {
             let word = |failure| {
                 let refused = Refused { model: Some(&model), models: &models };
@@ -843,7 +852,9 @@ impl ModelProvider for HaarnessCloudProvider {
                             .with_listed_audio(Arc::clone(&listed_audio))
                             .stream(request, cancel.clone())
                             .await;
-                        Self::note(&paying, identity, started.as_ref().map(|_| ()));
+                        if let Err(failure) = &started {
+                            Self::note(&paying, identity, Err(failure));
+                        }
                         stream = started.map_err(word)?;
                     }
                     Err(failure) if busy(&failure) => {
@@ -859,8 +870,9 @@ impl ModelProvider for HaarnessCloudProvider {
                     }
                     event => {
                         retry = None;
-                        if let Err(failure) = &event {
-                            Self::note(&paying, identity, Err(failure));
+                        if !admitted || event.is_err() {
+                            admitted = event.is_ok();
+                            Self::note(&paying, identity, event.as_ref().map(|_| ()));
                         }
                         yield event.map_err(word)?;
                     }
@@ -1017,6 +1029,43 @@ mod tests {
             "late response restored logged-out catalog"
         );
         server.abort();
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Production answers at two addresses, and a sign-in is saved under the
+    /// former one whichever is in use. Both are this account's: its models,
+    /// billing and prompt caching all hang on knowing it.
+    #[test]
+    fn a_production_sign_in_is_known_at_either_address() {
+        let root = std::env::temp_dir().join(format!("haarness-cloud-name-{}", uuid_for_test()));
+        let provider = |url: &str| HaarnessCloudProvider {
+            client: Client::new(Config::new(url, root.clone(), "fixture").unwrap()).unwrap(),
+            grant: Arc::default(),
+            models: RwLock::new(None),
+            listed_audio: ListedAudio::default(),
+            busy_jitter: random_busy_jitter,
+            paying: Arc::default(),
+        };
+        let current = provider(haarness_account::PRODUCTION_API_URL);
+        for saved in [current.client.config.service(), "https://pengby.com/"] {
+            haarness_account::credentials::save(
+                &current.client.config.path(),
+                &haarness_account::Credentials {
+                    api_url: saved.into(),
+                    access_token: "signed-in".into(),
+                    refresh_token: "fixture".into(),
+                    access_expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+                },
+            )
+            .unwrap();
+            for url in ["https://pengby.com", "https://haarness.ai"] {
+                let provider = provider(url);
+                assert!(provider.identity().is_some(), "{saved} at {url}");
+                assert!(provider.catalog().is_some(), "{saved} at {url}");
+            }
+            // Another service's sign-in is still nobody's here.
+            assert!(provider("http://127.0.0.1:18080").identity().is_none());
+        }
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -1835,6 +1884,51 @@ mod tests {
         (provider, stand, server, root)
     }
 
+    /// A request that waited for another's grant asks for its own by then:
+    /// that grant is kept under the router chosen when it was issued, or
+    /// switching back would send requests to the wrong one.
+    #[tokio::test]
+    async fn a_grant_is_kept_under_the_router_it_was_issued_for() {
+        let (provider, _stand, server, root) = stand_in().await;
+        let config = &provider.client.config;
+        let save = |name: &str, value: serde_json::Value| {
+            std::fs::write(root.join(name), value.to_string()).unwrap();
+        };
+        save(
+            "account.json",
+            json!({"apiUrl": config.service(), "accountId": STAND_ACCOUNT}),
+        );
+        let choose = |router: &str| {
+            let scope = format!("{}:account:{STAND_ACCOUNT}", config.service());
+            save("routers.json", json!({ scope: router }));
+            assert_eq!(config.selected_router().unwrap().as_deref(), Some(router));
+        };
+        let (before, after) = (
+            "01930000-0000-7000-8000-0000000000b1",
+            "01930000-0000-7000-8000-0000000000b2",
+        );
+        choose(before);
+        let busy = provider.grant.lock().await;
+        let waiting = router_transport(&provider.client, &provider.grant);
+        tokio::pin!(waiting);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(200), &mut waiting)
+                .await
+                .is_err(),
+            "it waits its turn"
+        );
+        choose(after);
+        drop(busy);
+        waiting.await.unwrap();
+        let grant = provider.grant.lock().await;
+        let (_, account, router, _) = grant.as_ref().unwrap();
+        assert_eq!(account.as_deref(), Some(STAND_ACCOUNT));
+        assert_eq!(router.as_deref(), Some(after));
+        drop(grant);
+        server.abort();
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     /// Whether the account can pay follows its billing summary, read with
     /// the catalog, and Cloud's answers: refused for credits, it cannot;
     /// admitted, it can. A new chat's automatic model reads it
@@ -1880,8 +1974,17 @@ mod tests {
             "{refused:?}"
         );
         assert!(!provider.can_pay());
-        // Admitted again: it can.
+        // A busy key's refusal says nothing about the credits.
         stand.unfunded.store(false, Ordering::SeqCst);
+        stand.refusing.store(true, Ordering::SeqCst);
+        let mut stream = provider
+            .stream(request.clone(), CancellationToken::new())
+            .await
+            .unwrap();
+        assert!(stream.next().await.unwrap().is_err());
+        assert!(!provider.can_pay(), "refused before the credits were asked");
+        // Admitted again: it can.
+        stand.refusing.store(false, Ordering::SeqCst);
         let mut stream = provider
             .stream(request, CancellationToken::new())
             .await
