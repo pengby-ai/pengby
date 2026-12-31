@@ -15,6 +15,7 @@ import {
 import type { Recent } from "../shared";
 import { MenuButton, type MenuAction } from "./MenuButton";
 import { createWorktree, resetWorktree, removeWorktree } from "./worktrees";
+import { openWorktrees } from "./WorktreesDialog";
 import { useApp } from "./state";
 import { createOrdering, createOrderDropTarget } from "./Sortable";
 import { Button, Icon, ask, confirm, type IconName } from "./ui";
@@ -314,6 +315,11 @@ function ProjectGroup(props: {
                       void app.run(() =>
                         app.setWorktreeView(props.project.id, !grouped()),
                       ),
+                  },
+                  {
+                    label: t("Manage worktrees…"),
+                    icon: "layers" as const,
+                    run: () => openWorktrees(props.project.id),
                   },
                 ]
               : []),

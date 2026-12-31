@@ -66,6 +66,7 @@ import FolderOpen from "lucide-solid/icons/folder-open";
 import FolderPlus from "lucide-solid/icons/folder-plus";
 import FilePlus from "lucide-solid/icons/file-plus";
 import GitBranch from "lucide-solid/icons/git-branch";
+import GitPullRequest from "lucide-solid/icons/git-pull-request";
 import GitCompare from "lucide-solid/icons/git-compare";
 import Globe from "lucide-solid/icons/globe";
 import Inbox from "lucide-solid/icons/inbox";
@@ -159,6 +160,8 @@ const catalog = {
   "folder-new": FolderPlus,
   "file-new": FilePlus,
   branch: GitBranch,
+  /** A pull request on GitHub. */
+  pull: GitPullRequest,
   fork: Split,
   /** A chat that went on with another engine. */
   handoff: ArrowRightLeft,

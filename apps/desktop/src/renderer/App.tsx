@@ -62,10 +62,14 @@ import { parseDeepLink } from "../deep-link";
 import { localServer } from "../servers";
 import { exportLogs } from "./Diagnostics";
 import { NowEntry, NowFeed } from "./NowFeed";
+import { BranchPill } from "./BranchMenu";
+import { PrBadge, PrPane } from "./PrPane";
+import { createVcs } from "./vcs";
+import { WorktreesDialog } from "./WorktreesDialog";
 import { HandoffDialog } from "./HandoffDialog";
 import { SideChatPanel, closeFrontSideThread, openSideChat, sideChatEmptied, sideChatFocused, sideChatRequested } from "./SideChat";
 import { CHAT_MIN, DOCK_MIN, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, sidePlace } from "./side-chat";
-type Dock = "files" | "diff" | "context" | "browser" | "running";
+type Dock = "files" | "diff" | "pull" | "context" | "browser" | "running";
 
 /** Workbench panels and their launcher copy. */
 const panelChoices: {
@@ -86,6 +90,12 @@ const panelChoices: {
     icon: "diff",
     detail: "Inspect changes and compare diffs",
     shortcut: "diff",
+  },
+  {
+    name: "Pull request",
+    icon: "pull",
+    detail: "Checks, reviews and files of this branch’s pull request",
+    shortcut: "pull",
   },
   {
     name: "Terminal",
@@ -110,6 +120,7 @@ const dockNames: Record<Dock, string> = {
   browser: "Browser",
   files: "Files",
   diff: "Review",
+  pull: "Pull request",
   context: "Context",
   running: "Still running",
 };
@@ -117,6 +128,7 @@ const dockIcons: Record<Dock, IconName> = {
   browser: "web",
   files: "folder",
   diff: "diff",
+  pull: "pull",
   context: "chart",
   running: "running",
 };
@@ -323,6 +335,8 @@ export function App() {
   const [dockTabs, setDockTabs] = createSignal<Dock[]>([]);
   /** The open chat's work in the background: the title bar's count and Still running. */
   const work = backgroundWork();
+  /** The open project's branch and pull request. */
+  const vcs = createVcs(app);
   const [sidebarVisible, setSidebarVisible] = createSignal(true);
   const [sidebarScrolling, setSidebarScrolling] = createSignal(false);
   let sidebarScrollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -614,7 +628,7 @@ export function App() {
       if (typeof raw.serverSwitcher === "boolean") setSwitcherBefore(raw.serverSwitcher);
       if (typeof raw.sideChatFront === "boolean") setSideFront(raw.sideChatFront);
       // Restored as it was: neither comes in front of the other.
-      if (["files", "diff", "context", "browser", "running"].includes(String(raw.dock)))
+      if (["files", "diff", "pull", "context", "browser", "running"].includes(String(raw.dock)))
         openDock(raw.dock as Dock, false);
       else if (raw.dock === "tools") setDock("tools");
     }
@@ -1032,6 +1046,15 @@ export function App() {
         action: () => openDock("diff"),
       },
       {
+        key: "pull",
+        group: "Commands",
+        name: t("Pull request"),
+        keywords: "github pr checks ci review",
+        icon: "pull",
+        disabled: !vcs.offered(),
+        action: () => openDock("pull"),
+      },
+      {
         key: "now",
         group: "Commands",
         name: t("Now"),
@@ -1438,6 +1461,12 @@ export function App() {
                 <span>{t(locationName(app.project()))}</span>
               </span>
             </Show>
+            <BranchPill vcs={vcs} />
+            <PrBadge
+              vcs={vcs}
+              open={dockOnScreen() && dock() === "pull"}
+              toggle={() => (dockOnScreen() && dock() === "pull" ? setDock(null) : openDock("pull"))}
+            />
             <Show when={state.connection?.remote}>
               <Show
                 when={state.connection?.remoteHost}
@@ -1992,7 +2021,7 @@ export function App() {
                 >
                   <h2>{t("Your tools, alongside chat")}</h2>
                   <p>{t("Open what you need without leaving the chat.")}</p>
-                  <For each={panelChoices.filter((item) => item.shortcut === "browser" ? browserHere() : item.shortcut !== "sideChat" || sideOffered())}>
+                  <For each={panelChoices.filter((item) => item.shortcut === "browser" ? browserHere() : item.shortcut === "pull" ? vcs.offered() : item.shortcut !== "sideChat" || sideOffered())}>
                     {(item) => (
                       <button
                         onClick={() =>
@@ -2035,6 +2064,9 @@ export function App() {
               </div>
               <Show when={state.connection && dock() === "diff"}>
                 <Review compact />
+              </Show>
+              <Show when={state.connection && dock() === "pull"}>
+                <PrPane vcs={vcs} />
               </Show>
               <Show when={state.connection && dock() === "context"}>
                 <ConversationContext />
@@ -2120,6 +2152,7 @@ export function App() {
       <ImageViewer />
       <FigureViewer />
       <ServerConnect />
+      <WorktreesDialog changed={() => void vcs.readBranches().catch(() => {})} />
       <Show when={palette()}>
         <UniversalSearch archived={paletteArchived()} close={() => setPalette(false)} />
       </Show>

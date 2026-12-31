@@ -1,0 +1,265 @@
+/* The branch's pull request: the title bar's badge (branch-menu.css has its
+   box) and the side panel's page. */
+.pull-badge {
+  font-variant-numeric: tabular-nums;
+}
+.pull-badge i {
+  margin-inline-start: 3px;
+  font-style: normal;
+}
+.pull-badge.good i {
+  color: var(--green);
+}
+.pull-badge.bad i {
+  color: var(--danger);
+}
+.pull-badge.pending i {
+  color: var(--accent);
+}
+.pull-pane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s5);
+  font-size: var(--ui);
+}
+.pull-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.pull-line .pull-quiet {
+  min-height: 0;
+  height: 24px;
+  gap: var(--s0);
+  margin-inline-start: auto;
+  padding: 0 var(--s2);
+  font-size: var(--ui-sm);
+}
+.pull-reading svg {
+  animation: spin 900ms linear infinite;
+}
+.pull-number {
+  font-variant-numeric: tabular-nums;
+}
+.pull-state {
+  padding: 1px var(--s2);
+  border-radius: var(--r-pill);
+  background: var(--hover);
+  color: var(--muted);
+  font-size: var(--ui-xs);
+  font-weight: 550;
+  line-height: 18px;
+}
+.pull-state.open {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.pull-state.closed {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.pull-state.merged {
+  background: var(--primary-soft);
+  color: var(--text);
+}
+.pull-head h2 {
+  margin: var(--s2) 0 0;
+  font-size: var(--title-sm);
+  line-height: 1.4;
+  letter-spacing: var(--track-tight);
+  overflow-wrap: anywhere;
+}
+.pull-from {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  margin: var(--s1) 0 0;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.pull-branches {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pull-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+.pull-pane button.pull-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.pull-pane button.pull-quiet:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.pull-section {
+  margin-top: var(--s6);
+}
+.pull-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  margin-bottom: var(--s1);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  font-variant-numeric: tabular-nums;
+}
+.pull-heading h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--ui);
+  font-weight: 600;
+}
+.pull-heading > .good,
+.pull-reviewer .good,
+.pull-mark.good {
+  color: var(--green);
+}
+.pull-heading > .bad,
+.pull-reviewer .bad,
+.pull-mark.bad {
+  color: var(--danger);
+}
+.pull-heading > .pending,
+.pull-mark.pending {
+  color: var(--accent);
+}
+.pull-mark {
+  flex: none;
+  color: var(--muted);
+}
+.pull-lines {
+  display: inline-flex;
+  flex: none;
+  gap: var(--s1);
+  margin-inline-start: auto;
+  font-size: var(--ui-xs);
+  font-variant-numeric: tabular-nums;
+}
+.pull-rows {
+  display: flex;
+  flex-direction: column;
+  margin-inline: calc(var(--s2) * -1);
+}
+.pull-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 30px;
+  padding: 0 var(--s2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--ui);
+  font-weight: 400;
+  text-align: start;
+}
+button.pull-row:hover {
+  background: var(--hover);
+}
+.pull-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pull-row small {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pull-reviewers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s4);
+  padding-block: var(--s1);
+}
+.pull-reviewer {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.pull-feedback {
+  padding: var(--s2);
+}
+.pull-feedback .pull-from {
+  margin: 0;
+}
+.pull-words {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.pull-note {
+  margin: var(--s1) 0 0;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.pull-pane button.pull-more {
+  min-height: 0;
+  margin-top: var(--s0);
+  padding: var(--s0) 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.pull-pane button.pull-more:hover {
+  color: var(--text);
+}
+.pull-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding: 16vh var(--s4) 0;
+  color: var(--muted);
+  text-align: center;
+}
+.pull-empty h2 {
+  margin-top: var(--s2);
+  font-size: var(--title-sm);
+}
+.pull-empty p {
+  max-width: 40ch;
+  margin: 0;
+  line-height: 1.55;
+}
+.pull-empty pre {
+  max-width: 100%;
+  max-height: 120px;
+  margin: 0;
+  overflow: auto;
+  font-size: var(--ui-sm);
+  white-space: pre-wrap;
+}
+.pull-empty-actions {
+  display: flex;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+/* Words in either direction, along the edge the rest of the page keeps. */
+:root[dir="rtl"] :is(.pull-head h2, .pull-words) {
+  text-align: right;
+}
