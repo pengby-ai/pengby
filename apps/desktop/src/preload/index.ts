@@ -64,6 +64,7 @@ const bridge: Bridge = {
   screenshots: (input) => invoke("screenshots", input),
   screenshotAttach: (listing, indexes) => invoke("screenshotAttach", listing, indexes),
   save: (name, content) => invoke("save", name, content),
+  saveImage: (name, data) => invoke("saveImage", name, data),
   openArchive: () => invoke("openArchive"),
   pick: (kind) => invoke("pick", kind),
   openExternal: (url) => invoke("external", url),

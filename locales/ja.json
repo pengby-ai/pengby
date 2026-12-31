@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "上の依頼に入力 · ctrl+g で文字入力",
   "next field": "次の項目",
   "change": "変更",
-  "show or hide": "表示/非表示"
+  "show or hide": "表示/非表示",
+  "Saved": "保存しました",
+  "Copy source": "ソースをコピー",
+  "Chart": "グラフ",
+  "Diagram": "図",
+  "Show chart": "グラフを表示",
+  "Show diagram": "図を表示",
+  "Fit to window": "ウインドウに合わせる",
+  "Save as {format}": "{format} として保存",
+  "This chart loads its data from another address, so its source is shown instead.": "このグラフは別のアドレスからデータを読み込むため、代わりにソースを表示しています。",
+  "Too large to draw, so the source is shown instead.": "大きすぎて描画できないため、代わりにソースを表示しています。",
+  "This chart could not be drawn, so its source is shown instead.": "このグラフを描画できなかったため、代わりにソースを表示しています。",
+  "This diagram could not be drawn, so its source is shown instead.": "この図を描画できなかったため、代わりにソースを表示しています。"
 }

@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "Popuni zahtjev iznad · ctrl+g za pisanje",
   "next field": "sljedeće polje",
   "change": "promijeni",
-  "show or hide": "prikaži ili sakrij"
+  "show or hide": "prikaži ili sakrij",
+  "Saved": "Sačuvano",
+  "Copy source": "Kopiraj izvor",
+  "Chart": "Grafikon",
+  "Diagram": "Dijagram",
+  "Show chart": "Prikaži grafikon",
+  "Show diagram": "Prikaži dijagram",
+  "Fit to window": "Prilagodi prozoru",
+  "Save as {format}": "Sačuvaj kao {format}",
+  "This chart loads its data from another address, so its source is shown instead.": "Ovaj grafikon učitava podatke s druge adrese, pa se umjesto njega prikazuje njegov izvor.",
+  "Too large to draw, so the source is shown instead.": "Preveliko za crtanje, pa se umjesto toga prikazuje izvor.",
+  "This chart could not be drawn, so its source is shown instead.": "Ovaj grafikon nije bilo moguće nacrtati, pa se umjesto njega prikazuje njegov izvor.",
+  "This diagram could not be drawn, so its source is shown instead.": "Ovaj dijagram nije bilo moguće nacrtati, pa se umjesto njega prikazuje njegov izvor."
 }

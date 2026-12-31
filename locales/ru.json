@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "Заполните запрос выше · ctrl+g, чтобы писать",
   "next field": "следующее поле",
   "change": "изменить",
-  "show or hide": "показать или скрыть"
+  "show or hide": "показать или скрыть",
+  "Saved": "Сохранено",
+  "Copy source": "Скопировать исходный код",
+  "Chart": "График",
+  "Diagram": "Схема",
+  "Show chart": "Показать график",
+  "Show diagram": "Показать схему",
+  "Fit to window": "По размеру окна",
+  "Save as {format}": "Сохранить как {format}",
+  "This chart loads its data from another address, so its source is shown instead.": "Этот график загружает данные с другого адреса, поэтому вместо него показан исходный код.",
+  "Too large to draw, so the source is shown instead.": "Слишком большой объём для отрисовки, поэтому показан исходный код.",
+  "This chart could not be drawn, so its source is shown instead.": "Не удалось нарисовать этот график, поэтому показан его исходный код.",
+  "This diagram could not be drawn, so its source is shown instead.": "Не удалось нарисовать эту схему, поэтому показан её исходный код."
 }

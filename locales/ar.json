@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "املأ الطلب أعلاه · ctrl+g للكتابة",
   "next field": "الحقل التالي",
   "change": "تغيير",
-  "show or hide": "إظهار أو إخفاء"
+  "show or hide": "إظهار أو إخفاء",
+  "Saved": "تم الحفظ",
+  "Copy source": "نسخ المصدر",
+  "Chart": "مخطط بياني",
+  "Diagram": "رسم تخطيطي",
+  "Show chart": "عرض المخطط البياني",
+  "Show diagram": "عرض الرسم التخطيطي",
+  "Fit to window": "ملاءمة النافذة",
+  "Save as {format}": "حفظ بتنسيق {format}",
+  "This chart loads its data from another address, so its source is shown instead.": "يحمّل هذا المخطط بياناته من عنوان آخر، لذا يُعرض مصدره بدلاً منه.",
+  "Too large to draw, so the source is shown instead.": "أكبر من أن يُرسم، لذا يُعرض المصدر بدلاً منه.",
+  "This chart could not be drawn, so its source is shown instead.": "تعذّر رسم هذا المخطط البياني، لذا يُعرض مصدره بدلاً منه.",
+  "This diagram could not be drawn, so its source is shown instead.": "تعذّر رسم هذا المخطط، لذا يُعرض مصدره بدلاً منه."
 }

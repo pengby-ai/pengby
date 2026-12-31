@@ -32,6 +32,7 @@ import {
 } from "../projects";
 import { Button, Icon, Forms, type IconName } from "./ui";
 import { ImageViewer } from "./ImageViewer";
+import { FigureViewer } from "./FigureViewer";
 import { Session } from "./Session";
 import { ProjectHome } from "./ProjectHome";
 import { holdsServerKeys, serverShortcut, serverShortcutIndex, steadyOrder } from "./server-shortcuts";
@@ -2012,6 +2013,7 @@ export function App() {
       </Show>
       <Forms />
       <ImageViewer />
+      <FigureViewer />
       <ServerConnect />
       <Show when={palette()}>
         <UniversalSearch archived={paletteArchived()} close={() => setPalette(false)} />

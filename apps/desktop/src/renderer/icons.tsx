@@ -75,6 +75,7 @@ import Maximize from "lucide-solid/icons/maximize-2";
 import MessageCircle from "lucide-solid/icons/message-circle";
 import MessageSquare from "lucide-solid/icons/message-square";
 import MonitorSmartphone from "lucide-solid/icons/monitor-smartphone";
+import Minus from "lucide-solid/icons/minus";
 import Monitor from "lucide-solid/icons/monitor";
 import Mic from "lucide-solid/icons/mic";
 import Minimize from "lucide-solid/icons/minimize-2";
@@ -140,6 +141,7 @@ const catalog = {
   "move-down": ChevronDown,
   check: Check,
   plus: Plus,
+  minus: Minus,
 
   // Projects, conversations and history
   compose: SquarePen,

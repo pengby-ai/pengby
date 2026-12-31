@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "Preencha o pedido acima · ctrl+g para escrever",
   "next field": "próximo campo",
   "change": "alterar",
-  "show or hide": "mostrar ou ocultar"
+  "show or hide": "mostrar ou ocultar",
+  "Saved": "Salvo",
+  "Copy source": "Copiar código-fonte",
+  "Chart": "Gráfico",
+  "Diagram": "Diagrama",
+  "Show chart": "Mostrar gráfico",
+  "Show diagram": "Mostrar diagrama",
+  "Fit to window": "Ajustar à janela",
+  "Save as {format}": "Salvar como {format}",
+  "This chart loads its data from another address, so its source is shown instead.": "Este gráfico carrega os dados de outro endereço, por isso o código-fonte é exibido.",
+  "Too large to draw, so the source is shown instead.": "Grande demais para desenhar, por isso o código-fonte é exibido.",
+  "This chart could not be drawn, so its source is shown instead.": "Não foi possível desenhar este gráfico, por isso o código-fonte é exibido.",
+  "This diagram could not be drawn, so its source is shown instead.": "Não foi possível desenhar este diagrama, por isso o código-fonte é exibido."
 }

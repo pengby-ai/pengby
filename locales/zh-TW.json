@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "請填寫上方的請求 · ctrl+g 輸入",
   "next field": "下一欄",
   "change": "變更",
-  "show or hide": "顯示或隱藏"
+  "show or hide": "顯示或隱藏",
+  "Saved": "已儲存",
+  "Copy source": "複製原始碼",
+  "Chart": "圖表",
+  "Diagram": "示意圖",
+  "Show chart": "顯示圖表",
+  "Show diagram": "顯示示意圖",
+  "Fit to window": "符合視窗大小",
+  "Save as {format}": "儲存為 {format}",
+  "This chart loads its data from another address, so its source is shown instead.": "此圖表會從其他位址載入資料，因此改為顯示其原始碼。",
+  "Too large to draw, so the source is shown instead.": "內容過大，無法繪製，因此改為顯示原始碼。",
+  "This chart could not be drawn, so its source is shown instead.": "無法繪製此圖表，因此改為顯示其原始碼。",
+  "This diagram could not be drawn, so its source is shown instead.": "無法繪製此示意圖，因此改為顯示其原始碼。"
 }

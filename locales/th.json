@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "กรอกคำขอด้านบน · ctrl+g เพื่อพิมพ์",
   "next field": "ช่องถัดไป",
   "change": "เปลี่ยน",
-  "show or hide": "แสดงหรือซ่อน"
+  "show or hide": "แสดงหรือซ่อน",
+  "Saved": "บันทึกแล้ว",
+  "Copy source": "คัดลอกซอร์ส",
+  "Chart": "แผนภูมิ",
+  "Diagram": "แผนผัง",
+  "Show chart": "แสดงแผนภูมิ",
+  "Show diagram": "แสดงแผนผัง",
+  "Fit to window": "พอดีกับหน้าต่าง",
+  "Save as {format}": "บันทึกเป็น {format}",
+  "This chart loads its data from another address, so its source is shown instead.": "แผนภูมินี้โหลดข้อมูลจากที่อยู่อื่น จึงแสดงซอร์สแทน",
+  "Too large to draw, so the source is shown instead.": "ใหญ่เกินกว่าจะวาดได้ จึงแสดงซอร์สแทน",
+  "This chart could not be drawn, so its source is shown instead.": "วาดแผนภูมินี้ไม่ได้ จึงแสดงซอร์สแทน",
+  "This diagram could not be drawn, so its source is shown instead.": "วาดแผนผังนี้ไม่ได้ จึงแสดงซอร์สแทน"
 }

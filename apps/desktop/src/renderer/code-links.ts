@@ -431,7 +431,7 @@ export interface CodeLinkPass {
  */
 export function linkCodeSpans(root: ParentNode, pass: CodeLinkPass) {
   for (const code of Array.from(root.querySelectorAll("code"))) {
-    const reference = pass.live || code.closest("pre, a, summary, button") ? undefined : looked(code, pass);
+    const reference = pass.live || code.closest("pre, a, summary, button, [class^=language-math-]") ? undefined : looked(code, pass);
     if (reference) {
       linked.set(code, reference);
       code.classList.add(CODE_LINK);

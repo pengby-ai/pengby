@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "Yukarıdaki isteği doldurun · yazmak için ctrl+g",
   "next field": "sonraki alan",
   "change": "değiştir",
-  "show or hide": "göster veya gizle"
+  "show or hide": "göster veya gizle",
+  "Saved": "Kaydedildi",
+  "Copy source": "Kaynağı kopyala",
+  "Chart": "Grafik",
+  "Diagram": "Diyagram",
+  "Show chart": "Grafiği göster",
+  "Show diagram": "Diyagramı göster",
+  "Fit to window": "Pencereye sığdır",
+  "Save as {format}": "{format} olarak kaydet",
+  "This chart loads its data from another address, so its source is shown instead.": "Bu grafik verilerini başka bir adresten yüklüyor, bu yüzden yerine kaynağı gösteriliyor.",
+  "Too large to draw, so the source is shown instead.": "Çizilemeyecek kadar büyük, bu yüzden yerine kaynağı gösteriliyor.",
+  "This chart could not be drawn, so its source is shown instead.": "Bu grafik çizilemedi, bu yüzden yerine kaynağı gösteriliyor.",
+  "This diagram could not be drawn, so its source is shown instead.": "Bu diyagram çizilemedi, bu yüzden yerine kaynağı gösteriliyor."
 }

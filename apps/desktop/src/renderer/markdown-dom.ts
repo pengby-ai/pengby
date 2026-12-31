@@ -4,6 +4,7 @@ import type { MarkdownPatch } from "./markdown-project";
 import { holdRemoteImages, madeHere, markMade, replyAttribute, replyIds, type RemoteImageLabels } from "./remote-images";
 import { holdProjectImages, type ProjectImageLabels, type ShownImage } from "./project-images";
 import { openMark } from "./ImageViewer";
+import { drawMath } from "./math-view";
 import { codeBlockShows, hasCodeCharacters, spelledCharacter, spelledOutParts } from "./display-text";
 
 type Block = { html: string; start: Comment; end: Comment };
@@ -71,7 +72,12 @@ purifier.addHook("uponSanitizeAttribute", (node, data) => {
 
 /** What the app says about a code block on its `pre`: its language, that its
  * lines are wrapped, and that they all fit as they are. */
-const CODE_MARKS = ["data-language", "data-wrapped", "data-fits"];
+const CODE_MARKS = ["data-language", "data-wrapped", "data-fits", "data-figure"];
+/** What the app puts in a code block after its code: a drawing of it, a line
+ * about it (figure-view.ts) and its buttons. */
+const blockExtra = (node: Node) =>
+  node instanceof HTMLElement &&
+  (node.classList.contains("code-tools") || (madeHere(node) && node.matches(".figure, .figure-note")));
 
 // Patch only the changed interval. Assigning textContent/innerHTML resets
 // browser Range endpoints, including a selection in an unchanged prefix.
@@ -108,8 +114,13 @@ function nodes(parent: Node, previous: Node[], next: Node[], end: Node | null = 
     for (const attribute of target.attributes) {
       if (current.getAttribute(attribute.name) !== attribute.value) current.setAttribute(attribute.name, attribute.value);
     }
-    const tools = current.querySelector(":scope > .code-tools");
-    nodes(current, Array.from(current.childNodes).filter((node) => node !== tools), Array.from(target.childNodes), tools);
+    const extras = current.nodeName === "PRE" ? Array.from(current.childNodes).filter(blockExtra) : [];
+    nodes(
+      current,
+      Array.from(current.childNodes).filter((node) => !extras.includes(node)),
+      Array.from(target.childNodes),
+      extras[0] ?? null,
+    );
   }
   for (const current of previous.slice(next.length)) parent.removeChild(current);
 }
@@ -227,7 +238,7 @@ export function copiedCode(block: Element): HTMLElement | undefined {
   let code: HTMLElement | undefined;
   for (const node of Array.from(block.childNodes)) {
     if (node instanceof Comment || (node instanceof Text && !node.data.trim())) continue;
-    if (node instanceof HTMLElement && node.classList.contains("code-tools")) continue;
+    if (blockExtra(node)) continue;
     if (!code && node instanceof HTMLElement && node.localName === "code") code = node;
     else return undefined;
   }
@@ -298,6 +309,8 @@ export function createMarkdownDOM(
       taskBoxes(fragment);
       plainBlocks(fragment);
       spellCode(fragment);
+      // Formulas read as their TeX until what sets them has loaded.
+      drawMath(fragment);
       const project = images?.project;
       if (project)
         holdProjectImages(

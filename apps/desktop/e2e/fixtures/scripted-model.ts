@@ -8,6 +8,10 @@ export interface Line {
   /** What it says, after the tool if it calls one. */
   say: string;
   title?: string;
+  /** Says it in this many characters at a time, `every` milliseconds apart. */
+  pace?: { characters: number; every: number };
+  /** Waits for this before it says anything, so a test can look at a chat that is working. */
+  until?: () => Promise<unknown>;
 }
 type Message = { role: string; content?: unknown };
 const words = (message?: Message) =>
@@ -40,7 +44,13 @@ export async function scriptedModel(lines: Line[]): Promise<{ server: Server; po
       });
       send({}, "tool_calls");
     } else {
-      send({ content: titling ? (line?.title ?? "A chat") : (line?.say ?? "Done.") });
+      const text = titling ? (line?.title ?? "A chat") : (line?.say ?? "Done.");
+      if (!titling) await line?.until?.();
+      const step = (!titling && line?.pace?.characters) || text.length;
+      for (let at = 0; at < text.length && !response.destroyed; at += step) {
+        if (at) await new Promise((done) => setTimeout(done, line!.pace!.every));
+        send({ content: text.slice(at, at + step) });
+      }
       send({}, "stop");
     }
     response.end("data: [DONE]\n\n");

@@ -37,8 +37,19 @@ export default defineConfig({
   },
   renderer: {
     root: "src/renderer",
+    // The diagram worker loads each kind of diagram as it is needed.
+    worker: { format: "es" },
     plugins: [
       solid(),
+      {
+        name: "formula-fonts",
+        enforce: "pre",
+        // Chromium reads woff2; the older copies of each face would only be carried along.
+        transform: (code, id) =>
+          /katex\.min\.css(?:$|\?)/.test(id)
+            ? { code: code.replace(/,url\([^)]*\.(?:woff|ttf)\) format\("(?:woff|truetype)"\)/g, ""), map: null }
+            : undefined,
+      },
       {
         name: "cloud-image-policy",
         // Quick Entry shows no pictures from Cloud, and its page allows none.

@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "Wypełnij prośbę powyżej · ctrl+g, aby pisać",
   "next field": "następne pole",
   "change": "zmień",
-  "show or hide": "pokaż lub ukryj"
+  "show or hide": "pokaż lub ukryj",
+  "Saved": "Zapisano",
+  "Copy source": "Kopiuj źródło",
+  "Chart": "Wykres",
+  "Diagram": "Diagram",
+  "Show chart": "Pokaż wykres",
+  "Show diagram": "Pokaż diagram",
+  "Fit to window": "Dopasuj do okna",
+  "Save as {format}": "Zapisz jako {format}",
+  "This chart loads its data from another address, so its source is shown instead.": "Ten wykres pobiera dane z innego adresu, dlatego zamiast niego widać źródło.",
+  "Too large to draw, so the source is shown instead.": "Zbyt duże, by to narysować, dlatego widać źródło.",
+  "This chart could not be drawn, so its source is shown instead.": "Nie udało się narysować tego wykresu, dlatego widać jego źródło.",
+  "This diagram could not be drawn, so its source is shown instead.": "Nie udało się narysować tego diagramu, dlatego widać jego źródło."
 }

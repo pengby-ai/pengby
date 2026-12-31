@@ -28,6 +28,11 @@ import {
   type ShownImage,
 } from "./project-images";
 import { watchOpenImages } from "./ImageViewer";
+import { openFigure } from "./FigureViewer";
+import { watchFigures } from "./figure-view";
+import { figureTheme } from "./figure-theme";
+import { figureLanguage } from "./figures";
+import { drawMath, loadMath } from "./math-view";
 import {
   codeFileKnown,
   codeLinkTarget,
@@ -383,6 +388,31 @@ export function Markdown(props: {
   let patch: ReturnType<typeof createMarkdownDOM> | undefined;
   let disposed = false;
   const timers = new Set<ReturnType<typeof setTimeout>>();
+  /** Diagrams and charts, drawn where a reply wrote their code. */
+  let figures: ReturnType<typeof watchFigures> | undefined;
+  const figureLabels = () => ({
+    figure: (kind: "diagram" | "chart") => (kind === "chart" ? t("Chart") : t("Diagram")),
+    source: (kind: "diagram" | "chart", shown: boolean) =>
+      shown ? (kind === "chart" ? t("Show chart") : t("Show diagram")) : t("View source"),
+    expand: t("Expand"),
+    problem: (kind: "diagram" | "chart", problem: string) =>
+      problem === "remote"
+        ? t("This chart loads its data from another address, so its source is shown instead.")
+        : problem === "long"
+          ? t("Too large to draw, so the source is shown instead.")
+          : kind === "chart"
+            ? t("This chart could not be drawn, so its source is shown instead.")
+            : t("This diagram could not be drawn, so its source is shown instead."),
+  });
+  /** Formulas drawn before their setter had loaded take their place once it has. */
+  function setMath() {
+    if (!host.querySelector("code[class^=language-math-]")) return;
+    void loadMath().then(() => {
+      if (disposed) return;
+      const waiting = host.querySelector<HTMLElement>("code[class^=language-math-]");
+      if (waiting) keepReading(waiting, host, () => drawMath(host));
+    });
+  }
   // A message of the conversation is drawn here as it comes in, so its row
   // has its full height from its first frame: from the worker it would come
   // in empty and grow a frame later, moving what is read twice, and a saved
@@ -422,7 +452,8 @@ export function Markdown(props: {
       const code = block.querySelector("code");
       const language = /language-([\w+#-]+)/.exec(code?.className ?? "")?.[1];
       // "text" and "plaintext" say nothing a reader needs; label real languages only.
-      if (language && !/^(text|plain|plaintext|txt|none|output|console)$/i.test(language))
+      if (figureLanguage(language)) block.dataset.language = figureLanguage(language)!.name;
+      else if (language && !/^(text|plain|plaintext|txt|none|output|console)$/i.test(language))
         block.dataset.language = language;
       else delete block.dataset.language;
       // Copy comes once the block is written, and only for a block that
@@ -449,6 +480,15 @@ export function Markdown(props: {
       tools.append(wrap, button);
       block.append(tools);
     }
+    figures ??= watchFigures(host, {
+      owner,
+      labels: figureLabels,
+      icon: (name) => <Icon name={name} size="xs" />,
+      steady: (element, change) => keepReading(element, host, change),
+      open: openFigure,
+    });
+    figures.refresh(live);
+    setMath();
     host.dataset.markdownReady = "true";
     host.dispatchEvent(new CustomEvent("markdown-ready", { bubbles: true }));
   }, here);
@@ -472,8 +512,13 @@ export function Markdown(props: {
       { defer: true },
     ),
   );
+  // Drawings follow the theme, and their buttons the language.
+  createEffect(
+    on([figureTheme, language], () => figures?.refresh(!written), { defer: true }),
+  );
   onCleanup(() => {
     disposed = true;
+    figures?.dispose();
     reading.abort();
     client.dispose();
     timers.forEach(clearTimeout);
@@ -496,11 +541,13 @@ export function Markdown(props: {
           void loadImages(load);
           return;
         }
+        if (figures?.press(target)) return;
         const button = target.closest<HTMLButtonElement>(".code-copy");
         if (button && host.contains(button)) {
           const block = button.closest("pre");
           const code = block ? copiedCode(block) : undefined;
-          if (!code?.checkVisibility()) return;
+          // Under its drawing the code is out of sight, and still what is copied.
+          if (!code || !(block!.dataset.figure === "shown" ? block! : code).checkVisibility()) return;
           void navigator.clipboard.writeText(shownCode(code)).then(() => {
             if (disposed || !button.isConnected) return;
             button.textContent = t("Copied");

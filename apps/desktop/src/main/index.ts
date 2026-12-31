@@ -115,7 +115,7 @@ import {
   serverAuth,
   saveServerAuth,
 } from "./store";
-import { bounded, external, request } from "./validation";
+import { bounded, external, pngBytes, request } from "./validation";
 import { fetchRemoteImage } from "./remote-image";
 import { createVoiceInput, launchVoice } from "./voice";
 import { createProjectQueue } from "./project-queue";
@@ -1914,6 +1914,17 @@ function installHandlers() {
     });
     if (result.canceled || !result.filePath) return false;
     await writeFile(result.filePath, content, { mode: 0o600 });
+    return true;
+  });
+  // A diagram or chart of a reply, drawn as a picture in the window.
+  handle("saveImage", async (win, name: string, data: unknown) => {
+    const bytes = pngBytes(data);
+    const result = await dialog.showSaveDialog(win, {
+      defaultPath: basename(name),
+      filters: [{ name: "PNG", extensions: ["png"] }],
+    });
+    if (result.canceled || !result.filePath) return false;
+    await writeFile(result.filePath, bytes, { mode: 0o600 });
     return true;
   });
   handle("openArchive", async (win) => {

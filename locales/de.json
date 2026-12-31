@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "Fülle die Anfrage oben aus · ctrl+g zum Schreiben",
   "next field": "nächstes Feld",
   "change": "ändern",
-  "show or hide": "ein- oder ausblenden"
+  "show or hide": "ein- oder ausblenden",
+  "Saved": "Gesichert",
+  "Copy source": "Quelltext kopieren",
+  "Chart": "Diagramm",
+  "Diagram": "Schaubild",
+  "Show chart": "Diagramm anzeigen",
+  "Show diagram": "Schaubild anzeigen",
+  "Fit to window": "An Fenster anpassen",
+  "Save as {format}": "Als {format} sichern",
+  "This chart loads its data from another address, so its source is shown instead.": "Dieses Diagramm lädt seine Daten von einer anderen Adresse, daher wird sein Quelltext angezeigt.",
+  "Too large to draw, so the source is shown instead.": "Zu groß zum Zeichnen, daher wird der Quelltext angezeigt.",
+  "This chart could not be drawn, so its source is shown instead.": "Dieses Diagramm konnte nicht gezeichnet werden, daher wird sein Quelltext angezeigt.",
+  "This diagram could not be drawn, so its source is shown instead.": "Dieses Schaubild konnte nicht gezeichnet werden, daher wird sein Quelltext angezeigt."
 }

@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "请填写上方的请求 · ctrl+g 输入",
   "next field": "下一项",
   "change": "更改",
-  "show or hide": "显示或隐藏"
+  "show or hide": "显示或隐藏",
+  "Saved": "已保存",
+  "Copy source": "复制源代码",
+  "Chart": "图表",
+  "Diagram": "示意图",
+  "Show chart": "显示图表",
+  "Show diagram": "显示示意图",
+  "Fit to window": "适合窗口",
+  "Save as {format}": "另存为 {format}",
+  "This chart loads its data from another address, so its source is shown instead.": "此图表从其他地址加载数据，因此改为显示其源代码。",
+  "Too large to draw, so the source is shown instead.": "内容过大，无法绘制，因此改为显示源代码。",
+  "This chart could not be drawn, so its source is shown instead.": "无法绘制此图表，因此改为显示其源代码。",
+  "This diagram could not be drawn, so its source is shown instead.": "无法绘制此示意图，因此改为显示其源代码。"
 }

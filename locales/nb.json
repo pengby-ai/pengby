@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "Fyll ut forespørselen over · ctrl+g for å skrive",
   "next field": "neste felt",
   "change": "endre",
-  "show or hide": "vis eller skjul"
+  "show or hide": "vis eller skjul",
+  "Saved": "Lagret",
+  "Copy source": "Kopier kilde",
+  "Chart": "Graf",
+  "Diagram": "Diagram",
+  "Show chart": "Vis graf",
+  "Show diagram": "Vis diagram",
+  "Fit to window": "Tilpass til vinduet",
+  "Save as {format}": "Lagre som {format}",
+  "This chart loads its data from another address, so its source is shown instead.": "Denne grafen henter dataene sine fra en annen adresse, så kilden vises i stedet.",
+  "Too large to draw, so the source is shown instead.": "For stort til å tegne, så kilden vises i stedet.",
+  "This chart could not be drawn, so its source is shown instead.": "Denne grafen kunne ikke tegnes, så kilden vises i stedet.",
+  "This diagram could not be drawn, so its source is shown instead.": "Dette diagrammet kunne ikke tegnes, så kilden vises i stedet."
 }

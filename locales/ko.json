@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "위 요청을 채워 주세요 · ctrl+g로 입력",
   "next field": "다음 항목",
   "change": "바꾸기",
-  "show or hide": "표시 또는 숨기기"
+  "show or hide": "표시 또는 숨기기",
+  "Saved": "저장됨",
+  "Copy source": "소스 복사",
+  "Chart": "차트",
+  "Diagram": "다이어그램",
+  "Show chart": "차트 보기",
+  "Show diagram": "다이어그램 보기",
+  "Fit to window": "창에 맞추기",
+  "Save as {format}": "{format}(으)로 저장",
+  "This chart loads its data from another address, so its source is shown instead.": "이 차트는 다른 주소에서 데이터를 불러오므로 대신 소스를 표시합니다.",
+  "Too large to draw, so the source is shown instead.": "너무 커서 그릴 수 없어 대신 소스를 표시합니다.",
+  "This chart could not be drawn, so its source is shown instead.": "이 차트를 그릴 수 없어 대신 소스를 표시합니다.",
+  "This diagram could not be drawn, so its source is shown instead.": "이 다이어그램을 그릴 수 없어 대신 소스를 표시합니다."
 }

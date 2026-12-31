@@ -521,6 +521,8 @@ export interface Bridge {
   /** Reads the screenshots at these places in the window's last listing, in this order. */
   screenshotAttach(listing: string, indexes: number[]): Promise<Attachment[]>;
   save(name: string, content: string): Promise<boolean>;
+  /** Saves a picture the window drew (a PNG file's bytes) where the person chooses; false when they cancel. */
+  saveImage(name: string, data: Uint8Array): Promise<boolean>;
   openArchive(): Promise<unknown | null>;
   pick(kind: "file" | "directory"): Promise<string | null>;
   openExternal(url: string): Promise<void>;

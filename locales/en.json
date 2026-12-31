@@ -3493,5 +3493,17 @@
   "Fill in the request above · ctrl+g to type": "Fill in the request above · ctrl+g to type",
   "next field": "next field",
   "change": "change",
-  "show or hide": "show or hide"
+  "show or hide": "show or hide",
+  "Saved": "Saved",
+  "Copy source": "Copy source",
+  "Chart": "Chart",
+  "Diagram": "Diagram",
+  "Show chart": "Show chart",
+  "Show diagram": "Show diagram",
+  "Fit to window": "Fit to window",
+  "Save as {format}": "Save as {format}",
+  "This chart loads its data from another address, so its source is shown instead.": "This chart loads its data from another address, so its source is shown instead.",
+  "Too large to draw, so the source is shown instead.": "Too large to draw, so the source is shown instead.",
+  "This chart could not be drawn, so its source is shown instead.": "This chart could not be drawn, so its source is shown instead.",
+  "This diagram could not be drawn, so its source is shown instead.": "This diagram could not be drawn, so its source is shown instead."
 }
