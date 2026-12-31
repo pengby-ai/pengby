@@ -82,7 +82,7 @@ export function AgentTask(props: { task: Task }) {
     if (["completed", "failed", "stopped"].includes(base)) return base;
     if (app.state.permissions.some((item) => item.threadId === childId()))
       return "approval";
-    if ([...app.state.questions, ...app.state.elicitations].some((item) => item.threadId === childId()))
+    if ([...app.state.questions, ...app.state.elicitations, ...app.state.planReviews].some((item) => item.threadId === childId()))
       return "question";
     return base;
   });

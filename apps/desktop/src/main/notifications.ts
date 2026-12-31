@@ -130,6 +130,7 @@ export function createNotifications(input: {
     } else if (event.type === "permission.requested") title = "Approval needed";
     // The title alone: what an MCP server asks for stays in the chat.
     else if (event.type === "question.requested" || event.type === "elicitation.requested") title = "Answer needed";
+    else if (event.type === "plan_review.requested") title = "Plan ready to review";
     else return;
     const key = JSON.stringify([
       connection,

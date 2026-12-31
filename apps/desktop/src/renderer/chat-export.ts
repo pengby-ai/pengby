@@ -1,5 +1,6 @@
 import type * as T from "@haarness/sdk";
 import { plainMessage } from "./prompt-context";
+import { presentationMarkdown, presented } from "./presentation";
 
 /** The headings and notes a chat written as Markdown needs, in the reader's language. */
 export interface ExportWords {
@@ -32,6 +33,11 @@ function messages(entry: T.SessionArchiveThread, words: ExportWords, tools: bool
     if (speaker !== who) out.push(`${heading} ${who}`);
     speaker = who;
   };
+  // A plan or a report was written for the person, so it is no tool's noise.
+  const results = new Map(entry.items.flatMap(({ data }) => (data.type === "tool_result" ? [[data.call_id, data]] : [])));
+  const shown = (data: { type: string; name?: string; call_id?: string; arguments?: unknown }) =>
+    data.name === "present" ? presented(data.arguments, results.get(data.call_id ?? "")) : undefined;
+  const drawn = new Set<string>();
   for (const { data } of [...entry.items].sort((a, b) => a.sequence - b.sequence)) {
     if (data.type === "user_message") {
       // Messages the server wrote itself (a hook's, a background result's) are nobody's words.
@@ -51,6 +57,12 @@ function messages(entry: T.SessionArchiveThread, words: ExportWords, tools: bool
       out.push(`> ${oneLine(data.message)}`);
     } else if (data.type === "compaction" && tools) {
       out.push(`_${words.summary}_`, data.summary.trim());
+    } else if (data.type === "tool_call" && shown(data)) {
+      drawn.add(data.call_id);
+      say(words.agent);
+      out.push(presentationMarkdown(shown(data)!));
+    } else if (data.type === "tool_result" && drawn.has(data.call_id)) {
+      continue;
     } else if (tools && data.type === "tool_call") {
       say(words.agent);
       out.push(`**${words.tool(data.name)}**`, fenced(JSON.stringify(data.arguments ?? {}, null, 2), "json"));

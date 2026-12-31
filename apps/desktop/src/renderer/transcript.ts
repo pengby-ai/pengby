@@ -76,6 +76,7 @@ const namedTools: Record<string, { icon: IconName } & Verbs> = {
   delegate_harness: { icon: "agents", ...verbs("Delegated", "Delegating", "Tried to delegate") },
   skill: { icon: "book", ...verbs("Used", "Using", "Tried to use") },
   question: { icon: "question", ...verbs("Asked", "Asking", "Tried to ask") },
+  present: { icon: "book", ...verbs("Presented", "Presenting", "Tried to present") },
   todo: { icon: "todo", ...verbs("Updated the plan", "Updating the plan", "Tried to update the plan") },
   todowrite: { icon: "todo", ...verbs("Updated the plan", "Updating the plan", "Tried to update the plan") },
   todoread: { icon: "todo", ...verbs("Checked the plan", "Checking the plan", "Tried to check the plan") },

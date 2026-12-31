@@ -882,7 +882,7 @@ async function manageWorktree(owner: string, method: string, args: unknown[]) {
       if (target) {
         // Fail closed if activity cannot be read. Reset/removal never closes
         // an interactive terminal or answers a pending approval on the user's behalf.
-        const [turns, ptys, workflows, permissions, questions, elicitations] =
+        const [turns, ptys, workflows, permissions, questions, elicitations, plans] =
           await Promise.all([
             target.client.activeTurns(),
             target.client.listPtys(),
@@ -891,12 +891,14 @@ async function manageWorktree(owner: string, method: string, args: unknown[]) {
             target.client.listQuestions(),
             // A server from before these requests has none to answer.
             target.view.info.capabilities.includes("mcp.elicitation.v1") ? target.client.listElicitations() : [],
+            target.view.info.capabilities.includes("plan-reviews.v1") ? target.client.listPlanReviews() : [],
           ]);
         if (
           turns.length ||
           permissions.length ||
           questions.length ||
           elicitations.length ||
+          plans.length ||
           ptys.some((item) => item.status === "running") ||
           workflows.some(
             (item) => item.status === "running" || item.status === "paused",
@@ -946,7 +948,7 @@ async function manageWorktree(owner: string, method: string, args: unknown[]) {
 }
 
 const apis = new Set(
-  `manageResource info analyticsStats analyticsInsights providers refreshProviders agents commands lspStatus formatterStatus toolCatalog updateLazyTools updateTool projects workspacesList createWorkspace workspaceRefs resolveWorkspaceRef getWorkspace workspaceBranch removeWorkspace openWorkspace resetWorkspace cleanupWorkspace listPtys createPty getPty updatePty deletePty workflows workflowSource startWorkflow listWorkflowRuns getWorkflowRun deleteWorkflowRun waitWorkflowRun cancelWorkflowRun pauseWorkflowRun resumeWorkflowRun skills loadSkill plugins pluginAction mcpServers configureMcp reconnectMcp disconnectMcp mcpTools callMcpTool mcpResources mcpResourceTemplates readMcpResource mcpPrompts getMcpPrompt listThreads createThread getThread updateThread exportSessionArchive forkThread listItems listTodos activeTurn interruptThreadTree listBackgroundTasks promoteBackgroundTasks pendingQuestion startTurn executeCommand listShellCommands backgroundShellCommands getShellCommand readShellCommandOutput stopShellCommand queueInput inputQueue changeInputQueue btw polishDictation compact getGoal setGoal getApprovalMode setApprovalMode getLoop setLoop threadUsage revertThread unrevertThread lastTurnDiff lastTurnReview vcsDiff searchFiles importSessionArchive activeTurns activeShellCommands getTurn interruptTurn waitTurn listPermissions replyPermission listQuestions replyQuestion listElicitations replyElicitation shutdownServer health openapi listProfiles uploadProfile getProfile deleteProfile downloadProfile listBrowserHosts listEngines addEngine updateEngine removeEngine probeEngine engineRegistry installEngine handoffThread promoteThread runnerStatus startRunner stopRunner runnerCatalog runnerModels pullRunnerModel removeRunnerModel unloadRunnerModel runnerDownloads cancelRunnerDownload setRunnerEngine runnerCluster`.split(
+  `manageResource info analyticsStats analyticsInsights providers refreshProviders agents commands lspStatus formatterStatus toolCatalog updateLazyTools updateTool projects workspacesList createWorkspace workspaceRefs resolveWorkspaceRef getWorkspace workspaceBranch removeWorkspace openWorkspace resetWorkspace cleanupWorkspace listPtys createPty getPty updatePty deletePty workflows workflowSource startWorkflow listWorkflowRuns getWorkflowRun deleteWorkflowRun waitWorkflowRun cancelWorkflowRun pauseWorkflowRun resumeWorkflowRun skills loadSkill plugins pluginAction mcpServers configureMcp reconnectMcp disconnectMcp mcpTools callMcpTool mcpResources mcpResourceTemplates readMcpResource mcpPrompts getMcpPrompt listThreads createThread getThread updateThread exportSessionArchive forkThread listItems listTodos activeTurn interruptThreadTree listBackgroundTasks promoteBackgroundTasks pendingQuestion startTurn executeCommand listShellCommands backgroundShellCommands getShellCommand readShellCommandOutput stopShellCommand queueInput inputQueue changeInputQueue btw polishDictation compact getGoal setGoal getApprovalMode setApprovalMode getLoop setLoop threadUsage revertThread unrevertThread lastTurnDiff lastTurnReview vcsDiff searchFiles importSessionArchive activeTurns activeShellCommands getTurn interruptTurn waitTurn listPermissions replyPermission listQuestions replyQuestion listElicitations replyElicitation listPlanReviews replyPlanReview shutdownServer health openapi listProfiles uploadProfile getProfile deleteProfile downloadProfile listBrowserHosts listEngines addEngine updateEngine removeEngine probeEngine engineRegistry installEngine handoffThread promoteThread runnerStatus startRunner stopRunner runnerCatalog runnerModels pullRunnerModel removeRunnerModel unloadRunnerModel runnerDownloads cancelRunnerDownload setRunnerEngine runnerCluster`.split(
     " ",
   ),
 );

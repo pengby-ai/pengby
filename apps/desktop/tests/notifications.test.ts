@@ -244,6 +244,20 @@ test("an MCP server's request asks for attention without saying what it asks", a
   await f.receive(event({ eventId: 2, type: "elicitation.resolved", payload: { id: "e1", action: "accept" } as EventEnvelope["payload"] }));
   assert.equal(f.shown.length, 1);
 });
+test("a plan that waits for a decision asks for attention once, without its text", async () => {
+  const f = fixture();
+  await f.receive(
+    event({
+      type: "plan_review.requested",
+      payload: { id: "p1", title: "Move the ledger to Postgres", summary: "Two steps." } as EventEnvelope["payload"],
+    }),
+  );
+  assert.equal(f.shown.length, 1);
+  assert.match(JSON.stringify(f.shown), /Plan ready to review/);
+  assert.doesNotMatch(JSON.stringify(f.shown), /ledger/);
+  await f.receive(event({ eventId: 2, type: "plan_review.resolved", payload: { id: "p1", action: "approve" } as EventEnvelope["payload"] }));
+  assert.equal(f.shown.length, 1);
+});
 test("a request announced again asks for attention only when it newly needs the person", async () => {
   const f = fixture();
   const request = (eventId: number, review?: Record<string, unknown>, permissionId = "p1") =>

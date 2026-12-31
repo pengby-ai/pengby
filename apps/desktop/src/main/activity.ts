@@ -4,7 +4,7 @@ import type { WaitingRequest, WorkingChat } from "../activity";
 /** The lists that say what a server's chats are doing. */
 export type ActivitySource = Pick<
   Pengby,
-  "activeTurns" | "listPermissions" | "listQuestions" | "listElicitations" | "listWorkflowRuns" | "getThread"
+  "activeTurns" | "listPermissions" | "listQuestions" | "listElicitations" | "listPlanReviews" | "listWorkflowRuns" | "getThread"
 >;
 
 /** A burst of events (a turn that ends as the next begins) is read once. */
@@ -14,7 +14,7 @@ const WORKFLOW_MS = 1_500;
 const WAIT = { timeoutMs: 10_000 };
 
 /** What a change to these can alter: who works, and who waits for the person. */
-const RELEVANT = /^(turn\.(started|finished)$|permission\.|question\.|elicitation\.)/;
+const RELEVANT = /^(turn\.(started|finished)$|permission\.|question\.|elicitation\.|plan_review\.)/;
 
 export interface ServerActivity {
   working: WorkingChat[];
@@ -90,11 +90,12 @@ export function createActivity(options: {
 
   async function collect(id: string, server: Watched): Promise<ServerActivity> {
     const { source } = server;
-    const [turns, permissions, questions, forms, runs] = await Promise.all([
+    const [turns, permissions, questions, forms, plans, runs] = await Promise.all([
       source.activeTurns(WAIT),
       absent(source.listPermissions(WAIT)),
       absent(source.listQuestions(WAIT)),
       absent(source.listElicitations(WAIT)),
+      absent(source.listPlanReviews(WAIT)),
       absent(source.listWorkflowRuns({ limit: 100 }, WAIT)),
     ]);
     const threads = new Map<string, Promise<Thread | undefined>>();
@@ -136,6 +137,7 @@ export function createActivity(options: {
         .map((item) => ask(item, { id: item.permissionId, kind: "approval", permission: item })),
       ...questions.map((item) => ask(item, { id: item.questionId, kind: "question", prompt: item.prompt })),
       ...forms.map((item) => ask(item, { id: item.id, kind: "question", prompt: item.message })),
+      ...plans.map((item) => ask(item, { id: item.id, kind: "question", prompt: item.title })),
     ]);
     waiting.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 

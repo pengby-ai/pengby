@@ -13,6 +13,7 @@ test("replayed durable items replace streamed text without duplicating the conve
     permissions: [],
     questions: [],
     elicitations: [],
+    planReviews: [],
   });
   let eventId = 0;
   const event = (type: string, payload: unknown) =>
@@ -71,6 +72,7 @@ test("a note saved before a call takes the live reply and the live thought it fi
     permissions: [],
     questions: [],
     elicitations: [],
+    planReviews: [],
   });
   let eventId = 0;
   const event = (type: string, payload: unknown) =>
@@ -153,6 +155,7 @@ test("a slash command's message shows what the command expanded to, live and aft
     permissions: [],
     questions: [],
     elicitations: [],
+    planReviews: [],
   });
   const message = (text: string): Item => ({
     id: "message",
@@ -188,6 +191,7 @@ test("a review runs from its reviewing status until any other status or the turn
     permissions: [],
     questions: [],
     elicitations: [],
+    planReviews: [],
   });
   let eventId = 0;
   const event = (type: string, payload: unknown) =>
@@ -220,7 +224,7 @@ test("a review runs from its reviewing status until any other status or the turn
 });
 
 test("a pause on computer use's strip is followed by chat and ends with the server's word or the turn", () => {
-  const [state, set] = createStore<Live>({ selected: "other", threads: [], items: [], turns: [], streams: {}, permissions: [], questions: [], elicitations: [] });
+  const [state, set] = createStore<Live>({ selected: "other", threads: [], items: [], turns: [], streams: {}, permissions: [], questions: [], elicitations: [], planReviews: [] });
   let eventId = 0;
   const event = (type: string, payload: unknown, threadId = "thread") =>
     reduceEvent(state, set, { eventId: ++eventId, type, payload, threadId, turnId: "turn", serverInstanceId: "instance" } as EventEnvelope);
@@ -248,6 +252,7 @@ test("requests announced again are each updated where they stand in the queue", 
     permissions: [],
     questions: [],
     elicitations: [],
+    planReviews: [],
   });
   let eventId = 0;
   const event = (type: string, payload: unknown) =>
@@ -289,6 +294,7 @@ test("command reports keep each command whole and never take it back to running"
     permissions: [],
     questions: [],
     elicitations: [],
+    planReviews: [],
   });
   let eventId = 0;
   const event = (type: string, payload: unknown) =>
@@ -358,6 +364,7 @@ test("an engine's limit stays with its chat until a later turn gets through", ()
     permissions: [],
     questions: [],
     elicitations: [],
+    planReviews: [],
   });
   let eventId = 0;
   const event = (type: string, turnId: string, payload: unknown, threadId = "thread") =>

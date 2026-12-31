@@ -111,6 +111,7 @@ import { carryDraft } from "./draft-carry";
 import { commandBody, messageBody } from "./send-request";
 import { BACKGROUND_COMMANDS, goneKey, laterCommand, liveCommand } from "./shell-commands";
 import { keepElicitations, MCP_ELICITATION } from "./elicitation";
+import { keepPlans, PLAN_REVIEWS } from "./presentation";
 import { attachmentBytes, checkAttachments, fileAttachments, relayRefusal, type Attachment } from "./media";
 import type { SearchEntry } from "./search";
 import { requestedReasoning } from "./reasoning";
@@ -312,6 +313,7 @@ function createApp(saved?: Preferences) {
     permissions: [],
     questions: [],
     elicitations: [],
+    planReviews: [],
     streams: {},
     tasks: {},
     reviews: {},
@@ -904,6 +906,12 @@ function createApp(saved?: Preferences) {
     if (!state.connection?.info.capabilities.includes(MCP_ELICITATION)) return [];
     return api<T.PendingElicitationInfo[]>("listElicitations");
   }
+  /** The plans agents wait for a decision on. None from an older server, or
+   * from one that lets this window only read them. */
+  async function readPlanReviews() {
+    if (!state.connection?.info.capabilities.includes(PLAN_REVIEWS)) return [];
+    return api<T.PendingPlanReview[]>("listPlanReviews");
+  }
   async function refresh() {
     const current = generation;
     const journal: T.EventEnvelope[] = [];
@@ -919,6 +927,7 @@ function createApp(saved?: Preferences) {
         // what their chat's checkpoints say.
         readShellCommands(listed).catch(() => undefined),
         readElicitations(),
+        readPlanReviews(),
       ]);
       if (current !== generation) return;
       batch(() => {
@@ -929,6 +938,8 @@ function createApp(saved?: Preferences) {
         // By id, so the card a person is filling in is not built again.
         set("elicitations", reconcile(values[5], { key: "id" }));
         keepElicitations(state.connection!.id, values[5]);
+        set("planReviews", reconcile(values[6], { key: "id" }));
+        keepPlans(state.connection!.id, values[6]);
         if (values[4]) {
           set(
             "shellCommands",
@@ -1058,7 +1069,7 @@ function createApp(saved?: Preferences) {
       !!attachmentDraft(key)?.length ||
       !!contexts()[key]?.length ||
       state.turns.some((turn) => turn.threadId === id || root(turn.threadId) === id) ||
-      [...state.permissions, ...state.questions, ...state.elicitations].some(
+      [...state.permissions, ...state.questions, ...state.elicitations, ...state.planReviews].some(
         (item) => (item.rootThreadId ?? item.threadId) === id,
       )
     )
@@ -1652,6 +1663,7 @@ function createApp(saved?: Preferences) {
       set("permissions", []);
       set("questions", []);
       set("elicitations", []);
+      set("planReviews", []);
       deltas.drop();
       set("streams", {});
       set("tasks", {});
@@ -1972,6 +1984,7 @@ function createApp(saved?: Preferences) {
                   permissions: state.permissions,
                   questions: state.questions,
                   elicitations: state.elicitations,
+                  planReviews: state.planReviews,
                   commands: Object.values(state.shellCommands).filter((command) => liveCommand(command.state)),
                 }
               : undefined,
@@ -2005,7 +2018,13 @@ function createApp(saved?: Preferences) {
           ? overview
           : undefined;
     if (!live) return;
-    const busy = !!(live.turns.length || live.permissions.length || live.questions.length || live.elicitations.length);
+    const busy = !!(
+      live.turns.length ||
+      live.permissions.length ||
+      live.questions.length ||
+      live.elicitations.length ||
+      live.planReviews.length
+    );
     if (busy === homeBusy) return;
     homeBusy = busy;
     void window.haarness.storage(HOME_BUSY, busy).catch(() => {});
@@ -2050,7 +2069,7 @@ function createApp(saved?: Preferences) {
           )
             ? "Needs approval"
             : live &&
-                [...live.questions, ...live.elicitations].some(
+                [...live.questions, ...live.elicitations, ...live.planReviews].some(
                   (item) => (item.rootThreadId ?? item.threadId) === thread.id,
                 )
               ? "Needs an answer"
@@ -2404,6 +2423,7 @@ function createApp(saved?: Preferences) {
         set("permissions", []);
         set("questions", []);
         set("elicitations", []);
+        set("planReviews", []);
       });
       // Read the project's tabs before its chats are listed: opening one
       // rewrites the record, and the chats can be chosen while catalogs load.
@@ -2496,7 +2516,9 @@ function createApp(saved?: Preferences) {
           state.questions[0]?.rootThreadId ??
           state.questions[0]?.threadId ??
           state.elicitations[0]?.rootThreadId ??
-          state.elicitations[0]?.threadId;
+          state.elicitations[0]?.threadId ??
+          state.planReviews[0]?.rootThreadId ??
+          state.planReviews[0]?.threadId;
         if (waiting) await choose(waiting);
       }
       if (!valid()) return false;

@@ -154,6 +154,7 @@ const source = (over: Partial<Record<keyof ActivitySource, unknown>> = {}) => {
     listPermissions: async () => [],
     listQuestions: async () => [],
     listElicitations: async () => [],
+    listPlanReviews: async () => [],
     listWorkflowRuns: async () => [],
     getThread: async (id: string) => threads[id],
     ...over,

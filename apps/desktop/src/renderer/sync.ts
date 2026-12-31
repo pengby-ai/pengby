@@ -2,6 +2,7 @@ import { taskKey, type TaskProgress } from "./agent-tasks";
 import { readLimit, type EngineLimit } from "./engines";
 import { laterCommand } from "./shell-commands";
 import { forgetElicitation } from "./elicitation";
+import { forgetPlan } from "./presentation";
 import type * as T from "@haarness/sdk";
 import { reconcile, type SetStoreFunction } from "solid-js/store";
 /** Auto's reviewer is deciding a request of this turn, since `at` (local time). */
@@ -30,6 +31,7 @@ export interface Live {
   permissions: T.PendingPermissionInfo[];
   questions: T.PendingQuestionInfo[];
   elicitations: T.PendingElicitationInfo[];
+  planReviews: T.PendingPlanReview[];
   streams: Record<string, { text: string; reasoning: string }>;
   items: T.Item[];
   selected: string;
@@ -311,5 +313,11 @@ export function reduceEvent<S extends Live>(
   if (event.type === "elicitation.resolved") {
     update("elicitations", (items) => items.filter((item) => item.id !== payload.id));
     forgetElicitation(String(payload.id));
+  }
+  if (event.type === "plan_review.requested" && payload.id && !state.planReviews.some((item) => item.id === payload.id))
+    update("planReviews", (items) => [...items, payload as unknown as T.PendingPlanReview]);
+  if (event.type === "plan_review.resolved") {
+    update("planReviews", (items) => items.filter((item) => item.id !== payload.id));
+    forgetPlan(String(payload.id));
   }
 }

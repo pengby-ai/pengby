@@ -11,6 +11,7 @@ function lists(overrides: Partial<Record<keyof ActivityClient, () => Promise<unk
     listPermissions: overrides.listPermissions ?? empty,
     listQuestions: overrides.listQuestions ?? empty,
     listElicitations: overrides.listElicitations ?? empty,
+    listPlanReviews: overrides.listPlanReviews ?? empty,
     listWorkflowRuns: overrides.listWorkflowRuns ?? empty,
   } as ActivityClient;
 }
@@ -37,6 +38,7 @@ test("a turn, an open terminal, a waiting approval, question or MCP request, or 
     lists({ listPermissions: () => Promise.resolve([{ id: "p" }]) }),
     lists({ listQuestions: () => Promise.resolve([{ id: "q" }]) }),
     lists({ listElicitations: () => Promise.resolve([{ id: "e" }]) }),
+    lists({ listPlanReviews: () => Promise.resolve([{ id: "p" }]) }),
     lists({ listWorkflowRuns: () => Promise.resolve([{ status: "running" }]) }),
     lists({ listWorkflowRuns: () => Promise.resolve([{ status: "paused" }]) }),
   ])
@@ -44,7 +46,7 @@ test("a turn, an open terminal, a waiting approval, question or MCP request, or 
 });
 
 test("a list too new for an older server holds nothing; any other failure counts as work", async () => {
-  assert.equal(await serverIdle(lists({ listPtys: refused(404), listElicitations: refused(404), listWorkflowRuns: refused(400) })), true);
+  assert.equal(await serverIdle(lists({ listPtys: refused(404), listElicitations: refused(404), listPlanReviews: refused(404), listWorkflowRuns: refused(400) })), true);
   assert.equal(await serverIdle(lists({ listQuestions: refused(500) })), false);
   assert.equal(await serverIdle(lists({ listPtys: () => Promise.reject(new Error("socket hang up")) })), false);
   // Every server lists its turns: not being able to is not knowing.

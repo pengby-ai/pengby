@@ -1,5 +1,6 @@
 import type { Item, Thread, UnrestoredFile } from "@haarness/sdk";
 import { plainMessage } from "./prompt-context";
+import { presentationMarkdown, presented } from "./presentation";
 import { spelledOutPlain, withoutEscapes } from "./display-text";
 import { t } from "./i18n";
 
@@ -88,6 +89,11 @@ function conversationText(item: Item, items: Item[]) {
           value.data.type === "tool_result" &&
           value.data.call_id === data.call_id,
       );
+      const shown =
+        data.name === "present"
+          ? presented(data.arguments, result?.data.type === "tool_result" ? result.data : undefined)
+          : undefined;
+      if (shown) return presentationMarkdown(shown);
       return [
         data.name,
         // With what would not show spelled out, so the preview cannot be

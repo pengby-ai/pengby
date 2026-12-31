@@ -438,9 +438,9 @@ input[type="number"] {
   width: 1em;
   height: 1em;
 }
-/* Interface direction follows the chosen language; source and terminals keep
-   their own left-to-right order in Arabic too. */
-html[dir="rtl"] :is(pre, code, .cm-editor, .xterm) {
+/* Interface direction follows the chosen language; source, formulas and
+   terminals keep their own left-to-right order in Arabic too. */
+html[dir="rtl"] :is(pre, code, .katex, .cm-editor, .xterm) {
   direction: ltr;
   unicode-bidi: isolate;
 }

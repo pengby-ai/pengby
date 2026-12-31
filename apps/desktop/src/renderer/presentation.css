@@ -1,0 +1,383 @@
+/*
+ * What an agent presents: the plan docked above the message box while it
+ * waits (.plan-review), the same plan as a row once it is decided on
+ * (.plan-record), and the report of finished work (.report-card).
+ */
+
+/* ------------------------------------------------------- a plan to decide on */
+.plan-review {
+  gap: var(--s3);
+}
+.plan-review .prompt-head {
+  margin-bottom: calc(-1 * var(--s2));
+}
+.plan-review-kind {
+  font-size: var(--ui-sm);
+}
+.plan-review-fold {
+  margin-inline-start: auto;
+}
+.plan-review-fold > svg {
+  transition: transform var(--fast) var(--ease);
+}
+.plan-review.folded .plan-review-fold > svg {
+  transform: rotate(180deg);
+}
+.plan-review-lead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s0);
+  padding-inline: var(--s1);
+  min-width: 0;
+}
+.plan-review-lead h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--title-sm);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--track-tight);
+  overflow-wrap: anywhere;
+}
+.plan-review-lead p {
+  margin: 0;
+  max-height: 6lh;
+  overflow: auto;
+  color: var(--muted);
+  font-size: var(--ui-lg);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+/* The plan scrolls inside the card between two hairlines, so the title above
+   it and the answers under it stay in view whatever its length. */
+.plan-review-body {
+  min-height: 0;
+  max-height: min(42vh, 440px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  margin-inline: calc(-1 * var(--s3));
+  padding: var(--s3) calc(var(--s3) + var(--s1));
+  border-block: 1px solid var(--hairline);
+}
+.plan-review-body[hidden] {
+  display: none;
+}
+.plan-review-body:focus {
+  outline: none;
+}
+:root:not([data-pointer-focus]) .plan-review-body:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+/* A plan's own headings sit under the card's title. */
+.plan-review-body .markdown,
+.plan-record-body .markdown,
+.report-details .markdown {
+  font-size: var(--ui-lg);
+  line-height: 1.6;
+}
+.plan-review-body .markdown > :first-child,
+.plan-record-body .markdown > :first-child,
+.report-details .markdown > :first-child {
+  margin-top: 0;
+}
+.plan-review-body .markdown > :last-child,
+.plan-record-body .markdown > :last-child,
+.report-details .markdown > :last-child {
+  margin-bottom: 0;
+}
+.plan-review-body .markdown :is(h1, h2, h3, h4),
+.plan-record-body .markdown :is(h1, h2, h3, h4),
+.report-details .markdown :is(h1, h2, h3, h4) {
+  font-size: var(--ui-lg);
+  line-height: var(--lh-ui);
+}
+/* Its word starts where the title does. */
+.plan-review-dismiss {
+  margin-inline: calc(-1 * var(--s1)) auto;
+}
+.plan-review .prompt-actions .ghost {
+  color: var(--muted);
+}
+.plan-review .prompt-actions .ghost:hover:not(:disabled) {
+  color: var(--text);
+}
+/* What to change takes the answers' place at their height, and grows as it is
+   written. */
+.plan-review-feedback {
+  align-items: flex-end;
+  flex-wrap: nowrap;
+}
+.plan-review-feedback textarea {
+  flex: 1;
+  min-width: 0;
+  field-sizing: content;
+  min-height: var(--control-sm);
+  max-height: 7lh;
+  resize: none;
+  padding: 3px var(--s2);
+  background: var(--page);
+  font-size: var(--ui);
+  line-height: 18px;
+}
+
+/* ------------------------------------------------------ a plan decided on */
+.plan-record > summary .tool-target {
+  flex: 0 1 auto;
+}
+.plan-outcome {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s0);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.plan-record[data-tone="approved"] .plan-outcome {
+  color: var(--green);
+}
+.plan-record[data-tone="changes"] .plan-outcome,
+.plan-record[data-tone="waiting"] .plan-outcome {
+  color: var(--accent);
+}
+.plan-record > summary .tool-chevron {
+  opacity: 1;
+}
+.plan-record-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding-block: var(--s2) var(--s3);
+}
+.plan-record-summary {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--ui-lg);
+  line-height: 1.55;
+}
+.plan-record-feedback {
+  margin: 0;
+  padding-inline-start: var(--s3);
+  border-inline-start: 2px solid var(--accent-edge);
+  color: var(--text);
+  font-size: var(--ui-lg);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------- a report of finished work */
+.report-card {
+  --tone: var(--green);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+  padding: var(--s4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+}
+.report-card[data-failing] {
+  --tone: var(--danger);
+}
+.report-card > header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  min-width: 0;
+}
+.report-card > header > div {
+  min-width: 0;
+}
+.report-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tone) 15%, transparent);
+  color: var(--tone);
+}
+.report-card h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--title-sm);
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: var(--track-tight);
+  overflow-wrap: anywhere;
+}
+.report-card header p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: var(--ui-lg);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+/* Words in another script keep their own order but line up with the card. */
+html[dir="rtl"] :is(.report-card header, .plan-review-lead, .plan-record-summary) {
+  text-align: right;
+}
+/* Everything under the headline starts where its text does. */
+.report-card > :not(header) {
+  margin-inline-start: calc(24px + var(--s3));
+}
+.report-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  margin-block: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.report-row > li {
+  min-width: 0;
+  max-width: 100%;
+}
+.report-check,
+.report-file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s0);
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0 var(--s2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--ui-sm);
+  font-weight: 400;
+  line-height: 1.2;
+}
+.report-check > svg,
+.report-file > svg {
+  flex: none;
+}
+.report-check > svg {
+  color: var(--muted);
+}
+.report-check[data-status="passed"] > svg {
+  color: var(--green);
+}
+.report-check[data-status="failed"] {
+  border-color: var(--danger-edge);
+  background: var(--danger-soft);
+}
+.report-check[data-status="failed"] > svg {
+  color: var(--danger);
+}
+.report-check[data-status="skipped"] {
+  color: var(--muted);
+}
+.report-check-words {
+  display: inline-flex;
+  gap: var(--s0);
+  min-width: 0;
+}
+.report-check-words > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.report-check-words > .report-check-detail {
+  max-width: 260px;
+  color: var(--muted);
+}
+.report-file {
+  border-radius: var(--r-sm);
+  background: var(--hover);
+  border-color: transparent;
+}
+.report-file > svg {
+  color: var(--faint);
+}
+.report-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+}
+.report-file > .tool-stat-add,
+.report-file > .tool-stat-remove {
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+  font-size: var(--ui-xs);
+  font-variant-numeric: tabular-nums;
+}
+button.report-file:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--selected);
+}
+.report-more {
+  color: var(--muted);
+}
+.report-details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s0);
+  min-height: 22px;
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.report-details > summary:hover {
+  color: var(--text);
+}
+.report-details > summary > svg {
+  color: var(--faint);
+  transition: transform var(--fast) var(--ease);
+}
+.report-details[open] > summary > svg {
+  transform: rotate(90deg);
+}
+:root[dir="rtl"] .report-details:not([open]) > summary > svg,
+:root[dir="rtl"] .report-next svg {
+  transform: scaleX(-1);
+}
+.report-details > .markdown {
+  padding-top: var(--s2);
+}
+.report-next {
+  padding-top: var(--s3);
+  border-top: 1px solid var(--hairline);
+}
+.report-next button {
+  max-width: 100%;
+  min-height: var(--control-sm);
+  padding: 0 var(--s2);
+  border-color: var(--hairline);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  font-weight: 400;
+  gap: var(--s1);
+}
+.report-next button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+}
+.report-next button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.report-next svg {
+  flex: none;
+  color: var(--faint);
+}
+@media (prefers-reduced-motion: reduce) {
+  .plan-review-fold > svg,
+  .report-details > summary > svg {
+    transition: none;
+  }
+}

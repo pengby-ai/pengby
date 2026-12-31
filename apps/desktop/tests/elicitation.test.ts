@@ -187,6 +187,7 @@ test("events add a request once and take it away with what was filled in", () =>
     permissions: [],
     questions: [],
     elicitations: [],
+    planReviews: [],
   });
   const event = (type: string, payload: unknown) =>
     reduceEvent(state, set, { type, threadId: "chat", payload } as unknown as T.EventEnvelope);

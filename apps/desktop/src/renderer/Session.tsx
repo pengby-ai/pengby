@@ -152,6 +152,10 @@ import type { FileContent } from "../shared";
 import { composing, isTextEntry } from "./text-entry";
 import { cardKeyboard } from "./card-keyboard";
 import { ElicitationDock } from "./ElicitationDock";
+import { PlanApprovalDock } from "./PlanApprovalDock";
+import { FreshContextDivider, PlanRecord } from "./PlanRecord";
+import { CompletionReportCard } from "./CompletionReportCard";
+import { freshContext, presented } from "./presentation";
 import { selection as chatSelection } from "./sidebar-selection";
 import { Markdown } from "./Markdown";
 import { createReplySelection } from "./reply-selection";
@@ -1747,6 +1751,17 @@ export function Session() {
           ) &&
           !toolResult(state.items, item)
         ) &&
+        // So is a plan that waits for a decision.
+        !(
+          item.data.type === "tool_call" &&
+          toolName(item.data.name) === "present" &&
+          state.planReviews.some(
+            (plan) =>
+              plan.threadId === item.threadId &&
+              (!plan.callId || plan.callId === (item.data as { call_id: string }).call_id),
+          ) &&
+          !toolResult(state.items, item)
+        ) &&
         (!("call_id" in item.data) ||
           !tasks().has(taskKey(item.turnId, item.data.call_id)) ||
           tasks().get(taskKey(item.turnId, item.data.call_id))?.item.id ===
@@ -2086,8 +2101,14 @@ export function Session() {
         item.threadId === state.selected ||
         item.rootThreadId === state.selected,
     );
+  const visiblePlans = () =>
+    state.planReviews.filter(
+      (item) =>
+        item.threadId === state.selected ||
+        item.rootThreadId === state.selected,
+    );
   const waiting = () =>
-    visiblePermissions().length + visibleQuestions().length + visibleElicitations().length;
+    visiblePermissions().length + visibleQuestions().length + visibleElicitations().length + visiblePlans().length;
   const pending = () => waiting() > 0;
   // An MCP server's form with the keyboard in it keeps its place until it is
   // answered or left: a card that slid in front of it would take what is
@@ -2115,6 +2136,12 @@ export function Session() {
       formHeld() || !(visiblePermissions().length + visibleQuestions().length)
         ? visibleElicitations()[0]
         : undefined,
+    undefined,
+    { equals: (a, b) => a?.id === b?.id },
+  );
+  // A plan comes last: what else waits is a step of work already under way.
+  const currentPlanReview = createMemo(
+    () => (waiting() === visiblePlans().length ? visiblePlans()[0] : undefined),
     undefined,
     { equals: (a, b) => a?.id === b?.id },
   );
@@ -2264,6 +2291,25 @@ export function Session() {
       draftSave = { key, text: held === undefined ? text : text.trim() ? held + "\n\n" + text : held };
       draftTimer = setTimeout(persistDraft, 500);
     }
+  }
+  /** The sequence of the last message a person wrote here. */
+  const lastPrompt = createMemo(
+    () =>
+      retainedItems(state.items, thread()).findLast(
+        (item) => item.data.type === "user_message" && !item.data.synthetic,
+      )?.sequence ?? 0,
+  );
+  /** Puts a report's next step in the message box, after what is there, to
+   * change or send. */
+  function takeSuggestion(text: string) {
+    const typed = draft().trimEnd();
+    change(typed ? typed + "\n\n" + text : text);
+    queueMicrotask(() => {
+      if (!composer || composer.disabled) return;
+      composer.focus({ preventScroll: true });
+      composer.setSelectionRange(composer.value.length, composer.value.length);
+      composer.scrollTop = composer.scrollHeight;
+    });
   }
   /** Where the message box's text is kept between launches. */
   function storedDraftKey() {
@@ -3253,6 +3299,11 @@ export function Session() {
                     commandLine={commandLine}
                     reply={reply(rows()[row.index])}
                     fork={() => app.run(() => fork(rows()[row.index]))}
+                    suggest={
+                      editable() && (rows()[row.index]?.sequence ?? 0) > lastPrompt()
+                        ? takeSuggestion
+                        : undefined
+                    }
                     edit={
                       rows()[row.index]?.id === stopToEdit() && !controls.disabled("undo")
                         ? () => app.run(controls.editStopped)
@@ -3392,6 +3443,9 @@ export function Session() {
                   />
                 )}
               </Show>
+              <Show when={currentPlanReview()} keyed>
+                {(review) => <PlanApprovalDock review={review} queued={waiting()} />}
+              </Show>
             </div>
           </Show>
           <span class="sr-only" role="status">
@@ -3415,14 +3469,15 @@ export function Session() {
               />
             )}
           </Show>
-          {/* One dock at a time: a waiting decision takes the plan's place and
-              the plan returns once the queue is empty. */}
-          <Show when={todos().length && !pending()}>
+          {/* One dock at a time: a waiting decision takes the checklist's
+              place, which returns once the queue is empty. A plan to decide on
+              keeps it in view, folded, since both say where the work stands. */}
+          <Show when={todos().length && (!pending() || currentPlanReview())}>
             <PlanDock
               id={plan()!.id}
               items={todos()}
               scope={(state.connection?.id ?? "") + ":" + state.selected}
-              running={!!active()}
+              running={!!active() && !pending()}
               onDismiss={() => {
                 const target = editable() ? composer : scrolling;
                 if (target?.isConnected) target.focus({ preventScroll: true });
@@ -3557,6 +3612,8 @@ export function Session() {
                       ? pickedElements() > 1
                         ? t("Ask about the selected elements…")
                         : t("Ask about the selected element…")
+                      : currentPlanReview()
+                        ? t("Decide on the plan above, or send a message…")
                       : currentQuestion() || currentElicitation()
                         ? // A question waits above: what is typed here is a
                           // message of its own, not the answer.
@@ -4104,6 +4161,9 @@ function Message(props: {
   /** For a reply: whether it is its turn's last text, which carries the
    * turn's footer, and the turn's whole reply, which Copy takes. */
   reply?: { last: boolean; text: string };
+  /** For the latest work of the chat: takes a report's next step into the
+   * message box. */
+  suggest?: (text: string) => void;
   /** For the safety stop that ended the latest turn, while Undo can take
    * that turn back: puts its message back in the composer to edit. */
   edit?: () => void;
@@ -4111,6 +4171,26 @@ function Message(props: {
   const app = useApp();
   const content = () => props.item?.data;
   const note = () => hookNote(content());
+  /** What a `present` call shows. Nothing for any other item, and for one that
+   * failed, whose row reads as any tool's does. */
+  const shown = createMemo(() => {
+    const data = content();
+    return data?.type === "tool_call" && toolName(data.name) === "present"
+      ? presented(data.arguments, props.result?.data.type === "tool_result" ? props.result.data : undefined)
+      : undefined;
+  });
+  const plan = () => {
+    const value = shown();
+    return value?.kind === "plan" ? value : undefined;
+  };
+  const report = () => {
+    const value = shown();
+    return value?.kind === "report" ? value : undefined;
+  };
+  const fresh = createMemo(() => {
+    const data = content();
+    return data?.type === "compaction" ? freshContext(data.summary) : undefined;
+  });
   const kind = () => {
     const type = content().type;
     return type === "user_message" && !note()
@@ -4120,6 +4200,8 @@ function Message(props: {
           app.state.preferences.thinking === "compact"
           ? "step"
           : "reasoning"
+        : report()
+          ? "report"
         : props.task || type === "tool_call" || type === "compaction"
           ? "step"
           : "assistant";
@@ -4297,6 +4379,23 @@ function Message(props: {
             <Markdown text={(content() as { text: string }).text} />
           </Match>
 
+          <Match when={plan()}>
+            {(plan) => (
+              <PlanRecord
+                id={props.item.id}
+                plan={plan()}
+                waiting={
+                  !props.result && app.state.turns.some((turn) => turn.id === props.item.turnId)
+                }
+              />
+            )}
+          </Match>
+          <Match when={report()}>
+            {(report) => (
+              <CompletionReportCard id={props.item.id} report={report()} suggest={props.suggest} />
+            )}
+          </Match>
+
           <Match when={content().type === "tool_call"}>
             {(() => {
               const tool = () =>
@@ -4420,6 +4519,9 @@ function Message(props: {
             </pre>
           </Match>
 
+          <Match when={fresh()}>
+            {(text) => <FreshContextDivider id={props.item.id} text={text()} />}
+          </Match>
           <Match when={content().type === "compaction"}>
             <details class="tool-call" data-status="done">
               <summary>

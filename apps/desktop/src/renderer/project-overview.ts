@@ -10,11 +10,13 @@ import type {
   PendingPermissionInfo,
   PendingQuestionInfo,
   PendingElicitationInfo,
+  PendingPlanReview,
   ShellCommandInfo,
 } from "@haarness/sdk";
 import type { Bridge, Connection } from "../shared";
 import { BACKGROUND_COMMANDS, liveCommand } from "./shell-commands";
 import { forgetElicitation, MCP_ELICITATION } from "./elicitation";
+import { forgetPlan, PLAN_REVIEWS } from "./presentation";
 
 interface Overview {
   threads: Thread[];
@@ -23,6 +25,8 @@ interface Overview {
   questions: PendingQuestionInfo[];
   /** What MCP servers ask the person for. */
   elicitations: PendingElicitationInfo[];
+  /** Plans that wait for a decision. */
+  planReviews: PendingPlanReview[];
   /** The agents' shell commands running in its chats. */
   commands: ShellCommandInfo[];
   /** The server answers for chats in Auto itself. */
@@ -42,7 +46,7 @@ export function createProjectOverview(input: {
   expanded: () => boolean;
   active: () => boolean;
   snapshot: () =>
-    | Pick<Overview, "threads" | "turns" | "permissions" | "questions" | "elicitations" | "commands">
+    | Pick<Overview, "threads" | "turns" | "permissions" | "questions" | "elicitations" | "planReviews" | "commands">
     | undefined;
   bridge: Bridge;
   connect: (id: string) => Promise<Connection | null>;
@@ -53,6 +57,7 @@ export function createProjectOverview(input: {
     permissions: [],
     questions: [],
     elicitations: [],
+    planReviews: [],
     commands: [],
     shared: false,
     loaded: false,
@@ -165,6 +170,13 @@ export function createProjectOverview(input: {
             const payload = value.payload as { id: string };
             set("elicitations", (items) => items.filter((item) => item.id !== payload.id));
             forgetElicitation(payload.id);
+          } else if (value.type === "plan_review.requested") {
+            const plan = value.payload as PendingPlanReview;
+            set("planReviews", (items) => [...items.filter((item) => item.id !== plan.id), plan]);
+          } else if (value.type === "plan_review.resolved") {
+            const payload = value.payload as { id: string };
+            set("planReviews", (items) => items.filter((item) => item.id !== payload.id));
+            forgetPlan(payload.id);
           } else if (value.type === "turn.started") {
             const turn = value.payload as Turn;
             set("turns", (turns) => [
@@ -188,7 +200,7 @@ export function createProjectOverview(input: {
           bridge: input.bridge,
           connect: input.connect,
           async snapshot(info) {
-            const [threads, turns, permissions, questions, commands, elicitations] = await Promise.all([
+            const [threads, turns, permissions, questions, commands, elicitations, planReviews] = await Promise.all([
               api<Thread[]>("listThreads", [{ archived: true }]),
               api<Turn[]>("activeTurns"),
               api<PendingPermissionInfo[]>("listPermissions"),
@@ -199,6 +211,7 @@ export function createProjectOverview(input: {
               info.capabilities.includes(MCP_ELICITATION)
                 ? api<PendingElicitationInfo[]>("listElicitations")
                 : [],
+              info.capabilities.includes(PLAN_REVIEWS) ? api<PendingPlanReview[]>("listPlanReviews") : [],
             ]);
             return () => {
               set("threads", reconcile(threads, { key: "id" }));
@@ -206,6 +219,7 @@ export function createProjectOverview(input: {
               set("permissions", permissions);
               set("questions", questions);
               set("elicitations", elicitations);
+              set("planReviews", planReviews);
               set("commands", commands);
               set("shared", info.capabilities.includes("approval-mode.v1"));
               set("live", true);

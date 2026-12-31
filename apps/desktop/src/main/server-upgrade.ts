@@ -29,7 +29,7 @@ export function upgradeCheckMs(env: NodeJS.ProcessEnv = process.env) {
 /** What a server's own lists say about its work. */
 export type ActivityClient = Pick<
   Pengby,
-  "activeTurns" | "listPtys" | "listPermissions" | "listQuestions" | "listElicitations" | "listWorkflowRuns"
+  "activeTurns" | "listPtys" | "listPermissions" | "listQuestions" | "listElicitations" | "listPlanReviews" | "listWorkflowRuns"
 >;
 
 /**
@@ -45,12 +45,13 @@ export async function serverIdle(client: ActivityClient) {
       throw error;
     });
   try {
-    const [turns, terminals, approvals, questions, elicitations, workflows] = await Promise.all([
+    const [turns, terminals, approvals, questions, elicitations, plans, workflows] = await Promise.all([
       client.activeTurns({ timeoutMs: 5_000 }),
       absent(client.listPtys({ timeoutMs: 5_000 })),
       absent(client.listPermissions({ timeoutMs: 5_000 })),
       absent(client.listQuestions({ timeoutMs: 5_000 })),
       absent(client.listElicitations({ timeoutMs: 5_000 })),
+      absent(client.listPlanReviews({ timeoutMs: 5_000 })),
       absent(client.listWorkflowRuns({ limit: 500 }, { timeoutMs: 5_000 })),
     ]);
     return (
@@ -59,6 +60,7 @@ export async function serverIdle(client: ActivityClient) {
       approvals.length === 0 &&
       questions.length === 0 &&
       elicitations.length === 0 &&
+      plans.length === 0 &&
       !workflows.some((run) => run.status === "running" || run.status === "paused")
     );
   } catch {
