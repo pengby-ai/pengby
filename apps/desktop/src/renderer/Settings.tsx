@@ -15,6 +15,7 @@ import { CompactionSettings } from "./CompactionSettings";
 import { PermissionSettings } from "./PermissionSettings";
 import { LanguageMemory } from "./LanguageMemory";
 import { openServerConnection } from "./ServerConnect";
+import { canRest, keepsRunning, noteResting, restingState, setKeepRunning } from "./mcp-rest";
 import { sshLabel, sshProblem, sshStatus } from "./ssh-state";
 import { ManagementPanel } from "./ManagementPanel";
 import { ProviderLabel } from "./ProviderIcon";
@@ -1934,6 +1935,7 @@ function Mcp(props: { cli: Cli }) {
     const servers = await app.api<T.McpServerInfo[]>("mcpServers");
     setRows(servers);
     noteMcpServers(connection(), servers);
+    noteResting(connection(), servers);
     if (!app.state.connection?.remote)
       await loadReadOnlyServers(
         connection(),
@@ -1991,6 +1993,17 @@ function Mcp(props: { cli: Cli }) {
               <h3 data-setting={"mcp:" + server.name}>{server.name}</h3>
               <Show when={fromSystem(server)}>
                 <SystemTag />
+              </Show>
+              <Show when={restingState(server)}>
+                {(state) => (
+                  <span
+                    class="mcp-process"
+                    data-state={server.process}
+                    title={server.process === "idle" ? t("Starts again with the next call") : undefined}
+                  >
+                    {t(state())}
+                  </span>
+                )}
               </Show>
               <span class="badge">{server.status}</span>
             </header>
@@ -2105,6 +2118,26 @@ function Mcp(props: { cli: Cli }) {
                 </Show>
               </Show>
             </div>
+            <Show when={!app.state.connection?.remote && canRest(server)}>
+              <label class="mcp-rest" classList={{ locked: readOnlyServer(connection(), server.name) }}>
+                <span>
+                  {t("Keep running when idle")}
+                  <small>{t("Normally local servers rest after 5 minutes of inactivity and restart on demand.")}</small>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label={t("Keep {name} running when idle", { name: server.name })}
+                  disabled={readOnlyServer(connection(), server.name)}
+                  title={readOnlyServer(connection(), server.name) ? t("Set outside your settings") : undefined}
+                  checked={keepsRunning(connection(), server)}
+                  onChange={(event) => {
+                    const on = event.currentTarget.checked;
+                    void app.run(() => setKeepRunning(connection(), server.name, on));
+                  }}
+                />
+              </label>
+            </Show>
           </div>
         )}
       </For>
