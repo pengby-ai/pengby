@@ -390,6 +390,8 @@ fn side_server_info(capabilities: Vec<String>) -> haarness_protocol::ServerInfo 
         git_branch: None,
         default_provider: None,
         default_model: None,
+        selected_provider: None,
+        selected_model: None,
         default_approval_mode: None,
         default_reasoning_effort: None,
         default_agent: None,
@@ -4106,6 +4108,8 @@ fn home_is_a_launch_masthead_settled_onto_the_composer() {
         git_branch: Some("main".into()),
         default_provider: None,
         default_model: None,
+        selected_provider: None,
+        selected_model: None,
         default_approval_mode: None,
         default_reasoning_effort: None,
         default_agent: None,
@@ -4402,6 +4406,8 @@ fn masthead_names_the_session_without_repeating_its_id() {
         git_branch: Some("main".into()),
         default_provider: None,
         default_model: None,
+        selected_provider: None,
+        selected_model: None,
         default_approval_mode: None,
         default_reasoning_effort: None,
         default_agent: None,
@@ -18604,9 +18610,22 @@ fn a_title_with_escape_sequences_draws_as_its_words() {
 /// makes of that chat and the request.
 async fn changing_server(
     threads: Vec<Thread>,
-    mut change: impl FnMut(&mut Thread, &serde_json::Value) + Send + 'static,
+    change: impl FnMut(&mut Thread, &serde_json::Value) + Send + 'static,
 ) -> crate::api::ApiClient {
+    recording_server(threads, change).await.0
+}
+
+/// [`changing_server`], and each request's first line with its body.
+async fn recording_server(
+    threads: Vec<Thread>,
+    mut change: impl FnMut(&mut Thread, &serde_json::Value) + Send + 'static,
+) -> (
+    crate::api::ApiClient,
+    std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
+) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = requests.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -18635,6 +18654,7 @@ async fn changing_server(
             let text = String::from_utf8_lossy(&request).into_owned();
             let line = text.lines().next().unwrap_or_default();
             let body = text.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+            seen.lock().unwrap().push((line.into(), body.into()));
             let reply = line
                 .strip_prefix("PATCH /v1/threads/")
                 .and_then(|rest| rest.split(' ').next())
@@ -18654,7 +18674,121 @@ async fn changing_server(
             let _ = socket.write_all(reply.as_bytes()).await;
         }
     });
-    crate::api::ApiClient::new(&format!("http://{address}"), "test-token").unwrap()
+    let client = crate::api::ApiClient::new(&format!("http://{address}"), "test-token").unwrap();
+    (client, requests)
+}
+
+/// A model picked here is kept by the server too, for the other clients of
+/// its computer; an older server, or a published chat, is not asked to.
+#[tokio::test]
+async fn a_picked_model_is_shared_with_a_server_that_keeps_it() {
+    for (capabilities, shared) in [
+        (
+            vec![haarness_protocol::SELECTED_MODEL_CAPABILITY.to_owned()],
+            1,
+        ),
+        (Vec::new(), 0),
+    ] {
+        let mut app = selector_fixture();
+        app.server_info = Some(side_server_info(capabilities));
+        let picked = app.filtered_models()[0].clone();
+        let (provider, model) = picked.split_once('/').unwrap();
+        let (client, requests) = recording_server(vec![app.thread.clone()], |thread, change| {
+            change["provider"]
+                .as_str()
+                .unwrap()
+                .clone_into(&mut thread.provider);
+            change["model"]
+                .as_str()
+                .unwrap()
+                .clone_into(&mut thread.model);
+        })
+        .await;
+        app.set_model(&picked, &client).await.unwrap();
+        assert_eq!(
+            (app.thread.provider.as_str(), app.thread.model.as_str()),
+            (provider, model)
+        );
+        // One the providers do not list is refused here, and shared nowhere.
+        app.set_model("openai/no-such-model", &client)
+            .await
+            .unwrap();
+        assert_eq!(app.sharing_model.is_some(), shared == 1);
+        if let Some(sharing) = app.sharing_model.take() {
+            sharing.await.unwrap();
+        }
+        let requests = requests.lock().unwrap();
+        let kept: Vec<serde_json::Value> = requests
+            .iter()
+            .filter(|(line, _)| line.starts_with("PUT /v1/preferences/model "))
+            .map(|(_, body)| serde_json::from_str(body).unwrap())
+            .collect();
+        assert_eq!(
+            kept,
+            vec![serde_json::json!({"provider": provider, "model": model}); shared]
+        );
+    }
+}
+
+/// A server that does not take the pick leaves the switch as it was made.
+#[tokio::test]
+async fn a_pick_the_server_cannot_keep_still_switches_the_model() {
+    let mut app = selector_fixture();
+    app.server_info = Some(side_server_info(vec![
+        haarness_protocol::SELECTED_MODEL_CAPABILITY.into(),
+    ]));
+    let client = crate::api::ApiClient::new("http://127.0.0.1:1", "test-token").unwrap();
+    let notice = app.notice.clone();
+    app.share_model(&client);
+    app.sharing_model.take().unwrap().await.unwrap();
+    assert_eq!(app.notice, notice);
+}
+
+/// A server that takes its time holds nothing up here, and of two quick picks
+/// the later one is told last.
+#[tokio::test]
+async fn picks_are_shared_in_their_order_without_waiting_for_the_server() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (told, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let mut released = Some(released);
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0; 4096];
+            while !request.ends_with(b"}") {
+                let read = socket.read(&mut chunk).await.unwrap();
+                assert_ne!(read, 0);
+                request.extend_from_slice(&chunk[..read]);
+            }
+            told.send(String::from_utf8(request).unwrap()).unwrap();
+            // The first answer comes only once both picks were made.
+            if let Some(released) = released.take() {
+                released.await.unwrap();
+            }
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+                .await;
+        }
+    });
+    let client = crate::api::ApiClient::new(&format!("http://{address}"), "test-token").unwrap();
+    let mut app = selector_fixture();
+    app.server_info = Some(side_server_info(vec![
+        haarness_protocol::SELECTED_MODEL_CAPABILITY.into(),
+    ]));
+    app.thread.model = "first".into();
+    app.share_model(&client);
+    assert!(heard.recv().await.unwrap().contains("first"));
+    app.thread.model = "second".into();
+    app.share_model(&client);
+    tokio::task::yield_now().await;
+    assert!(heard.try_recv().is_err(), "the second waits its turn");
+    release.send(()).unwrap();
+    assert!(heard.recv().await.unwrap().contains("second"));
+    app.sharing_model.take().unwrap().await.unwrap();
 }
 
 /// A server that renames chats as asked, and records which chat each rename
@@ -24076,6 +24210,8 @@ fn home_names_the_missing_provider_and_the_agent_mention() {
         git_branch: Some("main".into()),
         default_provider: None,
         default_model: None,
+        selected_provider: None,
+        selected_model: None,
         default_approval_mode: None,
         default_reasoning_effort: None,
         default_agent: None,
@@ -25965,6 +26101,8 @@ async fn the_band_cuts_a_notice_to_the_room_left_after_the_folder() {
         git_branch: Some("main".into()),
         default_provider: None,
         default_model: None,
+        selected_provider: None,
+        selected_model: None,
         default_approval_mode: None,
         default_reasoning_effort: None,
         default_agent: None,

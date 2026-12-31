@@ -19,6 +19,7 @@ mod input;
 mod management;
 mod mention;
 mod model_names;
+mod model_preference;
 mod present;
 pub mod process;
 mod pty;
@@ -54,6 +55,7 @@ pub use mention::*;
 pub use model_names::{
     model_display_id, model_display_name, provider_display_id, provider_storage_id,
 };
+pub use model_preference::*;
 pub use present::*;
 pub use pty::*;
 pub use pull_request::*;
@@ -1157,6 +1159,16 @@ pub struct ServerInfo {
     pub default_provider: Option<String>,
     #[serde(default)]
     pub default_model: Option<String>,
+    /// The model a new chat gets on this computer when nothing names one: the
+    /// configured default while a signed-in provider lists it, else the model
+    /// last picked in any client here, else the first one that can answer.
+    /// Unlike `default_provider` and `default_model` it is always one that is
+    /// listed now. Both are absent when no provider is signed in, and on
+    /// older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_model: Option<String>,
     /// The mode a new chat starts in when nothing chooses one for it
     /// (`defaults.approval_mode`), so a client can show it before the chat
     /// exists; absent on older servers, whose new chats start in Auto.
@@ -2197,6 +2209,8 @@ pub enum RefusalReason {
         DictationPolishResponse,
         PromptEnhanceRequest,
         PromptEnhanceResponse,
+        ModelPreference,
+        ModelPreferenceResponse,
         PtyId,
         PtyStatus,
         PtyInfo,

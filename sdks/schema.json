@@ -5425,6 +5425,38 @@
         ],
         "type": "object"
       },
+      "ModelPreference": {
+        "description": "A model of a provider, as `GET /v1/providers` lists them.",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model"
+        ],
+        "type": "object"
+      },
+      "ModelPreferenceResponse": {
+        "description": "The model kept on this computer; `preference` is null until one is picked.",
+        "properties": {
+          "preference": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModelPreference"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ModelPricing": {
         "description": "USD per million tokens.",
         "properties": {
@@ -8639,6 +8671,19 @@
           },
           "schemaVersion": {
             "type": "string"
+          },
+          "selectedModel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "selectedProvider": {
+            "description": "The model a new chat gets on this computer when nothing names one: the\nconfigured default while a signed-in provider lists it, else the model\nlast picked in any client here, else the first one that can answer.\nUnlike `default_provider` and `default_model` it is always one that is\nlisted now. Both are absent when no provider is signed in, and on\nolder servers.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "serverInstanceId": {
             "format": "uuid",

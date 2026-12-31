@@ -414,3 +414,118 @@ print(json.dumps({'type':'ended'}), flush=True)
   await expect(composer()).toHaveValue("");
   await expect(page.locator(".transcript")).not.toContainText("Send this as it is.");
 });
+
+test("Quick Entry and the side chat take dictation, Quick Entry takes files too, and a picked model reaches the server", async () => {
+  test.skip(!mac, "Native dictation uses macOS Speech");
+  await writeFile(
+    join(temporary, "voice"),
+    `#!/usr/bin/env python3
+import json, pathlib, sys
+print(json.dumps({'type':'started'}), flush=True)
+said = sys.stdin.readline().strip()
+if said == 'stop':
+    words = (pathlib.Path(__file__).parent / 'words').read_text()
+    print(json.dumps({'type':'transcript','text':words,'isFinal':True}), flush=True)
+print(json.dumps({'type':'ended'}), flush=True)
+`,
+  );
+  await chmod(join(temporary, "voice"), 0o755);
+  await launch();
+  const say = async (target: Page | ReturnType<Page["locator"]>, words: string) => {
+    await writeFile(join(temporary, "words"), words);
+    await target.getByRole("button", { name: "Start dictation", exact: true }).click();
+    await target.getByRole("button", { name: "Stop dictation", exact: true }).click();
+  };
+
+  await toggle();
+  const quick = await quickPage();
+  const box = quick.getByRole("textbox", { name: "Message", exact: true });
+  await expect(box).toBeFocused();
+  await say(quick, "look at this");
+  await expect(box).toHaveValue("look at this");
+  await expect(box).toBeFocused();
+  // A picture pasted into the box waits there, and can be taken out again.
+  const paste = () =>
+    box.evaluate((element) => {
+      const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+      const files = new DataTransfer();
+      files.items.add(
+        new File([Uint8Array.from(atob(png), (char) => char.charCodeAt(0))], "dot.png", { type: "image/png" }),
+      );
+      element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: files, bubbles: true, cancelable: true }));
+    });
+  await paste();
+  const file = quick.locator(".quick-entry-file");
+  await expect(file).toHaveText("dot.png");
+  await quick.getByRole("button", { name: "Remove dot.png", exact: true }).click();
+  await expect(file).toHaveCount(0);
+  await paste();
+  await expect(file).toHaveCount(1);
+  await shoot(quick, "quick-entry-files");
+  // Put away while it listens, it stops, and keeps the message.
+  await quick.getByRole("button", { name: "Start dictation", exact: true }).click();
+  await expect(quick.getByRole("button", { name: "Stop dictation", exact: true })).toBeVisible();
+  await quick.keyboard.press("Escape");
+  await expect.poll(async () => (await inspect()).open).toBe(false);
+  await toggle();
+  await expect(quick.getByRole("button", { name: "Start dictation", exact: true })).toBeVisible();
+  await expect(box).toHaveValue("look at this");
+  await expect(file).toHaveCount(1);
+  await box.press("Enter");
+  await expect(page.locator(".transcript")).toContainText("Echo: look at this", { timeout: 60_000 });
+  await expect(page.locator(".transcript .message.user img")).toHaveCount(1);
+  await expect(file).toHaveCount(0);
+
+  // The side chat has a microphone of its own; the shortcut goes to the box in use.
+  await composer().fill("/btw what is this?");
+  await page.keyboard.press("Enter");
+  const side = page.locator(".side-chat-panel");
+  const question = side.getByRole("textbox", { name: "Ask a side question", exact: true });
+  await expect(question).toBeFocused();
+  await say(side, "and why");
+  await expect(question).toHaveValue("and why");
+  await expect(composer()).toHaveValue("");
+  await writeFile(join(temporary, "words"), "so");
+  await page.keyboard.press("Meta+Shift+KeyM");
+  await expect(side.getByRole("button", { name: "Stop dictation", exact: true })).toBeVisible();
+  await shoot(page, "side-chat-listening");
+  await page.keyboard.press("Meta+Shift+KeyM");
+  await expect(question).toHaveValue("and why so");
+  await expect(composer()).toHaveValue("");
+  await composer().focus();
+  await page.keyboard.press("Meta+Shift+KeyM");
+  await page.keyboard.press("Meta+Shift+KeyM");
+  await expect(composer()).toHaveValue("so");
+  await expect(question).toHaveValue("and why so");
+  // Escape ends dictation first, in either box, and Settings end it as well.
+  for (const field of [composer(), question]) {
+    await field.focus();
+    await page.keyboard.press("Meta+Shift+KeyM");
+    const stop = page.getByRole("button", { name: "Stop dictation", exact: true });
+    await expect(stop).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(stop).toHaveCount(0);
+    await expect(field).toBeFocused();
+  }
+  await expect(composer()).toHaveValue("so");
+  await expect(question).toHaveValue("and why so");
+  await page.keyboard.press("Meta+Shift+KeyM");
+  await expect(side.getByRole("button", { name: "Stop dictation", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Stop dictation", exact: true, includeHidden: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(side.getByRole("button", { name: "Start dictation", exact: true })).toBeVisible();
+
+  // A model picked here is the one the server tells its other clients.
+  const connection = "local:" + projects[0];
+  const ask = (method: string) =>
+    page.evaluate(([id, name]) => window.haarness.api(id, name, []), [connection, method] as const) as Promise<
+      Record<string, unknown>
+    >;
+  expect((await ask("modelPreference")).preference).toBeNull();
+  await page.getByRole("combobox", { name: "Model", exact: true }).click();
+  await page.locator('[role="option"][data-value="echo/echo-1"]').click();
+  await expect.poll(async () => (await ask("modelPreference")).preference).not.toBeNull();
+  expect((await ask("modelPreference")).preference).toEqual({ provider: "echo", model: "echo-1" });
+  expect(await ask("info")).toMatchObject({ selectedProvider: "echo", selectedModel: "echo-1" });
+});

@@ -379,6 +379,8 @@ const quickEntry = createQuickEntryWindow({
     if (win) quickEntryMail.post(win.id, message);
   },
   openMain: () => void raiseWindow(),
+  attach: chooseAttachments,
+  voice,
   quitting: () => quitting,
   offscreen: setting("PENGBY_DESKTOP_TEST") === "1" && process.platform === "darwin",
 });
@@ -1024,7 +1026,7 @@ async function manageWorktree(owner: string, method: string, args: unknown[]) {
 }
 
 const apis = new Set(
-  `manageResource info analyticsStats analyticsInsights providers refreshProviders agents commands lspStatus formatterStatus toolCatalog updateLazyTools updateTool projects workspacesList createWorkspace workspaceRefs resolveWorkspaceRef getWorkspace workspaceBranch removeWorkspace openWorkspace resetWorkspace cleanupWorkspace listPtys createPty getPty updatePty deletePty workflows workflowSource startWorkflow listWorkflowRuns getWorkflowRun deleteWorkflowRun waitWorkflowRun cancelWorkflowRun pauseWorkflowRun resumeWorkflowRun skills loadSkill plugins pluginAction mcpServers configureMcp reconnectMcp disconnectMcp mcpTools callMcpTool mcpResources mcpResourceTemplates readMcpResource mcpPrompts getMcpPrompt listThreads createThread getThread updateThread exportSessionArchive forkThread listItems listTodos activeTurn interruptThreadTree listBackgroundTasks promoteBackgroundTasks pendingQuestion startTurn executeCommand listShellCommands backgroundShellCommands getShellCommand readShellCommandOutput stopShellCommand queueInput inputQueue changeInputQueue btw polishDictation compact getGoal setGoal getApprovalMode setApprovalMode getLoop setLoop threadUsage revertThread unrevertThread lastTurnDiff lastTurnReview vcsDiff searchFiles importSessionArchive activeTurns activeShellCommands getTurn interruptTurn waitTurn listPermissions replyPermission listQuestions replyQuestion listElicitations replyElicitation listPlanReviews replyPlanReview listTeams getTeam postTeamMessage stopTeam shutdownServer health openapi listProfiles uploadProfile getProfile deleteProfile downloadProfile listBrowserHosts listEngines addEngine updateEngine removeEngine probeEngine engineRegistry installEngine handoffThread promoteThread runnerStatus startRunner stopRunner runnerCatalog runnerModels pullRunnerModel removeRunnerModel unloadRunnerModel runnerDownloads cancelRunnerDownload setRunnerEngine runnerCluster vcsBranches vcsCheckout vcsPullRequest vcsPullRequests enhancePrompt listFollowups createFollowup updateFollowup deleteFollowup`.split(
+  `manageResource info analyticsStats analyticsInsights providers refreshProviders agents commands lspStatus formatterStatus toolCatalog updateLazyTools updateTool projects workspacesList createWorkspace workspaceRefs resolveWorkspaceRef getWorkspace workspaceBranch removeWorkspace openWorkspace resetWorkspace cleanupWorkspace listPtys createPty getPty updatePty deletePty workflows workflowSource startWorkflow listWorkflowRuns getWorkflowRun deleteWorkflowRun waitWorkflowRun cancelWorkflowRun pauseWorkflowRun resumeWorkflowRun skills loadSkill plugins pluginAction mcpServers configureMcp reconnectMcp disconnectMcp mcpTools callMcpTool mcpResources mcpResourceTemplates readMcpResource mcpPrompts getMcpPrompt listThreads createThread getThread updateThread exportSessionArchive forkThread listItems listTodos activeTurn interruptThreadTree listBackgroundTasks promoteBackgroundTasks pendingQuestion startTurn executeCommand listShellCommands backgroundShellCommands getShellCommand readShellCommandOutput stopShellCommand queueInput inputQueue changeInputQueue btw polishDictation modelPreference setModelPreference compact getGoal setGoal getApprovalMode setApprovalMode getLoop setLoop threadUsage revertThread unrevertThread lastTurnDiff lastTurnReview vcsDiff searchFiles importSessionArchive activeTurns activeShellCommands getTurn interruptTurn waitTurn listPermissions replyPermission listQuestions replyQuestion listElicitations replyElicitation listPlanReviews replyPlanReview listTeams getTeam postTeamMessage stopTeam shutdownServer health openapi listProfiles uploadProfile getProfile deleteProfile downloadProfile listBrowserHosts listEngines addEngine updateEngine removeEngine probeEngine engineRegistry installEngine handoffThread promoteThread runnerStatus startRunner stopRunner runnerCatalog runnerModels pullRunnerModel removeRunnerModel unloadRunnerModel runnerDownloads cancelRunnerDownload setRunnerEngine runnerCluster vcsBranches vcsCheckout vcsPullRequest vcsPullRequests enhancePrompt listFollowups createFollowup updateFollowup deleteFollowup`.split(
     " ",
   ),
 );
@@ -1049,6 +1051,45 @@ async function localPath(id: string, path: string) {
       throw new Error("Path escapes workspace");
   }
   return target;
+}
+/** Files for a message, picked in the system's dialog. */
+async function chooseAttachments(win: BrowserWindow) {
+  const result = await dialog.showOpenDialog(win, {
+    title: say("Attach files"),
+    properties: ["openFile", "multiSelections"],
+    filters: [
+      {
+        name: say("Media and documents"),
+        extensions: [
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "gif",
+          "heic",
+          "heif",
+          "bmp",
+          "tif",
+          "tiff",
+          "pdf",
+          "mp3",
+          "wav",
+          "mp4",
+          "webm",
+          "m4a",
+          "ogg",
+          "flac",
+          "mov",
+        ],
+      },
+    ],
+  });
+  if (result.canceled) return [];
+  const values = await attachments(result.filePaths);
+  return values.map((data, i) => ({
+    data,
+    name: basename(result.filePaths[i]),
+  }));
 }
 function installHandlers() {
   handle("voice", (win, action: unknown, id: unknown, locale: unknown) => {
@@ -2112,44 +2153,7 @@ function installHandlers() {
     });
     return result.canceled ? null : result.filePaths[0];
   });
-  handle("attachments", async (win) => {
-    const result = await dialog.showOpenDialog(win, {
-      title: say("Attach files"),
-      properties: ["openFile", "multiSelections"],
-      filters: [
-        {
-          name: say("Media and documents"),
-          extensions: [
-            "png",
-            "jpg",
-            "jpeg",
-            "webp",
-            "gif",
-            "heic",
-            "heif",
-            "bmp",
-            "tif",
-            "tiff",
-            "pdf",
-            "mp3",
-            "wav",
-            "mp4",
-            "webm",
-            "m4a",
-            "ogg",
-            "flac",
-            "mov",
-          ],
-        },
-      ],
-    });
-    if (result.canceled) return [];
-    const values = await attachments(result.filePaths);
-    return values.map((data, i) => ({
-      data,
-      name: basename(result.filePaths[i]),
-    }));
-  });
+  handle("attachments", chooseAttachments);
   // The composer's Attach menu opened: a token its Attach screenshots choice lists with.
   handle("screenshotMenu", (win) => screenshotIntents.menu(win.id));
   // The Screenshots dialog: the newest images of the screenshots folder, with
@@ -2648,8 +2652,18 @@ function createWindow(project?: string) {
     );
   });
   win.webContents.session.setPermissionRequestHandler(
-    (_web, permission, callback) =>
-      callback(permission === "clipboard-sanitized-write"),
+    (_web, permission, callback, details) =>
+      callback(
+        permission === "clipboard-sanitized-write" ||
+          // Dictation by the browser engine, where the system has no helper
+          // of ours: the microphone alone, and for Pengby's own page only.
+          (permission === "media" &&
+            process.platform !== "darwin" &&
+            details.isMainFrame &&
+            "mediaTypes" in details &&
+            !!details.mediaTypes?.length &&
+            details.mediaTypes.every((type) => type === "audio")),
+      ),
   );
   win.webContents.on("will-prevent-unload", (event) => {
     const choice = dialog.showMessageBoxSync(win, {

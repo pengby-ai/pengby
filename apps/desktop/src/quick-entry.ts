@@ -1,5 +1,5 @@
 import type { Attachment } from "./attachments";
-import type { Preferences, Recent, SavedServer } from "./shared";
+import type { Preferences, Recent, SavedServer, VoiceEvent } from "./shared";
 import { groupProjects, primaryLocation, projectKey, projectLocations, readProjectMeta } from "./projects";
 import { inOrder, orderedIds, readOrdering } from "./renderer/ordering";
 import { serverKey } from "./servers";
@@ -54,10 +54,13 @@ export interface QuickEntryMessage {
   texts?: { name: string; text: string }[];
 }
 
-/** `open`: about to be shown, answered with `ready`. `look`: settings changed. */
+/** `open`: about to be shown, answered with `ready`. `look`: settings changed.
+ * `hidden`: put away. `voice`: what dictation run `id` hears. */
 export type QuickEntryEvent =
   | { kind: "open"; view: QuickEntryView }
-  | { kind: "look"; look: QuickEntryLook };
+  | { kind: "look"; look: QuickEntryLook }
+  | { kind: "hidden" }
+  | { kind: "voice"; id: string; data: VoiceEvent };
 
 /** What Quick Entry's page can ask of the app, and nothing else. */
 export interface QuickEntryBridge {
@@ -67,6 +70,10 @@ export interface QuickEntryBridge {
   ready(height: number): Promise<void>;
   resize(height: number): Promise<void>;
   submit(message: QuickEntryMessage): Promise<void>;
+  /** Files picked in the system's dialog, over the page. */
+  attach(): Promise<Attachment[]>;
+  /** The system's dictation, where Pengby has a helper for it (macOS). */
+  voice(action: "start" | "stop" | "cancel", id: string, locale?: string): Promise<void>;
   dismiss(): Promise<void>;
   /** Shows Pengby's main window instead. */
   openMain(): Promise<void>;

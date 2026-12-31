@@ -5951,6 +5951,38 @@
         ],
         "type": "object"
       },
+      "ModelPreference": {
+        "description": "A model of a provider, as `GET /v1/providers` lists them.",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model"
+        ],
+        "type": "object"
+      },
+      "ModelPreferenceResponse": {
+        "description": "The model kept on this computer; `preference` is null until one is picked.",
+        "properties": {
+          "preference": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModelPreference"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ModelPricing": {
         "description": "USD per million tokens.",
         "properties": {
@@ -9209,6 +9241,19 @@
           },
           "schemaVersion": {
             "type": "string"
+          },
+          "selectedModel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "selectedProvider": {
+            "description": "The model a new chat gets on this computer when nothing names one: the\nconfigured default while a signed-in provider lists it, else the model\nlast picked in any client here, else the first one that can answer.\nUnlike `default_provider` and `default_model` it is always one that is\nlisted now. Both are absent when no provider is signed in, and on\nolder servers.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "serverInstanceId": {
             "format": "uuid",
@@ -14861,6 +14906,66 @@
                     "$ref": "#/components/schemas/PluginInfo"
                   },
                   "type": "array"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/preferences/model": {
+      "get": {
+        "operationId": "model_preference",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPreferenceResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "set_model_preference",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelPreference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPreferenceResponse"
                 }
               }
             },

@@ -48,7 +48,7 @@ import {
   remoteAliases,
   remoteCommand,
 } from "./remote-control";
-import { btwQuestion, openSideChat } from "./SideChat";
+import { btwQuestion, openSideChat, sideChatFocused } from "./SideChat";
 import { WorkStrip, askForGoal, askForLoop } from "./WorkStrip";
 import { goalOpen, loopCommand } from "./work-state";
 import { MAX_IMAGES } from "./side-chat";
@@ -117,7 +117,8 @@ import { Shimmer } from "./Shimmer";
 import { agentTasks, agentTaskStatus, taskKey, type AgentTask as Task } from "./agent-tasks";
 import { commandCheckpoints, commandLines, sentOutcome, type CommandCheckpoint } from "./shell-commands";
 import { backgroundCommands, commandsOffered } from "./background-work";
-import { createDictation } from "./dictation";
+import { createDictation, dictationSource, polishWords } from "./dictation";
+import { DictationButton, DictationError } from "./DictationControls";
 import type { QuickEntryMessage } from "../quick-entry";
 import { FolderPicker } from "./FolderPicker";
 import { PlanDock } from "./PlanDock";
@@ -896,20 +897,15 @@ export function Session() {
     owner,
     visible: () =>
       !!project() && state.panel === "chat" && !state.settings && editable() && !child(),
-    supported: () => state.platform === "darwin",
+    source: () => dictationSource(state.platform),
+    // With the keyboard in the side chat, it is for the box there.
+    shortcut: () => !sideChatFocused(),
     textarea: () => composer,
     read: draft,
     write: (text) => change(text, true),
     polish: async (text) => {
-      const connection = state.connection;
       const model = nativeModel();
-      if (!model || !connection?.info.capabilities.includes("dictation.polish.v1")) return;
-      const answer = await window.haarness.api<T.DictationPolishResponse>(
-        connection.id,
-        "polishDictation",
-        [{ text, provider: model.provider, model: model.model }],
-      );
-      return answer.polished ? answer.text : undefined;
+      return model && polishWords(state.connection, text, model);
     },
     composing: () => composingText,
   });
@@ -1552,7 +1548,7 @@ export function Session() {
           composer?.focus();
         },
       },
-      ...(state.platform === "darwin"
+      ...(voice.supported()
         ? [
             {
               key: "dictation",
@@ -2848,7 +2844,11 @@ export function Session() {
       putBack(text, [from], key, stored);
       persistDraft();
       for (const item of pastes) await app.addPromptContext(item, key);
-      if (files.length) await app.addAttachments(key, files);
+      if (files.length) {
+        await app.loadAttachmentDraft(key);
+        // Too many with those waiting there says so; the words are safe.
+        await app.addAttachments(key, files).catch(app.showError);
+      }
       await window.haarness.quickEntryTaken(id);
       app.notify(t("Your message is in a new chat, not sent yet."));
       return;
@@ -2881,8 +2881,11 @@ export function Session() {
           await window.haarness.storage(stored, value);
         }
       }
+      // With the files of a message that did not go there may be more than one
+      // message takes. All stay for the person to choose from; a failure to
+      // store them has been shown, and the context below still comes back.
       if (aside.attachments.length)
-        await app.setAttachmentDraft(key, (items) => [...aside.attachments, ...items]);
+        await app.setAttachmentDraft(key, (items) => [...aside.attachments, ...items], () => {}).catch(() => {});
       if (aside.context.length)
         await app.setPromptContext(key, [...aside.context, ...app.promptContext(key)]);
     }
@@ -2919,7 +2922,7 @@ export function Session() {
     }
     if (draftProject() === project)
       setChoice({ ...key, engine: "", ...(selected ? {} : { agent: agentForEngine(state.agents, selectedAgent(), "") }) });
-    await app.rememberModel(key);
+    await app.rememberModel(key, connection);
   }
   // Settings → Local models gives this chat one of its models.
   createEffect(() => {
@@ -3529,16 +3532,7 @@ export function Session() {
             )}
           </Kept>
           <Show when={editable()}>
-            <Show when={voice.error()}>
-              <div class="dictation-error" role="alert">
-                <span>{voice.error()}</span>
-                <Button
-                  icon="close"
-                  label={t("Dismiss dictation error")}
-                  onClick={voice.clearError}
-                />
-              </div>
-            </Show>
+            <DictationError voice={voice} />
             <Show when={state.commandNotes[commandNoteKey()]} keyed>
               {(note) => (
                 <div class="command-note">
@@ -3687,7 +3681,7 @@ export function Session() {
                   if (composingText) compositionEnded();
                 }}
                 onKeyDown={(event) => {
-                  if (event.isComposing || event.defaultPrevented || assist.key(event)) return;
+                  if (event.isComposing || event.defaultPrevented || (!voice.active() && assist.key(event))) return;
                   if (event.key === "Enter" && event.altKey && !event.shiftKey && state.connection?.info.capabilities.includes("input-queue.v1")) {
                     event.preventDefault();
                     if (!event.repeat) void app.run(() => send("queue"));
@@ -3723,6 +3717,13 @@ export function Session() {
                     }
                   }
                   if (agentKey(event)) return;
+                  // Esc while it listens ends dictation, and nothing else.
+                  if (event.key === "Escape" && voice.active()) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    voice.cancel();
+                    return;
+                  }
                   // Leaving a queued-message edit never stops the running work.
                   if (event.key === "Escape" && queue.editing()) {
                     event.preventDefault();
@@ -4033,45 +4034,8 @@ export function Session() {
                   </Show>
 
                   <EnhanceControls assist={assist} />
-                  <Show when={state.platform === "darwin" && !child()}>
-                    <Show when={voice.active() || voice.polishing()}>
-                      <span
-                        class="dictation-status"
-                        classList={{ polishing: !voice.active() }}
-                        role="status"
-                      >
-                        {voice.status() === "starting"
-                          ? t(voice.preparation())
-                          : voice.status() === "finishing"
-                            ? t("Finishing…")
-                            : voice.active()
-                              ? t("Listening…")
-                              : t("Polishing…")}
-                      </span>
-                    </Show>
-                    <button
-                      type="button"
-                      class="icon-button dictation-button"
-                      classList={{ recording: voice.active() }}
-                      aria-label={
-                        voice.active() ? t("Stop dictation") : t("Start dictation")
-                      }
-                      title={
-                        voice.active()
-                          ? t("Stop dictation")
-                          : `${t("Start dictation")} (${shortcutText("Mod+Shift+M", state.platform)})`
-                      }
-                      aria-pressed={voice.active()}
-                      disabled={
-                        !project() ||
-                        submitting() ||
-                        voice.status() === "finishing"
-                      }
-                      onPointerDown={(event) => event.preventDefault()}
-                      onClick={() => void voice.toggle()}
-                    >
-                      <Icon name="mic" size="lg" />
-                    </button>
+                  <Show when={!child()}>
+                    <DictationButton voice={voice} platform={state.platform} disabled={!project() || submitting()} />
                   </Show>
                   <button
                     class="send-button"

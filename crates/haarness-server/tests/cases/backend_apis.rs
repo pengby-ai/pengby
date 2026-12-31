@@ -92,6 +92,19 @@ pub(super) struct Server {
 impl Server {
     /// A server over a project whose `main` and `topic` differ in one file.
     pub(super) async fn start(trusted: bool, small_model: Option<&str>) -> Self {
+        Self::configured(
+            trusted,
+            RuntimeConfig {
+                default_provider: Some("scripted".into()),
+                default_model: Some("large".into()),
+                small_model: small_model.map(str::to_owned),
+                ..RuntimeConfig::default()
+            },
+        )
+        .await
+    }
+
+    async fn configured(trusted: bool, config: RuntimeConfig) -> Self {
         let root = std::env::temp_dir().join(format!("pengby-backend-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(root.join("project")).unwrap();
         let root = dunce::canonicalize(&root).unwrap();
@@ -126,13 +139,9 @@ impl Server {
             EventBus::new(256),
             folder.clone(),
             String::new(),
-            RuntimeConfig {
-                default_provider: Some("scripted".into()),
-                default_model: Some("large".into()),
-                small_model: small_model.map(str::to_owned),
-                ..RuntimeConfig::default()
-            },
+            config,
         ));
+        runtime.set_preferences_dir(root.join("config"));
         let handle = serve(
             TcpListener::bind("127.0.0.1:0").await.unwrap(),
             TOKEN,
@@ -625,4 +634,161 @@ async fn the_chats_model_steps_in_and_a_rewrite_that_lost_something_is_an_error(
         StatusCode::NOT_FOUND
     );
     assert!(server.models_asked().is_empty());
+}
+
+/// What `/info` says a new chat gets, as `provider/model`, and what the
+/// configuration alone says.
+async fn selected(server: &Server) -> (Option<String>, Option<String>) {
+    let info: ServerInfo = server.get("/info").await;
+    (
+        info.selected_provider
+            .zip(info.selected_model)
+            .map(|(provider, model)| format!("{provider}/{model}")),
+        info.default_model,
+    )
+}
+
+#[tokio::test]
+async fn the_picked_model_is_kept_for_every_client_and_told_with_the_info() {
+    let server = Server::configured(true, RuntimeConfig::default()).await;
+    let put = async |body: Value| {
+        let response = server
+            .request(Method::PUT, "/preferences/model")
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        (response.status(), response.json::<Value>().await.unwrap())
+    };
+    let info: ServerInfo = server.get("/info").await;
+    assert!(
+        info.capabilities
+            .iter()
+            .any(|known| known == haarness_protocol::SELECTED_MODEL_CAPABILITY)
+    );
+    // Nothing picked: the automatic choice, which is what a new chat gets.
+    let kept: Value = server.get("/preferences/model").await;
+    assert_eq!(kept, json!({"preference": null}));
+    assert_eq!(
+        selected(&server).await,
+        (Some("scripted/small".into()), None)
+    );
+    let thread: Thread = server
+        .request(Method::POST, "/threads")
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!((&*thread.provider, &*thread.model), ("scripted", "small"));
+
+    // A terminal UI from before picks were kept here tells its last one.
+    let config = server.root.join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("tui-state.toml"),
+        "model_recents = [\"gone/model\", \"scripted/large\"]\n",
+    )
+    .unwrap();
+    assert_eq!(
+        selected(&server).await,
+        (Some("scripted/large".into()), None)
+    );
+
+    // Refused as a bad request, and nothing kept.
+    for body in [
+        json!({"provider": "", "model": "small"}),
+        json!({"provider": "scripted", "model": "  "}),
+        json!({"provider": "scripted", "model": "sm\u{7}all"}),
+        json!({"provider": "scripted", "model": "x".repeat(4096)}),
+    ] {
+        let (status, answer) = put(body.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body} {answer}");
+    }
+    assert!(!config.join("selected-model.json").exists());
+
+    let picked = json!({"provider": "scripted", "model": "small"});
+    let (status, answer) = put(json!({"provider": " scripted ", "model": "small"})).await;
+    assert_eq!(
+        (status, &answer),
+        (StatusCode::OK, &json!({"preference": picked}))
+    );
+    let kept: Value = server.get("/preferences/model").await;
+    assert_eq!(kept, json!({"preference": picked}));
+    // The configured default stays what the configuration says: none.
+    assert_eq!(
+        selected(&server).await,
+        (Some("scripted/small".into()), None)
+    );
+
+    // A model no provider lists now is kept, and passed over until it is.
+    assert_eq!(
+        put(json!({"provider": "scripted", "model": "later"}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        selected(&server).await,
+        (Some("scripted/large".into()), None)
+    );
+}
+
+#[tokio::test]
+async fn a_configured_model_comes_before_a_picked_one() {
+    let server = Server::start(true, None).await;
+    let response = server
+        .request(Method::PUT, "/preferences/model")
+        .json(&json!({"provider": "scripted", "model": "small"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        selected(&server).await,
+        (Some("scripted/large".into()), Some("large".into()))
+    );
+}
+
+/// Someone a single chat was published to neither changes nor reads what the
+/// owner picked for every new chat.
+#[tokio::test]
+async fn a_published_chat_has_no_part_in_the_picked_model() {
+    let server = Server::configured(true, RuntimeConfig::default()).await;
+    let chat = server.chat("Shared").await;
+    for header in ["x-pengby-remote-thread", "x-haarness-remote-thread"] {
+        let guest = |method, path| {
+            server
+                .request(method, path)
+                .header(header, chat.id.to_string())
+        };
+        for request in [
+            guest(Method::GET, "/preferences/model"),
+            guest(Method::PUT, "/preferences/model")
+                .json(&json!({"provider": "scripted", "model": "large"})),
+        ] {
+            assert_eq!(
+                request.send().await.unwrap().status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        let info = guest(Method::GET, "/info").send().await.unwrap();
+        assert_eq!(info.status(), StatusCode::OK);
+        let info: Value = info.json().await.unwrap();
+        assert!(info.get("selectedProvider").is_none() && info.get("selectedModel").is_none());
+        assert!(!info["capabilities"].to_string().contains("selected-model"));
+    }
+    let kept: Value = server.get("/preferences/model").await;
+    assert_eq!(kept, json!({"preference": null}));
+    // Nor does anyone without the server's token.
+    let stranger = server
+        .client
+        .put(format!("{}/preferences/model", server.base))
+        .json(&json!({"provider": "scripted", "model": "large"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stranger.status(), StatusCode::UNAUTHORIZED);
 }

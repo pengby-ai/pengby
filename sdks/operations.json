@@ -1316,6 +1316,27 @@
     }
   },
   {
+    "name": "model_preference",
+    "method": "GET",
+    "path": "/v1/preferences/model",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/ModelPreferenceResponse"
+    }
+  },
+  {
+    "name": "set_model_preference",
+    "method": "PUT",
+    "path": "/v1/preferences/model",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/ModelPreferenceResponse"
+    },
+    "body": {
+      "$ref": "#/components/schemas/ModelPreference"
+    }
+  },
+  {
     "name": "import_session_archive",
     "method": "POST",
     "path": "/v1/session-archives/import",

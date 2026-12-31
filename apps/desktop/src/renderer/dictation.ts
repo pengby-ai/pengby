@@ -1,7 +1,9 @@
 import { createEffect, createSignal, onCleanup, on } from "solid-js";
-import type { VoiceEvent } from "../shared";
+import type { Connection, VoiceEvent } from "../shared";
+import type { DictationPolishResponse } from "@haarness/sdk";
 import { errorLine } from "./i18n";
 import { cancelled } from "./error-text";
+import { chooseDictation, nativeDictation, type DictationSource } from "./dictation-source";
 import { createPolish, type DictatedSpan, type PolishEdit } from "./dictation-polish";
 
 export function insertDictation(
@@ -24,10 +26,37 @@ export function insertDictation(
   };
 }
 
+const native = nativeDictation({
+  voice: (action, id, locale) => window.haarness.voice(action, id, locale),
+  listen: (receive) =>
+    window.haarness.onEvent((event) => {
+      if (event.kind === "voice") receive(event.id, event.data as VoiceEvent);
+    }),
+});
+/** What listens for the main window's message boxes on `platform`. */
+export const dictationSource = (platform: string) => chooseDictation(platform, native);
+
+/** Dictated words put right by a light model of `model`'s provider, or of
+ * the server's default one; nothing from a server that cannot. */
+export async function polishWords(
+  connection: Pick<Connection, "id" | "info"> | null | undefined,
+  text: string,
+  model?: { provider: string; model: string },
+) {
+  if (!connection?.info.capabilities.includes("dictation.polish.v1")) return;
+  const answer = await window.haarness.api<DictationPolishResponse>(connection.id, "polishDictation", [
+    { text, ...(model ? { provider: model.provider, model: model.model } : {}) },
+  ]);
+  return answer.polished ? answer.text : undefined;
+}
+
 export function createDictation(options: {
   owner: () => string;
   visible: () => boolean;
-  supported: () => boolean;
+  /** What listens; nothing where dictation is not to be had. */
+  source: () => DictationSource | undefined;
+  /** Whether the shortcut is this message box's, with another one on screen. */
+  shortcut?: () => boolean;
   textarea: () => HTMLTextAreaElement;
   read: () => string;
   write: (text: string) => void;
@@ -48,6 +77,7 @@ export function createDictation(options: {
         base: string;
         start: number;
         end: number;
+        source: DictationSource;
         heard?: DictatedSpan;
       }
     | undefined;
@@ -90,8 +120,7 @@ export function createDictation(options: {
     const previous = run;
     run = undefined;
     setStatus("idle");
-    if (previous)
-      void window.haarness.voice("cancel", previous.id).catch(() => {});
+    if (previous) void previous.source.cancel(previous.id).catch(() => {});
   }
   /** Stops listening, and leaves dictated words as they were heard. */
   function cancel() {
@@ -132,25 +161,29 @@ export function createDictation(options: {
       if (current.heard && options.read() === current.heard.text) void polish.begin(current.heard);
     }
   }
-  const unlisten = window.haarness.onEvent((event) => {
-    if (event.kind === "voice") receive(event.id, event.data as VoiceEvent);
-  });
+  createEffect(
+    on(options.source, (source) => {
+      if (source) onCleanup(source.listen(receive));
+    }),
+  );
   async function toggle() {
     if (active()) {
       if (!run) return;
       setStatus("finishing");
-      await window.haarness.voice("stop", run.id).catch((error) => {
+      await run.source.stop(run.id).catch((error) => {
         if (!cancelled(error)) setError(errorLine(error));
         cancel();
       });
       return;
     }
-    if (!options.supported() || !options.visible()) return;
+    const source = options.source();
+    if (!source || !options.visible()) return;
     polish.drop();
     const element = options.textarea();
     const current: NonNullable<typeof run> = {
       id: crypto.randomUUID(),
       owner: options.owner(),
+      source,
       base: options.read(),
       start: element.selectionStart,
       end: element.selectionEnd,
@@ -161,7 +194,7 @@ export function createDictation(options: {
     setStatus("starting");
     element.focus();
     try {
-      await window.haarness.voice("start", current.id, navigator.language);
+      await source.start(current.id, navigator.language);
     } catch (error) {
       if (run !== current) return;
       if (!cancelled(error)) setError(errorLine(error));
@@ -180,7 +213,8 @@ export function createDictation(options: {
   const shortcut = (event: KeyboardEvent) => {
     if (
       options.visible() &&
-      options.supported() &&
+      (options.shortcut?.() ?? true) &&
+      options.source() &&
       (event.metaKey || event.ctrlKey) &&
       event.shiftKey &&
       event.code === "KeyM"
@@ -192,10 +226,10 @@ export function createDictation(options: {
   document.addEventListener("keydown", shortcut);
   onCleanup(() => {
     cancel();
-    unlisten();
     document.removeEventListener("keydown", shortcut);
   });
   return {
+    supported: () => !!options.source(),
     status,
     preparation,
     active,

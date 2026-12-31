@@ -576,6 +576,12 @@ def scenario(mode):
             better = c("enhance_prompt", {"draft": "fix @fixture.txt", "threadId": tid})
             assert better["text"].startswith("Fix @fixture.txt"), better
             assert better["provider"] == "echo", better
+            # A picked model is kept for the host's other clients.
+            pick = {"provider": better["provider"], "model": better["model"]}
+            assert c("model_preference").get("preference") is None
+            assert c("set_model_preference", pick)["preference"] == pick
+            assert c("model_preference")["preference"] == pick
+            c("set_model_preference", {"provider": " ", "model": "x"}, error=400)
             assert "fixture.txt" in c("search_files", {"q": "fixture", "limit": 10})
             c("list_todos", tid)
             c("run_shell", tid, {"command": "printf SDK_SHELL_OK"})

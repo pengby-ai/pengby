@@ -1511,6 +1511,21 @@ impl ApiClient {
             .json()
             .await?)
     }
+    /// `PUT /v1/preferences/model`: keep `picked` as the model of the
+    /// server's computer. It gives up soon, as nothing here waits on it.
+    pub(crate) async fn set_model_preference(
+        &self,
+        picked: &haarness_protocol::ModelPreference,
+    ) -> Result<()> {
+        self.request(reqwest::Method::PUT, "/v1/preferences/model")
+            .timeout(Duration::from_secs(2))
+            .json(picked)
+            .sent()
+            .await?
+            .checked()
+            .await?;
+        Ok(())
+    }
     pub async fn fork_thread(&self, id: haarness_protocol::ThreadId) -> Result<Thread> {
         self.fork_thread_with(id, haarness_protocol::ForkThreadRequest::default())
             .await
@@ -3412,6 +3427,8 @@ mod tests {
             git_branch: None,
             default_provider: None,
             default_model: None,
+            selected_provider: None,
+            selected_model: None,
             default_approval_mode: None,
             default_reasoning_effort: None,
             default_agent: None,

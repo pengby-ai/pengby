@@ -19575,6 +19575,8 @@ request_timeout = 0
             git_branch: None,
             default_provider: None,
             default_model: None,
+            selected_provider: None,
+            selected_model: None,
             default_approval_mode: None,
             default_reasoning_effort: None,
             default_agent: None,

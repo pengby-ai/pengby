@@ -382,6 +382,7 @@
 .side-chat-composer textarea:focus {
   box-shadow: none;
 }
+.side-chat-composer .side-chat-dictation,
 .side-chat-composer .side-chat-attach {
   width: 28px;
   height: 28px;
@@ -393,6 +394,8 @@
   justify-content: center;
   color: var(--faint);
 }
+.side-chat-composer .side-chat-dictation:hover:not(:disabled),
+.side-chat-composer .side-chat-dictation.recording,
 .side-chat-composer .side-chat-attach:hover:not(:disabled),
 .side-chat-composer .side-chat-attach[aria-expanded="true"] {
   color: var(--text);
@@ -415,4 +418,17 @@
   background: transparent;
   color: var(--faint);
   opacity: 1;
+}
+/* What dictation is doing stands beside the microphone, or on a line of its
+   own where the panel is narrow. */
+.side-chat-composer .dictation-status {
+  align-self: center;
+  white-space: nowrap;
+}
+.side-chat-composer .side-chat-dictation.recording {
+  color: var(--primary);
+  background: var(--hover);
+}
+.side-chat-thread > .dictation-error {
+  margin: 0 var(--s3) var(--s1);
 }

@@ -169,6 +169,36 @@
   background: var(--hover);
   color: var(--faint);
 }
+.quick-entry .quick-entry-attach,
+.quick-entry .dictation-button {
+  flex: none;
+  justify-content: center;
+  width: calc(28 * var(--unit));
+  padding: 0;
+}
+.quick-entry .dictation-button.recording {
+  background: var(--hover);
+  color: var(--primary);
+}
+.quick-entry .dictation-status {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.quick-entry-problem,
+.quick-entry .dictation-error {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(8 * var(--unit));
+  margin: 0;
+  padding: 0 calc(20 * var(--unit)) calc(9 * var(--unit));
+  color: var(--danger);
+  font-size: var(--ui-sm);
+}
+.quick-entry .dictation-error span {
+  flex: 1;
+}
 .quick-entry-projects {
   flex: 0 1 auto;
   min-height: 0;

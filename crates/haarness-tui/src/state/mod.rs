@@ -1103,6 +1103,8 @@ pub struct App {
     /// Favorites and shortcuts changed here that `tui-state.toml` could not
     /// take yet (`preferences.rs`).
     pub(crate) unsaved: crate::preferences::Unsaved,
+    /// The last picked model on its way to the server (see `share_model`).
+    pub(crate) sharing_model: Option<tokio::task::JoinHandle<()>>,
     pub providers: Vec<ProviderInfo>,
     pub agents: Vec<AgentProfile>,
     pub agent_index: usize,
@@ -1679,6 +1681,7 @@ impl App {
             engines: crate::engines::Engines::default(),
             model_recents: crate::config::load_state().model_recents,
             unsaved: crate::preferences::Unsaved::default(),
+            sharing_model: None,
             theme: Theme::default(),
             theme_selected: false,
             terminal_background: false,
