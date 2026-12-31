@@ -31,6 +31,7 @@ mod ports;
 mod prefix_warmup;
 pub mod process_groups;
 pub mod process_tree;
+mod prompt_diagnostics;
 pub mod prompts;
 pub mod redact;
 mod request_ceilings;

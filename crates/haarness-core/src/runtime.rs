@@ -31,6 +31,7 @@ use tracing::{Instrument as _, error, info, instrument, warn};
 use crate::agents::custom_system_prompt_with_context;
 use crate::background::{BackgroundHandoff, BackgroundLedger, BackgroundProbe};
 use crate::elicitation::Elicitations;
+use crate::prompt_diagnostics::{CacheUse, ChatSize, CompactionTrigger, PromptDiagnostics};
 use crate::tool_catalog::{
     LOAD_TOOL_NAME, MAX_PROMOTED_TOOLS, already_available, find_deferred_tools, is_essential_tool,
     load_tool_result, select_tools,
@@ -3870,6 +3871,8 @@ pub struct AgentRuntime {
     /// Concurrent child agents' first requests for one prompt prefix: the
     /// first goes alone so the others can read the cache it writes.
     prefix_warmup: crate::prefix_warmup::PrefixWarmup,
+    /// What the log says of compactions and of prompt caches missed.
+    prompt_diagnostics: PromptDiagnostics,
     /// Why the server is shutting down, once it has begun to: from then on
     /// no turn starts (see [`AgentRuntime::interrupt_active_turns`]).
     stopping: Arc<Mutex<Option<String>>>,
@@ -4097,6 +4100,7 @@ impl AgentRuntime {
             run_ended: Arc::new(DashMap::new()),
             approval_modes,
             prefix_warmup: crate::prefix_warmup::PrefixWarmup::default(),
+            prompt_diagnostics: PromptDiagnostics::default(),
             stopping: Arc::new(Mutex::new(None)),
             run_stances: Arc::new(RunStances::default()),
         }
@@ -7046,6 +7050,7 @@ impl AgentRuntime {
         let request =
             self.complete_compaction_request(&items, request, Some(input_limit), &thread.model)?;
         let item = self.repository.compact(id, request, expected_tail).await?;
+        self.note_compaction(&thread, &items).await;
         drop(admission_guard);
         if let Some(hooks) = &self.components().hooks {
             let call = self.hook_call(&thread, None).await;
@@ -7078,6 +7083,23 @@ impl AgentRuntime {
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => Err(CoreError::Cancelled),
         }
+    }
+
+    /// Logs a compaction someone asked for, of a chat that held `before`.
+    async fn note_compaction(&self, thread: &Thread, before: &[Item]) {
+        // Only for the log: a chat that cannot be read again says so to
+        // whoever reads it next.
+        let Ok(after) = self.repository.list_items(thread.id, None).await else {
+            return;
+        };
+        self.prompt_diagnostics.compacted(
+            thread.id,
+            None,
+            CompactionTrigger::Manual,
+            (&thread.provider, &thread.model),
+            ChatSize::of(before, &thread.model),
+            ChatSize::of(&after, &thread.model),
+        );
     }
 
     /// End the summary being made for `id`'s compaction, if one is.
@@ -7187,6 +7209,7 @@ impl AgentRuntime {
                 summarized_revision.last().copied(),
             )
             .await?;
+        self.note_compaction(&thread, &items).await;
         self.events
             .publish("item.created", Some(id), None, Some(item.id), json!(item));
         self.events.publish(
@@ -10091,6 +10114,7 @@ impl AgentRuntime {
             reviews_running: std::sync::atomic::AtomicUsize::new(0),
             summary_stopped: AtomicBool::new(false),
             prefix_warmup: self.prefix_warmup.clone(),
+            prompt_diagnostics: self.prompt_diagnostics.clone(),
             stopping: self.stopping.clone(),
             run_stances: self.run_stances.clone(),
             unattended,
@@ -10654,6 +10678,7 @@ struct RunnerTask {
     /// not this turn (see [`RunnerTask::visible_error`]).
     summary_stopped: AtomicBool,
     prefix_warmup: crate::prefix_warmup::PrefixWarmup,
+    prompt_diagnostics: PromptDiagnostics,
     stopping: Arc<Mutex<Option<String>>>,
     run_stances: Arc<RunStances>,
     /// A turn nobody can answer: a schedule's run and the subagents and
@@ -13172,6 +13197,17 @@ impl RunnerTask {
             Some(item.id),
             json!(item),
         );
+        // Read again only for the log, which a failure to does not hold up.
+        if let Ok(after) = self.repository.list_items(self.thread.id, None).await {
+            self.prompt_diagnostics.compacted(
+                self.thread.id,
+                Some(self.turn.id),
+                CompactionTrigger::Overflow,
+                (provider.id(), model),
+                ChatSize::of(&current_items, model),
+                ChatSize::of(&after, model),
+            );
+        }
         drop(accepting);
         if let Some(hooks) = &self.hooks {
             let call = self.hook_call(None);
@@ -13682,6 +13718,14 @@ impl RunnerTask {
                             );
                             compacted = Some(item);
                             items = self.repository.list_items(self.thread.id, None).await?;
+                            self.prompt_diagnostics.compacted(
+                                self.thread.id,
+                                Some(self.turn.id),
+                                CompactionTrigger::Threshold,
+                                (provider_id, &model),
+                                ChatSize::of(&current_items, &model),
+                                ChatSize::of(&items, &model),
+                            );
                             compacted_at =
                                 Some(tokens::context(&items, Tokenizer::for_model(&model)).tokens);
                         } else {
@@ -13965,6 +14009,12 @@ impl RunnerTask {
                     provider_request.clone(),
                 );
                 let prompt_usage = prepared_usage(&provider_request);
+                let (prompt_prefix, _) = self.prompt_diagnostics.sending(
+                    self.thread.id,
+                    self.turn.id,
+                    provider_id,
+                    &provider_request,
+                );
                 let provider_span = tracing::info_span!(
                     "provider.request",
                     "otel.kind" = "client",
@@ -14575,6 +14625,20 @@ impl RunnerTask {
                 } else {
                     self.flush_assistant_segment(&mut text, &mut goal_turn_assistant_text)
                         .await?;
+                }
+                // What the provider counted itself: an estimate knows nothing
+                // of its cache.
+                if let Some((input, _, read, written)) = usage.filter(|_| blocked.is_none()) {
+                    self.prompt_diagnostics.answered(
+                        self.thread.id,
+                        self.turn.id,
+                        prompt_prefix,
+                        CacheUse {
+                            input,
+                            read,
+                            written,
+                        },
+                    );
                 }
                 // A reply that broke off is booked as a stopped one is.
                 let usage = if blocked.is_some() {
@@ -18276,6 +18340,7 @@ impl RunnerTask {
             reviews_running: std::sync::atomic::AtomicUsize::new(0),
             summary_stopped: AtomicBool::new(false),
             prefix_warmup: self.prefix_warmup.clone(),
+            prompt_diagnostics: self.prompt_diagnostics.clone(),
             stopping: self.stopping.clone(),
             run_stances: self.run_stances.clone(),
             unattended: self.unattended,
@@ -18628,6 +18693,7 @@ impl RunnerTask {
             run_ended: self.run_ended.clone(),
             approval_modes: self.approval_modes.clone(),
             prefix_warmup: self.prefix_warmup.clone(),
+            prompt_diagnostics: self.prompt_diagnostics.clone(),
             stopping: self.stopping.clone(),
             run_stances: self.run_stances.clone(),
         }
