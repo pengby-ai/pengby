@@ -288,6 +288,8 @@ test("keys translated through a variable are in the catalog", () => {
     "1 agent is working", "{count} agents are working",
     "Mark as unread", "Mark as read", "Rename…", "Archive",
     // Failures of modules that do not know the reader's language.
+    "This Claude Code chat was not found", "This Claude Code chat has no messages",
+    "This Claude Code chat is too large to import",
     "That app is not on this computer any more.", "The app could not be started.",
     // Custom definition removal, from `assetCopy`.
     "Remove this custom agent from this project?", "Remove this custom agent from all projects?",

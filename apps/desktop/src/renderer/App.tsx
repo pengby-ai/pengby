@@ -133,6 +133,7 @@ const TerminalPanel = lazy(() =>
   import("./Terminal").then((module) => ({ default: module.TerminalPanel })),
 );
 const WorkflowRuns = lazy(() => import("./WorkflowRuns").then((module) => ({default: module.WorkflowRuns})));
+const ClaudeImport = lazy(() => import("./ClaudeImport").then((module) => ({default: module.ClaudeImport})));
 const ExportChat = lazy(() => import("./ExportChat").then((module) => ({default: module.ExportChat})));
 const MemoryDialog = lazy(() => import("./MemoryDialog").then((module) => ({default: module.MemoryDialog})));
 const Settings = lazy(() =>
@@ -1133,14 +1134,17 @@ export function App() {
         keywords: "restore history",
         icon: "download",
         disabled: !connected,
-        action: async () => {
-          const archive = await window.haarness.openArchive();
-          if (archive) {
-            await app.api("importSessionArchive", { archive });
-            await app.refresh();
-            app.notify(t("Chat archive imported"));
-          }
-        },
+        action: importArchive,
+      },
+      {
+        key: "import-claude",
+        group: "Commands",
+        name: t("Import from Claude Code…"),
+        detail: t("Go on with one of its chats here"),
+        keywords: "claude code transcript history resume continue migrate session",
+        icon: "download",
+        disabled: !connected,
+        action: () => set("importing", true),
       },
       // A support tool: listed after the everyday commands.
       {key:"export-logs",group:"Commands",name:t("Export logs…"),keywords:"logs diagnostics zip support bug report share",icon:"download",action:()=>void app.run(exportLogs)},
@@ -1261,6 +1265,13 @@ export function App() {
       );
     return actions;
   });
+  async function importArchive() {
+    const archive = await window.haarness.openArchive();
+    if (!archive) return;
+    await app.api("importSessionArchive", { archive });
+    await app.refresh();
+    app.notify(t("Chat archive imported"));
+  }
   function dispatch(value: unknown) {
     if (typeof value === "object" && value) {
       const input = value as { action: string; url: string };
@@ -1603,6 +1614,18 @@ export function App() {
                         label: t("In one list"),
                         checked: sidebarLayout() === "flat",
                         run: () => setSidebarLayout("flat"),
+                      },
+                      {
+                        divider: true,
+                        heading: t("Import"),
+                        label: t("Claude Code chat…"),
+                        disabled: !state.connection,
+                        run: () => set("importing", true),
+                      },
+                      {
+                        label: t("Chat archive…"),
+                        disabled: !state.connection,
+                        run: () => void app.run(importArchive),
                       },
                     ]}
                   />
@@ -2050,6 +2073,9 @@ export function App() {
       </Show>
       <Show when={state.connection && state.exporting} keyed>
         {(chat) => <ExportChat chat={chat} close={() => set("exporting", null)} />}
+      </Show>
+      <Show when={state.connection && state.importing}>
+        <ClaudeImport close={() => set("importing", false)} />
       </Show>
       <Show when={state.connection && state.connect}>
         {(options) => (

@@ -130,6 +130,7 @@ import { badgeCount, createKeepAwake, createQuitGuard } from "./work-signals";
 import { createTray } from "./tray";
 import { atWork } from "../tray-panel";
 import { createExternalApps } from "./external-apps";
+import { createClaudeImport } from "./claude-import";
 import { onceReply } from "../renderer/engine-approval";
 import { sessionKey } from "../projects";
 import { contextMenuItems, systemSpellings, terminalMenuItems } from "./context-menu";
@@ -461,6 +462,7 @@ if (testSignals)
     haarnessWork: { activity, tray, signals: testSignals, badge: () => badge, awake: () => keepAwake.holding },
   });
 const externalApps = createExternalApps();
+const claudeImport = createClaudeImport();
 const notificationReady = new Set<number>();
 const notificationPending = new Map<number, NotificationTarget>();
 const notifications = createNotifications({
@@ -2100,6 +2102,43 @@ function installHandlers() {
     if ((await stat(path)).size > 64 * 1024 * 1024)
       throw new Error("Archive exceeds 64 MiB");
     return JSON.parse(await readFile(path, "utf8"));
+  });
+  handle("claudeChats", async (_, raw: unknown) => {
+    const view = connection(z.string().max(4096).parse(raw)).view;
+    // The project's folder and its worktrees, on this computer.
+    const own = view.remote
+      ? []
+      : [view, ...data().recent.filter((item) => !item.remote && !!item.project && item.project.id === view.project?.id)].flatMap(
+          (item) => [item.workspace, ...(item.project ? [item.project.root] : [])],
+        );
+    const folders = new Set([...own, ...(await Promise.all(own.map((path) => realpath(path).catch(() => path))))]);
+    return claudeImport.list((folder) => [...folders].some((path) => folder === path || folder.startsWith(path + sep)));
+  });
+  handle("importClaudeChat", async (_, raw: unknown, chat: unknown) => {
+    const { client, view } = connection(z.string().max(4096).parse(raw));
+    const id = z.string().max(100).parse(chat);
+    const archive = await worded(
+      claudeImport.read(id, {
+        agent: view.info.defaultAgent || "build",
+        provider: view.info.defaultProvider || undefined,
+        model: view.info.defaultModel || undefined,
+      }),
+    );
+    const thread = archive.rootThreadId;
+    const before = await client.getThread(thread).then(
+      () => client.listItems(thread).then((items) => items.length),
+      () => undefined,
+    );
+    try {
+      await client.importSessionArchive({ archive });
+    } catch (error) {
+      // It went on in Pengby since, so what is new in Claude Code has no
+      // place in it: the chat stays as it is.
+      if (before === undefined || (error as { status?: unknown }).status !== 409) throw error;
+      return { thread, change: "none" };
+    }
+    if (before === undefined) return { thread, change: "new" };
+    return { thread, change: (await client.listItems(thread)).length > before ? "more" : "none" };
   });
   handle("newWindow", (_, project: unknown) => {
     const id = z.string().min(1).max(4096).parse(project);

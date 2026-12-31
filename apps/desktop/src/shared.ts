@@ -371,6 +371,20 @@ export interface ExternalApp {
   name: string;
   kind: "editor" | "terminal";
 }
+/** A chat Claude Code keeps on this computer. */
+export interface ClaudeChat {
+  id: string;
+  /** The chat it is, or would be, in Pengby. */
+  thread: string;
+  title: string;
+  /** The folder it worked in, and that folder's name. */
+  folder: string;
+  project: string;
+  branch?: string;
+  updatedAt: string;
+  /** Whether that folder is part of the project asked from. */
+  here: boolean;
+}
 export interface DirectoryListing {
   path: string;
   parent: string | null;
@@ -437,6 +451,10 @@ export interface Bridge {
   /** The right-click under way is on words of a finished reply, so the menu
    * about to open offers a comment; choosing it comes as `reply-comment`. */
   replySelection(): Promise<void>;
+  /** The chats Claude Code keeps on this computer, the latest first. */
+  claudeChats(connection: string): Promise<ClaudeChat[]>;
+  /** Brings one of them into the project: made, added to, or there already as it is. */
+  importClaudeChat(connection: string, chat: string): Promise<{ thread: string; change: "new" | "more" | "none" }>;
   windowAction(action: string): Promise<void>;
   /** Opens a new window on the saved project `project`. */
   newWindow(project: string): Promise<void>;

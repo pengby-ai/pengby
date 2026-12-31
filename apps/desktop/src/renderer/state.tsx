@@ -266,6 +266,8 @@ interface State extends Live {
   workflows: { run?: string; start?: string } | null;
   /** The chat being exported. */
   exporting: { id: string; title: string } | null;
+  /** The chats of Claude Code are listed, to bring one over. */
+  importing: boolean;
   connectionStatus: string;
   drafts: Record<string, string>;
   catalogVersion: number;
@@ -349,6 +351,7 @@ function createApp(saved?: Preferences) {
     commandNotes: {},
     workflows: null,
     exporting: null,
+    importing: false,
     connectionStatus: "",
     drafts: {},
     catalogVersion: 0,
@@ -2598,6 +2601,7 @@ function createApp(saved?: Preferences) {
       set("remoteProjectRequest", null);
       set("workflows", null);
       set("exporting", null);
+      set("importing", false);
     });
   }
   /** What a new chat's draft in a saved location is kept under. */

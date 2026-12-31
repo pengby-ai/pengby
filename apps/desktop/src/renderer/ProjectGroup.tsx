@@ -294,6 +294,14 @@ function ProjectGroup(props: {
                   app.startChat(primaryLocation(props.project).id),
                 ),
             },
+            {
+              label: t("Import from Claude Code…"),
+              icon: "download",
+              run: () =>
+                void app.run(async () => {
+                  if (await app.activateProject(primaryLocation(props.project).id)) app.set("importing", true);
+                }),
+            },
             ...(props.project.git && !props.project.remote
               ? [
                   {
