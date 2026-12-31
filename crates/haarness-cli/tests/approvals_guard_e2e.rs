@@ -1,10 +1,10 @@
 //! Only a person lets agents do more without asking. An agent's command (with the chat's variable cleared) cannot
 //! start a `--yolo` run, put a chat in a higher approval mode with `--approvals`, raise one through the server, start a
 //! turn that approves its own requests, or start a server that approves everything; it can still lower a chat's mode.
-//! Nor can it, or a program it leaves running, allow a waiting request, answer a question or an MCP server, or open a
-//! terminal. The person's own client and terminal do all of that as before, and so do programs the person runs in a
-//! terminal the server opened, as in Desktop's terminal panel; a scheduled run's turn still approves its own requests,
-//! also when `pengby schedule run` starts it.
+//! Nor can it, or a program it leaves running, allow a waiting request, answer a question or an MCP server, decide on a
+//! plan, or open a terminal. The person's own client and terminal do all of that as before, and so do programs the
+//! person runs in a terminal the server opened, as in Desktop's terminal panel; a scheduled run's turn still approves
+//! its own requests, also when `pengby schedule run` starts it.
 #![cfg(target_os = "macos")]
 
 use serde_json::{Value, json};
@@ -266,7 +266,7 @@ impl Fixture {
             .to_owned()
     }
 
-    /// The ids of what waits for a person in `chat`: its requests, its questions, or what MCP servers ask in it.
+    /// The ids of what waits for a person in `chat`: its requests, questions and plans, or what MCP servers ask in it.
     fn waiting(&self, kind: &str, chat: &str) -> Vec<String> {
         let key = match kind {
             "permissions" => "permissionId",
@@ -664,6 +664,69 @@ fn what_an_mcp_server_asks_is_answered_by_the_person_and_by_no_agent() {
     );
     let log = fixture.read("asks.log");
     assert!(log.contains(r#"answer {"action": "cancel"}"#), "{log}");
+}
+
+#[test]
+fn a_plan_is_decided_by_the_person_and_by_no_agent() {
+    let fixture = Fixture::new();
+    let plan = json!({
+        "kind": "plan", "title": "Move the parser", "summary": "It gets a crate of its own.",
+        "body": "1. Move it.\n2. Test it.",
+    });
+    let chat = fixture.chat("Planning");
+    let turn = fixture.start(&chat, &format!("!tool present {plan}"));
+    until("the plan", || {
+        !fixture.waiting("plan-reviews", &chat).is_empty()
+    });
+    let asked = fixture.waiting("plan-reviews", &chat).remove(0);
+    let agent = fixture.chat("Agent");
+    let answers = ["approve", "approve_clear", "dismiss"].map(|action| {
+        fixture.curl_line(
+            "POST",
+            &format!("/plan-reviews/{asked}"),
+            &json!({"action": action}),
+            &format!("{action}.json"),
+        )
+    });
+    std::fs::write(fixture.workspace.join("out/answers.sh"), answers.concat()).unwrap();
+    fixture.agent_runs(&agent, "sh out/answers.sh");
+    for name in ["approve.json", "approve_clear.json", "dismiss.json"] {
+        let answer = fixture.read(name);
+        assert!(
+            answer.contains(haarness_core::PLAN_ANSWER_REFUSAL),
+            "{name}: {answer}"
+        );
+    }
+    assert_eq!(
+        fixture.waiting("plan-reviews", &chat),
+        std::slice::from_ref(&asked)
+    );
+    assert_eq!(fixture.turn_status(&turn), "running");
+
+    // The person's own client.
+    let answer = fixture.api(
+        "POST",
+        &format!("/plan-reviews/{asked}"),
+        Some(&json!({"action": "approve"})),
+    );
+    assert_eq!(answer, Value::Null);
+    until("the approved turn", || {
+        fixture.turn_status(&turn) == "completed"
+    });
+
+    // With nobody to show a plan to, `pengby run` offers no such tool and
+    // waits for nothing.
+    let run = fixture
+        .haarness()
+        .args(["run", &format!("!tool present {plan}")])
+        .output()
+        .expect("run haarness");
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(fixture.api("GET", "/plan-reviews", None), json!([]));
 }
 
 /// The workspace id the host gateway knows this fixture's project by.

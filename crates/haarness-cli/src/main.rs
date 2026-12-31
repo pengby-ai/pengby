@@ -2232,7 +2232,7 @@ async fn cli_main() -> Result<()> {
             auth_command(&paths, &workspace, project_config, command).await
         }
         Some(Command::Mcp { command }) => {
-            mcp_command(&paths, &workspace, project_config, command).await
+            Box::pin(mcp_command(&paths, &workspace, project_config, command)).await
         }
         Some(Command::Sessions { command }) => {
             session_command(&paths, &workspace, project_config, command).await
@@ -7319,8 +7319,13 @@ async fn run_command(
                             .ultracode
                             .then(|| "ultracode".into())
                             .or(args.variant),
-                        // Plain text output shows no file previews.
-                        tools: Some(HashMap::from([("preview".into(), false)])),
+                        // Plain text output shows no file previews, and
+                        // nobody is there to decide on a plan: the answer is
+                        // what the run prints.
+                        tools: Some(HashMap::from([
+                            ("preview".into(), false),
+                            (haarness_protocol::PRESENT_TOOL.into(), false),
+                        ])),
                         command: args
                             .command
                             .map(|command| command.trim_start_matches('/').to_owned()),
@@ -9252,7 +9257,38 @@ async fn resolve_noninteractive_questions_client(
         ));
         dismiss_elicitation(client, &request.id).await?;
     }
+    // The run's own turn has no tool to present one with; a turn that follows
+    // it in the chat, as a goal's do, may.
+    for plan in client
+        .pending_plan_reviews()
+        .await?
+        .into_iter()
+        .filter(|plan| {
+            plan.thread_id == root_thread_id || plan.root_thread_id == Some(root_thread_id)
+        })
+    {
+        watch.notice(
+            "The agent presented a plan that nobody can decide on in this run; it was put away.",
+        );
+        dismiss_plan(client, &plan.id).await?;
+    }
     Ok(())
+}
+
+/// Put a plan away unanswered. One decided on since the listing is settled.
+async fn dismiss_plan(client: &haarness_tui::api::ApiClient, id: &str) -> Result<()> {
+    match client
+        .reply_plan_review(id, &haarness_protocol::PlanReviewReply::Dismiss)
+        .await
+    {
+        Err(error)
+            if haarness_tui::api::refusal_status(&error)
+                == Some(reqwest::StatusCode::NOT_FOUND) =>
+        {
+            Ok(())
+        }
+        other => other,
+    }
 }
 
 async fn wait_for_turn_client(
@@ -15708,9 +15744,9 @@ async fn discover_workspace_server(
 }
 
 /// What stopping a project's server would end or leave unanswered: its turns,
-/// the terminals open in it, the approvals, questions and MCP servers waiting on
-/// someone, and its running or paused workflows. Desktop's worktree reset and removal
-/// refuse on the same list.
+/// the terminals open in it, the approvals, questions, MCP servers and plans
+/// waiting on someone, and its running or paused workflows. Desktop's worktree
+/// reset and removal refuse on the same list.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct ServerActivity {
     turns: usize,
@@ -15719,6 +15755,7 @@ pub(crate) struct ServerActivity {
     approvals: usize,
     questions: usize,
     elicitations: usize,
+    plans: usize,
     workflows: usize,
 }
 
@@ -15778,6 +15815,13 @@ impl std::fmt::Display for ServerActivity {
                 "MCP servers waiting for input",
             ));
         }
+        if self.plans > 0 {
+            parts.push(count(
+                self.plans,
+                "plan waiting for a decision",
+                "plans waiting for a decision",
+            ));
+        }
         if self.workflows > 0 {
             parts.push(count(
                 self.workflows,
@@ -15808,12 +15852,13 @@ pub(crate) async fn server_activity(
             other => other,
         }
     }
-    let (turns, terminals, approvals, questions, elicitations, workflows) = tokio::try_join!(
+    let (turns, terminals, approvals, questions, elicitations, plans, workflows) = tokio::try_join!(
         client.active_turns(),
         async { absent(client.ptys().await) },
         async { absent(client.pending_permissions().await) },
         async { absent(client.pending_questions().await) },
         client.pending_elicitations(),
+        client.pending_plan_reviews(),
         async { absent(client.workflow_runs(500).await) },
     )?;
     Ok(ServerActivity {
@@ -15826,6 +15871,7 @@ pub(crate) async fn server_activity(
         approvals: approvals.len(),
         questions: questions.len(),
         elicitations: elicitations.len(),
+        plans: plans.len(),
         workflows: workflows
             .iter()
             .filter(|run| {
@@ -20178,6 +20224,7 @@ request_timeout = 0
             "GET /v1/permissions",
             "GET /v1/questions",
             "GET /v1/elicitations",
+            "GET /v1/plan-reviews",
             "GET /v1/workflows/runs",
         ] {
             assert!(
@@ -20452,12 +20499,13 @@ request_timeout = 0
             approvals: 2,
             questions: 1,
             elicitations: 2,
+            plans: 1,
             workflows: 0,
         };
         assert!(!activity.idle());
         assert_eq!(
             activity.to_string(),
-            "1 active turn, 4 open terminals (zsh, npm run dev, a and 1 more), 2 pending approvals, 1 unanswered question, 2 MCP servers waiting for input"
+            "1 active turn, 4 open terminals (zsh, npm run dev, a and 1 more), 2 pending approvals, 1 unanswered question, 2 MCP servers waiting for input, 1 plan waiting for a decision"
         );
         assert!(super::ServerActivity::default().idle());
         // A shell's name is whatever a program last set: it is printed
@@ -22076,6 +22124,67 @@ request_timeout = 0
         assert!(!super::yolo_answers(&sign_ins));
     }
 
+    /// Nobody watches a run, so a plan a later turn presents in its chat is
+    /// put away, not waited on. Another chat's plan is somebody else's.
+    #[tokio::test]
+    async fn a_run_puts_away_a_plan_nobody_can_decide_on() {
+        use axum::{Json, Router, extract::Path, routing::get};
+
+        let (root, other) = (ThreadId::new(), ThreadId::new());
+        let plan = |id: &str, thread: ThreadId| {
+            serde_json::json!({
+                "id": id, "title": "Move the parser", "summary": "It gets its own crate.",
+                "body": "1. Move it.", "agent": "plan", "targetAgent": "build",
+                "threadId": thread, "createdAt": chrono::Utc::now(),
+            })
+        };
+        let waiting =
+            serde_json::json!([plan("run", root), plan("else", other), plan("late", root)]);
+        let replies = Arc::new(std::sync::Mutex::new(
+            Vec::<(String, serde_json::Value)>::new(),
+        ));
+        let nothing = || get(|| async { Json(serde_json::json!([])) });
+        let app = Router::new()
+            .route("/v1/questions", nothing())
+            .route("/v1/elicitations", nothing())
+            .route(
+                "/v1/plan-reviews",
+                get(move || async move { Json(waiting) }),
+            )
+            .route(
+                "/v1/plan-reviews/{id}",
+                axum::routing::post({
+                    let replies = replies.clone();
+                    move |Path(id): Path<String>, Json(body): Json<serde_json::Value>| async move {
+                        // Decided on between the listing and the answer.
+                        let late = id == "late";
+                        replies.lock().unwrap().push((id, body));
+                        if late {
+                            axum::http::StatusCode::NOT_FOUND
+                        } else {
+                            axum::http::StatusCode::NO_CONTENT
+                        }
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = haarness_tui::api::ApiClient::new(&url, "token").unwrap();
+        super::resolve_noninteractive_questions_client(&client, root, &RunWatch::scheduled())
+            .await
+            .unwrap();
+        let dismiss = serde_json::json!({"action": "dismiss"});
+        assert_eq!(
+            *replies.lock().unwrap(),
+            [
+                ("run".to_owned(), dismiss.clone()),
+                ("late".to_owned(), dismiss)
+            ]
+        );
+        server.abort();
+    }
+
     /// `--yolo` answers a site in the user's Chrome once where the server
     /// says Yolo does. An older server does not say: with nobody at the
     /// terminal the run stops there and says who can answer.
@@ -22123,6 +22232,10 @@ request_timeout = 0
             )
             .route(
                 "/v1/elicitations",
+                get(|| async { Json(serde_json::json!([])) }),
+            )
+            .route(
+                "/v1/plan-reviews",
                 get(|| async { Json(serde_json::json!([])) }),
             )
             .route(
@@ -22371,6 +22484,10 @@ request_timeout = 0
             )
             .route(
                 "/v1/elicitations",
+                get(|| async { Json(serde_json::json!([])) }),
+            )
+            .route(
+                "/v1/plan-reviews",
                 get(|| async { Json(serde_json::json!([])) }),
             )
             .route(
