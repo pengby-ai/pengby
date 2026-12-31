@@ -11,6 +11,8 @@ import { ComputerUseSettings } from "./ComputerUseSettings";
 import { Notifications } from "./Notifications";
 import { formatNumber, splitAround, t, languages } from "./i18n";
 import { InputSettings } from "./InputSettings";
+import { CompactionSettings } from "./CompactionSettings";
+import { PermissionSettings } from "./PermissionSettings";
 import { LanguageMemory } from "./LanguageMemory";
 import { openServerConnection } from "./ServerConnect";
 import { ManagementPanel } from "./ManagementPanel";
@@ -348,6 +350,14 @@ export function Settings() {
                 >
                   <Assets kind={app.state.settings!} cli={cli} />
                 </Show>
+                <Show when={app.state.settings === "permissions"}>
+                  <Show
+                    when={local()}
+                    fallback={<Empty title={t("Kept on the other computer")} detail={t("This project's rules are in pengby.json where its server runs. Change them there.")} />}
+                  >
+                    <PermissionSettings />
+                  </Show>
+                </Show>
                 <Show when={app.state.settings === "tools"}>
                   <Tools />
                 </Show>
@@ -424,6 +434,9 @@ function General() {
         />
       </Row>
       <InputSettings />
+      <Show when={app.state.connection && !app.state.connection.remote}>
+        <CompactionSettings />
+      </Show>
       <Row
         title="Appearance"
         description="Choose light, dark, or follow your system automatically."

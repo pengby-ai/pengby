@@ -1,0 +1,157 @@
+/* Settings → Permissions: one row for each kind of tool, its exceptions
+   under it. */
+.permission-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s5);
+  margin-bottom: var(--s3);
+}
+.permission-head > p {
+  margin: 0;
+  max-width: 52ch;
+  font-size: var(--ui);
+  line-height: 1.55;
+}
+.permission-head > .segmented {
+  flex: none;
+}
+.permission-tool {
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.permission-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.permission-row > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.permission-row strong {
+  font-size: var(--ui-lg);
+  font-weight: 500;
+}
+.permission-row p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  line-height: var(--lh-ui);
+}
+/* Reset and + wait for the row: they show under the pointer or the keyboard. */
+.permission-tools {
+  display: flex;
+  flex: none;
+  color: var(--muted);
+}
+.permission-tools button:not(.active) {
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+.permission-tool:hover .permission-tools button,
+.permission-tool:focus-within .permission-tools button {
+  opacity: 1;
+}
+.permission-tool:hover .permission-tools button:disabled {
+  opacity: 0.4;
+}
+.permission-row .segmented {
+  flex: none;
+}
+.permission-row .segmented > button {
+  min-width: 58px;
+}
+/* What holds by default is there, only quieter than what someone chose. */
+.permission-row .segmented[data-quiet] > button[aria-checked="true"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+  font-weight: 400;
+}
+.permission-row .segmented:not([data-quiet]) > button[data-tone="danger"][aria-checked="true"] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.permission-patterns {
+  list-style: none;
+  margin: var(--s2) 0 0;
+  padding: 0;
+  padding-inline-start: var(--s3);
+  border-inline-start: 2px solid var(--hairline);
+}
+.permission-patterns li {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--control-lg);
+}
+.permission-patterns li > code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  font-size: var(--ui-sm);
+}
+.permission-patterns .select-trigger,
+.permission-form .select-trigger {
+  min-width: 92px;
+}
+.permission-form {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s2);
+}
+.permission-settings > .permission-form {
+  padding: var(--s3) 0;
+}
+.permission-form input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+  font-size: var(--ui-sm);
+}
+.permission-form input::placeholder {
+  font-family: var(--sans);
+}
+.permission-settings > .section-label {
+  margin: var(--s5) 0 0;
+}
+.permission-file {
+  display: flex;
+  gap: var(--s2);
+  margin: var(--s2) 0 0;
+}
+.permission-file > span:first-child {
+  flex: none;
+}
+
+/* Settings → General: when long chats are summarized. */
+.compaction-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: none;
+}
+.compaction-number {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  white-space: nowrap;
+}
+.setting-row .compaction-number input:not([type="checkbox"]):not([type="range"]) {
+  width: 92px;
+  min-width: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.setting-row .compaction-preview {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}

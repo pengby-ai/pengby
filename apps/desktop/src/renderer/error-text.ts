@@ -48,6 +48,7 @@ const copy = {
 } as const;
 /** Failures one sentence says. */
 const sentences = {
+  configSyntax: "This configuration file has a syntax error. Fix it before changing settings here.",
   timeout: "This took too long. Check your connection, then try again.",
   server: "Something went wrong on our side. Try again in a moment.",
   slow: "This took too long. Try again in a moment.",

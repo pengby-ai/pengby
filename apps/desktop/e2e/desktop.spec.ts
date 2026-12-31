@@ -5800,7 +5800,6 @@ test("settings: appearance, native shortcuts, catalogs, plugins and extensions",
     .getByRole("switch", { name: "Enable extensions", exact: true })
     .check();
   for (const name of [
-    "Permissions",
     "Compaction",
     "Snapshots",
     "Language servers",

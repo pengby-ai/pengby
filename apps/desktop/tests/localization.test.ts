@@ -10,6 +10,7 @@ import { contextKinds } from "../src/renderer/context-usage";
 import { themes } from "../src/themes";
 import { settingsControls, settingsSections, settingsTitles, shortcutTitles } from "../src/renderer/settings-catalog";
 import { computerUseKeys } from "../src/renderer/computer-use";
+import { permissionTools } from "../src/renderer/permission-tools";
 
 test("English is the explicit default and invalid preferences recover to English", () => {
   assert.equal(defaults.language, "en");
@@ -276,6 +277,8 @@ test("keys translated through a variable are in the catalog", () => {
     // Notification switches, from their title/description tuples.
     "Permission notifications", "Notify when approval is needed while the app is in the background.",
     "Question notifications", "Notify when input is needed while the app is in the background.",
+    // The tools Settings → Permissions lists, and what each covers.
+    ...permissionTools.flatMap((tool) => [tool.title, tool.detail]),
     // Custom definition removal, from `assetCopy`.
     "Remove this custom agent from this project?", "Remove this custom agent from all projects?",
     "Remove this custom command from this project?", "Remove this custom command from all projects?",
