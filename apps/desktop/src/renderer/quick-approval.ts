@@ -17,6 +17,7 @@ const NEEDS_CARD = new Set([
   "multiple",
   "computer",
   "delegate_harness",
+  "team_spawn",
   "workflow",
 ]);
 

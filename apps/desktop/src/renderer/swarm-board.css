@@ -1,0 +1,556 @@
+/* A team of agents: its row above the message box, and the board beside the
+   chat (SwarmBoard.tsx). */
+
+/* How a member stands, as one dot: it moves only while its turn runs. */
+.swarm-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--faint);
+}
+.swarm-dot[data-status="working"] {
+  border-color: var(--green);
+  background: var(--green);
+  animation: swarm-breathe 1.8s ease-in-out infinite;
+}
+.swarm-dot[data-status="waiting"] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.swarm-dot[data-status="failed"] {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+.swarm-dot[data-status="done"] {
+  border-color: var(--green);
+}
+@keyframes swarm-breathe {
+  50% {
+    box-shadow: 0 0 0 3px var(--green-soft);
+    opacity: 0.65;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .swarm-dot {
+    animation: none !important;
+  }
+}
+
+/* ------------------------------------------------------------------ strip */
+
+.swarm-strip {
+  margin-inline: var(--s3);
+  min-width: 0;
+  min-height: var(--control);
+  padding-inline: var(--s3) var(--s2);
+  justify-content: flex-start;
+  gap: var(--s2);
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  animation: fade-up var(--fast) var(--ease);
+}
+.swarm-strip:hover,
+.swarm-strip[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--line);
+}
+.swarm-strip > svg {
+  flex: none;
+}
+.swarm-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: start;
+  color: var(--text);
+  font-weight: 500;
+}
+/* Over for good: it says so, and steps back. */
+.swarm-strip[data-status="stopped"] .swarm-title {
+  color: inherit;
+  font-weight: 400;
+}
+.swarm-facts {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s3);
+  font-variant-numeric: tabular-nums;
+}
+.swarm-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.swarm-fact[data-tone="waiting"] {
+  color: var(--accent);
+}
+.swarm-go {
+  opacity: 0.6;
+}
+:root[dir="rtl"] .swarm-go {
+  transform: scaleX(-1);
+}
+
+/* In Arabic, a name or title written left to right stays beside what it belongs to. */
+html[dir="rtl"] :is(.swarm-title, .swarm-role, .swarm-task-title, .swarm-head h2, .swarm-goal, .swarm-task details > p) {
+  text-align: right;
+}
+
+/* ------------------------------------------------------------------ board */
+
+.swarm-board {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--ui);
+  line-height: var(--lh-ui);
+}
+.swarm-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: var(--s5) var(--s5) var(--s2);
+}
+.swarm-head > div {
+  min-width: 0;
+}
+.swarm-head h2 {
+  margin: 0;
+  font-size: var(--title-sm);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--track-tight);
+  overflow-wrap: anywhere;
+}
+.swarm-goal {
+  margin: var(--s1) 0 0;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.swarm-goal[data-clamped] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.swarm-more {
+  min-height: 0;
+  padding: 0;
+  margin-top: 2px;
+  border: 0;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.swarm-more:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
+.swarm-stop-all {
+  flex: none;
+  min-height: var(--control-sm);
+  margin-block-start: -4px;
+  margin-inline-end: calc(-1 * var(--s2));
+  padding-inline: var(--s2);
+  gap: var(--s1);
+  color: var(--muted);
+}
+.swarm-stop-all:hover:not(:disabled) {
+  color: var(--danger);
+}
+.swarm-over {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.swarm-board h3 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  margin: 0;
+  padding: var(--s4) var(--s5) var(--s1);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  font-weight: 500;
+}
+.swarm-board h3 > span {
+  color: var(--faint);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* Members and tasks give way to the board once they would take over half. */
+.swarm-work {
+  flex: 0 1 auto;
+  min-height: 96px;
+  max-height: 56%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: var(--s2);
+}
+.swarm-roster,
+.swarm-tasks,
+.swarm-mentions {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--s3);
+}
+
+.swarm-member {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--r-md);
+}
+.swarm-member:hover,
+.swarm-member:focus-within {
+  background: var(--hover);
+}
+.swarm-member[data-here] {
+  background: var(--selected);
+}
+.swarm-open {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 var(--s2);
+  gap: var(--s2);
+  justify-content: flex-start;
+  border: 0;
+  background: none;
+}
+.swarm-open:hover:not(:disabled) {
+  background: none;
+}
+.swarm-name {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.swarm-role {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  color: var(--muted);
+}
+.swarm-branch {
+  flex: 0 1 auto;
+  min-width: 34px;
+  max-width: 130px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s0);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+  font-size: var(--ui-xs);
+}
+.swarm-branch svg {
+  flex: none;
+}
+.swarm-branch bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.swarm-state {
+  flex: none;
+  min-width: 52px;
+  text-align: end;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.swarm-member[data-status="waiting"] .swarm-state {
+  color: var(--accent);
+}
+.swarm-member[data-status="failed"] .swarm-state {
+  color: var(--danger);
+}
+/* The stop takes the state's place under the pointer or the keyboard. */
+.swarm-stop {
+  position: absolute;
+  inset-inline-end: 4px;
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+}
+.swarm-member:is(:hover, :focus-within) .swarm-stop {
+  opacity: 1;
+}
+.swarm-member:is(:hover, :focus-within):has(.swarm-stop) .swarm-state {
+  visibility: hidden;
+}
+.swarm-stop:hover:not(:disabled) {
+  color: var(--danger);
+}
+@media (hover: none) {
+  .swarm-stop {
+    position: static;
+    opacity: 1;
+  }
+  .swarm-member:has(.swarm-stop) .swarm-state {
+    visibility: visible;
+  }
+}
+
+.swarm-task-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 30px;
+  padding: 0 var(--s2);
+  border-radius: var(--r-md);
+}
+.swarm-task summary.swarm-task-line {
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+summary.swarm-task-line::-webkit-details-marker {
+  display: none;
+}
+summary.swarm-task-line:hover {
+  background: var(--hover);
+}
+.swarm-task-line > svg {
+  flex: none;
+  color: var(--faint);
+}
+.swarm-task[data-status="in_progress"] .swarm-task-line > svg,
+.swarm-task[data-status="done"] .swarm-task-line > svg {
+  color: var(--green);
+}
+.swarm-task[data-status="review"] .swarm-task-line > svg {
+  color: var(--accent);
+}
+.swarm-task[data-status="blocked"] .swarm-task-line > svg {
+  color: var(--danger);
+}
+.swarm-task-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.swarm-task[data-status="done"] .swarm-task-title {
+  color: var(--muted);
+}
+.swarm-task details[open] .swarm-task-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: var(--s1);
+}
+.swarm-owner {
+  flex: none;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.swarm-pill {
+  flex: none;
+  padding: 1px var(--s2);
+  border-radius: var(--r-pill);
+  background: var(--hover);
+  color: var(--muted);
+  font-size: var(--ui-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.swarm-pill[data-status="in_progress"] {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.swarm-pill[data-status="review"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.swarm-pill[data-status="blocked"] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+/* A team that is over has nothing under way. */
+.swarm-board[data-over] :is(.swarm-pill, .swarm-task-line > svg) {
+  background: none;
+  color: var(--muted);
+}
+.swarm-task details > p {
+  margin: 0;
+  padding: 0 var(--s2) var(--s2);
+  padding-inline-start: calc(var(--s2) * 2 + 14px);
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.swarm-task details > .swarm-after {
+  font-size: var(--ui-sm);
+  color: var(--faint);
+}
+.swarm-fold {
+  margin-inline-start: var(--s3);
+  min-height: var(--control-sm);
+  padding-inline: var(--s2);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+
+.swarm-feed-area {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--hairline);
+}
+.swarm-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--s2) var(--s5) var(--s4);
+  outline-offset: -2px;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--s3));
+}
+.swarm-quiet {
+  margin: 0;
+  padding: var(--s1) 0;
+  color: var(--faint);
+}
+.swarm-message {
+  margin-top: var(--s4);
+}
+.swarm-message:first-of-type {
+  margin-top: var(--s0);
+}
+.swarm-message[data-continues] {
+  margin-top: var(--s2);
+}
+.swarm-message > header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  margin-bottom: 2px;
+}
+.swarm-message > header bdi {
+  font-weight: 600;
+}
+.swarm-message > header time {
+  color: var(--faint);
+  font-size: var(--ui-xs);
+}
+/* What the person said stands out among what the agents say. */
+.swarm-message[data-author="user"] .swarm-text {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-lg);
+  background: var(--raised);
+}
+.swarm-text {
+  position: relative;
+  overflow: hidden;
+}
+.swarm-text[data-folded] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent);
+}
+.swarm-text .markdown {
+  font-size: var(--ui-lg);
+  line-height: 1.55;
+}
+.swarm-text .markdown > :first-child {
+  margin-top: 0;
+}
+.swarm-text .markdown > :last-child {
+  margin-bottom: 0;
+}
+.swarm-latest {
+  position: absolute;
+  bottom: var(--s2);
+  inset-inline-start: calc(50% - 14px);
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--raised);
+  box-shadow: var(--shadow-1);
+  color: var(--muted);
+}
+
+.swarm-post {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s0);
+  margin: 0 var(--s3) var(--s3);
+  padding-inline-end: var(--s0);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--raised);
+}
+.swarm-post:focus-within {
+  border-color: var(--line);
+}
+.swarm-post input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 var(--s3);
+  border: 0;
+  background: none;
+  outline: 0;
+  box-shadow: none;
+  font-size: var(--ui-lg);
+}
+.swarm-post input::placeholder {
+  text-overflow: ellipsis;
+}
+.swarm-board .swarm-mentions {
+  position: absolute;
+  z-index: 5;
+  inset-inline: 0;
+  bottom: calc(100% + 6px);
+  max-height: 200px;
+  overflow-y: auto;
+  padding: var(--s0);
+}
+.swarm-mentions li {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 30px;
+  padding: 0 var(--s2);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.swarm-mentions li[aria-selected="true"] {
+  background: var(--selected);
+}
+
+/* A narrow side panel keeps names, states and what is to do. */
+@container (max-width: 430px) {
+  .swarm-branch bdi {
+    display: none;
+  }
+  .swarm-branch {
+    min-width: 0;
+  }
+}
+@media (max-width: 760px) {
+  .swarm-facts {
+    gap: var(--s2);
+  }
+}

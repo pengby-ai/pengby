@@ -9,6 +9,7 @@ import {
 import { shareOrder, type RemoteAction, type RemoteShare } from "./remote-control";
 import { createAttachmentDrafts } from "./attachment-drafts";
 import { createChatWork } from "./chat-work";
+import { createSwarm } from "./swarm-state";
 import { wakeClock } from "./clock";
 import { applyLanguage, t, errorLine } from "./i18n";
 import { reloadFailure } from "./config-errors";
@@ -433,6 +434,12 @@ function createApp(saved?: Preferences) {
     selected: () => state.selected,
     call: (connection, method, args) => window.haarness.api(connection, method, args),
     storage: (key, value) => window.haarness.storage(key, value),
+  });
+  const swarm = createSwarm({
+    connection: () => state.connection?.info && { id: state.connection.id, capabilities: state.connection.info.capabilities },
+    connected: () => state.connectionStatus === "Connected",
+    selected: () => state.selected,
+    call: (connection, method, args) => window.haarness.api(connection, method, args),
   });
   function notify(text: string, tone: State["noticeTone"] = "done") {
     batch(() => {
@@ -3176,6 +3183,7 @@ function createApp(saved?: Preferences) {
     // Nothing is left for a Stop still on its way to stop.
     if (envelope.type === "turn.finished" && envelope.threadId) stops.ended(stopKey(envelope.threadId));
     work.event(state.connection!.id, envelope);
+    swarm.event(state.connection!.id, envelope);
     // Goals pause, block and finish on their own. One still open says so in
     // the strip above the composer; the last word of one that is over has
     // no other place than a note beside the composer.
@@ -3394,6 +3402,7 @@ function createApp(saved?: Preferences) {
     reorder,
     registerSearch,
     work,
+    swarm,
     searchCommands: () =>
       Object.values(registrations()).flatMap((entries) => entries()),
     /** Open the `/remote-control` dialog for the selected chat. */

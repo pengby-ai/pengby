@@ -64,7 +64,8 @@ import { exportLogs } from "./Diagnostics";
 import { HandoffDialog } from "./HandoffDialog";
 import { SideChatPanel, closeFrontSideThread, openSideChat, sideChatEmptied, sideChatFocused, sideChatRequested } from "./SideChat";
 import { CHAT_MIN, DOCK_MIN, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, sidePlace } from "./side-chat";
-type Dock = "files" | "diff" | "context" | "browser" | "running";
+import { SwarmBoard, boardRequested } from "./SwarmBoard";
+type Dock = "files" | "diff" | "context" | "browser" | "running" | "swarm";
 
 /** Workbench panels and their launcher copy. */
 const panelChoices: {
@@ -111,6 +112,7 @@ const dockNames: Record<Dock, string> = {
   diff: "Review",
   context: "Context",
   running: "Still running",
+  swarm: "Team",
 };
 const dockIcons: Record<Dock, IconName> = {
   browser: "web",
@@ -118,6 +120,7 @@ const dockIcons: Record<Dock, IconName> = {
   diff: "diff",
   context: "chart",
   running: "running",
+  swarm: "agents",
 };
 const Explorer = lazy(() =>
   import("./Explorer").then((module) => ({ default: module.Explorer })),
@@ -423,6 +426,20 @@ export function App() {
     if (!browserHere() && dock() === "browser")
       setDock(dockTabs().filter((tab) => tab !== "browser").at(-1) ?? "tools");
   });
+  /** The open chat's team: its board has a tab only where there is one. */
+  const team = createMemo(() => app.swarm.of(state.selected));
+  createEffect(() => {
+    if (team() || !dockTabs().includes("swarm")) return;
+    if (dock() === "swarm") setDock(dockTabs().filter((tab) => tab !== "swarm").at(-1) ?? null);
+    setDockTabs((tabs) => tabs.filter((tab) => tab !== "swarm"));
+  });
+  createEffect(
+    on(
+      boardRequested,
+      ({ toggle }) => (toggle && dockOnScreen() && dock() === "swarm" ? setDock(null) : openDock("swarm")),
+      { defer: true },
+    ),
+  );
   // The new-chat screen has nothing to ask about, so the side chat waits for a chat.
   const sideWanted = () => !!state.connection && !!state.selected && sideOpen() && state.panel === "chat";
   /** Where the side chat stands beside the conversation and the side panel (see `sidePlace`). */
@@ -2028,6 +2045,9 @@ export function App() {
               </Show>
               <Show when={state.connection && dock() === "running"}>
                 <BackgroundPanel work={work} />
+              </Show>
+              <Show when={state.connection && dock() === "swarm" && team()}>
+                {(shown) => <SwarmBoard team={shown()} />}
               </Show>
               <Show when={browserHere()}>
                 <BrowserPanel visible={dockOnScreen() && dock() === "browser"} onOpen={(agent) => (agent ? revealBrowser() : openDock("browser"))} onReveal={revealBrowser} pickRequest={pickRequest()} />

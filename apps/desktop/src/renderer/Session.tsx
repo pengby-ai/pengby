@@ -153,6 +153,7 @@ import { composing, isTextEntry } from "./text-entry";
 import { cardKeyboard } from "./card-keyboard";
 import { ElicitationDock } from "./ElicitationDock";
 import { PlanApprovalDock } from "./PlanApprovalDock";
+import { SwarmStrip, showBoard } from "./SwarmBoard";
 import { FreshContextDivider, PlanRecord } from "./PlanRecord";
 import { CompletionReportCard } from "./CompletionReportCard";
 import { freshContext, presented } from "./presentation";
@@ -2492,6 +2493,12 @@ export function Session() {
     if (child() && draft().trim().startsWith("/"))
       throw new Error(t("Only /btw works in a subagent’s chat. Use other commands in its parent chat."));
     if (draft().trim().startsWith("/")) delivery = "steer";
+    // Without a goal, /swarm shows the team there is.
+    if (/^\/swarm\s*$/i.test(draft()) && app.swarm.of(state.selected)) {
+      change("");
+      showBoard();
+      return;
+    }
     if (/^\/memory\s*$/i.test(draft())) {
       if (!state.connection) return;
       change("");
@@ -3405,7 +3412,7 @@ export function Session() {
           <ChatLoading label={t("Loading chat…")} />
         </Show>
       </div>
-      <Show when={editable() || pending() || !follow() || heldBehind() || todos().length}>
+      <Show when={editable() || pending() || !follow() || heldBehind() || todos().length || app.swarm.of(state.selected)}>
         <div class="composer-area" ref={toastAnchor("composer")}>
           <Show when={!follow() || heldBehind()}>
             <button
@@ -3420,6 +3427,7 @@ export function Session() {
               <Icon name="jump" size="sm" />
             </button>
           </Show>
+          <Show when={app.swarm.of(state.selected)}>{(team) => <SwarmStrip team={team()} />}</Show>
           <Show when={pending()}>
             <div class="approvals">
               <Show when={currentPermission()} keyed>
@@ -4732,6 +4740,11 @@ function Permission(props: {
       ? value
       : undefined;
   };
+  /** A team member about to start: who it is, and what it is told. */
+  const recruit = () => {
+    const value = props.permission.detail;
+    return category() === "team_spawn" && value && typeof value === "object" && !Array.isArray(value) ? value : undefined;
+  };
   const words = (value: unknown) => (typeof value === "string" ? value.trim() : "");
   // A site in the user's own Chrome is answered by a person, for this chat
   // at most: no folder or repository rule, and no switch to Auto.
@@ -4951,12 +4964,14 @@ function Permission(props: {
               ? engineSubject(props.permission.detail)
               : delegation()
                 ? words(delegation()!.prompt)
-                : permissionCommand(props.permission.detail)
+                : recruit()
+                  ? words(recruit()!.brief)
+                  : permissionCommand(props.permission.detail)
           }
           fallback={<pre class="prompt-subject prompt-detail"><ApprovalText text={detail()} cut /></pre>}
         >
           {(command) => (
-            <pre class="prompt-subject approval-command" classList={{ "approval-prose": !!delegation() }}>
+            <pre class="prompt-subject approval-command" classList={{ "approval-prose": !!delegation() || !!recruit() }}>
               <ApprovalText text={command()} cut />
             </pre>
           )}
@@ -4976,6 +4991,16 @@ function Permission(props: {
               </Show>
               {t("Goes to {engine}.", { engine: words(work().engineName) || words(work().engine) })}{" "}
               <bdi>{words(work().sandbox)}</bdi>
+            </p>
+          )}
+        </Show>
+        <Show when={recruit()}>
+          {(member) => (
+            <p class="approval-review">
+              <bdi class="approval-agent">@<ApprovalText text={words(member().name)} /></bdi>
+              {" · "}
+              <bdi><ApprovalText text={words(member().role)} /></bdi>
+              {words(member().workspace) === "worktree" ? ` · ${t("Worktree")}` : ""}
             </p>
           )}
         </Show>

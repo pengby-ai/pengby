@@ -13,6 +13,7 @@ import { computerUseKeys } from "../src/renderer/computer-use";
 import { localModelKeys } from "../src/renderer/local-models";
 import { permissionTools } from "../src/renderer/permission-tools";
 import { engineTitles, permissionTitles } from "../src/renderer/approval-title";
+import { swarmKeys } from "../src/renderer/swarm-state";
 
 test("English is the explicit default and invalid preferences recover to English", () => {
   assert.equal(defaults.language, "en");
@@ -284,7 +285,7 @@ test("keys translated through a variable are in the catalog", () => {
     // The tools Settings → Permissions lists, and what each covers.
     ...permissionTools.flatMap((tool) => [tool.title, tool.detail]),
     // An approval's title, in its chat and in the menu bar's panel.
-    ...Object.values(permissionTitles), ...Object.values(engineTitles),
+    ...Object.values(permissionTitles), ...Object.values(engineTitles), ...swarmKeys,
     // Plural forms and menu items the main process picks through a variable.
     "1 agent is still working", "{count} agents are still working",
     "1 request waits for you", "{count} requests wait for you",

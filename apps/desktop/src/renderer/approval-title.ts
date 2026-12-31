@@ -19,6 +19,7 @@ export const permissionTitles: Record<string, string> = {
   doom_loop: "Repeat this action",
   computer: "Use this Mac",
   delegate_harness: "Hand work to an external engine",
+  team_spawn: "Start a team member",
 };
 /** The same, for what an external engine asks: a whole sentence each, since
  * the engine's name does not sit in the same place in every language. */

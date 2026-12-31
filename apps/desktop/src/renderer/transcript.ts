@@ -130,6 +130,13 @@ const namedTools: Record<string, { icon: IconName } & Verbs> = {
   session_rename: { icon: "chat", ...verbs("Renamed a chat", "Renaming a chat", "Tried to rename a chat") },
   session_message: { icon: "chat", ...verbs("Wrote to a chat", "Writing to a chat", "Tried to write to a chat") },
   session_wait: { icon: "chat", ...verbs("Waited for a chat", "Waiting for a chat", "Tried to wait for a chat") },
+  // A team of agents: its board beside the chat holds the rest.
+  team_create: { icon: "agents", ...verbs("Started a team", "Starting a team", "Tried to start a team") },
+  team_spawn: { icon: "agents", ...verbs("Added to the team", "Adding to the team", "Tried to add to the team") },
+  team_post: { icon: "chat", ...verbs("Posted to the team", "Posting to the team", "Tried to post to the team") },
+  team_task: { icon: "todo", ...verbs("Updated the team's tasks", "Updating the team's tasks", "Tried to update the team's tasks") },
+  team_status: { icon: "agents", ...verbs("Checked on the team", "Checking on the team", "Tried to check on the team") },
+  team_stop: { icon: "stop", ...verbs("Stopped team work", "Stopping team work", "Tried to stop team work") },
   structuredoutput: { icon: "check", ...verbs("Returned a result", "Returning a result", "Tried to return a result") },
 };
 /** The tools the family guesses below were written for, whose running
@@ -248,6 +255,9 @@ export function describeTool(name: string, args: unknown, metadata?: unknown): T
     return { ...known, ...waitVerbs, target: "" };
   if (name === "load_tool" && Array.isArray(record?.queries))
     return { ...known, target: targetList(record.queries.filter((query): query is string => typeof query === "string").map(spelledOutText)) };
+  // A post reads as what it says; a stop names whom it stops.
+  if (name === "team_post") return { ...known, target: typeof record?.body === "string" ? spelledOutText(record.body).replace(/\s+/g, " ").trim() : "" };
+  if (name === "team_stop") return { ...known, target: typeof record?.member === "string" && record.member ? "@" + spelledOutText(record.member.replace(/^@/, "")) : "" };
   if (known && !familyTools.has(name) && !["execute", "skill", "question", "todo", "todowrite", "todoread"].includes(name))
     return { ...known, target: humanTarget(record) };
   if (known) return { ...known, target: toolTarget(args) };
