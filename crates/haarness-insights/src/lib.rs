@@ -134,6 +134,10 @@ pub struct Report {
     pub matching_sessions: usize,
     pub duplicate_turns_skipped: usize,
     pub detached_items_skipped: u64,
+    /// Turns and events left out because what the history holds of them
+    /// cannot be read (a time or a record that is damaged).
+    #[serde(default)]
+    pub damaged_records_skipped: u64,
 }
 
 /// The workspace registry, with the chat homes `chat-home.json` names
@@ -298,6 +302,7 @@ pub fn collect_at(
         matching_sessions: 0,
         duplicate_turns_skipped: 0,
         detached_items_skipped: 0,
+        damaged_records_skipped: 0,
     };
     let scan = scan(
         data,
@@ -309,6 +314,7 @@ pub fn collect_at(
     )?;
     report.databases_read = scan.databases_read;
     report.detached_items_skipped = scan.detached_items;
+    report.damaged_records_skipped = scan.damaged_records;
     report.duplicate_turns_skipped = scan.duplicate_turns;
     report.warnings.extend(scan.warnings);
     let turns = scan.turns;
@@ -577,6 +583,7 @@ struct Scan {
     turns: Vec<RecordedTurn>,
     databases_read: usize,
     detached_items: u64,
+    damaged_records: u64,
     duplicate_turns: usize,
     warnings: Vec<String>,
 }
@@ -595,6 +602,7 @@ fn scan(
         turns: Vec::new(),
         databases_read: 0,
         detached_items: 0,
+        damaged_records: 0,
         duplicate_turns: 0,
         warnings: Vec::new(),
     };
@@ -648,10 +656,11 @@ fn scan(
     let mut turns = Vec::new();
     for source in sources {
         match read_source(&source, since, now, details) {
-            Ok((records, detached)) => {
-                turns.extend(records);
+            Ok(read) => {
+                turns.extend(read.turns);
                 result.databases_read += 1;
-                result.detached_items += detached;
+                result.detached_items += read.detached_items;
+                result.damaged_records += read.damaged_records;
             }
             Err(error) => result.warnings.push(format!(
                 "Could not read {}: {error:#}",
@@ -707,54 +716,131 @@ fn ranked(map: BTreeMap<String, Group>) -> Vec<Group> {
     values
 }
 
+/// The most rows one query reads from a history. A page's rows are counted
+/// one at a time as they are read, so memory holds one record and the totals,
+/// however long the history is.
+const PAGE_ROWS: i64 = 1_000;
+
+/// What one history held.
+struct SourceRead {
+    turns: Vec<RecordedTurn>,
+    detached_items: u64,
+    damaged_records: u64,
+}
+
+/// Whether `error` is about what one row holds, not about the database.
+const fn unreadable_value(error: &rusqlite::Error) -> bool {
+    matches!(
+        error,
+        rusqlite::Error::FromSqlConversionFailure(..)
+            | rusqlite::Error::IntegralValueOutOfRange(..)
+            | rusqlite::Error::InvalidColumnType(..)
+            | rusqlite::Error::Utf8Error(..)
+    )
+}
+
+/// What `read` makes of one row: `None`, counted in `damaged`, for a row that
+/// holds something else than it should.
+fn row_or_damaged<T>(read: rusqlite::Result<T>, damaged: &mut u64) -> Result<Option<T>> {
+    match read {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if unreadable_value(&error) => {
+            *damaged += 1;
+            Ok(None)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn read_source(
     source: &Source,
     since: Option<DateTime<Utc>>,
     now: DateTime<Utc>,
     details: bool,
-) -> Result<(Vec<RecordedTurn>, u64)> {
+) -> Result<SourceRead> {
     let mut connection = history_connection(&source.path)?;
     connection.busy_timeout(Duration::from_secs(5))?;
+    // One transaction, so every page is of the same moment.
     let tx = connection.transaction()?;
+    let mut damaged = 0;
+    let mut turns = read_turns(&tx, source, since, now, details, &mut damaged)?;
+    // Detached fork-context items have no turn and must never be counted as new activity.
+    let detached: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM items WHERE turn_id IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    if !turns.is_empty() {
+        read_events(&tx, source, details, &mut turns, &mut damaged)?;
+    }
+    for turn in turns.values_mut() {
+        let metrics = &mut turn.metrics;
+        let reported = metrics.priced_usage_records
+            + metrics.unpriced_usage_records
+            + metrics.subscription_turns;
+        metrics.turns_without_usage = u64::from(reported == 0);
+    }
+    Ok(SourceRead {
+        turns: turns.into_values().collect(),
+        detached_items: u64::try_from(detached)?,
+        damaged_records: damaged,
+    })
+}
+
+/// The chat each subagent's thread belongs to. A subagent's thread belongs to
+/// the chat whose turn started it (through any subagents between them); a
+/// fork, though it names its source as parent too, is a chat of its own.
+fn subagent_parents(connection: &Connection, damaged: &mut u64) -> Result<HashMap<String, String>> {
+    let mut parents = HashMap::new();
+    let mut statement = connection.prepare(
+        "SELECT id,parent_id FROM threads WHERE is_subagent<>0 AND parent_id IS NOT NULL",
+    )?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let link = row
+            .get::<_, String>(0)
+            .and_then(|child| Ok((child, row.get::<_, String>(1)?)));
+        if let Some((child, parent)) = row_or_damaged(link, damaged)? {
+            parents.insert(child, parent);
+        }
+    }
+    Ok(parents)
+}
+
+/// The turns that began in the window, by id, without what they did.
+fn read_turns(
+    connection: &Connection,
+    source: &Source,
+    since: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+    details: bool,
+    damaged: &mut u64,
+) -> Result<BTreeMap<String, RecordedTurn>> {
     // Older databases predate these columns; their turns count as the chat's own.
     let has = |table: &str, column: &str| -> Result<bool> {
-        Ok(tx.query_row(
+        Ok(connection.query_row(
             "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name=?2",
             [table, column],
             |r| r.get::<_, i64>(0),
         )? > 0)
     };
-    let has_column = |column: &str| has("threads", column);
     let version = if has("turns", "app_version")? {
         "t.app_version"
     } else {
         "NULL"
     };
-    let subagent = if has_column("is_subagent")? {
-        "h.is_subagent"
-    } else {
-        "0"
-    };
-    let scheduled = if has_column("schedule_json")? {
+    let subagents = has("threads", "is_subagent")?;
+    let subagent = if subagents { "h.is_subagent" } else { "0" };
+    let scheduled = if has("threads", "schedule_json")? {
         "h.schedule_json IS NOT NULL"
     } else {
         "0"
     };
-    // A subagent's thread belongs to the chat whose turn started it (through
-    // any subagents between them); a fork, though it names its source as
-    // parent too, is a chat of its own.
-    let mut parents = HashMap::new();
-    if subagent != "0" {
-        let mut statement = tx.prepare(
-            "SELECT id,parent_id FROM threads WHERE is_subagent<>0 AND parent_id IS NOT NULL",
-        )?;
-        let rows =
-            statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-        for row in rows {
-            let (child, parent) = row?;
-            parents.insert(child, parent);
-        }
-    }
+    let parents = if subagents {
+        subagent_parents(connection, damaged)?
+    } else {
+        HashMap::new()
+    };
     let chat_of = |thread: &str| {
         let mut chat = thread;
         // Bounded: a damaged history must not loop.
@@ -766,41 +852,86 @@ fn read_source(
         }
         chat.to_owned()
     };
-    let mut statement = tx.prepare(&format!("SELECT t.id,t.thread_id,h.title,t.provider,t.model,t.status,t.created_at,{subagent},{scheduled},t.error,t.updated_at,{version} FROM turns t JOIN threads h ON h.id=t.thread_id ORDER BY t.created_at,t.id"))?;
-    let rows = statement.query_map([], |r| {
-        Ok((
-            (
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, String>(5)?,
-                r.get::<_, String>(6)?,
-            ),
-            r.get::<_, bool>(7)?,
-            r.get::<_, bool>(8)?,
-            r.get::<_, Option<String>>(9)?,
-            r.get::<_, String>(10)?,
-            r.get::<_, Option<String>>(11)?,
-        ))
-    })?;
+    // Paged by the row's own number, which no damage to the row changes.
+    let mut statement = connection.prepare(&format!(
+        "SELECT t.id,t.thread_id,h.title,t.provider,t.model,t.status,t.created_at,{subagent},{scheduled},t.error,t.updated_at,{version},t.rowid
+         FROM turns t JOIN threads h ON h.id=t.thread_id
+         WHERE t.rowid>?1 ORDER BY t.rowid LIMIT ?2"
+    ))?;
     let mut turns = BTreeMap::new();
-    for row in rows {
-        let (
-            (id, session, title, provider, model, status, date),
-            subagent,
-            scheduled,
-            error,
-            updated,
-            version,
-        ) = row?;
-        let created = DateTime::parse_from_rfc3339(&date)?.with_timezone(&Utc);
-        let updated = DateTime::parse_from_rfc3339(&updated)
-            .map_or(created, |updated| updated.with_timezone(&Utc));
-        if created > now || since.is_some_and(|start| created < start) {
-            continue;
+    let mut after = i64::MIN;
+    loop {
+        let mut rows = statement.query([after, PAGE_ROWS])?;
+        let mut read = 0;
+        while let Some(row) = rows.next()? {
+            read += 1;
+            after = row.get(12)?;
+            let Some(stored) = row_or_damaged(StoredTurn::read(row), damaged)? else {
+                continue;
+            };
+            let Ok(created) = DateTime::parse_from_rfc3339(&stored.created) else {
+                *damaged += 1;
+                continue;
+            };
+            let created = created.with_timezone(&Utc);
+            if created > now || since.is_some_and(|start| created < start) {
+                continue;
+            }
+            let chat = chat_of(&stored.session);
+            turns.insert(
+                stored.id.clone(),
+                stored.recorded(source, chat, created, details),
+            );
         }
+        if read < PAGE_ROWS {
+            return Ok(turns);
+        }
+    }
+}
+
+/// A turn's row, before its times are read.
+struct StoredTurn {
+    id: String,
+    session: String,
+    title: String,
+    provider: String,
+    model: String,
+    status: String,
+    created: String,
+    subagent: bool,
+    scheduled: bool,
+    error: Option<String>,
+    updated: String,
+    version: Option<String>,
+}
+
+impl StoredTurn {
+    fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            session: row.get(1)?,
+            title: row.get(2)?,
+            provider: row.get(3)?,
+            model: row.get(4)?,
+            status: row.get(5)?,
+            created: row.get(6)?,
+            subagent: row.get(7)?,
+            scheduled: row.get(8)?,
+            error: row.get(9)?,
+            updated: row.get(10)?,
+            version: row.get(11)?,
+        })
+    }
+
+    fn recorded(
+        self,
+        source: &Source,
+        chat: String,
+        created: DateTime<Utc>,
+        details: bool,
+    ) -> RecordedTurn {
+        let updated = DateTime::parse_from_rfc3339(&self.updated)
+            .map_or(created, |updated| updated.with_timezone(&Utc));
         let mut metrics = Metrics {
             turns: 1,
             ..Metrics::default()
@@ -811,170 +942,193 @@ fn read_source(
         // the person sees unless that turn fails too, and then it counts
         // once, there. Its work (tokens, tools, files) still counts.
         let mut failure = None;
-        if !subagent {
-            match status.as_str() {
+        if !self.subagent {
+            match self.status.as_str() {
                 "completed" => metrics.completed = 1,
                 "failed" => {
                     metrics.failed = 1;
-                    failure = Some(FailureKind::of(error.as_deref().unwrap_or_default()));
+                    failure = Some(FailureKind::of(self.error.as_deref().unwrap_or_default()));
                 }
                 "interrupted" => metrics.interrupted = 1,
                 _ => metrics.in_progress = 1,
             }
         }
-        turns.insert(
-            id.clone(),
-            RecordedTurn {
-                id,
-                chat: chat_of(&session),
-                session,
-                title,
-                project: source.project.clone(),
-                project_name: source.name.clone(),
-                model: format!("{provider}/{model}"),
-                provider,
-                model_name: model,
-                subagent,
-                scheduled,
-                failure,
-                error: if details && failure.is_some() {
-                    error
-                } else {
-                    None
-                },
-                version: version.filter(|version| !version.is_empty()),
-                created,
-                updated,
-                last_tool: None,
-                tool_errors: Vec::new(),
-                metrics,
-                tools: BTreeMap::new(),
-                files: BTreeMap::new(),
-            },
-        );
-    }
-    // Include soft-deleted events: undo does not refund tokens or erase work actually performed.
-    // Detached fork-context items have no turn and must never be counted as new activity.
-    let detached: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM items WHERE turn_id IS NULL",
-        [],
-        |r| r.get(0),
-    )?;
-    let mut statement = tx.prepare("SELECT turn_id,data_json FROM items WHERE turn_id IS NOT NULL AND json_extract(data_json,'$.type') IN ('usage','tool_call','tool_result') ORDER BY thread_id,sequence")?;
-    let rows = statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-    for row in rows {
-        let (turn_id, data) = row?;
-        let Some(turn) = turns.get_mut(&turn_id) else {
-            continue;
-        };
-        let data: Value = serde_json::from_str(&data)?;
-        match data["type"].as_str() {
-            Some("usage") => {
-                let m = &mut turn.metrics;
-                m.input_tokens = m.input_tokens.saturating_add(
-                    data["input_tokens"]
-                        .as_u64()
-                        .context("invalid input token count")?,
-                );
-                m.output_tokens = m.output_tokens.saturating_add(
-                    data["output_tokens"]
-                        .as_u64()
-                        .context("invalid output token count")?,
-                );
-                m.cache_read_tokens = m
-                    .cache_read_tokens
-                    .saturating_add(data["cache_read_tokens"].as_u64().unwrap_or(0));
-                m.cache_write_tokens = m
-                    .cache_write_tokens
-                    .saturating_add(data["cache_write_tokens"].as_u64().unwrap_or(0));
-                // A history with no billing kind is from Pengby's own agent,
-                // whose requests are metered. One this build does not know
-                // may be anything, so its price is left open.
-                let billing = match &data["billing_kind"] {
-                    Value::Null => UsageBillingKind::default(),
-                    kind => {
-                        serde_json::from_value(kind.clone()).unwrap_or(UsageBillingKind::Unknown)
-                    }
-                };
-                let cost = data["cost_usd"]
-                    .as_f64()
-                    .filter(|c| c.is_finite() && *c >= 0.0 && billing.counts_as_spend());
-                if let Some(cost) = cost {
-                    m.known_cost_usd += cost;
-                    m.priced_usage_records += 1;
-                } else if billing == UsageBillingKind::Subscription {
-                    m.subscription_turns = 1;
-                    m.subscription_tokens = m
-                        .subscription_tokens
-                        .saturating_add(data["input_tokens"].as_u64().unwrap_or(0))
-                        .saturating_add(data["output_tokens"].as_u64().unwrap_or(0));
-                } else {
-                    m.unpriced_usage_records += 1;
-                }
-            }
-            Some("tool_call") => {
-                let name = data["name"].as_str().context("tool name missing")?;
-                turn.metrics.tool_calls += 1;
-                turn.tools.entry(name.into()).or_default().tool_calls += 1;
-                turn.last_tool = Some(name.to_owned());
-            }
-            Some("tool_result") => {
-                let name = data["name"].as_str().context("tool name missing")?;
-                let tool = turn.tools.entry(name.into()).or_default();
-                tool.tool_results += 1;
-                turn.metrics.tool_results += 1;
-                // A call the person stopped, or that never began because
-                // they did, did not fail: its result is an error only so the
-                // model reads that it ended.
-                let stopped = data["output"].as_str() == Some(STOPPED_CALL)
-                    || data["metadata"]["notRun"].as_bool() == Some(true);
-                if data["is_error"].as_bool() == Some(true) && !stopped {
-                    tool.tool_errors += 1;
-                    turn.metrics.tool_errors += 1;
-                    if details {
-                        let output = data["output"].as_str().unwrap_or_default();
-                        turn.tool_errors.push((
-                            name.to_owned(),
-                            output.chars().take(TOOL_ERROR_READ).collect(),
-                        ));
-                    }
-                }
-                if let Some(diffs) = data["metadata"]["diffs"].as_array() {
-                    for diff in diffs {
-                        if let Some(file) = diff["file"].as_str() {
-                            let path = Path::new(file);
-                            let relative = source
-                                .workspace
-                                .as_ref()
-                                .and_then(|root| path.strip_prefix(root).ok())
-                                .unwrap_or(path);
-                            let file = turn
-                                .files
-                                .entry(relative.display().to_string())
-                                .or_default();
-                            let change = Metrics {
-                                file_changes: 1,
-                                additions: diff["additions"].as_u64().unwrap_or(0),
-                                deletions: diff["deletions"].as_u64().unwrap_or(0),
-                                ..Metrics::default()
-                            };
-                            file.add(&change);
-                            turn.metrics.add(&change);
-                        }
-                    }
-                }
-            }
-            _ => {}
+        RecordedTurn {
+            id: self.id,
+            chat,
+            session: self.session,
+            title: self.title,
+            project: source.project.clone(),
+            project_name: source.name.clone(),
+            model: format!("{}/{}", self.provider, self.model),
+            provider: self.provider,
+            model_name: self.model,
+            subagent: self.subagent,
+            scheduled: self.scheduled,
+            failure,
+            error: self.error.filter(|_| details && failure.is_some()),
+            version: self.version.filter(|version| !version.is_empty()),
+            created,
+            updated,
+            last_tool: None,
+            tool_errors: Vec::new(),
+            metrics,
+            tools: BTreeMap::new(),
+            files: BTreeMap::new(),
         }
     }
-    for turn in turns.values_mut() {
-        let metrics = &mut turn.metrics;
-        let reported = metrics.priced_usage_records
-            + metrics.unpriced_usage_records
-            + metrics.subscription_turns;
-        metrics.turns_without_usage = u64::from(reported == 0);
+}
+
+/// Counts what each of `turns` did.
+fn read_events(
+    connection: &Connection,
+    source: &Source,
+    details: bool,
+    turns: &mut BTreeMap<String, RecordedTurn>,
+    damaged: &mut u64,
+) -> Result<()> {
+    // Include soft-deleted events: undo does not refund tokens or erase work actually performed.
+    // An event that is no JSON is read too, to be counted as damaged: asking
+    // for its type would end the query. Paged in the order of the items'
+    // index, which is the order a turn's calls were made in.
+    let mut statement = connection.prepare(
+        "SELECT turn_id,data_json,thread_id,sequence FROM items
+         WHERE (thread_id,sequence)>(?1,?2) AND turn_id IS NOT NULL
+           AND CASE WHEN json_valid(data_json)
+               THEN json_extract(data_json,'$.type') IN ('usage','tool_call','tool_result')
+               ELSE 1 END
+         ORDER BY thread_id,sequence LIMIT ?3",
+    )?;
+    // Kept as stored: damage to either must not end the reading.
+    let mut thread = rusqlite::types::Value::Text(String::new());
+    let mut sequence = rusqlite::types::Value::Integer(i64::MIN);
+    loop {
+        let mut rows = statement.query(rusqlite::params![thread, sequence, PAGE_ROWS])?;
+        let mut read = 0;
+        let mut last = None;
+        while let Some(row) = rows.next()? {
+            read += 1;
+            if read == PAGE_ROWS {
+                last = Some((row.get(2)?, row.get(3)?));
+            }
+            let Some(turn_id) = row_or_damaged(row.get::<_, String>(0), damaged)? else {
+                continue;
+            };
+            let Some(turn) = turns.get_mut(&turn_id) else {
+                continue;
+            };
+            let Some(data) = row_or_damaged(row.get::<_, String>(1), damaged)? else {
+                continue;
+            };
+            let counted = serde_json::from_str::<Value>(&data)
+                .ok()
+                .and_then(|data| count_event(turn, &data, source.workspace.as_deref(), details));
+            if counted.is_none() {
+                *damaged += 1;
+            }
+        }
+        match last {
+            Some(next) => (thread, sequence) = next,
+            None => return Ok(()),
+        }
     }
-    Ok((turns.into_values().collect(), u64::try_from(detached)?))
+}
+
+/// Adds one event to its turn; `None`, with nothing added, for one that does
+/// not hold what its kind always does.
+fn count_event(
+    turn: &mut RecordedTurn,
+    data: &Value,
+    workspace: Option<&Path>,
+    details: bool,
+) -> Option<()> {
+    match data["type"].as_str() {
+        Some("usage") => {
+            let input = data["input_tokens"].as_u64()?;
+            let output = data["output_tokens"].as_u64()?;
+            let m = &mut turn.metrics;
+            m.input_tokens = m.input_tokens.saturating_add(input);
+            m.output_tokens = m.output_tokens.saturating_add(output);
+            m.cache_read_tokens = m
+                .cache_read_tokens
+                .saturating_add(data["cache_read_tokens"].as_u64().unwrap_or(0));
+            m.cache_write_tokens = m
+                .cache_write_tokens
+                .saturating_add(data["cache_write_tokens"].as_u64().unwrap_or(0));
+            // A history with no billing kind is from Pengby's own agent,
+            // whose requests are metered. One this build does not know
+            // may be anything, so its price is left open.
+            let billing = match &data["billing_kind"] {
+                Value::Null => UsageBillingKind::default(),
+                kind => serde_json::from_value(kind.clone()).unwrap_or(UsageBillingKind::Unknown),
+            };
+            let cost = data["cost_usd"]
+                .as_f64()
+                .filter(|c| c.is_finite() && *c >= 0.0 && billing.counts_as_spend());
+            if let Some(cost) = cost {
+                m.known_cost_usd += cost;
+                m.priced_usage_records += 1;
+            } else if billing == UsageBillingKind::Subscription {
+                m.subscription_turns = 1;
+                m.subscription_tokens = m
+                    .subscription_tokens
+                    .saturating_add(input)
+                    .saturating_add(output);
+            } else {
+                m.unpriced_usage_records += 1;
+            }
+        }
+        Some("tool_call") => {
+            let name = data["name"].as_str()?;
+            turn.metrics.tool_calls += 1;
+            turn.tools.entry(name.into()).or_default().tool_calls += 1;
+            turn.last_tool = Some(name.to_owned());
+        }
+        Some("tool_result") => {
+            let name = data["name"].as_str()?;
+            let tool = turn.tools.entry(name.into()).or_default();
+            tool.tool_results += 1;
+            turn.metrics.tool_results += 1;
+            // A call the person stopped, or that never began because
+            // they did, did not fail: its result is an error only so the
+            // model reads that it ended.
+            let stopped = data["output"].as_str() == Some(STOPPED_CALL)
+                || data["metadata"]["notRun"].as_bool() == Some(true);
+            if data["is_error"].as_bool() == Some(true) && !stopped {
+                tool.tool_errors += 1;
+                turn.metrics.tool_errors += 1;
+                if details {
+                    let output = data["output"].as_str().unwrap_or_default();
+                    turn.tool_errors.push((
+                        name.to_owned(),
+                        output.chars().take(TOOL_ERROR_READ).collect(),
+                    ));
+                }
+            }
+            for diff in data["metadata"]["diffs"].as_array().into_iter().flatten() {
+                let Some(file) = diff["file"].as_str() else {
+                    continue;
+                };
+                let path = Path::new(file);
+                let relative = workspace
+                    .and_then(|root| path.strip_prefix(root).ok())
+                    .unwrap_or(path);
+                let change = Metrics {
+                    file_changes: 1,
+                    additions: diff["additions"].as_u64().unwrap_or(0),
+                    deletions: diff["deletions"].as_u64().unwrap_or(0),
+                    ..Metrics::default()
+                };
+                turn.files
+                    .entry(relative.display().to_string())
+                    .or_default()
+                    .add(&change);
+                turn.metrics.add(&change);
+            }
+        }
+        _ => {}
+    }
+    Some(())
 }
 
 fn history_connection(path: &Path) -> Result<Connection> {

@@ -61,6 +61,10 @@ analytics view.
   without diff metadata are outside this measurement.
 - Each database is read in a consistent transaction. Running projects can advance
   between reads. Unreadable databases produce visible warnings and partial results.
+- Records are read 1,000 at a time, so a long history does not have to fit in
+  memory. A record that cannot be read (damaged JSON, an id or a time that is
+  none) is left out and counted: the report and `pengby stats` say how many there
+  were, on stderr with `--json`, and `damagedRecordsSkipped` holds the number.
 - Closed WAL databases may require SQLite to initialize or reconcile journal sidecars.
   Analytics permit that housekeeping through a query-only connection, without creating
   a database, changing session records, or running schema migrations.

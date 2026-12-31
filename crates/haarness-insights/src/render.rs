@@ -243,6 +243,13 @@ pub fn render_html(report: &Report) -> String {
             format!("{} turns have", count(m.turns_without_usage))
         }
     );
+    if report.damaged_records_skipped > 0 {
+        let _ = write!(
+            warnings,
+            "<p class=warning>{} left out because the history holds them damaged. The totals miss them.</p>",
+            noun(report.damaged_records_skipped, "record was", "records were")
+        );
+    }
     html.replace("{{coverage}}", &warnings)
 }
 
