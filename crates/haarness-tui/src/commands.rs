@@ -3757,7 +3757,7 @@ impl App {
             || !matches!(self.overlay, Overlay::None)
             || !self.pending_questions.is_empty()
             || self.permission_focus
-            || self.elicitation_owns_keys()
+            || self.form_owns_keys()
         {
             return;
         }
@@ -4567,6 +4567,10 @@ impl App {
         if let Ok(asked) = client.pending_elicitations().await {
             self.hydrate_elicitations(asked);
         }
+        self.plan_focus = false;
+        if let Ok(plans) = client.pending_plan_reviews().await {
+            self.hydrate_plans(plans);
+        }
         // Repopulate pending approvals: live SSE alone cannot restore prompts
         // that were raised before this view attached to the thread.
         self.hydrate_permissions(
@@ -4582,7 +4586,7 @@ impl App {
             self.update_permission_notice();
             return Ok(());
         }
-        if !self.pending_elicitations.is_empty() {
+        if !self.pending_elicitations.is_empty() || !self.pending_plans.is_empty() {
             self.offer_elicitation_keys();
             return Ok(());
         }

@@ -18,7 +18,7 @@ use crate::view::approval::{CompactCard, hard_wrap};
 use crate::view::frame::{HitTarget, TaggedLines};
 use crate::view::span::single_line;
 
-const RAIL: &str = "▎ ";
+pub(super) const RAIL: &str = "▎ ";
 /// The widest a column of field names gets; longer ones are cut there and
 /// written out under the field the keyboard is in.
 const MAX_LABEL: usize = 26;
@@ -139,7 +139,7 @@ fn window(body: &[Row], draft: &Draft, shown: usize) -> usize {
     end.saturating_sub(shown).min(start).min(last)
 }
 
-fn finish(app: &App, mut spans: Vec<Span>, width: usize) -> Line {
+pub(super) fn finish(app: &App, mut spans: Vec<Span>, width: usize) -> Line {
     let theme = &app.theme;
     let mut row = vec![
         Span::new(RAIL, theme.accent)
@@ -473,9 +473,15 @@ fn answers(app: &App, draft: &Draft) -> Vec<(Answer, String, &'static str)> {
         .collect()
 }
 
-type ChipRow = (Line, Vec<(usize, usize, HitTarget)>);
+pub(super) type ChipRow = (Line, Vec<(usize, usize, HitTarget)>);
 
-fn chip(app: &App, label: &str, key: &str, selected: bool, focused: bool) -> (Vec<Span>, usize) {
+pub(super) fn chip(
+    app: &App,
+    label: &str,
+    key: &str,
+    selected: bool,
+    focused: bool,
+) -> (Vec<Span>, usize) {
     let theme = &app.theme;
     let (color, background, attributes) = match (selected, focused) {
         (true, _) => (theme.bg, theme.accent, attr::BOLD),

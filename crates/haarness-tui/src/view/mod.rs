@@ -8,6 +8,8 @@ pub mod elicitation;
 pub mod frame;
 pub mod home;
 pub mod menu;
+pub mod plan_review;
+pub mod present;
 pub mod side_chat;
 pub mod sidebar;
 pub mod span;
@@ -301,6 +303,7 @@ impl App {
                 && self.notification_toast.as_ref().is_some_and(|toast| {
                     (toast.approval && self.first_pending_permission().is_some())
                         || (toast.elicitation && self.elicitation_card().is_some())
+                        || (toast.plan && self.plan_card().is_some())
                         || (toast.question && question_shown)
                 });
             if !toast_repeats_card {
@@ -335,6 +338,10 @@ impl App {
         let mut approval = elicitation::elicitation_lines(self, width, room);
         let form_shown = !approval.is_empty();
         if !form_shown {
+            approval = plan_review::plan_lines(self, width, room);
+        }
+        let plan_shown = !form_shown && !approval.is_empty();
+        if !form_shown && !plan_shown {
             approval = approval::approval_lines(self, width, room);
         }
         let card_shown = !approval.is_empty();
@@ -539,6 +546,7 @@ impl App {
                     frame::HitTarget::PermissionFocus
                         | frame::HitTarget::ElicitationFocus
                         | frame::HitTarget::ElicitationStop(_)
+                        | frame::HitTarget::PlanFocus
                 ),
             });
         }
@@ -565,8 +573,9 @@ impl App {
                     .any(|hit| matches!(hit.target, frame::HitTarget::QuestionChoice(_))));
         let toast_repeats_card = matches!(self.overlay, Overlay::None)
             && self.notification_toast.as_ref().is_some_and(|toast| {
-                (toast.approval && card_shown && !form_shown)
+                (toast.approval && card_shown && !form_shown && !plan_shown)
                     || (toast.elicitation && form_shown)
+                    || (toast.plan && plan_shown)
                     || (toast.question && question_shown)
             });
         if !toast_repeats_card {
@@ -711,6 +720,7 @@ impl App {
             && self.pending_permissions.is_empty()
             && self.pending_questions.is_empty()
             && self.pending_elicitations.is_empty()
+            && self.pending_plans.is_empty()
     }
 
     /// Open or close the fold nearest the prompt among those on screen (a
@@ -830,13 +840,14 @@ fn compact_frame(
     }
     // The keyboard may already answer a waiting request here, so it is never
     // hidden: its subject, its answers, and the hint in the status row.
-    let card_owns_keys = app.elicitation_owns_keys()
-        || app.permission_focus && app.first_pending_permission().is_some();
+    let card_owns_keys =
+        app.form_owns_keys() || app.permission_focus && app.first_pending_permission().is_some();
     // Chrome goes first, the conversation last: the masthead, sidebar and
     // band's segments are gone, and every row above the prompt (and the
     // approval rows) reads the newest of the conversation, scrollable.
-    let small_card =
-        elicitation::compact_lines(app, width).or_else(|| approval::compact_lines(app, width));
+    let small_card = elicitation::compact_lines(app, width)
+        .or_else(|| plan_review::compact_lines(app, width))
+        .or_else(|| approval::compact_lines(app, width));
     let card = small_card.is_some();
     let reserved = match (height >= 3, card) {
         (false, _) => height,

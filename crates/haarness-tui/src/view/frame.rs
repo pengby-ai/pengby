@@ -40,6 +40,12 @@ pub enum HitTarget {
     ElicitationFocus,
     /// A field, option or answer on that card.
     ElicitationStop(crate::elicitation::Stop),
+    /// The card of a plan that waits: give it the keyboard.
+    PlanFocus,
+    /// An answer on that card.
+    PlanChoice(crate::plan_review::Choice),
+    /// What a report suggests to do next: write it in the prompt.
+    Suggest(std::sync::Arc<str>),
     /// Collapse/expand a sidebar section by index.
     SidebarSection(usize),
     /// Show or hide the sidebar, as ctrl+b does.

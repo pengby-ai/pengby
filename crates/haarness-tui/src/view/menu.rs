@@ -712,11 +712,12 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
     Some(out)
 }
 
-/// A waiting chat's sign: the approval card's ⚠ for an approval, `?` for a
-/// question.
+/// A waiting chat's sign: the approval card's ⚠ for an approval, the plan
+/// card's ◆ for a plan, `?` for a question.
 const fn waiting_sign(waiting: crate::state::Waiting) -> &'static str {
     match waiting {
         crate::state::Waiting::Approval => "⚠",
+        crate::state::Waiting::Plan => "◆",
         crate::state::Waiting::Answer | crate::state::Waiting::Input => "?",
     }
 }

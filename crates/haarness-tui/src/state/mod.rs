@@ -717,6 +717,8 @@ pub enum Waiting {
     Answer,
     /// Something an MCP server asked for.
     Input,
+    /// A decision on a plan.
+    Plan,
     Approval,
 }
 
@@ -973,6 +975,7 @@ pub struct QueueEdit {
     pub conflict: Option<String>,
 }
 
+#[allow(clippy::struct_excessive_bools)] // which card it repeats, if any
 #[derive(Clone)]
 pub struct Toast {
     pub title: Option<String>,
@@ -988,6 +991,8 @@ pub struct Toast {
     /// Repeats what an MCP server asks for: hidden while its card is on
     /// screen.
     pub elicitation: bool,
+    /// Repeats a plan that waits: hidden while its card is on screen.
+    pub plan: bool,
 }
 
 /// A context estimate keyed by the shown thread's item count, last sequence
@@ -1250,6 +1255,16 @@ pub struct App {
     /// The card's rows as last drawn: the first one shown, how many are, and
     /// how many there are.
     pub(crate) elicitation_rows: std::cell::Cell<(usize, usize, usize)>,
+    /// Plans that wait for the person in this conversation, the one on the
+    /// card first.
+    pub pending_plans: Vec<haarness_protocol::PendingPlanReview>,
+    /// How far the person got with each, for every chat on the server.
+    pub(crate) plan_drafts: std::collections::BTreeMap<String, crate::plan_review::Draft>,
+    /// The plan's card has the keyboard.
+    pub(crate) plan_focus: bool,
+    /// How many rows of the plan the card last drew, and the furthest it
+    /// scrolls.
+    pub(crate) plan_rows: std::cell::Cell<(usize, usize)>,
     pub selection: usize,
     pub overlay_filter: String,
     pub message_browser: Option<crate::messages::BrowserPosition>,
@@ -1606,6 +1621,10 @@ impl App {
             elicitation_drafts: std::collections::BTreeMap::new(),
             elicitation_focus: false,
             elicitation_rows: std::cell::Cell::default(),
+            pending_plans: Vec::new(),
+            plan_drafts: std::collections::BTreeMap::new(),
+            plan_focus: false,
+            plan_rows: std::cell::Cell::default(),
             selection: 0,
             overlay_filter: String::new(),
             message_browser: None,
@@ -2017,6 +2036,7 @@ impl App {
             approval: false,
             question: false,
             elicitation: false,
+            plan: false,
         });
     }
 
@@ -3619,6 +3639,9 @@ impl App {
         match waiting {
             Some(Waiting::Approval) => {
                 detail.push(language.text("waiting for approval").to_owned());
+            }
+            Some(Waiting::Plan) => {
+                detail.push(language.text("waiting for your decision").to_owned());
             }
             Some(Waiting::Answer | Waiting::Input) => {
                 detail.push(language.text("waiting for your answer").to_owned());

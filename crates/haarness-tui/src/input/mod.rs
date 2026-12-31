@@ -331,6 +331,33 @@ pub(crate) async fn settle_elicitation(
     Ok(())
 }
 
+/// Sends the decision a key or click on a plan's card came to. A plan that is
+/// over closes the card with one quiet line; any other failure keeps it as it
+/// is, and is the caller's error.
+pub(crate) async fn settle_plan(
+    app: &mut App,
+    client: &ApiClient,
+    step: crate::plan_review::Step,
+) -> Result<()> {
+    let crate::plan_review::Step::Send(reply) = step else {
+        return Ok(());
+    };
+    let Some(plan) = app.pending_plans.first() else {
+        return Ok(());
+    };
+    let (id, target) = (plan.id.clone(), plan.target_agent.clone());
+    let switched = (plan.agent != target).then_some(&*target);
+    let said = match client.reply_plan_review(&id, &reply).await {
+        Ok(()) => crate::plan_review::decision_text(reply.action(), switched, app.language),
+        Err(error) if crate::api::refusal_code(&error) == Some("not_found") => {
+            app.language.text("Already answered").to_owned()
+        }
+        Err(error) => return Err(error),
+    };
+    app.plan_closed(&id, Some(said));
+    Ok(())
+}
+
 /// An answer typed for a question that did not take it goes back into the
 /// prompt as it was, pastes and picks included: for another try when the
 /// reply failed (the question still waits), and as a draft when the question
@@ -391,7 +418,9 @@ pub(crate) fn settling_answer(app: &App) -> Option<&crate::state::SettlingAnswer
 
 /// When the settling one-key answer is due, for the event loop to wake then.
 pub(crate) fn settle_deadline(app: &App) -> Option<std::time::Instant> {
-    settling_answer(app).map(|settling| settling.typed + ANSWER_SETTLE_TIME)
+    settling_answer(app)
+        .map(|settling| settling.typed + ANSWER_SETTLE_TIME)
+        .or_else(|| app.plan_deadline())
 }
 
 /// Send the settling answer now: Enter, the same letter again, or a key that
@@ -417,6 +446,9 @@ pub(crate) async fn settle_answer(
 ) -> Result<()> {
     app.follow_permission_head();
     if !input_waiting && settle_deadline(app).is_some_and(|due| std::time::Instant::now() >= due) {
+        if let Some(reply) = app.settled_plan() {
+            return settle_plan(app, client, crate::plan_review::Step::Send(reply)).await;
+        }
         send_settling_answer(app, client).await?;
     }
     Ok(())
@@ -876,6 +908,19 @@ pub async fn handle_key_at(
             return Ok(AppAction::Continue);
         }
     }
+    if app.plan_owns_keys() {
+        if !app.plan_writing()
+            && let Some(step) = message_key(app, key)
+        {
+            app.step_messages(step);
+            return Ok(AppAction::Continue);
+        }
+        let step = app.plan_key(key, typed);
+        if step != crate::plan_review::Step::Type {
+            Box::pin(settle_plan(app, client, step)).await?;
+            return Ok(AppAction::Continue);
+        }
+    }
     // Permission keys only fire while the prompt owns focus, and only the
     // keys that answer it: anything else typed there goes to the composer, so
     // a message started while the card waits never answers it by accident.
@@ -1050,7 +1095,7 @@ pub async fn handle_key_at(
                 if !app.pending_permissions.is_empty() {
                     app.permission_focus = true;
                     app.update_permission_notice();
-                } else if !app.focus_elicitation() {
+                } else if !app.focus_elicitation() && !app.focus_plan() {
                     app.notice = "No approvals pending".into();
                 }
             }
@@ -1320,7 +1365,7 @@ pub async fn handle_key_at(
                 if !app.pending_permissions.is_empty() {
                     app.permission_focus = true;
                     app.update_permission_notice();
-                } else if !app.focus_elicitation() {
+                } else if !app.focus_elicitation() && !app.focus_plan() {
                     app.notice = "No approvals pending".into();
                 }
             }

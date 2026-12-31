@@ -2092,6 +2092,10 @@ fn transcript_group(item: &Item) -> TranscriptGroup {
             TranscriptGroup::Task
         }
         ItemData::ToolCall { call_id, .. } if is_user_shell(call_id) => TranscriptGroup::Shell,
+        // A plan or a report is something to read, not a step.
+        ItemData::ToolCall { name, .. } if name == haarness_protocol::PRESENT_TOOL => {
+            TranscriptGroup::Plan
+        }
         ItemData::ToolCall { .. } | ItemData::ToolResult { .. } => TranscriptGroup::Tool,
         ItemData::Plan { .. } => TranscriptGroup::Plan,
         ItemData::Review { .. } => TranscriptGroup::Review,
@@ -3006,6 +3010,12 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
             ..
         } if !call_id.trim().is_empty() && !name.trim().is_empty() => {
             let result = pairs.result(item, call_id);
+            if name == haarness_protocol::PRESENT_TOOL
+                && let Some(shown) =
+                    crate::view::present::call_block(app, item, call_id, arguments, result, width)
+            {
+                return shown;
+            }
             // The command behind a shell call, when the server reports
             // one: a row in the background says where it is instead of
             // what its call answered.
@@ -3726,6 +3736,17 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
                     color,
                 ));
             }
+        }
+        // The plan it holds is right above, so the line only says where the
+        // agent started over.
+        ItemData::Compaction { summary, .. }
+            if summary.starts_with(haarness_protocol::FRESH_CONTEXT_PREFIX) =>
+        {
+            let words = app.language.text("Fresh context · only the approved plan");
+            block.push(line(
+                format!("  ── {}", single_line(words, width.saturating_sub(5))),
+                theme.muted,
+            ));
         }
         ItemData::Compaction { summary, .. } => {
             block.push(line(

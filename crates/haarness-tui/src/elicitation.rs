@@ -46,9 +46,55 @@ impl TextEntry {
         self.cursor
     }
 
-    fn insert(&mut self, text: &str) {
+    pub(crate) fn insert(&mut self, text: &str) {
         self.text.insert_str(self.cursor, text);
         self.cursor += text.len();
+    }
+
+    /// A key that moves the cursor or takes text away. True when it took any.
+    pub(crate) fn edit(&mut self, key: KeyEvent) -> bool {
+        let control = key.modifiers == KeyModifiers::CONTROL;
+        let plain = KeyModifiers::SHIFT.contains(key.modifiers);
+        let end = self.text.len();
+        let word = key.code == KeyCode::Backspace && !key.modifiers.is_empty()
+            || control && key.code == KeyCode::Char('w');
+        let cut = match key.code {
+            KeyCode::Left if plain => {
+                self.cursor = self.before();
+                return false;
+            }
+            KeyCode::Right if plain => {
+                self.cursor = self.after();
+                return false;
+            }
+            KeyCode::Home => {
+                self.cursor = 0;
+                return false;
+            }
+            KeyCode::Char('a') if control => {
+                self.cursor = 0;
+                return false;
+            }
+            KeyCode::End => {
+                self.cursor = end;
+                return false;
+            }
+            KeyCode::Char('e') if control => {
+                self.cursor = end;
+                return false;
+            }
+            _ if word => self.word_before()..self.cursor,
+            KeyCode::Backspace => self.before()..self.cursor,
+            KeyCode::Delete => self.cursor..self.after(),
+            KeyCode::Char('u') if control => 0..self.cursor,
+            KeyCode::Char('k') if control => self.cursor..end,
+            _ => return false,
+        };
+        if cut.is_empty() {
+            return false;
+        }
+        self.remove(cut.start, cut.end);
+        true
     }
 
     fn before(&self) -> usize {
@@ -393,10 +439,6 @@ impl Draft {
     fn write(&mut self, key: KeyEvent, fields: &[ElicitationField]) {
         let control = key.modifiers == KeyModifiers::CONTROL;
         let plain = KeyModifiers::SHIFT.contains(key.modifiers);
-        let Some(text) = self.text_mut() else {
-            return;
-        };
-        let end = text.text.len();
         match key.code {
             KeyCode::Char(character) if plain || key.modifiers.contains(ALT_GR) => {
                 self.insert(character.encode_utf8(&mut [0; 4]), fields);
@@ -405,12 +447,6 @@ impl Draft {
             KeyCode::Enter => {
                 self.insert("\n", fields);
             }
-            KeyCode::Left if plain => text.cursor = text.before(),
-            KeyCode::Right if plain => text.cursor = text.after(),
-            KeyCode::Home => text.cursor = 0,
-            KeyCode::End => text.cursor = end,
-            KeyCode::Char('a') if control => text.cursor = 0,
-            KeyCode::Char('e') if control => text.cursor = end,
             KeyCode::Char('r') if control => {
                 let secret = self
                     .stop()
@@ -420,18 +456,7 @@ impl Draft {
                 self.revealed = secret && !self.revealed;
             }
             _ => {
-                let word = key.code == KeyCode::Backspace && !key.modifiers.is_empty()
-                    || control && key.code == KeyCode::Char('w');
-                let cut = match key.code {
-                    _ if word => text.word_before()..text.cursor,
-                    KeyCode::Backspace => text.before()..text.cursor,
-                    KeyCode::Delete => text.cursor..text.after(),
-                    KeyCode::Char('u') if control => 0..text.cursor,
-                    KeyCode::Char('k') if control => text.cursor..end,
-                    _ => return,
-                };
-                if !cut.is_empty() {
-                    text.remove(cut.start, cut.end);
+                if self.text_mut().is_some_and(|text| text.edit(key)) {
                     self.changed();
                 }
             }
@@ -605,8 +630,10 @@ impl App {
     /// The request on the card, with what is filled in.
     pub fn elicitation_card(&self) -> Option<(&PendingElicitationInfo, &Draft)> {
         let asked = self.first_pending_elicitation()?;
-        // An approval comes first, except over a form being filled in.
-        if !self.pending_permissions.is_empty() && !self.elicitation_focus {
+        // An approval comes first, except over a form being filled in; and
+        // so does a plan being read.
+        if !self.pending_permissions.is_empty() && !self.elicitation_focus || self.plan_owns_keys()
+        {
             return None;
         }
         Some((asked, self.elicitation_drafts.get(&asked.id)?))
@@ -644,11 +671,13 @@ impl App {
             self.elicitation_focus = self.composer.is_empty()
                 && !self.permission_focus
                 && self.pending_permissions.is_empty()
-                && self.pending_questions.is_empty();
+                && self.pending_questions.is_empty()
+                && !self.plan_owns_keys();
             if self.pending_permissions.is_empty() && self.pending_questions.is_empty() {
                 self.elicitation_notice();
             }
         }
+        self.offer_plan_keys();
     }
 
     /// Ctrl+G and a click on the card. False when no request waits.
@@ -657,6 +686,7 @@ impl App {
             return false;
         }
         self.permission_focus = false;
+        self.plan_focus = false;
         self.elicitation_focus = true;
         self.elicitation_notice();
         true
@@ -755,7 +785,9 @@ impl App {
             }
             if self.pending_elicitations.is_empty() {
                 self.elicitation_focus = false;
-                if !self.pending_permissions.is_empty() {
+                if self.pending_permissions.is_empty() {
+                    self.offer_plan_keys();
+                } else {
                     self.permission_focus = self.composer.is_empty();
                     self.update_permission_notice();
                 }

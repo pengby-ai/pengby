@@ -335,6 +335,9 @@ impl App {
             "elicitation.requested" | "elicitation.resolved" => {
                 (Waiting::Input, event.payload["id"].as_str())
             }
+            "plan_review.requested" | "plan_review.resolved" => {
+                (Waiting::Plan, event.payload["id"].as_str())
+            }
             _ => return,
         };
         let Some(id) = id else {
@@ -755,7 +758,7 @@ impl App {
                     self.follow_permission_head();
                     if self.composer.is_empty()
                         && self.pending_questions.is_empty()
-                        && !self.elicitation_owns_keys()
+                        && !self.form_owns_keys()
                     {
                         self.permission_focus = true;
                     }
@@ -879,6 +882,22 @@ impl App {
                             )
                         });
                     self.elicitation_closed(id, notice);
+                }
+            }
+            "plan_review.requested" => {
+                if let Ok(plan) = serde_json::from_value(event.payload) {
+                    self.plan_requested(plan);
+                }
+            }
+            // Decided here or in another client, or its turn stopped.
+            "plan_review.resolved" => {
+                if let Some(id) = event.payload["id"].as_str() {
+                    let notice = serde_json::from_value(event.payload["action"].clone())
+                        .ok()
+                        .map(|action| {
+                            crate::plan_review::decision_text(action, None, self.language)
+                        });
+                    self.plan_closed(id, notice);
                 }
             }
             "question.resolved" => {

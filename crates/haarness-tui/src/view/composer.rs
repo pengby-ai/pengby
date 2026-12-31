@@ -400,6 +400,7 @@ fn rule_state(app: &App, theme: &Theme) -> (char, Color) {
     if !app.pending_permissions.is_empty()
         || !app.pending_questions.is_empty()
         || !app.pending_elicitations.is_empty()
+        || !app.pending_plans.is_empty()
     {
         return ('━', theme.accent);
     }
@@ -635,6 +636,8 @@ fn left_variants(app: &App) -> Vec<Vec<Span>> {
         app.language.text("approve").to_owned()
     } else if app.elicitation_owns_keys() {
         app.language.text("answer").to_owned()
+    } else if app.plan_owns_keys() {
+        app.language.text("review").to_owned()
     } else if child {
         app.language.text("child").to_owned()
     } else if app.shell_mode {
@@ -757,6 +760,7 @@ fn chip_tone(app: &App) -> Color {
         || !app.pending_permissions.is_empty()
         || !app.pending_questions.is_empty()
         || !app.pending_elicitations.is_empty()
+        || !app.pending_plans.is_empty()
     {
         theme.accent
     } else if app.is_child_view() {
@@ -1186,6 +1190,11 @@ fn phase_text(app: &App) -> String {
     {
         return app.language.text("paused").into();
     }
+    // A plan that waits is known from the server's list also right after the
+    // terminal was opened again, before any news of the turn itself.
+    if app.plan_card().is_some() {
+        return app.language.text("waiting for your decision").into();
+    }
     let Some(phase) = &app.phase else {
         return format!("{} {turn_elapsed}s", app.language.text(waiting));
     };
@@ -1253,7 +1262,11 @@ pub(crate) fn placeholder(app: &App) -> &'static str {
 
 /// What the empty prompt says while the card above it has the keyboard.
 pub(crate) fn card_hint(app: &App) -> &'static str {
-    if app.elicitation_owns_keys() {
+    if app.plan_writing() {
+        "Say what to change above · esc to go back"
+    } else if app.plan_owns_keys() {
+        "Decide on the plan above · ctrl+g to type"
+    } else if app.elicitation_owns_keys() {
         "Fill in the request above · ctrl+g to type"
     } else {
         "Answer the approval above · ctrl+g to type"
@@ -1269,7 +1282,7 @@ fn input_rows(app: &App, width: usize) -> Vec<Line> {
     // cursor: keys answer the card until one is clearly typing, or ctrl+g
     // hands the keyboard back.
     let card_owns_keys =
-        app.elicitation_owns_keys() || app.permission_focus && !app.pending_permissions.is_empty();
+        app.form_owns_keys() || app.permission_focus && !app.pending_permissions.is_empty();
     if app.composer.is_empty() && card_owns_keys {
         // Wrapped rather than cut: the way back to typing is its last words.
         let hint = app.language.text(card_hint(app));

@@ -35,6 +35,8 @@ pub async fn handle_mouse(
                 app.wheel_command_output(true);
             } else if matches!(app.overlay, Overlay::Panel { .. } | Overlay::Chrome) {
                 app.overlay_scroll = app.overlay_scroll.saturating_sub(3);
+            } else if over_plan(app, event) {
+                app.wheel_plan(true);
             } else {
                 app.scroll(3);
             }
@@ -56,6 +58,8 @@ pub async fn handle_mouse(
                     .overlay_scroll
                     .saturating_add(3)
                     .min(app.max_overlay_scroll.get());
+            } else if over_plan(app, event) {
+                app.wheel_plan(false);
             } else {
                 app.scroll(-3);
             }
@@ -111,6 +115,14 @@ pub async fn handle_mouse(
         _ => {}
     }
     Ok(AppAction::Continue)
+}
+
+/// Whether the pointer is on the card of a plan, which the wheel then reads.
+fn over_plan(app: &App, event: MouseEvent) -> bool {
+    matches!(
+        app.hit_at(event.row as usize, event.column as usize),
+        Some(HitTarget::PlanFocus | HitTarget::PlanChoice(_))
+    )
 }
 
 /// Whether the pointer is on the press's row, a cell from it at most.
@@ -181,6 +193,9 @@ fn request_of(app: &App, target: Option<&HitTarget>) -> Option<String> {
         HitTarget::ElicitationFocus | HitTarget::ElicitationStop(_) => app
             .first_pending_elicitation()
             .map(|asked| asked.id.clone()),
+        HitTarget::PlanFocus | HitTarget::PlanChoice(_) => {
+            app.pending_plans.first().map(|plan| plan.id.clone())
+        }
         HitTarget::MenuRow(index) => Some(app.menu_row_key(*index)),
         _ => None,
     }
@@ -309,6 +324,15 @@ async fn click(app: &mut App, row: usize, column: usize, client: &ApiClient) -> 
             Box::pin(crate::input::settle_elicitation(app, client, outcome)).await?;
             app.hovered_cell = None;
         }
+        HitTarget::PlanFocus => {
+            app.focus_plan();
+        }
+        HitTarget::PlanChoice(choice) => {
+            let step = app.click_plan(choice);
+            Box::pin(crate::input::settle_plan(app, client, step)).await?;
+            app.hovered_cell = None;
+        }
+        HitTarget::Suggest(text) => app.take_suggestion(&text),
         HitTarget::SidebarSection(index) => {
             if !app.sidebar_collapsed.remove(&index) {
                 app.sidebar_collapsed.insert(index);

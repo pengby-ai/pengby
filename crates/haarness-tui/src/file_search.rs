@@ -302,7 +302,7 @@ impl App {
                 && !failed
                 && matches!(self.overlay, crate::state::Overlay::None)
                 && !self.permission_focus
-                && !self.elicitation_owns_keys()
+                && !self.form_owns_keys()
         });
         let mut next: Vec<Event> = held.map(Event::Key).into_iter().collect();
         next.extend(self.file_search.let_go(None));

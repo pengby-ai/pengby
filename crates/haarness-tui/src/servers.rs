@@ -491,6 +491,7 @@ async fn prepare(client: ApiClient, previous: &App) -> Result<Connection> {
     app.hydrate_workflow_runs(&client).await;
     app.hydrate_questions(client.pending_questions().await?);
     app.hydrate_elicitations(client.pending_elicitations().await?);
+    app.hydrate_plans(client.pending_plan_reviews().await?);
     app.hydrate_permissions(client.pending_permissions().await?, &client)
         .await;
     crate::hydrate_initial_goal(&mut app, &client).await;

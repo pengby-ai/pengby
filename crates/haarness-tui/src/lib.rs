@@ -25,6 +25,7 @@ mod management;
 mod markdown;
 mod media;
 mod messages;
+mod plan_review;
 mod preferences;
 mod prompt_context;
 mod pty_view;
@@ -646,6 +647,9 @@ async fn run_with_client(
     if let Ok(asked) = client.pending_elicitations().await {
         app.hydrate_elicitations(asked);
     }
+    if let Ok(plans) = client.pending_plan_reviews().await {
+        app.hydrate_plans(plans);
+    }
     app.viewport_offset = restored_scroll;
     if let Some(view) = restored_view {
         app.expanded = view
@@ -956,7 +960,7 @@ async fn run_with_client(
             }
             settle_armed = due;
         }
-        input.form = app.elicitation_owns_keys();
+        input.form = app.elicitation_owns_keys() || app.plan_writing();
         tokio::select! {
             // Events let go by the `@` list come first, in order.
             (terminal, replayed) = async {
@@ -1101,7 +1105,7 @@ async fn run_with_client(
                         {
                             continue;
                         }
-                        if app.paste_into_elicitation(&text) {
+                        if app.paste_into_elicitation(&text) || app.paste_into_plan(&text) {
                             continue;
                         }
                         // Bracketed paste and terminal file drops bypass the
@@ -1251,6 +1255,9 @@ async fn run_with_client(
                         if let Ok(asked) = client.pending_elicitations().await {
                             app.hydrate_elicitations(asked);
                         }
+                        if let Ok(plans) = client.pending_plan_reviews().await {
+                            app.hydrate_plans(plans);
+                        }
                         let _ = app.refresh_threads(&client).await;
                         app.refresh_engines(&client).await;
                         hydrate_goal_snapshot(&mut app, &client).await;
@@ -1258,7 +1265,7 @@ async fn run_with_client(
                         // Only an empty composer gives up the keyboard to a
                         // prompt, as when it arrives live.
                         app.permission_focus = !app.pending_permissions.is_empty()
-                            && !app.elicitation_owns_keys()
+                            && !app.form_owns_keys()
                             && (app.permission_focus || app.composer.is_empty());
                         app.offer_elicitation_keys();
                         app.reveal_goal_completion();
