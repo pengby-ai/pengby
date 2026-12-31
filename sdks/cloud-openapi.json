@@ -155,7 +155,7 @@
         "tags": [
           "routers"
         ],
-        "summary": "Where the hosts of the models an account calls on Pengby credits may be, and whether they may train on its requests.",
+        "summary": "Which models an account may call on Pengby credits, and whether hosts may train on its requests.",
         "description": "Auth: `cookie|bearer` (any membership). Requests on the account's own provider keys follow that provider's settings.",
         "operationId": "privacy_settings",
         "parameters": [
@@ -36836,7 +36836,7 @@
               "string",
               "null"
             ],
-            "description": "For a model of the Pass, where those hosts are: `us_eu`, or `global` for anywhere."
+            "description": "For a model of the Pass: `global` when it is served only from hosts outside Europe and the United States, else\n`us_eu`."
           },
           "status": {
             "$ref": "#/components/schemas/TariffStatus"
@@ -39092,7 +39092,7 @@
           },
           "regionPolicy": {
             "type": "string",
-            "description": "`us_eu`: models only hosts outside the United States and the European Union serve are refused; `global`: they\nare not."
+            "description": "`us_eu`: models served only from hosts outside Europe and the United States are refused; `global`: they are\nallowed too. Neither says where any other model is served."
           }
         }
       },

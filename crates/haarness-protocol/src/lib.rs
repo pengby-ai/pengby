@@ -1260,8 +1260,9 @@ pub struct ModelInfo {
     /// answered (zero data retention).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zdr: Option<bool>,
-    /// Where the hosts serving this model are: `us_eu`, or `global` when some
-    /// are outside the United States and the European Union.
+    /// `global` when this model is served only from hosts outside Europe and
+    /// the United States, else `us_eu`, which does not say where each of its
+    /// hosts is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
 }

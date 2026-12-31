@@ -5955,7 +5955,7 @@
             "type": "array"
           },
           "region": {
-            "description": "Where the hosts serving this model are: `us_eu`, or `global` when some\nare outside the United States and the European Union.",
+            "description": "`global` when this model is served only from hosts outside Europe and\nthe United States, else `us_eu`, which does not say where each of its\nhosts is.",
             "type": [
               "string",
               "null"

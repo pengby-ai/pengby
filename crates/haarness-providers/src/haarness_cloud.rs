@@ -624,9 +624,9 @@ fn readable_with(error: CoreError, places: Places<'_>, refused: Refused<'_>) -> 
         }
     } else if message.contains("[model_region_restricted]") {
         format!(
-            "{} is hosted outside Europe and the United States, which this account's region \
-             setting blocks. Switch the region to Global under Settings → Privacy{}, or choose \
-             another model.",
+            "{} is served only from hosts outside Europe and the United States, which this \
+             account's privacy setting excludes. Switch to Global under Settings → Privacy{}, or \
+             choose another model.",
             asked(),
             places.privacy
         )
@@ -1693,11 +1693,11 @@ mod tests {
         assert_eq!(
             both(raw, "anthropic/claude-opus-5.6"),
             [
-                "Claude Opus 5.6 is hosted outside Europe and the United States, which this \
-                 account's region setting blocks. Switch the region to Global under Settings → \
+                "Claude Opus 5.6 is served only from hosts outside Europe and the United States, \
+                 which this account's privacy setting excludes. Switch to Global under Settings → \
                  Privacy at https://pengby.com/app/settings/privacy, or choose another model.",
-                "Claude Opus 5.6 is hosted outside Europe and the United States, which this \
-                 account's region setting blocks. Switch the region to Global under Settings → \
+                "Claude Opus 5.6 is served only from hosts outside Europe and the United States, \
+                 which this account's privacy setting excludes. Switch to Global under Settings → \
                  Privacy in Pengby Cloud, or choose another model.",
             ]
         );

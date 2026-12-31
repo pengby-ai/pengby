@@ -1135,7 +1135,7 @@ fn cloud_model_advice(message: &str) -> bool {
         && [
             "isn't included in your current pass plan",
             "only serves models included in pengby pass",
-            "which this account's region setting blocks",
+            "which this account's privacy setting excludes",
         ]
         .iter()
         .any(|marker| lower.contains(marker))
@@ -33498,7 +33498,7 @@ mod tests {
         for advice in [
             "Claude Opus 5.6 isn't included in your current Pass plan. Choose an included Pass model, such as GPT-6 Luna and Claude Haiku 5.5, or turn on Extra usage under Billing at https://pengby.com/app/billing to pay for it with purchased credits.",
             "Claude Opus 5.6 isn't one of Pengby Pass's models, and this Pass endpoint only serves models included in Pengby Pass. Choose an included Pass model.",
-            "Claude Opus 5.6 is hosted outside Europe and the United States, which this account's region setting blocks. Switch the region to Global under Settings → Privacy at https://pengby.com/app/settings/privacy, or choose another model.",
+            "Claude Opus 5.6 is served only from hosts outside Europe and the United States, which this account's privacy setting excludes. Switch to Global under Settings → Privacy at https://pengby.com/app/settings/privacy, or choose another model.",
         ] {
             let error = CoreError::Provider(advice.into());
             assert_eq!(super::user_facing_error(&error), advice);
