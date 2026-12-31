@@ -180,7 +180,7 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
     let permitted = match parts.as_slice() {
         [
             "threads" | "permissions" | "questions" | "elicitations" | "plan-reviews" | "info"
-            | "events" | "providers" | "agents" | "commands" | "plugins" | "tools",
+            | "events" | "providers" | "agents" | "commands" | "plugins" | "tools" | "teams",
         ]
         | ["turns" | "commands", "active"]
         | ["skills" | "mcp", ..] => get,
@@ -219,6 +219,19 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
         // The review of the changes, not the repository around them: a guest
         // neither lists its branches nor puts the folder on another one.
         ["files", ..] | ["vcs", "diff"] => true,
+        // A guest sees the team that works in the chat, and never speaks in
+        // it or stops it: a message on its board starts turns in chats of
+        // their own and counts as the owner's word.
+        ["teams", id] => {
+            get && match id.parse::<Uuid>() {
+                Ok(id) => state
+                    .runtime
+                    .team(haarness_protocol::TeamId(id))
+                    .await
+                    .is_ok_and(|team| allowed.contains(&team.team.root_thread_id)),
+                Err(_) => false,
+            }
+        }
         // Deciding on a plan is among the rest. A guest reads one with the
         // chat, but approving it moves the chat to an agent that changes the
         // owner's files, so only the owner decides, and that holds for a no
@@ -238,6 +251,7 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
                 | "/questions"
                 | "/elicitations"
                 | "/plan-reviews"
+                | "/teams"
                 | "/turns/active"
                 | "/commands/active"
                 | "/info"
@@ -254,9 +268,13 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
     };
     if let Some(rows) = body.as_array_mut() {
         rows.retain(|row| {
-            row[if path == "/threads" { "id" } else { "threadId" }]
-                .as_str()
-                .is_some_and(visible)
+            row[match path.as_str() {
+                "/threads" => "id",
+                "/teams" => "rootThreadId",
+                _ => "threadId",
+            }]
+            .as_str()
+            .is_some_and(visible)
         });
     }
     if path == "/info" {
@@ -274,6 +292,7 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
                         || c.starts_with("vcs-branches")
                         || c.starts_with("prompt-enhance")
                         || c.starts_with("plan-reviews")
+                        || c.starts_with("teams")
                 })
             });
         }

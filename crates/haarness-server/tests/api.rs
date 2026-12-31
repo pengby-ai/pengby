@@ -17448,3 +17448,6 @@ mod elicitations;
 
 #[path = "cases/plan_reviews.rs"]
 mod plan_reviews;
+
+#[path = "cases/teams.rs"]
+mod teams;

@@ -36,6 +36,7 @@ mod remote_hold;
 mod rendezvous;
 mod router_connection;
 mod runner_cli;
+mod team_run;
 mod upgrade;
 mod usage_stats;
 
@@ -852,9 +853,9 @@ struct RunArgs {
     /// Output plain assistant text or newline-delimited JSON records.
     #[arg(long, value_enum, default_value_t = RunFormat::Default)]
     format: RunFormat,
-    /// Wait for background subagents, workflows and shell commands launched
-    /// by the model, and for what the agent says when they end. The shell
-    /// commands waited for are those started in the chat once the run's turn
+    /// Wait for background subagents, a team's members, workflows and shell
+    /// commands launched by the model, and for what the agent says when they
+    /// end. The shell commands waited for are those started in the chat once the run's turn
     /// began (with --session or --continue, others' too: give
     /// --background-timeout-ms there). Shell commands the agent starts in the
     /// background stop at execution.shell_timeout_ms; a run that stops
@@ -9441,11 +9442,19 @@ async fn settle_cli_subagents_client(
     let active = client.background_tasks(thread_id).await?;
     let parent_turn = client.active_turn(thread_id).await?;
     let commands = background_commands_client(client, thread_id, run_turn).await?;
-    if !wait && active.is_empty() && parent_turn.is_none() && commands.running == 0 {
+    let mut team = team_run::Team::of(client, thread_id).await?;
+    if !wait
+        && active.is_empty()
+        && parent_turn.is_none()
+        && commands.running == 0
+        && team.at_work() == 0
+    {
         return Ok(());
     }
     if !wait {
-        if !active.is_empty() || parent_turn.is_some() {
+        team.say_detached(format == RunFormat::Json);
+        // The coordinator's turn is the team's own.
+        if !active.is_empty() || (parent_turn.is_some() && team.at_work() == 0) {
             // Completion delivery removes the child from the task registry as
             // soon as its synthetic parent turn is admitted. That follow-up is
             // still background work from a one-shot client's point of view.
@@ -9489,7 +9498,8 @@ async fn settle_cli_subagents_client(
         let tasks = client.background_tasks(thread_id).await?;
         let parent_turn = client.active_turn(thread_id).await?;
         let commands = background_commands_client(client, thread_id, run_turn).await?;
-        if tasks.is_empty() && parent_turn.is_none() && commands.settled() {
+        let quiet = team.quiet(client, parent_turn.is_none()).await?;
+        if tasks.is_empty() && parent_turn.is_none() && commands.settled() && quiet {
             break;
         }
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
@@ -9504,6 +9514,7 @@ async fn settle_cli_subagents_client(
                     if tasks.len() == 1 { "s" } else { "" }
                 ));
             }
+            parts.extend(team.continues());
             if stopped > 0 {
                 parts.push(format!(
                     "{stopped} background command{} {} stopped",
@@ -10265,6 +10276,7 @@ impl HotReloadController {
                 &self.store,
                 &self.workspace,
             ))
+            .with_tools(haarness_server::teams::team_tools())
             .with_claude_instructions(claude_compat(&sources.file_config).project.instructions()),
         );
         let hooks = (!sources.json_layers.hooks.is_empty()).then(|| {
@@ -11208,6 +11220,7 @@ async fn application_at(
         .with_tools(computer.tools())
         .with_tools(mobile_tools(&runtime_config))
         .with_tools(engine_tools(engines.as_ref(), &store, workspace))
+        .with_tools(haarness_server::teams::team_tools())
         .with_claude_instructions(claude_compat(&file_config).project.instructions()),
     );
     let extensions = extensions::load(paths, workspace, trust).await?;
@@ -11230,6 +11243,13 @@ async fn application_at(
     if let Some(engines) = &engines {
         runtime = runtime.with_engines(engines.clone());
     }
+    runtime = runtime.with_teams(
+        store.clone(),
+        Some(Arc::new(haarness_server::teams::ManagedTeamWorktrees::new(
+            workspace_manager.clone(),
+            registered_workspace.id.clone(),
+        ))),
+    );
     let hooks = (!json_layers.hooks.is_empty()).then(|| {
         Arc::new(haarness_server::ConfiguredHooks::new(
             json_layers.hooks.clone(),

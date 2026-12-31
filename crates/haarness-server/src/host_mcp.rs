@@ -499,6 +499,13 @@ fn bridged(name: &str) -> bool {
         || name.starts_with("mobile_")
         || name == "preview"
         || name.starts_with("preview_")
+        // How a team member on another engine reports, and takes its tasks.
+        || matches!(
+            name,
+            haarness_core::TEAM_POST_TOOL
+                | haarness_core::TEAM_TASK_TOOL
+                | haarness_core::TEAM_STATUS_TOOL
+        )
 }
 
 /// Whether an engine can be offered a tool of this name here.

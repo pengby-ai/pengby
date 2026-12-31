@@ -1,7 +1,7 @@
 //! Authoritative slash-command registry and dispatcher.
 //!
 //! Resolution is case-insensitive and deliberately ordered: the reserved
-//! `/workflow` and `/goal` managers win first, configured prompt commands win
+//! `/workflow` and `/goal` managers and `/swarm` win first, configured prompt commands win
 //! over direct workflow invocations, and discovered workflows fill the
 //! remaining names.
 //! Both `GET /v1/commands` and command execution consume this exact resolver.
@@ -23,6 +23,7 @@ use crate::api::ServerState;
 enum CommandKind {
     WorkflowManager,
     GoalManager,
+    Swarm,
     Configured,
     Workflow(Box<WorkflowDefinition>),
 }
@@ -66,7 +67,10 @@ pub(crate) async fn execute(
     match resolved.kind {
         CommandKind::WorkflowManager => execute_workflow_manager(state, thread_id, request).await,
         CommandKind::GoalManager => execute_goal_manager(state, thread_id, request).await,
-        CommandKind::Configured => {
+        CommandKind::Swarm if says_nothing(request.arguments.as_ref()) => {
+            swarm_summary(state, thread_id).await
+        }
+        CommandKind::Swarm | CommandKind::Configured => {
             execute_prompt_command(state, thread_id, resolved, request).await
         }
         CommandKind::Workflow(definition) => {
@@ -145,6 +149,16 @@ fn resolved_commands(
             kind: CommandKind::GoalManager,
         },
     );
+    if state.runtime.has_teams() {
+        push_unique(
+            &mut commands,
+            &mut seen,
+            ResolvedCommand {
+                info: haarness_core::swarm_command(),
+                kind: CommandKind::Swarm,
+            },
+        );
+    }
 
     for configured in state.runtime.commands() {
         if !valid_command_name(&configured.name) {
@@ -317,6 +331,26 @@ fn workflow_command_info(workflow: &WorkflowDefinition) -> CommandInfo {
         template: String::new(),
         plugin: workflow.plugin_name.clone(),
     }
+}
+
+fn says_nothing(arguments: Option<&Value>) -> bool {
+    match arguments {
+        None | Some(Value::Null) => true,
+        Some(Value::String(text)) => text.trim().is_empty(),
+        Some(_) => false,
+    }
+}
+
+/// `/swarm` without a goal: how the chat's team stands, or how to start one.
+async fn swarm_summary(
+    state: &ServerState,
+    thread_id: ThreadId,
+) -> CoreResult<CommandExecutionResponse> {
+    let text = match state.runtime.teams(Some(thread_id), 1).await?.first() {
+        Some(team) => state.runtime.team_text(team.id).await?,
+        None => "This chat has no team. Start one with /swarm <goal>.".into(),
+    };
+    Ok(CommandExecutionResponse::Text { text })
 }
 
 async fn execute_prompt_command(

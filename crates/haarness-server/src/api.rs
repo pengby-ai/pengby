@@ -366,6 +366,7 @@ pub async fn serve_with_access(
         .route("/threads/{id}/diff/review", get(last_turn_review))
         .route("/vcs/diff", get(vcs_diff))
         .merge(crate::branches::routes())
+        .merge(crate::teams::routes())
         .route("/files/search", get(search_files))
         .merge(crate::files::routes())
         .merge(crate::browser::routes())
@@ -952,6 +953,12 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
                 .runtime
                 .auto_review_enabled()
                 .then(|| haarness_protocol::APPROVAL_REVIEW_CAPABILITY.into()),
+        )
+        .chain(
+            state
+                .runtime
+                .has_teams()
+                .then(|| haarness_protocol::TEAMS_CAPABILITY.into()),
         )
         .chain(
             state
