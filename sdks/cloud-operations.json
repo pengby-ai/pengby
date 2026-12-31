@@ -21,6 +21,22 @@
     }
   },
   {
+    "name": "related_origins",
+    "method": "GET",
+    "path": "/.well-known/webauthn",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/RelatedOrigins"
+    }
+  },
+  {
+    "name": "admin_mcp",
+    "method": "POST",
+    "path": "/admin/mcp",
+    "pathParams": [],
+    "response": {}
+  },
+  {
     "name": "native_router_session",
     "method": "POST",
     "path": "/api/v1/account/router-session",
@@ -193,6 +209,786 @@
     ],
     "response": {
       "$ref": "#/components/schemas/SeatsDto"
+    }
+  },
+  {
+    "name": "admin_affiliates",
+    "method": "GET",
+    "path": "/api/v1/admin/affiliates",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminAffiliatesResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminAffiliatesQuery"
+    }
+  },
+  {
+    "name": "admin_create_payout_batch",
+    "method": "POST",
+    "path": "/api/v1/admin/affiliates/payout-batches",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/PayoutBatchResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/CreatePayoutBatchRequest"
+    }
+  },
+  {
+    "name": "admin_payout_batch_csv",
+    "method": "GET",
+    "path": "/api/v1/admin/affiliates/payout-batches/{id}/paypal-csv",
+    "pathParams": [
+      "id"
+    ],
+    "response": {}
+  },
+  {
+    "name": "admin_payout_preview",
+    "method": "GET",
+    "path": "/api/v1/admin/affiliates/payout-preview",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/PayoutPreviewResponse"
+    }
+  },
+  {
+    "name": "admin_payouts",
+    "method": "GET",
+    "path": "/api/v1/admin/affiliates/payouts",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminPayoutsResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminPayoutsQuery"
+    }
+  },
+  {
+    "name": "admin_mark_payout_failed",
+    "method": "POST",
+    "path": "/api/v1/admin/affiliates/payouts/{id}/mark-failed",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/AdminPayoutDto"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/MarkPayoutFailedRequest"
+    }
+  },
+  {
+    "name": "admin_mark_payout_paid",
+    "method": "POST",
+    "path": "/api/v1/admin/affiliates/payouts/{id}/mark-paid",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/AdminPayoutDto"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/MarkPayoutPaidRequest"
+    }
+  },
+  {
+    "name": "admin_pay_with_stripe",
+    "method": "POST",
+    "path": "/api/v1/admin/affiliates/payouts/{id}/pay-stripe",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/AdminPayoutDto"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/ReasonRequest"
+    }
+  },
+  {
+    "name": "admin_resolve_referral",
+    "method": "POST",
+    "path": "/api/v1/admin/affiliates/referrals/{id}/resolve",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/ResolveReferralRequest"
+    }
+  },
+  {
+    "name": "admin_update_affiliate",
+    "method": "PATCH",
+    "path": "/api/v1/admin/affiliates/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/AdminPartnerDto"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/UpdateAffiliateRequest"
+    }
+  },
+  {
+    "name": "admin_adjust_affiliate",
+    "method": "POST",
+    "path": "/api/v1/admin/affiliates/{id}/adjustments",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/AdminPartnerDto"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/AffiliateAdjustmentRequest"
+    }
+  },
+  {
+    "name": "admin_analytics",
+    "method": "GET",
+    "path": "/api/v1/admin/analytics",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminAnalyticsResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminAnalyticsQuery"
+    }
+  },
+  {
+    "name": "admin_journey",
+    "method": "GET",
+    "path": "/api/v1/admin/analytics/journey",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminJourneyResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminJourneyQuery"
+    }
+  },
+  {
+    "name": "admin_audit",
+    "method": "GET",
+    "path": "/api/v1/admin/audit",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminAuditResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminAuditQuery"
+    }
+  },
+  {
+    "name": "federation_activity",
+    "method": "GET",
+    "path": "/api/v1/admin/federation/activity",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FederationActivity"
+    },
+    "query": {
+      "$ref": "#/components/schemas/FederationActivityQuery"
+    }
+  },
+  {
+    "name": "federation_affiliates",
+    "method": "GET",
+    "path": "/api/v1/admin/federation/affiliates",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FederationAffiliates"
+    },
+    "query": {
+      "$ref": "#/components/schemas/FederationAffiliatesQuery"
+    }
+  },
+  {
+    "name": "federation_affiliate_action",
+    "method": "POST",
+    "path": "/api/v1/admin/federation/affiliates/{id}/action",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/FederationAffiliateActionResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/FederationAffiliateActionRequest"
+    }
+  },
+  {
+    "name": "federation_analytics",
+    "method": "GET",
+    "path": "/api/v1/admin/federation/analytics",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FederationAnalytics"
+    },
+    "query": {
+      "$ref": "#/components/schemas/FederationAnalyticsQuery"
+    }
+  },
+  {
+    "name": "federation_health",
+    "method": "GET",
+    "path": "/api/v1/admin/federation/health",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FederationHealth"
+    }
+  },
+  {
+    "name": "federation_overview",
+    "method": "GET",
+    "path": "/api/v1/admin/federation/overview",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FederationOverview"
+    },
+    "query": {
+      "$ref": "#/components/schemas/FederationOverviewQuery"
+    }
+  },
+  {
+    "name": "federation_payouts",
+    "method": "GET",
+    "path": "/api/v1/admin/federation/payouts",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FederationPayouts"
+    },
+    "query": {
+      "$ref": "#/components/schemas/FederationPayoutsQuery"
+    }
+  },
+  {
+    "name": "federation_payout_action",
+    "method": "POST",
+    "path": "/api/v1/admin/federation/payouts/action",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FederationPayoutActionResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/FederationPayoutActionRequest"
+    }
+  },
+  {
+    "name": "federation_subscriptions",
+    "method": "GET",
+    "path": "/api/v1/admin/federation/subscriptions",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FederationSubscriptions"
+    },
+    "query": {
+      "$ref": "#/components/schemas/FederationSubscriptionsQuery"
+    }
+  },
+  {
+    "name": "federation_support_threads",
+    "method": "GET",
+    "path": "/api/v1/admin/federation/support/threads",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FederationSupportThreads"
+    },
+    "query": {
+      "$ref": "#/components/schemas/FederationSupportThreadsQuery"
+    }
+  },
+  {
+    "name": "federation_send_support_email",
+    "method": "POST",
+    "path": "/api/v1/admin/federation/support/threads",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FederationSupportMessageResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/FederationSupportEmailRequest"
+    }
+  },
+  {
+    "name": "federation_support_thread",
+    "method": "GET",
+    "path": "/api/v1/admin/federation/support/threads/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/FederationSupportConversation"
+    }
+  },
+  {
+    "name": "federation_note_support_thread",
+    "method": "POST",
+    "path": "/api/v1/admin/federation/support/threads/{id}/note",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/FederationSupportMessageResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/FederationSupportNoteRequest"
+    }
+  },
+  {
+    "name": "federation_reply_support_thread",
+    "method": "POST",
+    "path": "/api/v1/admin/federation/support/threads/{id}/reply",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/FederationSupportMessageResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/FederationSupportReplyRequest"
+    }
+  },
+  {
+    "name": "federation_support_thread_status",
+    "method": "POST",
+    "path": "/api/v1/admin/federation/support/threads/{id}/status",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/FederationSupportThreadResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/FederationSupportStatusRequest"
+    }
+  },
+  {
+    "name": "federation_users",
+    "method": "GET",
+    "path": "/api/v1/admin/federation/users",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FederationUsers"
+    },
+    "query": {
+      "$ref": "#/components/schemas/FederationUsersQuery"
+    }
+  },
+  {
+    "name": "federation_user",
+    "method": "GET",
+    "path": "/api/v1/admin/federation/users/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/FederationUserDetail"
+    }
+  },
+  {
+    "name": "admin_mcp_overview",
+    "method": "GET",
+    "path": "/api/v1/admin/mcp",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminMcpResponse"
+    }
+  },
+  {
+    "name": "admin_mcp_update",
+    "method": "PATCH",
+    "path": "/api/v1/admin/mcp",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminMcpResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/UpdateAdminMcpRequest"
+    }
+  },
+  {
+    "name": "admin_mcp_create_token",
+    "method": "POST",
+    "path": "/api/v1/admin/mcp/tokens",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/CreateAdminMcpTokenResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/CreateAdminMcpTokenRequest"
+    }
+  },
+  {
+    "name": "admin_mcp_revoke_token",
+    "method": "DELETE",
+    "path": "/api/v1/admin/mcp/tokens/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    }
+  },
+  {
+    "name": "admin_me",
+    "method": "GET",
+    "path": "/api/v1/admin/me",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminMeResponse"
+    }
+  },
+  {
+    "name": "admin_ops",
+    "method": "GET",
+    "path": "/api/v1/admin/ops",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminOpsResponse"
+    }
+  },
+  {
+    "name": "admin_retry_job",
+    "method": "POST",
+    "path": "/api/v1/admin/ops/jobs/{id}/retry",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/ReasonRequest"
+    }
+  },
+  {
+    "name": "admin_resolve_report",
+    "method": "POST",
+    "path": "/api/v1/admin/ops/reports/{id}/resolve",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/ReasonRequest"
+    }
+  },
+  {
+    "name": "admin_review_version",
+    "method": "POST",
+    "path": "/api/v1/admin/ops/versions/{id}/review",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/AdminReviewRequest"
+    }
+  },
+  {
+    "name": "admin_overview",
+    "method": "GET",
+    "path": "/api/v1/admin/overview",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminOverviewResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminOverviewQuery"
+    }
+  },
+  {
+    "name": "admin_support_threads",
+    "method": "GET",
+    "path": "/api/v1/admin/support/threads",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/SupportThreadsResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminSupportThreadsQuery"
+    }
+  },
+  {
+    "name": "admin_send_support_email",
+    "method": "POST",
+    "path": "/api/v1/admin/support/threads",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/SupportMessageResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/SendSupportEmailRequest"
+    }
+  },
+  {
+    "name": "admin_support_thread",
+    "method": "GET",
+    "path": "/api/v1/admin/support/threads/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/SupportConversationResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminSupportThreadQuery"
+    }
+  },
+  {
+    "name": "admin_update_support_thread",
+    "method": "PATCH",
+    "path": "/api/v1/admin/support/threads/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/SupportThreadResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/UpdateSupportThreadRequest"
+    }
+  },
+  {
+    "name": "admin_note_support_thread",
+    "method": "POST",
+    "path": "/api/v1/admin/support/threads/{id}/note",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/SupportMessageResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/SupportNoteRequest"
+    }
+  },
+  {
+    "name": "admin_reply_support_thread",
+    "method": "POST",
+    "path": "/api/v1/admin/support/threads/{id}/reply",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/SupportMessageResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/SupportReplyRequest"
+    }
+  },
+  {
+    "name": "admin_fleet",
+    "method": "GET",
+    "path": "/api/v1/admin/telemetry",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminFleetResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminFleetQuery"
+    }
+  },
+  {
+    "name": "admin_users",
+    "method": "GET",
+    "path": "/api/v1/admin/users",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminUsersResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminUsersQuery"
+    }
+  },
+  {
+    "name": "admin_user",
+    "method": "GET",
+    "path": "/api/v1/admin/users/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/AdminUserDetailResponse"
+    }
+  },
+  {
+    "name": "admin_grant_credits",
+    "method": "POST",
+    "path": "/api/v1/admin/users/{id}/credits",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/GrantCreditsResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/GrantCreditsRequest"
+    }
+  },
+  {
+    "name": "admin_reset_mfa",
+    "method": "POST",
+    "path": "/api/v1/admin/users/{id}/mfa-reset",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/ReasonRequest"
+    }
+  },
+  {
+    "name": "affiliate_click",
+    "method": "POST",
+    "path": "/api/v1/affiliates/click",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AffiliateClickResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/AffiliateClickRequest"
+    }
+  },
+  {
+    "name": "affiliate_me",
+    "method": "GET",
+    "path": "/api/v1/affiliates/me",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AffiliateMeResponse"
+    }
+  },
+  {
+    "name": "affiliate_join",
+    "method": "POST",
+    "path": "/api/v1/affiliates/me",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AffiliateMeResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/AffiliateCodeRequest"
+    }
+  },
+  {
+    "name": "affiliate_update",
+    "method": "PATCH",
+    "path": "/api/v1/affiliates/me",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AffiliateMeResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/AffiliateCodeRequest"
+    }
+  },
+  {
+    "name": "affiliate_commissions",
+    "method": "GET",
+    "path": "/api/v1/affiliates/me/commissions",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AffiliateCommissionsResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AffiliateCommissionsQuery"
+    }
+  },
+  {
+    "name": "affiliate_payout_method",
+    "method": "POST",
+    "path": "/api/v1/affiliates/me/payout-method",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AffiliateMeResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/AffiliatePayoutMethodRequest"
+    }
+  },
+  {
+    "name": "affiliate_payouts",
+    "method": "GET",
+    "path": "/api/v1/affiliates/me/payouts",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AffiliatePayoutsResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AffiliatePayoutsQuery"
+    }
+  },
+  {
+    "name": "affiliate_paypal_confirm",
+    "method": "POST",
+    "path": "/api/v1/affiliates/me/paypal/confirm",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AffiliateMeResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/AffiliatePaypalConfirmRequest"
+    }
+  },
+  {
+    "name": "affiliate_stripe_onboard",
+    "method": "POST",
+    "path": "/api/v1/affiliates/me/stripe-connect/onboard",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/StripeConnectOnboardResponse"
+    }
+  },
+  {
+    "name": "affiliate_stripe_refresh",
+    "method": "POST",
+    "path": "/api/v1/affiliates/me/stripe-connect/refresh",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/StripeConnectStatusResponse"
     }
   },
   {
@@ -1844,6 +2640,32 @@
     }
   },
   {
+    "name": "support_contact",
+    "method": "POST",
+    "path": "/api/v1/support/contact",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/SupportContactResponse"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/SupportContactRequest"
+    }
+  },
+  {
+    "name": "web_events",
+    "method": "POST",
+    "path": "/api/v1/telemetry/events",
+    "pathParams": [],
+    "response": {
+      "type": "null"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/WebEventsRequest"
+    }
+  },
+  {
     "name": "usage_summary",
     "method": "GET",
     "path": "/api/v1/telemetry/usage",
@@ -2341,6 +3163,18 @@
     "textResponse": true
   },
   {
+    "name": "affiliate_go",
+    "method": "GET",
+    "path": "/go/{code}",
+    "pathParams": [
+      "code"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/HttpRedirect"
+    },
+    "redirectResponse": true
+  },
+  {
     "name": "healthz",
     "method": "GET",
     "path": "/healthz",
@@ -2705,6 +3539,22 @@
     "pathParams": [],
     "response": {
       "$ref": "#/components/schemas/ReadyResponse"
+    }
+  },
+  {
+    "name": "sendgrid_inbound",
+    "method": "POST",
+    "path": "/webhooks/sendgrid/inbound",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/InboundEmailResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/SendgridInboundQuery"
+    },
+    "contentType": "multipart/form-data",
+    "body": {
+      "$ref": "#/components/schemas/SendgridInboundBody"
     }
   },
   {
