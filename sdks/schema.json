@@ -1146,6 +1146,48 @@
         },
         "type": "object"
       },
+      "CompletionReport": {
+        "description": "What an agent did, in short.",
+        "properties": {
+          "body": {
+            "description": "More of it, in Markdown.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCheck"
+            },
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ReportFile"
+            },
+            "type": "array"
+          },
+          "nextSteps": {
+            "description": "Messages the person may send next, at most three.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "summary"
+        ],
+        "type": "object"
+      },
       "ConfigError": {
         "description": "A settings file that could not be used, and why.",
         "properties": {
@@ -5622,6 +5664,77 @@
         ],
         "type": "object"
       },
+      "PendingPlanReview": {
+        "description": "A plan an agent wants a decision on. It is process-local and goes away\nonce the person decides, or once the turn that presented it stops.",
+        "properties": {
+          "agent": {
+            "description": "The agent that presents it.",
+            "type": "string"
+          },
+          "body": {
+            "description": "The plan itself, in Markdown.",
+            "type": "string"
+          },
+          "callId": {
+            "description": "The `present` call that waits, by the id of its `tool_call` item.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rootThreadId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ThreadId"
+              }
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "targetAgent": {
+            "description": "The agent that carries it out once approved; the same as `agent` when\nthe chat stays with it.",
+            "type": "string"
+          },
+          "threadId": {
+            "$ref": "#/components/schemas/ThreadId"
+          },
+          "title": {
+            "type": "string"
+          },
+          "turnId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TurnId"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "summary",
+          "body",
+          "agent",
+          "targetAgent",
+          "threadId",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "PendingQuestionInfo": {
         "description": "One unanswered model question, listable so clients can hydrate every\nprompt in a root conversation after reconnecting or switching threads.\nQuestions raised by parallel child agents remain distinct queue entries.",
         "properties": {
@@ -5867,6 +5980,106 @@
         ],
         "type": "object"
       },
+      "PlanReviewAction": {
+        "description": "How a plan's wait ended.",
+        "enum": [
+          "approve",
+          "approve_clear",
+          "revise",
+          "dismiss",
+          "cancel"
+        ],
+        "type": "string"
+      },
+      "PlanReviewReply": {
+        "description": "The person's answer to a plan.",
+        "oneOf": [
+          {
+            "description": "Carry it out, with the conversation so far in view.",
+            "properties": {
+              "action": {
+                "enum": [
+                  "approve"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Carry it out from a fresh context that holds the plan alone. The\ntranscript keeps everything; only the model starts over.",
+            "properties": {
+              "action": {
+                "enum": [
+                  "approve_clear"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Not yet: the agent reworks the plan by `feedback` and presents it again.",
+            "properties": {
+              "action": {
+                "enum": [
+                  "revise"
+                ],
+                "type": "string"
+              },
+              "feedback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "feedback",
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Put it away. Nothing is built and the chat's agent stays.",
+            "properties": {
+              "action": {
+                "enum": [
+                  "dismiss"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PlanReviewResolvedEvent": {
+        "description": "The payload of `plan_review.resolved`.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/PlanReviewAction"
+          },
+          "id": {
+            "type": "string"
+          },
+          "threadId": {
+            "$ref": "#/components/schemas/ThreadId"
+          }
+        },
+        "required": [
+          "id",
+          "threadId",
+          "action"
+        ],
+        "type": "object"
+      },
       "PluginActionRequest": {
         "properties": {
           "action": {
@@ -5931,6 +6144,103 @@
           "client-boundary"
         ],
         "type": "string"
+      },
+      "Presentation": {
+        "description": "What a `present` call showed, as its `tool_result` keeps it under\n`metadata.present`: checked and tidied, so a client draws it as it is.",
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PresentedPlan"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "plan"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CompletionReport"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "report"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ]
+          }
+        ]
+      },
+      "PresentedPlan": {
+        "description": "A plan and what became of it.",
+        "properties": {
+          "action": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlanReviewAction",
+                "description": "The decision. Absent while it waits."
+              }
+            ]
+          },
+          "body": {
+            "description": "Markdown.",
+            "type": "string"
+          },
+          "feedback": {
+            "description": "What the person asked to change.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "switched": {
+            "description": "Whether approving it moved the chat to `target_agent`.",
+            "type": "boolean"
+          },
+          "targetAgent": {
+            "description": "The agent that carries it out. Absent where the call named none and\nthe server had not chosen one yet.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "summary",
+          "body"
+        ],
+        "type": "object"
       },
       "PreviewCurrent": {
         "properties": {
@@ -6713,6 +7023,64 @@
           "matchingSessions",
           "duplicateTurnsSkipped",
           "detachedItemsSkipped"
+        ],
+        "type": "object"
+      },
+      "ReportCheck": {
+        "description": "Something the agent verified, or could not.",
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReportCheckStatus"
+          }
+        },
+        "required": [
+          "label",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ReportCheckStatus": {
+        "enum": [
+          "passed",
+          "failed",
+          "skipped"
+        ],
+        "type": "string"
+      },
+      "ReportFile": {
+        "description": "A file the work touched, with its changed lines where the agent said.",
+        "properties": {
+          "additions": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "deletions": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
         ],
         "type": "object"
       },

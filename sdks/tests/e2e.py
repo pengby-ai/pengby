@@ -244,6 +244,7 @@ def scenario(mode):
                 "list_permissions",
                 "list_questions",
                 "list_elicitations",
+                "list_plan_reviews",
             ):
                 c(name)
             c("host_projects")
@@ -769,6 +770,18 @@ def scenario(mode):
             assert c("wait_turn", signing["id"], {"timeout_ms": 10000})["status"] == "completed"
             assert "Signed by SDK fixture" in json.dumps(c("list_items", tid))
             assert c("list_elicitations") == []
+            # A plan waits for the person whatever the chat approves by
+            # itself. Sent back, its turn goes on; approved, so does the work.
+            plan = {"kind": "plan", "title": "Retry uploads", "summary": "Try twice.", "body": "## Approach"}
+            planning = c("start_turn", tid, {"requestId": str(uuid4()), "text": f"!tool present {json.dumps(plan)}"})
+            shown = runner.until("list_plan_reviews")[0]
+            assert (shown["title"], shown["threadId"]) == ("Retry uploads", tid), shown
+            c("reply_plan_review", shown["id"], {"action": "revise", "feedback": " "}, error=400)
+            c("reply_plan_review", shown["id"], {"action": "revise", "feedback": "Try three times"})
+            assert c("wait_turn", planning["id"], {"timeout_ms": 10000})["status"] == "completed"
+            c("reply_plan_review", shown["id"], {"action": "approve"}, error=404)
+            assert "Try three times" in json.dumps(c("list_items", tid))
+            assert c("list_plan_reviews") == []
             runner.until("active_turn", tid, predicate=lambda value: value is None)
             c("disconnect_mcp", "fixture")
             engines(c, tid)

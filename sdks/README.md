@@ -183,7 +183,13 @@ while one of its tools runs is in `listElicitations`/`list_elicitations`, and
 `replyElicitation`/`reply_elicitation` sends `{action: "accept", content}`,
 `{action: "decline"}` or `{action: "cancel"}`; servers with
 `mcp.elicitation.v1` in `info().capabilities` have both. The
-`elicitation.resolved` event names the action and never what was filled in. A
+`elicitation.resolved` event names the action and never what was filled in.
+Plans that wait for a decision are in `listPlanReviews`/`list_plan_reviews`
+(`plan-reviews.v1`), and `replyPlanReview`/`reply_plan_review` sends
+`{action: "approve"}`, `{action: "approve_clear"}`, `{action: "revise", feedback}`
+or `{action: "dismiss"}`. An approval that changes the chat's agent or clears its
+context ends the turn that planned and starts another: follow the chat, not that
+turn. A
 permission reply's `decision` is `once`, `always`, `always_workspace`, `always_repository`,
 `reject` (a person's no, which also rejects the other requests waiting in the
 conversation) or `refuse`, which is for unattended runners only: it ends that

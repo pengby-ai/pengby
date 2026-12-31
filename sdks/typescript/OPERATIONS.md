@@ -117,6 +117,8 @@
 | `reply_question` | `replyQuestion` | `POST /v1/questions/{id}` |
 | `list_elicitations` | `listElicitations` | `GET /v1/elicitations` |
 | `reply_elicitation` | `replyElicitation` | `POST /v1/elicitations/{id}` |
+| `list_plan_reviews` | `listPlanReviews` | `GET /v1/plan-reviews` |
+| `reply_plan_review` | `replyPlanReview` | `POST /v1/plan-reviews/{id}` |
 | `shutdown_server` | `shutdownServer` | `POST /v1/shutdown` |
 | `events` | `events` | `GET /v1/events` |
 | `health` | `health` | `GET /healthz` |

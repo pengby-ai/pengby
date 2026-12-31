@@ -1469,6 +1469,32 @@
     }
   },
   {
+    "name": "list_plan_reviews",
+    "method": "GET",
+    "path": "/v1/plan-reviews",
+    "pathParams": [],
+    "response": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/PendingPlanReview"
+      }
+    }
+  },
+  {
+    "name": "reply_plan_review",
+    "method": "POST",
+    "path": "/v1/plan-reviews/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "body": {
+      "$ref": "#/components/schemas/PlanReviewReply"
+    }
+  },
+  {
     "name": "shutdown_server",
     "method": "POST",
     "path": "/v1/shutdown",
