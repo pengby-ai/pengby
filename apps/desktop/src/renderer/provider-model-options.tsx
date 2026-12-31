@@ -1,5 +1,6 @@
-import type { EngineInfo, ProviderInfo } from "@haarness/sdk";
+import type { EngineInfo, ModelInfo, ProviderInfo } from "@haarness/sdk";
 import { modelName } from "../model-names";
+import { cloudModelMaker } from "../provider-brands";
 import { EngineMark } from "./EngineMark";
 import {
   ENGINE_CHOICE,
@@ -20,20 +21,74 @@ export interface ModelOption extends SelectOption {
   /** Its engine is still being asked what it offers. */
   pending?: boolean;
 }
+/** Pengby Cloud, whose models come from many makers and which knows what the
+ * account's plan pays for. */
+const CLOUD = "haarness";
+/** A model's row in its provider's group. */
+function modelRow(provider: ProviderInfo, model: string, providers: ProviderInfo[]) {
+  const maker = provider.id === CLOUD ? cloudModelMaker(model) : undefined;
+  return {
+    value: `${provider.id}/${model}`,
+    label: modelName(provider.id, model, providers),
+    group: provider.name || provider.id,
+    ...(maker && { icon: () => <ProviderIcon provider={maker} size="sm" /> }),
+    triggerIcon: () => <ProviderIcon provider={maker ?? provider.id} size={maker ? "sm" : undefined} />,
+    groupIcon: () => <ProviderIcon provider={provider.id} size="sm" />,
+  };
+}
+/** The models a Pass pays for, in the Pass's order. The one Cloud lists first
+ * is the one it recommends, and stays first. */
+function passOrder(models: ModelInfo[]): ModelInfo[] {
+  const rank = (model: ModelInfo) =>
+    model === models[0] ? -1 : (model.passRank ?? Number.MAX_SAFE_INTEGER);
+  return models
+    .filter((model) => model.includedInPlan === true)
+    .sort((a, b) => rank(a) - rank(b));
+}
+/** Pengby Cloud's models. On a plan that pays for some of them only (a Pass),
+ * those come first in a group of their own and the rest follow as Extra
+ * usage. Everywhere else they are one group; short of a plan that pays for
+ * all of them, a quiet tag tells which ones a Pass would include. */
+function cloudModelOptions(cloud: ProviderInfo, providers: ProviderInfo[]): ModelOption[] {
+  const { models } = cloud;
+  const covered = models.every((model) => model.includedInPlan === true);
+  const curated =
+    !covered &&
+    models.some((model) => model.includedInPlan === true) &&
+    models.some((model) => model.includedInPlan === false);
+  const row = (model: ModelInfo, more: Partial<ModelOption>): ModelOption => ({
+    ...modelRow(cloud, model.id, providers),
+    hint: model.region === "global" ? t("Global region") : undefined,
+    reasoningEfforts: reasoningLevels(model.reasoningEfforts),
+    ...more,
+  });
+  if (!curated)
+    return models.map((model) =>
+      row(model, { tag: !covered && model.passModel ? t("Pass") : undefined }),
+    );
+  return [
+    ...passOrder(models).map((model) =>
+      row(model, { group: t("Included in your Pass"), tag: t("Included") }),
+    ),
+    ...models
+      .filter((model) => model.includedInPlan !== true)
+      .map((model) =>
+        row(model, { group: t("Pengby Cloud · Extra usage"), tag: t("Extra usage") }),
+      ),
+  ];
+}
 export function providerModelOptions(
   providers: ProviderInfo[],
 ): ModelOption[] {
   return providers
     .filter((provider) => provider.authenticated)
     .flatMap((provider) =>
-      provider.models.map((model) => ({
-        value: `${provider.id}/${model.id}`,
-        label: modelName(provider.id, model.id, providers),
-        group: provider.name || provider.id,
-        triggerIcon: () => <ProviderIcon provider={provider.id} />,
-        groupIcon: () => <ProviderIcon provider={provider.id} size="sm" />,
-        reasoningEfforts: reasoningLevels(model.reasoningEfforts),
-      })),
+      provider.id === CLOUD
+        ? cloudModelOptions(provider, providers)
+        : provider.models.map((model) => ({
+            ...modelRow(provider, model.id, providers),
+            reasoningEfforts: reasoningLevels(model.reasoningEfforts),
+          })),
     );
 }
 /** What to know of an engine before choosing it: that its models are on the
@@ -103,8 +158,8 @@ export function engineModelOptions(
       : [rows[0], row(kept, kept), ...rows.slice(1)];
   });
 }
-/** `options` with the chat's model `value` kept in view, first in its
- * provider's group with a quiet note, when that provider no longer lists it.
+/** `options` with the chat's model `value` kept in view, first of its
+ * provider's with a quiet note, when that provider no longer lists it.
  * Every reasoning level stays on offer for it; the server fits the one
  * chosen. */
 export function withUnlistedModel(
@@ -116,15 +171,12 @@ export function withUnlistedModel(
   const provider = key && providers.find((p) => p.id === key.provider);
   if (!key || !provider) return options;
   const kept: ModelOption = {
-    value,
-    label: modelName(key.provider, key.model, providers),
+    ...modelRow(provider, key.model, providers),
     hint: t("no longer listed"),
-    group: provider.name || provider.id,
-    triggerIcon: () => <ProviderIcon provider={provider.id} />,
-    groupIcon: () => <ProviderIcon provider={provider.id} size="sm" />,
     reasoningEfforts: [...REASONING_SCALE],
   };
-  const at = options.findIndex((option) => option.group === kept.group);
+  // By its rows, as a Pass groups Pengby Cloud's under names of their own.
+  const at = options.findIndex((option) => String(option.value).startsWith(`${provider.id}/`));
   return at < 0
     ? [kept, ...options]
     : [...options.slice(0, at), kept, ...options.slice(at)];

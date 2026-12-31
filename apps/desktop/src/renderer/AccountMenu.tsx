@@ -8,13 +8,17 @@ import { language, t, errorLine } from "./i18n";
 import { accountKnown, setAccountKnown, setSignedIn } from "./computers";
 import "./account.css";
 import {
+  changesModels,
   credits,
   creditsShort,
   planName,
   purchasedLabel,
+  shortDuration,
   spendableCredits,
   waitsForOverage,
+  windowRows,
   type BillingState,
+  type WindowRow,
 } from "../billing";
 
 type Account = {
@@ -93,6 +97,16 @@ export function AccountMenu(props: {
   const summary = () => billing().summary?.accountId === account().selectedAccountId ? billing().summary : undefined;
   const date = (value: string) =>
     new Intl.DateTimeFormat(language(), { month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
+  /** The clock the usage windows count down by, kept while the dialog shows them. */
+  const [now, setNow] = createSignal(Date.now());
+  const windowReset = ({ reset, ends }: WindowRow) => {
+    if (reset.kind === "next") return t("Starts with your next request");
+    if (reset.kind === "in") {
+      const time = shortDuration(reset.minutes, language());
+      return ends ? t("Ends in {time}", { time }) : t("Resets in {time}", { time });
+    }
+    return ends ? t("Ends {date}", { date: date(reset.at) }) : t("Resets {date}", { date: date(reset.at) });
+  };
   const hours = (value: string) =>
     Number(value).toLocaleString(language(), { maximumFractionDigits: 1 });
   const displayName = () =>
@@ -145,6 +159,7 @@ export function AccountMenu(props: {
     }
   }
   function show() {
+    setNow(Date.now());
     setOpen(true);
     queueMicrotask(() => dialog?.showModal());
     void act(refresh);
@@ -198,6 +213,7 @@ export function AccountMenu(props: {
     void refresh().catch(() => {});
     void window.haarness.account({ action: "billing-state" }).then(value => { if (alive) setBilling(value); });
     const timer = setInterval(() => {
+      if (open()) setNow(Date.now());
       if (open() && !busy()) void refresh().catch(() => {});
     }, 5000);
     onCleanup(() => clearInterval(timer));
@@ -205,7 +221,13 @@ export function AccountMenu(props: {
   const off = window.haarness.onEvent((event) => {
     if (event.kind !== "menu") return;
     const data = event.data as { action?: string; url?: string; code?: string; state?: BillingState };
-    if (data.action === "account-billing" && data.state) setBilling(data.state);
+    if (data.action === "account-billing" && data.state) {
+      // A plan bought, changed or ended in the browser changes what the model
+      // picker lists: it is read again now, once, by the sidebar's instance.
+      const stale = !props.models && changesModels(billing(), data.state);
+      setBilling(data.state);
+      if (stale && app.state.connection) void app.catalogs(true).catch(() => {});
+    }
     if (data.action === "account-login") {
       setLoginUrl(data.url ?? "");
       setCode(data.code ?? "");
@@ -225,7 +247,7 @@ export function AccountMenu(props: {
     const s = summary();
     if (!s) return undefined;
     if (billing().error) return t("Billing unavailable");
-    // Credits that can pay: purchased ones while they pay (no plan, or overage on), never while on hold.
+    // Credits that can pay: purchased ones while they pay (no plan, or Extra usage on), never while on hold.
     const total = creditsShort(spendableCredits(s));
     return t("{plan} · {credits} credits", { plan: planLabel(s) ?? t("No plan"), credits: total });
   };
@@ -469,11 +491,36 @@ export function AccountMenu(props: {
                       <span>{t("Left this period")}</span>
                     </div>
                   </dl>
+                  <Show when={windowRows(s(), now()).length}>
+                    <ul class="account-windows" data-testid="usage-windows">
+                      <For each={windowRows(s(), now())}>
+                        {row => (
+                          <li data-window={row.id}>
+                            <span class="account-window-name">{t(row.name)}</span>
+                            <strong>{t("{percent}% left", { percent: row.leftPercent })}</strong>
+                            <span
+                              class="account-window-meter"
+                              role="meter"
+                              aria-label={t(row.name)}
+                              aria-valuemin="0"
+                              aria-valuemax="100"
+                              aria-valuenow={row.leftPercent}
+                              aria-valuetext={t("{percent}% left", { percent: row.leftPercent })}
+                              data-tone={row.leftPercent === 0 ? "out" : row.leftPercent <= 10 ? "low" : undefined}
+                            >
+                              <span style={{ width: row.leftPercent + "%" }} />
+                            </span>
+                            <span class="account-window-reset">{windowReset(row)}</span>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </Show>
                   <Show when={/[1-9]/.test(s().heldCredits)}>
                     <p class="account-note">{t("{credits} credits are held by requests in progress.", { credits: credits(s().heldCredits) })}</p>
                   </Show>
                   <Show when={waitsForOverage(s())}>
-                    <p class="account-note" data-testid="overage-off">{t("Overage is off, so purchased credits are not spent. Turn it on in Billing.")}</p>
+                    <p class="account-note" data-testid="overage-off">{t("Extra usage is off, so purchased credits are not spent. Turn it on in Billing.")}</p>
                   </Show>
                   <Show when={!s().outOfCredits && s().daysLeft != null && s().daysLeft! < 30}>
                     <p class="account-note" data-testid="days-left">
@@ -496,7 +543,7 @@ export function AccountMenu(props: {
                         {s().cancelAtPeriodEnd
                           ? t("Your plan ends on {date}.", { date: date(at()) })
                           : t("Your plan renews on {date}.", { date: date(at()) })}
-                        <Show when={s().overageOptIn}>{" " + t("Overage is on: purchased credits cover usage beyond your allowance.")}</Show>
+                        <Show when={s().overageOptIn}>{" " + t("Extra usage is on: purchased credits cover usage beyond your allowance.")}</Show>
                       </p>
                     )}
                   </Show>

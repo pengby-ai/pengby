@@ -24,6 +24,7 @@ impl ModelProvider for Retiring {
             context_window: Some(128_000),
             max_output_tokens: None,
             pricing: None,
+            ..ModelInfo::default()
         };
         ProviderInfo {
             id: "acme".into(),

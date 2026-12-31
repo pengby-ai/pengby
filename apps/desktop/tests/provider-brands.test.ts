@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import {
+  cloudModelMaker,
   isModelRunner,
   isRouterConnection,
   providerBrand,
@@ -25,6 +26,28 @@ test("provider identity uses explicit aliases without misbranding compatible gat
     "__proto__",
   ])
     assert.equal(providerBrand(value), undefined);
+});
+
+test("a Pengby Cloud model shows its maker's mark, and never a gateway's", () => {
+  // Every maker of the Pass's models has one.
+  for (const [model, brand] of [
+    ["deepseek/deepseek-v4.1-flash", "deepseek"],
+    ["z-ai/glm-5.3", "zai"],
+    ["moonshotai/kimi-k3", "moonshot"],
+    ["minimax/minimax-m3", "minimax"],
+    ["openai/gpt-6-luna", "openai"],
+    ["anthropic/claude-haiku-5.5", "anthropic"],
+    ["qwen/qwen4-coder", "qwen"],
+    ["xiaomi/mimo-v3", "xiaomi"],
+    ["tencent/hunyuan-4", "tencent"],
+    ["meta/muse-ember-1.1", "meta"],
+    ["stepfun/step-4", "stepfun"],
+    ["x-ai/grok-5-fast", "xai"],
+    ["google/gemini-3.8-flash", "gemini"],
+  ])
+    assert.equal(providerBrand(cloudModelMaker(model)), brand, model);
+  for (const model of ["openrouter/auto", "OpenRouter/auto", "acme/tern-1", "constructor/x", "gpt-6-luna", "openai/", "/x", ""])
+    assert.equal(cloudModelMaker(model), "haarness", model);
 });
 
 test("a connected Pengby Router is told apart from Pengby Cloud and other providers", () => {

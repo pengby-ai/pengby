@@ -983,6 +983,7 @@ mod tests {
             context_window: None,
             max_output_tokens: None,
             pricing: None,
+            ..haarness_protocol::ModelInfo::default()
         };
         let haiku = annotate("anthropic", info("claude-haiku-5-5"))
             .pricing
@@ -1023,6 +1024,7 @@ mod tests {
             context_window: None,
             max_output_tokens: None,
             pricing: None,
+            ..haarness_protocol::ModelInfo::default()
         };
         let pricing = annotate("router", info).pricing.unwrap();
         assert!((pricing.input - 4.0).abs() < f64::EPSILON, "{pricing:?}");
@@ -1041,6 +1043,7 @@ mod tests {
             context_window: Some(12345),
             max_output_tokens: None,
             pricing: None,
+            ..haarness_protocol::ModelInfo::default()
         };
         let annotated = annotate("anthropic", info);
         assert_eq!(annotated.context_window, Some(12345), "explicit value kept");

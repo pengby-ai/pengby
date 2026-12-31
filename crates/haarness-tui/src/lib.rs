@@ -1415,13 +1415,10 @@ async fn run_with_client(
                 }
             } => {
                 if let Some(watch) = &mut billing {
-                    let could_pay = app.billing.cloud_can_pay();
-                    app.billing = watch.updates.borrow_and_update().clone();
-                    if app.billing.cloud_can_pay() != could_pay {
-                        app.follow_automatic_model(&client).await;
-                    }
+                    let state = watch.updates.borrow_and_update().clone();
+                    app.billing_arrived(state, &client).await;
                     // The summary reads live state; the actions depend on it
-                    // too (sign in, turn on overage), so rebuild them in place.
+                    // too (sign in, turn on Extra usage), so rebuild them in place.
                     if matches!(
                         app.overlay,
                         state::Overlay::Options { kind: state::OptionsKind::Billing, .. }

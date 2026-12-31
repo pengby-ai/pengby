@@ -150,6 +150,132 @@
         }
       }
     },
+    "/api/v1/account/privacy": {
+      "get": {
+        "tags": [
+          "routers"
+        ],
+        "summary": "Where the hosts of the models an account calls on Pengby credits may be, and whether they may train on its requests.",
+        "description": "Auth: `cookie|bearer` (any membership). Requests on the account's own provider keys follow that provider's settings.",
+        "operationId": "privacy_settings",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "query",
+            "description": "Defaults to your personal account",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current settings; `us_eu` without training until changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySettingsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account, or not a member of it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "routers"
+        ],
+        "summary": "Changes those settings for every router and key of the account, from its next request.",
+        "description": "Auth: `cookie+csrf|bearer`, owner or admin. A field left out keeps its value.",
+        "operationId": "update_privacy_settings",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "query",
+            "description": "Defaults to your personal account",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePrivacySettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The settings as they are now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: `regionPolicy` is neither `us_eu` nor `global`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Owner or admin required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/account/router-session": {
       "post": {
         "tags": [
@@ -819,7 +945,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Anywhere in the code, the email or the name.",
+            "description": "Anywhere in the code, the email or the name; or the id of the partner, of their person, or of a referral, a\ncommission, a payout or a payout batch of theirs.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2172,6 +2298,353 @@
           },
           "403": {
             "description": "Not an administrator, or `csrf_mismatch`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/emails": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every email that was sent, and what became of it.",
+        "description": "Auth: an administrator's browser session.",
+        "operationId": "admin_emails",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of an address, a subject, a template, a city or a country; or an email's id, or the IP address it was opened from.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "recipient",
+            "in": "query",
+            "description": "Exactly this address.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "orgId",
+            "in": "query",
+            "description": "The account it is about.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "threadId",
+            "in": "query",
+            "description": "A support conversation, `sup_…`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "As for the figures.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`queued | sent | delivered | deferred | bounced | dropped | spam_reported | unsubscribed | failed`, or\n`opened | human_opened | clicked | unopened | problem`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "opened",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "clicked",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "1–365. Without it, all there are.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`sent | opens | clicks | status | recipient | subject`, default `sent`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "`asc | desc`, default `desc`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1–200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of emails",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEmailsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`, `invalid_cursor`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No browser session (an app token or an API key is not one)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`bad_gateway`: the hub that keeps the record did not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/emails/stats": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "How the emails of a period did: sent, arrived, opened, followed, where and with what. `configured` is `false`, and\nevery figure zero, on an installation without a hub.",
+        "description": "Auth: an administrator's browser session.",
+        "operationId": "admin_email_stats",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "1–365, default 30.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "`auth | support | journey | billing | notification | marketing | contact | nonprofit | admin | general`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The figures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEmailStatsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No browser session (an app token or an API key is not one)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`bad_gateway`: the hub that keeps the record did not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/emails/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One email: when it arrived, who opened it where, the links they followed, and what it said unless it signs somebody in.",
+        "description": "Auth: an administrator's browser session.",
+        "operationId": "admin_email",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The email, `em_…`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEmailDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No browser session (an app token or an API key is not one)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also without a hub",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`bad_gateway`: the hub that keeps the record did not answer",
             "content": {
               "application/json": {
                 "schema": {
@@ -4907,7 +5380,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Narrows the jobs, reports and versions: part of what they say, or of the name or address of the person behind them.",
+            "description": "Narrows the jobs, reports and versions: part of what they say, or of the name or address of the person behind them;\nor the id of one, of a version's listing or of its submission.",
             "required": false,
             "schema": {
               "type": "string"
@@ -4960,7 +5433,7 @@
           {
             "name": "status",
             "in": "query",
-            "description": "`dead | running | queued`, default `dead`. What succeeded is not listed.",
+            "description": "`dead | running | queued`, default `dead`. What succeeded is not listed. A job whose id is `q` is found in any state.",
             "required": false,
             "schema": {
               "type": "string"
@@ -4978,7 +5451,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Part of the kind, the error, or the name or address of the person it is for; or a job's id.",
+            "description": "Part of the kind, the error, or the name or address of the person it is for; or the id of a job, or of the operation\nit carries out.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5132,6 +5605,159 @@
           },
           "404": {
             "description": "No such dead job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ops/local-models/{slug}/featured": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Make a local model a Pengby pick, or no longer one. The choice holds when the catalogue is written again.",
+        "description": "Auth: an administrator's browser session with its CSRF token; audited.",
+        "operationId": "admin_feature_local_model",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "`qwen3:4b`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSetFeaturedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "`validation_failed`: a reason that is too short",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No browser session (an app token or an API key is not one)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or `csrf_mismatch`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ops/marketplace/resources/{id}/featured": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Make a marketplace resource a Pengby pick, or no longer one.",
+        "description": "Auth: an administrator's browser session with its CSRF token; audited.",
+        "operationId": "admin_feature_resource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSetFeaturedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "`validation_failed`: a reason that is too short",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No browser session (an app token or an API key is not one)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or `csrf_mismatch`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource",
             "content": {
               "application/json": {
                 "schema": {
@@ -6017,7 +6643,7 @@
           {
             "name": "query",
             "in": "query",
-            "description": "Part of a value or a reason.",
+            "description": "Part of a value or a reason; or a rule's id.",
             "required": false,
             "schema": {
               "type": "string"
@@ -7026,7 +7652,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "A user, account or billing account id, or part of an email or a name.",
+            "description": "The id of a user, an account, a billing account, a subscription or a payment, or part of an email or a name.",
             "required": false,
             "schema": {
               "type": "string"
@@ -9070,7 +9696,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`: unknown plan or top-up code",
+            "description": "`invalid_request`: unknown plan or top-up code, or a plan no longer sold",
             "content": {
               "application/json": {
                 "schema": {
@@ -9357,7 +9983,7 @@
         "tags": [
           "billing"
         ],
-        "summary": "The plan catalogue, top-ups, cloud classes and the overage rates.",
+        "summary": "The plans on sale, top-ups, cloud classes and the overage rates.",
         "description": "Auth: public. Served from the catalogue loaded at startup, else from the current `plan_versions` row.",
         "operationId": "billing_plans",
         "responses": {
@@ -9798,6 +10424,63 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "No session or token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: unknown account, or the caller is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/billing/usage-windows": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "How much of the included AI credits is used in the last five hours, this week and this period.",
+        "description": "Auth: `cookie|bearer`, role ≥ viewer. The same object as the wallet's `usageWindows`, for a client that only draws\nthe meters. `rolling` and `weekly` are there when the plan has window caps.",
+        "operationId": "get_usage_windows",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "query",
+            "description": "Defaults to the caller's personal account",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The windows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageWindowsDto"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The account has no plan or trial"
           },
           "401": {
             "description": "No session or token",
@@ -10908,7 +11591,7 @@
           "local-models"
         ],
         "summary": "The open models Pengby Model Runner can download.",
-        "description": "Auth: public. In the catalogue's order, smallest first; a list carries no files.",
+        "description": "Auth: public; `starred` needs `cookie|bearer` and makes the answer `Cache-Control: private, no-store`. The most\nstarred first, then Pengby picks, then the catalogue's order; a list carries no files.",
         "operationId": "list_local_models",
         "parameters": [
           {
@@ -10959,6 +11642,15 @@
             }
           },
           {
+            "name": "featured",
+            "in": "query",
+            "description": "`true`: only Pengby picks; `false`: only the rest.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "1–200; 100 when absent.",
@@ -11000,7 +11692,7 @@
           "local-models"
         ],
         "summary": "One model with its variants and their files.",
-        "description": "Auth: public.",
+        "description": "Auth: public; `starred` needs `cookie|bearer`, as in the list.",
         "operationId": "get_local_model",
         "parameters": [
           {
@@ -11186,6 +11878,110 @@
         }
       }
     },
+    "/api/v1/local-models/{slug}/star": {
+      "put": {
+        "tags": [
+          "local-models"
+        ],
+        "summary": "Star a model.",
+        "description": "Auth: `cookie+csrf|bearer`. A person's star counts once; starring again changes nothing.",
+        "operationId": "star_local_model",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "`qwen3:4b`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The star and the count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StarStateDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "local-models"
+        ],
+        "summary": "Take a star back. Without one, nothing changes.",
+        "description": "Auth: `cookie+csrf|bearer`.",
+        "operationId": "unstar_local_model",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "`qwen3:4b`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The star and the count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StarStateDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/marketplace/artifacts": {
       "post": {
         "tags": [
@@ -11257,7 +12053,7 @@
           "marketplace"
         ],
         "summary": "One numbered page of the listed catalogue, as the site shows it.",
-        "description": "Auth: public. Only public resources whose active version passed review; the same for every caller.",
+        "description": "Auth: public. Only public resources whose active version passed review; the same for every caller but for `starred`,\nwhich needs `cookie|bearer` and makes the answer `Cache-Control: private, no-store`.",
         "operationId": "browse_resources",
         "parameters": [
           {
@@ -11286,6 +12082,15 @@
               "type": "integer",
               "format": "int32",
               "minimum": 0
+            }
+          },
+          {
+            "name": "featured",
+            "in": "query",
+            "description": "`true`: only Pengby picks; `false`: only the rest.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -11615,8 +12420,8 @@
         "tags": [
           "marketplace"
         ],
-        "summary": "Search the catalogue.",
-        "description": "Auth: public; private listings need `cookie|bearer`.",
+        "summary": "Search the catalogue: the most starred first, then Pengby picks, then the latest change.",
+        "description": "Auth: public; private listings and `starred` need `cookie|bearer`.",
         "operationId": "list_resources",
         "parameters": [
           {
@@ -11666,6 +12471,15 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "featured",
+            "in": "query",
+            "description": "`true`: only Pengby picks; `false`: only the rest.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -12308,6 +13122,112 @@
         }
       }
     },
+    "/api/v1/marketplace/resources/{id}/star": {
+      "put": {
+        "tags": [
+          "marketplace"
+        ],
+        "summary": "Star a resource.",
+        "description": "Auth: `cookie+csrf|bearer`. A person's star counts once; starring again changes nothing.",
+        "operationId": "star_resource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The star and the count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StarStateDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or not visible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "marketplace"
+        ],
+        "summary": "Take a star back. Without one, nothing changes.",
+        "description": "Auth: `cookie+csrf|bearer`.",
+        "operationId": "unstar_resource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The star and the count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StarStateDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or not visible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/marketplace/resources/{id}/versions": {
       "get": {
         "tags": [
@@ -12661,7 +13581,7 @@
         "tags": [
           "identity"
         ],
-        "summary": "Start connecting Google or Apple to the signed-in account: the answer names the provider page to open and sets\nthe login-state cookie. The provider's callback adds the identity to this account and returns to\n`/app/settings?connected=<provider>`, or `?connect_error=taken&provider=<provider>` when the identity already\nsigns in to another account (accounts are never merged).",
+        "summary": "Start connecting Google or Apple to the signed-in account: the answer names the provider page to open and sets\nthe login-state cookie. The provider's callback adds the identity to this account and returns to\n`/app/settings?connected=<provider>`, or `?connect_error=taken&provider=<provider>` when the identity already\nsigns in to another account (accounts are never merged) and `refused` in its place when sign-ins with its address\nare not accepted.",
         "description": "Auth: `cookie+csrf` (browser sessions only).",
         "operationId": "connect_sign_in_method",
         "requestBody": {
@@ -19680,6 +20600,119 @@
         }
       }
     },
+    "/internal/ops/local-models/{slug}/featured": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Make a local model a Pengby pick, or no longer one. The choice holds when the catalogue is written again.",
+        "description": "Auth: internal token. Audited.",
+        "operationId": "internal_feature_local_model",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "`qwen3:4b`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFeaturedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Missing or wrong internal token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/ops/marketplace/resources/{id}/featured": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Make a marketplace resource a Pengby pick, or no longer one.",
+        "description": "Auth: internal token. Audited.",
+        "operationId": "internal_feature_resource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFeaturedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Missing or wrong internal token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/ops/marketplace/versions/{id}/review": {
       "post": {
         "tags": [
@@ -22004,6 +23037,17 @@
               }
             ]
           },
+          "targetWorkspaceId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WorkspaceId",
+                "description": "The workspace the target is, or the one a job is for. Absent once it is deleted."
+              }
+            ]
+          },
           "trouble": {
             "type": [
               "string",
@@ -22097,6 +23141,745 @@
           }
         }
       },
+      "AdminEmailCategoryDto": {
+        "allOf": [
+          {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdminEmailSummaryDto"
+              }
+            ],
+            "default": {
+              "registered": 0,
+              "totalSent": 0,
+              "reached": 0,
+              "delivered": 0,
+              "openedUnique": 0,
+              "openRate": 0.0,
+              "humanOpenedUnique": 0,
+              "humanOpenRate": 0.0,
+              "proxyOpenedUnique": 0,
+              "proxyOpenRate": 0.0,
+              "clickedUnique": 0,
+              "clickRate": 0.0,
+              "humanClickedUnique": 0,
+              "humanClickRate": 0.0,
+              "bounced": 0,
+              "failed": 0,
+              "spamReports": 0,
+              "unsubscribed": 0
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string",
+                "default": ""
+              }
+            }
+          }
+        ]
+      },
+      "AdminEmailClicksDto": {
+        "type": "object",
+        "properties": {
+          "human": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "scanner": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "trackedLinks": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "uniqueIps": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "uniqueLinks": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Links somebody followed, of those that are counted.",
+            "default": 0
+          }
+        }
+      },
+      "AdminEmailClientDto": {
+        "type": "object",
+        "required": [
+          "clientName",
+          "clientKind",
+          "emails"
+        ],
+        "properties": {
+          "clientKind": {
+            "type": "string",
+            "description": "`human | apple_mpp | gmail_proxy | yahoo_proxy | security_scanner | bot | unknown`"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "emails": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminEmailCountryDto": {
+        "type": "object",
+        "description": "Where people opened or followed emails; programs stand in a data centre and are left out.",
+        "required": [
+          "countryCode",
+          "emails"
+        ],
+        "properties": {
+          "countryCode": {
+            "type": "string"
+          },
+          "countryName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "emails": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminEmailDayDto": {
+        "type": "object",
+        "description": "The emails that went out on a day (UTC), and what has become of them since.",
+        "required": [
+          "date",
+          "sent",
+          "delivered",
+          "opened",
+          "humanOpened",
+          "clicked"
+        ],
+        "properties": {
+          "clicked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "humanOpened": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "opened": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sent": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminEmailDetailResponse": {
+        "type": "object",
+        "description": "`GET /api/v1/admin/emails/{id}`.",
+        "properties": {
+          "engagement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdminEmailEngagementDto"
+              }
+            ],
+            "default": {
+              "opens": {
+                "total": 0,
+                "human": 0,
+                "proxy": 0,
+                "scanner": 0,
+                "uniqueIps": 0
+              },
+              "clicks": {
+                "total": 0,
+                "human": 0,
+                "scanner": 0,
+                "uniqueIps": 0,
+                "uniqueLinks": 0,
+                "trackedLinks": 0
+              }
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEmailEventDto"
+            },
+            "description": "The latest first; `eventsTotal` says how many there are when they are not all here.",
+            "default": []
+          },
+          "eventsTotal": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEmailLinkDto"
+            },
+            "default": []
+          },
+          "metadata": {
+            "type": "object",
+            "description": "What the sender wrote down with it."
+          },
+          "preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdminEmailPreviewDto"
+              }
+            ],
+            "default": {
+              "redacted": false
+            }
+          },
+          "send": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdminEmailDto"
+              }
+            ],
+            "default": {
+              "id": "",
+              "category": "",
+              "fromEmail": "",
+              "toEmail": "",
+              "subject": "",
+              "isSensitive": false,
+              "deliveryStatus": "",
+              "openCount": 0,
+              "humanOpenCount": 0,
+              "proxyOpenCount": 0,
+              "clickCount": 0,
+              "humanClickCount": 0,
+              "uniqueOpenIps": 0,
+              "uniqueClickIps": 0,
+              "createdAt": "1970-01-01T00:00:00Z"
+            }
+          }
+        }
+      },
+      "AdminEmailDeviceDto": {
+        "type": "object",
+        "required": [
+          "deviceType",
+          "emails"
+        ],
+        "properties": {
+          "deviceType": {
+            "type": "string",
+            "description": "`desktop | mobile | tablet | proxy | bot | unknown`"
+          },
+          "emails": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminEmailDto": {
+        "type": "object",
+        "description": "One email.",
+        "properties": {
+          "bounceReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "bounceType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "category": {
+            "type": "string",
+            "default": ""
+          },
+          "clickCount": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was handed over for sending.",
+            "default": "1970-01-01T00:00:00Z"
+          },
+          "deliveredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "deliveryError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "deliveryStatus": {
+            "type": "string",
+            "description": "`queued | sent | delivered | deferred | bounced | dropped | spam_reported | unsubscribed | failed`",
+            "default": ""
+          },
+          "firstClickedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "firstHumanOpenedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "firstOpenedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "fromEmail": {
+            "type": "string",
+            "default": ""
+          },
+          "fromName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "humanClickCount": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "humanOpenCount": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "`em_…`",
+            "default": ""
+          },
+          "isSensitive": {
+            "type": "boolean",
+            "description": "What it said is not kept: it signs somebody in, or is about how they do.",
+            "default": false
+          },
+          "lastClickedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "lastOpenCity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "lastOpenClient": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "lastOpenCountry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "lastOpenIp": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "lastOpenedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "openCount": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "orgId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "providerMessageId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "proxyOpenCount": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "subject": {
+            "type": "string",
+            "description": "Codes in it are masked.",
+            "default": ""
+          },
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What kind of email it is: `auth_login`, `allowance_low`, `support_reply`, …",
+            "default": null
+          },
+          "threadId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "toEmail": {
+            "type": "string",
+            "default": ""
+          },
+          "toName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "uniqueClickIps": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "uniqueOpenIps": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "userId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "AdminEmailEngagementDto": {
+        "type": "object",
+        "properties": {
+          "clicks": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdminEmailClicksDto"
+              }
+            ],
+            "default": {
+              "total": 0,
+              "human": 0,
+              "scanner": 0,
+              "uniqueIps": 0,
+              "uniqueLinks": 0,
+              "trackedLinks": 0
+            }
+          },
+          "opens": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdminEmailOpensDto"
+              }
+            ],
+            "default": {
+              "total": 0,
+              "human": 0,
+              "proxy": 0,
+              "scanner": 0,
+              "uniqueIps": 0
+            }
+          },
+          "topClient": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AdminEmailReaderDto"
+              }
+            ],
+            "default": null
+          },
+          "topLocation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AdminEmailPlaceDto",
+                "description": "Where most of it happened: people first, a program's place only when nobody else opened it."
+              }
+            ],
+            "default": null
+          }
+        }
+      },
+      "AdminEmailEventDto": {
+        "type": "object",
+        "description": "One thing that happened to an email.",
+        "properties": {
+          "acceptLanguage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "asn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "clientKind": {
+            "type": "string",
+            "description": "`human | apple_mpp | gmail_proxy | yahoo_proxy | security_scanner | bot | unknown`",
+            "default": ""
+          },
+          "clientName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "countryCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "countryName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "detail": {
+            "type": "object",
+            "description": "What the provider said besides, in its own words."
+          },
+          "deviceType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "eventType": {
+            "type": "string",
+            "description": "`sent | failed | processed | delivered | deferred | bounce | dropped | spamreport | unsubscribe | open | click`",
+            "default": ""
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "isDatacenter": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
+          "isp": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "default": null
+          },
+          "linkLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "linkUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The link that was followed, without the secrets in it.",
+            "default": null
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "default": null
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "default": "1970-01-01T00:00:00Z"
+          },
+          "org": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "osName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "referer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "source": {
+            "type": "string",
+            "description": "Who noticed: `pixel | redirect | sendgrid | mailer`",
+            "default": ""
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "userAgent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
       "AdminEmailJourneyResponse": {
         "type": "object",
         "description": "`GET /api/v1/admin/email-journey`: the emails that follow what an account did, since they exist.",
@@ -22116,6 +23899,403 @@
               "$ref": "#/components/schemas/EmailJourneyStepDto"
             },
             "description": "Every step, the most pressing first, also one that never sent anything."
+          }
+        }
+      },
+      "AdminEmailLinkDto": {
+        "type": "object",
+        "properties": {
+          "clickCount": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "clickShare": {
+            "type": "number",
+            "format": "double",
+            "description": "Of all clicks in the email.",
+            "default": 0.0
+          },
+          "firstClickedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "humanClickCount": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "lastClickedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "position": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its place in the email.",
+            "default": 0
+          },
+          "url": {
+            "type": "string",
+            "description": "Without the secrets in it.",
+            "default": ""
+          }
+        }
+      },
+      "AdminEmailOpensDto": {
+        "type": "object",
+        "properties": {
+          "human": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "proxy": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "scanner": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "uniqueIps": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          }
+        }
+      },
+      "AdminEmailPlaceDto": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "clientKind": {
+            "type": "string",
+            "default": ""
+          },
+          "countryCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "countryName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "events": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          }
+        }
+      },
+      "AdminEmailPreviewDto": {
+        "type": "object",
+        "properties": {
+          "html": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As it was written, without the counting picture. Show it only in a frame that runs and loads nothing.",
+            "default": null
+          },
+          "redacted": {
+            "type": "boolean",
+            "description": "It was never kept.",
+            "default": false
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "AdminEmailReaderDto": {
+        "type": "object",
+        "properties": {
+          "clientKind": {
+            "type": "string",
+            "default": ""
+          },
+          "clientName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "deviceType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "events": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "osName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "AdminEmailStatsResponse": {
+        "type": "object",
+        "description": "`GET /api/v1/admin/emails/stats`.",
+        "properties": {
+          "byCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEmailCategoryDto"
+            },
+            "default": []
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "Whether this installation has a hub. Without one all figures are zero.",
+            "default": false
+          },
+          "periodDays": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEmailDayDto"
+            },
+            "description": "Every day of the period, the oldest first.",
+            "default": []
+          },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdminEmailSummaryDto"
+              }
+            ],
+            "default": {
+              "registered": 0,
+              "totalSent": 0,
+              "reached": 0,
+              "delivered": 0,
+              "openedUnique": 0,
+              "openRate": 0.0,
+              "humanOpenedUnique": 0,
+              "humanOpenRate": 0.0,
+              "proxyOpenedUnique": 0,
+              "proxyOpenRate": 0.0,
+              "clickedUnique": 0,
+              "clickRate": 0.0,
+              "humanClickedUnique": 0,
+              "humanClickRate": 0.0,
+              "bounced": 0,
+              "failed": 0,
+              "spamReports": 0,
+              "unsubscribed": 0
+            }
+          },
+          "topClients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEmailClientDto"
+            },
+            "default": []
+          },
+          "topCountries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEmailCountryDto"
+            },
+            "default": []
+          },
+          "topDevices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEmailDeviceDto"
+            },
+            "default": []
+          }
+        }
+      },
+      "AdminEmailSummaryDto": {
+        "type": "object",
+        "description": "How many emails, and which share of those that arrived. `human` leaves out what programs opened and followed.",
+        "properties": {
+          "bounced": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "clickRate": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "clickedUnique": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "deliveryRate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Absent until the provider said of any email whether it arrived.",
+            "default": null
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "humanClickRate": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "humanClickedUnique": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "humanOpenRate": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "humanOpenedUnique": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "openRate": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "openedUnique": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "proxyOpenRate": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "proxyOpenedUnique": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "reached": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sent and not bounced: the opens and clicks are shares of these.",
+            "default": 0
+          },
+          "registered": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All there are, also those that never went out.",
+            "default": 0
+          },
+          "spamReports": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "totalSent": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          },
+          "unsubscribed": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          }
+        }
+      },
+      "AdminEmailsResponse": {
+        "type": "object",
+        "description": "`GET /api/v1/admin/emails`.",
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "Whether this installation has a hub. Without one the list is empty.",
+            "default": false
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEmailDto"
+            },
+            "default": []
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many the filters leave, on this page and the others.",
+            "default": 0
           }
         }
       },
@@ -23105,6 +25285,25 @@
           }
         }
       },
+      "AdminSetFeaturedRequest": {
+        "type": "object",
+        "description": "`POST /api/v1/admin/ops/marketplace/resources/{id}/featured` and\n`POST /api/v1/admin/ops/local-models/{slug}/featured`.",
+        "required": [
+          "featured",
+          "reason"
+        ],
+        "properties": {
+          "featured": {
+            "type": "boolean",
+            "description": "Whether it is a Pengby pick from now on."
+          },
+          "reason": {
+            "type": "string",
+            "description": "At least 4 characters; it goes into the audit log."
+          }
+        },
+        "additionalProperties": false
+      },
       "AdminSubscriptionDto": {
         "type": "object",
         "required": [
@@ -23356,6 +25555,8 @@
         "description": "`GET /api/v1/admin/workspaces/{id}`.",
         "required": [
           "workspace",
+          "image",
+          "resourceClass",
           "moves",
           "destinations"
         ],
@@ -23374,12 +25575,27 @@
             },
             "description": "The other providers it could be on."
           },
+          "failureReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What went wrong the last time something did, until it runs again."
+          },
+          "image": {
+            "type": "string",
+            "description": "The runtime image it starts from."
+          },
           "moves": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AdminWorkspaceMoveDto"
             },
             "description": "Its moves, the newest first, at most 50."
+          },
+          "resourceClass": {
+            "$ref": "#/components/schemas/ResourceClass",
+            "description": "The size of its machine."
           },
           "workspace": {
             "$ref": "#/components/schemas/AdminWorkspaceLineDto"
@@ -33951,7 +36167,8 @@
             "type": "string"
           },
           "featured": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "A Pengby pick."
           },
           "license": {
             "type": "string"
@@ -33971,6 +36188,15 @@
           "slug": {
             "type": "string",
             "description": "What a runner pulls: `qwen3:4b`."
+          },
+          "starred": {
+            "type": "boolean",
+            "description": "Whether the signed-in caller did; `false` for anybody else."
+          },
+          "starsCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many people starred it."
           },
           "summary": {
             "type": "string"
@@ -34126,7 +36352,7 @@
       },
       "MarketplaceBrowseDto": {
         "type": "object",
-        "description": "One page of the listed catalogue: public resources whose active version passed review, the latest change first,\n[`MarketplaceBrowseDto::page_size`] to a page. Numbered pages, unlike the cursors of\n`GET /api/v1/marketplace/resources`, give each page an address of its own on the site.",
+        "description": "One page of the listed catalogue: public resources whose active version passed review, the most starred first, then\nPengby picks, then the latest change, [`MarketplaceBrowseDto::page_size`] to a page. Numbered pages, unlike the cursors of\n`GET /api/v1/marketplace/resources`, give each page an address of its own on the site.",
         "required": [
           "items",
           "page",
@@ -34544,6 +36770,10 @@
             "format": "int64",
             "minimum": 0
           },
+          "includedInPass": {
+            "type": "boolean",
+            "description": "Whether the included AI credits of a Pass plan pay for the model."
+          },
           "inputCreditsPerMillion": {
             "type": "string"
           },
@@ -34567,6 +36797,15 @@
           "outputPerMillionUsd": {
             "type": "string"
           },
+          "passRank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Its place among the models of the Pass; 1 comes first.",
+            "minimum": 0
+          },
           "priceCheckedOn": {
             "type": [
               "string",
@@ -34579,7 +36818,8 @@
             "description": "Where these rates come from: `haarness` (reviewed against the provider's price page), `openrouter`\n(models the reviewed table does not list), or `fixture` in tests."
           },
           "provider": {
-            "type": "string"
+            "type": "string",
+            "description": "Who made the model (the part of `modelId` before `/`), whichever connection serves it."
           },
           "reasoningEfforts": {
             "type": [
@@ -34591,6 +36831,13 @@
             },
             "description": "The reasoning levels the provider lists for this model, as it spells them (an open set: a level may be new,\nsuch as `ultra`). Absent when the provider names none or could not be read; clients then offer every level."
           },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a model of the Pass, where those hosts are: `us_eu`, or `global` for anywhere."
+          },
           "status": {
             "$ref": "#/components/schemas/TariffStatus"
           },
@@ -34600,6 +36847,13 @@
               "null"
             ],
             "description": "Whether the model reads images, when the provider says."
+          },
+          "zdr": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "For a model of the Pass, whether it is served by hosts that keep nothing of a request."
           }
         }
       },
@@ -34624,6 +36878,13 @@
               "$ref": "#/components/schemas/ModelPriceDto"
             }
           },
+          "passDefaultModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The same for an account whose plan pays for the models of the Pass: the first of them this pricebook offers."
+          },
           "pricebookVersion": {
             "type": "string"
           },
@@ -34632,6 +36893,14 @@
             "format": "date-time"
           }
         }
+      },
+      "ModelScope": {
+        "type": "string",
+        "description": "The models a plan's included AI credits pay for. Purchased credits pay for any model.",
+        "enum": [
+          "all",
+          "curated_pass"
+        ]
       },
       "NativeRouterSessionRequest": {
         "type": "object",
@@ -35729,6 +37998,10 @@
                     "null"
                   ]
                 },
+                "featured": {
+                  "type": "boolean",
+                  "description": "A Pengby pick."
+                },
                 "iconUrl": {
                   "type": [
                     "string",
@@ -35770,6 +38043,15 @@
                 },
                 "slug": {
                   "type": "string"
+                },
+                "starred": {
+                  "type": "boolean",
+                  "description": "Whether the signed-in caller did; `false` for anybody else."
+                },
+                "starsCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "How many people starred it."
                 },
                 "summary": {
                   "type": "string"
@@ -36627,7 +38909,7 @@
       },
       "PlanCode": {
         "type": "string",
-        "description": "A plan in the catalogue: `\"pro\" | \"max\" | \"ultra\" | \"team\"`."
+        "description": "A plan in the catalogue: `\"pass\" | \"pass_plus\" | \"pass_team\" | \"max\"`, or one that only renews: `\"pro\" | \"ultra\" |\n\"team\"`."
       },
       "PlanDto": {
         "type": "object",
@@ -36656,6 +38938,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "includedModelScope": {
+            "$ref": "#/components/schemas/ModelScope",
+            "description": "The models the included AI credits pay for: `all`, or `curated_pass` for those with `includedInPass` among the\nmodel prices. Purchased credits pay for any model."
+          },
           "maxRunning": {
             "type": "integer",
             "format": "int32"
@@ -36678,6 +38964,10 @@
           "name": {
             "type": "string"
           },
+          "purchasable": {
+            "type": "boolean",
+            "description": "Whether the plan can be bought. The plan list only has those that can."
+          },
           "seats": {
             "oneOf": [
               {
@@ -36688,12 +38978,23 @@
                 "description": "A per-seat plan (Team): prices and allowances above are per seat; checkout buys `min..=max` seats."
               }
             ]
+          },
+          "windowCaps": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WindowCapsDto",
+                "description": "How the included AI credits are paced within a month. Absent when they are not."
+              }
+            ]
           }
         }
       },
       "PlanVersionId": {
         "type": "string",
-        "description": "Plan catalogue version, e.g. `\"2026-11\"`."
+        "description": "Plan catalogue version, e.g. `\"2027-01\"`."
       },
       "PlansResponse": {
         "type": "object",
@@ -36774,6 +39075,24 @@
         "properties": {
           "portalUrl": {
             "type": "string"
+          }
+        }
+      },
+      "PrivacySettingsDto": {
+        "type": "object",
+        "description": "Who may serve the models an account calls on its Pengby credits.",
+        "required": [
+          "regionPolicy",
+          "allowTraining"
+        ],
+        "properties": {
+          "allowTraining": {
+            "type": "boolean",
+            "description": "Whether hosts that may train on what they are sent can serve the account."
+          },
+          "regionPolicy": {
+            "type": "string",
+            "description": "`us_eu`: models only hosts outside the United States and the European Union serve are refused; `global`: they\nare not."
           }
         }
       },
@@ -37233,6 +39552,17 @@
           },
           "subjectValue": {
             "type": "string"
+          },
+          "subjectWorkspaceId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WorkspaceId",
+                "description": "The workspace it is for. A team's exception has the same type and none of these."
+              }
+            ]
           },
           "windowSecs": {
             "type": [
@@ -38147,6 +40477,10 @@
               "null"
             ]
           },
+          "featured": {
+            "type": "boolean",
+            "description": "A Pengby pick."
+          },
           "iconUrl": {
             "type": [
               "string",
@@ -38188,6 +40522,15 @@
           },
           "slug": {
             "type": "string"
+          },
+          "starred": {
+            "type": "boolean",
+            "description": "Whether the signed-in caller did; `false` for anybody else."
+          },
+          "starsCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many people starred it."
           },
           "summary": {
             "type": "string"
@@ -39080,6 +41423,20 @@
           }
         }
       },
+      "SetFeaturedRequest": {
+        "type": "object",
+        "description": "`POST /internal/ops/marketplace/resources/{id}/featured` and `POST /internal/ops/local-models/{slug}/featured`.",
+        "required": [
+          "featured"
+        ],
+        "properties": {
+          "featured": {
+            "type": "boolean",
+            "description": "Whether it is a Pengby pick from now on."
+          }
+        },
+        "additionalProperties": false
+      },
       "SetRouterCredentialRequest": {
         "type": "object",
         "required": [
@@ -39347,6 +41704,24 @@
           "off",
           "expired"
         ]
+      },
+      "StarStateDto": {
+        "type": "object",
+        "description": "What `PUT` and `DELETE …/star` answer, for a resource and for a local model alike.",
+        "required": [
+          "starred",
+          "starsCount"
+        ],
+        "properties": {
+          "starred": {
+            "type": "boolean"
+          },
+          "starsCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many people starred it now."
+          }
+        }
       },
       "StopReason": {
         "type": "string",
@@ -40648,6 +43023,26 @@
             "$ref": "#/components/schemas/MembershipRole"
           }
         }
+      },
+      "UpdatePrivacySettingsRequest": {
+        "type": "object",
+        "description": "What to change of [`PrivacySettingsDto`]; a field left out stays as it is.",
+        "properties": {
+          "allowTraining": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "regionPolicy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`us_eu` or `global`."
+          }
+        },
+        "additionalProperties": false
       },
       "UpdatePushPreferencesRequest": {
         "type": "object",
@@ -42491,6 +44886,76 @@
           }
         }
       },
+      "UsageWindowDto": {
+        "type": "object",
+        "required": [
+          "status",
+          "percent",
+          "used",
+          "limit",
+          "resetsAt"
+        ],
+        "properties": {
+          "limit": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 to 100, rounded down.",
+            "maximum": 100,
+            "minimum": 0
+          },
+          "resetsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the window starts over. For five hours that nobody has started yet, five hours from now."
+          },
+          "status": {
+            "$ref": "#/components/schemas/WindowStatus",
+            "description": "`rate_limited` once `used` reaches `limit`."
+          },
+          "used": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Spent, plus what running requests hold."
+          }
+        }
+      },
+      "UsageWindowsDto": {
+        "type": "object",
+        "description": "`GET /api/v1/billing/usage-windows`: the included AI credits of the current plan or trial, by window. Purchased\ncredits never count.",
+        "required": [
+          "monthly"
+        ],
+        "properties": {
+          "monthly": {
+            "$ref": "#/components/schemas/UsageWindowDto",
+            "description": "The allowance period: all the credits it came with."
+          },
+          "rolling": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UsageWindowDto",
+                "description": "The five hours from the first request on included credits. Absent on a plan without window caps."
+              }
+            ]
+          },
+          "weekly": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UsageWindowDto",
+                "description": "The week from Monday 00:00 UTC. Absent on a plan without window caps."
+              }
+            ]
+          }
+        }
+      },
       "UserDto": {
         "type": "object",
         "required": [
@@ -42743,6 +45208,17 @@
           "trialRefused": {
             "type": "boolean",
             "description": "A trial checkout saved a card that had already been used for a trial, so no trial started."
+          },
+          "usageWindows": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UsageWindowsDto",
+                "description": "How much of the included AI credits is used, by window. Absent without a plan or trial."
+              }
+            ]
           }
         }
       },
@@ -42870,6 +45346,35 @@
             "default": null
           }
         }
+      },
+      "WindowCapsDto": {
+        "type": "object",
+        "description": "Shares of a month's included AI credits, in whole percent.",
+        "required": [
+          "fiveHourPercent",
+          "weeklyPercent"
+        ],
+        "properties": {
+          "fiveHourPercent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "What the five hours from a first request may spend.",
+            "minimum": 0
+          },
+          "weeklyPercent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "What a week, from Monday 00:00 UTC, may spend.",
+            "minimum": 0
+          }
+        }
+      },
+      "WindowStatus": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "rate_limited"
+        ]
       },
       "WorkspaceAgent": {
         "type": "object",

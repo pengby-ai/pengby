@@ -1,6 +1,7 @@
 //! Account-owned billing snapshots for native clients. Credentials stay here;
 //! renderers receive only balances. WebSocket events invalidate HTTP snapshots.
 use crate::{Client, Error, Result};
+use chrono::{DateTime, Utc};
 use futures::{SinkExt, StreamExt};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,7 @@ pub struct Summary {
     pub resets_at: Option<String>,
     pub period_ends_at: Option<String>,
     pub cancel_at_period_end: bool,
+    /// Extra usage is on: purchased credits pay once the included ones, or a window of them, are used up.
     pub overage_opt_in: bool,
     pub billing_url: String,
     pub usage_url: String,
@@ -60,7 +62,7 @@ pub struct Summary {
     /// Purchased credits are on hold (a payment dispute) and pay for nothing until it is resolved.
     #[serde(default)]
     pub purchased_frozen: bool,
-    /// Purchased credits pay for model requests now: overage is on, or the account has no plan or trial (with no
+    /// Purchased credits pay for model requests now: Extra usage is on, or the account has no plan or trial (with no
     /// allowance to keep within, its credits are what pays). Never while they are on hold.
     #[serde(default)]
     pub purchased_pays: bool,
@@ -77,13 +79,170 @@ pub struct Summary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days_left: Option<u64>,
     /// The account has a plan or has held credits (purchased or starter ones), yet no AI credit can pay: nothing
-    /// included is left and purchased credits cannot pay (none left, waiting for overage on a plan, or on hold).
+    /// included is left and purchased credits cannot pay (none left, waiting for Extra usage on a plan, or on hold).
     #[serde(default)]
     pub out_of_credits: bool,
+    /// How much of the included AI credits is used, by window. Absent without a plan or trial, and from a Cloud
+    /// that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_windows: Option<UsageWindows>,
+}
+
+/// The windows a plan's included AI credits are paced by. Purchased credits never count.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageWindows {
+    /// Five hours from the first request on included credits. Absent on a plan without window caps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rolling: Option<UsageWindow>,
+    /// The week. Absent on a plan without window caps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekly: Option<UsageWindow>,
+    /// The allowance period, whose limit is every credit it came with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly: Option<UsageWindow>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageWindow {
+    /// Spent so far plus what requests in flight hold, in nanos, as Cloud counts it.
+    pub used_nanos: String,
+    pub limit_nanos: String,
+    /// When the window starts over (RFC 3339).
+    pub resets_at: String,
+    /// What is left, 0 to 100. What requests in flight hold counts as left, as in [`Summary::included_credits`].
+    pub left_percent: u8,
+}
+
+/// When a [`UsageWindow`] starts over, as its reader needs it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WindowReset {
+    /// The five hours have not begun: the next request starts them.
+    NextRequest,
+    /// Under a day away: hours and minutes ("3h 12m", "45m"), rounded up so that nobody comes back early.
+    In(String),
+    /// The day ("Jan 4"), or Cloud's own text when it is no date.
+    On(String),
+}
+
+/// One window of [`UsageWindows`], ready to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowRow {
+    /// Its English name, also its key in the interface dictionaries.
+    pub name: &'static str,
+    pub left_percent: u8,
+    pub reset: WindowReset,
+    /// It stops there instead of starting over: a trial's allowance, or one on a plan set to end.
+    pub ends: bool,
+}
+
+impl UsageWindow {
+    /// The wallet's `window`, of whose use `held` nanos are requests in flight. `None` when it lacks a limit or a
+    /// reset, which would read as used up.
+    fn parse(window: &Value, held: u128) -> Option<Self> {
+        let limit = window["limit"]["nanos"].as_str()?.parse::<u128>().ok()?;
+        let resets_at = window["resetsAt"].as_str()?.to_owned();
+        let taken = nanos(window, "used");
+        let used = taken.saturating_sub(held);
+        // Rounded so that only a full window reads 0%.
+        let left_percent = if used >= limit {
+            0
+        } else {
+            100 - u8::try_from(used.saturating_mul(100) / limit).unwrap_or(100)
+        };
+        Some(Self {
+            used_nanos: taken.to_string(),
+            limit_nanos: limit.to_string(),
+            resets_at,
+            left_percent,
+        })
+    }
+
+    /// Nothing is used or held.
+    fn untouched(&self) -> bool {
+        self.used_nanos.bytes().all(|digit| digit == b'0')
+    }
+
+    fn reset(&self, now: DateTime<Utc>) -> WindowReset {
+        let Ok(at) = DateTime::parse_from_rfc3339(&self.resets_at) else {
+            return WindowReset::On(self.resets_at.clone());
+        };
+        let away = at.signed_duration_since(now);
+        if away >= chrono::Duration::days(1) {
+            return WindowReset::On(at.format("%b %-d").to_string());
+        }
+        let minutes = (away.num_seconds().max(1) + 59) / 60;
+        WindowReset::In(match (minutes / 60, minutes % 60) {
+            (0, minutes) => format!("{minutes}m"),
+            (hours, 0) => format!("{hours}h"),
+            (hours, minutes) => format!("{hours}h {minutes}m"),
+        })
+    }
+}
+
+impl UsageWindows {
+    /// The wallet's `usageWindows`. What requests in flight hold of the included credits is part of every window's
+    /// use; it settles to far less, so it counts as left and the windows do not dip for the length of a reply.
+    fn parse(wallet: &Value) -> Option<Self> {
+        let windows = wallet.get("usageWindows")?;
+        let held = wallet["buckets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|bucket| bucket["kind"] == "included_ai")
+            .filter_map(|bucket| bucket["reserved"].as_str()?.parse::<u128>().ok())
+            .sum();
+        let window = |key: &str| UsageWindow::parse(&windows[key], held);
+        let windows = Self {
+            rolling: window("rolling"),
+            weekly: window("weekly"),
+            monthly: window("monthly"),
+        };
+        (windows != Self::default()).then_some(windows)
+    }
+}
+
+impl WindowRow {
+    /// "80% left · resets in 3h 12m".
+    #[must_use]
+    pub fn text(&self) -> String {
+        let verb = if self.ends { "ends" } else { "resets" };
+        let reset = match &self.reset {
+            WindowReset::NextRequest => "starts with your next request".to_owned(),
+            WindowReset::In(time) => format!("{verb} in {time}"),
+            WindowReset::On(day) => format!("{verb} {day}"),
+        };
+        format!("{}% left · {reset}", self.left_percent)
+    }
 }
 
 /// The plan code the trial's allowance carries.
 pub const TRIAL_PLAN: &str = "trial";
+
+/// The name a plan goes by, from the code Cloud gives it (`pass_plus` is "Pass Plus"). `None` for an account
+/// without one. A plan newer than this client reads as its code's words.
+#[must_use]
+pub fn plan_display_name(plan: &str) -> Option<String> {
+    let code = plan.trim().to_ascii_lowercase().replace([' ', '-'], "_");
+    Some(match code.as_str() {
+        "" | "no_plan" | "noplan" | "none" | "free" => return None,
+        TRIAL_PLAN => "Free trial".to_owned(),
+        // Seats at the Pass's price, and the older plan with seats.
+        "pass_team" | "team" => "Team".to_owned(),
+        code => code
+            .split('_')
+            .filter(|word| !word.is_empty())
+            .map(|word| {
+                let mut letters = word.chars();
+                letters.next().map_or_else(String::new, |first| {
+                    first.to_uppercase().chain(letters).collect()
+                })
+            })
+            .collect::<Vec<String>>()
+            .join(" "),
+    })
+}
 
 /// A credit is a tenth of a cent: a million nanos, of which a dollar has a billion.
 const CREDITS_IN_A_CENT: u128 = 10;
@@ -102,8 +261,37 @@ impl Summary {
         self.plan == NO_PLAN && none(&self.included_credits) && none(&self.purchased_credits)
     }
 
+    /// The windows the included credits are paced by, as they stand at `now`; empty without any.
+    #[must_use]
+    pub fn window_rows(&self, now: DateTime<Utc>) -> Vec<WindowRow> {
+        let Some(windows) = &self.usage_windows else {
+            return Vec::new();
+        };
+        [
+            ("5-hour window", &windows.rolling),
+            ("This week", &windows.weekly),
+            ("This month", &windows.monthly),
+        ]
+        .into_iter()
+        .filter_map(|(name, window)| {
+            let window = window.as_ref()?;
+            let (rolling, monthly) = (name == "5-hour window", name == "This month");
+            Some(WindowRow {
+                name,
+                left_percent: window.left_percent,
+                reset: if rolling && window.untouched() {
+                    WindowReset::NextRequest
+                } else {
+                    window.reset(now)
+                },
+                ends: monthly && (self.trial || self.cancel_at_period_end),
+            })
+        })
+        .collect()
+    }
+
     /// Some AI credit of the account can pay for a request now: included credits, or purchased ones while they
-    /// pay ([`Summary::purchased_pays`]: overage on, or no plan) and are not on hold, on an active account. Less
+    /// pay ([`Summary::purchased_pays`]: Extra usage on, or no plan) and are not on hold, on an active account. Less
     /// than a cent of them is nothing left: it covers no request worth starting a chat on.
     /// Without it every Cloud model refuses, so a new chat's automatic model comes from another connected
     /// provider instead.
@@ -185,7 +373,7 @@ fn balances(wallet: &Value) -> Balances {
 }
 
 /// Whether purchased credits pay for model requests now, as the wallet says. An older Cloud does not say; it let
-/// them pay only with overage on and never while on hold.
+/// them pay only with Extra usage on and never while on hold.
 fn purchased_pays(wallet: &Value, balance: &Balances) -> bool {
     wallet["purchasedPays"].as_bool().unwrap_or_else(|| {
         wallet["overageOptIn"].as_bool().unwrap_or(false) && !balance.purchased_frozen
@@ -260,14 +448,15 @@ impl State {
         }
         if let Some(s) = &self.summary {
             let mut plan = format!(
-                "Plan             {} · {}",
-                s.plan,
-                s.subscription_status.as_deref().unwrap_or(if s.trial {
-                    "free trial"
-                } else {
-                    "no subscription"
-                })
+                "Plan             {}",
+                plan_display_name(&s.plan).unwrap_or_else(|| NO_PLAN.into())
             );
+            match &s.subscription_status {
+                Some(status) => plan.push_str(&format!(" · {status}")),
+                // The trial's name already says what it is.
+                None if s.trial => {}
+                None => plan.push_str(" · no subscription"),
+            }
             if s.billing_interval.as_deref() == Some("year") {
                 plan.push_str(" · yearly");
             }
@@ -283,6 +472,13 @@ impl State {
                     "Included AI      {} credits available",
                     display_credits(&s.included_credits)
                 ),
+            ]);
+            lines.extend(
+                s.window_rows(Utc::now())
+                    .iter()
+                    .map(|row| format!("{:<17}{}", row.name, row.text())),
+            );
+            lines.extend([
                 format!(
                     "{}{} credits {}",
                     if s.purchased_is_starter {
@@ -306,7 +502,7 @@ impl State {
                     s.cloud_units, s.cloud_units_held
                 ),
                 format!(
-                    "Paid overage     {}",
+                    "Extra usage      {}",
                     if s.overage_opt_in {
                         "enabled"
                     } else {
@@ -324,7 +520,7 @@ impl State {
             ));
             if s.out_of_credits {
                 lines.push(
-                    // Without a plan, credits pay whatever overage says.
+                    // Without a plan, credits pay whatever Extra usage says.
                     if s.plan == NO_PLAN {
                         if s.trial_available {
                             "Out of credits   start the free trial, add credits or choose a plan"
@@ -334,9 +530,9 @@ impl State {
                     } else if s.overage_opt_in {
                         "Out of credits   add credits to keep working"
                     } else if display_credits(&s.purchased_credits) != "0" && !s.purchased_frozen {
-                        "Out of credits   turn overage on so purchased credits pay"
+                        "Out of credits   turn on Extra usage so purchased credits pay"
                     } else {
-                        "Out of credits   add credits and turn overage on to keep working"
+                        "Out of credits   add credits and turn on Extra usage to keep working"
                     }
                     .into(),
                 );
@@ -504,6 +700,7 @@ impl Client {
                     purchased_pays,
                     nanos(&wallet, "aiSpendLast7Days"),
                 ),
+                usage_windows: UsageWindows::parse(&wallet),
             }),
         })
     }
@@ -714,7 +911,9 @@ async fn connection(
 
 #[cfg(test)]
 mod tests {
-    use super::{Balances, balances, forecast, purchased_pays};
+    use super::{
+        Balances, Summary, UsageWindows, balances, forecast, plan_display_name, purchased_pays,
+    };
     use serde_json::json;
 
     #[test]
@@ -773,7 +972,7 @@ mod tests {
     }
 
     /// Paying takes a credit that can pay now: included ones, or purchased
-    /// ones while they pay (overage on, or no plan) and are not on hold.
+    /// ones while they pay (Extra usage on, or no plan) and are not on hold.
     #[test]
     fn an_account_pays_with_a_credit_that_can_pay_now() {
         let summary = |fields: serde_json::Value| -> super::Summary {
@@ -802,11 +1001,11 @@ mod tests {
         assert!(summary(json!({"purchasedCredits": "10.000000", "purchasedPays": true})).can_pay());
         assert!(
             !summary(json!({"plan": "pro", "purchasedCredits": "20.000000"})).can_pay(),
-            "on a plan with overage off"
+            "on a plan with Extra usage off"
         );
         assert!(
             summary(json!({"purchasedCredits": "20.000000", "purchasedPays": true})).can_pay(),
-            "no plan: purchased (or starter) credits pay without overage"
+            "no plan: purchased (or starter) credits pay without Extra usage"
         );
         assert!(
             summary(json!({"plan": "pro", "purchasedCredits": "20.000000", "overageOptIn": true, "purchasedPays": true}))
@@ -832,7 +1031,7 @@ mod tests {
     }
 
     /// The wallet says whether purchased credits pay; a Cloud that does not
-    /// say lets them pay only with overage on and not on hold.
+    /// say lets them pay only with Extra usage on and not on hold.
     #[test]
     fn purchased_credits_pay_as_the_wallet_says() {
         let frozen = Balances {
@@ -861,9 +1060,9 @@ mod tests {
     }
 
     /// Spent starter credits read as out of credits, and an account without
-    /// a plan is never told to turn on overage.
+    /// a plan is never told to turn on Extra usage.
     #[test]
-    fn starter_credits_are_named_and_no_plan_is_not_told_about_overage() {
+    fn starter_credits_are_named_and_no_plan_is_not_told_about_extra_usage() {
         let state = |fields: serde_json::Value| -> super::State {
             let mut base = json!({
                 "accountId": "a", "accountName": "Sam", "plan": "No plan", "subscriptionStatus": null,
@@ -911,12 +1110,220 @@ mod tests {
             ),
             (
                 json!({"plan": "pro", "outOfCredits": true, "purchasedPays": false, "purchasedIsStarter": false}),
-                "Out of credits   turn overage on so purchased credits pay",
+                "Out of credits   turn on Extra usage so purchased credits pay",
             ),
         ] {
             let lines = state(fields).lines();
             assert!(lines.contains(&advice.to_owned()), "{lines:?}");
         }
+    }
+
+    #[test]
+    fn plans_go_by_their_names_and_never_by_their_codes() {
+        for (code, name) in [
+            ("pass", Some("Pass")),
+            ("pass_plus", Some("Pass Plus")),
+            ("pass_team", Some("Team")),
+            ("max", Some("Max")),
+            ("pro", Some("Pro")),
+            ("ultra", Some("Ultra")),
+            ("team", Some("Team")),
+            ("trial", Some("Free trial")),
+            (" Pass_Plus ", Some("Pass Plus")),
+            // One this client does not know yet.
+            ("studio_large", Some("Studio Large")),
+            ("", None),
+            ("  ", None),
+            ("No plan", None),
+            ("no_plan", None),
+            ("none", None),
+            ("free", None),
+        ] {
+            assert_eq!(plan_display_name(code).as_deref(), name, "{code:?}");
+        }
+    }
+
+    /// 50 credits a five hours, 100 a week and 1,000 a month, of which
+    /// `used` nanos are spent or held in each.
+    fn wallet_with(used: [&str; 3], reserved: &str) -> serde_json::Value {
+        let window = |used: &str, limit: &str, resets: &str| {
+            json!({"status": "active", "percent": 0, "used": {"nanos": used, "credits": "0"},
+                "limit": {"nanos": limit, "credits": "0"}, "resetsAt": resets})
+        };
+        json!({
+            "buckets": [
+                {"kind": "included_ai", "available": "1", "reserved": reserved},
+                {"kind": "purchased", "available": "1", "reserved": "7000000"},
+            ],
+            "usageWindows": {
+                "rolling": window(used[0], "50000000", "2027-01-01T15:11:01Z"),
+                "weekly": window(used[1], "100000000", "2027-01-04T00:00:00Z"),
+                "monthly": window(used[2], "1000000000", "2027-01-20T09:30:00Z"),
+            },
+        })
+    }
+
+    #[test]
+    fn usage_windows_leave_out_what_requests_in_flight_hold() {
+        let left = |wallet: &serde_json::Value| {
+            let windows = UsageWindows::parse(wallet).unwrap();
+            [windows.rolling, windows.weekly, windows.monthly]
+                .map(|window| window.unwrap().left_percent)
+        };
+        let used = ["30000000", "55000000", "120000000"];
+        assert_eq!(left(&wallet_with(used, "0")), [40, 45, 88]);
+        // 20 credits of it are a reply's worst case: what is spent stands.
+        // What purchased credits hold is no part of a window.
+        let holding = wallet_with(used, "20000000");
+        assert_eq!(left(&holding), [80, 65, 90]);
+        // The figure itself stays the wallet's.
+        let windows = UsageWindows::parse(&holding).unwrap();
+        assert_eq!(windows.rolling.as_ref().unwrap().used_nanos, "30000000");
+        assert_eq!(windows.rolling.as_ref().unwrap().limit_nanos, "50000000");
+        // More held than used, a sliver left, exactly full, and past it.
+        assert_eq!(
+            left(&wallet_with(
+                ["10000000", "119999999", "1020000000"],
+                "20000000"
+            )),
+            [100, 1, 0]
+        );
+        assert_eq!(left(&wallet_with(["90000000"; 3], "0")), [0, 10, 91]);
+
+        // No plan, an older Cloud, or nothing readable: no windows, rather
+        // than ones that read as used up.
+        for wallet in [
+            json!({}),
+            json!({"usageWindows": null}),
+            json!({"usageWindows": {"rolling": {"used": {"nanos": "1"}}}}),
+        ] {
+            assert_eq!(UsageWindows::parse(&wallet), None, "{wallet}");
+        }
+        // A plan without window caps has its month alone.
+        let mut wallet = wallet_with(used, "0");
+        for key in ["rolling", "weekly"] {
+            wallet["usageWindows"].as_object_mut().unwrap().remove(key);
+        }
+        let windows = UsageWindows::parse(&wallet).unwrap();
+        assert!(windows.rolling.is_none() && windows.weekly.is_none());
+        assert_eq!(windows.monthly.unwrap().left_percent, 88);
+    }
+
+    fn on_a_plan(plan: &str, wallet: &serde_json::Value) -> Summary {
+        let mut summary: Summary = serde_json::from_value(json!({
+            "accountId": "a", "accountName": "Sam", "plan": plan, "subscriptionStatus": "active",
+            "accountStatus": "active", "includedCredits": "42000.000000", "purchasedCredits": "0.000000",
+            "heldCredits": "0", "cloudUnits": "0.00", "cloudUnitsHeld": "0.00", "cancelAtPeriodEnd": false,
+            "overageOptIn": false, "billingUrl": "https://pengby.com/app/billing",
+            "usageUrl": "https://pengby.com/app/billing/usage",
+        }))
+        .unwrap();
+        summary.usage_windows = UsageWindows::parse(wallet);
+        summary
+    }
+
+    #[test]
+    fn window_rows_say_what_is_left_and_when_it_starts_over() {
+        let now = "2027-01-01T12:00:00Z".parse().unwrap();
+        let rows = |summary: &Summary| {
+            summary
+                .window_rows(now)
+                .iter()
+                .map(|row| format!("{}: {}", row.name, row.text()))
+                .collect::<Vec<_>>()
+        };
+        let used = ["30000000", "55000000", "120000000"];
+        let mut summary = on_a_plan("pass_plus", &wallet_with(used, "20000000"));
+        assert_eq!(
+            rows(&summary),
+            [
+                "5-hour window: 80% left · resets in 3h 12m",
+                "This week: 65% left · resets Jan 4",
+                "This month: 90% left · resets Jan 20",
+            ]
+        );
+        // The plan's last month ends; the shorter windows still start over.
+        summary.cancel_at_period_end = true;
+        assert_eq!(rows(&summary)[1], "This week: 65% left · resets Jan 4");
+        assert_eq!(rows(&summary)[2], "This month: 90% left · ends Jan 20");
+        // Nothing used: the five hours have not begun. Held by a first
+        // request in flight, they have, with everything left.
+        let summary = on_a_plan("pass", &wallet_with(["0"; 3], "0"));
+        assert_eq!(
+            rows(&summary)[0],
+            "5-hour window: 100% left · starts with your next request"
+        );
+        assert_eq!(rows(&summary)[1], "This week: 100% left · resets Jan 4");
+        let summary = on_a_plan("pass", &wallet_with(["20000000"; 3], "20000000"));
+        assert_eq!(
+            rows(&summary)[0],
+            "5-hour window: 100% left · resets in 3h 12m"
+        );
+        // Minutes, whole hours, and a snapshot older than the reset.
+        for (at, words) in [
+            ("2027-01-01T12:44:01Z", "resets in 45m"),
+            ("2027-01-01T14:00:00Z", "resets in 2h"),
+            ("2027-01-01T11:00:00Z", "resets in 1m"),
+            ("soon", "resets soon"),
+        ] {
+            let mut wallet = wallet_with(used, "0");
+            wallet["usageWindows"]["rolling"]["resetsAt"] = at.into();
+            let summary = on_a_plan("pass", &wallet);
+            assert_eq!(
+                rows(&summary)[0],
+                format!("5-hour window: 40% left · {words}")
+            );
+        }
+        // What Desktop reads of a snapshot, and reads back.
+        let written = serde_json::to_value(&summary).unwrap();
+        assert_eq!(written["usageWindows"]["weekly"]["leftPercent"], 100);
+        assert_eq!(serde_json::from_value::<Summary>(written).unwrap(), summary);
+    }
+
+    #[test]
+    fn the_account_command_names_the_plan_its_windows_and_extra_usage() {
+        let lines = |summary: Summary| {
+            super::State {
+                logged_in: true,
+                summary: Some(summary),
+                error: None,
+            }
+            .lines()
+        };
+        let mut wallet = wallet_with(["30000000", "55000000", "120000000"], "20000000");
+        let in_an_hour = chrono::Utc::now() + chrono::Duration::minutes(60);
+        wallet["usageWindows"]["rolling"]["resetsAt"] = in_an_hour.to_rfc3339().into();
+        wallet["usageWindows"]["weekly"]["resetsAt"] = "2999-01-04T00:00:00Z".into();
+        wallet["usageWindows"]["monthly"]["resetsAt"] = "2999-01-20T00:00:00Z".into();
+        let mut summary = on_a_plan("pass_plus", &wallet);
+        let shown = lines(summary.clone());
+        for line in [
+            "Plan             Pass Plus · active",
+            "5-hour window    80% left · resets in 1h",
+            "This week        65% left · resets Jan 4",
+            "This month       90% left · resets Jan 20",
+            "Extra usage      disabled",
+        ] {
+            assert!(shown.contains(&line.to_owned()), "{line}: {shown:#?}");
+        }
+        assert!(
+            !shown
+                .iter()
+                .any(|line| line.contains('_') || line.contains("verage")),
+            "{shown:#?}"
+        );
+        summary.overage_opt_in = true;
+        summary.usage_windows = None;
+        let shown = lines(summary);
+        assert!(shown.contains(&"Extra usage      enabled".to_owned()));
+        assert!(!shown.iter().any(|line| line.contains("% left")));
+
+        let mut trial = on_a_plan("trial", &json!({}));
+        (trial.trial, trial.subscription_status) = (true, None);
+        assert!(lines(trial).contains(&"Plan             Free trial".to_owned()));
+        let mut none = on_a_plan("No plan", &json!({}));
+        none.subscription_status = None;
+        assert!(lines(none).contains(&"Plan             No plan · no subscription".to_owned()));
     }
 
     #[test]

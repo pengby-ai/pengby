@@ -30,6 +30,40 @@ test("billing account queries retain the original request-options call shape", a
   }
   client.close();
 });
+test("usage windows, privacy settings and a Pass plan keep their shape on the wire", async () => {
+  const amount = (credits) => ({ nanos: `${credits}000000`, credits: `${credits}.000000`, usd: "0" });
+  const window = { status: "ok", percent: 20, used: amount(20), limit: amount(100), resetsAt: "2027-01-01T15:12:00Z" };
+  const answers = {
+    "GET /api/v1/billing/usage-windows": { rolling: window, weekly: null, monthly: window },
+    "GET /api/v1/account/privacy": { regionPolicy: "us_eu", allowTraining: false },
+    "PATCH /api/v1/account/privacy": { regionPolicy: "global", allowTraining: false },
+    "GET /api/v1/billing/wallet": { overageOptIn: false, usageWindows: { monthly: window } },
+    "GET /api/v1/billing/plans": { plans: [{ code: "pass_plus", name: "Pass Plus", includedModelScope: "curated_pass", windowCaps: null }] },
+  };
+  const seen = [];
+  const client = new PengbyCloud({
+    baseUrl: "http://localhost:12345",
+    token: "account-fixture",
+    fetch: async (url, init) => {
+      const { pathname, search } = new URL(url);
+      seen.push([`${init.method} ${pathname}`, search, init.body]);
+      return new Response(JSON.stringify(answers[`${init.method} ${pathname}`]));
+    },
+  });
+  const windows = await client.getUsageWindows({ accountId: "team" });
+  assert.equal(windows.rolling.limit.credits, "100.000000");
+  assert.equal(windows.weekly, null);
+  assert.equal((await client.privacySettings()).regionPolicy, "us_eu");
+  assert.equal((await client.updatePrivacySettings({ regionPolicy: "global" }, { accountId: "team" })).regionPolicy, "global");
+  assert.equal((await client.getWallet()).usageWindows.monthly.percent, 20);
+  assert.equal((await client.billingPlans()).plans[0].includedModelScope, "curated_pass");
+  assert.deepEqual(seen.slice(0, 3), [
+    ["GET /api/v1/billing/usage-windows", "?accountId=team", undefined],
+    ["GET /api/v1/account/privacy", "", undefined],
+    ["PATCH /api/v1/account/privacy", "?accountId=team", '{"regionPolicy":"global"}'],
+  ]);
+  client.close();
+});
 test("every documented Cloud HTTP operation preserves method, path, auth and wire encoding", async () => {
   let current;
   let calls = 0;

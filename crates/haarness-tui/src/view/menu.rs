@@ -262,17 +262,22 @@ pub(crate) fn model_detail(app: &App, qualified: &str, status: &str) -> String {
     if crate::engines::parse_pick(qualified).is_some() {
         return app.engine_model_detail(qualified, status);
     }
-    let Some((provider_id, model_id)) = qualified.split_once('/') else {
+    let Some((provider_id, _)) = qualified.split_once('/') else {
         return status.to_owned();
     };
-    let info = app
-        .providers
-        .iter()
-        .find(|provider| provider.id == provider_id)
-        .and_then(|provider| provider.models.iter().find(|model| model.id == model_id));
+    let info = app.listed_model(qualified);
     let mut parts = vec![haarness_protocol::model_display_id(qualified)];
     if !status.is_empty() {
         parts.push(status.to_owned());
+    }
+    // On a Pass, whether the plan pays for it comes before what it can do:
+    // a favorite or a search result stands away from its shelf's heading.
+    if provider_id == "haarness"
+        && let Some(included) = info.and_then(|info| info.included_in_plan)
+        && app.curated_pass()
+    {
+        let paid = if included { "Included" } else { "Extra usage" };
+        parts.push(app.language.text(paid).to_owned());
     }
     if info.is_none()
         && app.chat_model_unlisted()
@@ -305,6 +310,14 @@ pub(crate) fn model_detail(app: &App, qualified: &str, status: &str) -> String {
                     token_limit(tier.above_input_tokens)
                 ));
             }
+        }
+        // Hosts outside Europe and the United States, and hosts that keep
+        // nothing of a request.
+        if info.region.as_deref() == Some("global") {
+            parts.push(app.language.text("Global region").to_owned());
+        }
+        if info.zdr == Some(true) {
+            parts.push("ZDR".to_owned());
         }
     }
     parts.join(" · ")
@@ -437,8 +450,11 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
         Overlay::Models => {
             let models = app.filtered_models();
             let external = |model: &str| crate::engines::parse_pick(model).is_some();
-            // Shelves only where there is more than one kind to choose from.
-            let shelves = models.iter().any(|model| external(model));
+            // Shelves only where there is more than one kind to choose from:
+            // other coding agents beside Pengby, or what a Pass includes
+            // beside what it doesn't.
+            let curated = app.curated_pass();
+            let shelves = curated || models.iter().any(|model| external(model));
             let mut shelf = None;
             let rows = models
                 .into_iter()
@@ -464,6 +480,8 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                     );
                     let on = Some(if external(&model) {
                         "External engines"
+                    } else if curated {
+                        app.model_shelf(&model).heading()
                     } else {
                         "Pengby"
                     });
@@ -647,7 +665,21 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
     let filterable = app.overlay.is_filterable();
     // A view's own words go above its choices, so a status or a hint is read
     // in place instead of hiding behind a row called "Details".
-    let preface = preface_rows(app, card.content_width(), max_height / 3);
+    let layout = SelectorLayout::measure(&rows, card.content_width());
+    let mut preface_cap = max_height / 3;
+    // Billing is read more than it is chosen from: its few choices keep their
+    // rows, and the balances and usage windows take what those leave.
+    if matches!(
+        app.overlay,
+        Overlay::Options {
+            kind: crate::state::OptionsKind::Billing,
+            ..
+        }
+    ) {
+        let choices = rows.len() * if layout.stacked { 2 } else { 1 };
+        preface_cap = preface_cap.max(max_height.saturating_sub(choices + 7));
+    }
+    let preface = preface_rows(app, card.content_width(), preface_cap);
     // A refused key is explained under the field it came from, not in the
     // status bar at the far edge of the screen.
     let field_error = match (&app.overlay, &app.connect.key_error) {
@@ -675,7 +707,6 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
         })
         .max(1);
     let selection = app.selection.min(rows.len().saturating_sub(1));
-    let layout = SelectorLayout::measure(&rows, card.content_width());
     let (start, end) = selector_window(&rows, selection, body_budget, layout.stacked);
 
     let mut out = TaggedLines::default();
@@ -1268,7 +1299,7 @@ fn billing_preface(
     billing: &haarness_account::billing::State,
     language: crate::locale::Language,
 ) -> Vec<String> {
-    use haarness_account::billing::{NO_PLAN, display_credits};
+    use haarness_account::billing::{NO_PLAN, WindowReset, display_credits, plan_display_name};
     if !billing.logged_in {
         return vec!["Not signed in to Pengby Cloud.".into()];
     }
@@ -1286,17 +1317,11 @@ fn billing_preface(
         chrono::DateTime::parse_from_rfc3339(value)
             .map_or_else(|_| value.to_owned(), |at| at.format("%b %-d").to_string())
     };
-    let plan_code = summary.plan.trim();
-    let mut plan = if plan_code.is_empty() || plan_code.eq_ignore_ascii_case("no plan") {
+    let mut plan = match plan_display_name(&summary.plan) {
         // Cloud's own wording for an account that has not subscribed.
-        "No plan yet".to_owned()
-    } else if summary.trial {
-        "Free trial".to_owned()
-    } else {
-        let mut letters = plan_code.chars();
-        letters.next().map_or_else(String::new, |first| {
-            first.to_uppercase().chain(letters).collect::<String>() + " plan"
-        })
+        None => "No plan yet".to_owned(),
+        Some(trial) if summary.trial => trial,
+        Some(name) => format!("{name} plan"),
     };
     if let Some(status) = summary
         .subscription_status
@@ -1327,6 +1352,29 @@ fn billing_preface(
         ));
     }
     lines.push(format!("Plan  {plan}"));
+    let purchased = display_credits(&summary.purchased_credits);
+    if summary.out_of_credits {
+        // Without a plan, credits pay whatever Extra usage says; on a plan,
+        // purchased ones pay only with it on, and buying more does not
+        // turn it on.
+        let advice = if summary.plan == NO_PLAN {
+            if summary.trial_available {
+                "start the free trial, add credits or choose a plan"
+            } else {
+                "add credits or choose a plan"
+            }
+        } else if summary.overage_opt_in {
+            "add credits with /billing topup"
+        } else if purchased != "0" && !summary.purchased_frozen {
+            "turn on Extra usage so your purchased credits pay"
+        } else {
+            "add credits and turn on Extra usage to keep working"
+        };
+        lines.push(format!(
+            "\u{26a0}  Out of credits  {}",
+            language.text(advice)
+        ));
+    }
     let mut included = format!("{} credits", display_credits(&summary.included_credits));
     if let Some(at) = &summary.resets_at {
         // A trial's allowance, or one on a plan set to end, stops there instead of refilling.
@@ -1338,7 +1386,25 @@ fn billing_preface(
         included = format!("{included} · {verb} {}", day(at));
     }
     lines.push(format!("Included AI  {included}"));
-    let purchased = display_credits(&summary.purchased_credits);
+    // The plan's pace: what each window still holds and when it starts over.
+    for row in summary.window_rows(chrono::Utc::now()) {
+        let left = language.format(
+            "{percent}% left",
+            &[("percent", &row.left_percent.to_string())],
+        );
+        let reset = match (&row.reset, row.ends) {
+            (WindowReset::NextRequest, _) => {
+                language.text("starts with your next request").to_owned()
+            }
+            (WindowReset::In(time), false) => {
+                language.format("resets in {time}", &[("time", time)])
+            }
+            (WindowReset::In(time), true) => language.format("ends in {time}", &[("time", time)]),
+            (WindowReset::On(day), false) => language.format("resets {date}", &[("date", day)]),
+            (WindowReset::On(day), true) => language.format("ends {date}", &[("date", day)]),
+        };
+        lines.push(format!("{}  {left} · {reset}", language.text(row.name)));
+    }
     // A new account's free credits, until it buys some.
     let bucket = if summary.purchased_is_starter {
         "Starter credits"
@@ -1350,33 +1416,21 @@ fn billing_preface(
     } else {
         format!("{bucket}  {purchased} credits")
     });
+    if summary.overage_opt_in {
+        lines.push("Extra usage  on · purchased credits pay past your allowance".into());
+    } else if purchased != "0" && !summary.purchased_pays {
+        // Without a plan they pay with it off, so it is not worth a line.
+        lines.push("Extra usage  off · purchased credits are not spent".into());
+    }
     let held = display_credits(&summary.held_credits);
     if held != "0" {
         lines.push(format!("Reserved  {held} credits in use"));
     }
     lines.push(format!("Cloud compute  {} units", summary.cloud_units));
-    if summary.out_of_credits {
-        // Without a plan, credits pay whatever overage says; on a plan,
-        // purchased ones pay only with overage on, and buying more does not
-        // turn it on.
-        let advice = if summary.plan == NO_PLAN {
-            if summary.trial_available {
-                "start the free trial, add credits or choose a plan"
-            } else {
-                "add credits or choose a plan"
-            }
-        } else if summary.overage_opt_in {
-            "add credits with /billing topup"
-        } else if purchased != "0" && !summary.purchased_frozen {
-            "turn on overage so your purchased credits pay"
-        } else {
-            "add credits and turn on overage to keep working"
-        };
-        lines.push(format!(
-            "\u{26a0}  Out of credits  {}",
-            language.text(advice)
-        ));
-    } else if let Some(days) = summary.days_left.filter(|days| *days < 30) {
+    if let Some(days) = summary
+        .days_left
+        .filter(|days| *days < 30 && !summary.out_of_credits)
+    {
         // Whole days at this week's pace: none left is under a day, not 0.
         let left = if days == 0 {
             language
@@ -1390,12 +1444,6 @@ fn billing_preface(
             )
         };
         lines.push(format!("Forecast  {left}"));
-    }
-    if summary.overage_opt_in {
-        lines.push("Overage  on · purchased credits pay past your allowance".into());
-    } else if purchased != "0" && !summary.purchased_pays {
-        // Without a plan they pay with overage off, so it is not worth a line.
-        lines.push("Overage  off · purchased credits are not spent".into());
     }
     if let Some(reason) = &summary.auto_topup_failure {
         lines.push(format!(
@@ -3140,14 +3188,14 @@ mod tests {
                 .any(|line| line.contains("the last charge failed: Your card was declined.")),
             "{lines:?}"
         );
-        // Nothing included is left and buying more would not pay without overage.
+        // Nothing included is left and buying more would not pay without Extra usage.
         assert!(
             lines.iter().any(|line| line
-                .contains("Out of credits  add credits and turn on overage to keep working")),
+                .contains("Out of credits  add credits and turn on Extra usage to keep working")),
             "{lines:?}"
         );
 
-        // Purchased credits wait for overage; a trial's allowance ends rather than resets.
+        // Purchased credits wait for Extra usage; a trial's allowance ends rather than resets.
         let lines = billing_preface(
             &billing(serde_json::json!({
                 "plan": "trial", "subscriptionStatus": null, "trial": true, "outOfCredits": true,
@@ -3158,7 +3206,7 @@ mod tests {
         );
         assert!(
             lines.iter().any(|line| line
-                .contains("Out of credits  turn on overage so your purchased credits pay")),
+                .contains("Out of credits  turn on Extra usage so your purchased credits pay")),
             "{lines:?}"
         );
         assert!(
@@ -3192,10 +3240,10 @@ mod tests {
     }
 
     /// A new account's free credits are named as such, and an account
-    /// without a plan, whose credits pay with overage off, never hears about
-    /// overage: it is offered the trial, credits or a plan.
+    /// without a plan, whose credits pay as they are, never hears about Extra
+    /// usage: it is offered the trial, credits or a plan.
     #[test]
-    fn billing_without_a_plan_names_starter_credits_and_never_overage() {
+    fn billing_without_a_plan_names_starter_credits_and_never_extra_usage() {
         use crate::locale::Language;
         let no_plan = |fields: serde_json::Value| {
             let mut base = serde_json::json!({
@@ -3216,7 +3264,7 @@ mod tests {
         assert!(
             !lines
                 .iter()
-                .any(|line| line.contains("verage") || line.contains("Out of credits")),
+                .any(|line| line.contains("Extra usage") || line.contains("Out of credits")),
             "{lines:?}"
         );
         let lines = billing_preface(
@@ -3255,12 +3303,12 @@ mod tests {
                 "{lines:?}"
             );
             assert!(
-                !lines.iter().any(|line| line.contains("verage")),
+                !lines.iter().any(|line| line.contains("Extra usage")),
                 "{lines:?}"
             );
         }
 
-        // On a plan, purchased credits still wait for overage.
+        // On a plan, purchased credits still wait for Extra usage.
         let lines = billing_preface(
             &billing(serde_json::json!({
                 "includedCredits": "0", "purchasedCredits": "50", "outOfCredits": true,
@@ -3269,13 +3317,13 @@ mod tests {
         );
         assert!(
             lines.contains(
-                &"\u{26a0}  Out of credits  turn on overage so your purchased credits pay"
+                &"\u{26a0}  Out of credits  turn on Extra usage so your purchased credits pay"
                     .to_owned()
             ),
             "{lines:?}"
         );
         assert!(
-            lines.contains(&"Overage  off · purchased credits are not spent".to_owned()),
+            lines.contains(&"Extra usage  off · purchased credits are not spent".to_owned()),
             "{lines:?}"
         );
     }

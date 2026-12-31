@@ -5186,7 +5186,7 @@ impl App {
     /// `/billing`: balances on top, and the next step one Enter away instead
     /// of a page of URLs and a line of subcommands to retype.
     pub(crate) fn open_billing(&mut self) {
-        // On a plan, purchased credits pay only with overage on, and buying
+        // On a plan, purchased credits pay only with Extra usage on, and buying
         // more does not turn it on. Without a plan they pay as they are.
         let idle_purchase = self.billing.summary.as_ref().is_some_and(|summary| {
             !summary.overage_opt_in
@@ -5204,8 +5204,7 @@ impl App {
                     value: "topup".into(),
                 },
                 if self.billing.summary.as_ref().is_some_and(|summary| {
-                    let plan = summary.plan.trim();
-                    !plan.is_empty() && !plan.eq_ignore_ascii_case("no plan")
+                    haarness_account::billing::plan_display_name(&summary.plan).is_some()
                 }) {
                     OptionEntry {
                         label: "Change plan".into(),
@@ -5233,12 +5232,12 @@ impl App {
             }]
         };
         if idle_purchase {
-            // Turning overage on is a spending decision with its own
+            // Turning Extra usage on is a spending decision with its own
             // confirmation in Cloud, so this opens Billing rather than flip it.
             entries.insert(
                 0,
                 OptionEntry {
-                    label: "Turn on overage".into(),
+                    label: "Turn on Extra usage".into(),
                     description: "Let purchased credits pay once included ones run out".into(),
                     value: "open".into(),
                 },

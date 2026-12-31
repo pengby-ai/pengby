@@ -1166,7 +1166,7 @@ async fn an_empty_chat_no_provider_can_answer_starts_on_an_engine_that_is_signed
         let started = app.start_on_engine(&client).await.unwrap();
         (started, asked_for(&asked, "POST /v1/threads"), app)
     };
-    let (started, sent, app) = start(listed(EngineAuthStatus::Authenticated)).await;
+    let (started, sent, app) = Box::pin(start(listed(EngineAuthStatus::Authenticated))).await;
     assert!(started);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["engine"]["instanceId"], "cedar");
@@ -1174,7 +1174,7 @@ async fn an_empty_chat_no_provider_can_answer_starts_on_an_engine_that_is_signed
     assert!(!screen(&app, (110, 40)).contains("no provider connected"));
 
     // Signed out, neither can: connecting stays the first thing to do.
-    let (started, sent, _) = start(listed(EngineAuthStatus::SignedOut)).await;
+    let (started, sent, _) = Box::pin(start(listed(EngineAuthStatus::SignedOut))).await;
     assert!(!started);
     assert!(sent.is_empty());
 }

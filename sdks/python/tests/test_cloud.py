@@ -100,6 +100,85 @@ def test_every_cloud_http_operation(asynchronous):
     assert len(calls) == len([op for op in OPERATIONS if not op.get("stream")])
 
 
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_usage_windows_privacy_and_a_pass_keep_their_shape(asynchronous):
+    def amount(credits):
+        return {"nanos": f"{credits}000000", "credits": f"{credits}.000000", "usd": "0"}
+
+    window = {
+        "status": "ok",
+        "percent": 20,
+        "used": amount(20),
+        "limit": amount(100),
+        "resetsAt": "2027-01-01T15:12:00Z",
+    }
+    plan = {
+        "code": "pass_plus",
+        "name": "Pass Plus",
+        "includedModelScope": "curated_pass",
+    }
+    answers = {
+        "GET /api/v1/billing/usage-windows": {"rolling": window, "monthly": window},
+        "GET /api/v1/account/privacy": {
+            "regionPolicy": "us_eu",
+            "allowTraining": False,
+        },
+        "PATCH /api/v1/account/privacy": {
+            "regionPolicy": "global",
+            "allowTraining": False,
+        },
+        "GET /api/v1/billing/wallet": {"usageWindows": {"monthly": window}},
+        "GET /api/v1/billing/plans": {"plans": [plan]},
+    }
+    seen = []
+
+    def answer(request):
+        route = f"{request.method} {request.url.path}"
+        seen.append((route, request.url.query.decode(), request.content))
+        return httpx.Response(200, json=answers[route])
+
+    transport = httpx.MockTransport(answer)
+
+    async def run():
+        client = (AsyncPengbyCloud if asynchronous else PengbyCloud)(
+            "http://localhost:12345", token="account-fixture"
+        )
+
+        async def call(method, *args):
+            result = method(*args)
+            return await result if asynchronous else result
+
+        await call(client._http.aclose if asynchronous else client._http.close)
+        client._http = (httpx.AsyncClient if asynchronous else httpx.Client)(
+            transport=transport
+        )
+        try:
+            windows = await call(client.get_usage_windows, {"accountId": "team"})
+            assert windows["rolling"]["limit"]["credits"] == "100.000000"
+            assert "weekly" not in windows
+            assert (await call(client.privacy_settings))["regionPolicy"] == "us_eu"
+            changed = await call(
+                client.update_privacy_settings,
+                {"regionPolicy": "global"},
+                {"accountId": "team"},
+            )
+            assert changed["regionPolicy"] == "global"
+            wallet = await call(client.get_wallet)
+            assert wallet["usageWindows"]["monthly"]["percent"] == 20
+            plans = await call(client.billing_plans)
+            assert plans["plans"][0]["includedModelScope"] == "curated_pass"
+        finally:
+            await call(client._http.aclose if asynchronous else client._http.close)
+
+    asyncio.run(run())
+    assert [call[:2] for call in seen[:3]] == [
+        ("GET /api/v1/billing/usage-windows", "accountId=team"),
+        ("GET /api/v1/account/privacy", ""),
+        ("PATCH /api/v1/account/privacy", "accountId=team"),
+    ]
+    assert json.loads(seen[2][2]) == {"regionPolicy": "global"}
+
+
 def test_websocket_redirects_cannot_forward_credentials():
     error = Exception("redirect")
     assert NoRedirectConnect("ws://localhost").process_redirect(error) is error

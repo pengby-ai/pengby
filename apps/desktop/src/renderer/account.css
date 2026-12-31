@@ -155,6 +155,61 @@
   font-size: var(--ui-xs);
   color: var(--muted);
 }
+/* The plan's pace, under the balances and in the same columns: how much of
+   each window is left, and when it starts over. */
+.account-windows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--s3) 0;
+  margin: var(--s4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.account-windows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: baseline;
+  gap: var(--s1) var(--s2);
+  min-width: 0;
+  padding-inline: var(--s4);
+  font-size: var(--ui-sm);
+}
+.account-window-name {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.account-windows strong {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.account-window-meter {
+  grid-column: 1 / -1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--muted) 22%, transparent);
+}
+.account-window-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width var(--slow) var(--ease);
+}
+.account-window-meter[data-tone="low"] > span {
+  background: var(--accent);
+}
+/* Nothing left has no bar to colour, so the track says it. */
+.account-window-meter[data-tone="out"] {
+  background: var(--danger-edge);
+}
+.account-window-reset {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: var(--ui-xs);
+}
 .account-note,
 .account-hint,
 .account-empty {

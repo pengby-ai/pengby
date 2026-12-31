@@ -179,6 +179,7 @@ impl ModelProvider for LazyProvider {
                 context_window: Some(128_000),
                 max_output_tokens: Some(2_000),
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }
@@ -252,6 +253,7 @@ impl ModelProvider for PermissionRaceProvider {
                 context_window: Some(128_000),
                 max_output_tokens: Some(2_000),
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }
@@ -829,6 +831,7 @@ impl ModelProvider for SchemaRecorder {
                 context_window: Some(128_000),
                 max_output_tokens: Some(2_000),
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }
@@ -1031,6 +1034,7 @@ impl ModelProvider for StrictNames {
                 context_window: Some(128_000),
                 max_output_tokens: Some(2_000),
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }
@@ -1298,6 +1302,7 @@ impl ModelProvider for Scripted {
                 context_window: Some(128_000),
                 max_output_tokens: Some(2_000),
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }

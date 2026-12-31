@@ -1222,7 +1222,7 @@ pub struct ProviderInfo {
     pub models: Vec<ModelInfo>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[allow(clippy::struct_excessive_bools)] // independent provider capabilities
 pub struct ModelInfo {
@@ -1245,6 +1245,25 @@ pub struct ModelInfo {
     pub max_output_tokens: Option<u64>,
     #[serde(default)]
     pub pricing: Option<ModelPricing>,
+    /// Whether the credits the account's plan comes with pay for this model.
+    /// Only Pengby Cloud says; absent for every other provider's models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub included_in_plan: Option<bool>,
+    /// One of the models Pengby Pass is made of, whatever plan the account
+    /// is on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pass_model: bool,
+    /// Where Pengby Pass features this model: 1 comes first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_rank: Option<u32>,
+    /// Every host serving this model keeps nothing of a request once it is
+    /// answered (zero data retention).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zdr: Option<bool>,
+    /// Where the hosts serving this model are: `us_eu`, or `global` when some
+    /// are outside the United States and the European Union.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
 }
 
 /// USD per million tokens.

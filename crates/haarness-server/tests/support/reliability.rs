@@ -2855,6 +2855,7 @@ impl ModelProvider for ToolCallingSummarizer {
                 context_window: Some(1_000),
                 max_output_tokens: Some(200),
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }

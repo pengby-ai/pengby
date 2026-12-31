@@ -19,6 +19,14 @@ class CloudApi(Transport):
         """POST /admin/mcp."""
         return cast("T.JsonValue", self.request('POST', f'/admin/mcp', binary_body=False, binary_response=False, options=options))
 
+    def privacy_settings(self, query: T.PrivacySettingsQuery | None = None, *, options: RequestOptions | None = None) -> T.PrivacySettingsDto:
+        """GET /api/v1/account/privacy."""
+        return cast("T.PrivacySettingsDto", self.request('GET', f'/api/v1/account/privacy', query=query, binary_body=False, binary_response=False, options=options))
+
+    def update_privacy_settings(self, body: T.UpdatePrivacySettingsRequest, query: T.UpdatePrivacySettingsQuery | None = None, *, options: RequestOptions | None = None) -> T.PrivacySettingsDto:
+        """PATCH /api/v1/account/privacy."""
+        return cast("T.PrivacySettingsDto", self.request('PATCH', f'/api/v1/account/privacy', body=body, query=query, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
     def native_router_session(self, body: T.NativeRouterSessionRequest, *, options: RequestOptions | None = None) -> T.NativeRouterSessionResponse:
         """POST /api/v1/account/router-session."""
         return cast("T.NativeRouterSessionResponse", self.request('POST', f'/api/v1/account/router-session', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
@@ -138,6 +146,18 @@ class CloudApi(Transport):
     def admin_email_journey(self, *, options: RequestOptions | None = None) -> T.AdminEmailJourneyResponse:
         """GET /api/v1/admin/email-journey."""
         return cast("T.AdminEmailJourneyResponse", self.request('GET', f'/api/v1/admin/email-journey', binary_body=False, binary_response=False, options=options))
+
+    def admin_emails(self, query: T.AdminEmailsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminEmailsResponse:
+        """GET /api/v1/admin/emails."""
+        return cast("T.AdminEmailsResponse", self.request('GET', f'/api/v1/admin/emails', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_email_stats(self, query: T.AdminEmailStatsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminEmailStatsResponse:
+        """GET /api/v1/admin/emails/stats."""
+        return cast("T.AdminEmailStatsResponse", self.request('GET', f'/api/v1/admin/emails/stats', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_email(self, id: str, *, options: RequestOptions | None = None) -> T.AdminEmailDetailResponse:
+        """GET /api/v1/admin/emails/{id}."""
+        return cast("T.AdminEmailDetailResponse", self.request('GET', f'/api/v1/admin/emails/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
 
     def federation_activity(self, query: T.FederationActivityQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationActivity:
         """GET /api/v1/admin/federation/activity."""
@@ -290,6 +310,14 @@ class CloudApi(Transport):
     def admin_retry_job(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
         """POST /api/v1/admin/ops/jobs/{id}/retry."""
         return cast("None", self.request('POST', f'/api/v1/admin/ops/jobs/{self.segment(id)}/retry', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_feature_local_model(self, slug: str, body: T.AdminSetFeaturedRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/ops/local-models/{slug}/featured."""
+        return cast("None", self.request('POST', f'/api/v1/admin/ops/local-models/{self.segment(slug)}/featured', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_feature_resource(self, id: str, body: T.AdminSetFeaturedRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/ops/marketplace/resources/{id}/featured."""
+        return cast("None", self.request('POST', f'/api/v1/admin/ops/marketplace/resources/{self.segment(id)}/featured', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
 
     def admin_resolve_report(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
         """POST /api/v1/admin/ops/reports/{id}/resolve."""
@@ -531,6 +559,10 @@ class CloudApi(Transport):
         """GET /api/v1/billing/usage."""
         return cast("T.Page_UsageItemDto", self.request('GET', f'/api/v1/billing/usage', query=query, binary_body=False, binary_response=False, options=options))
 
+    def get_usage_windows(self, query: T.GetUsageWindowsQuery | None = None, *, options: RequestOptions | None = None) -> T.UsageWindowsDto:
+        """GET /api/v1/billing/usage-windows."""
+        return cast("T.UsageWindowsDto", self.request('GET', f'/api/v1/billing/usage-windows', query=query, binary_body=False, binary_response=False, options=options))
+
     def get_wallet(self, query: T.GetWalletQuery | None = None, *, options: RequestOptions | None = None) -> T.WalletDto:
         """GET /api/v1/billing/wallet."""
         return cast("T.WalletDto", self.request('GET', f'/api/v1/billing/wallet', query=query, binary_body=False, binary_response=False, options=options))
@@ -623,6 +655,14 @@ class CloudApi(Transport):
         """GET /api/v1/local-models/{slug}/manifests/{tag}."""
         return cast("T.LocalModelManifestDto", self.request('GET', f'/api/v1/local-models/{self.segment(slug)}/manifests/{self.segment(tag)}', query=query, binary_body=False, binary_response=False, options=options))
 
+    def star_local_model(self, slug: str, *, options: RequestOptions | None = None) -> T.StarStateDto:
+        """PUT /api/v1/local-models/{slug}/star."""
+        return cast("T.StarStateDto", self.request('PUT', f'/api/v1/local-models/{self.segment(slug)}/star', binary_body=False, binary_response=False, options=options))
+
+    def unstar_local_model(self, slug: str, *, options: RequestOptions | None = None) -> T.StarStateDto:
+        """DELETE /api/v1/local-models/{slug}/star."""
+        return cast("T.StarStateDto", self.request('DELETE', f'/api/v1/local-models/{self.segment(slug)}/star', binary_body=False, binary_response=False, options=options))
+
     def upload_artifact(self, body: bytes, query: T.UploadArtifactQuery | None = None, *, options: RequestOptions | None = None) -> T.UploadArtifactResponse:
         """POST /api/v1/marketplace/artifacts."""
         return cast("T.UploadArtifactResponse", self.request('POST', f'/api/v1/marketplace/artifacts', body=body, query=query, content_type='application/zip', binary_body=True, binary_response=False, options=options))
@@ -686,6 +726,14 @@ class CloudApi(Transport):
     def sync_resource_source(self, id: str, query: T.SyncResourceSourceQuery | None = None, *, options: RequestOptions | None = None) -> T.ResourceSourceDto:
         """POST /api/v1/marketplace/resources/{id}/source/sync."""
         return cast("T.ResourceSourceDto", self.request('POST', f'/api/v1/marketplace/resources/{self.segment(id)}/source/sync', query=query, binary_body=False, binary_response=False, options=options))
+
+    def star_resource(self, id: str, *, options: RequestOptions | None = None) -> T.StarStateDto:
+        """PUT /api/v1/marketplace/resources/{id}/star."""
+        return cast("T.StarStateDto", self.request('PUT', f'/api/v1/marketplace/resources/{self.segment(id)}/star', binary_body=False, binary_response=False, options=options))
+
+    def unstar_resource(self, id: str, *, options: RequestOptions | None = None) -> T.StarStateDto:
+        """DELETE /api/v1/marketplace/resources/{id}/star."""
+        return cast("T.StarStateDto", self.request('DELETE', f'/api/v1/marketplace/resources/{self.segment(id)}/star', binary_body=False, binary_response=False, options=options))
 
     def list_resource_versions(self, id: str, *, options: RequestOptions | None = None) -> T.Items_VersionSummaryDto:
         """GET /api/v1/marketplace/resources/{id}/versions."""
@@ -1211,6 +1259,14 @@ class CloudApi(Transport):
         """GET /internal/ops/ledger-check."""
         return cast("T.LedgerCheckResponse", self.request('GET', f'/internal/ops/ledger-check', query=query, binary_body=False, binary_response=False, options=options))
 
+    def internal_feature_local_model(self, slug: str, body: T.SetFeaturedRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /internal/ops/local-models/{slug}/featured."""
+        return cast("None", self.request('POST', f'/internal/ops/local-models/{self.segment(slug)}/featured', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def internal_feature_resource(self, id: str, body: T.SetFeaturedRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /internal/ops/marketplace/resources/{id}/featured."""
+        return cast("None", self.request('POST', f'/internal/ops/marketplace/resources/{self.segment(id)}/featured', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
     def internal_review_version(self, id: str, body: T.ReviewVersionRequest, *, options: RequestOptions | None = None) -> T.ReviewVersionResponse:
         """POST /internal/ops/marketplace/versions/{id}/review."""
         return cast("T.ReviewVersionResponse", self.request('POST', f'/internal/ops/marketplace/versions/{self.segment(id)}/review', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
@@ -1323,6 +1379,14 @@ class AsyncCloudApi(AsyncTransport):
     async def admin_mcp(self, *, options: RequestOptions | None = None) -> T.JsonValue:
         """POST /admin/mcp."""
         return cast("T.JsonValue", await self.request('POST', f'/admin/mcp', binary_body=False, binary_response=False, options=options))
+
+    async def privacy_settings(self, query: T.PrivacySettingsQuery | None = None, *, options: RequestOptions | None = None) -> T.PrivacySettingsDto:
+        """GET /api/v1/account/privacy."""
+        return cast("T.PrivacySettingsDto", await self.request('GET', f'/api/v1/account/privacy', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def update_privacy_settings(self, body: T.UpdatePrivacySettingsRequest, query: T.UpdatePrivacySettingsQuery | None = None, *, options: RequestOptions | None = None) -> T.PrivacySettingsDto:
+        """PATCH /api/v1/account/privacy."""
+        return cast("T.PrivacySettingsDto", await self.request('PATCH', f'/api/v1/account/privacy', body=body, query=query, content_type='application/json', binary_body=False, binary_response=False, options=options))
 
     async def native_router_session(self, body: T.NativeRouterSessionRequest, *, options: RequestOptions | None = None) -> T.NativeRouterSessionResponse:
         """POST /api/v1/account/router-session."""
@@ -1443,6 +1507,18 @@ class AsyncCloudApi(AsyncTransport):
     async def admin_email_journey(self, *, options: RequestOptions | None = None) -> T.AdminEmailJourneyResponse:
         """GET /api/v1/admin/email-journey."""
         return cast("T.AdminEmailJourneyResponse", await self.request('GET', f'/api/v1/admin/email-journey', binary_body=False, binary_response=False, options=options))
+
+    async def admin_emails(self, query: T.AdminEmailsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminEmailsResponse:
+        """GET /api/v1/admin/emails."""
+        return cast("T.AdminEmailsResponse", await self.request('GET', f'/api/v1/admin/emails', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_email_stats(self, query: T.AdminEmailStatsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminEmailStatsResponse:
+        """GET /api/v1/admin/emails/stats."""
+        return cast("T.AdminEmailStatsResponse", await self.request('GET', f'/api/v1/admin/emails/stats', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_email(self, id: str, *, options: RequestOptions | None = None) -> T.AdminEmailDetailResponse:
+        """GET /api/v1/admin/emails/{id}."""
+        return cast("T.AdminEmailDetailResponse", await self.request('GET', f'/api/v1/admin/emails/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
 
     async def federation_activity(self, query: T.FederationActivityQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationActivity:
         """GET /api/v1/admin/federation/activity."""
@@ -1595,6 +1671,14 @@ class AsyncCloudApi(AsyncTransport):
     async def admin_retry_job(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
         """POST /api/v1/admin/ops/jobs/{id}/retry."""
         return cast("None", await self.request('POST', f'/api/v1/admin/ops/jobs/{self.segment(id)}/retry', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_feature_local_model(self, slug: str, body: T.AdminSetFeaturedRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/ops/local-models/{slug}/featured."""
+        return cast("None", await self.request('POST', f'/api/v1/admin/ops/local-models/{self.segment(slug)}/featured', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_feature_resource(self, id: str, body: T.AdminSetFeaturedRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/ops/marketplace/resources/{id}/featured."""
+        return cast("None", await self.request('POST', f'/api/v1/admin/ops/marketplace/resources/{self.segment(id)}/featured', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
 
     async def admin_resolve_report(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
         """POST /api/v1/admin/ops/reports/{id}/resolve."""
@@ -1836,6 +1920,10 @@ class AsyncCloudApi(AsyncTransport):
         """GET /api/v1/billing/usage."""
         return cast("T.Page_UsageItemDto", await self.request('GET', f'/api/v1/billing/usage', query=query, binary_body=False, binary_response=False, options=options))
 
+    async def get_usage_windows(self, query: T.GetUsageWindowsQuery | None = None, *, options: RequestOptions | None = None) -> T.UsageWindowsDto:
+        """GET /api/v1/billing/usage-windows."""
+        return cast("T.UsageWindowsDto", await self.request('GET', f'/api/v1/billing/usage-windows', query=query, binary_body=False, binary_response=False, options=options))
+
     async def get_wallet(self, query: T.GetWalletQuery | None = None, *, options: RequestOptions | None = None) -> T.WalletDto:
         """GET /api/v1/billing/wallet."""
         return cast("T.WalletDto", await self.request('GET', f'/api/v1/billing/wallet', query=query, binary_body=False, binary_response=False, options=options))
@@ -1928,6 +2016,14 @@ class AsyncCloudApi(AsyncTransport):
         """GET /api/v1/local-models/{slug}/manifests/{tag}."""
         return cast("T.LocalModelManifestDto", await self.request('GET', f'/api/v1/local-models/{self.segment(slug)}/manifests/{self.segment(tag)}', query=query, binary_body=False, binary_response=False, options=options))
 
+    async def star_local_model(self, slug: str, *, options: RequestOptions | None = None) -> T.StarStateDto:
+        """PUT /api/v1/local-models/{slug}/star."""
+        return cast("T.StarStateDto", await self.request('PUT', f'/api/v1/local-models/{self.segment(slug)}/star', binary_body=False, binary_response=False, options=options))
+
+    async def unstar_local_model(self, slug: str, *, options: RequestOptions | None = None) -> T.StarStateDto:
+        """DELETE /api/v1/local-models/{slug}/star."""
+        return cast("T.StarStateDto", await self.request('DELETE', f'/api/v1/local-models/{self.segment(slug)}/star', binary_body=False, binary_response=False, options=options))
+
     async def upload_artifact(self, body: bytes, query: T.UploadArtifactQuery | None = None, *, options: RequestOptions | None = None) -> T.UploadArtifactResponse:
         """POST /api/v1/marketplace/artifacts."""
         return cast("T.UploadArtifactResponse", await self.request('POST', f'/api/v1/marketplace/artifacts', body=body, query=query, content_type='application/zip', binary_body=True, binary_response=False, options=options))
@@ -1991,6 +2087,14 @@ class AsyncCloudApi(AsyncTransport):
     async def sync_resource_source(self, id: str, query: T.SyncResourceSourceQuery | None = None, *, options: RequestOptions | None = None) -> T.ResourceSourceDto:
         """POST /api/v1/marketplace/resources/{id}/source/sync."""
         return cast("T.ResourceSourceDto", await self.request('POST', f'/api/v1/marketplace/resources/{self.segment(id)}/source/sync', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def star_resource(self, id: str, *, options: RequestOptions | None = None) -> T.StarStateDto:
+        """PUT /api/v1/marketplace/resources/{id}/star."""
+        return cast("T.StarStateDto", await self.request('PUT', f'/api/v1/marketplace/resources/{self.segment(id)}/star', binary_body=False, binary_response=False, options=options))
+
+    async def unstar_resource(self, id: str, *, options: RequestOptions | None = None) -> T.StarStateDto:
+        """DELETE /api/v1/marketplace/resources/{id}/star."""
+        return cast("T.StarStateDto", await self.request('DELETE', f'/api/v1/marketplace/resources/{self.segment(id)}/star', binary_body=False, binary_response=False, options=options))
 
     async def list_resource_versions(self, id: str, *, options: RequestOptions | None = None) -> T.Items_VersionSummaryDto:
         """GET /api/v1/marketplace/resources/{id}/versions."""
@@ -2515,6 +2619,14 @@ class AsyncCloudApi(AsyncTransport):
     async def internal_ledger_check(self, query: T.InternalLedgerCheckQuery, *, options: RequestOptions | None = None) -> T.LedgerCheckResponse:
         """GET /internal/ops/ledger-check."""
         return cast("T.LedgerCheckResponse", await self.request('GET', f'/internal/ops/ledger-check', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def internal_feature_local_model(self, slug: str, body: T.SetFeaturedRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /internal/ops/local-models/{slug}/featured."""
+        return cast("None", await self.request('POST', f'/internal/ops/local-models/{self.segment(slug)}/featured', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def internal_feature_resource(self, id: str, body: T.SetFeaturedRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /internal/ops/marketplace/resources/{id}/featured."""
+        return cast("None", await self.request('POST', f'/internal/ops/marketplace/resources/{self.segment(id)}/featured', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
 
     async def internal_review_version(self, id: str, body: T.ReviewVersionRequest, *, options: RequestOptions | None = None) -> T.ReviewVersionResponse:
         """POST /internal/ops/marketplace/versions/{id}/review."""

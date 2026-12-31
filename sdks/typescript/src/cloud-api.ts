@@ -18,6 +18,14 @@ export class CloudApi extends Transport {
   adminMcp(options: RequestOptions = {}): Promise<T.JsonValue> {
     return this.request("POST", `/admin/mcp`, { binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /api/v1/account/privacy */
+  privacySettings(query: T.PrivacySettingsQuery = {}, options: RequestOptions = {}): Promise<T.PrivacySettingsDto> {
+    return this.request("GET", `/api/v1/account/privacy`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** PATCH /api/v1/account/privacy */
+  updatePrivacySettings(body: T.UpdatePrivacySettingsRequest, query: T.UpdatePrivacySettingsQuery = {}, options: RequestOptions = {}): Promise<T.PrivacySettingsDto> {
+    return this.request("PATCH", `/api/v1/account/privacy`, { body, query, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
   /** POST /api/v1/account/router-session */
   nativeRouterSession(body: T.NativeRouterSessionRequest, options: RequestOptions = {}): Promise<T.NativeRouterSessionResponse> {
     return this.request("POST", `/api/v1/account/router-session`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
@@ -137,6 +145,18 @@ export class CloudApi extends Transport {
   /** GET /api/v1/admin/email-journey */
   adminEmailJourney(options: RequestOptions = {}): Promise<T.AdminEmailJourneyResponse> {
     return this.request("GET", `/api/v1/admin/email-journey`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/emails */
+  adminEmails(query: T.AdminEmailsQuery = {}, options: RequestOptions = {}): Promise<T.AdminEmailsResponse> {
+    return this.request("GET", `/api/v1/admin/emails`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/emails/stats */
+  adminEmailStats(query: T.AdminEmailStatsQuery = {}, options: RequestOptions = {}): Promise<T.AdminEmailStatsResponse> {
+    return this.request("GET", `/api/v1/admin/emails/stats`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/emails/{id} */
+  adminEmail(id: string, options: RequestOptions = {}): Promise<T.AdminEmailDetailResponse> {
+    return this.request("GET", `/api/v1/admin/emails/${this.segment(id)}`, { binaryBody: false, binaryResponse: false, ...options });
   }
   /** GET /api/v1/admin/federation/activity */
   federationActivity(query: T.FederationActivityQuery = {}, options: RequestOptions = {}): Promise<T.FederationActivity> {
@@ -289,6 +309,14 @@ export class CloudApi extends Transport {
   /** POST /api/v1/admin/ops/jobs/{id}/retry */
   adminRetryJob(id: string, body: T.ReasonRequest, options: RequestOptions = {}): Promise<void> {
     return this.request("POST", `/api/v1/admin/ops/jobs/${this.segment(id)}/retry`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/ops/local-models/{slug}/featured */
+  adminFeatureLocalModel(slug: string, body: T.AdminSetFeaturedRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/api/v1/admin/ops/local-models/${this.segment(slug)}/featured`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/ops/marketplace/resources/{id}/featured */
+  adminFeatureResource(id: string, body: T.AdminSetFeaturedRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/api/v1/admin/ops/marketplace/resources/${this.segment(id)}/featured`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
   }
   /** POST /api/v1/admin/ops/reports/{id}/resolve */
   adminResolveReport(id: string, body: T.ReasonRequest, options: RequestOptions = {}): Promise<void> {
@@ -535,6 +563,10 @@ export class CloudApi extends Transport {
   billingUsage(query: T.BillingUsageQuery = {}, options: RequestOptions = {}): Promise<T.Page_UsageItemDto> {
     return this.request("GET", `/api/v1/billing/usage`, { query, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /api/v1/billing/usage-windows */
+  getUsageWindows(query: T.GetUsageWindowsQuery = {}, options: RequestOptions = {}): Promise<T.UsageWindowsDto> {
+    return this.request("GET", `/api/v1/billing/usage-windows`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
   /** GET /api/v1/billing/wallet */
   getWallet(query: T.GetWalletQuery = {}, options: RequestOptions = {}): Promise<T.WalletDto> {
     return this.request("GET", `/api/v1/billing/wallet`, { query, binaryBody: false, binaryResponse: false, ...options });
@@ -628,6 +660,14 @@ export class CloudApi extends Transport {
   localModelManifest(slug: string, tag: string, query: T.LocalModelManifestQuery = {}, options: RequestOptions = {}): Promise<T.LocalModelManifestDto> {
     return this.request("GET", `/api/v1/local-models/${this.segment(slug)}/manifests/${this.segment(tag)}`, { query, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** PUT /api/v1/local-models/{slug}/star */
+  starLocalModel(slug: string, options: RequestOptions = {}): Promise<T.StarStateDto> {
+    return this.request("PUT", `/api/v1/local-models/${this.segment(slug)}/star`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** DELETE /api/v1/local-models/{slug}/star */
+  unstarLocalModel(slug: string, options: RequestOptions = {}): Promise<T.StarStateDto> {
+    return this.request("DELETE", `/api/v1/local-models/${this.segment(slug)}/star`, { binaryBody: false, binaryResponse: false, ...options });
+  }
   /** POST /api/v1/marketplace/artifacts */
   uploadArtifact(body: Uint8Array, query: T.UploadArtifactQuery = {}, options: RequestOptions = {}): Promise<T.UploadArtifactResponse> {
     return this.request("POST", `/api/v1/marketplace/artifacts`, { body, query, contentType: "application/zip", binaryBody: true, binaryResponse: false, ...options });
@@ -691,6 +731,14 @@ export class CloudApi extends Transport {
   /** POST /api/v1/marketplace/resources/{id}/source/sync */
   syncResourceSource(id: string, query: T.SyncResourceSourceQuery = {}, options: RequestOptions = {}): Promise<T.ResourceSourceDto> {
     return this.request("POST", `/api/v1/marketplace/resources/${this.segment(id)}/source/sync`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** PUT /api/v1/marketplace/resources/{id}/star */
+  starResource(id: string, options: RequestOptions = {}): Promise<T.StarStateDto> {
+    return this.request("PUT", `/api/v1/marketplace/resources/${this.segment(id)}/star`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** DELETE /api/v1/marketplace/resources/{id}/star */
+  unstarResource(id: string, options: RequestOptions = {}): Promise<T.StarStateDto> {
+    return this.request("DELETE", `/api/v1/marketplace/resources/${this.segment(id)}/star`, { binaryBody: false, binaryResponse: false, ...options });
   }
   /** GET /api/v1/marketplace/resources/{id}/versions */
   listResourceVersions(id: string, options: RequestOptions = {}): Promise<T.Items_VersionSummaryDto> {
@@ -1215,6 +1263,14 @@ export class CloudApi extends Transport {
   /** GET /internal/ops/ledger-check */
   internalLedgerCheck(query: T.InternalLedgerCheckQuery, options: RequestOptions = {}): Promise<T.LedgerCheckResponse> {
     return this.request("GET", `/internal/ops/ledger-check`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /internal/ops/local-models/{slug}/featured */
+  internalFeatureLocalModel(slug: string, body: T.SetFeaturedRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/internal/ops/local-models/${this.segment(slug)}/featured`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /internal/ops/marketplace/resources/{id}/featured */
+  internalFeatureResource(id: string, body: T.SetFeaturedRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/internal/ops/marketplace/resources/${this.segment(id)}/featured`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
   }
   /** POST /internal/ops/marketplace/versions/{id}/review */
   internalReviewVersion(id: string, body: T.ReviewVersionRequest, options: RequestOptions = {}): Promise<T.ReviewVersionResponse> {

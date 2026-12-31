@@ -40,10 +40,16 @@ export const providerBrands = {
   upstage: "upstage",
   digitalocean: "digitalocean",
   wandb: "wandb",
-  // Maker ids as Cloud's router (OpenRouter) spells them.
+  minimax: "minimax",
+  qwen: "qwen",
+  xiaomi: "xiaomi",
+  tencent: "tencent",
+  stepfun: "stepfun",
+  // Maker ids as model ids spell them (`z-ai/glm-5.3`).
   "x-ai": "xai",
   mistralai: "mistral",
   "z-ai": "zai",
+  meta: "meta",
   "meta-llama": "meta",
 } as const;
 
@@ -58,6 +64,15 @@ export function isRouterConnection(id?: string | null): boolean {
  * It is Pengby's, so it has a mark of its own rather than a company's logo. */
 export function isModelRunner(id?: string | null): boolean {
   return id?.trim().toLowerCase() === "pengby-runner";
+}
+
+/** Whose mark a Pengby Cloud model shows: the maker its id starts with
+ * (`z-ai/glm-5.3`), or Pengby Cloud itself when that maker has no mark here.
+ * Never a gateway's: which one carries a request is Cloud's own business. */
+export function cloudModelMaker(model: string): string {
+  const [maker, name] = model.trim().toLowerCase().split("/");
+  const brand = name ? providerBrand(maker) : undefined;
+  return brand && brand !== "openrouter" ? maker : "haarness";
 }
 
 export function providerBrand(id?: string | null): string | undefined {

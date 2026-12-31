@@ -207,6 +207,7 @@ impl FailureKind {
             "isn't downloaded in ollama",
             "can't use tools in ollama",
         ]) || super::is_region_unavailable(text)
+            || super::cloud_model_advice(text)
         {
             return Self::ModelUnavailable;
         }
@@ -395,6 +396,7 @@ mod tests {
             context_window: Some(32_768),
             max_output_tokens: None,
             pricing: None,
+            ..ModelInfo::default()
         }
     }
 
@@ -550,7 +552,7 @@ mod tests {
                 Quota,
             ),
             (
-                "Your included Pengby Cloud credits can't cover this request. Add credits or turn on overage.",
+                "Your included Pengby Cloud credits can't cover this request. Add credits or turn on Extra usage.",
                 &anthropic,
                 "claude-sonnet-5-5",
                 Quota,

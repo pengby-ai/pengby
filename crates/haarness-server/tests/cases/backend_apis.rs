@@ -44,6 +44,7 @@ impl ModelProvider for Scripted {
                     context_window: None,
                     max_output_tokens: Some(64_000),
                     pricing: None,
+                    ..ModelInfo::default()
                 })
                 .into(),
         }

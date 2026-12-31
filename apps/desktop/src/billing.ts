@@ -1,3 +1,13 @@
+/** One of the windows a plan's included credits are paced by. */
+export type UsageWindow = {
+  /** Spent so far plus what requests in flight hold, in nanos. */
+  usedNanos: string;
+  limitNanos: string;
+  resetsAt: string;
+  /** What is left, 0 to 100; what requests in flight hold counts as left. */
+  leftPercent: number;
+};
+
 /** Public account data only. Cloud credentials stay in the native account client. */
 export type BillingState = {
   loggedIn: boolean;
@@ -32,8 +42,8 @@ export type BillingState = {
     trialRefused?: boolean;
     /** Purchased credits are on hold and pay for nothing. */
     purchasedFrozen?: boolean;
-    /** Purchased credits pay for model requests now: overage is on, or there is no plan or trial. Never while on
-     * hold. Absent from an older Pengby, which let them pay only with overage on (see `purchasedPays`). */
+    /** Purchased credits pay for model requests now: Extra usage is on, or there is no plan or trial. Never while
+     * on hold. Absent from an older Pengby, which let them pay only with Extra usage on (see `purchasedPays`). */
     purchasedPays?: boolean;
     /** The purchased balance is a new account's free starter credits, with nothing bought yet. */
     purchasedIsStarter?: boolean;
@@ -43,18 +53,25 @@ export type BillingState = {
     daysLeft?: number | null;
     /** The account has a plan or has held credits (purchased or starter ones), yet no AI credit can pay. */
     outOfCredits?: boolean;
+    /** How the included credits are paced: five hours from the first request, the week and the allowance period.
+     * A plan without the shorter ones has the last only; absent without a plan, and from an older Pengby. */
+    usageWindows?: {
+      rolling?: UsageWindow | null;
+      weekly?: UsageWindow | null;
+      monthly?: UsageWindow | null;
+    } | null;
   } | null;
 };
 
 /** Whether the account's purchased credits pay for model requests now, as its summary says; without that word,
- * the older rule: only with overage on, and never while on hold. */
+ * the older rule: only with Extra usage on, and never while on hold. */
 export function purchasedPays(s: NonNullable<BillingState["summary"]>): boolean {
   return s.purchasedPays ?? (s.overageOptIn && !s.purchasedFrozen);
 }
 
 /** Whether Pengby Cloud models can be paid for, as far as `state` says: false only for a signed-in account
  * whose summary shows no credit that can pay (nothing included left, and purchased credits none, waiting on
- * overage on a plan, or on hold), or that is not active. Signed out or still loading, nothing is known. */
+ * Extra usage on a plan, or on hold), or that is not active. Signed out or still loading, nothing is known. */
 export function cloudCanPay(state: BillingState): boolean {
   const s = state.summary;
   if (!state.loggedIn || !s) return true;
@@ -70,8 +87,14 @@ export function spendableCredits(s: NonNullable<BillingState["summary"]>): strin
   return purchasedPays(s) && !s.purchasedFrozen ? addCredits(s.includedCredits, s.purchasedCredits) : s.includedCredits;
 }
 
-/** Purchased credits sit unspent until overage is turned on: on a plan with overage off. Without a plan they pay
- * as they are, and on hold overage would not help. */
+/** Whether the model lists read before `after` arrived may be out of date: the account's plan, or whether Cloud can
+ * be paid at all, is not what it was. A balance that only moved changes no list. */
+export function changesModels(before: BillingState, after: BillingState): boolean {
+  return before.summary?.plan !== after.summary?.plan || cloudCanPay(before) !== cloudCanPay(after);
+}
+
+/** Purchased credits sit unspent until Extra usage is turned on: on a plan with it off. Without a plan they pay
+ * as they are, and on hold it would not help. */
 export function waitsForOverage(s: NonNullable<BillingState["summary"]>): boolean {
   return !purchasedPays(s) && !s.overageOptIn && !s.purchasedFrozen && /[1-9]/.test(s.purchasedCredits);
 }
@@ -109,9 +132,66 @@ export function creditsShort(value: string): string {
   return whole && BigInt(whole) >= 100n ? BigInt(whole).toLocaleString() : credits(value);
 }
 
-/** Plan identifiers arrive lowercase ("pro"); "no plan" variants mean none. */
+/** The name a plan goes by, from the code Cloud gives it (`pass_plus` is "Pass Plus"); "no plan" variants mean
+ * none. A plan newer than this app reads as its code's words. Mirrors `plan_display_name` in
+ * crates/haarness-account/src/billing.rs. */
 export function planName(plan: string | undefined): string | undefined {
-  const value = plan?.trim();
-  if (!value || /^(no[ _-]?plan|none|free)$/i.test(value)) return undefined;
-  return value.charAt(0).toUpperCase() + value.slice(1);
+  const words = (plan ?? "").toLowerCase().split(/[\s_-]+/).filter(Boolean);
+  const code = words.join("_");
+  if (!code || /^(no_?plan|none|free)$/.test(code)) return undefined;
+  // Seats at the Pass's price, and the older plan with seats.
+  if (code === "pass_team") return "Team";
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+}
+
+/** When a window starts over, as its reader needs it: `next`, five hours nobody has started yet; `in`, whole
+ * minutes under a day away, rounded up so that nobody comes back early; `on`, a day further off. */
+export type WindowReset = { kind: "next" } | { kind: "in"; minutes: number } | { kind: "on"; at: string };
+
+export type WindowRow = {
+  id: "rolling" | "weekly" | "monthly";
+  /** The English key naming it. */
+  name: string;
+  leftPercent: number;
+  reset: WindowReset;
+  /** It stops there instead of starting over: a trial's allowance, or one on a plan set to end. */
+  ends: boolean;
+};
+
+const DAY_MINUTES = 24 * 60;
+
+/** The windows the included credits are paced by, as they stand at `now`; empty without any. */
+export function windowRows(s: NonNullable<BillingState["summary"]>, now: number): WindowRow[] {
+  const named = [
+    ["rolling", "5-hour window"],
+    ["weekly", "This week"],
+    ["monthly", "This month"],
+  ] as const;
+  return named.flatMap(([id, name]) => {
+    const window = s.usageWindows?.[id];
+    const at = Date.parse(window?.resetsAt ?? "");
+    if (!window || Number.isNaN(at)) return [];
+    const minutes = Math.max(1, Math.ceil((at - now) / 60_000));
+    const reset: WindowReset =
+      id === "rolling" && !/[1-9]/.test(window.usedNanos)
+        ? { kind: "next" }
+        : minutes < DAY_MINUTES
+          ? { kind: "in", minutes }
+          : { kind: "on", at: window.resetsAt };
+    return [{
+      id,
+      name,
+      leftPercent: Math.min(100, Math.max(0, window.leftPercent)),
+      reset,
+      ends: id === "monthly" && (!!s.trial || s.cancelAtPeriodEnd),
+    }];
+  });
+}
+
+/** Hours and minutes in `language`'s own short words ("3h 12m"). */
+export function shortDuration(minutes: number, language: string): string {
+  const part = (value: number, unit: string) =>
+    new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "narrow" }).format(value);
+  const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];
+  return [...(hours ? [part(hours, "hour")] : []), ...(rest || !hours ? [part(rest, "minute")] : [])].join(" ");
 }

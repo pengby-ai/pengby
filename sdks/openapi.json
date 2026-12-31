@@ -5906,8 +5906,28 @@
           "images": {
             "type": "boolean"
           },
+          "includedInPlan": {
+            "description": "Whether the credits the account's plan comes with pay for this model.\nOnly Pengby Cloud says; absent for every other provider's models.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "maxOutputTokens": {
             "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "passModel": {
+            "description": "One of the models Pengby Pass is made of, whatever plan the account\nis on.",
+            "type": "boolean"
+          },
+          "passRank": {
+            "description": "Where Pengby Pass features this model: 1 comes first.",
+            "format": "int32",
             "minimum": 0,
             "type": [
               "integer",
@@ -5934,12 +5954,26 @@
             },
             "type": "array"
           },
+          "region": {
+            "description": "Where the hosts serving this model are: `us_eu`, or `global` when some\nare outside the United States and the European Union.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "tools": {
             "type": "boolean"
           },
           "video": {
             "description": "Native video understanding (not video generation).",
             "type": "boolean"
+          },
+          "zdr": {
+            "description": "Every host serving this model keeps nothing of a request once it is\nanswered (zero data retention).",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [

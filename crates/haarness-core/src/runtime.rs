@@ -1117,7 +1117,25 @@ fn cloud_billing_advice(message: &str) -> bool {
             "pengby cloud credits",
             "cost more than a spending limit allows",
             "pengby cloud account is suspended",
+            "this pengby cloud request needs a plan",
+            // As older builds stored it.
             "through pengby cloud needs a plan",
+        ]
+        .iter()
+        .any(|marker| lower.contains(marker))
+}
+
+/// Whether a provider error is Pengby Cloud's refusal of the model asked for
+/// (outside the account's Pass, or its region), which its provider words as
+/// advice too: another model answers, and nothing is wrong with the provider
+/// or the sign-in.
+fn cloud_model_advice(message: &str) -> bool {
+    let lower = haarness_protocol::brand::in_current_words(&message.to_ascii_lowercase());
+    !lower.starts_with("http ")
+        && [
+            "isn't included in your current pass plan",
+            "only serves models included in pengby pass",
+            "which this account's region setting blocks",
         ]
         .iter()
         .any(|marker| lower.contains(marker))
@@ -1165,6 +1183,7 @@ fn stop_failure_categories(error: &CoreError) -> (&'static str, &'static str) {
         "server_error"
     } else if is_provider_context_overflow(error)
         || is_provider_oversized_request(error)
+        || cloud_model_advice(message)
         || status.is_some_and(|status| (400..500).contains(&status))
     {
         "invalid_request"
@@ -3492,9 +3511,9 @@ fn describe_error(error: &CoreError, provider: Option<&str>) -> String {
             provider.unwrap_or("The provider")
         );
     }
-    // Pengby Cloud's own refusal for credits or a budget already says what
-    // happened and what to do: it is the account's, not a provider's error.
-    if cloud_billing_advice(raw) {
+    // Pengby Cloud's own refusal for credits, a budget or a model already says
+    // what happened and what to do: it is the account's, not a provider's error.
+    if cloud_billing_advice(raw) || cloud_model_advice(raw) {
         return clean_error_text(raw.trim(), 600);
     }
     // A Pengby router's words already say whose account ran out of credit:
@@ -26397,6 +26416,7 @@ mod tests {
             context_window: Some(context_window),
             max_output_tokens: None,
             pricing: None,
+            ..ModelInfo::default()
         }
     }
 
@@ -33442,11 +33462,11 @@ mod tests {
             "Your Pengby Cloud credits can't cover this request. Start the free trial, add credits or choose a plan under Billing at https://pengby.com/app/billing.",
             "Your Pengby Cloud credits have run out. Add credits or choose a plan under Billing at https://pengby.com/app/billing.",
             "This account has no Pengby Cloud credits yet. Start the free trial or choose a plan under Billing (in the terminal: /billing).",
-            "Your included Pengby Cloud credits can't cover this request. Turn on overage under Billing in Pengby Cloud so your purchased credits pay.",
+            "Your included Pengby Cloud credits can't cover this request. Turn on Extra usage under Billing in Pengby Cloud so your purchased credits pay.",
             "Your purchased Pengby Cloud credits are on hold. Open Billing at https://pengby.com/app/billing for details.",
             "This request could cost more than a spending limit allows. Compact or shorten the conversation, or raise the limit on the API key in Pengby Cloud.",
             "This Pengby Cloud account is suspended. Open Billing at https://pengby.com/app/billing for details.",
-            "Routing your own provider keys through Pengby Cloud needs a plan or the free trial. Start the trial or choose a plan under Billing at https://pengby.com/app/billing.",
+            "This Pengby Cloud request needs a plan or credits under Billing at https://pengby.com/app/billing.",
             // With credits left, the models they still cover for this request.
             "GPT-6.3 Astra needs more Pengby Cloud credits than the $0.35 left for this request; Claude Sonnet 5.5 fits what's left. Choose it for this chat, or start the free trial, add credits or choose a plan under Billing at https://pengby.com/app/billing.",
             "GPT-6.3 Astra needs more Pengby Cloud credits than the $0.02 left for this request. Add credits or choose a plan under Billing at https://pengby.com/app/billing.",
@@ -33469,6 +33489,61 @@ mod tests {
             ))
             .starts_with("The provider account is out of credit")
         );
+    }
+
+    /// A model outside the account's Pass or region is refused in words that
+    /// say what to choose instead, shown as they are and never sent again.
+    #[test]
+    fn haarness_cloud_model_refusals_read_as_the_advice_they_are() {
+        for advice in [
+            "Claude Opus 5.6 isn't included in your current Pass plan. Choose an included Pass model, such as GPT-6 Luna and Claude Haiku 5.5, or turn on Extra usage under Billing at https://pengby.com/app/billing to pay for it with purchased credits.",
+            "Claude Opus 5.6 isn't one of Pengby Pass's models, and this Pass endpoint only serves models included in Pengby Pass. Choose an included Pass model.",
+            "Claude Opus 5.6 is hosted outside Europe and the United States, which this account's region setting blocks. Switch the region to Global under Settings → Privacy at https://pengby.com/app/settings/privacy, or choose another model.",
+        ] {
+            let error = CoreError::Provider(advice.into());
+            assert_eq!(super::user_facing_error(&error), advice);
+            assert_eq!(
+                super::describe_failure(&error, Some("Pengby Cloud"), true),
+                advice
+            );
+            assert_eq!(super::retry_delay(&error, 1), None);
+            assert_eq!(
+                super::stop_failure_categories(&error),
+                ("provider", "invalid_request")
+            );
+            assert_eq!(
+                super::failure_kinds::FailureKind::of(advice),
+                super::failure_kinds::FailureKind::ModelUnavailable
+            );
+        }
+    }
+
+    /// A plan's full five hours or week is a usage limit that no turn waits
+    /// out, however soon it starts over: the person reads it at once.
+    #[test]
+    fn a_full_usage_window_is_never_waited_out() {
+        for advice in [
+            "Your plan's 5-hour usage window is full: you've reached its usage limit, which resets at 14:00 UTC on Monday, 4 January (in about 1 minute). To keep going now, turn on Extra usage under Billing at https://pengby.com/app/billing.",
+            "Your plan's weekly usage window is full: you've reached its usage limit until it resets. To keep going now, add credits under Billing in Pengby Cloud for Extra usage to spend.",
+            "This request could use more than your plan's whole 5-hour usage limit. Ask for a shorter reply, or turn on Extra usage under Billing in Pengby Cloud.",
+        ] {
+            let error = CoreError::Provider(advice.into());
+            assert!(super::is_provider_usage_limit(&error), "{advice}");
+            assert_eq!(super::retry_delay(&error, 1), None, "{advice}");
+            assert_eq!(super::RetryBudget::default().retry(&error), None);
+            assert_eq!(
+                super::describe_failure(&error, Some("Pengby Cloud"), true),
+                advice
+            );
+            assert_eq!(
+                super::stop_failure_categories(&error),
+                ("provider", "rate_limit")
+            );
+            assert_eq!(
+                super::failure_kinds::FailureKind::of(advice),
+                super::failure_kinds::FailureKind::Quota
+            );
+        }
     }
 
     #[test]

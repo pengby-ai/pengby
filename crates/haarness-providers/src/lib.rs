@@ -1523,6 +1523,7 @@ mod tests {
             context_window: None,
             max_output_tokens: None,
             pricing: None,
+            ..ModelInfo::default()
         }
     }
 
@@ -1539,6 +1540,7 @@ mod tests {
             context_window: None,
             max_output_tokens: None,
             pricing: None,
+            ..ModelInfo::default()
         };
         let merged = merge_discovered_models(
             vec![

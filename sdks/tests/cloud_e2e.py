@@ -41,6 +41,21 @@ async def scenario(asynchronous):
     )
     workspace = None
     try:
+        windows = await call(cloud.get_usage_windows)
+        assert windows["monthly"]["limit"]["nanos"] != "0"
+        assert (await call(cloud.get_wallet))["usageWindows"]["monthly"][
+            "limit"
+        ] == windows["monthly"]["limit"]
+        privacy = await call(cloud.privacy_settings)
+        assert privacy == {"regionPolicy": "us_eu", "allowTraining": False}
+        changed = await call(
+            cloud.update_privacy_settings, {"regionPolicy": "global"}
+        )
+        assert changed == {**privacy, "regionPolicy": "global"}
+        assert (
+            await call(cloud.update_privacy_settings, {"regionPolicy": "us_eu"})
+            == privacy
+        )
         workspace = await call(
             cloud.new_workspace,
             {

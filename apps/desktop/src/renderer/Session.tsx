@@ -716,7 +716,7 @@ export function Session() {
     const placed = (option: ModelOption, section: string, target: string): ModelOption => ({
       ...option,
       section,
-      tag: chat && engineSwitch(chat, target, state.engines) === "handoff" ? t("Handoff") : undefined,
+      tag: chat && engineSwitch(chat, target, state.engines) === "handoff" ? t("Handoff") : option.tag,
     });
     return [
       ...native.map((option) => placed(option, "Pengby", "")),

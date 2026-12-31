@@ -102,6 +102,7 @@ impl ModelProvider for Fanout {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }

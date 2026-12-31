@@ -85,6 +85,7 @@ impl ModelProvider for Provider {
                     context_window: None,
                     max_output_tokens: Some(limit),
                     pricing: None,
+                    ..haarness_protocol::ModelInfo::default()
                 }]
             },
         }

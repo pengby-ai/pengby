@@ -94,6 +94,7 @@ impl ModelProvider for Provider {
                 context_window: Some(128_000),
                 max_output_tokens: Some(2_000),
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }

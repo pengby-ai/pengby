@@ -75,6 +75,7 @@ fn configured_models(
                 context_window: defaults.context_window,
                 max_output_tokens: defaults.max_output_tokens,
                 pricing: None,
+                ..ModelInfo::default()
             };
             if model.reasoning {
                 model.reasoning_efforts = if known_efforts.is_empty() {
@@ -638,6 +639,7 @@ fn copilot_model(entry: &serde_json::Value) -> Option<(ModelInfo, CopilotWire)> 
             .pointer("/capabilities/limits/max_output_tokens")
             .and_then(serde_json::Value::as_u64),
         pricing: None,
+        ..ModelInfo::default()
     };
     Some((model, wire))
 }

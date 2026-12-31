@@ -5333,6 +5333,7 @@ mod tests {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..haarness_protocol::ModelInfo::default()
             };
             haarness_protocol::ProviderInfo {
                 id: "acme".into(),

@@ -526,6 +526,7 @@ impl OpenAiCompatibleProvider {
                 // on this computer, one that can do the work.
                 models.sort_by_key(|model| local_rank(model, &weak));
             }
+            plan_models_first(&mut models);
             // Pengby Cloud names the model a new chat should start on
             // (`haarness_recommended`), one its credits suit: first in the
             // list, it is what every client's automatic choice takes.
@@ -947,6 +948,7 @@ fn model_info(provider: &str, id: &str, defaults: CompatibleModelDefaults) -> Mo
         context_window: None,
         max_output_tokens: None,
         pricing: None,
+        ..ModelInfo::default()
     };
     // Perplexity Sonar has a stable, documented model set but does not expose
     // custom function tools through the generic Chat Completions contract.
@@ -1238,6 +1240,16 @@ fn apply_known_compatible_metadata(provider: &str, info: &mut ModelInfo) {
     }
 }
 
+/// Puts the models the account's plan pays for before the rest, the ones
+/// Pengby Pass features in its order. Every other listing, which says nothing
+/// of a plan, keeps its own order.
+fn plan_models_first(models: &mut [ModelInfo]) {
+    models.sort_by_key(|model| match model.included_in_plan {
+        Some(true) => (false, model.pass_rank.unwrap_or(u32::MAX)),
+        _ => (true, 0),
+    });
+}
+
 /// The model a listing marks `"haarness_recommended": true`, as Pengby
 /// Cloud's routers do for the model a new chat should start on.
 fn recommended_model(body: &Value) -> Option<&str> {
@@ -1414,6 +1426,19 @@ fn discovered_model_info(
         info.reasoning = tags
             .iter()
             .any(|tag| matches!(tag.as_str(), Some("reasoning" | "reasoning_effort")));
+    }
+
+    // What Pengby Cloud says of its models: the ones Pengby Pass is made of,
+    // and whether the account's plan pays for this one.
+    info.included_in_plan = entry["covered_by_plan"].as_bool();
+    info.pass_model = entry["pengby_pass"].as_bool() == Some(true);
+    info.pass_rank = entry["pass_rank"]
+        .as_u64()
+        .and_then(|rank| u32::try_from(rank).ok());
+    // Another provider can mean something else by names this common.
+    if matches!(provider, "haarness" | "router") || entry.get("pengby_pass").is_some() {
+        info.zdr = entry["zdr"].as_bool();
+        info.region = entry["region"].as_str().map(str::to_owned);
     }
 
     // OpenRouter and Pengby Cloud publish per-token prices as strings. Convert only this
@@ -7988,6 +8013,126 @@ mod tests {
         assert_eq!(new.reasoning_efforts, ["low", "medium", "high"]);
         let plain = find("vendor/plain-model").unwrap();
         assert!(plain.tools && !plain.images && plain.pricing.is_none());
+    }
+
+    #[test]
+    fn a_cloud_listing_says_what_the_plan_pays_for() {
+        let read = |provider: &str, entry: Value| {
+            discovered_model_info(provider, &entry, CompatibleModelDefaults::default()).unwrap()
+        };
+        let flash = read(
+            "haarness",
+            json!({"id": "deepseek/deepseek-v4.1-flash", "owned_by": "deepseek",
+                "pengby_pass": true, "covered_by_plan": true, "pass_rank": 1, "zdr": true,
+                "region": "us_eu"}),
+        );
+        assert_eq!(flash.included_in_plan, Some(true));
+        assert!(flash.pass_model);
+        assert_eq!(flash.pass_rank, Some(1));
+        assert_eq!(flash.zdr, Some(true));
+        assert_eq!(flash.region.as_deref(), Some("us_eu"));
+        let opus = read(
+            "haarness",
+            json!({"id": "anthropic/claude-opus-5.6", "pengby_pass": false,
+                "covered_by_plan": false}),
+        );
+        assert_eq!(opus.included_in_plan, Some(false));
+        assert!(!opus.pass_model);
+        assert_eq!((opus.pass_rank, opus.zdr, opus.region), (None, None, None));
+        // Another provider's words by the same names are its own, and what
+        // no listing says is left out of what clients read.
+        let other = read(
+            "custom",
+            json!({"id": "a", "region": "eu-west-1", "zdr": true, "pass_rank": -1}),
+        );
+        assert_eq!(
+            (other.pass_rank, other.zdr, &other.region),
+            (None, None, &None)
+        );
+        let written = serde_json::to_value(&other).unwrap();
+        for key in ["includedInPlan", "passModel", "passRank", "zdr", "region"] {
+            assert!(written.get(key).is_none(), "{key}");
+        }
+        // The Pass address under a name of one's own is still Pengby's.
+        let pass = read(
+            "my-pass",
+            json!({"id": "a", "pengby_pass": true, "region": "global", "zdr": false}),
+        );
+        assert_eq!(
+            (pass.zdr, pass.region.as_deref()),
+            (Some(false), Some("global"))
+        );
+    }
+
+    /// On a Pass, the recommended model stays first, the models the plan pays
+    /// for follow in the Pass's order, and the rest keep the list's own.
+    #[tokio::test]
+    async fn the_models_a_plan_pays_for_come_first_in_the_pass_order() {
+        let entry = |id: &str, covered: bool, rank: Option<u32>, recommended: bool| {
+            let mut entry = json!({"id": id, "pengby_pass": rank.is_some(),
+                "covered_by_plan": covered});
+            if let Some(rank) = rank {
+                entry["pass_rank"] = json!(rank);
+            }
+            if recommended {
+                entry["haarness_recommended"] = json!(true);
+            }
+            entry
+        };
+        let listed = |id: &'static str, data: Vec<Value>| async move {
+            let (provider, _) = discovered_preset(id, &[], json!({"data": data})).await;
+            provider
+                .info()
+                .models
+                .into_iter()
+                .map(|model| model.id)
+                .collect::<Vec<_>>()
+        };
+        let on_a_pass = || {
+            vec![
+                entry("anthropic/claude-haiku-5.5", true, Some(14), false),
+                entry("anthropic/claude-opus-5.6", false, None, false),
+                entry("deepseek/deepseek-v4.1-flash", true, Some(1), false),
+                entry("openai/gpt-6.1-sol", false, None, false),
+                // Paid for, though the Pass does not feature it.
+                entry("vendor/unranked", true, None, false),
+                entry("z-ai/glm-5.3", true, Some(2), true),
+            ]
+        };
+        let models = listed("haarness", on_a_pass()).await;
+        assert_eq!(
+            models[..4],
+            [
+                "z-ai/glm-5.3",
+                "deepseek/deepseek-v4.1-flash",
+                "anthropic/claude-haiku-5.5",
+                "vendor/unranked"
+            ],
+            "{models:?}"
+        );
+        let mut rest = ["anthropic/claude-opus-5.6", "openai/gpt-6.1-sol"];
+        rest.sort_by(|a, b| crate::model_order::compare(a, b));
+        assert_eq!(models[4..], rest, "{models:?}");
+
+        // Nothing recommended: the Pass's own first.
+        let mut plain = on_a_pass();
+        plain[5]["haarness_recommended"] = json!(false);
+        assert_eq!(
+            listed("haarness", plain).await[..2],
+            ["deepseek/deepseek-v4.1-flash", "z-ai/glm-5.3"]
+        );
+
+        // A listing that says nothing of a plan keeps its order, a rank in it
+        // or not.
+        let mut silent = on_a_pass();
+        for entry in &mut silent {
+            entry.as_object_mut().unwrap().remove("covered_by_plan");
+            entry["haarness_recommended"] = json!(false);
+        }
+        let models = listed("custom", silent).await;
+        let mut sorted = models.clone();
+        sorted.sort_by(|a, b| crate::model_order::compare(a, b));
+        assert_eq!(models, sorted);
     }
 
     #[tokio::test]

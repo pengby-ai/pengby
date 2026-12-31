@@ -198,6 +198,8 @@ test("keys translated through a variable are in the catalog", () => {
     "Review", "Auto", "Yolo", "Asks before risky steps",
     "Answers safe requests without asking", "Approves every request without asking",
     "Pick an element", "Adds part of the browser's page to your message",
+    // The usage windows' names, from `windowRows`.
+    "5-hour window", "This week", "This month",
     // Settings rows SettingRow translates, and the save dialog's labels from the main process.
     "Diagnostics", "Detailed logging", "Export logs", "Export", "Zip archive",
     "Browser", "Review", "Terminal", "Context", "Still running",

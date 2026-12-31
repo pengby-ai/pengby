@@ -512,6 +512,7 @@ fn chatgpt_catalog(body: &Value) -> Option<ChatGptCatalog> {
                     cache_write: 0.0,
                     long_context: None,
                 }),
+                ..ModelInfo::default()
             },
         );
         listed.push((entry["priority"].as_i64().unwrap_or(i64::MAX), info));
@@ -1125,6 +1126,7 @@ fn model(id: &str, reasoning: bool) -> ModelInfo {
             context_window: None,
             max_output_tokens: None,
             pricing: None,
+            ..ModelInfo::default()
         },
     )
 }

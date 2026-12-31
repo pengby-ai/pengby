@@ -85,6 +85,7 @@ impl ModelProvider for ScriptedProvider {
                     context_window: Some(200_000),
                     max_output_tokens: None,
                     pricing: None,
+                    ..ModelInfo::default()
                 },
                 ModelInfo {
                     id: "priced-1".into(),
@@ -97,6 +98,7 @@ impl ModelProvider for ScriptedProvider {
                     context_window: Some(200_000),
                     max_output_tokens: None,
                     pricing: Some(PRICING),
+                    ..ModelInfo::default()
                 },
             ],
         }

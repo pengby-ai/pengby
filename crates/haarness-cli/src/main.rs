@@ -17524,6 +17524,7 @@ mod tests {
                     context_window: None,
                     max_output_tokens: None,
                     pricing: None,
+                    ..ModelInfo::default()
                 }],
             }
         }
@@ -21087,6 +21088,7 @@ request_timeout = 0
                     context_window: None,
                     max_output_tokens: None,
                     pricing: None,
+                    ..ModelInfo::default()
                 })
                 .collect(),
         }
@@ -21268,6 +21270,7 @@ request_timeout = 0
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..haarness_protocol::ModelInfo::default()
             }],
         };
         let cloud = provider("haarness", "openai/gpt-6.1-sol");

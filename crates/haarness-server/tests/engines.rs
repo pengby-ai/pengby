@@ -485,6 +485,7 @@ impl ModelProvider for Native {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }

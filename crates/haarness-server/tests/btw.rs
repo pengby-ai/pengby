@@ -65,6 +65,7 @@ impl ModelProvider for SideQuestionProbe {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }
@@ -329,21 +330,16 @@ async fn side_questions_preserve_sessions_and_retired_coordination_routes_are_ab
                 .contains("<btw-side-question>")
         );
     }
-    for path in [
-        "/v1/teams".to_owned(),
-        format!("/v1/threads/{}/team", thread.id),
-    ] {
-        assert_eq!(
-            server
-                .client
-                .get(format!("{}{}", server.base, path))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            404
-        );
-    }
+    assert_eq!(
+        server
+            .client
+            .get(format!("{}/v1/threads/{}/team", server.base, thread.id))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
     for action in ["create", "actions"] {
         assert_eq!(
             server

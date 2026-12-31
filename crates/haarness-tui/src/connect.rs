@@ -828,11 +828,22 @@ impl App {
         client: &ApiClient,
     ) {
         self.list_generation += 1;
+        // A list that changes under the picker keeps the row it was on.
+        let picked = matches!(self.overlay, Overlay::Models)
+            .then(|| self.filtered_models().get(self.selection).cloned())
+            .flatten();
         let said = (self.models_loading && self.notice == "Loading models…")
             || self.notice
                 == crate::state::unconnected_notice(&self.providers, &self.thread.provider);
         self.providers = providers;
         self.models_loading = false;
+        if let Some(picked) = picked {
+            let rows = self.filtered_models();
+            self.selection = rows
+                .iter()
+                .position(|row| *row == picked)
+                .unwrap_or_else(|| self.selection.min(rows.len().saturating_sub(1)));
+        }
         self.normalize_reasoning();
         self.follow_automatic_model(client).await;
         if said {
@@ -845,6 +856,40 @@ impl App {
             } else {
                 crate::state::unconnected_notice(&self.providers, &self.thread.provider)
             };
+        }
+    }
+
+    /// The Cloud account's billing as it stands now. A plan that started,
+    /// changed or ended, or an account that can or can no longer pay, gives
+    /// Cloud's models another order and another one to start on: the lists are
+    /// read again, so `/models` and a new chat follow without a restart.
+    pub(crate) async fn billing_arrived(
+        &mut self,
+        state: haarness_account::billing::State,
+        client: &ApiClient,
+    ) {
+        let plan = |state: &haarness_account::billing::State| {
+            state.summary.as_ref().map(|summary| summary.plan.clone())
+        };
+        let paying = state.cloud_can_pay() != self.billing.cloud_can_pay();
+        let changed = paying || plan(&state) != plan(&self.billing);
+        self.billing = state;
+        if paying {
+            self.follow_automatic_model(client).await;
+        }
+        if !changed {
+            return;
+        }
+        // Off the event loop: the server asks every provider for its list.
+        if let Some(catalog) = self.catalog_tx.clone() {
+            let client = client.clone();
+            tokio::spawn(async move {
+                if let Ok(providers) = client.refresh_providers().await {
+                    let _ = catalog.send(Some(providers)).await;
+                }
+            });
+        } else if let Ok(providers) = client.refresh_providers().await {
+            self.catalog_arrived(providers, client).await;
         }
     }
 

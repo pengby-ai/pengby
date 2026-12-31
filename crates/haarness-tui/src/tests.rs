@@ -268,6 +268,7 @@ fn selector_fixture() -> App {
             context_window: Some(128_000),
             max_output_tokens: Some(16_000),
             pricing: None,
+            ..haarness_protocol::ModelInfo::default()
         })
         .collect();
     let provider = ProviderInfo {
@@ -1874,6 +1875,7 @@ fn default_model_comes_from_a_connected_provider() {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..haarness_protocol::ModelInfo::default()
             }],
         },
         ProviderInfo {
@@ -1891,6 +1893,7 @@ fn default_model_comes_from_a_connected_provider() {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..haarness_protocol::ModelInfo::default()
             }],
         },
     ];
@@ -10053,6 +10056,335 @@ fn cloud_billing_balances_and_panel_fit_narrow_terminals() {
     app.billing.error = Some("Offline".into());
     app.overlay = crate::state::Overlay::None;
     assert!(!frame_text(&app, (160, 46)).contains("Cloud credits"));
+}
+
+/// `/billing` on a Pass: the plan by its name, how much of its five hours,
+/// week and month is left, and Extra usage by the name Cloud gives it.
+#[test]
+fn billing_on_a_pass_shows_its_name_and_its_usage_windows() {
+    let mut app = selector_fixture();
+    let soon = (Utc::now() + chrono::Duration::minutes(192)).to_rfc3339();
+    app.billing = serde_json::from_value(serde_json::json!({
+        "loggedIn":true,"error":null,"summary":{
+            "accountId":"test-account","accountName":"Test workspace","plan":"pass_plus","accountStatus":"active",
+            "subscriptionStatus":"active","includedCredits":"42000","purchasedCredits":"500","heldCredits":"0",
+            "cloudUnits":"60.00","cloudUnitsHeld":"0.00","resetsAt":"2999-01-20T00:00:00Z","periodEndsAt":"2999-01-20T00:00:00Z",
+            "cancelAtPeriodEnd":false,"overageOptIn":false,"purchasedPays":false,"billingUrl":"https://pengby.com/app/billing","usageUrl":"https://pengby.com/app/billing/usage",
+            "usageWindows":{
+                "rolling":{"usedNanos":"20","limitNanos":"100","resetsAt":soon,"leftPercent":80},
+                "weekly":{"usedNanos":"35","limitNanos":"100","resetsAt":"2999-01-04T00:00:00Z","leftPercent":65},
+                "monthly":{"usedNanos":"10","limitNanos":"100","resetsAt":"2999-01-20T00:00:00Z","leftPercent":90}
+            }
+        }
+    }))
+    .unwrap();
+    // A short terminal still says what is left and offers Extra usage.
+    for (width, height) in [(160, 46), (100, 46), (80, 24)] {
+        app.open_billing();
+        let text = frame_text(&app, (width, height));
+        for row in [
+            "Pass Plus plan · renews Jan 20",
+            "80% left · resets in 3h 12m",
+            "65% left · resets Jan 4",
+            "90% left · resets Jan 20",
+            "Turn on Extra usage",
+            "Change plan",
+        ] {
+            assert!(text.contains(row), "{row}: {text}");
+        }
+        if height > 24 {
+            assert!(
+                text.contains("off · purchased credits are not spent"),
+                "{text}"
+            );
+        }
+        for label in ["5-hour window", "This week", "This month", "Extra usage"] {
+            assert!(text.contains(label), "{label}: {text}");
+        }
+        assert!(!text.contains("ass_plus"), "{text}");
+        assert!(!text.contains("verage"), "{text}");
+    }
+    // Five hours nobody has started yet begin with the next request, and the
+    // rows are read in the person's language.
+    let windows = app
+        .billing
+        .summary
+        .as_mut()
+        .unwrap()
+        .usage_windows
+        .as_mut()
+        .unwrap();
+    let rolling = windows.rolling.as_mut().unwrap();
+    rolling.used_nanos = "0".into();
+    rolling.left_percent = 100;
+    app.open_billing();
+    let text = frame_text(&app, (100, 46));
+    assert!(
+        text.contains("100% left · starts with your next request"),
+        "{text}"
+    );
+    app.language = crate::locale::Language::German;
+    let text = frame_text(&app, (100, 46));
+    assert!(text.contains("5-Stunden-Fenster"), "{text}");
+    assert!(text.contains("65 % übrig · erneuert sich am"), "{text}");
+}
+
+/// Pengby Cloud's models as its router lists them to an account on a Pass,
+/// beside the fixture's OpenAI.
+fn on_a_pass() -> App {
+    let mut app = selector_fixture();
+    app.model_favorites.clear();
+    app.model_recents.clear();
+    let model =
+        |id: &str, name: &str, included: bool, rank: Option<u32>| haarness_protocol::ModelInfo {
+            id: id.into(),
+            display_name: name.into(),
+            tools: true,
+            included_in_plan: Some(included),
+            pass_model: included,
+            pass_rank: rank,
+            zdr: rank.map(|_| true),
+            region: rank.map(|_| "us_eu".to_owned()),
+            ..haarness_protocol::ModelInfo::default()
+        };
+    let mut elsewhere = model("deepseek/deepseek-v4-pro", "DeepSeek V4 Pro", true, Some(5));
+    elsewhere.region = Some("global".into());
+    let mut kept = model("openai/gpt-6-luna", "GPT-6 Luna", true, Some(13));
+    kept.zdr = Some(false);
+    app.providers.push(ProviderInfo {
+        id: "haarness".into(),
+        name: "Pengby Cloud".into(),
+        authenticated: true,
+        models: vec![
+            // Recommended, so first, though another ranks higher.
+            model("z-ai/glm-5.3", "GLM 5.3", true, Some(2)),
+            kept,
+            model("anthropic/claude-opus-5.6", "Claude Opus 5.6", false, None),
+            elsewhere,
+            model(
+                "deepseek/deepseek-v4.1-flash",
+                "DeepSeek V4.1 Flash",
+                true,
+                Some(1),
+            ),
+            model("openai/gpt-6.1-sol", "GPT-6.1 Sol", false, None),
+        ],
+    });
+    app
+}
+
+/// On a Pass, `/models` says what the plan pays for: its models on a shelf of
+/// their own in the Pass's order, Cloud's others below under Extra usage, and
+/// a word on each row for when it stands away from its shelf.
+#[test]
+fn the_model_picker_shelves_what_a_pass_includes() {
+    let mut app = on_a_pass();
+    assert_eq!(
+        app.filtered_models(),
+        [
+            "haarness/z-ai/glm-5.3",
+            "haarness/deepseek/deepseek-v4.1-flash",
+            "haarness/deepseek/deepseek-v4-pro",
+            "haarness/openai/gpt-6-luna",
+            "haarness/anthropic/claude-opus-5.6",
+            "haarness/openai/gpt-6.1-sol",
+            "openai/gpt-5.4",
+            "openai/gpt-5.4-mini",
+        ]
+    );
+    let detail = |app: &App, model: &str| crate::view::menu::model_detail(app, model, "");
+    assert_eq!(
+        detail(&app, "haarness/z-ai/glm-5.3"),
+        "pengby-cloud/z-ai/glm-5.3 · Included · ZDR"
+    );
+    assert_eq!(
+        detail(&app, "haarness/deepseek/deepseek-v4-pro"),
+        "pengby-cloud/deepseek/deepseek-v4-pro · Included · Global region · ZDR"
+    );
+    assert_eq!(
+        detail(&app, "haarness/openai/gpt-6-luna"),
+        "pengby-cloud/openai/gpt-6-luna · Included"
+    );
+    assert_eq!(
+        detail(&app, "haarness/anthropic/claude-opus-5.6"),
+        "pengby-cloud/anthropic/claude-opus-5.6 · Extra usage"
+    );
+    assert!(!detail(&app, "openai/gpt-5.4").contains("Extra usage"));
+
+    app.open_overlay(crate::state::Overlay::Models);
+    let text = frame_text(&app, (120, 60));
+    let at = |what: &str| {
+        text.find(what)
+            .unwrap_or_else(|| panic!("{what} is drawn:\n{text}"))
+    };
+    let order = [
+        "Included in your Pass",
+        "GLM 5.3",
+        "DeepSeek V4.1 Flash",
+        "GPT-6 Luna",
+        "Pengby Cloud · Extra usage",
+        "Claude Opus 5.6",
+        "More providers",
+        "openai/gpt-5.4-mini",
+    ];
+    assert!(
+        order.windows(2).all(|pair| at(pair[0]) < at(pair[1])),
+        "{text}"
+    );
+    assert!(!text.to_ascii_lowercase().contains("openrouter"), "{text}");
+    assert!(!text.contains("Favorites and recent"), "{text}");
+
+    // Favorites and recent picks stay on top, whoever serves them.
+    app.model_favorites = vec!["openai/gpt-5.4-mini".into()];
+    app.model_recents = vec!["haarness/anthropic/claude-opus-5.6".into()];
+    let models = app.filtered_models();
+    assert_eq!(
+        models[..3],
+        [
+            "openai/gpt-5.4-mini",
+            "haarness/anthropic/claude-opus-5.6",
+            "haarness/z-ai/glm-5.3"
+        ]
+    );
+    let text = frame_text(&app, (120, 60));
+    assert!(
+        text.find("Favorites and recent").unwrap() < text.find("Included in your Pass").unwrap(),
+        "{text}"
+    );
+    // A search keeps the shelves of what it finds.
+    app.overlay_filter = "sol".into();
+    assert_eq!(app.filtered_models(), ["haarness/openai/gpt-6.1-sol"]);
+    let text = frame_text(&app, (120, 60));
+    assert!(text.contains("Pengby Cloud · Extra usage"), "{text}");
+    assert!(!text.contains("Included in your Pass"), "{text}");
+    app.overlay_filter = "cloud deepseek".into();
+    assert_eq!(
+        app.filtered_models(),
+        [
+            "haarness/deepseek/deepseek-v4.1-flash",
+            "haarness/deepseek/deepseek-v4-pro"
+        ]
+    );
+}
+
+/// A plan that pays for every model, or no plan, has nothing to tell apart:
+/// the list and its rows read as they always did, in the order the server
+/// gives.
+#[test]
+fn the_model_picker_has_no_pass_shelves_where_every_model_is_paid_for_alike() {
+    for included in [Some(true), None] {
+        let mut app = on_a_pass();
+        for model in &mut app.providers[1].models {
+            model.included_in_plan = included;
+        }
+        assert!(!app.curated_pass());
+        let listed: Vec<_> = app
+            .providers
+            .iter()
+            .flat_map(|provider| {
+                provider
+                    .models
+                    .iter()
+                    .map(|model| format!("{}/{}", provider.id, model.id))
+            })
+            .collect();
+        assert_eq!(app.filtered_models(), listed);
+        app.open_overlay(crate::state::Overlay::Models);
+        let text = frame_text(&app, (120, 60));
+        for words in ["Included", "Extra usage", "More providers"] {
+            assert!(!text.contains(words), "{words}: {text}");
+        }
+    }
+}
+
+/// A Pass bought in the browser changes which models Cloud lists first: the
+/// TUI reads the lists again as soon as billing says so, off its event loop,
+/// and an open picker keeps the row it was on. A balance that moved asks for
+/// nothing.
+#[tokio::test]
+async fn a_plan_that_changes_reads_the_model_lists_again() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let mut app = on_a_pass();
+    let lists = serde_json::to_string(&app.providers).unwrap();
+    // As before the Pass: no model says anything of a plan.
+    for model in &mut app.providers[1].models {
+        model.included_in_plan = None;
+    }
+    let refreshes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn({
+        let refreshes = refreshes.clone();
+        async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = vec![0_u8; 4096];
+                let read = socket.read(&mut request).await.unwrap_or(0);
+                if String::from_utf8_lossy(&request[..read])
+                    .starts_with("POST /v1/providers/refresh ")
+                {
+                    refreshes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{lists}",
+                    lists.len()
+                );
+                let _ = socket.write_all(answer.as_bytes()).await;
+            }
+        }
+    });
+    let client = crate::api::ApiClient::new(&format!("http://{address}"), "test-token").unwrap();
+    let (sender, mut catalogs) = tokio::sync::mpsc::channel(4);
+    app.catalog_tx = Some(sender);
+    let billing = |plan: &str, included: &str| -> haarness_account::billing::State {
+        serde_json::from_value(serde_json::json!({
+            "loggedIn": true, "error": null, "summary": {
+                "accountId": "a", "accountName": "Sam Rivera", "plan": plan, "subscriptionStatus": null,
+                "accountStatus": "active", "includedCredits": included, "purchasedCredits": "50.000000",
+                "purchasedPays": true, "heldCredits": "0", "cloudUnits": "0.00", "cloudUnitsHeld": "0.00",
+                "cancelAtPeriodEnd": false, "overageOptIn": false,
+                "billingUrl": "https://pengby.com/app/billing", "usageUrl": "https://pengby.com/app/billing/usage"
+            }
+        }))
+        .unwrap()
+    };
+    app.billing = billing("No plan", "0.000000");
+    app.open_overlay(crate::state::Overlay::Models);
+    let sol = "haarness/openai/gpt-6.1-sol";
+    let row = |app: &App| app.filtered_models().iter().position(|row| row == sol);
+    app.selection = row(&app).unwrap();
+    let before = app.selection;
+
+    // Only the balance moved.
+    app.billing_arrived(billing("No plan", "3.000000"), &client)
+        .await;
+    assert_eq!(
+        app.billing.summary.as_ref().unwrap().included_credits,
+        "3.000000"
+    );
+    app.billing_arrived(billing("pass", "15000.000000"), &client)
+        .await;
+    let arrived = tokio::time::timeout(std::time::Duration::from_secs(5), catalogs.recv())
+        .await
+        .expect("the lists came")
+        .unwrap()
+        .unwrap();
+    assert_eq!(refreshes.load(std::sync::atomic::Ordering::SeqCst), 1);
+    app.catalog_arrived(arrived, &client).await;
+    assert!(app.curated_pass());
+    assert_ne!(row(&app), Some(before), "the Pass moved the row");
+    assert_eq!(Some(app.selection), row(&app));
+
+    // The same plan, now with nothing that can pay: new chats go elsewhere.
+    let mut spent = billing("pass", "0.000000");
+    spent.summary.as_mut().unwrap().purchased_pays = false;
+    app.billing_arrived(spent, &client).await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), catalogs.recv())
+        .await
+        .expect("the lists came again");
+    assert_eq!(refreshes.load(std::sync::atomic::Ordering::SeqCst), 2);
+    server.abort();
 }
 
 #[test]
@@ -23425,6 +23757,7 @@ fn connect_fixture() -> App {
             context_window: None,
             max_output_tokens: None,
             pricing: None,
+            ..haarness_protocol::ModelInfo::default()
         }],
     };
     App::new(
@@ -23462,6 +23795,7 @@ async fn haarness_cloud_signed_in_at_first_run_goes_straight_to_the_chat() {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..haarness_protocol::ModelInfo::default()
             })
             .collect(),
     };
@@ -27140,8 +27474,8 @@ fn a_new_cloud_account_is_told_how_to_start_before_its_first_prompt() {
     app.close_overlay();
 
     // Without a plan, bought or starter credits pay as they are: /billing
-    // never offers overage for them. On a plan they still wait for it.
-    for (fields, overage) in [
+    // never offers Extra usage for them. On a plan they still wait for it.
+    for (fields, extra_usage) in [
         (
             serde_json::json!({"purchasedCredits": "1000.000000", "purchasedPays": true, "purchasedIsStarter": true}),
             false,
@@ -27161,7 +27495,11 @@ fn a_new_cloud_account_is_told_how_to_start_before_its_first_prompt() {
             panic!("billing options");
         };
         let labels: Vec<_> = entries.iter().map(|entry| entry.label.as_str()).collect();
-        assert_eq!(labels.contains(&"Turn on overage"), overage, "{labels:?}");
+        assert_eq!(
+            labels.contains(&"Turn on Extra usage"),
+            extra_usage,
+            "{labels:?}"
+        );
         app.close_overlay();
     }
 
@@ -27215,6 +27553,7 @@ async fn the_automatic_model_follows_whether_the_cloud_account_can_pay() {
         context_window: None,
         max_output_tokens: None,
         pricing: None,
+        ..haarness_protocol::ModelInfo::default()
     };
     let provider = |id: &str, models: &[&str]| ProviderInfo {
         id: id.into(),
@@ -27382,6 +27721,7 @@ async fn a_model_list_that_comes_after_the_first_frame_gives_the_new_chat_its_mo
         context_window: None,
         max_output_tokens: None,
         pricing: None,
+        ..haarness_protocol::ModelInfo::default()
     }])])
     .unwrap();
     let updated = serde_json::to_string(&Thread {

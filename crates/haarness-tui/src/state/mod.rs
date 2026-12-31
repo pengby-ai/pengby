@@ -3918,6 +3918,56 @@ impl App {
         }
     }
 
+    /// The signed-in account's plan pays for some of Pengby Cloud's models
+    /// and not others (a Pass), so the picker says which are which. Where
+    /// every model costs credits alike there is nothing to tell apart.
+    pub(crate) fn curated_pass(&self) -> bool {
+        self.providers
+            .iter()
+            .filter(|provider| provider.id == "haarness" && provider.authenticated)
+            .any(|provider| {
+                let some = |included: bool| {
+                    provider
+                        .models
+                        .iter()
+                        .any(|model| model.included_in_plan == Some(included))
+                };
+                some(true) && some(false)
+            })
+    }
+
+    /// The listed model `qualified` (`provider/model`) names.
+    pub(crate) fn listed_model(&self, qualified: &str) -> Option<&haarness_protocol::ModelInfo> {
+        let (provider, id) = qualified.split_once('/')?;
+        self.providers
+            .iter()
+            .find(|candidate| candidate.id == provider)?
+            .models
+            .iter()
+            .find(|model| model.id == id)
+    }
+
+    /// The shelf the picker puts `qualified` on while the account is on a
+    /// Pass ([`App::curated_pass`]). Favorites and recent picks stay on top,
+    /// whoever serves them, as they do without one.
+    pub(crate) fn model_shelf(&self, qualified: &str) -> ModelShelf {
+        if self.model_favorites.iter().any(|model| model == qualified)
+            || self.model_recents.iter().any(|model| model == qualified)
+        {
+            return ModelShelf::Kept;
+        }
+        match self.listed_model(qualified) {
+            Some(model) if qualified.starts_with("haarness/") => {
+                if model.included_in_plan == Some(true) {
+                    ModelShelf::Included
+                } else {
+                    ModelShelf::ExtraUsage
+                }
+            }
+            _ => ModelShelf::Others,
+        }
+    }
+
     pub fn filtered_models(&self) -> Vec<String> {
         let query = self.overlay_filter.to_ascii_lowercase();
         let mut providers: Vec<_> = self.providers.iter().filter(|p| p.authenticated).collect();
@@ -3925,13 +3975,21 @@ impl App {
         // Every word of the query, in any order, across the model's id, name
         // and provider: "openrouter haiku" among hundreds of routed models.
         let words: Vec<&str> = query.split_whitespace().collect();
+        let curated = self.curated_pass();
         let mut models: Vec<String> = providers
             .iter()
             .flat_map(|provider| {
-                provider
-                    .models
-                    .iter()
-                    .map(move |model| (provider, format!("{}/{}", provider.id, model.id)))
+                // A Pass's models in its own order, after the one Cloud
+                // recommends: that one leads the list the server gives.
+                let mut models: Vec<_> = provider.models.iter().enumerate().collect();
+                if provider.id == "haarness" && curated {
+                    models.sort_by_key(|(index, model)| {
+                        (*index > 0, model.pass_rank.unwrap_or(u32::MAX))
+                    });
+                }
+                models
+                    .into_iter()
+                    .map(move |(_, model)| (provider, format!("{}/{}", provider.id, model.id)))
             })
             .filter(|(provider, model)| {
                 let haystack = [
@@ -3946,8 +4004,9 @@ impl App {
             })
             .map(|(_, model)| model)
             .collect();
-        models.sort_by_key(|model| {
+        models.sort_by_cached_key(|model| {
             (
+                curated.then(|| self.model_shelf(model)),
                 !self.model_favorites.contains(model),
                 self.model_recents
                     .iter()
@@ -4398,6 +4457,32 @@ pub fn listed_default_model(
         .map(|(provider, model)| (provider.to_owned(), model.to_owned()))
         .or_else(|| default_connected_model(providers))
         .unwrap_or(configured)
+}
+
+/// Where the model picker puts a model while the account is on a Pass, in the
+/// order the shelves come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ModelShelf {
+    /// A favorite or a recent pick.
+    Kept,
+    /// Paid for by the plan.
+    Included,
+    /// Pengby Cloud's other models, which purchased credits pay for.
+    ExtraUsage,
+    /// Every other provider's.
+    Others,
+}
+
+impl ModelShelf {
+    /// Its heading, a key of the interface dictionaries.
+    pub(crate) const fn heading(self) -> &'static str {
+        match self {
+            Self::Kept => "Favorites and recent",
+            Self::Included => "Included in your Pass",
+            Self::ExtraUsage => "Pengby Cloud · Extra usage",
+            Self::Others => "More providers",
+        }
+    }
 }
 
 pub fn default_connected_model(providers: &[ProviderInfo]) -> Option<(String, String)> {

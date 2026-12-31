@@ -282,7 +282,9 @@ fn unauthorized(error: &CoreError) -> bool {
 }
 
 /// The router's refusals for a busy key or router, or for credits the
-/// account's own requests still hold (see [`readable_with`]).
+/// account's own requests still hold (see [`readable_with`]). A plan's full
+/// usage window (`[window_limit_reached]`) is not one, though it is a 429 with
+/// a wait too: it stays full for hours, so the person hears of it at once.
 fn busy(error: &CoreError) -> bool {
     matches!(error, CoreError::Provider(message) if
         [
@@ -324,13 +326,37 @@ fn billing_place(client: &Client) -> String {
         )
 }
 
+/// Where the person reading a region refusal changes what the account allows:
+/// the page's address, as [`billing_place`] gives Billing's.
+fn privacy_place(client: &Client) -> String {
+    client
+        .config
+        .web_origin()
+        .ok()
+        .and_then(|origin| origin.join("app/settings/privacy").ok())
+        .map_or_else(|| IN_CLOUD.to_owned(), |url| format!(" at {url}"))
+}
+
+/// Where Billing and Privacy are when no page can be named.
+const IN_CLOUD: &str = " in Pengby Cloud";
+
+/// Where a refusal sends the person reading it, written to follow the name
+/// of the page ("under Billing" + " at https://…").
+#[derive(Clone, Copy)]
+struct Places<'a> {
+    /// [`billing_place`].
+    billing: &'a str,
+    /// [`privacy_place`].
+    privacy: &'a str,
+}
+
 /// Say what an exhausted Cloud balance means for the person reading it. The
 /// router's 402 reads `[insufficient_credits] insufficient credits: unit
-/// Nanos requested …`, which is accounting, not advice. `place` says where
-/// Billing is ([`billing_place`]); `refused` names the model asked for and
-/// the models listed, for the words to name them.
-fn readable(error: CoreError, place: &str, refused: Refused<'_>) -> CoreError {
-    readable_with(error, place, refused)
+/// Nanos requested …`, which is accounting, not advice. `places` says where
+/// Billing and Privacy are; `refused` names the model asked for and the models
+/// listed, for the words to name them.
+fn readable(error: CoreError, places: Places<'_>, refused: Refused<'_>) -> CoreError {
+    readable_with(error, places, refused)
 }
 
 /// [`readable`] for a Cloud workspace's own `router` provider, whose chat is
@@ -344,7 +370,11 @@ pub(crate) fn readable_router(error: CoreError) -> CoreError {
 /// read in a browser or on a phone as often as in a terminal, knowing the
 /// model refused and the models listed.
 pub(crate) fn readable_router_for(error: CoreError, refused: Refused<'_>) -> CoreError {
-    readable_with(error, " in Pengby Cloud", refused)
+    let places = Places {
+        billing: IN_CLOUD,
+        privacy: IN_CLOUD,
+    };
+    readable_with(error, places, refused)
 }
 
 /// The request a refusal answered: its model, and the provider's models, whose
@@ -456,19 +486,151 @@ fn uncovered(run_out: bool) -> String {
 const NEW_ACCOUNT: &str = "no plan, trial or purchased credits yet";
 
 /// What Cloud's router adds to a refusal for an account with no plan or
-/// trial. Its credits pay without overage, so only more credits, the trial
-/// or a plan help.
+/// trial. Its credits pay without Extra usage, so only more credits, the
+/// trial or a plan help.
 const WITHOUT_PLAN: &str = "the account is not on a plan";
 
 /// What follows [`WITHOUT_PLAN`] while the account can still start the
 /// free trial.
 const TRIAL_OPEN: &str = "its free trial is still open";
 
-fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreError {
+/// The models a plan refusal says to switch to: "…, or switch to a model your
+/// plan includes, such as deepseek/deepseek-v4.1-flash, z-ai/glm-5.3".
+fn plan_models(message: &str) -> Vec<&str> {
+    message
+        .split_once(" such as ")
+        .map(|(_, list)| {
+            list.split(", ")
+                .map(|id| id.trim().trim_end_matches('.'))
+                .take_while(|id| id.contains('/') && !id.contains(char::is_whitespace))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether a plan refusal says Extra usage is on already and only credits are
+/// missing ("Add credits to pay for it as Extra usage").
+fn only_needs_credits(message: &str) -> bool {
+    message.contains("Add credits")
+}
+
+/// When the full window a refusal is about starts over, as the router words
+/// it ("at 14:00 UTC on Monday, 4 January"), and in how long, from its
+/// Retry-After. Empty when it says neither.
+///
+/// Never "retry in 5s" or "try again in 5s": the runtime waits those out, and
+/// even a window about to start over is for the person to decide on.
+fn window_reset(message: &str) -> String {
+    let named = message
+        .to_ascii_lowercase()
+        .find("resets ")
+        .and_then(|at| message.get(at + "resets ".len()..))
+        .map(|rest| {
+            // Up to the end of its sentence, or to the wait added after it.
+            [". ", "; ", " Please retry"]
+                .into_iter()
+                .fold(rest, |rest, end| rest.split(end).next().unwrap_or(rest))
+                .trim()
+                .trim_end_matches('.')
+        })
+        .filter(|when| when.starts_with("at ") || when.starts_with("in "));
+    match (named, advised_seconds(message).map(roughly)) {
+        (Some(when), Some(wait)) if when.starts_with("at ") => format!("{when} (in {wait})"),
+        (Some(when), _) => when.to_owned(),
+        (None, Some(wait)) => format!("in {wait}"),
+        (None, None) => String::new(),
+    }
+}
+
+/// `seconds` in the largest unit that still says enough, rounded up so that
+/// nobody comes back early: "about 40 minutes", "about 3 hours", "about 4 days".
+fn roughly(seconds: u64) -> String {
+    let (count, unit) = match seconds.div_ceil(60) {
+        minutes @ ..=90 => (minutes.max(1), "minute"),
+        minutes @ ..=2_880 => (minutes.div_ceil(60), "hour"),
+        minutes => (minutes.div_ceil(1_440), "day"),
+    };
+    format!("about {count} {unit}{}", if count == 1 { "" } else { "s" })
+}
+
+fn readable_with(error: CoreError, places: Places<'_>, refused: Refused<'_>) -> CoreError {
     let CoreError::Provider(message) = error else {
         return error;
     };
-    let advice = if message.contains("[insufficient_credits]") {
+    let place = places.billing;
+    // "DeepSeek V4.1 Flash", or "This model" when the request names none.
+    let asked = || {
+        refused
+            .model
+            .map_or_else(|| "This model".to_owned(), |model| refused.name(model))
+    };
+    let advice = if message.contains("[model_not_in_plan]") {
+        let included: Vec<String> = plan_models(&message)
+            .iter()
+            .map(|id| refused.name(id))
+            .collect();
+        let such_as = if included.is_empty() {
+            String::new()
+        } else {
+            format!(", such as {},", listed(&included))
+        };
+        let pay = if only_needs_credits(&message) {
+            format!("add credits under Billing{place} to pay for it as Extra usage")
+        } else {
+            format!("turn on Extra usage under Billing{place} to pay for it with purchased credits")
+        };
+        format!(
+            "{} isn't included in your current Pass plan. Choose an included Pass model{such_as} \
+             or {pay}.",
+            asked()
+        )
+    } else if message.contains("[model_not_in_pass]") {
+        format!(
+            "{} isn't one of Pengby Pass's models, and this Pass endpoint only serves models \
+             included in Pengby Pass. Choose an included Pass model.",
+            asked()
+        )
+    } else if message.contains("[window_limit_reached]") {
+        // "usage limit" makes it one to the runtime, which then shows these
+        // words as they are and, as they name no wait to sit out, tries
+        // nothing again.
+        let window = if message.contains("weekly") {
+            "weekly"
+        } else {
+            "5-hour"
+        };
+        let go_on = if only_needs_credits(&message) {
+            format!("add credits under Billing{place} for Extra usage to spend")
+        } else {
+            format!("turn on Extra usage under Billing{place}")
+        };
+        let reset = window_reset(&message);
+        if message.contains("more than your plan's whole") {
+            // It would not fit an empty window either: waiting won't help.
+            format!(
+                "This request could use more than your plan's whole {window} usage limit. Ask \
+                 for a shorter reply, or {go_on}."
+            )
+        } else if reset.is_empty() {
+            format!(
+                "Your plan's {window} usage window is full: you've reached its usage limit until \
+                 it resets. To keep going now, {go_on}."
+            )
+        } else {
+            format!(
+                "Your plan's {window} usage window is full: you've reached its usage limit, which \
+                 resets {reset}. To keep going now, {go_on}."
+            )
+        }
+    } else if message.contains("[model_region_restricted]") {
+        format!(
+            "{} is hosted outside Europe and the United States, which this account's region \
+             setting blocks. Switch the region to Global under Settings → Privacy{}, or choose \
+             another model.",
+            asked(),
+            places.privacy
+        )
+    } else if message.contains("[insufficient_credits]") {
         // What the account can still spend, and the models that covers for
         // this request, when the router says (since Cloud 2026-12): the
         // refusal names them, so a person with credits left is not sent to
@@ -500,13 +662,13 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
             .is_some_and(|(nanos, _)| fits.is_empty() && dollars(*nanos).is_none());
         if message.contains(NEW_ACCOUNT) {
             // Nothing ran out: a new account starts with nothing, and
-            // neither "included credits" nor "overage" means anything yet.
+            // neither "included credits" nor "Extra usage" means anything yet.
             format!(
                 "This account has no Pengby Cloud credits yet. Start the free trial or \
                  choose a plan under Billing{place}."
             )
         } else if message.contains(WITHOUT_PLAN) {
-            // Overage means nothing without a plan: whatever credits the
+            // Extra usage means nothing without a plan: whatever credits the
             // account holds already paid, so only more of them, the trial or
             // a plan help.
             let lead = short.unwrap_or_else(|| uncovered(crumbs || !credits_left(&message)));
@@ -517,8 +679,9 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
             };
             credit_advice(&lead, &fits, &next)
         } else if message.contains("overage opt-in false") {
-            // On a plan, purchased credits only pay once overage is on, and
-            // buying more does not turn it on. With overage off the router
+            // On a plan, purchased credits only pay once Extra usage (the
+            // router's "overage") is on, and buying more does not turn it
+            // on. With it off the router
             // names the purchased balance as what is available, and what is
             // left is the plan's own.
             let lead = if crumbs {
@@ -530,14 +693,17 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
                 credit_advice(
                     lead,
                     &fits,
-                    &format!("turn on overage under Billing{place} so your purchased credits pay."),
+                    &format!(
+                        "turn on Extra usage under Billing{place} so your purchased credits pay."
+                    ),
                 )
             } else {
                 credit_advice(
                     lead,
                     &fits,
                     &format!(
-                        "add credits and turn on overage under Billing{place}, or choose a plan."
+                        "add credits and turn on Extra usage under Billing{place}, or choose a \
+                         plan."
                     ),
                 )
             }
@@ -608,12 +774,7 @@ fn readable_with(error: CoreError, place: &str, refused: Refused<'_>) -> CoreErr
         "The provider is overloaded or unavailable right now. Try again in a moment, or choose another model."
             .to_owned()
     } else if message.contains("[payment_required]") {
-        // The router refuses your own provider keys without a plan or trial; nothing is
-        // charged for those requests, but the account needs one to route them.
-        format!(
-            "Routing your own provider keys through Pengby Cloud needs a plan or the free \
-             trial. Start the trial or choose a plan under Billing{place}."
-        )
+        format!("This Pengby Cloud request needs a plan or credits under Billing{place}.")
     } else if message.contains("[budget_exceeded]") {
         // The limit is checked against the request's worst case: a long
         // context and a large answer limit can exceed it on their own.
@@ -702,7 +863,7 @@ fn advised_seconds(message: &str) -> Option<u64> {
 }
 
 /// Whether a refused request's `available` names credits: some are left, just
-/// not enough (without a plan), or they wait for overage (on a plan, where
+/// not enough (without a plan), or they wait for Extra usage (on a plan, where
 /// the router reports the purchased balance there).
 fn credits_left(message: &str) -> bool {
     message
@@ -789,7 +950,7 @@ impl ModelProvider for HaarnessCloudProvider {
         let models = self
             .catalog()
             .map_or_else(Vec::new, |(_, catalog)| catalog.get(&[]));
-        let place = billing_place(&self.client);
+        let (billing, privacy) = (billing_place(&self.client), privacy_place(&self.client));
         let model = request.model.clone();
         // Cloud admitting or refusing the request says whether the account
         // can pay, sooner than the next billing summary would.
@@ -806,7 +967,10 @@ impl ModelProvider for HaarnessCloudProvider {
         let mut stream = started.map_err(|failure| {
             readable(
                 failure,
-                &place,
+                Places {
+                    billing: &billing,
+                    privacy: &privacy,
+                },
                 Refused {
                     model: Some(&model),
                     models: &models,
@@ -829,8 +993,9 @@ impl ModelProvider for HaarnessCloudProvider {
         let mut admitted = false;
         Ok(Box::pin(async_stream::try_stream! {
             let word = |failure| {
+                let places = Places { billing: &billing, privacy: &privacy };
                 let refused = Refused { model: Some(&model), models: &models };
-                readable(failure, &place, refused)
+                readable(failure, places, refused)
             };
             while let Some(event) = futures::StreamExt::next(&mut stream).await {
                 match event {
@@ -895,8 +1060,12 @@ mod tests {
     use serde_json::json;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// Where a signed-in client points a billing refusal ([`billing_place`]).
-    const PLACE: &str = " at https://pengby.com/app/billing";
+    /// Where a signed-in client points a refusal ([`billing_place`],
+    /// [`privacy_place`]).
+    const PLACE: Places<'static> = Places {
+        billing: " at https://pengby.com/app/billing",
+        privacy: " at https://pengby.com/app/settings/privacy",
+    };
 
     /// [`super::readable`] as a signed-in client words a refusal.
     fn readable(error: CoreError) -> CoreError {
@@ -1196,18 +1365,18 @@ mod tests {
             "{message}"
         );
         assert!(
-            message.contains("Add credits and turn on overage"),
+            message.contains("Add credits and turn on Extra usage"),
             "{message}"
         );
         assert!(!message.contains("Nanos"), "{message}");
-        // Purchased credits are there and only wait for overage.
+        // Purchased credits are there and only wait for Extra usage.
         let waiting = CoreError::Provider(
             "HTTP 402: [insufficient_credits] insufficient credits: unit Nanos requested 104592000, \
              available 5000000000, overage opt-in false"
                 .into(),
         );
         assert!(
-            matches!(readable(waiting), CoreError::Provider(m) if m.contains("Turn on overage under Billing at https://pengby.com/app/billing so your purchased credits pay") && !m.contains("Add credits"))
+            matches!(readable(waiting), CoreError::Provider(m) if m.contains("Turn on Extra usage under Billing at https://pengby.com/app/billing so your purchased credits pay") && !m.contains("Add credits"))
         );
         let spent = CoreError::Provider(
             "HTTP 402: [insufficient_credits] insufficient credits: unit Nanos requested 1, \
@@ -1245,7 +1414,8 @@ mod tests {
             panic!("still a provider error");
         };
         assert!(
-            message.ends_with("turn on overage under Billing in Pengby Cloud, or choose a plan."),
+            message
+                .ends_with("turn on Extra usage under Billing in Pengby Cloud, or choose a plan."),
             "{message}"
         );
         let CoreError::Provider(message) = readable_router(CoreError::Provider(
@@ -1321,26 +1491,220 @@ mod tests {
         }
         assert_eq!(advised_seconds("try again in a moment"), None);
 
-        let byok = CoreError::Provider(
-            "HTTP 402: [payment_required] routing your own provider keys needs a Pengby Cloud \
-             plan or the trial"
-                .into(),
-        );
-        let CoreError::Provider(message) = readable(byok) else {
+        let CoreError::Provider(message) = readable(CoreError::Provider(
+            "HTTP 402: [payment_required] this request needs a plan".into(),
+        )) else {
             panic!("still a provider error");
         };
-        assert!(
-            message.starts_with("Routing your own provider keys"),
-            "{message}"
+        assert_eq!(
+            message,
+            "This Pengby Cloud request needs a plan or credits under Billing at \
+             https://pengby.com/app/billing."
         );
+    }
+
+    /// `raw` as a signed-in client and as a Cloud workspace's chat word it,
+    /// for a request for `model`.
+    fn both(raw: &str, model: &str) -> [String; 2] {
+        let models = [haarness_protocol::ModelInfo {
+            id: "anthropic/claude-opus-5.6".into(),
+            display_name: "Claude Opus 5.6".into(),
+            ..haarness_protocol::ModelInfo::default()
+        }];
+        let refused = Refused {
+            model: Some(model),
+            models: &models,
+        };
+        [
+            super::readable(CoreError::Provider(raw.into()), PLACE, refused),
+            readable_router_for(CoreError::Provider(raw.into()), refused),
+        ]
+        .map(|error| match error {
+            CoreError::Provider(message) => message,
+            other => panic!("still a provider error: {other}"),
+        })
+    }
+
+    /// A model outside the Pass is refused with what to do about it: a model
+    /// the plan includes, by name, or Extra usage (credits, once it is on).
+    #[test]
+    fn a_model_outside_the_plan_names_included_ones_and_extra_usage() {
+        let raw = "HTTP 402 Payment Required: [model_not_in_plan] anthropic/claude-opus-5.6 is \
+                   outside Pengby Pass. Turn on Extra usage to pay for it with purchased credits, \
+                   or switch to a model your plan includes, such as openai/gpt-6-luna, \
+                   anthropic/claude-haiku-5.5";
+        assert_eq!(
+            both(raw, "anthropic/claude-opus-5.6"),
+            [
+                "Claude Opus 5.6 isn't included in your current Pass plan. Choose an included \
+                 Pass model, such as GPT-6 Luna and Claude Haiku 5.5, or turn on Extra usage \
+                 under Billing at https://pengby.com/app/billing to pay for it with purchased \
+                 credits.",
+                "Claude Opus 5.6 isn't included in your current Pass plan. Choose an included \
+                 Pass model, such as GPT-6 Luna and Claude Haiku 5.5, or turn on Extra usage \
+                 under Billing in Pengby Cloud to pay for it with purchased credits.",
+            ]
+        );
+        // Extra usage is on, with nothing left to spend.
+        let raw = "HTTP 402 Payment Required: [model_not_in_plan] anthropic/claude-opus-5.6 is \
+                   outside Pengby Pass. Add credits to pay for it as Extra usage, or switch to a \
+                   model your plan includes";
+        assert_eq!(
+            both(raw, "anthropic/claude-opus-5.6")[0],
+            "Claude Opus 5.6 isn't included in your current Pass plan. Choose an included Pass \
+             model or add credits under Billing at https://pengby.com/app/billing to pay for it \
+             as Extra usage."
+        );
+        // It says nothing of the account's credits as a whole: other models
+        // still answer, so Cloud keeps its place for new chats.
+        assert!(!unpaid(&CoreError::Provider(raw.into())));
+        // Without a model to name.
         assert!(
-            message.ends_with("under Billing at https://pengby.com/app/billing."),
-            "{message}"
+            matches!(readable(CoreError::Provider(raw.into())), CoreError::Provider(m) if m.starts_with("This model isn't included"))
+        );
+    }
+
+    #[test]
+    fn a_model_outside_the_pass_endpoint_says_what_it_serves() {
+        // The code decides, whichever 4xx it comes with.
+        for status in ["400 Bad Request", "403 Forbidden"] {
+            let raw = format!(
+                "HTTP {status}: [model_not_in_pass] anthropic/claude-opus-5.6 is not a Pengby \
+                 Pass model, and this address serves only those. GET /pass/v1/models lists them; \
+                 every other model is served under /v1"
+            );
+            for message in both(&raw, "anthropic/claude-opus-5.6") {
+                assert_eq!(
+                    message,
+                    "Claude Opus 5.6 isn't one of Pengby Pass's models, and this Pass endpoint \
+                     only serves models included in Pengby Pass. Choose an included Pass model."
+                );
+            }
+        }
+    }
+
+    /// A full window lasts hours, so it is said at once: with the reset the
+    /// router names, and in no words the runtime waits out and tries again.
+    #[test]
+    fn a_full_usage_window_is_said_at_once_with_its_reset() {
+        let full = |window: &str, go_on: &str, wait: &str| {
+            format!(
+                "HTTP 429 Too Many Requests: [window_limit_reached] Your plan's {window} limit has \
+                 no room for this request until it resets at 14:00 UTC on Monday, 4 January. \
+                 {go_on} before then{wait}"
+            )
+        };
+        let turn_on = "Turn on Extra usage to go on with purchased credits";
+        let place = "under Billing at https://pengby.com/app/billing";
+        for (raw, expected) in [
+            (
+                full("5-hour", turn_on, " Please retry in 5234s."),
+                format!(
+                    "Your plan's 5-hour usage window is full: you've reached its usage limit, \
+                     which resets at 14:00 UTC on Monday, 4 January (in about 88 minutes). To \
+                     keep going now, turn on Extra usage {place}."
+                ),
+            ),
+            // About to start over: still the person's to decide on.
+            (
+                full("5-hour", turn_on, " Please retry in 20s."),
+                format!(
+                    "Your plan's 5-hour usage window is full: you've reached its usage limit, \
+                     which resets at 14:00 UTC on Monday, 4 January (in about 1 minute). To keep \
+                     going now, turn on Extra usage {place}."
+                ),
+            ),
+            (
+                full("weekly", turn_on, " Please retry in 300000s."),
+                format!(
+                    "Your plan's weekly usage window is full: you've reached its usage limit, \
+                     which resets at 14:00 UTC on Monday, 4 January (in about 4 days). To keep \
+                     going now, turn on Extra usage {place}."
+                ),
+            ),
+            // No Retry-After reached the client.
+            (
+                full("weekly", turn_on, ""),
+                format!(
+                    "Your plan's weekly usage window is full: you've reached its usage limit, \
+                     which resets at 14:00 UTC on Monday, 4 January. To keep going now, turn on \
+                     Extra usage {place}."
+                ),
+            ),
+            (
+                full(
+                    "5-hour",
+                    "Add credits to go on with Extra usage",
+                    " Please retry in 9000s.",
+                ),
+                format!(
+                    "Your plan's 5-hour usage window is full: you've reached its usage limit, \
+                     which resets at 14:00 UTC on Monday, 4 January (in about 3 hours). To keep \
+                     going now, add credits {place} for Extra usage to spend."
+                ),
+            ),
+            // Only the wait, or nothing at all.
+            (
+                "HTTP 429: [window_limit_reached] slow down Please retry in 9000s.".to_owned(),
+                format!(
+                    "Your plan's 5-hour usage window is full: you've reached its usage limit, \
+                     which resets in about 3 hours. To keep going now, turn on Extra usage {place}."
+                ),
+            ),
+            (
+                "HTTP 429: [window_limit_reached] slow down".to_owned(),
+                format!(
+                    "Your plan's 5-hour usage window is full: you've reached its usage limit \
+                     until it resets. To keep going now, turn on Extra usage {place}."
+                ),
+            ),
+            // Larger than a whole window: no reset helps.
+            (
+                "HTTP 429 Too Many Requests: [window_limit_reached] This request could use more \
+                 than your plan's whole 5-hour limit. Turn on Extra usage to go on with purchased \
+                 credits, or ask for a shorter reply"
+                    .to_owned(),
+                format!(
+                    "This request could use more than your plan's whole 5-hour usage limit. Ask \
+                     for a shorter reply, or turn on Extra usage {place}."
+                ),
+            ),
+        ] {
+            assert!(
+                !busy(&CoreError::Provider(raw.clone())),
+                "never held back as a busy key is: {raw}"
+            );
+            let [signed_in, router] = both(&raw, "openai/gpt-6-luna");
+            assert_eq!(signed_in, expected, "{raw}");
+            assert_eq!(router, expected.replace(PLACE.billing, IN_CLOUD), "{raw}");
+            let lower = signed_in.to_ascii_lowercase();
+            assert!(lower.contains("usage limit"), "{signed_in}");
+            for waits in ["retry in", "try again", "retry shortly", "http 429"] {
+                assert!(!lower.contains(waits), "{signed_in}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_model_outside_the_region_points_at_privacy() {
+        let raw = "HTTP 403 Forbidden: [model_region_restricted] anthropic/claude-opus-5.6 runs \
+                   only on hosts outside the US and the EU, and this account keeps its requests \
+                   inside them. To use it, enable Global regions in Settings → Privacy";
+        assert_eq!(
+            both(raw, "anthropic/claude-opus-5.6"),
+            [
+                "Claude Opus 5.6 is hosted outside Europe and the United States, which this \
+                 account's region setting blocks. Switch the region to Global under Settings → \
+                 Privacy at https://pengby.com/app/settings/privacy, or choose another model.",
+                "Claude Opus 5.6 is hosted outside Europe and the United States, which this \
+                 account's region setting blocks. Switch the region to Global under Settings → \
+                 Privacy in Pengby Cloud, or choose another model.",
+            ]
         );
     }
 
     /// A new account has never had credits: its first refusal says so and
-    /// where to start, with no word about included credits or overage, which
+    /// where to start, with no word about included credits or Extra usage, which
     /// it has neither of. Cloud's routers before it named new accounts word
     /// the refusal as before.
     #[test]
@@ -1375,11 +1739,11 @@ mod tests {
         );
     }
 
-    /// Without a plan or trial, credits pay whatever overage says, so a
+    /// Without a plan or trial, credits pay whatever Extra usage says, so a
     /// refusal says they ran out (or fall short of this request) and offers
-    /// more credits, the trial while it is open, or a plan: never overage.
+    /// more credits, the trial while it is open, or a plan: never Extra usage.
     #[test]
-    fn an_account_without_a_plan_is_never_told_to_turn_on_overage() {
+    fn an_account_without_a_plan_is_never_told_to_turn_on_extra_usage() {
         let refusal = |tail: &str| {
             CoreError::Provider(format!(
                 "HTTP 402 Payment Required: [insufficient_credits] insufficient credits: unit \
@@ -1420,15 +1784,18 @@ mod tests {
                 panic!("still a provider error");
             };
             assert_eq!(message, format!("{words} in Pengby Cloud."), "{tail}");
-            assert!(!message.contains("overage"), "{message}");
+            assert!(
+                !message.contains("overage") && !message.contains("Extra usage"),
+                "{message}"
+            );
         }
-        // A plan's refusal keeps its overage advice.
+        // A plan's refusal keeps its Extra usage advice.
         let CoreError::Provider(message) = readable(refusal("available 0, overage opt-in false"))
         else {
             panic!("still a provider error");
         };
         assert!(
-            message.contains("Add credits and turn on overage"),
+            message.contains("Add credits and turn on Extra usage"),
             "{message}"
         );
     }
@@ -1450,6 +1817,7 @@ mod tests {
             context_window: None,
             max_output_tokens: None,
             pricing: None,
+            ..haarness_protocol::ModelInfo::default()
         };
         let models = [
             listed("openai/gpt-6.3-astra", "GPT-6.3 Astra"),
@@ -1521,30 +1889,30 @@ mod tests {
              Choose it for this chat, or add credits or choose a plan under Billing at \
              https://pengby.com/app/billing."
         );
-        // On a plan with overage off and its own credits spent, purchased
-        // ones only wait for overage.
+        // On a plan with Extra usage off and its own credits spent, purchased
+        // ones only wait for it.
         assert_eq!(
             word("available 5000000000, overage opt-in false; 5900000 nanos left"),
-            "Your included Pengby Cloud credits have run out. Turn on overage under Billing at \
-             https://pengby.com/app/billing so your purchased credits pay."
+            "Your included Pengby Cloud credits have run out. Turn on Extra usage under Billing \
+             at https://pengby.com/app/billing so your purchased credits pay."
         );
         assert_eq!(
             word("available 0, overage opt-in false; 40000000 nanos left"),
             "Your included Pengby Cloud credits can't cover this request. Add credits and turn \
-             on overage under Billing at https://pengby.com/app/billing, or choose a plan."
+             on Extra usage under Billing at https://pengby.com/app/billing, or choose a plan."
         );
-        // On a plan with overage off, what is left is the plan's: the
-        // models it covers, then overage for the purchased credits.
+        // On a plan with Extra usage off, what is left is the plan's: the
+        // models it covers, then Extra usage for the purchased credits.
         assert_eq!(
             word(
                 "available 5000000000, overage opt-in false; 40000000 nanos left, enough for \
                  openai/gpt-6-luna"
             ),
             "Your included Pengby Cloud credits can't cover this request; GPT-6 Luna fits \
-             what's left. Choose it for this chat, or turn on overage under Billing at \
+             what's left. Choose it for this chat, or turn on Extra usage under Billing at \
              https://pengby.com/app/billing so your purchased credits pay."
         );
-        // On a plan with overage on, everything left pays.
+        // On a plan with Extra usage on, everything left pays.
         assert_eq!(
             word(
                 "available 30000000, overage opt-in true; 30000000 nanos left, enough for \
@@ -1594,6 +1962,10 @@ mod tests {
         assert_eq!(
             billing_place(&client),
             " at https://api.haarness.example/app/billing"
+        );
+        assert_eq!(
+            privacy_place(&client),
+            " at https://api.haarness.example/app/settings/privacy"
         );
     }
 

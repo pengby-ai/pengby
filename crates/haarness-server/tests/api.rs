@@ -97,6 +97,7 @@ impl ModelProvider for Echo {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }
@@ -594,6 +595,7 @@ impl ModelProvider for OverflowOnce {
                 context_window: Some(1_000_000),
                 max_output_tokens: Some(8_192),
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }
@@ -658,6 +660,7 @@ impl ModelProvider for ModelAwareCompaction {
             context_window: Some(context_window),
             max_output_tokens: Some(max_output_tokens),
             pricing: None,
+            ..ModelInfo::default()
         };
         ProviderInfo {
             id: "model-aware".into(),
@@ -5052,6 +5055,7 @@ impl ModelProvider for BusyOnce {
                 context_window: Some(100_000),
                 max_output_tokens: Some(4_096),
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }
@@ -5255,6 +5259,7 @@ impl ModelProvider for ScriptedStructured {
                 context_window: Some(100_000),
                 max_output_tokens: Some(4_096),
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }
@@ -5636,6 +5641,7 @@ impl ModelProvider for GrowingTurn {
                 context_window: self.stated.then_some(self.window as u64),
                 max_output_tokens: None,
                 pricing: None,
+                ..ModelInfo::default()
             }],
         }
     }

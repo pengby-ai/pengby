@@ -6,6 +6,8 @@
 | `android_asset_links` | `androidAssetLinks` | `GET /.well-known/assetlinks.json` |
 | `related_origins` | `relatedOrigins` | `GET /.well-known/webauthn` |
 | `admin_mcp` | `adminMcp` | `POST /admin/mcp` |
+| `privacy_settings` | `privacySettings` | `GET /api/v1/account/privacy` |
+| `update_privacy_settings` | `updatePrivacySettings` | `PATCH /api/v1/account/privacy` |
 | `native_router_session` | `nativeRouterSession` | `POST /api/v1/account/router-session` |
 | `list_accounts` | `listAccounts` | `GET /api/v1/accounts` |
 | `create_account` | `createAccount` | `POST /api/v1/accounts` |
@@ -36,6 +38,9 @@
 | `admin_api_traffic` | `adminApiTraffic` | `GET /api/v1/admin/api-traffic` |
 | `admin_audit` | `adminAudit` | `GET /api/v1/admin/audit` |
 | `admin_email_journey` | `adminEmailJourney` | `GET /api/v1/admin/email-journey` |
+| `admin_emails` | `adminEmails` | `GET /api/v1/admin/emails` |
+| `admin_email_stats` | `adminEmailStats` | `GET /api/v1/admin/emails/stats` |
+| `admin_email` | `adminEmail` | `GET /api/v1/admin/emails/{id}` |
 | `federation_activity` | `federationActivity` | `GET /api/v1/admin/federation/activity` |
 | `federation_affiliates` | `federationAffiliates` | `GET /api/v1/admin/federation/affiliates` |
 | `federation_affiliate_action` | `federationAffiliateAction` | `POST /api/v1/admin/federation/affiliates/{id}/action` |
@@ -74,6 +79,8 @@
 | `admin_ops` | `adminOps` | `GET /api/v1/admin/ops` |
 | `admin_jobs` | `adminJobs` | `GET /api/v1/admin/ops/jobs` |
 | `admin_retry_job` | `adminRetryJob` | `POST /api/v1/admin/ops/jobs/{id}/retry` |
+| `admin_feature_local_model` | `adminFeatureLocalModel` | `POST /api/v1/admin/ops/local-models/{slug}/featured` |
+| `admin_feature_resource` | `adminFeatureResource` | `POST /api/v1/admin/ops/marketplace/resources/{id}/featured` |
 | `admin_resolve_report` | `adminResolveReport` | `POST /api/v1/admin/ops/reports/{id}/resolve` |
 | `admin_review_version` | `adminReviewVersion` | `POST /api/v1/admin/ops/versions/{id}/review` |
 | `admin_overview` | `adminOverview` | `GET /api/v1/admin/overview` |
@@ -134,6 +141,7 @@
 | `cancel_subscription` | `cancelSubscription` | `POST /api/v1/billing/subscription/cancel` |
 | `resume_subscription` | `resumeSubscription` | `POST /api/v1/billing/subscription/resume` |
 | `billing_usage` | `billingUsage` | `GET /api/v1/billing/usage` |
+| `get_usage_windows` | `getUsageWindows` | `GET /api/v1/billing/usage-windows` |
 | `get_wallet` | `getWallet` | `GET /api/v1/billing/wallet` |
 | `patch_wallet` | `patchWallet` | `PATCH /api/v1/billing/wallet` |
 | `capabilities` | `capabilities` | `GET /api/v1/capabilities` |
@@ -158,6 +166,8 @@
 | `get_local_model` | `getLocalModel` | `GET /api/v1/local-models/{slug}` |
 | `local_model_blob` | `localModelBlob` | `GET /api/v1/local-models/{slug}/blobs/{sha256}` |
 | `local_model_manifest` | `localModelManifest` | `GET /api/v1/local-models/{slug}/manifests/{tag}` |
+| `star_local_model` | `starLocalModel` | `PUT /api/v1/local-models/{slug}/star` |
+| `unstar_local_model` | `unstarLocalModel` | `DELETE /api/v1/local-models/{slug}/star` |
 | `upload_artifact` | `uploadArtifact` | `POST /api/v1/marketplace/artifacts` |
 | `browse_resources` | `browseResources` | `GET /api/v1/marketplace/browse` |
 | `list_collections` | `listCollections` | `GET /api/v1/marketplace/collections` |
@@ -174,6 +184,8 @@
 | `install_manifest` | `installManifest` | `GET /api/v1/marketplace/resources/{id}/install-manifest` |
 | `update_resource_source` | `updateResourceSource` | `PATCH /api/v1/marketplace/resources/{id}/source` |
 | `sync_resource_source` | `syncResourceSource` | `POST /api/v1/marketplace/resources/{id}/source/sync` |
+| `star_resource` | `starResource` | `PUT /api/v1/marketplace/resources/{id}/star` |
+| `unstar_resource` | `unstarResource` | `DELETE /api/v1/marketplace/resources/{id}/star` |
 | `list_resource_versions` | `listResourceVersions` | `GET /api/v1/marketplace/resources/{id}/versions` |
 | `create_submission` | `createSubmission` | `POST /api/v1/marketplace/submissions` |
 | `get_submission` | `getSubmission` | `GET /api/v1/marketplace/submissions/{id}` |
@@ -308,6 +320,8 @@
 | `internal_dead_jobs` | `internalDeadJobs` | `GET /internal/ops/jobs/dead` |
 | `internal_retry_job` | `internalRetryJob` | `POST /internal/ops/jobs/{id}/retry` |
 | `internal_ledger_check` | `internalLedgerCheck` | `GET /internal/ops/ledger-check` |
+| `internal_feature_local_model` | `internalFeatureLocalModel` | `POST /internal/ops/local-models/{slug}/featured` |
+| `internal_feature_resource` | `internalFeatureResource` | `POST /internal/ops/marketplace/resources/{id}/featured` |
 | `internal_review_version` | `internalReviewVersion` | `POST /internal/ops/marketplace/versions/{id}/review` |
 | `internal_ai_output_reports` | `internalAiOutputReports` | `GET /internal/ops/reports/ai-output` |
 | `internal_resolve_ai_output_report` | `internalResolveAiOutputReport` | `POST /internal/ops/reports/ai-output/{id}/resolve` |

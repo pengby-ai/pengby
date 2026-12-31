@@ -37,6 +37,34 @@
     "response": {}
   },
   {
+    "name": "privacy_settings",
+    "method": "GET",
+    "path": "/api/v1/account/privacy",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/PrivacySettingsDto"
+    },
+    "query": {
+      "$ref": "#/components/schemas/PrivacySettingsQuery"
+    }
+  },
+  {
+    "name": "update_privacy_settings",
+    "method": "PATCH",
+    "path": "/api/v1/account/privacy",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/PrivacySettingsDto"
+    },
+    "query": {
+      "$ref": "#/components/schemas/UpdatePrivacySettingsQuery"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/UpdatePrivacySettingsRequest"
+    }
+  },
+  {
     "name": "native_router_session",
     "method": "POST",
     "path": "/api/v1/account/router-session",
@@ -411,6 +439,41 @@
     "pathParams": [],
     "response": {
       "$ref": "#/components/schemas/AdminEmailJourneyResponse"
+    }
+  },
+  {
+    "name": "admin_emails",
+    "method": "GET",
+    "path": "/api/v1/admin/emails",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminEmailsResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminEmailsQuery"
+    }
+  },
+  {
+    "name": "admin_email_stats",
+    "method": "GET",
+    "path": "/api/v1/admin/emails/stats",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/AdminEmailStatsResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/AdminEmailStatsQuery"
+    }
+  },
+  {
+    "name": "admin_email",
+    "method": "GET",
+    "path": "/api/v1/admin/emails/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/AdminEmailDetailResponse"
     }
   },
   {
@@ -891,6 +954,36 @@
     "contentType": "application/json",
     "body": {
       "$ref": "#/components/schemas/ReasonRequest"
+    }
+  },
+  {
+    "name": "admin_feature_local_model",
+    "method": "POST",
+    "path": "/api/v1/admin/ops/local-models/{slug}/featured",
+    "pathParams": [
+      "slug"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/AdminSetFeaturedRequest"
+    }
+  },
+  {
+    "name": "admin_feature_resource",
+    "method": "POST",
+    "path": "/api/v1/admin/ops/marketplace/resources/{id}/featured",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/AdminSetFeaturedRequest"
     }
   },
   {
@@ -1666,6 +1759,18 @@
     }
   },
   {
+    "name": "get_usage_windows",
+    "method": "GET",
+    "path": "/api/v1/billing/usage-windows",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/UsageWindowsDto"
+    },
+    "query": {
+      "$ref": "#/components/schemas/GetUsageWindowsQuery"
+    }
+  },
+  {
     "name": "get_wallet",
     "method": "GET",
     "path": "/api/v1/billing/wallet",
@@ -1969,6 +2074,28 @@
     }
   },
   {
+    "name": "star_local_model",
+    "method": "PUT",
+    "path": "/api/v1/local-models/{slug}/star",
+    "pathParams": [
+      "slug"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/StarStateDto"
+    }
+  },
+  {
+    "name": "unstar_local_model",
+    "method": "DELETE",
+    "path": "/api/v1/local-models/{slug}/star",
+    "pathParams": [
+      "slug"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/StarStateDto"
+    }
+  },
+  {
     "name": "upload_artifact",
     "method": "POST",
     "path": "/api/v1/marketplace/artifacts",
@@ -2207,6 +2334,28 @@
     },
     "query": {
       "$ref": "#/components/schemas/SyncResourceSourceQuery"
+    }
+  },
+  {
+    "name": "star_resource",
+    "method": "PUT",
+    "path": "/api/v1/marketplace/resources/{id}/star",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/StarStateDto"
+    }
+  },
+  {
+    "name": "unstar_resource",
+    "method": "DELETE",
+    "path": "/api/v1/marketplace/resources/{id}/star",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/StarStateDto"
     }
   },
   {
@@ -3802,6 +3951,36 @@
     },
     "query": {
       "$ref": "#/components/schemas/InternalLedgerCheckQuery"
+    }
+  },
+  {
+    "name": "internal_feature_local_model",
+    "method": "POST",
+    "path": "/internal/ops/local-models/{slug}/featured",
+    "pathParams": [
+      "slug"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/SetFeaturedRequest"
+    }
+  },
+  {
+    "name": "internal_feature_resource",
+    "method": "POST",
+    "path": "/internal/ops/marketplace/resources/{id}/featured",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "contentType": "application/json",
+    "body": {
+      "$ref": "#/components/schemas/SetFeaturedRequest"
     }
   },
   {

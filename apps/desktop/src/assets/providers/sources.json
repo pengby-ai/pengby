@@ -158,5 +158,30 @@
     "file": "wandb.svg",
     "source": "https://raw.githubusercontent.com/anomalyco/models.dev/b2dc9cc0b2e5308690dc184e03bbee0749ee767a/providers/wandb/logo.svg",
     "sha256": "40138dd1516b8337094fbcdac3946192bc4fce8d76d9ad8d3e701ebcd0658f14"
+  },
+  {
+    "file": "minimax.svg",
+    "source": "https://raw.githubusercontent.com/lobehub/lobe-icons/a94750e3f5f8fc33757b839d85030e742284e43a/packages/static-svg/icons/minimax.svg",
+    "sha256": "bb96e2005081494716de6af5fd030701ae551ee68393ad61b325c07325607848"
+  },
+  {
+    "file": "qwen.svg",
+    "source": "https://raw.githubusercontent.com/lobehub/lobe-icons/a94750e3f5f8fc33757b839d85030e742284e43a/packages/static-svg/icons/qwen.svg",
+    "sha256": "dcb3ba2f2b55ccbacbade0ca0bf98921fbaf8a07848972974b4a9bf8077376cf"
+  },
+  {
+    "file": "xiaomi.svg",
+    "source": "https://raw.githubusercontent.com/anomalyco/models.dev/b2dc9cc0b2e5308690dc184e03bbee0749ee767a/providers/xiaomi/logo.svg",
+    "sha256": "079225d086f52e3e6377c937ae3c6e50298bf7b69efcf9e78742a66696ad42ed"
+  },
+  {
+    "file": "tencent.svg",
+    "source": "https://raw.githubusercontent.com/lobehub/lobe-icons/a94750e3f5f8fc33757b839d85030e742284e43a/packages/static-svg/icons/tencent.svg",
+    "sha256": "24f53f9f8195a04d0183e5ffa6b3e05e783e043d56b11ed65d066eb9211e5dc8"
+  },
+  {
+    "file": "stepfun.svg",
+    "source": "https://raw.githubusercontent.com/lobehub/lobe-icons/a94750e3f5f8fc33757b839d85030e742284e43a/packages/static-svg/icons/stepfun.svg",
+    "sha256": "90138fab370e3c0ce3105d38a496d6796ce73d44f9829d8e1045013dc064bcd2"
   }
 ]

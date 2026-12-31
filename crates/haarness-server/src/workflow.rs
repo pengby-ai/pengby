@@ -1690,6 +1690,7 @@ mod tests {
                     context_window: None,
                     max_output_tokens: None,
                     pricing: None,
+                    ..ModelInfo::default()
                 }],
             }
         }
@@ -2173,6 +2174,7 @@ mod tests {
                     context_window: None,
                     max_output_tokens: None,
                     pricing: None,
+                    ..ModelInfo::default()
                 }],
             }
         }
@@ -2290,6 +2292,7 @@ mod tests {
                     context_window: None,
                     max_output_tokens: None,
                     pricing: None,
+                    ..ModelInfo::default()
                 }],
             }
         }
@@ -2532,6 +2535,7 @@ mod tests {
                     context_window: None,
                     max_output_tokens: None,
                     pricing: None,
+                    ..ModelInfo::default()
                 }],
             }
         }

@@ -48,6 +48,7 @@ impl ModelProvider for CriteriaProvider {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..haarness_protocol::ModelInfo::default()
             }],
         }
     }
@@ -146,6 +147,7 @@ impl ModelProvider for ChildFailureProvider {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..haarness_protocol::ModelInfo::default()
             }],
         }
     }
@@ -253,6 +255,7 @@ impl ModelProvider for FailOnceProvider {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..haarness_protocol::ModelInfo::default()
             }],
         }
     }
@@ -315,6 +318,7 @@ impl ModelProvider for BlockingTextProvider {
                 context_window: None,
                 max_output_tokens: None,
                 pricing: None,
+                ..haarness_protocol::ModelInfo::default()
             }],
         }
     }

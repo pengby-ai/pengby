@@ -75,11 +75,12 @@ def authorize(base, hint):
 
 
 def fund(cloud):
+    """Buys the plan that pays for every model: a Pass covers its own only."""
     wallet = cloud.get_wallet()
     if wallet["includedAi"]["nanos"] != "0":
         return
     checkout = cloud.billing_checkout(
-        {"kind": "subscription", "planCode": "pro"},
+        {"kind": "subscription", "planCode": "max"},
         options={"headers": {"Idempotency-Key": secrets.token_hex(16)}},
     )
     url = checkout["checkoutUrl"]
@@ -96,8 +97,8 @@ def fund(cloud):
         if cloud.get_wallet()["includedAi"]["nanos"] != "0":
             entitlement = cloud.billing_entitlements()
             subscription = cloud.get_subscription()
-            assert entitlement["planCode"] == subscription["planCode"] == "pro"
-            assert entitlement["aiCredits"] == 8_000 and entitlement["cloudUnits"] == 40
+            assert entitlement["planCode"] == subscription["planCode"] == "max"
+            assert entitlement["aiCredits"] == 120_000 and entitlement["cloudUnits"] == 300
             return
         time.sleep(0.25)
     raise AssertionError("Fixture credit grant timed out")

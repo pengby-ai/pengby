@@ -1151,6 +1151,7 @@ fn model_info(
             context_window: defaults.context_window,
             max_output_tokens: controls.max_output_tokens.or(defaults.max_output_tokens),
             pricing: None,
+            ..ModelInfo::default()
         },
     );
     if name.is_none() {

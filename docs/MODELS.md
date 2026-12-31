@@ -89,6 +89,15 @@ models are grouped by provider and family, with numeric generations newest first
 and larger variants before smaller ones. Existing curated provider order and TUI
 favorites/recents retain priority; dated snapshots follow the aliases.
 
+Pengby Cloud's list also says what the account's plan pays for, which `ModelInfo`
+carries as optional fields: `includedInPlan` (absent when the list does not say),
+`passModel` and `passRank` (the model is one of Pengby Pass's, and its place there),
+`zdr` (its hosts keep no requests) and `region` (`us_eu` or `global`). Models the plan
+includes come first, those of the Pass by rank, after the one Cloud recommends. The
+pickers group by them on a Pass; see
+[What a Pass includes](PENGBY-ACCOUNT.md#what-a-pass-includes). Another provider's
+`zdr` or `region` keeps its own meaning and is not read.
+
 ## Prices
 
 A model's price comes first from `crates/haarness-providers/src/model-prices.json`,

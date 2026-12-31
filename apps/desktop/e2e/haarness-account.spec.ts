@@ -373,7 +373,7 @@ test("unified API key connects Desktop with its actual capabilities", async () =
     expect(status.authKind).toBe("api_key");
     await page.getByRole("button",{name:status.user.displayName,exact:true}).click();
     const dialog=page.getByRole("dialog",{name:"Pengby account",exact:true});
-    await expect(dialog.getByText(/Connected with HAARNESS_API_KEY/)).toBeVisible();
+    await expect(dialog.getByText(/Connected with PENGBY_API_KEY/)).toBeVisible();
     await expect(dialog.getByRole("button",{name:"Sign out",exact:true})).toHaveCount(0);
     const canRead=status.scopes.includes("workspaces:read"),canBill=status.scopes.includes("billing:read");
     await expect(dialog.getByRole("heading",{name:"Cloud workspaces",exact:true})).toHaveCount(canRead?1:0);
