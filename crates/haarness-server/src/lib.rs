@@ -22,6 +22,7 @@ pub mod models;
 pub mod plugins;
 pub mod preview;
 mod profiles;
+mod prs;
 pub mod remote;
 mod remote_scope;
 pub mod request_origin;

@@ -21,6 +21,7 @@ mod model_names;
 mod present;
 pub mod process;
 mod pty;
+mod pull_request;
 mod runner;
 mod shell_commands;
 mod surface;
@@ -52,6 +53,7 @@ pub use model_names::{
 };
 pub use present::*;
 pub use pty::*;
+pub use pull_request::*;
 pub use runner::*;
 pub use shell_commands::*;
 pub use surface::ClientSurface;
@@ -2135,6 +2137,20 @@ pub enum RefusalReason {
         VcsBranchesResponse,
         VcsCheckoutRequest,
         VcsCheckoutResponse,
+        VcsPullRequestResponse,
+        VcsPullRequestsResponse,
+        PullRequest,
+        PullRequestSummary,
+        PullRequestState,
+        PullRequestReviewDecision,
+        PullRequestReviewState,
+        PullRequestReviewer,
+        PullRequestCheck,
+        PullRequestCheckStatus,
+        PullRequestCheckCounts,
+        PullRequestFile,
+        PullRequestFeedback,
+        PullRequestsUnavailable,
         WorkspaceResolveRefRequest,
         WorkspaceResolveRefResponse,
         WorkspaceCreateRequest,

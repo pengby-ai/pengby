@@ -218,7 +218,7 @@ async fn fetch(folder: PathBuf) -> Result<(), String> {
 }
 
 #[cfg(unix)]
-fn end_group(leader: Option<u32>) {
+pub(crate) fn end_group(leader: Option<u32>) {
     if let Some(leader) = leader.and_then(|leader| i32::try_from(leader).ok()) {
         let _ = nix::sys::signal::killpg(
             nix::unistd::Pid::from_raw(leader),
@@ -229,4 +229,4 @@ fn end_group(leader: Option<u32>) {
 
 /// `kill_on_drop` ends Git itself.
 #[cfg(not(unix))]
-fn end_group(_leader: Option<u32>) {}
+pub(crate) fn end_group(_leader: Option<u32>) {}

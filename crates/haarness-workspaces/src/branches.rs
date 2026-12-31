@@ -246,6 +246,27 @@ pub fn repository(folder: &Path) -> Result<Option<String>> {
     .filter(|path| !path.is_empty()))
 }
 
+/// Where a repository's folder is, without a look at its other branches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Head {
+    /// None when a commit is checked out by itself.
+    pub branch: Option<String>,
+    pub has_remote: bool,
+}
+
+/// The branch `folder` is on; nothing outside a working tree.
+pub fn head(folder: &Path) -> Result<Option<Head>> {
+    if git_optional(folder, ["rev-parse", "--is-inside-work-tree"])?
+        .is_none_or(|inside| inside.trim() != "true")
+    {
+        return Ok(None);
+    }
+    Ok(Some(Head {
+        branch: git_branch(folder),
+        has_remote: !remotes(folder)?.is_empty(),
+    }))
+}
+
 fn remotes(folder: &Path) -> Result<Vec<String>> {
     Ok(git_optional(folder, ["remote"])?
         .unwrap_or_default()
