@@ -77,7 +77,7 @@ impl App {
         client: &ApiClient,
     ) -> Result<()> {
         let Some(asked) = parse(arguments) else {
-            self.refuse_command(USAGE);
+            self.refuse_command(self.language.text(USAGE).to_owned());
             return Ok(());
         };
         let done = match asked {
@@ -92,9 +92,11 @@ impl App {
             let unknown = refusal_status(&error) == Some(reqwest::StatusCode::NOT_FOUND)
                 && error.to_string() == GONE;
             self.refuse_command(if unknown {
-                "This server has no follow-ups yet — update and restart it".to_owned()
+                self.language
+                    .text("This server has no follow-ups yet — update and restart it")
+                    .to_owned()
             } else {
-                format!("Follow-ups: {error}")
+                format!("{}: {error}", self.language.text("Follow-ups"))
             });
         }
         Ok(())
@@ -104,11 +106,14 @@ impl App {
         let items = client.follow_ups(FollowUpStatus::Open).await?;
         if items.is_empty() {
             self.close_overlay();
-            self.notice = "No open follow-ups · /followups add <text> notes one".into();
+            self.notice = self
+                .language
+                .text("No open follow-ups · /followups add <text> notes one")
+                .into();
             return Ok(());
         }
         self.open_overlay(Overlay::Options {
-            title: "Follow-ups".into(),
+            title: self.language.text("Follow-ups").into(),
             kind: OptionsKind::FollowUps,
             entries: rows(&items),
         });
@@ -125,7 +130,10 @@ impl App {
                 source_thread_id,
             })
             .await?;
-        self.notice = format!("Noted as {} · /followups shows the list", item.key);
+        self.notice = self.language.format(
+            "Noted as {key} · /followups shows the list",
+            &[("key", &item.key)],
+        );
         Ok(())
     }
 
@@ -144,11 +152,15 @@ impl App {
                 },
             )
             .await?;
-        self.notice = match status {
-            FollowUpStatus::Done => format!("{} is done", item.key),
-            FollowUpStatus::Dismissed => format!("{} is dismissed", item.key),
-            FollowUpStatus::Open => format!("{} is open again", item.key),
-        };
+        // The TUI only settles one; Desktop opens it again.
+        self.notice = self.language.format(
+            if status == FollowUpStatus::Dismissed {
+                "{key} is dismissed"
+            } else {
+                "{key} is done"
+            },
+            &[("key", &item.key)],
+        );
         Ok(())
     }
 
@@ -157,7 +169,10 @@ impl App {
     async fn start_follow_up(&mut self, key: &str, client: &ApiClient) -> Result<()> {
         let items = client.follow_ups(FollowUpStatus::Open).await?;
         let Some(item) = items.into_iter().find(|item| item.key == key) else {
-            self.refuse_command(format!("There is no open follow-up {key}"));
+            self.refuse_command(
+                self.language
+                    .format("There is no open follow-up {key}", &[("key", key)]),
+            );
             return Ok(());
         };
         self.close_overlay();
@@ -165,25 +180,34 @@ impl App {
             self.open_chat_in_place(client).await?;
         }
         self.composer.set_text(opening(&item));
-        self.notice = "Look it over, then press Enter to start".into();
+        self.notice = self
+            .language
+            .text("Look it over, then press Enter to start")
+            .into();
         Ok(())
     }
 
     /// A follow-up was picked: what can be done with it.
     pub(crate) fn open_follow_up_actions(&mut self, key: &str) {
-        let entry = |label: &str, description: &str, action: &str| OptionEntry {
-            label: label.into(),
-            description: description.into(),
+        let language = self.language;
+        let entry = |label: String, description: &str, action: &str| OptionEntry {
+            label,
+            description: language.text(description).into(),
             value: format!("{action}:{key}"),
         };
+        let named = |label: &str| language.format(label, &[("name", key)]);
         self.open_overlay(Overlay::Options {
             title: key.to_owned(),
             kind: OptionsKind::FollowUpActions,
             entries: vec![
-                entry("Start a chat", "Opens with it in the message box", "start"),
-                entry("Mark done", "Takes it off the list", "done"),
                 entry(
-                    "Dismiss",
+                    language.text("Start a chat").into(),
+                    "Opens with it in the message box",
+                    "start",
+                ),
+                entry(named("Mark {name} done"), "Takes it off the list", "done"),
+                entry(
+                    named("Dismiss {name}"),
                     "Takes it off the list without doing it",
                     "dismiss",
                 ),
