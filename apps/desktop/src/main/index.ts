@@ -125,6 +125,7 @@ import { createQuickEntryWindow } from "./quick-entry";
 import { createQuickEntryMail, quickEntryLook, quickEntryProjects } from "../quick-entry";
 import { createNotifications, notificationPlace } from "./notifications";
 import { createActivity } from "./activity";
+import { nowView } from "../now";
 import { createUnread } from "./unread";
 import { badgeCount, createKeepAwake, createQuitGuard } from "./work-signals";
 import { createTray } from "./tray";
@@ -396,6 +397,23 @@ function workChanged() {
     if (process.platform === "darwin") app.dock?.setBadge(count ? String(count) : "");
   }
   tray.refresh();
+  broadcast({ kind: "now", data: now() });
+}
+/** The Now page's lists: every connected project's, on any computer. */
+const now = () => nowView(activity.waiting(), activity.working(), unread?.list() ?? []);
+/** Answers an approval outside its chat: the menu bar's panel and Now. */
+async function answerApproval(id: string, request: string, allow: boolean) {
+  const item = activity.waiting().find((waiting) => waiting.connection === id && waiting.id === request);
+  // Answered elsewhere in the meantime: the list is about to say so.
+  if (!item?.permission) return;
+  try {
+    const reply = onceReply(item.permission, allow);
+    await onceMoreForUnknownSender(() => connection(id).client.replyPermission(request, reply));
+  } catch (error) {
+    const gone = error instanceof ApiError && (error.status === 404 || (error.status === 409 && error.code !== "unknown_sender"));
+    if (!gone) throw error;
+  }
+  activity.settled(id, request);
 }
 const tray = createTray({
   files: () => trayFiles,
@@ -409,19 +427,7 @@ const tray = createTray({
   scale: () => mainWindow()?.webContents.getZoomFactor() ?? 1,
   background: windowBackground,
   t: say,
-  answer: async (id, request, allow) => {
-    const item = activity.waiting().find((waiting) => waiting.connection === id && waiting.id === request);
-    // Answered elsewhere in the meantime: the panel is about to say so.
-    if (!item?.permission) return;
-    try {
-      const reply = onceReply(item.permission, allow);
-      await onceMoreForUnknownSender(() => connection(id).client.replyPermission(request, reply));
-    } catch (error) {
-      const gone = error instanceof ApiError && (error.status === 404 || (error.status === 409 && error.code !== "unknown_sender"));
-      if (!gone) throw error;
-    }
-    activity.settled(id, request);
-  },
+  answer: answerApproval,
   open: ({ connection, thread }) => openChatInWindow({ connection, thread }),
   openMain: () => void raiseWindow(),
   quit: () => app.quit(),
@@ -503,8 +509,15 @@ function noteTurn(id: string, event: EventEnvelope) {
   if (!event.threadId || root !== event.threadId) return;
   const key = sessionKey(id, root);
   if (event.type === "turn.started") unread?.started(key);
-  else if (!(Number(payload?.background) > 0) && (payload?.status === "completed" || payload?.status === "failed"))
-    unread?.finished(key);
+  else if (!(Number(payload?.background) > 0) && (payload?.status === "completed" || payload?.status === "failed")) {
+    unread?.finished(key, { at: new Date().toISOString(), failed: payload.status === "failed" });
+    const item = connections.get(id);
+    if (item)
+      void item.client
+        .getThread(root)
+        .then((thread) => unread?.describe(key, { title: thread.title, project: notificationPlace(projectLabel(item.view), item.view, data().servers) }))
+        .catch(() => {});
+  }
 }
 // Independent of renderer/sidebar subscriptions, so collapsing a project or
 // reloading/closing the macOS window does not lose a running task's alert.
@@ -2158,6 +2171,12 @@ function installHandlers() {
     else if (change?.key) unread![change.action === "mark" ? "mark" : "read"](change.key);
     return unread!.list();
   });
+  handle("now", () => now());
+  handle("nowAnswer", (_, id: unknown, request: unknown, allow: unknown) =>
+    worded(
+      answerApproval(z.string().min(1).max(4096).parse(id), z.string().min(1).max(4096).parse(request), z.boolean().parse(allow)),
+    ),
+  );
   handle("externalApps", () => externalApps.list());
   handle("openIn", async (_, app: unknown, id: string, path: unknown = "") => {
     const target = await localPath(id, z.string().max(8192).parse(path));

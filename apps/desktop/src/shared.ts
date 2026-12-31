@@ -360,6 +360,7 @@ export interface DesktopEvent {
     | "quick-entry"
     | "reply-comment"
     | "unread"
+    | "now"
     | "window";
   connection?: string;
   id?: string;
@@ -444,6 +445,11 @@ export interface Bridge {
   /** The right-click menu of a chat in the sidebar; answers what was chosen,
    * or null when it was put away. */
   chatMenu(unread: boolean, pinned: boolean): Promise<"pin" | "unpin" | "unread" | "read" | "rename" | "archive" | null>;
+  /** Every connected project's chats that wait, work or have finished
+   * unseen. A change comes as `now`. */
+  now(): Promise<import("./activity").NowView>;
+  /** Allows once, or denies, an approval listed there. */
+  nowAnswer(connection: string, request: string, allow: boolean): Promise<void>;
   /** The chats with something unread, and what this window changes about
    * them: `show` says which chat it shows now, `mark` and `read` are the
    * person's own. A change in any window comes as `unread`. */

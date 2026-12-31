@@ -141,7 +141,7 @@ import {
   wasAsked,
 } from "./engines";
 /** Which surface the main column is showing. */
-export type Pane = "chat" | "files" | "diff";
+export type Pane = "chat" | "files" | "diff" | "now";
 
 interface State extends Live {
   shellCommands: Record<string, T.ShellCommandInfo>;
@@ -3345,6 +3345,8 @@ function createApp(saved?: Preferences) {
     project,
     startChat,
     chooseProjectSession,
+    /** Opens a chat of any saved project, on whichever server it is. */
+    openChat: navigateNotification,
     go,
     canGo,
     unreadChat,

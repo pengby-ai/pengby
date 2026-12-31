@@ -61,6 +61,7 @@ import { createWorktree, resetWorktree, removeWorktree } from "./worktrees";
 import { parseDeepLink } from "../deep-link";
 import { localServer } from "../servers";
 import { exportLogs } from "./Diagnostics";
+import { NowEntry, NowFeed } from "./NowFeed";
 import { HandoffDialog } from "./HandoffDialog";
 import { SideChatPanel, closeFrontSideThread, openSideChat, sideChatEmptied, sideChatFocused, sideChatRequested } from "./SideChat";
 import { CHAT_MIN, DOCK_MIN, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, sidePlace } from "./side-chat";
@@ -1031,6 +1032,14 @@ export function App() {
         action: () => openDock("diff"),
       },
       {
+        key: "now",
+        group: "Commands",
+        name: t("Now"),
+        keywords: "waiting working finished attention inbox",
+        icon: "inbox",
+        action: () => set("panel", "now"),
+      },
+      {
         key: "terminal",
         group: "Commands",
         name: t("Toggle terminal"),
@@ -1571,6 +1580,7 @@ export function App() {
                 )}
               </kbd>
             </button>
+            <NowEntry />
           </div>
           <div
             class="sidebar-lists"
@@ -1844,6 +1854,9 @@ export function App() {
                             : t("Opening project…")
                     }
                   />
+                </Show>
+                <Show when={state.panel === "now"}>
+                  <NowFeed />
                 </Show>
                 <Show when={state.panel === "chat" && !state.connection && !loading()}>
                   <ProjectHome />

@@ -68,6 +68,7 @@ import FilePlus from "lucide-solid/icons/file-plus";
 import GitBranch from "lucide-solid/icons/git-branch";
 import GitCompare from "lucide-solid/icons/git-compare";
 import Globe from "lucide-solid/icons/globe";
+import Inbox from "lucide-solid/icons/inbox";
 import KeyRound from "lucide-solid/icons/key-round";
 import Layers from "lucide-solid/icons/layers";
 import Link from "lucide-solid/icons/link-2";
@@ -248,6 +249,8 @@ const catalog = {
   computer: Laptop,
   /** Another of your computers, opened through Pengby Cloud. */
   host: Monitor,
+  /** Now: what needs the person, across projects. */
+  inbox: Inbox,
   server: Server,
   remote: MonitorSmartphone,
 } satisfies Record<string, Glyph>;

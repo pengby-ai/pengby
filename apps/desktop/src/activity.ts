@@ -16,7 +16,8 @@ export interface ChatPlace {
 /** Something a chat waits for the person to answer. */
 export interface WaitingRequest extends ChatPlace {
   id: string;
-  kind: "approval" | "question";
+  /** A `plan` waits to be approved or sent back. */
+  kind: "approval" | "question" | "plan";
   /** The chat's title, as the server has it. */
   title: string;
   /** Its project, and the computer when it is another one. */
@@ -24,12 +25,21 @@ export interface WaitingRequest extends ChatPlace {
   createdAt: string;
   /** An approval, whole. */
   permission?: PendingPermissionInfo;
-  /** A question's words. */
+  /** A question's words, or a plan's title. */
   prompt?: string;
 }
 export interface WorkingChat extends ChatPlace {
   title: string;
   project: string;
+  /** When its turn began; absent for work without one. */
+  startedAt?: string;
+}
+/** How a chat's last turn ended, kept with its unread mark. */
+export interface FinishedTurn {
+  at: string;
+  failed: boolean;
+  title?: string;
+  project?: string;
 }
 /** A chat with something in it the person has not looked at. */
 export interface UnreadChat {
@@ -37,6 +47,18 @@ export interface UnreadChat {
   key: string;
   /** Marked by the person, or finished while they were elsewhere. */
   by: "person" | "finish";
+  /** How it finished; absent for a mark the person made. */
+  finish?: FinishedTurn;
+}
+/** A chat that finished and has not been looked at. */
+export interface FinishedChat extends ChatPlace, FinishedTurn {
+  key: string;
+}
+/** What the Now page lists, from every project that is connected. */
+export interface NowView {
+  waiting: WaitingRequest[];
+  working: WorkingChat[];
+  finished: FinishedChat[];
 }
 
 /** What the menu bar's panel shows. */
