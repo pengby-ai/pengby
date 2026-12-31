@@ -191,6 +191,8 @@ export async function preferences(input: Partial<Preferences>) {
         promptNext: z.string(),
         promptFirst: z.string(),
         promptLast: z.string(),
+        back: z.string(),
+        forward: z.string(),
         background: z.string(),
       }),
       globalShortcut: z.object({

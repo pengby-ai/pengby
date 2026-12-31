@@ -834,7 +834,15 @@ export function App() {
     const keys = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       if (walkRows(event) || archiveRow(event)) return void event.preventDefault();
-      const { chatPrev, chatNext, focusSidebar: focus } = state.preferences.shortcuts;
+      const { chatPrev, chatNext, focusSidebar: focus, back, forward } = state.preferences.shortcuts;
+      const step = ([[back, -1], [forward, 1]] as const).find(
+        ([key]) => key && matchesShortcut(event, key, state.platform),
+      )?.[1];
+      if (step && app.canGo(step) && stepsChats(keyPlace(document.activeElement, "", overlayOpen(document)), true)) {
+        event.preventDefault();
+        void app.run(() => app.go(step));
+        return;
+      }
       const offset =
         chatNext && matchesShortcut(event, chatNext, state.platform)
           ? 1
@@ -856,7 +864,18 @@ export function App() {
     // After the page's own handlers: a sidebar row that has the keyboard
     // moves itself with Alt and an arrow and stops the key there.
     window.addEventListener("keydown", keys);
-    onCleanup(() => window.removeEventListener("keydown", keys));
+    // The back and forward buttons on the side of a mouse.
+    const side = (event: MouseEvent) => {
+      const step = event.button === 3 ? -1 : event.button === 4 ? 1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      if (app.canGo(step) && !overlayOpen(document)) void app.run(() => app.go(step));
+    };
+    window.addEventListener("mouseup", side);
+    onCleanup(() => {
+      window.removeEventListener("keydown", keys);
+      window.removeEventListener("mouseup", side);
+    });
   });
   const selected = () => state.threads.find((t) => t.id === state.selected);
   /** A chat tab's name, read where it is shown so a generated title or a
@@ -1045,6 +1064,16 @@ export function App() {
         hint: hint("chatPrev"),
         action: () => stepChat(-1, null),
       },
+      ...([[-1, "back", "Go back"], [1, "forward", "Go forward"]] as const).map(([step, key, name]) => ({
+        key: "trail-" + key,
+        group: "Commands",
+        name: t(name),
+        keywords: "history previous chat conversation session return",
+        icon: key,
+        hint: hint(key),
+        disabled: !app.canGo(step),
+        action: () => app.go(step),
+      })),
       {
         key: "chat-next",
         group: "Commands",
@@ -1352,6 +1381,25 @@ export function App() {
             active={sidebarShown()}
             onClick={toggleSidebar}
           />
+          {/* Back and Forward come once there is somewhere to go. */}
+          <Show when={app.canGo(-1) || app.canGo(1)}>
+            <div class="titlebar-trail" role="group" aria-label={t("Chats shown before")}>
+              <Button
+                icon="back"
+                label={t("Go back")}
+                hint={shortcutLabel(state.preferences.shortcuts.back ?? "", state.platform)}
+                disabled={!app.canGo(-1)}
+                onClick={() => void app.run(() => app.go(-1))}
+              />
+              <Button
+                icon="forward"
+                label={t("Go forward")}
+                hint={shortcutLabel(state.preferences.shortcuts.forward ?? "", state.platform)}
+                disabled={!app.canGo(1)}
+                onClick={() => void app.run(() => app.go(1))}
+              />
+            </div>
+          </Show>
         </div>
         <div class="titlebar-session">
           {/* Nothing before a project opens: the sidebar's wordmark already

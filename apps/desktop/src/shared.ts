@@ -153,6 +153,9 @@ export const defaults: Preferences = {
     promptNext: "Mod+ArrowDown",
     promptFirst: "Mod+Shift+ArrowUp",
     promptLast: "Mod+Shift+ArrowDown",
+    // The chats this window showed before and after this one.
+    back: "Mod+[",
+    forward: "Mod+]",
     // File → Send to background has no key until the person gives it one.
     background: "",
   },
@@ -220,6 +223,8 @@ export const optionalShortcuts = new Set([
   "promptNext",
   "promptFirst",
   "promptLast",
+  "back",
+  "forward",
   "background",
 ]);
 /**

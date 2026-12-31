@@ -89,6 +89,7 @@ import {
 } from "./chat-tabs";
 import { applyAppearance } from "./appearance";
 import type { QuickEntryMessage } from "../quick-entry";
+import { emptyTrail, stepped, visited, type Stop } from "./chat-trail";
 import type { UpdateState } from "../updates";
 import {
   cleanProjectMeta,
@@ -2531,6 +2532,34 @@ function createApp(saved?: Preferences) {
     navigation++;
     set("openingChat", 0);
   }
+  // The chats this window has shown, for Back and Forward. One is on screen
+  // once nothing is opening: a project opening first shows the chat it had.
+  const [trail, setTrail] = createSignal(emptyTrail);
+  const shownChat = (): Stop | undefined =>
+    state.ready && state.connection && state.selected && !state.openingChat && !state.openingProject
+      ? { connection: state.connection.id, thread: state.selected }
+      : undefined;
+  createEffect(() => {
+    const stop = shownChat();
+    if (stop) setTrail((value) => visited(value, stop));
+  });
+  /** A saved project's chat, as far as this window knows of it. */
+  const stillThere = (stop: Stop) => {
+    if (stop.connection === state.connection?.id) return state.threads.some((thread) => thread.id === stop.thread);
+    if (stop.connection !== state.chatHomeAt.id && !state.recent.some((item) => item.id === stop.connection)) return false;
+    const known = indexes()[stop.connection];
+    return !known?.loaded || known.threads.some((thread) => thread.id === stop.thread);
+  };
+  const trailStep = (step: -1 | 1) => stepped(trail(), step, shownChat(), stillThere);
+  const canGo = (step: -1 | 1) => !!trailStep(step);
+  /** Back (-1) or forward (1) among the chats this window has shown. */
+  async function go(step: -1 | 1) {
+    const next = trailStep(step);
+    if (!next || !(await leaveSettings())) return;
+    leaveForChat();
+    setTrail(next.trail);
+    await chooseProjectSession(next.stop.connection, next.stop.thread);
+  }
   /** Messages from Quick Entry that the message box has not taken up yet. */
   const [quickEntries, setQuickEntries] = createSignal<QuickEntryMessage[]>([]);
   /** Opens a new chat in a saved location (`""`: without a folder) from
@@ -3236,6 +3265,8 @@ function createApp(saved?: Preferences) {
     project,
     startChat,
     chooseProjectSession,
+    go,
+    canGo,
     choose,
     keepTab,
     closeTab,

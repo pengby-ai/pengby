@@ -170,6 +170,8 @@ export const shortcutTitles: Record<string, string> = {
   promptNext: "Next prompt",
   promptFirst: "First prompt",
   promptLast: "Jump to latest",
+  back: "Go back",
+  forward: "Go forward",
   background: "Send to background",
 };
 /** Composer keys work only in the message box; Tab elsewhere moves focus. */
@@ -187,4 +189,6 @@ export const shortcutDescriptions: Record<string, string> = {
   promptNext: "In the open chat; in the message box only while it is empty",
   promptFirst: "In the open chat; in the message box only while it is empty",
   promptLast: "In the open chat; in the message box only while it is empty",
+  back: "To the chat shown before, from anywhere but the file editor or a terminal",
+  forward: "To the chat you came back from, from anywhere but the file editor or a terminal",
 };
