@@ -91,6 +91,21 @@
   color: var(--text);
   font-size: var(--ui);
   font-weight: 500;
+  min-width: 4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* In a narrow window the names shorten, the project's own the least. What
+   has nothing to shorten, an icon or a pull request's number, stays whole. */
+.titlebar-session > :is(svg, .pull-badge) {
+  flex: none;
+}
+.titlebar-session > :is(.checkout-badge, .branch-pill, .badge) {
+  flex-shrink: 2;
+  min-width: 32px;
+}
+.titlebar-session > .badge > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

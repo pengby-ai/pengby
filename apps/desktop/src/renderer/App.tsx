@@ -1514,7 +1514,9 @@ export function App() {
               <Show
                 when={state.connection?.remoteHost}
                 fallback={
-                  <span class="badge">{app.currentServer().cloud ? t("Cloud workspace") : t("Remote")}</span>
+                  <span class="badge">
+                    <span>{app.currentServer().cloud ? t("Cloud workspace") : t("Remote")}</span>
+                  </span>
                 }
               >
                 {/* Where prompts, tools and terminals run, on every screen. */}
