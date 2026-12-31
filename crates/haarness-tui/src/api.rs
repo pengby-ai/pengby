@@ -390,6 +390,44 @@ fn compatible_server_info(
 }
 
 impl ApiClient {
+    pub async fn follow_ups(
+        &self,
+        status: haarness_protocol::FollowUpStatus,
+    ) -> Result<Vec<haarness_protocol::FollowUp>> {
+        self.get(&format!("/v1/followups?status={}", status.as_str()))
+            .await
+    }
+    pub async fn add_follow_up(
+        &self,
+        request: &haarness_protocol::FollowUpCreateRequest,
+    ) -> Result<haarness_protocol::FollowUp> {
+        Ok(checked_response(
+            self.request(reqwest::Method::POST, "/v1/followups")
+                .json(request)
+                .sent()
+                .await?,
+        )
+        .await?
+        .json()
+        .await?)
+    }
+    /// `reference` is an id or a key.
+    pub async fn update_follow_up(
+        &self,
+        reference: &str,
+        request: &haarness_protocol::FollowUpUpdateRequest,
+    ) -> Result<haarness_protocol::FollowUp> {
+        let path = format!("/v1/followups/{}", encode_url_component(reference));
+        Ok(checked_response(
+            self.request(reqwest::Method::PATCH, &path)
+                .json(request)
+                .sent()
+                .await?,
+        )
+        .await?
+        .json()
+        .await?)
+    }
     pub async fn insights(&self, query: &[(String, String)]) -> Result<serde_json::Value> {
         let query = url::form_urlencoded::Serializer::new(String::new())
             .extend_pairs(query.iter().map(|(key, value)| (key, value)))
@@ -2842,7 +2880,7 @@ const SERVER_FAILED: &str = "Something went wrong on our side. Try again in a mo
 const TOO_SLOW: &str = "This took too long. Try again in a moment.";
 const TOO_MANY: &str = "Too many requests. Wait a moment, then try again.";
 const NO_ACCESS: &str = "You don't have access to this.";
-const GONE: &str = "This is no longer available. It may have been removed.";
+pub(crate) const GONE: &str = "This is no longer available. It may have been removed.";
 const TOO_LARGE: &str = "This is too large to send.";
 const SIGN_IN_REFUSED: &str = "The server refused the token or password. Check it, then try again.";
 const NOT_THROUGH: &str = "That didn't go through. Try again.";

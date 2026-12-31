@@ -13,6 +13,7 @@ mod elicitation;
 mod engines;
 mod escapes;
 mod file_search;
+mod followups;
 #[cfg(unix)]
 mod hangup;
 mod highlight;

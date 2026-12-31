@@ -29200,3 +29200,6 @@ async fn a_forgotten_worktree_says_its_folder_was_left_on_disk() {
     let requests = server.await.unwrap();
     assert!(requests[0].starts_with("DELETE /v1/workspaces/workspace-review "));
 }
+
+#[path = "followups_tests.rs"]
+mod followups_tests;
