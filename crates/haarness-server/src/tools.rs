@@ -46,10 +46,10 @@ pub trait ManagementRegistry: Send + Sync {
         arguments: Value,
         _thread: ThreadId,
     ) -> CoreResult<Value> {
-        if resource == "agent_switch" {
-            return Err(CoreError::Tool(
-                "Agent switch preparation is unavailable".into(),
-            ));
+        if matches!(resource, "agent_switch" | "session_create") {
+            return Err(CoreError::Tool(format!(
+                "{resource} preparation is unavailable"
+            )));
         }
         Ok(arguments)
     }
@@ -1124,11 +1124,14 @@ enum ManagementKind {
     SessionRename,
     SessionMessage,
     SessionWait,
+    SessionCreate,
+    HistorySearch,
+    HistoryRead,
     AgentSwitch,
 }
 
 impl ManagementKind {
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 21] = [
         Self::Marketplace,
         Self::Capabilities,
         Self::Skill,
@@ -1146,6 +1149,9 @@ impl ManagementKind {
         Self::SessionRename,
         Self::SessionMessage,
         Self::SessionWait,
+        Self::SessionCreate,
+        Self::HistorySearch,
+        Self::HistoryRead,
         Self::AgentSwitch,
     ];
 
@@ -1168,6 +1174,9 @@ impl ManagementKind {
             Self::SessionRename => "session_rename",
             Self::SessionMessage => "session_message",
             Self::SessionWait => "session_wait",
+            Self::SessionCreate => "session_create",
+            Self::HistorySearch => "history_search",
+            Self::HistoryRead => "history_read",
             Self::AgentSwitch => "agent_switch",
         }
     }
@@ -1419,6 +1428,39 @@ impl Tool for ManagementTool {
                 }),
                 vec!["wait"],
             ),
+            ManagementKind::SessionCreate => (
+                "session_create",
+                "Open a new session in this project, or in another project folder the user has opened in Pengby, and send it its first message. Use it only when the user asks for a separate session; use task for work whose result you need. The user approves each one. The new session works on its own with this session's agent and approvals no looser than this one's, sees nothing of this conversation, so say everything it needs in the message, and cannot open sessions itself. session_message and session_wait reach it only in this project.",
+                json!({
+                    "message": {"type":"string","description":"First message: the whole task, with the context it needs."},
+                    "title": {"type":"string","description":"Session title. Omit to have one written from the message."},
+                    "project": {"type":"string","description":"Folder, name, or id of another opened project. Defaults to this one."},
+                    "model": {"type":"string","description":"Optional provider/model. Defaults to this session's model here and to the other project's own default there."}
+                }),
+                vec!["create"],
+            ),
+            ManagementKind::HistorySearch => (
+                "history_search",
+                "Search everything said and done earlier in this conversation and in the subagents it started, including messages a summary has replaced and tool output no longer shown to you. Use it when you need a detail (a path, an error, a decision, a command's output) that you can no longer see. Matches are short excerpts with their sequence, for history_read.",
+                json!({
+                    "query": {"type":"string","description":"Text to find, in any letter case."},
+                    "threadId": {"type":"string","description":"Search only this conversation or subagent, by thread id or the start of one."},
+                    "after": {"type":"integer","minimum":0,"description":"With threadId: only what came after this sequence."},
+                    "limit": {"type":"integer","minimum":1,"maximum":50,"description":"Most matches; defaults to 20."}
+                }),
+                vec!["search"],
+            ),
+            ManagementKind::HistoryRead => (
+                "history_read",
+                "Read earlier messages, summaries, tool calls, and full tool output of this conversation, or of a subagent it started, in order from one sequence on. A long answer ends with where to go on.",
+                json!({
+                    "sequence": {"type":"integer","minimum":0,"description":"First sequence to read, such as one history_search gave. Defaults to the beginning."},
+                    "threadId": {"type":"string","description":"A subagent's thread id or the start of one. Defaults to this conversation."},
+                    "offset": {"type":"integer","minimum":0,"description":"Where to go on inside that first item, as the last answer gave it."},
+                    "limit": {"type":"integer","minimum":1,"maximum":100,"description":"Most items; defaults to 20."}
+                }),
+                vec!["read"],
+            ),
             ManagementKind::AgentSwitch => (
                 "agent_switch",
                 "Switch the current root session to another primary-capable agent only when the user explicitly requests the transition. The target agent continues in a fresh synthetic turn after this turn closes; do not continue substantive work after a successful switch.",
@@ -1454,11 +1496,12 @@ impl Tool for ManagementTool {
         let required = match self.kind {
             ManagementKind::TaskAbort => json!(["taskId"]),
             ManagementKind::MemoryRead | ManagementKind::MemoryDelete => json!(["name"]),
-            ManagementKind::MemorySearch => json!(["query"]),
+            ManagementKind::MemorySearch | ManagementKind::HistorySearch => json!(["query"]),
             ManagementKind::MemorySave => json!(["name", "description", "content"]),
             ManagementKind::SessionRename => json!(["title"]),
             ManagementKind::SessionMessage => json!(["threadId", "message"]),
             ManagementKind::SessionWait => json!(["threadId"]),
+            ManagementKind::SessionCreate => json!(["message"]),
             ManagementKind::AgentSwitch => json!(["agent"]),
             _ if action_required => json!(["action"]),
             _ => json!([]),
@@ -1515,8 +1558,23 @@ impl Tool for ManagementTool {
             | ManagementKind::SessionRename
             | ManagementKind::SessionMessage
             | ManagementKind::SessionWait
+            | ManagementKind::SessionCreate
+            | ManagementKind::HistorySearch
+            | ManagementKind::HistoryRead
             | ManagementKind::AgentSwitch => false,
         }
+    }
+
+    /// A chat of its own goes on working after this one: a person says yes
+    /// to each. Rules can refuse one but never answer for the person, and
+    /// neither do hooks or Auto's reviewer.
+    fn explicit_approval(&self, _arguments: &Value, _operation: &str) -> bool {
+        matches!(self.kind, ManagementKind::SessionCreate)
+    }
+    /// Yolo is the person approving everything; the new chat's approvals are
+    /// still no looser than this one's.
+    fn yolo_answers(&self, arguments: &Value, operation: &str) -> bool {
+        self.explicit_approval(arguments, operation)
     }
 
     async fn execute(&self, arguments: Value, context: ToolContext) -> CoreResult<ToolOutput> {
@@ -8536,6 +8594,17 @@ mod tests {
                 vec!["send"],
             ),
             (ManagementKind::SessionWait, "session_wait", vec!["wait"]),
+            (
+                ManagementKind::SessionCreate,
+                "session_create",
+                vec!["create"],
+            ),
+            (
+                ManagementKind::HistorySearch,
+                "history_search",
+                vec!["search"],
+            ),
+            (ManagementKind::HistoryRead, "history_read", vec!["read"]),
             (ManagementKind::AgentSwitch, "agent_switch", vec!["switch"]),
         ];
         for (kind, name, actions) in expectations {

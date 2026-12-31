@@ -33,6 +33,8 @@ use std::{
 use tokio::net::TcpListener;
 
 mod capabilities;
+mod history;
+mod session_create;
 mod session_search;
 mod ui;
 
@@ -2095,11 +2097,19 @@ impl ManagementRegistry for ManagementService {
         mut arguments: Value,
         thread: ThreadId,
     ) -> CoreResult<Value> {
-        if resource == "agent_switch" {
-            arguments["__agentSwitch"] = self
-                .switch_details(&arguments, thread)
-                .await
-                .map_err(|error| CoreError::Tool(error.to_string()))?;
+        let details = match resource {
+            "agent_switch" => Some((
+                "__agentSwitch",
+                self.switch_details(&arguments, thread).await,
+            )),
+            "session_create" => Some((
+                session_create::PREPARED,
+                self.new_session_details(&arguments, thread).await,
+            )),
+            _ => None,
+        };
+        if let Some((key, details)) = details {
+            arguments[key] = details.map_err(|error| CoreError::Tool(error.to_string()))?;
         }
         Ok(arguments)
     }
@@ -2159,6 +2169,14 @@ impl ManagementRegistry for ManagementService {
                 )));
             }
         }
+        if resource == "history_read" {
+            let runtime = self
+                .runtime()
+                .map_err(|error| CoreError::Tool(error.to_string()))?;
+            return history::read(&runtime, &arguments, &context)
+                .await
+                .map_err(|error| CoreError::Tool(error.to_string()));
+        }
         let mut result = match resource {
             "marketplace" => {
                 if arguments.get("manifest").is_some() {
@@ -2182,6 +2200,11 @@ impl ManagementRegistry for ManagementService {
             "session_rename" => self.session_rename(&arguments, &context).await,
             "session_message" => self.session_message(&arguments, &context).await,
             "session_wait" => self.session_wait(&arguments, &context).await,
+            "session_create" => self.session_create(&arguments, &context).await,
+            "history_search" => match self.runtime() {
+                Ok(runtime) => history::search(&runtime, &arguments, &context).await,
+                Err(error) => Err(error),
+            },
             "agent_switch" => self.agent_switch(&arguments, &context).await,
             "cloud_agent_manage" | "cloud_workspace" | "cloud_chat" | "cloud_schedule" => {
                 let client =

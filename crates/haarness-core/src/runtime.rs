@@ -19029,6 +19029,7 @@ fn is_intent_gated_tool(name: &str) -> bool {
             | "session_rename"
             | "session_message"
             | "session_wait"
+            | "session_create"
             | "agent_switch"
     )
 }
@@ -19078,9 +19079,8 @@ fn intent_gated_tool_enabled(
             "stop agent",
             "stop subagent",
         ]),
-        "session_manage" | "session_rename" | "session_message" | "session_wait" => {
-            contains_any(&["session", "thread", "chat"])
-        }
+        "session_manage" | "session_rename" | "session_message" | "session_wait"
+        | "session_create" => contains_any(&["session", "thread", "chat"]),
         "agent_switch" => contains_any(&[
             "switch agent",
             "change agent",
@@ -22235,6 +22235,22 @@ fn ask_plans(name: &str, arguments: &serde_json::Value, workspace: &Path) -> Vec
             permission: name.into(),
             patterns: vec![pattern.clone()],
             always: vec![pattern],
+            external_paths: Vec::new(),
+            resolved: Vec::new(),
+            shell: None,
+            globbed: HashMap::new(),
+            own_temp: false,
+        }];
+    }
+    if name == "session_create" {
+        // Asked about by project, which a rule can name to refuse it.
+        let project = arguments["__sessionCreate"]["project"]
+            .as_str()
+            .unwrap_or("unprepared");
+        return vec![AskPlan {
+            permission: name.into(),
+            patterns: vec![project.to_owned()],
+            always: vec![crate::literal_path(project)],
             external_paths: Vec::new(),
             resolved: Vec::new(),
             shell: None,
