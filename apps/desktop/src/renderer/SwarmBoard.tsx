@@ -372,6 +372,7 @@ function Feed(props: { team: T.TeamSnapshot }) {
     const [before, message] = [props.team.messages[index - 1], props.team.messages[index]];
     return (
       !!before &&
+      !!message &&
       before.author === message.author &&
       Date.parse(message.createdAt) - Date.parse(before.createdAt) < TOGETHER_MS
     );
@@ -473,11 +474,16 @@ function PostBox(props: { team: T.TeamSnapshot }) {
     drafts.set(team(), value);
   };
   const mention = createMemo(() => (away() ? undefined : mentionAt(text(), caret())));
-  const choices = createMemo(() => (mention() ? mentionChoices(props.team, mention()!.typed) : []));
+  const choices = createMemo(() => {
+    const at = mention();
+    return at ? mentionChoices(props.team, at.typed) : [];
+  });
   createEffect(on(() => mention()?.typed, () => setPicked(0)));
   const read = () => setCaret(box.selectionStart ?? box.value.length);
   function take(name: string) {
-    const { start, typed } = mention()!;
+    const mentioned = mention();
+    if (!mentioned) return;
+    const { start, typed } = mentioned;
     const end = start + typed.length + 1;
     const rest = text().slice(end);
     const next = `${text().slice(0, start)}@${name}${rest.startsWith(" ") ? "" : " "}${rest}`;

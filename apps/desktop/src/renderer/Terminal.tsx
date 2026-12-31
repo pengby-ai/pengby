@@ -1,6 +1,5 @@
 import { t } from "./i18n";
 import {
-  For,
   Show,
   createSignal,
   createEffect,
@@ -36,6 +35,7 @@ import type { PtyInfo } from "@haarness/sdk";
 import { useApp } from "./state";
 import { Button, Icon, ask } from "./ui";
 import { createOrdering } from "./Sortable";
+import { KeyedRows } from "./keyed-rows";
 import { registerCyclePanel } from "./tab-cycle";
 import { terminalKeyboard } from "./terminal-focus";
 import { terminalShown, wantedTerminal } from "./engine-terminal";
@@ -100,8 +100,10 @@ export function TerminalPanel() {
   /** Whether the keyboard is in this panel (its terminal, a tab, a button). */
   const hasKeyboard = () => !!panel?.contains(document.activeElement);
   async function refresh(open = false) {
+    // Its project was left while something waited: no list to show.
+    const connection = app.state.connection?.id;
+    if (!connection) return [];
     const id = ++generation;
-    const connection = app.state.connection!.id;
     const shown = folder();
     // Read before the view goes: the terminal shown (untracked, as the
     // panel's effects call this), and whether the keyboard is in the panel.
@@ -140,11 +142,11 @@ export function TerminalPanel() {
     }
   }
   async function create() {
-    if (starting() || creating() || unfoldered()) return;
+    const connection = app.state.connection?.id;
+    if (!connection || starting() || creating() || unfoldered()) return;
     // The person asked for it: it takes the keyboard once it connects, and
     // the terminal shown until then does not, should it connect meanwhile.
     terminalKeyboard.starting();
-    const connection = app.state.connection!.id;
     const shown = folder();
     setCreating(true);
     try {
@@ -219,8 +221,8 @@ export function TerminalPanel() {
     off();
   });
   async function remove(tab: PtyInfo) {
-    if (closing().includes(tab.id)) return;
-    const connection = app.state.connection!.id;
+    const connection = app.state.connection?.id;
+    if (!connection || closing().includes(tab.id)) return;
     setClosing((ids) => [...ids, tab.id]);
     try {
       await window.haarness.api(connection, "deletePty", [tab.id]);
@@ -250,6 +252,14 @@ export function TerminalPanel() {
       keep: () => panel.querySelector<HTMLElement>(".xterm-helper-textarea")?.focus(),
     }),
   );
+  async function rename(tab: PtyInfo) {
+    const connection = app.state.connection?.id;
+    const value = await ask(t("Rename terminal"), [{ name: "title", label: t("Title"), value: tab.title }]);
+    // Asked about a terminal of a project that is no longer the open one.
+    if (!value || !connection || connection !== app.state.connection?.id) return;
+    await app.api("updatePty", tab.id, { title: value.title });
+    await refresh();
+  }
   app.registerSearch("terminal", () => [
     {
       key: "terminal-new",
@@ -267,65 +277,48 @@ export function TerminalPanel() {
       detail: folder() ?? app.state.connection?.workspace,
       action: () => pick(tab.id),
     })),
-    ...(tabs().find((tab) => tab.id === selected())
-      ? [
-          {
-            key: "terminal-close",
-            group: "Terminal actions",
-            name: t("Close terminal"),
-            icon: "close" as const,
-            detail: tabs().find((tab) => tab.id === selected())!.title,
-            action: () => remove(tabs().find((tab) => tab.id === selected())!),
-          },
-        ]
-      : []),
+    ...tabs()
+      .filter((tab) => tab.id === selected())
+      .map((tab) => ({
+        key: "terminal-close",
+        group: "Terminal actions",
+        name: t("Close terminal"),
+        icon: "close" as const,
+        detail: tab.title,
+        action: () => remove(tab),
+      })),
   ]);
   return (
     <section class="terminal-panel" data-cycle-panel="terminal" ref={panel}>
       <div class="terminal-tabs">
-        <For each={order.ordered()}>
-          {(id) => {
-            const tab = () => tabs().find((item) => item.id === id)!;
-            return (
-              <div
-                classList={{ active: id === selected() }}
-                {...order.dropProps(
-                  id,
-                  t("terminal {name}", { name: tab().title }),
-                  "x",
-                )}
+        <KeyedRows keys={order.ordered()} find={(id) => tabs().find((item) => item.id === id)}>
+          {(tab, id) => (
+            <div
+              classList={{ active: id === selected() }}
+              {...order.dropProps(
+                id,
+                t("terminal {name}", { name: tab().title }),
+                "x",
+              )}
+            >
+              <button
+                data-cycle-tab={id}
+                aria-current={id === selected() ? "true" : undefined}
+                onClick={() => pick(id)}
+                onDblClick={() => app.run(() => rename(tab()))}
               >
-                <button
-                  data-cycle-tab={id}
-                  aria-current={id === selected() ? "true" : undefined}
-                  onClick={() => pick(id)}
-                  onDblClick={() =>
-                    app.run(async () => {
-                      const value = await ask(t("Rename terminal"), [
-                        { name: "title", label: t("Title"), value: tab().title },
-                      ]);
-                      if (value) {
-                        await app.api("updatePty", id, {
-                          title: value.title,
-                        });
-                        await refresh();
-                      }
-                    })
-                  }
-                >
-                  {tab().title}
-                  {tab().status === "exited" ? ` · ${t("exited")}` : ""}
-                </button>
-                <Button
-                  icon="close"
-                  label={t("Close terminal {name}", { name: tab().title })}
-                  disabled={closing().includes(id)}
-                  onClick={() => app.run(() => remove(tab()))}
-                />
-              </div>
-            );
-          }}
-        </For>
+                {tab().title}
+                {tab().status === "exited" ? ` · ${t("exited")}` : ""}
+              </button>
+              <Button
+                icon="close"
+                label={t("Close terminal {name}", { name: tab().title })}
+                disabled={closing().includes(id)}
+                onClick={() => app.run(() => remove(tab()))}
+              />
+            </div>
+          )}
+        </KeyedRows>
         <Button
           icon="plus"
           label={t("New terminal")}
@@ -403,7 +396,8 @@ function TerminalView(props: { id: string; onGone: () => void; onNew: () => void
   let unsubscribe = () => {};
   let disposed = false;
   onMount(() => {
-    const connection = app.state.connection!.id;
+    const connection = app.state.connection?.id;
+    if (!connection) return;
     terminal = new Terminal(
       terminalOptions(app.state.preferences.terminalFontSize, app.state.preferences.terminalScreenReader),
     );
@@ -566,7 +560,7 @@ function TerminalView(props: { id: string; onGone: () => void; onNew: () => void
     // The PTY learns every size xterm takes: a panel resize, and a font size
     // change, which refits without the panel changing size. A push waits for
     // the size to settle and is skipped when the PTY already has that size.
-    const sizes = sizePusher((size) => app.api("updatePty", props.id, size));
+    const sizes = sizePusher((size) => window.haarness.api(connection, "updatePty", [props.id, size]));
     const sized = terminal.onResize(({ cols, rows }) => sizes.schedule({ cols, rows }));
     // A new or reattached PTY may have any size; give it this view's.
     sizes.schedule({ cols: terminal.cols, rows: terminal.rows });
@@ -612,13 +606,14 @@ function TerminalView(props: { id: string; onGone: () => void; onNew: () => void
         loop.reset();
         // Once xterm has drawn the replay, open where the view was
         // scrolled to before, if that line still holds the same text.
-        if (place !== undefined && !restoring) {
+        const from = replayStart;
+        if (place !== undefined && from !== undefined && !restoring) {
           restoring = true;
           const end = data.end;
           terminal.write(new Uint8Array(), () => {
             if (disposed) return;
             const line = restoredLine(place, {
-              start: replayStart!,
+              start: from,
               end,
               cols: terminal.cols,
               rows: terminal.rows,

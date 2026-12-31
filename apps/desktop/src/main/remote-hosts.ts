@@ -214,9 +214,10 @@ export async function connectHost(
   let workspace = input.workspace;
   let project = input.project;
   let checkout = input.checkout;
-  if (input.path || !project) {
-    const opened = input.path
-      ? await hostGateway(relay, input.host, say, (client) => client.hostOpen({ path: input.path! }))
+  const asked = input.path;
+  if (asked || !project) {
+    const opened = asked
+      ? await hostGateway(relay, input.host, say, (client) => client.hostOpen({ path: asked }))
       : undefined;
     // The catalog names the project a folder belongs to; a project opens
     // without that when the catalog cannot be read.

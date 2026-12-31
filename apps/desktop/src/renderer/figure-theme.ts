@@ -86,7 +86,7 @@ export function figureTheme(): FigureTheme {
       attributeFilter: ["style", "data-theme", "data-palette"],
     });
   }
-  return theme()!;
+  return theme() ?? current();
 }
 
 /** A diagram's colours, from the window's. */

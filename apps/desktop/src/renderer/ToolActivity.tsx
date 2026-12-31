@@ -145,12 +145,13 @@ export function ToolActivity(props: {
   const shell = () => toolName(props.name) === "bash" && (!props.nested || !!props.call);
   const ref = createMemo(() => commandRef(props.result?.metadata));
   const info = createMemo(() => {
+    const named = ref()?.id;
     const found = props.command
       ? (store.state.shellCommands[props.command.id] ?? props.command)
       : !shell() || !offered()
         ? undefined
-        : ref()
-          ? store.state.shellCommands[ref()!.id]
+        : named
+          ? store.state.shellCommands[named]
           : props.call
             ? commandForCall(Object.values(store.state.shellCommands), props.call)
             : undefined;
@@ -201,7 +202,10 @@ export function ToolActivity(props: {
    * runtime's note to the model, and the row follows the command instead. */
   const background = () => !!command()?.background;
   const commandLive = () => liveCommand(command()?.state);
-  const commandWord = createMemo(() => (background() ? commandStatus(command()!) : undefined));
+  const commandWord = createMemo(() => {
+    const value = command();
+    return value?.background ? commandStatus(value) : undefined;
+  });
   const status = () =>
     background()
       ? commandLive()
@@ -259,7 +263,7 @@ export function ToolActivity(props: {
   const exit = () =>
     background()
       ? commandWord()?.key === "exit {code}"
-        ? command()!.exitCode
+        ? command()?.exitCode
         : undefined
       : exitStatus(props.name, props.result);
   /** How the command in the background stands, after its badge: how long it
@@ -269,7 +273,7 @@ export function ToolActivity(props: {
     const word = commandWord();
     if (!word || word.key === "exit {code}") return "";
     if (word.key === "Running")
-      return ranFor(elapsed(command()!.startedAt, now()) ?? 0, language());
+      return ranFor(elapsed(command()?.startedAt, now()) ?? 0, language());
     return t(word.key);
   };
   /** Moved by itself after running long: the badge says when. */
@@ -446,9 +450,9 @@ export function ToolActivity(props: {
           <button
             type="button"
             class="icon-button tool-stop"
-            aria-label={`${stoppable()!.state === "stopping" ? t("Stopping…") : t("Stop this command")}: ${target()}`}
-            title={stoppable()!.state === "stopping" ? t("Stopping…") : t("Stop this command")}
-            disabled={stoppable()!.state === "stopping" || busy() === "stop"}
+            aria-label={`${stoppable()?.state === "stopping" ? t("Stopping…") : t("Stop this command")}: ${target()}`}
+            title={stoppable()?.state === "stopping" ? t("Stopping…") : t("Stop this command")}
+            disabled={stoppable()?.state === "stopping" || busy() === "stop"}
             onClick={() => void store.run(stop)}
           >
             <Icon name="stop" size="xs" filled />
@@ -657,7 +661,7 @@ export function ToolActivity(props: {
                   <Show
                     when={
                       output() &&
-                      (props.result?.is_error || !routineEditOutput(output()!))
+                      (props.result?.is_error || !routineEditOutput(output() ?? ""))
                     }
                   >
                     <div class="tool-console">
@@ -725,7 +729,7 @@ export function ToolActivity(props: {
           <Icon name="eye-off" size="sm" />
           <span>
             {t("Interactive apps are off for {server}. Its tools show as text.", {
-              server: payload()!.server,
+              server: payload()?.server ?? "",
             })}
           </span>
           <button class="mcp-app-action" onClick={() => apps(true)}>

@@ -128,3 +128,7 @@ export function findConversationMessages(
     ];
   });
 }
+
+/** Whether a chat is the person's to undo, redo and compact: an agent's is
+ * its parent's. A server may leave the mark out of one that is no agent's. */
+export const ownChat = (thread: Pick<Thread, "isSubagent"> | undefined) => !!thread && !thread.isSubagent;

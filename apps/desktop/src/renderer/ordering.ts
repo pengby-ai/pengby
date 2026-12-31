@@ -32,6 +32,13 @@ export function orderedIds(
     : [...existing, ...added];
 }
 
+/** The items `ids` name, in that order. An id whose item has gone meanwhile
+ * is passed over. */
+export function inOrder<T extends { id: string }>(ids: readonly string[], items: readonly T[]): T[] {
+  const known = new Map(items.map((item) => [item.id, item]));
+  return ids.flatMap((id) => known.get(id) ?? []);
+}
+
 // Only visible slots move: filtered/archived/temporarily closed entries retain
 // their place and return there when shown again.
 export function moveInOrder(

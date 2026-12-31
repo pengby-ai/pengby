@@ -261,8 +261,8 @@ export function createBrowserHost(
       restore,
       popupOptions,
       publish: (error) => {
-        if (e.pages.has(id)) {
-          const tab = e.pages.get(id)!.state();
+        const tab = e.pages.get(id)?.state();
+        if (tab) {
           if (!tab.loading && tab.url && tab.url !== lastVisited) {
             lastVisited = tab.url;
             recordBrowserVisit(e.connection, e.thread, tab.url, tab.title);

@@ -33,9 +33,10 @@ export function ConversationContext() {
   const app = useApp();
   const thread = () =>
     app.state.threads.find((item) => item.id === app.state.selected);
-  const context = createMemo(() =>
-    thread() ? contextUsage(app.state.items, thread()!) : undefined,
-  );
+  const context = createMemo(() => {
+    const chat = thread();
+    return chat && contextUsage(app.state.items, chat);
+  });
   const [totals, setTotals] = createSignal<UsageResponse>();
   const [lastTurn, setLastTurn] = createSignal<Turn | null>(null);
   const [loading, setLoading] = createSignal(false);
@@ -91,14 +92,16 @@ export function ConversationContext() {
     generation++;
   });
   const engine = () => app.engineForThread(thread());
-  const model = () =>
-    engineId(thread())
-      ? engine()?.models?.find(
-          (model) => model.id === (thread()!.model === ENGINE_CHOICE ? engine()!.defaultModel : thread()!.model),
-        )
-      : app.state.providers
-          .find((provider) => provider.id === thread()?.provider)
-          ?.models.find((model) => model.id === thread()?.model);
+  const model = () => {
+    const chat = thread();
+    if (!engineId(chat))
+      return app.state.providers
+        .find((provider) => provider.id === chat?.provider)
+        ?.models.find((model) => model.id === chat?.model);
+    const here = engine();
+    const id = chat?.model === ENGINE_CHOICE ? here?.defaultModel : chat?.model;
+    return here?.models?.find((model) => model.id === id);
+  };
   /** An external engine and its model, by name, or the engine alone while it
    * picks the model itself. */
   const engineModel = (id: string, model: string) => {
@@ -110,10 +113,22 @@ export function ConversationContext() {
       .filter(Boolean)
       .join(" · ");
   };
+  const turnModel = (turn: Turn | null) =>
+    !turn
+      ? t("Request model not available")
+      : turn.engine?.type === "external"
+        ? engineModel(turn.provider, turn.model)
+        : modelName(turn.provider, turn.model, app.state.providers);
   /** Read from the chat itself: the server's sum counts what a subscription
    * covers as if it were paid for. */
   const billed = createMemo(() => billedUsage(app.state.items));
   const cost = () => (billed().subscription ? billed().cost : (totals()?.costUsd ?? undefined));
+  const costText = (value: number | undefined) =>
+    value !== undefined
+      ? costNumber(value, language())
+      : billed().subscription && !billed().metered
+        ? t("Included in your plan")
+        : t("Not available");
   const limit = () => model()?.contextWindow;
   /** The server's context number, measured as compaction measures it; shown
    * only when the model states its window. */
@@ -123,8 +138,10 @@ export function ConversationContext() {
       ? { ...context, window: context.window, percent: (context.tokens / context.window) * 100 }
       : undefined;
   };
-  const percent = () =>
-    limit() && context() ? (context()!.total / limit()!) * 100 : null;
+  const percent = () => {
+    const [most, used] = [limit(), context()?.total];
+    return most && used !== undefined ? (used / most) * 100 : null;
+  };
   const latest = () => {
     const data = context()?.latest?.data;
     return data?.type === "usage" ? data : undefined;
@@ -154,19 +171,19 @@ export function ConversationContext() {
           <p>{t("Select a chat to inspect its context and usage.")}</p>
         }
       >
-        <p class="context-title">{chatTitle(thread()!.title)}</p>
+        <p class="context-title">{chatTitle(thread()?.title)}</p>
         <Show
           when={engineId(thread())}
           fallback={
-            <ProviderLabel provider={thread()!.provider}>
-              {modelName(thread()!.provider, thread()!.model, app.state.providers)}
+            <ProviderLabel provider={thread()?.provider ?? ""}>
+              {modelName(thread()?.provider, thread()?.model, app.state.providers)}
             </ProviderLabel>
           }
         >
           {(id) => (
             <span class="provider-label">
               <EngineMark name={engine()?.name ?? id()} size="sm" />
-              <span>{engineModel(id(), thread()!.model)}</span>
+              <span>{engineModel(id(), thread()?.model ?? ENGINE_CHOICE)}</span>
             </span>
           )}
         </Show>
@@ -215,10 +232,10 @@ export function ConversationContext() {
             <progress
               aria-label={t("Estimated text share of context limit")}
               max="100"
-              value={Math.min(100, percent()!)}
+              value={Math.min(100, percent() ?? 0)}
             />
             <small>
-              {t("{percent}% of the model limit, before overhead", { percent: percentNumber(percent()!, language()) })}
+              {t("{percent}% of the model limit, before overhead", { percent: percentNumber(percent() ?? 0, language()) })}
             </small>
           </Show>
           <p class="context-note">
@@ -231,7 +248,7 @@ export function ConversationContext() {
           </Show>
           <Show when={context()?.attachments}>
             <p class="context-note">
-              {t("{count} media attachments are not included in this estimate.", { count: context()!.attachments })}
+              {t("{count} media attachments are not included in this estimate.", { count: context()?.attachments ?? 0 })}
             </p>
           </Show>
           <dl class="context-breakdown">
@@ -281,11 +298,7 @@ export function ConversationContext() {
             }
           >
             <p class="context-note">
-              {!lastTurn()
-                ? t("Request model not available")
-                : lastTurn()!.engine?.type === "external"
-                  ? engineModel(lastTurn()!.provider, lastTurn()!.model)
-                  : modelName(lastTurn()!.provider, lastTurn()!.model, app.state.providers)}
+              {turnModel(lastTurn())}
             </p>
             <dl class="context-stats">
               <div>
@@ -365,11 +378,7 @@ export function ConversationContext() {
               <div>
                 <dt>{t("Known cost")}</dt>
                 <dd data-testid="known-cost">
-                  {cost() !== undefined
-                    ? costNumber(cost()!, language())
-                    : billed().subscription && !billed().metered
-                      ? t("Included in your plan")
-                      : t("Not available")}
+                  {costText(cost())}
                 </dd>
               </div>
               <Show when={billed().subscription}>

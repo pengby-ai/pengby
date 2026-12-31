@@ -65,7 +65,7 @@ export function EngineLimitBanner(props: {
           <Icon name="clock" size="sm" />
           <p dir="auto">
             {value().message}
-            <Show when={value().resetAt && resetTime(value().resetAt!, now())}>
+            <Show when={resetTime(value().resetAt ?? "", now())}>
               {(time) => <span class="engine-limit-reset"> {t("Resets {date}", { date: time() })}</span>}
             </Show>
           </p>

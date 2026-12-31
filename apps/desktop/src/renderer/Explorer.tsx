@@ -14,7 +14,8 @@ import { InlineComment } from "./InlineComment";
 import { sourceBlocks, type SourceRange } from "./markdown-source";
 import { previewLines } from "./preview-selection";
 import { registerCyclePanel } from "./tab-cycle";
-import { MenuButton } from "./MenuButton";
+import { MenuButton, type MenuAction } from "./MenuButton";
+import { Kept } from "./keyed-rows";
 import { openInItem, readExternalApps } from "./external-apps";
 import { revealLabel } from "./FolderPicker";
 /** `changed` is the file on disk when it moved on under unsaved edits. */
@@ -23,6 +24,7 @@ type CommentTarget = { path: string; from: number; to: number; content: string; 
 type OpenFile = FileContent & { editor: EditorSession; mode?: "preview" | "code"; pin?: string; changed?: FileContent };
 const emptyHash =
   "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+const baseName = (path: string) => path.split("/").pop() ?? path;
 export function Explorer() {
   const app = useApp();
   const [version, setVersion] = createSignal(0),
@@ -54,10 +56,24 @@ export function Explorer() {
   /** A file or folder of this computer opens in another app from its
    * right-click menu. */
   const openMenu = (event: MouseEvent, path: string) => {
-    if (app.state.connection?.remote) return;
+    const connection = app.state.connection;
+    if (!connection || connection.remote) return;
     event.preventDefault();
-    void app.run(() => window.haarness.openInMenu(app.state.connection!.id, onDisk(path)));
+    void app.run(() => window.haarness.openInMenu(connection.id, onDisk(path)));
   };
+  /** The apps of this computer a file opens in, and where it is kept. */
+  const openInItems = (connection: string | undefined, path: string): MenuAction[] =>
+    connection
+      ? (openInItem({
+          connection,
+          path,
+          run: (task) => void app.run(task),
+          reveal: {
+            label: revealLabel(app.state.platform),
+            run: () => void app.run(() => window.haarness.reveal(connection, path)),
+          },
+        }).submenu ?? [])
+      : [];
   /** A path as the server names it for previews: from the chat home. */
   const forPreview = (path: string) => {
     const folder = app.chatDirectory();
@@ -410,7 +426,7 @@ export function Explorer() {
       id,
       version ? { path: forPreview(path), version } : { path, ...scope(), ...(folder ? { folder } : {}) },
     );
-    if (saved) app.notify(t("Saved a copy of {name}", { name: path.split("/").pop()! }));
+    if (saved) app.notify(t("Saved a copy of {name}", { name: baseName(path) }));
   }
   /** The bar asking whether to reload a file that changed on disk. */
   let changedBar: HTMLDivElement | undefined;
@@ -428,7 +444,7 @@ export function Explorer() {
   function backToEditor() {
     const bar = changedBar;
     const preview = bar?.closest(".file-preview");
-    if (!preview || !bar!.contains(document.activeElement)) return;
+    if (!preview || !bar?.contains(document.activeElement)) return;
     setTimeout(() => preview.querySelector<HTMLElement>(".cm-content")?.focus());
   }
   function save(): Promise<void> {
@@ -567,43 +583,41 @@ export function Explorer() {
         icon: "file" as const,
         action: action(() => open(item.path)),
       })),
-      ...(file()
-        ? [
-            {
-              key: "file-save",
-              group: "Editor actions",
-              name: t("Save file"),
-              icon: "check" as const,
-              hint: shortcutLabel("Mod+S", app.state.platform),
-              detail: file()!.path,
-              action: action(save),
-            },
-            {
-              key: "file-rename",
-              group: "Editor actions",
-              name: t("Rename file"),
-              icon: "edit" as const,
-              detail: file()!.path,
-              action: action(rename),
-            },
-            {
-              key: "file-delete",
-              group: "Editor actions",
-              name: t("Delete file"),
-              icon: "trash" as const,
-              detail: file()!.path,
-              action: action(remove),
-            },
-            {
-              key: "file-close",
-              group: "Editor actions",
-              name: t("Close file"),
-              icon: "close" as const,
-              detail: file()!.path,
-              action: action(() => close(file()!.path)),
-            },
-          ]
-        : []),
+      ...tabs().filter((item) => item.path === selected()).flatMap(({ path }) => [
+        {
+          key: "file-save",
+          group: "Editor actions",
+          name: t("Save file"),
+          icon: "check" as const,
+          hint: shortcutLabel("Mod+S", app.state.platform),
+          detail: path,
+          action: action(save),
+        },
+        {
+          key: "file-rename",
+          group: "Editor actions",
+          name: t("Rename file"),
+          icon: "edit" as const,
+          detail: path,
+          action: action(rename),
+        },
+        {
+          key: "file-delete",
+          group: "Editor actions",
+          name: t("Delete file"),
+          icon: "trash" as const,
+          detail: path,
+          action: action(remove),
+        },
+        {
+          key: "file-close",
+          group: "Editor actions",
+          name: t("Close file"),
+          icon: "close" as const,
+          detail: path,
+          action: action(() => close(path)),
+        },
+      ]),
     ];
   });
   async function close(path: string) {
@@ -824,11 +838,11 @@ export function Explorer() {
                 )}
               </For>
               </div>
-              <Show when={file()}>
+              <Kept when={file()}>{(file) => (
                 <div class="file-actions">
-                  <Show when={Preview.kind(file()!.path) && Preview.kind(file()!.path) !== "image"}>
-                    <button aria-pressed={file()?.mode !== "code"} onClick={() => setTabs((items) => items.map((item) => item.path === selected() ? { ...item, mode: "preview" } : item))}>{t("Preview")}</button>
-                    <button aria-pressed={file()?.mode === "code"} onClick={() => setTabs((items) => items.map((item) => item.path === selected() ? { ...item, mode: "code" } : item))}>{t("Code")}</button>
+                  <Show when={Preview.kind(file().path) && Preview.kind(file().path) !== "image"}>
+                    <button aria-pressed={file().mode !== "code"} onClick={() => setTabs((items) => items.map((item) => item.path === selected() ? { ...item, mode: "preview" } : item))}>{t("Preview")}</button>
+                    <button aria-pressed={file().mode === "code"} onClick={() => setTabs((items) => items.map((item) => item.path === selected() ? { ...item, mode: "code" } : item))}>{t("Code")}</button>
                   </Show>
 
                   <Button
@@ -851,16 +865,16 @@ export function Explorer() {
                       keepSelection
                       onClick={() => {
                         const lines = previewSelection();
-                        const path = file()!.path;
+                        const path = file().path;
                         if (lines) setComment({ path, ...lines, content: fileText(), unsaved: dirty(path), text: "" });
                       }}
                     />
                   </Show>
                   <Button
                     icon="download"
-                    label={t("Save a copy of {name}", { name: file()!.path.split("/").pop()! })}
-                    hint={dirty(file()!.path) ? t("without your unsaved edits") : undefined}
-                    onClick={() => app.run(() => download(file()!.path, file()!.pin))}
+                    label={t("Save a copy of {name}", { name: baseName(file().path) })}
+                    hint={dirty(file().path) ? t("without your unsaved edits") : undefined}
+                    onClick={() => app.run(() => download(file().path, file().pin))}
                   />
                   <Button
                     icon="edit"
@@ -877,31 +891,18 @@ export function Explorer() {
                       icon="external"
                       label={t("Open in…")}
                       onOpen={readExternalApps}
-                      items={
-                        openInItem({
-                          connection: app.state.connection!.id,
-                          path: onDisk(file()!.path),
-                          run: (task) => void app.run(task),
-                          reveal: {
-                            label: revealLabel(app.state.platform),
-                            run: () =>
-                              void app.run(() =>
-                                window.haarness.reveal(app.state.connection!.id, onDisk(file()!.path)),
-                              ),
-                          },
-                        }).submenu!
-                      }
+                      items={openInItems(app.state.connection?.id, onDisk(file().path))}
                     />
                   </Show>
                   <button
-                    disabled={!dirty(file()!.path)}
+                    disabled={!dirty(file().path)}
                     class="primary save-file"
                     onClick={() => app.run(save)}
                   >
                     {t("Save")}
                   </button>
                 </div>
-              </Show>
+              )}</Kept>
             </div>
           </Show>
           <Show
@@ -990,9 +991,10 @@ export function Explorer() {
                     value={edits()[value().path] ?? value().content}
                     readonly={!!value().pin}
                     wrap={app.state.preferences.editorWrap}
-                    onChange={(text) =>
-                      setEdits((items) => ({ ...items, [value().path]: text }))
-                    }
+                    onChange={(text) => {
+                      const path = file()?.path;
+                      if (path) setEdits((items) => ({ ...items, [path]: text }));
+                    }}
                     onSave={() => app.run(save)}
                     onSelection={setSelection}
                     onAddContext={() => void app.run(attachContext)}
@@ -1047,9 +1049,11 @@ function Tree(props: {
   createEffect(() => {
     props.version;
     const id = ++generation;
+    const connection = app.state.connection?.id;
+    if (!connection) return;
     void window.haarness
       .files<{ entries: FileEntry[]; truncated: boolean }>(
-        app.state.connection!.id,
+        connection,
         "list",
         { path: props.path, hidden: props.hidden, ...app.fileScope() },
       )
@@ -1080,7 +1084,7 @@ function Tree(props: {
 /** Saves a file from its row. It shows with the pointer or the keyboard on
  * the row, and is no stop of its own for Tab: the open file has Download too. */
 function DownloadFile(props: { path: string; download: (path: string) => void }) {
-  const label = () => t("Save a copy of {name}", { name: props.path.split("/").pop()! });
+  const label = () => t("Save a copy of {name}", { name: baseName(props.path) });
   return (
     <button
       type="button"

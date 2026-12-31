@@ -111,9 +111,11 @@ export function ScreenshotPicker(props: {
         <div>
           <h2>{t("Screenshots")}</h2>
           <Show when={listing()}>
-            <p class="muted screenshot-folder-name" title={listing()!.folder}>
-              {listing()!.folder}
-            </p>
+            {(listing) => (
+              <p class="muted screenshot-folder-name" title={listing().folder}>
+                {listing().folder}
+              </p>
+            )}
           </Show>
         </div>
         <Button icon="close" label={t("Close dialog")} onClick={() => close()} />
@@ -127,12 +129,12 @@ export function ScreenshotPicker(props: {
         <Match when={needsFolder()}>
           <p class="screenshot-empty">{t("Choose the folder your screenshots are saved in.")}</p>
         </Match>
-        <Match when={listing() && !listing()!.items.length}>
+        <Match when={listing()?.items.length === 0}>
           <p class="muted screenshot-empty">{t("No screenshots in this folder yet.")}</p>
         </Match>
         <Match when={listing()}>
           <div class="screenshot-grid" ref={grid} role="group" aria-label={t("Screenshots")} onKeyDown={move}>
-            <For each={listing()!.items}>
+            <For each={listing()?.items}>
               {(item, index) => {
                 const order = () => selected().indexOf(index()) + 1;
                 const ago = relativeTime(item.modified, now, language());

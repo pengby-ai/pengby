@@ -181,9 +181,9 @@ export function UniversalSearch(props: {
           path,
         icon: "file",
         action: () => {
-          if (app.state.connection?.id !== connection) return;
+          if (!connection || app.state.connection?.id !== connection) return;
           app.set("fileRequest", {
-            connection: connection!,
+            connection,
             path,
             sequence: Date.now(),
           });
@@ -243,8 +243,8 @@ export function UniversalSearch(props: {
     );
   });
   const indexing = () =>
-    [...app.projects(), ...(app.chatHomeGroup() ? [app.chatHomeGroup()!] : [])]
-      .flatMap((project) => project.locations)
+    [...app.projects(), app.chatHomeGroup()]
+      .flatMap((project) => project?.locations ?? [])
       .some(
         (location) =>
           location.checkout?.exists !== false &&
@@ -256,7 +256,7 @@ export function UniversalSearch(props: {
       app.projects().find((item) => item.id === props.archived?.project) ??
       (app.chatHomeGroup()?.id === props.archived?.project ? app.chatHomeGroup() : undefined);
     const location = project?.locations.find((item) => item.id === props.archived?.location);
-    return (project?.label ?? "") + (isWorktree(location) ? " · " + t(locationName(location!)) : "");
+    return (project?.label ?? "") + (isWorktree(location) ? " · " + t(locationName(location)) : "");
   };
   /** With Command (Control elsewhere) held, a chat opens in a tab that stays. */
   const keeps = (event: MouseEvent | KeyboardEvent) =>

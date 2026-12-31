@@ -58,9 +58,7 @@ export function triggerForm(trigger?: Trigger) {
   };
   if (!trigger) return form;
   if (trigger.type === "interval") {
-    const unit = [86400, 3600, 60, 1].find(
-      (value) => trigger.seconds % value === 0,
-    )!;
+    const unit = [86400, 3600, 60].find((value) => trigger.seconds % value === 0) ?? 1;
     return {
       ...form,
       frequency: "interval" as const,
@@ -119,20 +117,20 @@ export function triggerArgs(
     `${minute} ${hour} * * ${form.frequency === "daily" ? "*" : form.frequency === "weekdays" ? "1-5" : form.day}`,
   ];
 }
+const unitLabel = (seconds: number) => units.find((unit) => unit.value === seconds)?.label ?? "Seconds";
 export function describeSchedule(trigger: Trigger, t: (key: string) => string = (key) => key, locale = "en") {
   const form = triggerForm(trigger);
   if (locale !== "en") {
     if (form.frequency === "interval")
-      return `${t("At an interval")} · ${form.amount} ${t(units.find((unit) => unit.value === form.unit)!.label)}`;
+      return `${t("At an interval")} · ${form.amount} ${t(unitLabel(form.unit))}`;
     if (form.frequency === "once")
       return `${t("Once")} · ${new Date((trigger as { at: string }).at).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}`;
     if (form.frequency === "cron") return `${t("Custom cron")} · ${form.cron}`;
     return `${form.frequency === "daily" ? t("Every day") : form.frequency === "weekdays" ? t("Weekdays") : t("Weekly") + " · " + t(weekdays[form.day])} · ${form.time}`;
   }
   if (form.frequency === "interval")
-    return `Every ${form.amount} ${units
-      .find((unit) => unit.value === form.unit)!
-      .label.toLowerCase()
+    return `Every ${form.amount} ${unitLabel(form.unit)
+      .toLowerCase()
       .replace(/s$/, form.amount === 1 ? "" : "s")}`;
   if (form.frequency === "once")
     return `Once · ${new Date((trigger as { at: string }).at).toLocaleString(language(), { dateStyle: "medium", timeStyle: "short" })}`;

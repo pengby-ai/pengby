@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { chatHomeFolder, stopChatHome } from "./fixtures/chat-home";
+import { watchProgramErrors, type ProgramErrors } from "./fixtures/program-errors";
 
 // Chats without a project: on this computer a first launch is a ready chat,
 // each such chat works in a folder of its own under one chat home, and one
@@ -23,9 +24,12 @@ let temporary: string;
 let env: Record<string, string>;
 let project: string;
 let client: Pengby | undefined;
+/** What each window a test opened threw, logged or showed of its own mistakes. */
+let windows: ProgramErrors[] = [];
 
 test.beforeEach(async () => {
   test.setTimeout(300000);
+  windows = [];
   temporary = await realpath(await mkdtemp(join(tmpdir(), "haarness-this-computer-")));
   project = join(temporary, "pocket-project");
   await mkdir(project);
@@ -57,11 +61,13 @@ test.afterEach(async () => {
   } catch {}
   stopChatHome(binary, env);
   await rm(temporary, { recursive: true, force: true });
+  expect(windows.flatMap((window) => window.seen)).toEqual([]);
 });
 
 async function launch() {
   app = await electron.launch({ args: ["."], env, timeout: 240000 });
   page = await app.firstWindow();
+  windows.push(await watchProgramErrors(page));
   // Notes whether the full-window loading mark is ever seen: it waits a
   // third of a second before it fades in, so a mark gone sooner never shows.
   await page.evaluate(() => {
@@ -746,6 +752,11 @@ test("This computer is followed from launch when work may be going on there: its
   await page.locator(".project-list .project-heading").filter({ hasText: /^pocket-project$/ }).click();
   await ready();
   await expect(page.locator(".titlebar-caption")).toHaveText("pocket-project");
+  // With that chat at work behind the project, the window tells of no
+  // mistake of its own: no banner, nothing thrown, nothing logged.
+  await expect(running()).toHaveCount(1);
+  await expect(page.locator(".error-banner")).toHaveCount(0);
+  await windows.at(-1)!.none();
   await app!.close();
   stopChatHome(binary, env);
   await expect.poll(homeDaemons).toBe(0);

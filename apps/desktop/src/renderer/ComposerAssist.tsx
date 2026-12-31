@@ -138,7 +138,7 @@ export function createComposerAssist(box: {
         event.preventDefault();
         event.stopPropagation();
         if (event.key === "Tab") replace(suggestion);
-        else setDismissed(next()!.turn);
+        else setDismissed(next()?.turn ?? "");
         return true;
       }
       if (event.key === "Escape" && plain && enhancing()) {

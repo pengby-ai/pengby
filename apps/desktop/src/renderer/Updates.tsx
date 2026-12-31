@@ -185,14 +185,15 @@ export function UpdateSettings() {
         </p>
       </Show>
       <Show when={update().checkedAt && update().status === "idle" && !update().checking}>
-        <small class="muted">{t("Last checked {time}", { time: checkedAt(update().checkedAt!) })}</small>
+        <small class="muted">{t("Last checked {time}", { time: checkedAt(update().checkedAt ?? 0) })}</small>
       </Show>
       <Show when={update().notesUrl && update().status !== "idle"}>
         <a
           href={update().notesUrl}
           onClick={(event) => {
             event.preventDefault();
-            void window.haarness.openExternal(update().notesUrl!).catch(() => {});
+            const url = update().notesUrl;
+            if (url) void window.haarness.openExternal(url).catch(() => {});
           }}
         >
           {t("Release notes")}

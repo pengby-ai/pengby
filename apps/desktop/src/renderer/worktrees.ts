@@ -107,7 +107,9 @@ export async function resetWorktree(
   project: DesktopProject,
   location: Recent,
 ) {
-  if (!location.checkout?.managed) return;
+  // Read once: the list it came from can be told anew while this waits.
+  const { checkout } = location;
+  if (!checkout?.managed) return;
   const connection = await rootConnection(app, project);
   const input = await ask(
     t("Reset worktree"),
@@ -126,7 +128,7 @@ export async function resetWorktree(
     ],
     {
       description: t("Reset “{name}”. Finish its tasks and close its running tools first.", {
-        name: location.checkout.name,
+        name: checkout.name,
       }),
       submit: t("Reset worktree"),
     },
@@ -138,7 +140,7 @@ export async function resetWorktree(
   )
     return;
   await window.haarness.api(connection.id, "resetWorkspace", [
-    location.checkout.id,
+    checkout.id,
     {
       confirm: true,
       discardChanges: input.discard.startsWith("Discard"),
@@ -157,11 +159,12 @@ export async function removeWorktree(
   project: DesktopProject,
   location: Recent,
 ) {
-  if (!location.checkout?.managed) return;
+  const { checkout } = location;
+  if (!checkout?.managed) return;
   // Before asking: a worktree the root cannot manage says so at once.
   const connection = await rootConnection(app, project);
-  const branch = location.checkout.exists
-    ? await deletableBranch(connection, location.checkout.id)
+  const branch = checkout.exists
+    ? await deletableBranch(connection, checkout.id)
     : null;
   const input = await ask(
     t("Remove worktree?"),
@@ -177,8 +180,8 @@ export async function removeWorktree(
         ]
       : [],
     {
-      description: location.checkout.exists
-        ? t("Remove “{name}”. Dirty worktrees and running tasks are protected.", { name: location.checkout.name })
+      description: checkout.exists
+        ? t("Remove “{name}”. Dirty worktrees and running tasks are protected.", { name: checkout.name })
         : t("Remove the missing checkout's registration. Chat history is retained."),
       submit: t("Remove worktree"),
       danger: true,
@@ -234,7 +237,8 @@ export async function dropWorktree(
   location: Recent,
   request: WorkspaceRemoveRequest = { confirm: true },
 ): Promise<false | "removed" | "kept" | "branch-kept"> {
-  if (!location.checkout?.managed) return false;
+  const { checkout } = location;
+  if (!checkout?.managed) return false;
   const connection = await rootConnection(app, project);
   if (
     app.state.connection?.id === location.id &&
@@ -243,8 +247,8 @@ export async function dropWorktree(
     return false;
   const response = await window.haarness.api<WorkspaceOperationResponse | undefined>(
     connection.id,
-    location.checkout.exists ? "removeWorkspace" : "cleanupWorkspace",
-    [location.checkout.id, location.checkout.exists ? request : { confirm: true }],
+    checkout.exists ? "removeWorkspace" : "cleanupWorkspace",
+    [checkout.id, checkout.exists ? request : { confirm: true }],
   );
   await window.haarness.forget(location.id);
   await app.refreshProjects();

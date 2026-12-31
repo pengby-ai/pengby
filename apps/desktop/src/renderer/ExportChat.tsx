@@ -11,9 +11,9 @@ import "./export-chat.css";
 type Format = "markdown" | "archive";
 
 /** Saves a chat as a file: to read, or to open in another Pengby. */
-export function ExportChat(props: { chat: { id: string; title: string }; close: () => void }) {
+export function ExportChat(props: { connection: string; chat: { id: string; title: string }; close: () => void }) {
   const app = useApp();
-  const connection = app.state.connection!.id;
+  const connection = props.connection;
   const [format, setFormat] = createSignal<Format>("markdown");
   const [tools, setTools] = createSignal(false);
   const [redact, setRedact] = createSignal(false);
@@ -71,7 +71,9 @@ export function ExportChat(props: { chat: { id: string; title: string }; close: 
       submit={t("Save…")}
       submitDisabled={!file()}
       save={async () => {
-        if (await window.haarness.save(name(), file()!.text)) app.notify(t("Chat exported"));
+        // Drawn again meanwhile (a choice just changed): nothing to write yet.
+        const made = file();
+        if (made && (await window.haarness.save(name(), made.text))) app.notify(t("Chat exported"));
         // Closed without a place chosen: the choices stay as they are.
         else throw new DOMException("cancelled", "AbortError");
       }}
@@ -105,7 +107,9 @@ export function ExportChat(props: { chat: { id: string; title: string }; close: 
               fallback={<span class="export-failed">{errorTextLine(errorText(archive.error))}</span>}
             >
               <span dir="auto">{name()}</span>
-              <span>{file() ? sizeText(file()!.bytes, language()) : t("Preparing…")}</span>
+              <Show when={file()} fallback={<span>{t("Preparing…")}</span>}>
+                {(made) => <span>{sizeText(made().bytes, language())}</span>}
+              </Show>
             </Show>
           </p>
           <Show when={!redact()}>

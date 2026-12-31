@@ -47,8 +47,8 @@ export const sessionKey = (connection: string, thread: string) =>
 export const isWorktree = (location?: ProjectLocation) =>
   location?.checkout?.kind === "git_worktree";
 export const locationName = (location?: Recent) =>
-  isWorktree(location)
-    ? location!.checkout!.name
+  location?.checkout && isWorktree(location)
+    ? location.checkout.name
     : location?.project && location.workspace !== location.project.root
       ? "Folder: " + location.label
       : "Project folder";

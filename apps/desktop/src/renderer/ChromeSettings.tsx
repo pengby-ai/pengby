@@ -443,13 +443,16 @@ export function ChromeSettingsSection(props: {
       <p class="muted">
         {t("Blocked sites in Agent site permissions are blocked in Chrome too.")}
       </p>
-      <Show when={setupOpen()}>
-        <ChromeSetupDialog
-          close={() => {
-            setSetupOpen(false);
-            void loadHosts();
-          }}
-        />
+      <Show when={setupOpen() && app.state.connection}>
+        {(connection) => (
+          <ChromeSetupDialog
+            connection={connection().id}
+            close={() => {
+              setSetupOpen(false);
+              void loadHosts();
+            }}
+          />
+        )}
       </Show>
     </>
   );

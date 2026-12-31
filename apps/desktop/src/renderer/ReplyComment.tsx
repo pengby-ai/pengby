@@ -476,7 +476,7 @@ export function createReplyComment(options: {
       <Strip
         spot={spot()}
         side={footer() ? "at" : "under"}
-        top={footer() ? (cramped() ? footer()!.below : footer()!.top) : spot().under}
+        top={(cramped() ? footer()?.below : footer()?.top) ?? spot().under}
         from={footer()?.from ?? spot().from}
         backward={footer()?.backward ?? spot().backward}
       >

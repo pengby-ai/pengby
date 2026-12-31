@@ -283,7 +283,7 @@ function EngineRow(props: { engine: EngineInfo }) {
         <div id={drawer()} class="engine-drawer">
           <EngineOptions engine={engine()} change={change} />
           <Show when={engine().quotas?.length}>
-            <EngineAllowances quotas={engine().quotas!} />
+            <EngineAllowances quotas={engine().quotas ?? []} />
           </Show>
           <div class="toolbar engine-actions">
             <button type="button" disabled={checking() || !engine().enabled} onClick={() => void check(true)}>

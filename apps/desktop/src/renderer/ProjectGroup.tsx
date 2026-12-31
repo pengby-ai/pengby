@@ -18,6 +18,7 @@ import { createWorktree, resetWorktree, removeWorktree } from "./worktrees";
 import { openWorktrees } from "./WorktreesDialog";
 import { useApp } from "./state";
 import { createOrdering, createOrderDropTarget } from "./Sortable";
+import { KeyedRows } from "./keyed-rows";
 import { Button, Icon, ask, confirm, type IconName } from "./ui";
 import { renameSession, SessionActions } from "./SessionActions";
 import { createFileDrop, nothingDropped } from "./file-drop";
@@ -448,14 +449,14 @@ export function ProjectRows(props: { ids: string[] }) {
     () => props.ids.filter((id) => app.state.projectMeta[id]?.pinned),
   );
   return (
-    <For each={props.ids}>
-      {(id) => (
+    <KeyedRows keys={props.ids} find={(id) => app.projects().find((item) => item.id === id)}>
+      {(project, id) => (
         <ProjectGroup
-          project={app.projects().find((item) => item.id === id)!}
+          project={project()}
           order={app.state.projectMeta[id]?.pinned ? pinnedOrder : order}
         />
       )}
-    </For>
+    </KeyedRows>
   );
 }
 
@@ -724,7 +725,7 @@ export function SessionList(props: {
     location.checkout?.exists !== false &&
     (!props.location || location.id === props.location.id) &&
     (!!props.project || !location.chatHome);
-  const rows = () =>
+  const rows = createMemo(() =>
     app
       .conversations(props.project?.id)
       .filter(
@@ -735,7 +736,8 @@ export function SessionList(props: {
         (a, b) =>
           b.thread.createdAt.localeCompare(a.thread.createdAt) ||
           a.key.localeCompare(b.key),
-      );
+      ),
+  );
   const split = createMemo(() => splitSchedules(rows()));
   const pins = createMemo(() => new Set(rows().flatMap((row) => (row.thread.pinned ? [row.key] : []))));
   /** The list Select chats belongs to: the project, or the flat list. */
@@ -778,9 +780,8 @@ export function SessionList(props: {
       id={"sessions-" + (props.location?.id ?? props.project?.id ?? "all")}
       {...order.regionProps()}
     >
-      <For each={order.ordered()}>
-        {(key) => {
-          const row = () => rows().find((item) => item.key === key)!;
+      <KeyedRows keys={order.ordered()} find={(key) => rows().find((item) => item.key === key)}>
+        {(row, key) => {
           const fileDrop = createFileDrop((files) => {
             if (!files.length) return app.notify(nothingDropped(), "blocked");
             const { location, thread } = row();
@@ -877,7 +878,7 @@ export function SessionList(props: {
                 aria-current={selected()}
                 aria-pressed={picking() ? picked() : undefined}
                 title={chatTitle(row().thread.title)}
-                {...openRow(app, () => row(), picking)}
+                {...openRow(app, row, picking)}
                 onClick={(event) => {
                   if (pick(event)) return;
                   void openChat(app, event, row());
@@ -946,7 +947,7 @@ export function SessionList(props: {
             </div>
           );
         }}
-      </For>
+      </KeyedRows>
       <ScheduledSessions rows={rows()} />
       <Show
         when={
@@ -1152,9 +1153,8 @@ function ScheduledSessions(props: { rows: Conversation[] }) {
           <small>{groups().length}</small>
         </button>
         <Show when={expanded()}>
-          <For each={groups().map((group) => group.id)}>
-            {(id) => {
-              const group = () => groups().find((group) => group.id === id)!;
+          <KeyedRows keys={groups().map((group) => group.id)} find={(id) => groups().find((group) => group.id === id)}>
+            {(group, id) => {
               return (
                 <section
                   class="schedule-group"
@@ -1173,14 +1173,13 @@ function ScheduledSessions(props: { rows: Conversation[] }) {
                   </button>
                   <Show when={open()[id]}>
                     <div class="schedule-runs">
-                      <For
-                        each={group()
+                      <KeyedRows
+                        keys={group()
                           .runs.slice(0, limits()[id] ?? 10)
                           .map((row) => row.key)}
+                        find={(key) => group().runs.find((row) => row.key === key)}
                       >
-                        {(key) => {
-                          const row = () =>
-                            group().runs.find((row) => row.key === key)!;
+                        {(row) => {
                           const fileDrop = createFileDrop((files) => {
                             if (!files.length) return app.notify(nothingDropped(), "blocked");
                             const { location, thread } = row();
@@ -1219,7 +1218,7 @@ function ScheduledSessions(props: { rows: Conversation[] }) {
                                 })}
                                 aria-current={active()}
                                 title={chatTitle(row().thread.title)}
-                                {...openRow(app, () => row(), () => false)}
+                                {...openRow(app, row, () => false)}
                                 onClick={(event) => void openChat(app, event, row())}
                               >
                                 <span
@@ -1251,7 +1250,7 @@ function ScheduledSessions(props: { rows: Conversation[] }) {
                             </div>
                           );
                         }}
-                      </For>
+                      </KeyedRows>
                       <Show when={group().runs.length > (limits()[id] ?? 10)}>
                         <button
                           class="schedule-more"
@@ -1270,7 +1269,7 @@ function ScheduledSessions(props: { rows: Conversation[] }) {
                 </section>
               );
             }}
-          </For>
+          </KeyedRows>
         </Show>
       </section>
     </Show>

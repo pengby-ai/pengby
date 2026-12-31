@@ -116,7 +116,9 @@ export function ElicitationDock(props: {
   /** A field left with a value says what is wrong with it; one still blank
    * waits for Submit. */
   const left = (index: number) => {
-    const { problem } = checkedField(fields[index]!, draft.entries[index]);
+    const field = fields[index];
+    if (!field) return;
+    const { problem } = checkedField(field, draft.entries[index]);
     if (problem && problem !== MISSING) setProblems((all) => ({ ...all, [index]: problem }));
   };
   const problemText = (index: number) => {

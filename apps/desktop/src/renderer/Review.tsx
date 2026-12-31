@@ -62,6 +62,9 @@ function requestedFile(files: FileDiff[], path: string, workspace: string) {
     files.find((file) => file.file.endsWith("/" + relative))
   );
 }
+const toTop = (element: HTMLElement | undefined) => {
+  if (element) element.scrollTop = 0;
+};
 export function Review(props: { compact?: boolean } = {}) {
   const app = useApp();
   let root!: HTMLElement;
@@ -157,7 +160,7 @@ export function Review(props: { compact?: boolean } = {}) {
         setReviewRequest(undefined);
         if (found) chooseFile(found.file);
       }
-      if (scroll()) scroll()!.scrollTop = 0;
+      toTop(scroll());
     } catch (error) {
       if (id !== generation || cancelled(error)) return;
       setProblem(errorLine(error));
@@ -226,12 +229,12 @@ export function Review(props: { compact?: boolean } = {}) {
   );
   createEffect(
     on([selected, all, filter], () => {
-      if (scroll()) scroll()!.scrollTop = 0;
+      toTop(scroll());
     }),
   );
   createEffect(
     on(filter, () => {
-      if (tree()) tree()!.scrollTop = 0;
+      toTop(tree());
       setRevealFile(undefined);
     }),
   );
@@ -257,8 +260,9 @@ export function Review(props: { compact?: boolean } = {}) {
   function start(key: string, extend?: DiffLine[]) {
     if (!draftsReady()) return;
     const open = active();
-    if (extend && open && !reviewThread(scope(), open)) {
-      const range = rangeTo(extend, targetOf(open), readAnchor(key)!);
+    const at = readAnchor(key);
+    if (extend && open && at && !reviewThread(scope(), open)) {
+      const range = rangeTo(extend, targetOf(open), at);
       const next = anchorKey(range);
       if (range.from < range.line && !reviewThread(scope(), next)) {
         const text = drafts()[open]?.text || drafts()[next]?.text || "";
@@ -344,9 +348,9 @@ export function Review(props: { compact?: boolean } = {}) {
     const owner = scope();
     const revision = draftGeneration;
     const anchorKey = anchor(file, row, side);
-    const about = targetOf(anchorKey)!;
+    const about = targetOf(anchorKey);
     const saved = drafts()[anchorKey];
-    if (!saved || saved.text.trim() !== value) throw new Error("Review comment changed; try again");
+    if (!about || !saved || saved.text.trim() !== value) throw new Error("Review comment changed; try again");
     const connection = app.state.connection?.id;
     if (!connection) throw new Error("Open project first");
     const target = saved.target ?? { connection, thread: app.state.selected || (await app.create()).id };
@@ -385,7 +389,14 @@ export function Review(props: { compact?: boolean } = {}) {
     const key = () =>
       props.row ? anchor(props.file, props.row, props.side) : "";
     const thread = () => (props.row ? reviewThread(scope(), key()) : undefined);
-    const label = () => titleOf(targetOf(key())!);
+    const label = () => {
+      const target = targetOf(key());
+      return target ? titleOf(target) : "";
+    };
+    const say = async (value: string) => {
+      const { file, row, side } = props;
+      if (row) await comment(file, row, side, value);
+    };
     const keys = (shortcut: string) => shortcutText(shortcut, app.state.platform);
     return (
       <Show when={props.row && (thread() || active() === key())}>
@@ -401,7 +412,7 @@ export function Review(props: { compact?: boolean } = {}) {
                 onInput={(value) => void app.run(() => saveDraft(key(), value))}
                 onCancel={() => close(key())}
                 onSubmit={async (value) => {
-                  await app.run(() => comment(props.file, props.row!, props.side, value));
+                  await app.run(() => say(value));
                 }}
                 ask={
                   canAsk()
@@ -417,8 +428,7 @@ export function Review(props: { compact?: boolean } = {}) {
               />
             }
           >
-            <Thread anchor={key()} rows={props.rows} text={props.row!.text}
-              onComment={(value) => comment(props.file, props.row!, props.side, value)} />
+            <Thread anchor={key()} rows={props.rows} text={props.row?.text} onComment={say} />
           </Show>
         </div>
       </Show>
@@ -444,7 +454,7 @@ export function Review(props: { compact?: boolean } = {}) {
             onDraft={(value) => void app.run(() => saveDraft(props.anchor, value))}
             onAsk={(question) => void app.run(() => ask(props.rows, props.anchor, question))}
             onAddComment={
-              props.onComment && (async (value) => void (await app.run(() => props.onComment!(value))))
+              props.onComment && (async (value) => void (await app.run(async () => props.onComment?.(value))))
             }
             onAddAnswer={(turn) => addAnswer(props.anchor, turn)}
             onClose={() => dismiss(props.anchor)}
@@ -463,9 +473,10 @@ export function Review(props: { compact?: boolean } = {}) {
       () => props.metadata.file,
       (path) => props.cache.load(path),
     );
-    const parsed = createMemo(() =>
-      !data.error && data() ? lines(data()!) : [],
-    );
+    const parsed = createMemo(() => {
+      const patch = data.error ? undefined : data();
+      return patch ? lines(patch) : [];
+    });
     const paired = createMemo(() => split(parsed()));
     const shows = (at: ReviewTarget | undefined) => at?.file === props.metadata.file;
     /** The ranges of lines this file's open cards are about. */
@@ -1082,7 +1093,7 @@ function DiffCell(props: {
       </span>
       <code>
         <Show when={words()} fallback={props.row?.text ?? " "}>
-          <For each={words()!}>
+          <For each={words()}>
             {(word) => (
               <span classList={{ "word-change": word.added || word.removed }}>
                 {word.value}

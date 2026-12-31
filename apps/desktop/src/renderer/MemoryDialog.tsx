@@ -28,8 +28,7 @@ interface Status {
   memories: Memory[];
 }
 type Scope = "project" | "user";
-export function MemoryDialog(props: { close: () => void }) {
-  const app = useApp();
+export function MemoryDialog(props: { connection: Connection; close: () => void }) {
   const [busy, setBusy] = createSignal(false);
   return (
     <FormDialog
@@ -39,7 +38,7 @@ export function MemoryDialog(props: { close: () => void }) {
       close={props.close}
       save={async () => {}}
     >
-      {() => <MemoryPanel connection={app.state.connection!} pending={setBusy} />}
+      {() => <MemoryPanel connection={props.connection} pending={setBusy} />}
     </FormDialog>
   );
 }
@@ -62,6 +61,7 @@ export function MemoryPanel(props: { connection: Connection; pending?: (busy: bo
     [notice, setNotice] = createSignal("");
   createEffect(() => props.pending?.(busy()));
   const mine = () => scope() === "user";
+  const memories = () => state()?.memories ?? [];
   const [editor, setEditor] = createSignal<{ item?: Memory }>();
   function accept(value: Status) {
     setState(value);
@@ -179,6 +179,8 @@ export function MemoryPanel(props: { connection: Connection; pending?: (busy: bo
                   disabled={busy()}
                   onClick={() =>
                     void run(async () => {
+                      const revision = state()?.revision;
+                      if (revision === undefined) return;
                       const indexLimit = Number(limit());
                       if (
                         !Number.isInteger(indexLimit) ||
@@ -191,7 +193,7 @@ export function MemoryPanel(props: { connection: Connection; pending?: (busy: bo
                       accept(
                         await request<Status>({
                           action: "configure",
-                          revision: state()!.revision,
+                          revision,
                           config: { enabled: enabled(), indexLimit },
                         }),
                       );
@@ -207,15 +209,13 @@ export function MemoryPanel(props: { connection: Connection; pending?: (busy: bo
                 </button>
               </div>
               <small class="muted management-source">
-                {state()!.directory}
+                {state()?.directory}
               </small>
               <div class="management-card-heading">
                 <strong>
-                  {state()!.memories.length === 1
-                    ? t("{count} memory", { count: state()!.memories.length })
-                    : t("{count} memories", {
-                        count: state()!.memories.length,
-                      })}
+                  {memories().length === 1
+                    ? t("{count} memory", { count: memories().length })
+                    : t("{count} memories", { count: memories().length })}
                 </strong>
                 <button
                   type="button"
@@ -226,7 +226,7 @@ export function MemoryPanel(props: { connection: Connection; pending?: (busy: bo
                 </button>
               </div>
               <div class="memory-list">
-                <For each={state()!.memories}>
+                <For each={memories()}>
                   {(item) => (
                     <article class="management-card">
                       <strong>{item.name}</strong>

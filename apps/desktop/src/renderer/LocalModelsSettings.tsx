@@ -135,26 +135,31 @@ function RunnerCard(props: ViewProps) {
             </Show>
           </p>
         </div>
-        <Show when={status()?.running}>
-          <button
-            type="button"
-            disabled={props.remote && status()!.local}
-            title={props.remote && status()!.local ? t("Open {url} on the server's computer", { url: status()!.dashboardUrl }) : undefined}
-            onClick={() => props.act(() => window.haarness.openExternal(status()!.dashboardUrl))}
-          >
-            <Icon name="external" size="sm" />
-            {t("Open dashboard")}
-          </button>
+        <Show when={status()?.running && status()}>
+          {(status) => (
+            <button
+              type="button"
+              disabled={props.remote && status().local}
+              title={props.remote && status().local ? t("Open {url} on the server's computer", { url: status().dashboardUrl }) : undefined}
+              onClick={() => {
+                const url = status().dashboardUrl;
+                props.act(() => window.haarness.openExternal(url));
+              }}
+            >
+              <Icon name="external" size="sm" />
+              {t("Open dashboard")}
+            </button>
+          )}
         </Show>
         <Show when={status()?.local && status()?.installed}>
           <button
             type="button"
             data-search-focus
-            classList={{ primary: !status()!.running }}
+            classList={{ primary: !status()?.running }}
             disabled={busy()}
-            onClick={() => props.act(status()!.running ? stop : props.models.start)}
+            onClick={() => props.act(status()?.running ? stop : props.models.start)}
           >
-            {stopping() ? <Shimmer>{t("Stopping…")}</Shimmer> : status()!.running ? t("Stop") : busy() ? <Shimmer>{t("Starting…")}</Shimmer> : t("Start")}
+            {stopping() ? <Shimmer>{t("Stopping…")}</Shimmer> : status()?.running ? t("Stop") : busy() ? <Shimmer>{t("Starting…")}</Shimmer> : t("Start")}
           </button>
         </Show>
       </header>
@@ -169,16 +174,16 @@ function RunnerCard(props: ViewProps) {
         )}
       </Show>
       <Show when={status()?.running}>
-        <Show when={status()!.message}>
-          <p class="local-problem" role="alert" dir="auto">{status()!.message}</p>
+        <Show when={status()?.message}>
+          <p class="local-problem" role="alert" dir="auto">{status()?.message}</p>
         </Show>
         <Row title="Engine" description="The software that runs the models.">
           <Select
             aria-label={t("Engine")}
-            value={status()!.engine ?? "auto"}
+            value={status()?.engine ?? "auto"}
             disabled={busy()}
             options={engines()}
-            onChange={(value) => value !== status()!.engine && props.act(() => props.models.setEngine(value as T.RunnerEngine))}
+            onChange={(value) => value !== status()?.engine && props.act(() => props.models.setEngine(value as T.RunnerEngine))}
           />
         </Row>
       </Show>

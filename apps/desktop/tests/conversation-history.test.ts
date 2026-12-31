@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Item, ItemData, Thread, UnrestoredFile } from "@haarness/sdk";
-import { editableStop, retainedItems, lastUserMessage, findConversationMessages, unrestoredFiles, unrestoredReason } from "../src/renderer/conversation-history";
+import { editableStop, retainedItems, lastUserMessage, findConversationMessages, ownChat, unrestoredFiles, unrestoredReason } from "../src/renderer/conversation-history";
 const item = (sequence: number, data: ItemData): Item => ({ id: String(sequence), threadId: "thread", turnId: "turn", sequence, createdAt: "2026-09-11T00:00:00Z", data });
 test("undo boundaries hide future messages without destroying redo history", () => {
   const items = [item(1, { type: "user_message", text: "first" }), item(2, { type: "assistant_message", text: "reply" }), item(3, { type: "user_message", text: "second" }), item(4, { type: "user_message", text: "internal", synthetic: true })];
@@ -56,4 +56,11 @@ test("only the safety stop that ended the latest turn offers to edit its message
   assert.equal(editableStop(later, later[2]), false);
   const resumed = [...items, item(4, { type: "user_message", text: "<task id=1>", synthetic: true })];
   assert.equal(editableStop(resumed, resumed[2]), false);
+});
+
+test("a chat is the person's own unless it is marked an agent's", () => {
+  assert.equal(ownChat({ isSubagent: false }), true);
+  assert.equal(ownChat({}), true, "a server that says nothing of agents");
+  assert.equal(ownChat({ isSubagent: true }), false);
+  assert.equal(ownChat(undefined), false);
 });

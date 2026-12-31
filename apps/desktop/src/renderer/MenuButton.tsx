@@ -214,9 +214,7 @@ export function MenuButton(props: {
           }
         }}
       >
-        <Show when={props.icon}>
-          <Icon name={props.icon!} size="md" />
-        </Show>
+        <Show when={props.icon}>{(icon) => <Icon name={icon()} size="md" />}</Show>
         {props.content}
         {props.text}
       </button>
@@ -348,9 +346,7 @@ export function MenuButton(props: {
                         }
                       }}
                     >
-                      <Show when={item.icon}>
-                        <Icon name={item.icon!} size="sm" />
-                      </Show>
+                      <Show when={item.icon}>{(icon) => <Icon name={icon()} size="sm" />}</Show>
                       <span class="menu-branch-label">{item.label}</span>
                       <Icon name="chevron" size="sm" />
                     </button>
@@ -378,7 +374,7 @@ export function MenuButton(props: {
                               <Divider when={child.divider} />
                               <MenuItem
                                 item={child}
-                                trailing={trailingTick(item.submenu!)}
+                                trailing={trailingTick(item.submenu ?? [])}
                                 onRun={() => {
                                   close(true);
                                   child.run?.();
@@ -436,9 +432,7 @@ function MenuItem(props: {
           </Show>
         </span>
       </Show>
-      <Show when={props.item.icon}>
-        <Icon name={props.item.icon!} size="sm" />
-      </Show>
+      <Show when={props.item.icon}>{(icon) => <Icon name={icon()} size="sm" />}</Show>
       <Show when={props.item.detail} fallback={props.item.label}>
         <span class="menu-item-label">
           {props.item.label}

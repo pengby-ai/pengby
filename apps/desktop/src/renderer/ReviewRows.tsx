@@ -64,6 +64,10 @@ export function ReviewRows<T>(props: {
           const item = createMemo(() =>
             virtual.getVirtualItems().find((item) => item.key === key),
           );
+          const value = () => {
+            const at = item();
+            return at && props.items[at.index];
+          };
           return (
             <div
               class="review-row"
@@ -77,7 +81,7 @@ export function ReviewRows<T>(props: {
                 top: `${(item()?.start ?? 0) - (props.offset ?? 0)}px`,
               }}
             >
-              <Show when={item() && props.items[item()!.index]} keyed>
+              <Show when={value()} keyed>
                 {(value) =>
                   props.children(
                     value,

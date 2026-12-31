@@ -79,6 +79,7 @@ import Maximize from "lucide-solid/icons/maximize-2";
 import MessageCircle from "lucide-solid/icons/message-circle";
 import MessageSquare from "lucide-solid/icons/message-square";
 import MonitorSmartphone from "lucide-solid/icons/monitor-smartphone";
+import Smartphone from "lucide-solid/icons/smartphone";
 import Minus from "lucide-solid/icons/minus";
 import Monitor from "lucide-solid/icons/monitor";
 import Mic from "lucide-solid/icons/mic";
@@ -259,6 +260,8 @@ const catalog = {
   inbox: Inbox,
   server: Server,
   remote: MonitorSmartphone,
+  /** A simulator, an emulator or a phone an agent works with. */
+  phone: Smartphone,
 } satisfies Record<string, Glyph>;
 
 export type IconName = keyof typeof catalog;

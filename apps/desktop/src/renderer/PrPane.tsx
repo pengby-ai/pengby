@@ -76,22 +76,31 @@ export function PrPane(props: { vcs: Vcs }) {
 
 function Nothing(props: { vcs: Vcs; problem: string; read: () => void }) {
   const answer = () => props.vcs.pull();
-  const why = () => (answer()?.unavailable ? reasons[answer()!.unavailable!] : undefined);
+  const why = () => {
+    const reason = answer()?.unavailable;
+    return reason ? reasons[reason] : undefined;
+  };
+  const title = () => {
+    const reason = why();
+    return reason ? t(reason.title) : t("No pull request yet");
+  };
+  const said = () => {
+    if (props.problem) return props.problem;
+    const reason = why();
+    if (reason) return t(reason.detail);
+    const branch = answer()?.branch;
+    return branch
+      ? t("Nothing is open for {branch}. Push it and open one, and it shows here.", { branch })
+      : t("A commit is checked out by itself. Switch to a branch to see its pull request.");
+  };
   return (
     <div class="pull-empty" role="status">
       <Show when={answer() || props.problem} fallback={<span class="spinner" aria-label={t("Loading…")} />}>
         <Icon name="pull" size="xl" />
-        <h2>{props.problem ? t("Couldn’t read the pull request") : why() ? t(why()!.title) : t("No pull request yet")}</h2>
-        <p>
-          {props.problem ||
-            (why()
-              ? t(why()!.detail)
-              : answer()?.branch
-                ? t("Nothing is open for {branch}. Push it and open one, and it shows here.", { branch: answer()!.branch! })
-                : t("A commit is checked out by itself. Switch to a branch to see its pull request."))}
-        </p>
+        <h2>{props.problem ? t("Couldn’t read the pull request") : title()}</h2>
+        <p>{said()}</p>
         <Show when={answer()?.unavailable === "failed" && answer()?.message}>
-          <pre>{answer()!.message}</pre>
+          <pre>{answer()?.message}</pre>
         </Show>
         <div class="pull-empty-actions">
           <Show when={why()?.link}>
@@ -192,7 +201,7 @@ function Detail(props: { pull: PullRequest; reading: boolean; problem: string; r
             );
             return (
               <Show when={check.url} fallback={<div class="pull-row">{inside()}</div>}>
-                <button type="button" class="pull-row" onClick={() => open(check.url!)}>{inside()}</button>
+                {(url) => <button type="button" class="pull-row" onClick={() => open(url())}>{inside()}</button>}
               </Show>
             );
           }}
@@ -221,7 +230,7 @@ function Detail(props: { pull: PullRequest; reading: boolean; problem: string; r
               <p class="pull-from">
                 <bdi>{item.author}</bdi>
                 <Show when={item.createdAt}>
-                  <time>{relativeAge(item.createdAt!, now(), language(), t("now"))}</time>
+                  {(at) => <time>{relativeAge(at(), now(), language(), t("now"))}</time>}
                 </Show>
               </p>
               <p class="pull-words" dir="auto">{item.text}</p>

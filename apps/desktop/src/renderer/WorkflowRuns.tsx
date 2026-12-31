@@ -1,5 +1,6 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 import type * as T from "@haarness/sdk";
+import type { Connection } from "../shared";
 import { RUNS_READ } from "./chat-work";
 import { now } from "./clock";
 import { errorText } from "./error-text";
@@ -20,9 +21,9 @@ import "./workflow-runs.css";
  * the right one of them as it goes, drawn step by step, or the form that
  * starts another.
  */
-export function WorkflowRuns(props: { run?: string; start?: string; close: () => void }) {
+export function WorkflowRuns(props: { connection: Connection; run?: string; start?: string; close: () => void }) {
   const app = useApp();
-  const connection = app.state.connection!;
+  const connection = props.connection;
   let dialog!: HTMLDialogElement;
   const runs = createMemo(() => app.work.runs());
   const [chosen, setChosen] = createSignal(props.run ?? "");
@@ -247,7 +248,10 @@ function RunDetail(props: {
     });
   });
   onCleanup(() => latest++);
-  const shown = () => (drawing()?.of === props.run.id ? drawing()!.made : undefined);
+  const shown = () => {
+    const last = drawing();
+    return last?.of === props.run.id ? last.made : undefined;
+  };
   const picture = createMemo(() => {
     const made = shown();
     if (!made) return undefined;
@@ -303,7 +307,13 @@ function RunDetail(props: {
           </button>
         </Show>
         <Show when={props.run.definition.launchThreadId && props.run.definition.launchThreadId !== app.state.selected}>
-          <button type="button" onClick={() => props.onOpen(props.run.definition.launchThreadId!)}>
+          <button
+            type="button"
+            onClick={() => {
+              const chat = props.run.definition.launchThreadId;
+              if (chat) props.onOpen(chat);
+            }}
+          >
             <Icon name="chat" size="sm" />
             {t("Open the chat that started it")}
           </button>
@@ -320,7 +330,10 @@ function RunDetail(props: {
             class="workflow-graph"
             aria-label={t("Steps of {name}, enlarge", { name: props.run.workflowName })}
             title={t("Enlarge")}
-            onClick={() => openFigure({ kind: "diagram", source: source(), drawing: shown()!, opener: graph })}
+            onClick={() => {
+              const drawing = shown();
+              if (drawing) openFigure({ kind: "diagram", source: source(), drawing, opener: graph });
+            }}
           >
             {picture()}
           </button>
@@ -337,7 +350,7 @@ function RunDetail(props: {
                     {[agent.phase, agent.model, agentTime(agent)].filter(Boolean).join(" · ")}
                   </small>
                   <Show when={agent.threadId}>
-                    <Button icon="external" size="sm" label={t("Open conversation")} onClick={() => props.onOpen(agent.threadId!)} />
+                    {(chat) => <Button icon="external" size="sm" label={t("Open conversation")} onClick={() => props.onOpen(chat())} />}
                   </Show>
                   <Show when={agent.error}>
                     <p class="workflow-agent-error" dir="auto">{agent.error}</p>
@@ -420,7 +433,7 @@ function StartForm(props: {
       <div class="workflow-body">
         <Show when={props.workflows} fallback={<p class="muted">{t("Loading…")}</p>}>
           <Show
-            when={props.workflows!.length}
+            when={props.workflows?.length}
             fallback={
               <p class="muted">
                 {t("No workflows in this project yet.")}{" "}
@@ -433,8 +446,8 @@ function StartForm(props: {
               <Select
                 aria-label={t("Workflow")}
                 value={definition()?.invocation}
-                searchable={props.workflows!.length > 8}
-                options={props.workflows!.map((item) => ({ value: item.invocation, label: item.invocation }))}
+                searchable={(props.workflows?.length ?? 0) > 8}
+                options={(props.workflows ?? []).map((item) => ({ value: item.invocation, label: item.invocation }))}
                 onChange={setName}
               />
             </div>
@@ -443,7 +456,7 @@ function StartForm(props: {
             </Show>
             <Show when={definition()?.meta.phases?.length}>
               <ol class="workflow-phases">
-                <For each={definition()!.meta.phases}>{(phase) => <li dir="auto">{phase.title}</li>}</For>
+                <For each={definition()?.meta.phases}>{(phase) => <li dir="auto">{phase.title}</li>}</For>
               </ol>
             </Show>
             <For

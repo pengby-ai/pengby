@@ -32,21 +32,27 @@ export function ExecutionFields(props: {
   const agents = () => conversationAgents(app.state.agents);
   /** The engine set, as the server lists it; one it does not know keeps the
    * file's word. */
-  const engine = () =>
-    props.setEngine && !namesPengby(props.engine)
-      ? { word: props.engine!, info: engineNamed(props.engine!, app.engines()) }
-      : undefined;
+  const engine = () => {
+    const word = props.engine;
+    return props.setEngine && word && !namesPengby(word) ? { word, info: engineNamed(word, app.engines()) } : undefined;
+  };
+  /** What it is called, or the file's word for one not known here. */
+  const engineName = () => {
+    const own = engine();
+    return own?.info?.name ?? own?.word ?? "";
+  };
   const place = () => agentPlace({ engine: engine()?.info?.id ?? engine()?.word }, app.engines(), app.engineDiscovery.isOn);
   const engineNote = () => (engine() ? placeRefusal(props.name ?? "", place()) : "");
   const models = (): ModelOption[] => {
     const own = engine();
     if (!own) return providerModelOptions(app.state.providers);
+    const name = own.info?.name ?? own.word;
     return (own.info?.models ?? [])
       .filter((model) => model.id !== ENGINE_CHOICE)
       .map((model) => ({
         value: model.id,
         label: model.name || model.id,
-        triggerIcon: () => <EngineMark name={own.info!.name} size="sm" />,
+        triggerIcon: () => <EngineMark name={name} size="sm" />,
       }));
   };
   const currentName = () => {
@@ -99,7 +105,7 @@ export function ExecutionFields(props: {
           <span>{t("Engine")}</span>
           <Select
             aria-label={t("Engine")}
-            value={engine() ? (engine()!.info?.id ?? engine()!.word) : ""}
+            value={engine()?.info?.id ?? engine()?.word ?? ""}
             disabled={props.disabled}
             options={[
               { value: "", label: "Pengby", icon: () => <Mark class="engine-option-mark" /> },
@@ -112,18 +118,14 @@ export function ExecutionFields(props: {
                   hint: state === "off" ? t("Off") : state === "missing" ? t("Not available") : undefined,
                 };
               }),
-              ...(engine() && !engine()!.info
-                ? [
-                    {
-                      value: engine()!.word,
-                      label: t("{name} (unavailable)", { name: engine()!.word }),
-                      disabled: true,
-                    },
-                  ]
-                : []),
+              ...[engine()].flatMap((own) =>
+                own && !own.info
+                  ? [{ value: own.word, label: t("{name} (unavailable)", { name: own.word }), disabled: true }]
+                  : [],
+              ),
             ]}
             onOpen={() => app.askEngines()}
-            onChange={(value) => props.setEngine!(value)}
+            onChange={(value) => props.setEngine?.(value)}
           />
         </label>
       </Show>
@@ -139,10 +141,10 @@ export function ExecutionFields(props: {
             {
               value: "",
               label: engine()
-                ? t("{engine} default", { engine: engine()!.info?.name ?? engine()!.word })
+                ? t("{engine} default", { engine: engineName() })
                 : t("Use chat model"),
               triggerIcon: engine()
-                ? () => <EngineMark name={engine()!.info?.name ?? engine()!.word} size="sm" />
+                ? () => <EngineMark name={engineName()} size="sm" />
                 : undefined,
             },
             ...models(),

@@ -5,6 +5,7 @@ import type { Recent } from "../shared";
 import { plainRefusal } from "./branches";
 import { FormDialog } from "./FormDialog";
 import { errorLine, formatNumber, t } from "./i18n";
+import { Kept } from "./keyed-rows";
 import { PathText } from "./SettingRow";
 import { useApp } from "./state";
 import { confirm, Icon } from "./ui";
@@ -21,8 +22,11 @@ export const openWorktrees = (project: string) => setManaged(project);
 export function WorktreesDialog(props: { changed: () => void }) {
   const app = useApp();
   const project = () => app.projects().find((item) => item.id === managed());
-  return <Show when={project()}>{(item) => <Worktrees project={item()} changed={props.changed} close={() => setManaged("")} />}</Show>;
+  return <Kept when={project()}>{(item) => <Worktrees project={item()} changed={props.changed} close={() => setManaged("")} />}</Kept>;
 }
+
+/** What a worktree is called, also once its checkout is no longer known. */
+const nameOf = (location: Recent) => location.checkout?.name ?? location.label;
 
 function Worktrees(props: { project: DesktopProject; changed: () => void; close: () => void }) {
   const app = useApp();
@@ -31,7 +35,8 @@ function Worktrees(props: { project: DesktopProject; changed: () => void; close:
   const [removing, setRemoving] = createSignal<string>();
   const [problem, setProblem] = createSignal("");
   const locations = () => props.project.locations.filter(isWorktree);
-  const safety = (location: Recent) => worktreeSafety(location, told()[location.checkout!.id]);
+  const answered = (location: Recent) => told()[location.checkout?.id ?? ""];
+  const safety = (location: Recent) => worktreeSafety(location, answered(location));
   /** Chats that run in it, or wait for an answer: it is in use. */
   const active = createMemo(() => {
     const busy = new Map<string, number>();
@@ -49,14 +54,14 @@ function Worktrees(props: { project: DesktopProject; changed: () => void; close:
     try {
       const root = await app.projectConnection(primaryLocation(props.project).id);
       if (!root?.info.capabilities.includes(WORKTREE_BRANCH)) return;
-      const waiting = locations().filter((location) => location.checkout?.managed && location.checkout.exists);
+      const waiting = locations().flatMap(({ checkout }) => (checkout?.managed && checkout.exists ? [checkout.id] : []));
       // A few at a time: each asks Git to look through a whole checkout.
       await Promise.all(
         Array.from({ length: 4 }, async () => {
-          for (let next = waiting.shift(); next; next = waiting.shift()) {
-            const id = next.checkout!.id;
-            const answer = await window.haarness.api<WorkspaceBranchResponse>(root.id, "workspaceBranch", [id]).catch(() => undefined);
-            setTold((known) => ({ ...known, [id]: answer }));
+          for (let id = waiting.shift(); id; id = waiting.shift()) {
+            const read = id;
+            const answer = await window.haarness.api<WorkspaceBranchResponse>(root.id, "workspaceBranch", [read]).catch(() => undefined);
+            setTold((known) => ({ ...known, [read]: answer }));
           }
         }),
       );
@@ -111,9 +116,9 @@ function Worktrees(props: { project: DesktopProject; changed: () => void; close:
         const sure = await confirm(
           t("Lose commits on no branch?"),
           state.commits === 1
-            ? t("“{name}” has 1 commit that is on no branch. Create a branch there first to keep it.", { name: location.checkout!.name })
+            ? t("“{name}” has 1 commit that is on no branch. Create a branch there first to keep it.", { name: nameOf(location) })
             : t("“{name}” has {count} commits that are on no branch. Create a branch there first to keep them.", {
-                name: location.checkout!.name,
+                name: nameOf(location),
                 count: formatNumber(state.commits),
               }),
           { submit: t("Remove anyway"), danger: true },
@@ -125,9 +130,9 @@ function Worktrees(props: { project: DesktopProject; changed: () => void; close:
       const sure = await confirm(
         t("Discard uncommitted work?"),
         state.files === 1
-          ? t("“{name}” has 1 file that was never committed. Removing the worktree deletes it for good.", { name: location.checkout!.name })
+          ? t("“{name}” has 1 file that was never committed. Removing the worktree deletes it for good.", { name: nameOf(location) })
           : t("“{name}” has {count} files that were never committed. Removing the worktree deletes them for good.", {
-              name: location.checkout!.name,
+              name: nameOf(location),
               count: formatNumber(state.files),
             }),
         { submit: t("Discard and remove"), danger: true },
@@ -142,7 +147,7 @@ function Worktrees(props: { project: DesktopProject; changed: () => void; close:
       const sure = await confirm(
         t("Remove {count} worktrees?", { count: formatNumber(list.length) }),
         t("Everything in them is committed and on another branch, so nothing is lost."),
-        { submit: t("Remove worktrees"), danger: true, list: list.map((location) => ({ text: location.checkout!.name })) },
+        { submit: t("Remove worktrees"), danger: true, list: list.map((location) => ({ text: nameOf(location) })) },
       );
       if (!sure) return;
       for (const location of list) await removeSafe(location, safety(location));
@@ -175,14 +180,14 @@ function Worktrees(props: { project: DesktopProject; changed: () => void; close:
                   const state = () => safety(location);
                   const working = () => active().get(location.id) ?? 0;
                   return (
-                    <li class="worktrees-row" aria-label={location.checkout!.name}>
+                    <li class="worktrees-row" aria-label={nameOf(location)}>
                       <div class="worktrees-about">
-                        <strong>{location.checkout!.name}</strong>
+                        <strong>{nameOf(location)}</strong>
                         <small>
-                          <Show when={location.checkout!.branch}>
+                          <Show when={location.checkout?.branch}>
                             <span class="worktrees-branch" dir="ltr">
                               <Icon name="branch" size="xs" />
-                              {location.checkout!.branch}
+                              {location.checkout?.branch}
                             </span>
                           </Show>
                           <span class="worktrees-path" title={location.workspace}>
@@ -197,14 +202,14 @@ function Worktrees(props: { project: DesktopProject; changed: () => void; close:
                             {working() === 1 ? t("1 active chat") : t("{count} active chats", { count: formatNumber(working()) })}
                           </span>
                         </Show>
-                        <Badges state={state()} reading={reading() && !told()[location.checkout!.id]} />
+                        <Badges state={state()} reading={reading() && !answered(location)} />
                       </div>
                       <Show when={state().kind !== "foreign"}>
                         <button
                           type="button"
                           class="worktrees-remove"
                           classList={{ risky: state().kind === "dirty" }}
-                          aria-label={t("Remove worktree {name}", { name: location.checkout!.name })}
+                          aria-label={t("Remove worktree {name}", { name: nameOf(location) })}
                           disabled={!!removing() || !!working() || (state().kind === "unknown" && reading())}
                           title={working() ? t("A chat is working in it.") : undefined}
                           onClick={() => void remove(location)}

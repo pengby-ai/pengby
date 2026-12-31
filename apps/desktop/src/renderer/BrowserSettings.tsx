@@ -135,9 +135,16 @@ export function BrowserSettings() {
       if (version === generation) setBusy(false);
     }
   }
+  const inEffect = (settings: ReturnType<typeof value>) =>
+    !settings
+      ? t("Open a project with browser settings support.")
+      : settings.policy.enabled
+        ? t("Current project: agent control on · {source}", { source: settings.source })
+        : t("Current project: agent control off · {source}", { source: settings.source });
   function update(change: (policy: BrowserPolicy) => void) {
-    if (!policy()) return;
-    const next = structuredClone(policy()!);
+    const current = policy();
+    if (!current) return;
+    const next = structuredClone(current);
     change(next);
     void request({ action: "set", policy: next, revision: value()?.revision });
   }
@@ -251,15 +258,7 @@ export function BrowserSettings() {
           ]}
         />
         <span>
-          {!value()
-            ? t("Open a project with browser settings support.")
-            : value()!.policy.enabled
-              ? t("Current project: agent control on · {source}", {
-                  source: value()!.source,
-                })
-              : t("Current project: agent control off · {source}", {
-                  source: value()!.source,
-                })}
+          {inEffect(value())}
         </span>
         <button
           disabled={busy() || !value()?.scopePolicy}
@@ -457,9 +456,10 @@ export function BrowserSettings() {
             <button
               disabled={dataBusy()}
               onClick={async () => {
-                const kind = manager()!,
+                const kind = manager(),
                   connection = app.state.connection?.id;
                 if (
+                  kind &&
                   (await confirm(
                     t("Clear history?"),
                     kind === "history"
@@ -501,8 +501,9 @@ export function BrowserSettings() {
                     disabled={!app.state.connection || dataBusy()}
                     onClick={() =>
                       app.run(async () => {
-                        const connection = app.state.connection!.id,
+                        const connection = app.state.connection?.id,
                           thread = app.state.selected ?? "";
+                        if (!connection) return;
                         await window.haarness.browserCommand(
                           connection,
                           thread,

@@ -268,10 +268,11 @@ export function QuickEntry() {
       }}
       onKeyDown={keys}
       onPaste={(event) => {
-        const files = Array.from(event.clipboardData?.files ?? []);
-        if (!files.length) return;
+        const pasted = event.clipboardData;
+        const files = Array.from(pasted?.files ?? []);
+        if (!pasted || !files.length) return;
         event.preventDefault();
-        void receive(files, event.clipboardData!.getData("text/uri-list"));
+        void receive(files, pasted.getData("text/uri-list"));
       }}
       onMouseDown={(event) => {
         if (event.target !== input) keepKeyboard(event);

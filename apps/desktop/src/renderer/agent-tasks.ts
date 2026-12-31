@@ -153,10 +153,12 @@ export function agentTaskStatus(task: AgentTask, progress?: TaskProgress) {
   if (live) return live;
   if (result?.is_error) return stopped(result) ? "stopped" : "failed";
   const envelope = result?.output.match(/^<task\b[^>]*\bstate="([^"]+)"/)?.[1];
-  if (terminal(envelope)) return terminal(envelope)!;
+  const ended = terminal(envelope);
+  if (ended) return ended;
   // An engine's delegation has no envelope: its result says how it ended.
   const settled = record(result?.metadata)?.state;
-  if (result && typeof settled === "string" && terminal(settled)) return terminal(settled)!;
+  const engineEnded = result && typeof settled === "string" ? terminal(settled) : undefined;
+  if (engineEnded) return engineEnded;
   if (progress?.state === "waiting_permission") return "approval";
   if (checkpoint === "background" || envelope === "running")
     return "background";

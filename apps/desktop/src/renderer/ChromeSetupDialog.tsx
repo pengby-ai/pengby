@@ -35,9 +35,9 @@ type StepState = "done" | "busy" | "current" | "failed" | "pending";
  * project's server. Every step reads live state, so reopening it later shows
  * where things stand.
  */
-export function ChromeSetupDialog(props: { close: () => void }) {
+export function ChromeSetupDialog(props: { connection: string; close: () => void }) {
   const app = useApp();
-  const connection = app.state.connection!.id;
+  const connection = props.connection;
   const [setup, setSetup] = createSignal<ChromeSetupInfo>();
   const [setupError, setSetupError] = createSignal("");
   const [running, setRunning] = createSignal(false);

@@ -23,7 +23,7 @@ export function CompactionSettings() {
         try {
           const [global, project] = await Promise.all([
             readLayer(app.native, "global", "compaction"),
-            mayProject() ? readLayer(app.native, "project", "compaction", projectFiles(connection!)) : undefined,
+            connection && mayProject() ? readLayer(app.native, "project", "compaction", projectFiles(connection)) : undefined,
           ]);
           if (connection === app.state.connection?.id) setLayers({ global, project });
         } catch (cause) {

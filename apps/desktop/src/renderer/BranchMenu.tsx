@@ -75,6 +75,7 @@ export function BranchPill(props: { vcs: Vcs }) {
     const typed = query().trim().replace(/\s+/g, "-");
     setNaming(drawn().some((branch) => branch.name === typed) ? "" : typed);
   };
+  const wrongName = () => branchNameProblem(naming()?.trim() ?? "", listing());
   const create = () => {
     const name = naming()?.trim();
     if (name && !branchNameProblem(name, listing())) void change(name, true);
@@ -202,13 +203,13 @@ export function BranchPill(props: { vcs: Vcs }) {
                       setProblem("");
                     }}
                   />
-                  <Show when={branchNameProblem(naming()!.trim(), listing())}>{(said) => <p class="branch-note">{t(said())}</p>}</Show>
+                  <Show when={wrongName()}>{(said) => <p class="branch-note">{t(said())}</p>}</Show>
                   <div class="branch-new-actions">
                     <button type="button" onClick={() => setNaming(undefined)}>{t("Cancel")}</button>
                     <button
                       type="submit"
                       class="primary"
-                      disabled={!!busy() || !naming()!.trim() || !!branchNameProblem(naming()!.trim(), listing())}
+                      disabled={!!busy() || !naming()?.trim() || !!wrongName()}
                     >
                       {busy() ? t("Creating…") : t("Create branch")}
                     </button>
@@ -308,8 +309,9 @@ export function BranchPill(props: { vcs: Vcs }) {
                   <button
                     type="button"
                     onClick={() => {
+                      const project = app.currentProject()?.id;
                       close();
-                      openWorktrees(app.currentProject()!.id);
+                      if (project) openWorktrees(project);
                     }}
                   >
                     <Icon name="layers" size="sm" />

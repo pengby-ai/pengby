@@ -28,7 +28,7 @@ const pointer = createPointerOrdering({
   hover(point) {
     const source = drag();
     const site = source && siteAt(point, source);
-    if (site) site.hover(point, source!);
+    if (source && site) site.hover(point, source);
     else setTarget(undefined);
   },
   drop(point) {
