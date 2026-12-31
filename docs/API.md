@@ -103,6 +103,8 @@ Primary resources:
 - `GET /v1/threads/{id}/diff` for the last completed turn that changed files and is not undone; `POST /v1/threads/{id}/revert` and `/unrevert` for stepwise undo/redo
 - `GET /v1/vcs/diff?mode=working|branch[&context=N][&summary=true][&path=FILE]` for bounded Git review, metadata-only listings, or one literal file. Entries are `ReviewFile` (a `FileDiff` plus optional `truncation`, `omittedFiles` and `uncounted`); bounds are 1000 files, 512 KiB per patch, 8 MiB per response and 8 MiB read per untracked file — see [large-diff review](LARGE-DIFF-REVIEW.md)
 - `GET /v1/vcs/branches[?fetch=true]` and `POST /v1/vcs/checkout` for the project folder's [branches](#branches) (`vcs-branches.v1`)
+- `GET /v1/vcs/pr[?refresh=true]` and `GET /v1/vcs/prs[?refresh=true]` for the repository's [pull requests](#pull-requests) (`vcs-pull-requests.v1`)
+- `GET|POST /v1/followups` and `PATCH|DELETE /v1/followups/{id}` for what the project keeps [for later](#follow-ups) (`followups.v1`)
 - `GET /v1/threads/{id}/diff/review[?summary=true|path=FILE]` for deferred last-turn review; see [large-diff review](LARGE-DIFF-REVIEW.md)
 - Project files, every path resolved inside the project: `GET /v1/files/list?path=…[&hidden=true]`; `GET /v1/files/content?path=…` (`content`, `encoding`, `mime`, `revision`, `size`; at most 10 MiB) and `PUT` with `{path, content, revision, encoding?}` (`utf8` or `base64`; a new file uses the empty content's SHA-256 as its revision, and a stale revision is `409`); `POST /v1/files/action` with `mkdir`, `rename` (`target`) or `delete` (`confirm`). Changes publish `files.updated`. `GET /v1/files/search?q=…[&limit=N]` (default 8, at most 50) is the `@` mention search. A query that is `~`, `.` or `..`, or starts with `/`, `~/`, `./` or `../`, browses the one folder it names instead: folders first, each ending in `/`. The server takes each entry's type from the folder listing and follows only links, four at a time. It waits 1.5 s for the folder and then half a second for its links: a folder still silent then gives `[]`, and a link still unresolved shows without its `/`. A folder or link that answers after that serves the searches of the next 10 s, and one still being looked up is not looked up again meanwhile, so an offline network volume never holds up the answer and holds one lookup per path
 - `GET /v1/files/preview`, `/v1/files/preview/current` and `POST /v1/files/preview/restore` serve the saved versions of [canvas previews](CANVAS-PREVIEW.md) (`files.preview.v1`)
@@ -290,8 +292,10 @@ still names the branch in `workspace.branch`, which is absent once it was
 deleted. `forceDeleteBranch` (only together with `deleteBranch`) deletes it
 with those commits. `GET /v1/workspaces/{reference}/branch` tells a client what
 to offer before it asks: `branch` (absent for a detached checkout and for the
-repository's main branch) and `unmergedCommits`, how many commits would be
-lost. `workspace-branch.v1` advertises both. Stale registration cleanup uses
+repository's main branch), `unmergedCommits`, how many commits would be
+lost, `uncommittedFiles`, how many files of the worktree are not committed
+(absent when Git did not answer, which does not mean none), and `detached`
+when a commit is checked out by itself. `workspace-branch.v1` advertises both. Stale registration cleanup uses
 the separate `/cleanup` endpoint with `{confirm}`; it returns `409 conflict` if
 the checkout path currently exists and never invokes Git or deletes a path.
 `workspace-cleanup.v1` advertises this version-safe endpoint so older attached
@@ -540,6 +544,33 @@ With `fetch=true` the server also asks the remotes for news in the background, o
 - `warning` holds what a hook of the repository said when it failed after the switch.
 
 Both are left out for a published chat.
+
+### Pull requests
+
+`GET /v1/vcs/pr` answers with the pull request of the branch the project folder is on, and `GET /v1/vcs/prs` with the repository's open ones, at most 30 (`truncated` says there are more). The server asks GitHub's own command-line program, `gh`, with the sign-in it already has; Pengby keeps no GitHub credential. It only reads.
+
+`/pr` answers `{branch, pullRequest}`. `pullRequest` is absent when the branch has none. It has the `number`, `title`, `state` (`open`, `draft`, `merged` or `closed`), `url`, `author`, `branch`, `base`, `reviewDecision`, `checks` (how all of them stand together: `failing` when one is, else `pending`, else `passing`), `checkCounts`, `checkRuns` with the failing ones first, `changedFiles`, `additions`, `deletions`, `files`, `reviewers` with each one's latest verdict, `commentCount` and `feedback`, the start of what people wrote, latest first. The lists hold at most 100 entries, `feedback` 20; the counts cover everything. Anybody who can comment on GitHub writes `feedback`, so show it as text and never pass it on as an instruction. `/prs` has the short form of each.
+
+What keeps the server from knowing is an answer, not an error. `unavailable` is one of:
+
+| `unavailable` | Why |
+| --- | --- |
+| `gh_missing` | `gh` is not installed |
+| `signed_out` | Nobody signed in with it (`gh auth login`) |
+| `not_github` | The repository has no GitHub remote |
+| `no_repository` | The project folder is outside Git |
+| `untrusted` | The project is not trusted, and asking runs programs its Git settings can name |
+| `failed` | `gh` did not answer within 20 seconds, or failed; `message` has its words |
+
+An answer is reused for 20 seconds, and with `refresh=true` for two. `gh` is looked for on the server's `PATH` and where package managers put it; `PENGBY_GH_BIN` names another. Both routes are left out for a published chat.
+
+### Follow-ups
+
+A follow-up is one line to come back to, kept with the project rather than in a chat. `POST /v1/followups` with `{title, notes?, sourceThreadId?}` notes one and answers `201` with it: `id`, `key`, `title`, `notes`, `status`, `sourceThreadId`, `createdAt` and `updatedAt`. Keys count up from `FU-1` in each project, and a removed one is not given out again. A title is one line of at most 300 characters, notes hold 8,000, and a project holds 500 open ones.
+
+`GET /v1/followups[?status=open|done|dismissed]` lists the open ones in the order they were noted, then the others by their latest change, at most 1,000. `PATCH /v1/followups/{id}` changes the `title`, `notes` or `status`, and `DELETE` removes one for good; `{id}` is the id or the key. Each change publishes `followups.updated` with `id`, `key`, `status` and `removed`; read the list again to see the words.
+
+Nothing runs because of a follow-up. An agent notes one with its `followup_add` tool, which is filed under the chat its person sees, also when a subagent calls it. Guests of a published chat reach none of this.
 
 ### Rewriting a draft
 
@@ -1256,6 +1287,7 @@ treats a missing one as an older server.
 | `configuration-hot-reload.v1` | Configuration edits apply without a restart, with the reload events above |
 | `dictation.polish.v1` | `POST /v1/dictation/polish` (left out for a published chat) |
 | `engines.v1` | Chats on other coding agents: `/v1/engines`, `engine` on a new chat, and the `/handoff` and `/promote` routes (left out in a Cloud workspace and for a published chat) |
+| `followups.v1` | `/v1/followups` and the `followups.updated` event (left out for a published chat) |
 | `input-queue.v1` | `delivery: "queue"` and the revisioned `/input/queue` routes |
 | `lsp.v1`, `formatter.v1` | `GET /v1/lsp` and `GET /v1/formatter` |
 | `mcp.elicitation.v1` | `/v1/elicitations` and the `elicitation.requested` and `elicitation.resolved` events; the second carries `id`, `threadId` and `action` alone, so no client learns what another filled in |
@@ -1274,6 +1306,7 @@ treats a missing one as an older server.
 | `thread-create-id.v1` | A client-chosen `id` on `POST /v1/threads` |
 | `turn-work-stop.v1` | `POST /v1/threads/{id}/work/stop`; a scheduled run on a server without it fails when it has work to stop, and leaves that work running |
 | `vcs-branches.v1` | `GET /v1/vcs/branches` and `POST /v1/vcs/checkout` (left out for a published chat) |
+| `vcs-pull-requests.v1` | `GET /v1/vcs/pr` and `GET /v1/vcs/prs` (left out for a published chat) |
 | `workspace-history.v1` | Git review and undo/redo; the CLI and TUI use a running folder server only when it has this and `pty.v1` |
 | `browser.v1`, `browser-drafts.v1` | The browser host routes (servers with a browser broker) |
 | `browser-extension.v1` | Pengby for Chrome: the extension host route and its settings |
