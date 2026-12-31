@@ -53,7 +53,8 @@
   display: flex;
   align-items: center;
   gap: var(--s1);
-  padding: var(--s0) var(--s0) var(--s0) var(--s2);
+  padding-block: var(--s0);
+  padding-inline: var(--s2) var(--s0);
   border: 1px solid var(--hairline);
   border-radius: var(--r-md);
   background: var(--surface);
@@ -171,8 +172,13 @@
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 60px);
   overflow-y: auto;
-  /* The last row is a quiet button, with room of its own. */
-  padding: var(--s4) var(--s4) var(--s2);
+  padding: var(--s4) var(--s4) var(--s3);
+}
+/* The way to the whole page, under a hairline of its own. */
+.sharing-notice-footer {
+  margin-block-start: var(--s2);
+  padding-block-start: var(--s3);
+  border-block-start: 1px solid var(--hairline);
 }
 .remote-dialog .sharing-paused-actions button {
   flex: 0 1 auto;
@@ -186,7 +192,6 @@
 }
 .remote-access.on .icon-button-dot {
   background: var(--green);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent);
 }
 .remote-access.connecting .icon-button-dot {
   animation: pulse 0.9s ease-in-out infinite alternate;
@@ -194,10 +199,95 @@
 .remote-access.error .icon-button-dot,
 .remote-access.blocked .icon-button-dot {
   background: var(--danger);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 22%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
   .remote-access.connecting .icon-button-dot {
     animation: none;
   }
+}
+
+/* Settings › Remote access: this computer and how it stands, in the frame
+   the Projects page gives the current folder. */
+.remote-access-settings > h3 {
+  margin: var(--s7) 0 var(--s1);
+}
+.access-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  margin-block: var(--s4) var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--sidebar);
+}
+.access-card-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-md);
+  background: var(--hover);
+  color: var(--primary);
+}
+.access-card-text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.access-card-text h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.access-card-text p {
+  margin: 2px 0 0;
+  font-size: var(--ui);
+  line-height: 1.5;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.access-card-text p.failed {
+  color: var(--danger);
+}
+.access-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: none;
+  min-height: var(--control-sm);
+  padding-inline: var(--s3);
+  border-radius: var(--r-pill);
+  background: var(--hover);
+  color: var(--text);
+  font-size: var(--ui-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.access-pill .remote-dot {
+  flex: none;
+}
+.access-pill.on .remote-dot {
+  background: var(--green);
+}
+.access-pill.connecting .remote-dot {
+  background: var(--primary);
+  animation: pulse 0.9s ease-in-out infinite alternate;
+}
+.access-pill:is(.blocked, .error) .remote-dot {
+  background: var(--danger);
+}
+@media (prefers-reduced-motion: reduce) {
+  .access-pill.connecting .remote-dot {
+    animation: none;
+  }
+}
+.access-paused {
+  margin-block: var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+}
+.access-paused .sharing-paused-actions button {
+  flex: 0 1 auto;
 }

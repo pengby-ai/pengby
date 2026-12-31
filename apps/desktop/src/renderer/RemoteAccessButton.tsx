@@ -5,6 +5,9 @@ import { Button } from "./ui";
 import { useApp } from "./state";
 import { floatingBox, onNativeArea } from "./native-area";
 import {
+  accessDetail,
+  accessStatus,
+  accessWord,
   approvalsChanged,
   endRemoteAccess,
   explainRemoteAccess,
@@ -31,25 +34,15 @@ export function RemoteAccessButton() {
   );
   let holder!: HTMLSpanElement;
   const noticeId = createUniqueId();
-  const state = () => {
-    if (remoteAccess.busy === "on") return "connecting";
-    if (remoteAccess.busy === "off") return "stopping";
-    const access = remoteAccess.access;
-    if (access?.sharingBlockedReason) return "blocked";
-    if (access?.error) return "error";
-    return access?.state ?? "off";
-  };
+  const state = () => accessStatus(remoteAccess.access, remoteAccess.busy);
+  /** What assistive technology hears beside the name; off is said by the
+   * button not being pressed. */
   const description = () => {
     const access = remoteAccess.access;
     switch (state()) {
-      case "connecting":
-        return t("Connecting to Pengby Cloud…");
-      case "stopping":
-        return t("Stopping…");
-      case "blocked":
-        return t("Sharing is paused while approvals are on Yolo.");
-      case "error":
-        return access?.error;
+      case "off":
+      case "signed_out":
+        return undefined;
       case "on": {
         const on = t("On. Your phone and any browser signed in to Pengby can open {computer}.", {
           computer: access?.computer ?? t("This computer"),
@@ -59,7 +52,7 @@ export function RemoteAccessButton() {
           : on;
       }
       default:
-        return undefined;
+        return accessDetail(state(), access);
     }
   };
   const control = () => holder.querySelector("button")!;
@@ -69,7 +62,10 @@ export function RemoteAccessButton() {
         icon="remote"
         class={`remote-access ${state()}`}
         label={t("Remote access")}
-        hint={description() ? undefined : t("Open this computer's projects from your phone or any browser")}
+        tip={{
+          title: `${t("Remote access")} · ${accessWord(state())}`,
+          detail: accessDetail(state(), remoteAccess.access),
+        }}
         active={state() === "on" || state() === "connecting" || state() === "blocked"}
         dot={state() !== "off" && state() !== "signed_out" && state() !== "stopping"}
         description={description()}
@@ -154,6 +150,18 @@ function PausedNotice(props: { id: string; anchor: () => HTMLElement }) {
             {t("Turn off remote access")}
           </button>
         </SharingPaused>
+        <div class="sharing-notice-footer">
+          <button
+            type="button"
+            class="settings-link"
+            onClick={() => {
+              close(false);
+              void app.openSettings("remote");
+            }}
+          >
+            {t("Remote access settings…")}
+          </button>
+        </div>
       </div>
     </Portal>
   );

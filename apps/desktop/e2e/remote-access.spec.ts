@@ -103,7 +103,8 @@ test("remote access belongs to the computer and asks a signed-out user to sign i
     // There from the start, before any chat: it is about this computer.
     await expect(control(page)).toBeVisible();
     await expect(control(page)).toHaveAttribute("aria-pressed", "false");
-    await expect(control(page)).toHaveAttribute("title", /Open this computer's projects from your phone or any browser/);
+    await control(page).hover();
+    await expect(page.getByRole("tooltip")).toHaveText(/^Remote access · Sign in required.*from your phone or any browser\.$/);
     await expect(control(page).locator(".icon-button-dot")).toHaveCount(0);
     await control(page).click();
     await expect(page.getByRole("dialog", { name: "Pengby account" })).toBeVisible();

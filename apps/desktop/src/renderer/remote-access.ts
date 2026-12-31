@@ -52,6 +52,68 @@ export function parseAccess(value: unknown): Access {
   };
 }
 
+/** What remote access is doing, one word for every place that shows it: the
+ * title bar's control and its tooltip, and Settings. */
+export type AccessStatus = AccessState | "stopping" | "blocked" | "error";
+export function accessStatus(access?: Access, busy = ""): AccessStatus {
+  if (busy === "on") return "connecting";
+  if (busy === "off") return "stopping";
+  if (access?.sharingBlockedReason) return "blocked";
+  if (access?.error) return "error";
+  return access?.state ?? "off";
+}
+
+/** The state in a word, after "Remote access · " in the control's tooltip. */
+export function accessWord(status: AccessStatus) {
+  switch (status) {
+    case "on":
+      return t("On");
+    case "connecting":
+      return t("Connecting…");
+    case "stopping":
+      return t("Stopping…");
+    case "blocked":
+      return t("Paused");
+    case "error":
+      return t("Not working");
+    case "signed_out":
+      return t("Sign in required");
+    default:
+      return t("Off");
+  }
+}
+
+/** The state of the computer itself, as Settings' pill shows it. */
+export function accessPill(status: AccessStatus) {
+  if (status === "on") return t("Online");
+  if (status === "off") return t("Offline");
+  return accessWord(status);
+}
+
+/** One line on what the state means, or what to do about it. */
+export function accessDetail(status: AccessStatus, access?: Access) {
+  switch (status) {
+    case "on": {
+      const reach = t("Reach this computer from Pengby on your phone or in Pengby Cloud.");
+      return access?.organization
+        ? `${reach} ${t("Members of {organization} can open it too.", { organization: access.organization })}`
+        : reach;
+    }
+    case "connecting":
+      return t("Connecting to Pengby Cloud…");
+    case "stopping":
+      return t("Closing this computer to your other devices.");
+    case "blocked":
+      return t("Sharing is paused while approvals are on Yolo.");
+    case "error":
+      return access?.error ?? "";
+    case "signed_out":
+      return t("Sign in to Pengby to open this computer's projects from your phone or any browser.");
+    default:
+      return t("Turn it on to open this computer's projects from your phone or any browser.");
+  }
+}
+
 /** How long until the state is read again: soon while Cloud has yet to see
  * the connector, now and then while it is on (it can be removed from a
  * phone), and not at all while it is off. */
@@ -70,9 +132,10 @@ export function pressAction(access?: Access): "on" | "off" | "sign-in" | "explai
   return isOn(access) ? "off" : "on";
 }
 
+/** Turned on, whether or not Cloud sees this computer yet. */
 const isOn = (access?: Access) => access?.state === "on" || access?.state === "connecting";
 
-const [remoteAccess, setRemoteAccess] = createStore<{
+const [remoteAccess, setAccess] = createStore<{
   access?: Access;
   /** A change on its way: shown before Cloud answers. */
   busy: "" | "on" | "off" | ApprovalChoice;
@@ -92,11 +155,11 @@ let lastRead = 0;
 let watching = false;
 /** Pressed while signed out: turn access on once the sign-in lands, if it
  * lands while the person is still at it (a sign-in takes at most 16 minutes). */
-let afterSignIn: { notify: Notify; until: number } | undefined;
+let afterSignIn: { notify: Notify; explain: boolean; until: number } | undefined;
 
 function show(access: Access) {
-  setRemoteAccess("access", access);
-  if (!access.sharingBlockedReason) setRemoteAccess("explaining", false);
+  setAccess("access", access);
+  if (!access.sharingBlockedReason) setAccess("explaining", false);
   clearTimeout(timer);
   const after = refreshAfter(access);
   if (after) timer = setTimeout(() => void read(true), after);
@@ -134,7 +197,7 @@ export function watchRemoteAccess() {
       const pending = afterSignIn && Date.now() < afterSignIn.until ? afterSignIn : undefined;
       afterSignIn = undefined;
       void read(true).then(() => {
-        if (pending && remoteAccess.access?.state === "off") void change("on", pending.notify);
+        if (pending && remoteAccess.access?.state === "off") void change("on", pending.notify, pending.explain);
       });
     }
   });
@@ -153,29 +216,31 @@ let onApprovals = () => {};
  * access back or let it go on: do not wait for the next read. */
 export const approvalsChanged = () => onApprovals();
 
-async function change(to: "on" | "off", notify: Notify) {
+/** `explain`: whether access Yolo holds back opens the notice under the title
+ * bar's control. Settings says it on its own page instead. */
+async function change(to: "on" | "off", notify: Notify, explain = true) {
   if (remoteAccess.busy) return;
   revision++;
   clearTimeout(timer);
-  setRemoteAccess("busy", to);
+  setAccess("busy", to);
   let access: Access | undefined;
   try {
     access = parseAccess(
       await window.haarness.account({ action: "remote-access", change: to }),
     );
   } catch (error) {
-    setRemoteAccess("busy", "");
+    setAccess("busy", "");
     if (!cancelled(error)) notify(errorLine(error), "blocked");
     void read(true);
     return;
   }
   revision++;
-  setRemoteAccess("busy", "");
+  setAccess("busy", "");
   show(access);
-  if (access.state === "signed_out") return void signIn(notify);
+  if (access.state === "signed_out") return void signIn(notify, explain);
   if (access.error) return void notify(access.error, "blocked");
   // Turned on, but Yolo holds it back: say so where it was turned on.
-  if (access.sharingBlockedReason) return void explainRemoteAccess(true);
+  if (access.sharingBlockedReason) return void (explain && explainRemoteAccess(true));
   if (to === "off") return void notify(t("Remote access is off"));
   notify(
     t("Remote access is on. Open {computer} from Pengby on your phone or any browser.", {
@@ -186,7 +251,7 @@ async function change(to: "on" | "off", notify: Notify) {
 
 /** Open or close the notice that says why access is held back. */
 export function explainRemoteAccess(open: boolean) {
-  setRemoteAccess("explaining", open && !!remoteAccess.access?.sharingBlockedReason);
+  setAccess("explaining", open && !!remoteAccess.access?.sharingBlockedReason);
 }
 
 /** Take this computer's approvals out of Yolo; access it holds back goes on. */
@@ -194,20 +259,20 @@ export async function leaveYolo(mode: ApprovalChoice, notify: Notify) {
   if (remoteAccess.busy) return;
   revision++;
   clearTimeout(timer);
-  setRemoteAccess("busy", mode);
+  setAccess("busy", mode);
   let access: Access | undefined;
   try {
     access = parseAccess(
       await window.haarness.account({ action: "remote-access", approvals: mode }),
     );
   } catch (error) {
-    setRemoteAccess("busy", "");
+    setAccess("busy", "");
     if (!cancelled(error)) notify(errorLine(error), "blocked");
     void read(true);
     return;
   }
   revision++;
-  setRemoteAccess("busy", "");
+  setAccess("busy", "");
   show(access);
   if (access.error) return void notify(access.error, "blocked");
   notify(
@@ -220,9 +285,18 @@ export async function leaveYolo(mode: ApprovalChoice, notify: Notify) {
 /** Turn access off from the notice, or while it is on. */
 export const endRemoteAccess = (notify: Notify) => change("off", notify);
 
-function signIn(notify: Notify) {
-  afterSignIn = { notify, until: Date.now() + 16 * 60_000 };
+function signIn(notify: Notify, explain = true) {
+  afterSignIn = { notify, explain, until: Date.now() + 16 * 60_000 };
   window.dispatchEvent(new CustomEvent("haarness:account"));
+}
+
+/** Whether Settings' switch shows access as on: turned on, or being turned on. */
+export const accessWanted = () => remoteAccess.busy === "on" || (remoteAccess.busy !== "off" && isOn(remoteAccess.access));
+
+/** Settings' switch was set, or its Sign in button pressed. */
+export function setRemoteAccess(on: boolean, notify: Notify) {
+  if (on && remoteAccess.access?.state === "signed_out") signIn(notify, false);
+  else void change(on ? "on" : "off", notify, false);
 }
 
 /** The title bar control was pressed. */
