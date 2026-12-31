@@ -1270,7 +1270,11 @@ impl Upload {
             .await
             .context("The rest of the request did not arrive in time")?
         {
-            Some(Frame::Data { data, .. }) => data,
+            Some(Frame::Data { data, text, .. }) => {
+                // Only a WebSocket's messages are text.
+                ensure!(!text, "A piece of the request must be binary");
+                data
+            }
             Some(Frame::End { .. }) => return Ok(None),
             _ => anyhow::bail!("The request ended before all of it arrived"),
         };
@@ -7672,11 +7676,16 @@ mod tests {
                 .await;
             cloud.failure(id).await;
         }
-        // A piece past its size, and one that is not base64.
-        for data in [STANDARD.encode(vec![0; CHUNK + 1]), "???".to_owned()] {
+        // A piece past its size, one that is not base64, and one sent as a
+        // WebSocket's text.
+        for (data, text) in [
+            (STANDARD.encode(vec![0; CHUNK + 1]), false),
+            ("???".to_owned(), false),
+            (STANDARD.encode("hi"), true),
+        ] {
             let id = cloud.open("stuck").await;
             cloud
-                .send(&json!({"type":"data","id":id,"data":data,"text":false}))
+                .send(&json!({"type":"data","id":id,"data":data,"text":text}))
                 .await;
             cloud.failure(id).await;
         }
