@@ -140,6 +140,8 @@ pengby tui --attach http://127.0.0.1:4096 # no credentials needed by default
 PENGBY_SERVER_PASSWORD="$PASSWORD" pengby serve --host 0.0.0.0 --port 4096
 pengby attach http://server.example:4096 --username pengby --password "$PASSWORD"
 pengby attach http://server.example:4096 --continue --fork --password "$PASSWORD"
+pengby ssh me@build-box --workspace code/app # the terminal UI on another computer, over SSH
+pengby ssh --hosts                   # the computers ~/.ssh/config names
 pengby run --attach http://server.example:4096 --password "$PASSWORD" \
   --provider openai --model gpt-5.6 "Inspect this workspace"
 pengby                               # first run: the connect picker is the welcome screen
@@ -352,6 +354,58 @@ A server controls the selected project's files and tools, so configure a passwor
 when making it reachable by other users. Each project has a separate session
 database, runtime record and server lease; project routing keeps the host's
 credentials at the gateway and uses private credentials for child daemons.
+
+### Another computer over SSH
+
+`pengby ssh <computer>` works in a folder of another computer with nothing opened to the
+network there: it finds the folder's Pengby server or starts it in the background, leads
+a port of this computer's loopback address to it, and opens the terminal UI. Models,
+tools, files and chats are those of the other computer. Leaving the terminal UI closes
+the tunnel; the server there goes on, as it does after any terminal UI.
+
+```sh
+pengby ssh dev                                 # a Host of ~/.ssh/config; its home folder
+pengby ssh me@build-box:2222 --workspace /srv/app
+pengby ssh dev --workspace code/app --install  # installs Pengby there first if it has none
+pengby ssh --hosts --json                      # [{"alias":"dev","hostname":"10.0.0.5","user":"me","port":22}]
+```
+
+- **The connection** is made by this computer's own `ssh`, with its configuration, keys,
+  agent, jump hosts and known hosts. `PENGBY_SSH` names another program to use. Nothing
+  can be asked on the way: the key has to work without a prompt, and a host key that is
+  new or changed ends the attempt unless your SSH settings accept it. Run `ssh <computer>`
+  once in a terminal to check a new one.
+- **The computer** is a `Host`, a host name or an address, with `user@` before it and
+  `:port` after it where needed; `ssh://user@host:port` works too. The other computer
+  runs macOS or Linux.
+- **The folder** given with `--workspace` is one of the other computer. A path that does
+  not begin with `/` starts at the home folder there, `~/` too, even when the shell here
+  has already filled in this computer's home.
+- **Pengby there** is looked for on the `PATH`, then where the installer, Homebrew and
+  the Mac app put it. `--install` runs the usual installer there without the desktop app,
+  which needs `curl`; without it, the message holds the line to run.
+- **A lost connection** is made again on the same local port, and the terminal UI goes on
+  from there. A server that stopped is started again.
+- **`--hosts`** reads `~/.ssh/config` and the files it includes for names, addresses, users
+  and ports. Patterns are left out, and key files are neither opened nor named.
+
+The server's token travels inside the SSH connection only. It is on no command line, in no
+log and in no error, and it is sent to the local port only once `ssh` says the port is its own.
+An agent cannot open such a connection; it can list the hosts.
+
+With `--json` no terminal UI opens. The command holds the tunnel for another program and
+prints one JSON object a line:
+
+| `state` | Also has | When |
+| --- | --- | --- |
+| `connecting` | `step`: `check`, `install`, `start` or `tunnel` | on the way to the first connection |
+| `connected` | `url`, `token`, `workspace`, `version`, `host` | the server answers at `url`; again after each reconnection, where `token` may be new |
+| `reconnecting` | `attempt`, `message` | the connection was lost and is being made again |
+| `failed` | `code`, `message`, and `install` with `not-installed` | nothing more will be tried; the exit status is not 0 |
+
+`code` is `not-installed`, `unreachable`, `auth`, `host-key`, `no-folder`, `invalid-target`,
+`no-ssh` or `failed`. The `connected` line holds the token, so keep that output private. The
+tunnel ends with the command: when its standard input ends, or on SIGTERM or SIGINT.
 
 ## Worktrees
 
