@@ -46,18 +46,19 @@ test("a side chat's images are files of their own that go when nothing shows the
     const storage = createSideChatStorage(directory);
     const [one, two] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
     const data = "data:image/png;name=a%20b.png;base64,iVBORw0KGgo=";
+    const withPath = "data:image/png;name=a%20b.png;path=%2Ftmp%2Fa%20b.png;base64,iVBORw0KGgo=";
     const shows = (...ids: string[]) => ({
       threads: [{ id: "t", draft: "", time: 0, turns: [], images: ids.map((id) => ({ id, name: "a b.png" })) }],
     });
     const files = async () => (await readdir(directory, { recursive: true })).filter((name) => /[0-9a-f-]{36}$/.test(name));
     await storage.image("p:one", one, data);
-    await storage.image("p:one", two, data);
+    await storage.image("p:one", two, withPath);
     await storage.set("p:one", shows(one, two));
     assert.equal(await storage.image("p:one", one), data);
     assert.equal(await storage.image("p:other", one), null);
     await storage.set("p:one", shows(two));
     assert.equal(await storage.image("p:one", one), null);
-    assert.equal(await storage.image("p:one", two), data);
+    assert.equal(await storage.image("p:one", two), withPath);
     // Forgotten with their chat: closed, pushed out by newer ones, or its project removed.
     await storage.set("p:one", null);
     assert.deepEqual(await files(), []);

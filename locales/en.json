@@ -3759,5 +3759,14 @@
   "This configuration file has a syntax error. Fix it before changing settings here.": "This configuration file has a syntax error. Fix it before changing settings here.",
   "View files": "View files",
   "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.",
-  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again."
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.",
+  "Searched chat history": "Searched chat history",
+  "Searching chat history": "Searching chat history",
+  "Tried to search chat history": "Tried to search chat history",
+  "Read chat history": "Read chat history",
+  "Reading chat history": "Reading chat history",
+  "Tried to read chat history": "Tried to read chat history",
+  "Opened a chat": "Opened a chat",
+  "Opening a chat": "Opening a chat",
+  "Tried to open a chat": "Tried to open a chat"
 }

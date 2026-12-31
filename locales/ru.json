@@ -3759,5 +3759,14 @@
   "This configuration file has a syntax error. Fix it before changing settings here.": "В этом файле конфигурации есть синтаксическая ошибка. Исправьте её, прежде чем менять настройки здесь.",
   "View files": "Чтение файлов",
   "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Нет свободных локальных сетевых портов. Через такой порт Pengby обменивается данными со своим сервером. Закройте приложения, которые держат открытыми много соединений, или перезагрузите компьютер и повторите попытку.",
-  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Этот компьютер не может подключиться к самому себе. Pengby нужны локальные подключения к 127.0.0.1. Возможно, их блокирует VPN, прокси или брандмауэр: отключите его или разрешите эти подключения и повторите попытку."
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Этот компьютер не может подключиться к самому себе. Pengby нужны локальные подключения к 127.0.0.1. Возможно, их блокирует VPN, прокси или брандмауэр: отключите его или разрешите эти подключения и повторите попытку.",
+  "Searched chat history": "Искал в истории чата",
+  "Searching chat history": "Поиск в истории чата",
+  "Tried to search chat history": "Пытался искать в истории чата",
+  "Read chat history": "Прочитал историю чата",
+  "Reading chat history": "Чтение истории чата",
+  "Tried to read chat history": "Пытался прочитать историю чата",
+  "Opened a chat": "Открыл чат",
+  "Opening a chat": "Открытие чата",
+  "Tried to open a chat": "Пытался открыть чат"
 }

@@ -3759,5 +3759,14 @@
   "This configuration file has a syntax error. Fix it before changing settings here.": "Denne konfigurasjonsfilen har en syntaksfeil. Rett den før du endrer innstillinger her.",
   "View files": "Lese filer",
   "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Ingen lokal nettverksport er ledig. Pengby og serveren snakker sammen over en slik port. Avslutt apper som holder mange tilkoblinger åpne, eller start denne datamaskinen på nytt, og prøv igjen.",
-  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Denne datamaskinen kan ikke koble til seg selv. Pengby trenger lokale tilkoblinger til 127.0.0.1. Et VPN, en proxy eller en brannmur kan blokkere dem: slå av det som blokkerer, eller tillat tilkoblingene, og prøv igjen."
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Denne datamaskinen kan ikke koble til seg selv. Pengby trenger lokale tilkoblinger til 127.0.0.1. Et VPN, en proxy eller en brannmur kan blokkere dem: slå av det som blokkerer, eller tillat tilkoblingene, og prøv igjen.",
+  "Searched chat history": "Søkte i chattehistorikken",
+  "Searching chat history": "Søker i chattehistorikken",
+  "Tried to search chat history": "Prøvde å søke i chattehistorikken",
+  "Read chat history": "Leste chattehistorikken",
+  "Reading chat history": "Leser chattehistorikken",
+  "Tried to read chat history": "Prøvde å lese chattehistorikken",
+  "Opened a chat": "Åpnet en chat",
+  "Opening a chat": "Åpner en chat",
+  "Tried to open a chat": "Prøvde å åpne en chat"
 }

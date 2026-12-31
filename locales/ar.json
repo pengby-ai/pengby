@@ -3759,5 +3759,14 @@
   "This configuration file has a syntax error. Fix it before changing settings here.": "يحتوي ملف الإعدادات هذا على خطأ في الصياغة. أصلحه قبل تغيير الإعدادات هنا.",
   "View files": "قراءة الملفات",
   "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "لا يوجد منفذ شبكة محلي متاح. يتواصل Pengby مع خادمه عبر منفذ كهذا. أغلق التطبيقات التي تُبقي اتصالات كثيرة مفتوحة، أو أعد تشغيل هذا الكمبيوتر، ثم حاول مرة أخرى.",
-  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "يتعذّر على هذا الكمبيوتر الاتصال بنفسه. يحتاج Pengby إلى اتصالات محلية بالعنوان 127.0.0.1. قد يحظرها VPN أو خادم وكيل (proxy) أو جدار حماية: أوقفه أو اسمح بهذه الاتصالات، ثم حاول مرة أخرى."
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "يتعذّر على هذا الكمبيوتر الاتصال بنفسه. يحتاج Pengby إلى اتصالات محلية بالعنوان 127.0.0.1. قد يحظرها VPN أو خادم وكيل (proxy) أو جدار حماية: أوقفه أو اسمح بهذه الاتصالات، ثم حاول مرة أخرى.",
+  "Searched chat history": "بحث في سجل المحادثة",
+  "Searching chat history": "يبحث في سجل المحادثة",
+  "Tried to search chat history": "حاول البحث في سجل المحادثة",
+  "Read chat history": "قرأ سجل المحادثة",
+  "Reading chat history": "يقرأ سجل المحادثة",
+  "Tried to read chat history": "حاول قراءة سجل المحادثة",
+  "Opened a chat": "فتح محادثة",
+  "Opening a chat": "يفتح محادثة",
+  "Tried to open a chat": "حاول فتح محادثة"
 }

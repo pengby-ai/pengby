@@ -116,6 +116,8 @@ const namedTools: Record<string, { icon: IconName } & Verbs> = {
   memory_read: { icon: "book", ...verbs("Read a memory", "Reading a memory", "Tried to read a memory") },
   memory_save: { icon: "book", ...verbs("Saved a memory", "Saving a memory", "Tried to save a memory") },
   memory_delete: { icon: "trash", ...verbs("Deleted a memory", "Deleting a memory", "Tried to delete a memory") },
+  history_search: { icon: "search", ...verbs("Searched chat history", "Searching chat history", "Tried to search chat history") },
+  history_read: { icon: "file-text", ...verbs("Read chat history", "Reading chat history", "Tried to read chat history") },
   task_abort: { icon: "stop", ...verbs("Stopped a task", "Stopping a task", "Tried to stop a task") },
   // A shell command in the background, read and stopped by its id. The row
   // names the command when Desktop knows it (ToolActivity).
@@ -123,6 +125,7 @@ const namedTools: Record<string, { icon: IconName } & Verbs> = {
   bash_stop: { icon: "stop", ...verbs("Stopped a command", "Stopping a command", "Tried to stop a command") },
   agent_switch: { icon: "agents", ...verbs("Switched agents", "Switching agents", "Tried to switch agents") },
   session_manage: { icon: "chat", ...verbs("Managed chats", "Managing chats", "Tried to manage chats") },
+  session_create: { icon: "chat", ...verbs("Opened a chat", "Opening a chat", "Tried to open a chat") },
   session_rename: { icon: "chat", ...verbs("Renamed a chat", "Renaming a chat", "Tried to rename a chat") },
   session_message: { icon: "chat", ...verbs("Wrote to a chat", "Writing to a chat", "Tried to write to a chat") },
   session_wait: { icon: "chat", ...verbs("Waited for a chat", "Waiting for a chat", "Tried to wait for a chat") },

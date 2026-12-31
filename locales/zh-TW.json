@@ -3759,5 +3759,14 @@
   "This configuration file has a syntax error. Fix it before changing settings here.": "此設定檔有語法錯誤。請先修正，再於此處變更設定。",
   "View files": "讀取檔案",
   "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "沒有可用的本機網路連接埠。Pengby 與其伺服器透過本機連接埠通訊。請結束占用大量連線的應用程式，或重新啟動這台電腦，然後重試。",
-  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "這台電腦無法連線到自己。Pengby 需要與 127.0.0.1 建立本機連線。VPN、代理伺服器或防火牆可能封鎖了這些連線：請將其關閉或允許這些連線，然後重試。"
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "這台電腦無法連線到自己。Pengby 需要與 127.0.0.1 建立本機連線。VPN、代理伺服器或防火牆可能封鎖了這些連線：請將其關閉或允許這些連線，然後重試。",
+  "Searched chat history": "已搜尋聊天記錄",
+  "Searching chat history": "正在搜尋聊天記錄",
+  "Tried to search chat history": "嘗試搜尋聊天記錄",
+  "Read chat history": "已讀取聊天記錄",
+  "Reading chat history": "正在讀取聊天記錄",
+  "Tried to read chat history": "嘗試讀取聊天記錄",
+  "Opened a chat": "已開啟聊天",
+  "Opening a chat": "正在開啟聊天",
+  "Tried to open a chat": "嘗試開啟聊天"
 }

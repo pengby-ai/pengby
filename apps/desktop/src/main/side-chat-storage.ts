@@ -7,9 +7,9 @@ import { MAX_STORED, sideImageIds, sideRecent } from "../renderer/side-chat";
  * it; one it cannot read (HEIC) comes as it is. */
 const MAX_IMAGE = 6 * 1024 * 1024;
 
-/** An image as a message attaches it: a base64 data URL, named or not. */
+/** An image as a message attaches it: a base64 data URL, named/pathed or not. */
 export const isImageData = (value: string) =>
-  /^data:image\/[\w.+-]+(;name=[^;,]*)?;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+  /^data:image\/[\w.+-]+(;(?:name|path)=[^;,]*)*;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
 
 /**
  * Side chats have their own files beside the preferences, one per chat, so a

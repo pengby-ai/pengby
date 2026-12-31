@@ -3759,5 +3759,14 @@
   "This configuration file has a syntax error. Fix it before changing settings here.": "Ten plik konfiguracyjny zawiera błąd składni. Popraw go, zanim zmienisz tu ustawienia.",
   "View files": "Odczytywanie plików",
   "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Brak wolnego lokalnego portu sieciowego. Pengby i jego serwer komunikują się przez taki port. Zamknij aplikacje, które utrzymują wiele otwartych połączeń, albo zrestartuj ten komputer, a potem spróbuj ponownie.",
-  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Ten komputer nie może połączyć się sam ze sobą. Pengby potrzebuje lokalnych połączeń z 127.0.0.1. Może je blokować VPN, serwer proxy lub zapora: wyłącz tę blokadę lub zezwól na te połączenia, a potem spróbuj ponownie."
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Ten komputer nie może połączyć się sam ze sobą. Pengby potrzebuje lokalnych połączeń z 127.0.0.1. Może je blokować VPN, serwer proxy lub zapora: wyłącz tę blokadę lub zezwól na te połączenia, a potem spróbuj ponownie.",
+  "Searched chat history": "Przeszukano historię czatu",
+  "Searching chat history": "Przeszukiwanie historii czatu",
+  "Tried to search chat history": "Próbowano przeszukać historię czatu",
+  "Read chat history": "Przeczytano historię czatu",
+  "Reading chat history": "Czytanie historii czatu",
+  "Tried to read chat history": "Próbowano przeczytać historię czatu",
+  "Opened a chat": "Otwarto czat",
+  "Opening a chat": "Otwieranie czatu",
+  "Tried to open a chat": "Próbowano otworzyć czat"
 }

@@ -3759,5 +3759,14 @@
   "This configuration file has a syntax error. Fix it before changing settings here.": "ไฟล์การตั้งค่านี้มีข้อผิดพลาดทางไวยากรณ์ แก้ไขก่อนเปลี่ยนการตั้งค่าที่นี่",
   "View files": "อ่านไฟล์",
   "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "ไม่มีพอร์ตเครือข่ายภายในเครื่องที่ว่างอยู่ Pengby สื่อสารกับเซิร์ฟเวอร์ของตัวเองผ่านพอร์ตแบบนี้ ปิดแอปที่เปิดการเชื่อมต่อค้างไว้จำนวนมาก หรือรีสตาร์ตคอมพิวเตอร์เครื่องนี้ แล้วลองอีกครั้ง",
-  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "คอมพิวเตอร์เครื่องนี้เชื่อมต่อกับตัวเองไม่ได้ Pengby ต้องใช้การเชื่อมต่อภายในเครื่องไปยัง 127.0.0.1 ซึ่ง VPN พร็อกซี หรือไฟร์วอลล์อาจบล็อกอยู่ ให้ปิดสิ่งนั้นหรืออนุญาตการเชื่อมต่อเหล่านี้ แล้วลองอีกครั้ง"
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "คอมพิวเตอร์เครื่องนี้เชื่อมต่อกับตัวเองไม่ได้ Pengby ต้องใช้การเชื่อมต่อภายในเครื่องไปยัง 127.0.0.1 ซึ่ง VPN พร็อกซี หรือไฟร์วอลล์อาจบล็อกอยู่ ให้ปิดสิ่งนั้นหรืออนุญาตการเชื่อมต่อเหล่านี้ แล้วลองอีกครั้ง",
+  "Searched chat history": "ค้นหาประวัติแชตแล้ว",
+  "Searching chat history": "กำลังค้นหาประวัติแชต",
+  "Tried to search chat history": "พยายามค้นหาประวัติแชต",
+  "Read chat history": "อ่านประวัติแชตแล้ว",
+  "Reading chat history": "กำลังอ่านประวัติแชต",
+  "Tried to read chat history": "พยายามอ่านประวัติแชต",
+  "Opened a chat": "เปิดแชตแล้ว",
+  "Opening a chat": "กำลังเปิดแชต",
+  "Tried to open a chat": "พยายามเปิดแชต"
 }

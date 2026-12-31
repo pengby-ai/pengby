@@ -3759,5 +3759,14 @@
   "This configuration file has a syntax error. Fix it before changing settings here.": "Ova konfiguracijska datoteka ima sintaksičku grešku. Ispravite je prije nego što ovdje mijenjate postavke.",
   "View files": "Čitanje datoteka",
   "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Nijedan lokalni mrežni port nije slobodan. Pengby i njegov server komuniciraju preko jednog takvog porta. Zatvorite aplikacije koje drže mnogo otvorenih veza ili ponovo pokrenite ovaj računar, pa pokušajte ponovo.",
-  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Ovaj računar se ne može povezati sam sa sobom. Pengby treba lokalne veze prema 127.0.0.1. Možda ih blokira VPN, proxy ili zaštitni zid: isključite ga ili dozvolite te veze, pa pokušajte ponovo."
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Ovaj računar se ne može povezati sam sa sobom. Pengby treba lokalne veze prema 127.0.0.1. Možda ih blokira VPN, proxy ili zaštitni zid: isključite ga ili dozvolite te veze, pa pokušajte ponovo.",
+  "Searched chat history": "Pretražio historiju razgovora",
+  "Searching chat history": "Pretražuje historiju razgovora",
+  "Tried to search chat history": "Pokušao pretražiti historiju razgovora",
+  "Read chat history": "Pročitao historiju razgovora",
+  "Reading chat history": "Čita historiju razgovora",
+  "Tried to read chat history": "Pokušao pročitati historiju razgovora",
+  "Opened a chat": "Otvorio razgovor",
+  "Opening a chat": "Otvara razgovor",
+  "Tried to open a chat": "Pokušao otvoriti razgovor"
 }

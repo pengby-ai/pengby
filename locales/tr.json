@@ -3759,5 +3759,14 @@
   "This configuration file has a syntax error. Fix it before changing settings here.": "Bu yapılandırma dosyasında söz dizimi hatası var. Buradaki ayarları değiştirmeden önce düzeltin.",
   "View files": "Dosya okuma",
   "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Boş yerel ağ bağlantı noktası yok. Pengby, sunucusuyla böyle bir bağlantı noktası üzerinden iletişim kurar. Çok sayıda bağlantıyı açık tutan uygulamalardan çıkın veya bu bilgisayarı yeniden başlatın, sonra yeniden deneyin.",
-  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Bu bilgisayar kendisine bağlanamıyor. Pengby'nin 127.0.0.1 adresine yerel bağlantılar kurması gerekir. Bir VPN, proxy veya güvenlik duvarı bunları engelliyor olabilir: onu kapatın ya da bu bağlantılara izin verin, sonra yeniden deneyin."
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Bu bilgisayar kendisine bağlanamıyor. Pengby'nin 127.0.0.1 adresine yerel bağlantılar kurması gerekir. Bir VPN, proxy veya güvenlik duvarı bunları engelliyor olabilir: onu kapatın ya da bu bağlantılara izin verin, sonra yeniden deneyin.",
+  "Searched chat history": "Sohbet geçmişinde arandı",
+  "Searching chat history": "Sohbet geçmişinde aranıyor",
+  "Tried to search chat history": "Sohbet geçmişinde aramaya çalışıldı",
+  "Read chat history": "Sohbet geçmişi okundu",
+  "Reading chat history": "Sohbet geçmişi okunuyor",
+  "Tried to read chat history": "Sohbet geçmişi okunmaya çalışıldı",
+  "Opened a chat": "Bir sohbet açıldı",
+  "Opening a chat": "Bir sohbet açılıyor",
+  "Tried to open a chat": "Bir sohbet açılmaya çalışıldı"
 }

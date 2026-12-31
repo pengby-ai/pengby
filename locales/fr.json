@@ -3759,5 +3759,14 @@
   "This configuration file has a syntax error. Fix it before changing settings here.": "Ce fichier de configuration contient une erreur de syntaxe. Corrigez-la avant de modifier les paramètres ici.",
   "View files": "Lire des fichiers",
   "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Aucun port réseau local n’est libre. Pengby et son serveur communiquent par l’un d’eux. Quittez les applications qui gardent de nombreuses connexions ouvertes, ou redémarrez cet ordinateur, puis réessayez.",
-  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Cet ordinateur ne peut pas se connecter à lui-même. Pengby a besoin de connexions locales vers 127.0.0.1. Un VPN, un proxy ou un pare-feu les bloque peut-être : désactivez-le ou autorisez ces connexions, puis réessayez."
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Cet ordinateur ne peut pas se connecter à lui-même. Pengby a besoin de connexions locales vers 127.0.0.1. Un VPN, un proxy ou un pare-feu les bloque peut-être : désactivez-le ou autorisez ces connexions, puis réessayez.",
+  "Searched chat history": "A cherché dans l’historique du chat",
+  "Searching chat history": "Recherche dans l’historique du chat",
+  "Tried to search chat history": "A essayé de chercher dans l’historique du chat",
+  "Read chat history": "A lu l’historique du chat",
+  "Reading chat history": "Lecture de l’historique du chat",
+  "Tried to read chat history": "A essayé de lire l’historique du chat",
+  "Opened a chat": "A ouvert un chat",
+  "Opening a chat": "Ouverture d’un chat",
+  "Tried to open a chat": "A essayé d’ouvrir un chat"
 }
