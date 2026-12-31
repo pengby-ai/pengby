@@ -667,14 +667,21 @@ html[data-order-dragging] * {
   color: var(--muted);
   flex: none;
 }
+/* A pinned chat says so quietly beside its age, and gives the archive button
+   its room with it. */
+.session-pin {
+  flex: none;
+  color: var(--muted);
+  opacity: 0.7;
+}
 /* On hover or focus the row's archive button takes the place of its age or
    waiting label, which keeps its room so the title does not move. Leaving,
    the label comes back once the button has faded, so the two never overlap. */
-.session-row :is(.session-waiting, .session-age) {
+.session-row :is(.session-waiting, .session-age, .session-pin) {
   transition: visibility 0s linear var(--fast);
 }
-.session-row:hover :is(.session-waiting, .session-age),
-.session-row:focus-within :is(.session-waiting, .session-age) {
+.session-row:hover :is(.session-waiting, .session-age, .session-pin),
+.session-row:focus-within :is(.session-waiting, .session-age, .session-pin) {
   visibility: hidden;
   transition-delay: 0s;
 }

@@ -1,6 +1,7 @@
 import { t } from "./i18n";
 import { createSignal } from "solid-js";
 import { useApp } from "./state";
+import { pinnedFirst } from "./chat-pins";
 import { createPointerOrdering, type OrderPoint } from "./pointer-ordering";
 
 type Source = { scope: string; id: string };
@@ -62,9 +63,14 @@ export function createOrdering(
   scope: () => string,
   ids: () => string[],
   newcomers: "start" | "end" = "end",
+  /** Rows kept above the others, wherever they were dragged. */
+  first?: (id: string) => boolean,
 ) {
   const app = useApp();
-  const ordered = () => app.ordered(scope(), ids(), newcomers);
+  const ordered = () => {
+    const values = app.ordered(scope(), ids(), newcomers);
+    return first ? pinnedFirst(values, first) : values;
+  };
   const move = (id: string, to: number) => {
     const values = ordered();
     const index = Math.max(0, Math.min(to, values.length - 1));

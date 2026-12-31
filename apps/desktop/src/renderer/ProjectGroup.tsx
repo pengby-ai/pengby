@@ -22,6 +22,7 @@ import { renameSession, SessionActions } from "./SessionActions";
 import { createFileDrop } from "./file-drop";
 import { chatTitle } from "./chat-title";
 import { relativeAge } from "./relative-age";
+import { pinChat } from "./chat-pins";
 import { now } from "./clock";
 import { revealInList } from "./reveal";
 import { searchArchived } from "./UniversalSearch";
@@ -730,6 +731,7 @@ export function SessionList(props: {
           a.key.localeCompare(b.key),
       );
   const split = createMemo(() => splitSchedules(rows()));
+  const pins = createMemo(() => new Set(rows().flatMap((row) => (row.thread.pinned ? [row.key] : []))));
   /** The list Select chats belongs to: the project, or the flat list. */
   const scope = () => props.project?.id ?? "all";
   const order = createOrdering(
@@ -738,6 +740,7 @@ export function SessionList(props: {
       (props.location?.id ?? props.project?.id ?? "all"),
     () => split().chats.map((row) => row.key),
     "start",
+    (key) => pins().has(key),
   );
   const availableLocations = () =>
     (props.location
@@ -850,6 +853,7 @@ export function SessionList(props: {
               <button
                 aria-description={
                   [
+                    row().thread.pinned && t("Pinned"),
                     unread() && t("Unread"),
                     row().waiting && t(row().waiting),
                     !row().waiting && !row().running && row().background && t("Working in background"),
@@ -909,6 +913,9 @@ export function SessionList(props: {
                     )}
                   </Show>
                 </span>
+                <Show when={row().thread.pinned}>
+                  <Icon name="pin" size="xs" class="session-pin" />
+                </Show>
                 {/* What the chat waits for, or else how long ago it was
                     last active; the title stays the row's whole name. */}
                 <Show
@@ -1037,7 +1044,8 @@ type Conversation = ReturnType<
 
 /** A chat row's right-click menu, and what was chosen in it. */
 async function chatMenu(app: ReturnType<typeof useApp>, row: Conversation, unread: boolean) {
-  const choice = await window.haarness.chatMenu(unread);
+  const choice = await window.haarness.chatMenu(unread, !!row.thread.pinned);
+  if (choice === "pin" || choice === "unpin") return pinChat(app, row.location.id, row.thread, choice === "pin");
   if (choice === "unread") return app.markUnread(row.key);
   if (choice === "read") return app.markRead(row.key);
   if (choice === "rename") return renameSession(app, row.thread, row.location.id);

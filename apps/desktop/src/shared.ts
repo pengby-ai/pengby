@@ -443,7 +443,7 @@ export interface Bridge {
   openInMenu(connection: string, path: string): Promise<void>;
   /** The right-click menu of a chat in the sidebar; answers what was chosen,
    * or null when it was put away. */
-  chatMenu(unread: boolean): Promise<"unread" | "read" | "rename" | "archive" | null>;
+  chatMenu(unread: boolean, pinned: boolean): Promise<"pin" | "unpin" | "unread" | "read" | "rename" | "archive" | null>;
   /** The chats with something unread, and what this window changes about
    * them: `show` says which chat it shows now, `mark` and `read` are the
    * person's own. A change in any window comes as `unread`. */

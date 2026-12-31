@@ -2163,12 +2163,13 @@ function installHandlers() {
     const target = await localPath(id, z.string().max(8192).parse(path));
     await worded(externalApps.open(z.string().max(100).parse(app), target, (await stat(target)).isFile()));
   });
-  handle("chatMenu", (win, unread: unknown) =>
+  handle("chatMenu", (win, unread: unknown, pinned: unknown) =>
     new Promise((resolve) => {
       const item = (label: string, choice: string) => ({ label: say(label), click: () => resolve(choice) });
       showContextMenu(
         win,
         [
+          pinned === true ? item("Unpin", "unpin") : item("Pin", "pin"),
           unread === true ? item("Mark as read", "read") : item("Mark as unread", "unread"),
           { type: "separator" },
           item("Rename…", "rename"),
