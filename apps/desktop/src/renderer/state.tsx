@@ -2791,8 +2791,10 @@ function createApp(saved?: Preferences) {
           onCreated,
         );
     if (!thread) throw new Error("Chat is unavailable");
-    if (thread.isSubagent)
-      throw new Error("Continue this task from its parent chat.");
+    // While it works, a message joins what a subagent is doing. Done, it has
+    // answered its parent, which would never hear of more.
+    if (thread.isSubagent && !turns.some((turn) => turn.threadId === thread.id))
+      throw new Error(t("This subagent is done. Continue from its parent chat."));
     // Keep existing conversations aligned with the connected model displayed
     // by the composer, including a fallback after credentials are removed.
     if (

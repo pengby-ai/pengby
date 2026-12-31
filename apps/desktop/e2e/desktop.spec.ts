@@ -9698,8 +9698,11 @@ test("delegated agents show one live task row and stay out of the sidebar", asyn
   await expect(
     sidebar.getByRole("button", { name: parent.title, exact: true }),
   ).toBeVisible();
+  // While it works, the subagent takes messages of its own, typed ones only.
+  const steering = page.getByRole("textbox", { name: "Message this subagent", exact: true });
   await expect(composer).toHaveCount(0);
-  await expect(page.locator(".composer, .dictation-button")).toHaveCount(0);
+  await expect(steering).toBeEditable();
+  await expect(page.locator(".dictation-button")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Allow once", exact: true }),
   ).toBeVisible();
@@ -9736,6 +9739,7 @@ test("delegated agents show one live task row and stay out of the sidebar", asyn
     }),
   ).toBeVisible();
   await expect(composer).toHaveCount(0);
+  await expect(steering).toHaveCount(0);
   await page.screenshot({ path: "test-results/subagent-read-only.png" });
   await sidebar
     .getByRole("button", { name: parent.title, exact: true })

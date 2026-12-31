@@ -350,9 +350,14 @@ export function Session() {
     state.threads.find((t) => t.id === thread()?.parentId);
   const forkSourceTitle = () =>
     chatTitle(forkSource()?.title || thread()?.forkOrigin?.title);
+  /** The chat shown is a subagent's. It takes messages of its own while it
+   * works; once it is done, its work goes on from its parent chat. A message
+   * begun meanwhile stays in the box, so it is not lost. */
+  const child = () => !!thread()?.isSubagent;
   // A missing snapshot must not briefly expose a composer for a child.
   const editable = () =>
-    !state.selected || (!!thread() && !thread()!.isSubagent);
+    !state.selected ||
+    (!!thread() && (!child() || !!active() || !!draft().trim()));
   const project = app.project;
   const group = app.currentProject;
   const draftProject = app.newDraftScope;
@@ -741,9 +746,13 @@ export function Session() {
   const draftKey = app.draftKey;
   const submitting = () => submissions().includes(owner());
   const [slashDismissed, setSlashDismissed] = createSignal(false);
-  const slashCommands = createMemo(() =>
+  const btwCommand = (): { name: string; description: string; template: string; aliases?: string[] }[] =>
+    caps().btw
+      ? [{ name: "btw", description: t("Ask a read-only side question without changing this transcript"), template: "" }]
+      : [];
+  const slashCommands = createMemo((): { name: string; description: string; template?: string; aliases?: readonly string[] }[] =>
     draft().startsWith("/") && !/\s/.test(draft()) && !slashDismissed()
-      ? [
+      ? (child() ? btwCommand() : [
           {
             name: "memory",
             description: t("Manage project memory"),
@@ -752,9 +761,7 @@ export function Session() {
           { name: "language", description: t("select_language"), template: "" },
           { name: "settings", description: t("Open settings"), template: "" },
           { name: "input-mode", description: `${t("Toggle project Steer/Queue")} · /input-mode [steer|queue|toggle|reset]`, template: "" },
-          ...(caps().btw
-            ? [{ name: "btw", description: t("Ask a read-only side question without changing this transcript"), template: "" }]
-            : []),
+          ...btwCommand(),
           {
             name: "remote-control",
             description: `${t("Continue this chat from your phone or any browser")} · /rc`,
@@ -768,14 +775,14 @@ export function Session() {
               item.name !== "remote-control" && item.name !== "btw" &&
               !historyCommands.some((command) => command.name === item.name),
           ),
-        ]
-          .filter((item) => {
+        ])
+          .filter((item: { name: string; aliases?: readonly string[] }) => {
             const query = draft().slice(1).toLowerCase();
             return (
               item.name.toLowerCase().startsWith(query) ||
               // The short form /rc once both letters are typed, so "/r"
               // still lists only the commands that start with it.
-              ("aliases" in item && query.length >= 2 && item.aliases!.some((alias) => alias.startsWith(query)))
+              (query.length >= 2 && item.aliases?.some((alias) => alias.startsWith(query)))
             );
           })
           .slice(0, 12)
@@ -893,7 +900,7 @@ export function Session() {
   const voice = createDictation({
     owner,
     visible: () =>
-      !!project() && state.panel === "chat" && !state.settings && editable(),
+      !!project() && state.panel === "chat" && !state.settings && editable() && !child(),
     supported: () => state.platform === "darwin",
     textarea: () => composer,
     read: draft,
@@ -1671,7 +1678,7 @@ export function Session() {
   const movableSubagents = () =>
     [...tasks().values()].some((task) => agentTaskStatus(task, state.tasks?.[task.key]) === "running");
   const canSendToBackground = () =>
-    commandsOn() && !!active() && editable() && (movableCommands() || movableSubagents());
+    commandsOn() && !!active() && editable() && !child() && (movableCommands() || movableSubagents());
   const [sending, setSending] = createSignal(false);
   async function sendToBackground() {
     const thread = state.selected;
@@ -2436,6 +2443,8 @@ export function Session() {
       if (owner() === commandOwner && draft() === original) change("");
       return;
     }
+    if (child() && draft().trim().startsWith("/"))
+      throw new Error(t("Only /btw works in a subagent’s chat. Use other commands in its parent chat."));
     if (draft().trim().startsWith("/")) delivery = "steer";
     if (/^\/memory\s*$/i.test(draft())) {
       if (!state.connection) return;
@@ -2502,7 +2511,7 @@ export function Session() {
       if (owner() !== pressed || state.connection?.id !== connection) return;
       return send(delivery);
     }
-    if (!selectedModel()) {
+    if (!selectedModel() && !child()) {
       // Nothing can answer yet: the welcome connects a provider, and this
       // message goes once it has, without a second press.
       app.openConnect({ onboarding: true });
@@ -2536,10 +2545,10 @@ export function Session() {
     let connection = project()?.id;
     let createdOwner = "";
     // Its agent brings the model a new chat has there, unless one was picked.
-    const engineChoice = starts && place ? draftEngineModel() : selectedModel()!.model;
-    const options = starts && place && !choice().agent
+    const engineChoice = starts && place ? draftEngineModel() : selectedModel()?.model;
+    const options = child() || (starts && place && !choice().agent)
       ? // A default agent nobody chose: the server, which knows whose it is,
-        // says whether a chat may start with it.
+        // says whether a chat may start with it. A subagent goes on as it is.
         {}
       : engineHere()
       ? {
@@ -3519,7 +3528,7 @@ export function Session() {
                 // quotes into curly ones; spelling, dictation and input
                 // methods are untouched.
                 autocorrect="off"
-                aria-label={t("Message")}
+                aria-label={child() ? t("Message this subagent") : t("Message")}
                 aria-autocomplete="list"
                 aria-controls={slashOpen() ? "slash-commands" : undefined}
                 aria-activedescendant={
@@ -3545,6 +3554,8 @@ export function Session() {
                         ? // A question waits above: what is typed here is a
                           // message of its own, not the answer.
                           t("Answer the question above, or send a message…")
+                        : child()
+                        ? t("Message this subagent…")
                         : active()
                         ? caps().steer
                           ? t("Send a follow-up message…")
@@ -3764,7 +3775,7 @@ export function Session() {
                       },
                     ]}
                   />
-                  <Show when={app.composerShown()}>
+                  <Show when={app.composerShown() && !child()}>
                     <FolderPicker />
                   </Show>
                   <Show when={empty() && group()?.git && !group()?.remote}>
@@ -3800,7 +3811,7 @@ export function Session() {
                       </Portal>
                     )}
                   </Show>
-                  <Show when={app.composerShown()}>
+                  <Show when={app.composerShown() && !child()}>
                     {/* The name carries the mode it shows, so a voice user
                         can say what they see (WCAG 2.5.3); a name that changes
                         with its state cannot also be a pressed toggle. */}
@@ -3847,7 +3858,8 @@ export function Session() {
                   </Show>
                 </div>
                 <div class="composer-trailing">
-                  <Show when={app.composerShown()}>
+                  {/* A subagent keeps the agent, model and approvals it was started with. */}
+                  <Show when={app.composerShown() && !child()}>
                     <Show when={!engineHere() || agentChoices().length}>
                       <Select
                         class="pill-select agent-select"
@@ -3908,7 +3920,7 @@ export function Session() {
                     </Show>
                   </Show>
 
-                  <Show when={state.platform === "darwin"}>
+                  <Show when={state.platform === "darwin" && !child()}>
                     <Show when={voice.active() || voice.polishing()}>
                       <span
                         class="dictation-status"
