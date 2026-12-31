@@ -12,6 +12,7 @@ mod elicitation;
 mod engine;
 mod enhance;
 pub mod files;
+mod followup;
 mod goal;
 mod home;
 mod input;
@@ -40,6 +41,7 @@ pub use dictation::*;
 pub use elicitation::*;
 pub use engine::*;
 pub use enhance::*;
+pub use followup::*;
 pub use goal::*;
 pub use home::{
     SYSTEM_CONFIG_DIR_ENV, home_dir, system_config_dir, system_config_dir_from,
@@ -2151,6 +2153,10 @@ pub enum RefusalReason {
         PullRequestFile,
         PullRequestFeedback,
         PullRequestsUnavailable,
+        FollowUp,
+        FollowUpStatus,
+        FollowUpCreateRequest,
+        FollowUpUpdateRequest,
         WorkspaceResolveRefRequest,
         WorkspaceResolveRefResponse,
         WorkspaceCreateRequest,

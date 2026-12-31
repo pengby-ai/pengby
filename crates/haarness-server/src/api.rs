@@ -367,6 +367,7 @@ pub async fn serve_with_access(
         .route("/vcs/diff", get(vcs_diff))
         .merge(crate::branches::routes())
         .merge(crate::prs::routes())
+        .merge(crate::followups::routes())
         .route("/files/search", get(search_files))
         .merge(crate::files::routes())
         .merge(crate::browser::routes())
@@ -905,6 +906,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             haarness_protocol::PROMPT_ENHANCE_CAPABILITY.into(),
             haarness_protocol::VCS_BRANCHES_CAPABILITY.into(),
             haarness_protocol::VCS_PULL_REQUESTS_CAPABILITY.into(),
+            haarness_protocol::FOLLOW_UPS_CAPABILITY.into(),
             haarness_protocol::PINNED_CHATS_CAPABILITY.into(),
             haarness_protocol::MCP_IDLE_CAPABILITY.into(),
             "projects.v1".into(),

@@ -586,6 +586,10 @@ pub trait ThreadRepository: Send + Sync {
     ) -> CoreResult<()> {
         Ok(())
     }
+    /// Where the project's follow-ups are kept; none in a store without them.
+    fn follow_ups(&self) -> Option<&dyn crate::FollowUpRepository> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

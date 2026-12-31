@@ -13,6 +13,7 @@ mod data_folder;
 pub mod engines;
 mod file_lock;
 pub mod files;
+mod followups;
 pub mod front;
 pub mod hooks;
 mod host_mcp;

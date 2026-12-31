@@ -80,18 +80,18 @@ impl ModelProvider for Scripted {
     }
 }
 
-struct Server {
+pub(super) struct Server {
     root: PathBuf,
-    folder: PathBuf,
+    pub(super) folder: PathBuf,
     base: String,
     provider: Arc<Scripted>,
-    runtime: Arc<AgentRuntime>,
+    pub(super) runtime: Arc<AgentRuntime>,
     client: reqwest::Client,
     _handle: haarness_server::ServerHandle,
 }
 impl Server {
     /// A server over a project whose `main` and `topic` differ in one file.
-    async fn start(trusted: bool, small_model: Option<&str>) -> Self {
+    pub(super) async fn start(trusted: bool, small_model: Option<&str>) -> Self {
         let root = std::env::temp_dir().join(format!("pengby-backend-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(root.join("project")).unwrap();
         let root = dunce::canonicalize(&root).unwrap();
@@ -166,13 +166,13 @@ impl Server {
         }
     }
 
-    fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
+    pub(super) fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
         self.client
             .request(method, format!("{}{path}", self.base))
             .bearer_auth(TOKEN)
     }
 
-    async fn get<T: serde::de::DeserializeOwned>(&self, path: &str) -> T {
+    pub(super) async fn get<T: serde::de::DeserializeOwned>(&self, path: &str) -> T {
         self.request(Method::GET, path)
             .send()
             .await
@@ -184,7 +184,7 @@ impl Server {
             .unwrap()
     }
 
-    async fn chat(&self, title: &str) -> Thread {
+    pub(super) async fn chat(&self, title: &str) -> Thread {
         self.request(Method::POST, "/threads")
             .json(&json!({"title": title, "provider": "scripted", "model": "large"}))
             .send()
@@ -237,7 +237,7 @@ impl Drop for Server {
     }
 }
 
-fn git(folder: &Path, args: &[&str]) {
+pub(super) fn git(folder: &Path, args: &[&str]) {
     let output = Command::new("git")
         .arg("-C")
         .arg(folder)

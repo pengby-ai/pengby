@@ -218,7 +218,7 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
             .any(|asked| asked.id == *id && allowed.contains(&asked.thread_id)),
         // The review of the changes, not the repository around them: a guest
         // neither lists its branches or pull requests nor puts the folder on
-        // another one.
+        // another one. The project's follow-ups are the owner's own as well.
         ["files", ..] | ["vcs", "diff"] => true,
         // Deciding on a plan is among the rest. A guest reads one with the
         // chat, but approving it moves the chat to an agent that changes the
@@ -273,6 +273,7 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
                         || c.starts_with("runner")
                         || c.starts_with("dictation")
                         || c.starts_with("vcs-")
+                        || c.starts_with("followups")
                         || c.starts_with("prompt-enhance")
                         || c.starts_with("plan-reviews")
                 })
