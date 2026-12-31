@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  inOrder,
   orderedIds,
   moveInOrder,
   readOrdering,
@@ -57,4 +58,12 @@ test("versioned ordering data validates and separates collection scopes", () => 
       "list:sessions:workspace-b": ["2", "1"],
     },
   );
+});
+test("an order that names an item gone meanwhile passes it over", () => {
+  const items = [{ id: "a", name: "Orchard" }, { id: "b", name: "Harbour" }];
+  assert.deepEqual(inOrder(["b", "gone", "a"], items).map((item) => item.name), ["Harbour", "Orchard"]);
+  assert.deepEqual(inOrder(["gone"], items), []);
+  assert.deepEqual(inOrder(["a"], []), []);
+  // It orders what it is given, and brings in nothing by itself.
+  assert.deepEqual(inOrder([], items), []);
 });

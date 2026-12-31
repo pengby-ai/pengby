@@ -329,3 +329,12 @@ export function failureMessage(error: unknown, options: { relay?: boolean } = {}
  * code and message of it and of each cause. */
 export const failureDetail = (error: unknown) =>
   (causes(error) || String(error ?? "")).split("\n").join(" · ");
+
+/** A mistake in this program, not a failure it was told of: a value read
+ * after it had gone, say. The log keeps its stack, which the banner has no
+ * room for. */
+export const programError = (error: unknown) =>
+  error instanceof TypeError ||
+  error instanceof ReferenceError ||
+  error instanceof RangeError ||
+  (typeof error === "string" && error.startsWith("Stale read from <"));

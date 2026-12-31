@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiError, TransportError } from "@haarness/sdk";
-import { cancelled, conflictAnswer, errorText, errorTextLine, failureDetail, failureMessage, notFoundAnswer } from "../src/renderer/error-text";
+import { cancelled, conflictAnswer, errorText, errorTextLine, failureDetail, failureMessage, notFoundAnswer, programError } from "../src/renderer/error-text";
 
 test("server layer prefixes never reach the reader", () => {
   assert.deepEqual(errorText(new Error("tool error: /tmp/does-not-exist does not exist")), {
@@ -240,4 +240,27 @@ test("a server shutting down asks for the message again in a moment, in the read
   assert.equal(stopping.known, true);
   // As main hands it to the window, on one line.
   assert.equal(failureMessage(new ApiError(503, "server_stopping", "Pengby is shutting down", true, body)), "Pengby is shutting down. Send it again in a moment.");
+});
+
+test("a mistake in the program is told from a failure it was told of", () => {
+  const caught = (run: () => unknown) => {
+    try {
+      run();
+    } catch (error) {
+      return error;
+    }
+  };
+  const row = () => undefined as unknown as { location: { id: string } };
+  assert.ok(programError(caught(() => row().location.id)));
+  assert.ok(programError(new RangeError("Invalid time value")));
+  // Solid throws its own as plain text.
+  assert.ok(programError("Stale read from <Show>."));
+  for (const told of [
+    new ApiError(404, "not_found", "Chat not found", false, undefined),
+    new TransportError("The server cannot be reached"),
+    new Error("Open project first"),
+    "tool error: /tmp/none does not exist",
+    undefined,
+  ])
+    assert.equal(programError(told), false, String(told));
 });

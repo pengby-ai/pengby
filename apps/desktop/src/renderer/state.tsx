@@ -13,7 +13,7 @@ import { createSwarm } from "./swarm-state";
 import { wakeClock } from "./clock";
 import { applyLanguage, t, errorLine } from "./i18n";
 import { reloadFailure } from "./config-errors";
-import { cancelled } from "./error-text";
+import { cancelled, programError } from "./error-text";
 import {
   alreadySettled,
   autoApproval,
@@ -452,6 +452,7 @@ function createApp(saved?: Preferences) {
   /** Shows a failure in the error banner, which says it in plain words
    * (`errorText`); a cancelled request leaves the banner as it was. */
   function showError(error: unknown) {
+    if (programError(error)) console.error("Unexpected error", error);
     if (!cancelled(error)) set("error", error instanceof Error ? error.message : String(error));
   }
   async function run<V>(operation: () => Promise<V>): Promise<V | undefined> {
