@@ -343,6 +343,7 @@ export interface DesktopEvent {
     | "projects"
     | "btw"
     | "quick-entry"
+    | "reply-comment"
     | "window";
   connection?: string;
   id?: string;
@@ -397,6 +398,9 @@ export interface Bridge {
   ): Promise<{
     listing: DirectoryListing;
   }>;
+  /** The right-click under way is on words of a finished reply, so the menu
+   * about to open offers a comment; choosing it comes as `reply-comment`. */
+  replySelection(): Promise<void>;
   windowAction(action: string): Promise<void>;
   /** Opens a new window on the saved project `project`. */
   newWindow(project: string): Promise<void>;

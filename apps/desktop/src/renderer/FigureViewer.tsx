@@ -39,7 +39,7 @@ export function FigureViewer() {
         const fit = () => {
           const room = stage.getBoundingClientRect();
           // Larger than it is only up to twice: a small diagram fills the room without growing coarse.
-          const scale = Math.min(2, (room.width - 96) / width, (room.height - 144) / height);
+          const scale = Math.min(2, (room.width - 160) / width, (room.height - 232) / height);
           setView({ x: (room.width - width * scale) / 2, y: (room.height - height * scale) / 2, scale });
           fitted = true;
         };

@@ -2323,7 +2323,7 @@ test("file drops attach across the chat area and preserve text drop behavior", a
   // no path) gets a quiet notice, not an error.
   const invalid = await fileTransfer("unsupported.txt", "text/plain");
   await chat.dispatchEvent("drop", { dataTransfer: invalid });
-  await expect(page.getByText("Only images, PDFs, audio and video can be attached.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Not attached: unsupported.txt.", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Dismiss error", exact: true })).toHaveCount(0);
   await expect(page.locator(".composer-attachments > span")).toHaveCount(3);
   await send("Dropped files are sent once");

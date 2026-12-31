@@ -1945,6 +1945,7 @@ function installHandlers() {
     if (!data().recent.some((item) => item.id === id)) throw new Error("Saved project was not found");
     createWindow(id);
   });
+  handle("replySelection", (win) => void replySelections.add(win.id));
   handle("windowAction", (win, action: string) => {
     if (action === "new") {
       createWindow();
@@ -2145,6 +2146,8 @@ function windowBackground() {
 function repaintWindows() {
   for (const win of windows) if (!win.isDestroyed()) win.setBackgroundColor(windowBackground());
 }
+/** Windows whose right-click under way is on words of a finished reply. */
+const replySelections = new Set<number>();
 /** The project a new window opens on, until its page has asked. */
 const windowProjects = new Map<number, string>();
 function takeWindowProject(id: number) {
@@ -2210,6 +2213,8 @@ function createWindow(project?: string) {
   });
   win.webContents.on("context-menu", async (_event, params) => {
     spelling?.abort();
+    // The page says so just before, on the same press (see `replySelection`).
+    const commentable = replySelections.delete(win.id);
     let dictionarySuggestions = params.dictionarySuggestions;
     if (process.platform === "darwin" && params.misspelledWord && !dictionarySuggestions.length) {
       const pending = (spelling = new AbortController());
@@ -2224,6 +2229,7 @@ function createWindow(project?: string) {
         replace: (word) => win.webContents.replaceMisspelling(word),
         learn: (word) => win.webContents.session.addWordToSpellCheckerDictionary(word),
         copy: (text) => clipboard.writeText(text),
+        ...(commentable ? { comment: () => send(win, { kind: "reply-comment", data: null }) } : {}),
       }),
       { x: params.x, y: params.y, ...(params.frame ? { frame: params.frame } : {}) },
     );

@@ -83,6 +83,20 @@ test("selected text outside a field offers Copy alone", () => {
   ]);
 });
 
+test("words selected in a reply offer a comment beside Copy", () => {
+  let opened = 0;
+  const items = contextMenuItems(place({ selectionText: "a word", editFlags: { ...none, canCopy: true } }), {
+    t: (key) => translate("en", key),
+    replace() {},
+    learn() {},
+    copy() {},
+    comment: () => opened++,
+  });
+  assert.deepEqual(items.map((item) => item.label), ["Copy", "Add comment"]);
+  (items[1].click as () => void)();
+  assert.equal(opened, 1);
+});
+
 test("a misspelled word offers up to five spellings, then Add to dictionary, above the edit commands", () => {
   const value = menu(
     place({

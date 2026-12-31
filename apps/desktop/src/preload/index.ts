@@ -29,6 +29,7 @@ const bridge: Bridge = {
   quickEntryListen: () => invoke("quickEntryListen"),
   quickEntryTaken: (id) => invoke("quickEntryTaken", id),
   notificationHandled: (target) => invoke("notificationHandled", target),
+  replySelection: () => invoke("replySelection"),
   windowAction: (action) => invoke("windowAction", action),
   newWindow: (project) => invoke("newWindow", project),
   boot: () => invoke("boot"),

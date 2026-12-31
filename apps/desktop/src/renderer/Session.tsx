@@ -145,8 +145,9 @@ import { attachable, attachmentName, relabelAttachments, type Attachment } from 
 import { watchOpenImages } from "./ImageViewer";
 import { barWords, computerApproval, isComputerPermission, pausedChatIn, pausedHere, waitsOnScreen } from "./computer-use";
 import "./computer-use.css";
-import { createFileDrop, droppedPath, pathText } from "./file-drop";
+import { createFileDrop, droppedPath, inlineText, namesFor, pathText } from "./file-drop";
 import { atEmptyItem, listNewline } from "./list-continue";
+import { fenceNewline, opensFence } from "./fence-complete";
 import type { FileContent } from "../shared";
 import { composing, isTextEntry } from "./text-entry";
 import { cardKeyboard } from "./card-keyboard";
@@ -377,24 +378,31 @@ export function Session() {
    * Dropped or pasted files: media attaches to the draft. Any other file of
    * this computer inside the project is mentioned, as `@` would (a chip that
    * carries its text); one outside it, a folder or a file that is not text is
-   * referred to by its path, written at the message box's caret. A remote
-   * project's server cannot read this computer's files, so there they are
-   * not taken, and a quiet notice says what can be attached.
+   * referred to by its path, written at the message box's caret. A file with
+   * no path the server could read (a remote project's, or one dragged out of
+   * a mail) goes along as its text, up to 1 MB of it; what is not text is
+   * not taken, and a quiet notice names it and says what can be attached.
    */
   async function receiveFiles(files: File[], uris = "") {
     const key = app.draftKey();
     const connection = state.connection;
     const media: File[] = [],
-      paths: string[] = [];
-    let refused = 0;
+      paths: string[] = [],
+      texts: { name: string; text: string }[] = [],
+      refused: string[] = [];
     for (const file of files) {
       if (await attachable(file)) {
         media.push(file);
         continue;
       }
       const path = connection?.remote ? "" : droppedPath(file, uris, window.haarness.pathForFile(file));
-      if (path) paths.push(path);
-      else refused++;
+      if (path) {
+        paths.push(path);
+        continue;
+      }
+      const text = await inlineText(file);
+      if (text) texts.push({ name: file.name || t("Untitled"), text: pastedText(text) });
+      else refused.push(file.name || t("Untitled"));
     }
     // In This computer a chat's files are those of its own folder (none
     // before its first message).
@@ -430,8 +438,15 @@ export function Session() {
           composer.value.slice(composer.selectionEnd),
         ),
       );
-    if (refused)
-      app.notify(t("Only images, PDFs, audio and video can be attached. Mention a project file with @."), "blocked");
+    for (const { name, text } of texts)
+      await app.addPromptContext({ kind: "paste", id: crypto.randomUUID(), name, text }, key);
+    if (refused.length)
+      app.notify(
+        t("Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.", {
+          names: namesFor(refused, (count) => "+" + count),
+        }),
+        "blocked",
+      );
     if (media.length) await app.attachFiles(key, media);
   }
   /** What a new chat starts with. `engine` is the external engine chosen for
@@ -3618,6 +3633,18 @@ export function Session() {
                   ) {
                     if (recall(event.key === "ArrowUp" ? "up" : "down"))
                       event.preventDefault();
+                    return;
+                  }
+                  // Enter after ``` (and a language) opens a code block, also
+                  // where Enter sends: an open fence is never the message.
+                  if (
+                    event.key === "Enter" &&
+                    !event.isComposing &&
+                    !event.metaKey && !event.ctrlKey && !event.altKey &&
+                    opensFence(composer.value, composer.selectionStart, composer.selectionEnd)
+                  ) {
+                    event.preventDefault();
+                    fenceNewline(composer);
                     return;
                   }
                   // In a Markdown list a new line starts the next item. Enter

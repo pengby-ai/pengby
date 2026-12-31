@@ -1680,7 +1680,7 @@ test("a right-click offers what fits where it lands, nothing on the sidebar, and
       await menusAt(() => page.mouse.click(sidebar.x + sidebar.width / 2, sidebar.y + sidebar.height - 24, { button: "right" })),
     ).toEqual([]);
 
-    // Words selected in a reply: Copy.
+    // Words selected in a reply: Copy, and a comment on them.
     const words = reply.locator("p").filter({ hasText: "then words to select" }).first();
     await words.evaluate((element) => {
       const range = document.createRange();
@@ -1689,7 +1689,7 @@ test("a right-click offers what fits where it lands, nothing on the sidebar, and
       getSelection()!.addRange(range);
     });
     const box = await page.evaluate(() => getSelection()!.getRangeAt(0).getBoundingClientRect().toJSON());
-    expect(await menusAt(() => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" }))).toEqual([["Copy"]]);
+    expect(await menusAt(() => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" }))).toEqual([["Copy", "Add comment"]]);
 
     // A link in a reply: Copy link, which copies its address.
     await page.evaluate(() => getSelection()!.removeAllRanges());

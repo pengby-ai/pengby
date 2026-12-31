@@ -346,6 +346,30 @@ export function createReplyComment(options: {
     event.preventDefault();
     button.focus({ preventScroll: true });
   };
+  // A right-click on the selected words: the menu offers a comment too. The
+  // press itself may have selected the word under it, so the selection is
+  // read now rather than taken from the button.
+  let asked: Passage | undefined;
+  const menu = (event: MouseEvent) => {
+    asked = undefined;
+    if (event.defaultPrevented) return;
+    const passage = read();
+    const transcript = options.transcript();
+    if (!passage || !(event.target instanceof Node) || !transcript?.contains(event.target)) return;
+    asked = passage;
+    void window.haarness.replySelection().catch(() => {});
+  };
+  const stopEvents = window.haarness.onEvent((event) => {
+    if (event.kind !== "reply-comment" || !asked) return;
+    const passage = asked;
+    asked = undefined;
+    // The menu took the press's end with it.
+    pressed = false;
+    if (!options.transcript()?.contains(passage.range.commonAncestorContainer)) return;
+    setOffer(passage);
+    open();
+  });
+  document.addEventListener("contextmenu", menu);
   document.addEventListener("selectionchange", schedule);
   document.addEventListener("pointerdown", press, true);
   window.addEventListener("pointerup", release, true);
@@ -353,6 +377,8 @@ export function createReplyComment(options: {
   window.addEventListener("blur", release);
   document.addEventListener("keydown", tab, true);
   onCleanup(() => {
+    stopEvents();
+    document.removeEventListener("contextmenu", menu);
     document.removeEventListener("selectionchange", schedule);
     document.removeEventListener("pointerdown", press, true);
     window.removeEventListener("pointerup", release, true);
