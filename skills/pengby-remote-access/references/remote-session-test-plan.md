@@ -102,7 +102,7 @@ Run Cloud `cargo test -p cloud-api --test remote` with a real test datasystem co
 - Use different consumer/publisher credentials. Revoking a consumer closes its streams without dropping another publisher; revoking publisher access disconnects that host. Check fresh requests and existing streams, including expiry/permission changes when auth is affected. Access revalidation runs every 5 s.
 - Wrong-account IDs return 404; conversation-scope denials 403; offline/stale generation 409; exhausted relay capacity 429. Cookie mutations require CSRF and browser WebSockets the allowed Origin. Native connectors use bearer auth.
 - Multi-replica tests require each `HAARNESS_CLOUD_RELAY_ORIGIN` to identify that API process directly, never the shared load balancer. Route a consumer to the non-owning replica and verify HTTP, events and terminal traffic; forwarded auth must be revalidated and stale generations fenced.
-- Current limits: 32 streams per host, 64 per API process, eight 32 KiB response-credit chunks, 16 MiB request bodies and 24 MiB encoded frames. Use the fixture's 10 MiB binary round trip, 200 reads at concurrency 20, and 32 held streams/429/release sequence. Coordinate load with other sandbox users; do not remove unrelated sessions to create capacity.
+- Current limits: 32 streams per host, 64 per API process, eight 32 KiB response-credit chunks (and as many for a request body sent in pieces, when Cloud and the connector both speak `request-chunks.v1`), 16 MiB request bodies and 24 MiB encoded frames. Use the fixture's 10 MiB binary round trip, 200 reads at concurrency 20, and 32 held streams/429/release sequence. Coordinate load with other sandbox users; do not remove unrelated sessions to create capacity.
 
 ## 7. Cleanup and evidence
 

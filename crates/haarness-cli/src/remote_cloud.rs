@@ -22,6 +22,16 @@ use uuid::Uuid;
 const CHUNK: usize = 32 * 1024;
 const WINDOW: usize = 8;
 const MAX_BODY: usize = 16 * 1024 * 1024;
+/// Lets the relay send a request's body in pieces instead of whole inside its
+/// `Open` frame, so one large upload no longer holds back every other frame.
+/// Cloud uses it only with a connector that asked for it, and one that does
+/// not know it goes on sending bodies whole.
+const REQUEST_CHUNKS_FEATURE: &str = "request-chunks.v1";
+/// How long the next piece of a request's body may take to arrive.
+const PIECE_WAIT: Duration = Duration::from_secs(35);
+/// How long the local server may take to answer, counted from when it last
+/// took a piece of the request.
+const ANSWER_WAIT: Duration = Duration::from_secs(310);
 /// Scopes a request to one published chat tree (`haarness-server`'s
 /// `remote_scope`): the server answers only for that chat and its children.
 /// Names the published chat a request is confined to, under both names: the
@@ -158,6 +168,10 @@ pub(crate) enum Frame {
         body: String,
         websocket: bool,
         thread: Option<Uuid>,
+        /// The body follows in `Data` frames that `End` closes, and `body` is
+        /// empty. Only a relay that announced `request-chunks.v1` says so.
+        #[serde(default, skip_serializing_if = "is_false")]
+        chunked: bool,
     },
     Head {
         id: Uuid,
@@ -184,6 +198,10 @@ pub(crate) enum Frame {
         id: Uuid,
     },
 }
+#[allow(clippy::trivially_copy_pass_by_ref)] // the signature serde asks for
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
 #[derive(Clone)]
 pub(crate) struct Target {
     pub url: String,
@@ -191,6 +209,10 @@ pub(crate) struct Target {
     pub project: String,
     pub thread: Option<Uuid>,
 }
+/// A request being served. Credit runs in both directions and never mixes:
+/// an `Ack` from the relay frees `credit`, which only answers spend, while
+/// the pieces of a request that arrive through `input` are acknowledged to
+/// the relay by whoever takes them (see [`Upload`]).
 struct Active {
     cancel: tokio_util::sync::CancellationToken,
     credit: Arc<Semaphore>,
@@ -722,8 +744,9 @@ impl std::error::Error for Interrupted {}
 /// How long the relay may stay silent before the connection counts as
 /// stalled. The connector pings five times in that period, and Cloud answers
 /// each ping. Any byte from the relay breaks the silence: a large request
-/// still arriving on a slow link (its body travels whole in one frame) holds
-/// back the answers to those pings, yet the relay is far from silent.
+/// still arriving on a slow link (its body travels whole in one frame unless
+/// the relay speaks `request-chunks.v1`) holds back the answers to those
+/// pings, yet the relay is far from silent.
 const RELAY_SILENCE: Duration = Duration::from_secs(25);
 /// How long one frame may take to leave; a stalled network fills the socket's
 /// buffer and the send then waits for as long as TCP keeps retrying.
@@ -748,7 +771,7 @@ fn relay_handshake(
         headers.insert(
             name,
             format!(
-                "{}, {}",
+                "{}, {}, {REQUEST_CHUNKS_FEATURE}",
                 remote_attention::FEATURE,
                 remote_attention::WORKING_FEATURE
             )
@@ -1069,7 +1092,9 @@ async fn connected(
                                 let label=request_label(&frame);
                                 let send=send.clone();let target=target.clone();let http=http.clone();let job_label=label.clone();
                                 let task=jobs.spawn(async move {
-                                    tokio::select! {()=cancel.cancelled()=>{},result=dispatch(frame,target,http,send.clone(),credit,receiver)=>{if let Err(error)=result {
+                                    // Cancelled first: giving a request up also closes its input, and what
+                                    // fails of it for that reason is no failure to report.
+                                    tokio::select! {biased;()=cancel.cancelled()=>{},result=dispatch(frame,target,http,send.clone(),credit,receiver)=>{if let Err(error)=result {
                                         // The remote side only hears that it failed; the connector log says why.
                                         eprintln!("Remote request {id} {job_label} failed: {error:#}");
                                         let _=send.send(Frame::Error{id,message:"Local request failed".into()}).await;
@@ -1080,7 +1105,15 @@ async fn connected(
                             },
                             Frame::Ack{id}=>{if let Some(stream)=active.get(&id) {ensure!(stream.credit.available_permits()<WINDOW,"Invalid relay credit");stream.credit.add_permits(1);}},
                             Frame::Cancel{id}=>{if let Some(stream)=active.remove(&id) {stream.cancel.cancel();}},
-                            frame@Frame::Data{id,..}=>{if let Some(stream)=active.get(&id) {if stream.input.try_send(frame).is_err(){stream.cancel.cancel();}}},
+                            // Only a full queue is an error: a stream that stopped listening (its server
+                            // answered before it had the whole request) still has its answer to finish.
+                            frame@(Frame::Data{id,..}|Frame::End{id})=>if let Some(stream)=active.get(&id)
+                                && let Err(mpsc::error::TrySendError::Full(_))=stream.input.try_send(frame) {
+                                stream.cancel.cancel();
+                                active.remove(&id);
+                                eprintln!("Remote request {id} failed: more arrived than it had room for");
+                                let _=send.try_send(Frame::Error{id,message:"Local request failed".into()});
+                            },
                             _=>anyhow::bail!("Unexpected relay frame"),
                         }
                     },
@@ -1187,6 +1220,86 @@ async fn data(
     }
     Ok(())
 }
+/// A request's body on its way from the relay to the local server, a piece at
+/// a time. The relay may have [`WINDOW`] pieces unacknowledged, and each is
+/// acknowledged once the local connection asks for the next, so a server that
+/// reads slowly slows the sender down instead of filling memory here.
+struct Upload {
+    id: Uuid,
+    incoming: mpsc::Receiver<Frame>,
+    send: mpsc::Sender<Frame>,
+    /// Restarts [`ANSWER_WAIT`] with every piece.
+    progress: tokio::sync::watch::Sender<()>,
+    taken: usize,
+    /// The piece handed on last still has to be acknowledged.
+    owed: bool,
+    /// [`PIECE_WAIT`], or less in tests.
+    wait: Duration,
+}
+impl Upload {
+    fn new(
+        id: Uuid,
+        incoming: mpsc::Receiver<Frame>,
+        send: mpsc::Sender<Frame>,
+        progress: tokio::sync::watch::Sender<()>,
+    ) -> Self {
+        Self {
+            id,
+            incoming,
+            send,
+            progress,
+            taken: 0,
+            owed: false,
+            wait: PIECE_WAIT,
+        }
+    }
+    /// The body to send on. Anything but the relay's `End` fails it, which
+    /// cuts the local request off: a server never takes part of a body for
+    /// the whole.
+    fn into_body(self) -> reqwest::Body {
+        reqwest::Body::wrap_stream(futures::stream::try_unfold(self, |mut upload| async move {
+            Ok::<_, anyhow::Error>(upload.next().await?.map(|piece| (piece, upload)))
+        }))
+    }
+    async fn next(&mut self) -> Result<Option<Vec<u8>>> {
+        if std::mem::take(&mut self.owed) {
+            self.progress.send_replace(());
+            tokio::time::timeout(RELAY_SEND, self.send.send(Frame::Ack { id: self.id })).await??;
+        }
+        let data = match tokio::time::timeout(self.wait, self.incoming.recv())
+            .await
+            .context("The rest of the request did not arrive in time")?
+        {
+            Some(Frame::Data { data, .. }) => data,
+            Some(Frame::End { .. }) => return Ok(None),
+            _ => anyhow::bail!("The request ended before all of it arrived"),
+        };
+        let piece = STANDARD.decode(data)?;
+        ensure!(piece.len() <= CHUNK, "A piece of the request is too large");
+        self.taken += piece.len();
+        ensure!(self.taken <= MAX_BODY, "Request is too large");
+        self.owed = true;
+        Ok(Some(piece))
+    }
+}
+/// The local server's answer, waited for `wait` from the last piece of the
+/// request it took; with nothing to take (`progress` has no sender left) that
+/// is from the start.
+async fn answered(
+    sending: impl Future<Output = reqwest::Result<reqwest::Response>>,
+    mut progress: tokio::sync::watch::Receiver<()>,
+    wait: Duration,
+) -> Result<reqwest::Response> {
+    tokio::pin!(sending);
+    loop {
+        tokio::select! {
+            // Its errors would name the URL, query included; the log names the path.
+            response = &mut sending => return Ok(response.map_err(reqwest::Error::without_url)?),
+            () = tokio::time::sleep(wait) => anyhow::bail!("The local server did not answer in time"),
+            Ok(()) = progress.changed() => {}
+        }
+    }
+}
 async fn dispatch(
     frame: Frame,
     target: Target,
@@ -1203,10 +1316,15 @@ async fn dispatch(
         body,
         websocket,
         thread,
+        chunked,
     } = frame
     else {
         anyhow::bail!("Expected a request")
     };
+    ensure!(
+        !chunked || (!websocket && body.is_empty()),
+        "Only a plain request without a body of its own can send one in pieces"
+    );
     validate_path(&path, &target, thread)?;
     if let Some(thread) = thread {
         let segments = path
@@ -1294,10 +1412,15 @@ async fn dispatch(
                 request = request.header(name, thread.to_string());
             }
         }
-        // Its errors would name the URL, query included; the log names the path.
-        let response = tokio::time::timeout(Duration::from_secs(310), request.body(body).send())
-            .await?
-            .map_err(reqwest::Error::without_url)?;
+        let (progress, taken) = tokio::sync::watch::channel(());
+        let request = if chunked {
+            let upload = Upload::new(id, incoming, send.clone(), progress);
+            request.body(upload.into_body())
+        } else {
+            drop(progress);
+            request.body(body)
+        };
+        let response = answered(request.send(), taken, ANSWER_WAIT).await?;
         let headers = ["content-type", "content-disposition", "x-accel-buffering"]
             .into_iter()
             .filter_map(|name| {
@@ -4582,7 +4705,10 @@ mod tests {
         assert_eq!(handshake.headers()["authorization"], "Bearer token");
         // Under both names: Cloud may know either.
         for name in ["x-pengby-relay-features", "x-haarness-relay-features"] {
-            assert_eq!(handshake.headers()[name], "attention.v1, attention.working");
+            assert_eq!(
+                handshake.headers()[name],
+                "attention.v1, attention.working, request-chunks.v1"
+            );
         }
     }
     #[test]
@@ -5202,6 +5328,7 @@ mod tests {
             body: STANDARD.encode("secret body"),
             websocket: false,
             thread: None,
+            chunked: false,
         };
         assert_eq!(
             request_label(&open(
@@ -7022,6 +7149,7 @@ mod tests {
                 body: String::new(),
                 websocket: false,
                 thread: Some(chat),
+                chunked: false,
             },
             target,
             reqwest::Client::new(),
@@ -7035,5 +7163,629 @@ mod tests {
             Frame::Head { status, .. } => assert_eq!(status, 200),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// Cloud's end of one relay connection, played by a test one frame at a
+    /// time, with the connector's own link running against it.
+    struct CloudEnd {
+        socket: tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+        link: tokio::task::JoinHandle<Link>,
+        /// Frames of other requests that came while one was waited for.
+        kept: std::collections::VecDeque<Value>,
+        root: std::path::PathBuf,
+    }
+    impl CloudEnd {
+        /// Connects a connector for the whole computer whose server is `app`,
+        /// and announces `features` to it.
+        async fn connect(features: &[&str], app: axum::Router) -> Self {
+            use axum::{Json, routing::get};
+            let app = app.route(
+                "/v1/info",
+                get(|| async { Json(json!({"capabilities":["remote-chat-scope.v1"]})) }),
+            );
+            let local = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let target = Target {
+                url: format!("http://{}", local.local_addr().unwrap()),
+                token: "fixture".into(),
+                project: "w1".into(),
+                thread: None,
+            };
+            tokio::spawn(async move { axum::serve(local, app).await.unwrap() });
+            let relay = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("ws://{}/connect", relay.local_addr().unwrap());
+            let root =
+                std::env::temp_dir().join(format!("haarness-remote-pieces-{}", Uuid::now_v7()));
+            let attention = attention(&Paths::new(Some(&root)).unwrap());
+            let link = tokio::spawn(async move {
+                relay_link(
+                    url.as_str().into_client_request().unwrap(),
+                    &target,
+                    &reqwest::Client::new(),
+                    Duration::from_secs(60),
+                    RELAY_SILENCE,
+                    &attention,
+                    &mut Outage::new(|_| {}),
+                )
+                .await
+                .unwrap()
+            });
+            let (stream, _) = relay.accept().await.unwrap();
+            let mut end = Self {
+                socket: tokio_tungstenite::accept_async(stream).await.unwrap(),
+                link,
+                kept: std::collections::VecDeque::new(),
+                root,
+            };
+            let ready = if features.is_empty() {
+                json!({"type":"ready","version":1})
+            } else {
+                json!({"type":"ready","version":1,"features":features})
+            };
+            end.send(&ready).await;
+            end
+        }
+        async fn send(&mut self, frame: &Value) {
+            self.socket
+                .send(Message::Text(frame.to_string().into()))
+                .await
+                .unwrap();
+        }
+        /// A `POST` to the project's server at `path`, its body in pieces.
+        async fn open(&mut self, path: &str) -> Uuid {
+            let id = Uuid::now_v7();
+            self.send(&json!({"type":"open","id":id,"method":"POST",
+                "path":format!("/v1/host/workspaces/w1/v1/{path}"),"headers":[],"body":"",
+                "websocket":false,"thread":null,"chunked":true}))
+                .await;
+            id
+        }
+        async fn piece(&mut self, id: Uuid, bytes: &[u8]) {
+            self.send(&json!({"type":"data","id":id,"data":STANDARD.encode(bytes),"text":false}))
+                .await;
+        }
+        async fn finish(&mut self, id: Uuid) {
+            self.send(&json!({"type":"end","id":id})).await;
+        }
+        async fn ack(&mut self, id: Uuid) {
+            self.send(&json!({"type":"ack","id":id})).await;
+        }
+        /// The connector's next frame about a request, if one comes in time.
+        async fn next_within(&mut self, time: Duration) -> Option<Value> {
+            if let Some(frame) = self.kept.pop_front() {
+                return Some(frame);
+            }
+            tokio::time::timeout(time, async {
+                loop {
+                    let message = self
+                        .socket
+                        .next()
+                        .await
+                        .expect("the relay stays up")
+                        .unwrap();
+                    if let Message::Text(text) = message {
+                        let frame: Value = serde_json::from_str(&text).unwrap();
+                        if frame["id"].is_string() {
+                            return frame;
+                        }
+                    }
+                }
+            })
+            .await
+            .ok()
+        }
+        async fn next(&mut self) -> Value {
+            self.next_within(Duration::from_secs(20))
+                .await
+                .expect("the connector went quiet")
+        }
+        /// The connector's next frame about `id`; other requests' are kept.
+        async fn next_for(&mut self, id: Uuid) -> Value {
+            let mut others = std::mem::take(&mut self.kept);
+            if let Some(at) = others.iter().position(|frame| frame["id"] == json!(id)) {
+                let frame = others.remove(at).unwrap();
+                self.kept = others;
+                return frame;
+            }
+            loop {
+                let frame = self.next().await;
+                if frame["id"] == json!(id) {
+                    self.kept = others;
+                    return frame;
+                }
+                others.push_back(frame);
+            }
+        }
+        /// The whole answer to `id`: its status and body, each piece of it
+        /// acknowledged.
+        async fn answer(&mut self, id: Uuid) -> (u64, Vec<u8>) {
+            let (mut status, mut body) = (0, Vec::new());
+            loop {
+                let frame = self.next_for(id).await;
+                match frame["type"].as_str().unwrap() {
+                    "head" => status = frame["status"].as_u64().unwrap(),
+                    "data" => {
+                        body.extend(STANDARD.decode(frame["data"].as_str().unwrap()).unwrap());
+                        self.ack(id).await;
+                    }
+                    "end" => return (status, body),
+                    "ack" => {}
+                    _ => panic!("{frame}"),
+                }
+            }
+        }
+        /// Asks for `path` with a plain request.
+        async fn get(&mut self, path: &str) -> Uuid {
+            let id = Uuid::now_v7();
+            self.send(&json!({"type":"open","id":id,"method":"GET","path":path,
+                "headers":[],"body":"","websocket":false,"thread":null}))
+                .await;
+            id
+        }
+        /// Whether the same connection still serves requests.
+        async fn still_serves(&mut self) {
+            let id = self.get("/v1/info").await;
+            assert_eq!(self.answer(id).await.0, 200);
+            assert!(!self.link.is_finished());
+        }
+        /// Sends all of `body` as the credit allows. The `error` that ended it
+        /// early, if one did.
+        async fn upload(&mut self, id: Uuid, body: &[u8]) -> Option<Value> {
+            let mut credit = WINDOW;
+            for piece in body.chunks(CHUNK) {
+                while credit == 0 {
+                    let frame = self.next_for(id).await;
+                    match frame["type"].as_str().unwrap() {
+                        "ack" => credit += 1,
+                        "error" => return Some(frame),
+                        _ => panic!("{frame}"),
+                    }
+                }
+                self.piece(id, piece).await;
+                credit -= 1;
+            }
+            None
+        }
+        /// The `error` that ends `id`, after whatever credit was on its way.
+        async fn failure(&mut self, id: Uuid) -> Value {
+            loop {
+                let frame = self.next_for(id).await;
+                if frame["type"] != "ack" {
+                    assert_eq!(
+                        frame,
+                        json!({"type":"error","id":id,"message":"Local request failed"})
+                    );
+                    return frame;
+                }
+            }
+        }
+    }
+    impl Drop for CloudEnd {
+        fn drop(&mut self) {
+            self.link.abort();
+            std::fs::remove_dir_all(&self.root).ok();
+        }
+    }
+    /// Bytes that differ from one piece to the next, so one lost, repeated or
+    /// out of order shows.
+    fn patterned(length: usize) -> Vec<u8> {
+        (0..length)
+            .map(|index| u8::try_from((index / 7 + index / CHUNK) % 251).unwrap())
+            .collect()
+    }
+    /// What a project's server read of each body: how it was announced, and
+    /// its bytes or that it was cut off.
+    type Bodies = Arc<std::sync::Mutex<Vec<(Option<String>, Option<Vec<u8>>)>>>;
+    /// A project's server that reads whole bodies at `/v1/input` and notes them.
+    fn reads_bodies() -> (axum::Router, Bodies) {
+        use axum::{Router, body::Body, http::HeaderMap, routing::post};
+        let bodies = Bodies::default();
+        let noted = bodies.clone();
+        let app = Router::new().route(
+            "/v1/host/workspaces/w1/v1/input",
+            post(move |headers: HeaderMap, body: Body| async move {
+                let length = headers
+                    .get("content-length")
+                    .map(|value| value.to_str().unwrap().to_owned());
+                let read = axum::body::to_bytes(body, usize::MAX).await;
+                let read = read.ok().map(|body| body.to_vec());
+                let answer = read.as_ref().map_or(0, Vec::len).to_string();
+                noted.lock().unwrap().push((length, read));
+                answer
+            }),
+        );
+        (app, bodies)
+    }
+    async fn noted(bodies: &Bodies) -> (Option<String>, Option<Vec<u8>>) {
+        for _ in 0..1000 {
+            if let Some(body) = bodies.lock().unwrap().pop() {
+                return body;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the server never finished reading");
+    }
+    #[test]
+    fn a_whole_body_open_frame_reads_and_writes_as_it_always_has() {
+        let id = Uuid::now_v7();
+        let whole = json!({"type":"open","id":id,"method":"POST","path":"/v1/info","headers":[],
+            "body":"aGk=","websocket":false,"thread":null});
+        let frame: Frame = serde_json::from_value(whole.clone()).unwrap();
+        assert!(matches!(&frame, Frame::Open { chunked: false, .. }));
+        assert_eq!(serde_json::to_value(&frame).unwrap(), whole);
+        let mut pieces = whole;
+        pieces["chunked"] = json!(true);
+        let frame: Frame = serde_json::from_value(pieces.clone()).unwrap();
+        assert!(matches!(&frame, Frame::Open { chunked: true, .. }));
+        assert_eq!(serde_json::to_value(&frame).unwrap(), pieces);
+    }
+    #[tokio::test]
+    async fn a_cloud_that_sends_bodies_whole_is_served_as_before() {
+        for features in [&[][..], &["later.v9"][..]] {
+            let (app, bodies) = reads_bodies();
+            let mut cloud = CloudEnd::connect(features, app).await;
+            let body = patterned(3 * CHUNK + 5);
+            let id = Uuid::now_v7();
+            cloud
+                .send(&json!({"type":"open","id":id,"method":"POST",
+                    "path":"/v1/host/workspaces/w1/v1/input","headers":[["content-type","text/plain"]],
+                    "body":STANDARD.encode(&body),"websocket":false,"thread":null}))
+                .await;
+            // Exactly the frames older Clouds know: no `ack` of a body that
+            // came whole.
+            let mut kinds = Vec::new();
+            while kinds.last().is_none_or(|kind| kind != "end") {
+                kinds.push(cloud.next().await["type"].as_str().unwrap().to_owned());
+            }
+            assert_eq!(kinds, ["head", "data", "end"]);
+            let (length, read) = noted(&bodies).await;
+            assert_eq!(length, Some(body.len().to_string()));
+            assert!(read.unwrap() == body);
+        }
+    }
+    #[tokio::test]
+    async fn a_body_in_pieces_reaches_the_server_whole_and_each_piece_is_acknowledged() {
+        let (app, bodies) = reads_bodies();
+        let mut cloud = CloudEnd::connect(&[REQUEST_CHUNKS_FEATURE], app).await;
+        for length in [0, 1, CHUNK, 40 * CHUNK + 17] {
+            let body = patterned(length);
+            let id = cloud.open("input").await;
+            let (mut credit, mut acknowledged) = (WINDOW, 0);
+            for piece in body.chunks(CHUNK) {
+                while credit == 0 {
+                    let frame = cloud.next().await;
+                    assert_eq!(frame, json!({"type":"ack","id":id}));
+                    (credit, acknowledged) = (credit + 1, acknowledged + 1);
+                }
+                cloud.piece(id, piece).await;
+                credit -= 1;
+            }
+            cloud.finish(id).await;
+            loop {
+                let frame = cloud.next().await;
+                match frame["type"].as_str().unwrap() {
+                    "ack" => acknowledged += 1,
+                    "head" => assert_eq!(frame["status"], 200),
+                    "data" => {
+                        assert_eq!(frame["data"], STANDARD.encode(length.to_string()));
+                        cloud.ack(id).await;
+                    }
+                    "end" => break,
+                    _ => panic!("{frame}"),
+                }
+            }
+            assert_eq!(acknowledged, length.div_ceil(CHUNK), "{length} bytes");
+            let (announced, read) = noted(&bodies).await;
+            assert_eq!(announced, None, "its length is not known beforehand");
+            assert!(read.unwrap() == body, "{length} bytes");
+        }
+    }
+    /// The server answers with the request's own bytes while they still
+    /// arrive, so credit runs both ways at once on one stream. Acknowledging
+    /// the answer must pay for the answer alone, and the request likewise: a
+    /// mix-up either stalls this or drops the connection as invalid credit.
+    #[tokio::test]
+    async fn credit_for_the_request_and_for_its_answer_never_mix() {
+        use axum::{Router, body::Body, routing::post};
+        let app = Router::new().route(
+            "/v1/host/workspaces/w1/v1/echo",
+            post(|body: Body| async move { Body::from_stream(body.into_data_stream()) }),
+        );
+        let mut cloud = CloudEnd::connect(&[REQUEST_CHUNKS_FEATURE], app).await;
+        let body = patterned(100 * CHUNK + 9);
+        let id = cloud.open("echo").await;
+        let mut pieces = body.chunks(CHUNK);
+        let (mut credit, mut acknowledged, mut ended) = (WINDOW, 0, false);
+        let mut echoed = Vec::new();
+        // Answer pieces not acknowledged yet, held back to keep both windows busy.
+        let mut held = 0;
+        loop {
+            while credit > 0 && !ended {
+                if let Some(piece) = pieces.next() {
+                    cloud.piece(id, piece).await;
+                    credit -= 1;
+                } else {
+                    cloud.finish(id).await;
+                    ended = true;
+                }
+            }
+            let frame = cloud.next().await;
+            match frame["type"].as_str().unwrap() {
+                "ack" => (credit, acknowledged) = (credit + 1, acknowledged + 1),
+                "head" => assert_eq!(frame["status"], 200),
+                "data" => {
+                    echoed.extend(STANDARD.decode(frame["data"].as_str().unwrap()).unwrap());
+                    held += 1;
+                    assert!(held <= WINDOW, "the answer outran its own credit");
+                    if held == WINDOW || ended {
+                        for _ in 0..std::mem::take(&mut held) {
+                            cloud.ack(id).await;
+                        }
+                    }
+                }
+                "end" => break,
+                _ => panic!("{frame}"),
+            }
+            assert!(credit <= WINDOW, "a piece was acknowledged twice");
+        }
+        assert!(echoed == body);
+        assert_eq!(acknowledged, body.len().div_ceil(CHUNK));
+        cloud.still_serves().await;
+    }
+    #[tokio::test]
+    async fn other_requests_go_on_while_a_large_body_arrives() {
+        use axum::{body::Body, response::Response, routing::get};
+        let (app, bodies) = reads_bodies();
+        let app = app.route(
+            "/v1/host/workspaces/w1/v1/events",
+            get(|| async {
+                let ticks = futures::stream::unfold(0_u32, |tick| async move {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    Some((
+                        Ok::<_, std::io::Error>(format!("data: {tick}\n\n")),
+                        tick + 1,
+                    ))
+                });
+                Response::builder()
+                    .header("content-type", "text/event-stream")
+                    .body(Body::from_stream(ticks))
+                    .unwrap()
+            }),
+        );
+        let mut cloud = CloudEnd::connect(&[REQUEST_CHUNKS_FEATURE], app).await;
+        let events = cloud.get("/v1/host/workspaces/w1/v1/events").await;
+        let body = patterned(2 * 1024 * 1024 + 3);
+        let upload = cloud.open("input").await;
+        let (mut credit, mut heard) = (WINDOW, 0);
+        for (sent, piece) in body.chunks(CHUNK).enumerate() {
+            // Halfway a person answers something: that does not wait for the rest.
+            if sent == 32 {
+                let answer = cloud.get("/v1/info").await;
+                assert_eq!(cloud.answer(answer).await.0, 200);
+            }
+            cloud.piece(upload, piece).await;
+            credit -= 1;
+            // A slow link: between two pieces there is time for other frames.
+            let mut wait = Duration::from_millis(3);
+            while let Some(frame) = cloud.next_within(wait).await {
+                if frame["id"] == json!(upload) {
+                    assert_eq!(frame["type"], "ack", "{frame}");
+                    credit += 1;
+                } else if frame["type"] == "data" {
+                    heard += 1;
+                    cloud.ack(events).await;
+                }
+                if credit > 0 {
+                    wait = Duration::ZERO;
+                }
+            }
+            while credit == 0 {
+                assert_eq!(cloud.next_for(upload).await["type"], "ack");
+                credit += 1;
+            }
+        }
+        assert!(heard >= 10, "only {heard} events came beside the body");
+        assert!(bodies.lock().unwrap().is_empty(), "the body still arrives");
+        cloud.finish(upload).await;
+        assert!(noted(&bodies).await.1.unwrap() == body);
+    }
+    #[tokio::test]
+    async fn a_body_cut_off_never_passes_for_a_whole_one() {
+        let (app, bodies) = reads_bodies();
+        let mut cloud = CloudEnd::connect(&[REQUEST_CHUNKS_FEATURE], app).await;
+        // Cancelled halfway: the server's read fails, nothing more is said of
+        // the request, and the connection goes on.
+        let id = cloud.open("input").await;
+        assert_eq!(cloud.upload(id, &patterned(20 * CHUNK)).await, None);
+        cloud.send(&json!({"type":"cancel","id":id})).await;
+        assert_eq!(noted(&bodies).await.1, None);
+        // What was already on its way for it is let go, its end included.
+        cloud.piece(id, b"late").await;
+        cloud.finish(id).await;
+        // However the cancel meets the upload, it is never called a failure.
+        for _ in 0..30 {
+            let id = cloud.open("input").await;
+            cloud.piece(id, b"some of it").await;
+            assert_eq!(cloud.next_for(id).await["type"], "ack");
+            cloud.send(&json!({"type":"cancel","id":id})).await;
+        }
+        cloud.still_serves().await;
+        while let Some(frame) = cloud.next_within(Duration::from_millis(200)).await {
+            assert_eq!(frame["type"], "ack", "{frame}");
+        }
+        for _ in 0..30 {
+            assert_eq!(noted(&bodies).await.1, None);
+        }
+        // The whole connection gone halfway.
+        let id = cloud.open("input").await;
+        assert_eq!(cloud.upload(id, &patterned(20 * CHUNK)).await, None);
+        cloud.socket.close(None).await.unwrap();
+        assert_eq!(noted(&bodies).await.1, None);
+    }
+    #[tokio::test]
+    async fn a_body_over_the_limit_fails_alone() {
+        let (app, bodies) = reads_bodies();
+        let mut cloud = CloudEnd::connect(&[REQUEST_CHUNKS_FEATURE], app).await;
+        let body = patterned(MAX_BODY + 1);
+        let id = cloud.open("input").await;
+        assert_eq!(cloud.upload(id, &body[..MAX_BODY]).await, None);
+        cloud.finish(id).await;
+        assert_eq!(cloud.answer(id).await.0, 200, "the limit itself fits");
+        assert_eq!(
+            noted(&bodies).await.1.map(|read| read.len()),
+            Some(MAX_BODY)
+        );
+        let id = cloud.open("input").await;
+        if cloud.upload(id, &body).await.is_none() {
+            cloud.failure(id).await;
+        }
+        assert_eq!(noted(&bodies).await.1, None, "cut off, not cut short");
+        cloud.still_serves().await;
+    }
+    #[tokio::test]
+    async fn a_request_that_breaks_the_rules_of_pieces_fails_alone() {
+        use axum::{Router, body::Body, extract::ws::WebSocketUpgrade, routing};
+        let app = Router::new()
+            .route(
+                "/v1/host/workspaces/w1/v1/stuck",
+                routing::post(|body: Body| async move {
+                    let _held = body;
+                    std::future::pending::<()>().await;
+                }),
+            )
+            .route(
+                "/v1/host/workspaces/w1/v1/ptys/p/connect",
+                routing::get(|upgrade: WebSocketUpgrade| async {
+                    upgrade.on_upgrade(|socket| async move {
+                        let _held = socket;
+                        std::future::pending::<()>().await;
+                    })
+                }),
+            );
+        let mut cloud = CloudEnd::connect(&[REQUEST_CHUNKS_FEATURE], app).await;
+        // A terminal has no body, and a body does not come both ways.
+        for (websocket, body) in [(true, ""), (false, "aGk="), (true, "aGk=")] {
+            let id = Uuid::now_v7();
+            cloud
+                .send(&json!({"type":"open","id":id,"method":"POST",
+                    "path":"/v1/host/workspaces/w1/v1/stuck","headers":[],"body":body,
+                    "websocket":websocket,"thread":null,"chunked":true}))
+                .await;
+            cloud.failure(id).await;
+        }
+        // A piece past its size, and one that is not base64.
+        for data in [STANDARD.encode(vec![0; CHUNK + 1]), "???".to_owned()] {
+            let id = cloud.open("stuck").await;
+            cloud
+                .send(&json!({"type":"data","id":id,"data":data,"text":false}))
+                .await;
+            cloud.failure(id).await;
+        }
+        // A sender that ignores its credit, to a server that reads nothing:
+        // it hears that the request failed instead of waiting on it.
+        let request = cloud.open("stuck").await;
+        let terminal = Uuid::now_v7();
+        cloud
+            .send(&json!({"type":"open","id":terminal,"method":"GET",
+                "path":"/v1/host/workspaces/w1/v1/ptys/p/connect","headers":[],"body":"",
+                "websocket":true,"thread":null}))
+            .await;
+        assert_eq!(cloud.next_for(terminal).await["status"], 101);
+        let piece = patterned(CHUNK);
+        for id in [request, terminal] {
+            for _ in 0..1000 {
+                cloud.piece(id, &piece).await;
+            }
+            cloud.failure(id).await;
+        }
+        cloud.still_serves().await;
+    }
+    /// A server may answer before it has the whole request (one it refuses).
+    /// The answer goes through however much of the body is still on its way.
+    #[tokio::test]
+    async fn an_answer_that_comes_before_the_whole_body_goes_through() {
+        use axum::{Router, body::Body, http::StatusCode, response::Response, routing::post};
+        let app = Router::new().route(
+            "/v1/host/workspaces/w1/v1/refuse",
+            post(|body: Body| async move {
+                // Slower than the rest of the window takes to arrive, and
+                // longer than the answer's own.
+                drop(body);
+                let words = futures::stream::unfold(0, |count| async move {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    (count < 12).then(|| (Ok::<_, std::io::Error>("too large. "), count + 1))
+                });
+                Response::builder()
+                    .status(StatusCode::PAYLOAD_TOO_LARGE)
+                    .body(Body::from_stream(words))
+                    .unwrap()
+            }),
+        );
+        let mut cloud = CloudEnd::connect(&[REQUEST_CHUNKS_FEATURE], app).await;
+        let piece = patterned(CHUNK);
+        for _ in 0..5 {
+            let id = cloud.open("refuse").await;
+            cloud.piece(id, &piece).await;
+            let mut frame = cloud.next_for(id).await;
+            while frame["type"] == "ack" {
+                frame = cloud.next_for(id).await;
+            }
+            assert_eq!(
+                (&frame["type"], &frame["status"]),
+                (&json!("head"), &json!(413))
+            );
+            // The rest of the window, sent before the refusal reached Cloud.
+            for _ in 1..WINDOW {
+                cloud.piece(id, &piece).await;
+            }
+            cloud.finish(id).await;
+            assert_eq!(
+                cloud.answer(id).await.1,
+                "too large. ".repeat(12).as_bytes()
+            );
+            cloud.still_serves().await;
+        }
+    }
+    #[tokio::test]
+    async fn a_body_that_stops_arriving_and_a_server_that_never_answers_are_given_up() {
+        let (send, _outgoing) = mpsc::channel(16);
+        let (input, incoming) = mpsc::channel(WINDOW + 2);
+        let (progress, _taken) = tokio::sync::watch::channel(());
+        let id = Uuid::now_v7();
+        let mut upload = Upload {
+            wait: Duration::from_millis(50),
+            ..Upload::new(id, incoming, send, progress)
+        };
+        let piece = Frame::Data {
+            id,
+            data: STANDARD.encode("first"),
+            text: false,
+        };
+        input.send(piece).await.unwrap();
+        assert_eq!(upload.next().await.unwrap().unwrap(), b"first");
+        let error = upload.next().await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "The rest of the request did not arrive in time"
+        );
+
+        // Each piece the server takes gives it the whole wait again; without
+        // one it has a single wait.
+        let wait = Duration::from_millis(400);
+        let started = tokio::time::Instant::now();
+        let (progress, taken) = tokio::sync::watch::channel(());
+        let pieces = tokio::spawn(async move {
+            for _ in 0..4 {
+                tokio::time::sleep(wait / 2).await;
+                progress.send_replace(());
+            }
+        });
+        let error = answered(std::future::pending(), taken, wait)
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "The local server did not answer in time");
+        assert!(started.elapsed() >= wait * 3, "{:?}", started.elapsed());
+        pieces.await.unwrap();
+        let (_, taken) = tokio::sync::watch::channel(());
+        assert!(answered(std::future::pending(), taken, wait).await.is_err());
     }
 }
