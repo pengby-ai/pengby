@@ -232,6 +232,9 @@ test("with no provider, the first thing typed goes to an engine, and turning eng
   await mkdir(bare);
   bareEnv = { ...env, HAARNESS_HOME: join(root, "bare-home"), HAARNESS_DATA_DIR: join(root, "bare-data"), HAARNESS_DESKTOP_DATA: join(root, "bare-desktop") };
   delete bareEnv.HAARNESS_TEST_PROVIDER;
+  const slow = join(root, "slow");
+  await mkdir(slow);
+  bareEnv.MOCK_ENGINE_SLOW = slow;
   app = await electron.launch({ args: ["."], env: bareEnv, timeout: 60_000 });
   page = await app.firstWindow();
   page.setDefaultTimeout(15_000);
@@ -285,18 +288,23 @@ test("with no provider, the first thing typed goes to an engine, and turning eng
   await expect(chip("Codex")).toHaveAttribute("aria-checked", "true");
   expect((await engineNamed("codex")).enabled).toBe(true);
 
-  // Models that arrive while the picker is open move neither it nor the row in use.
+  // Models that arrive while the picker is open, one engine's after another's,
+  // move neither it nor the row in use.
+  for (const kind of ["claude", "codex", "acp"]) await writeFile(join(slow, kind), "");
   await picker().click();
   const popover = page.locator(".select-popover");
   await page.keyboard.press("ArrowDown");
   const row = popover.locator(".select-option.highlighted");
   await expect(row).toContainText("Codex default");
   const [box, at] = [await popover.boundingBox(), (await row.boundingBox())!.y];
-  await expect.poll(async () => (await engineNamed("claude-code")).models?.length ?? 0, { timeout: 30_000 }).toBeGreaterThan(0);
+  for (const [kind, model] of [["claude", /Opus 5\.6/], ["codex", /^GPT Small/], ["acp", /Carbon/]] as const) {
+    await rm(join(slow, kind));
+    await expect(popover.getByRole("option", { name: model })).toHaveCount(1, { timeout: 30_000 });
+    await expect(row).toContainText("Codex default");
+    expect(await popover.boundingBox(), kind).toEqual(box);
+    expect(Math.abs((await row.boundingBox())!.y - at), kind).toBeLessThanOrEqual(1);
+  }
   await expect(popover.getByText("Loading models…")).toHaveCount(0, { timeout: 30_000 });
-  await expect(row).toContainText("Codex default");
-  expect(await popover.boundingBox()).toEqual(box);
-  expect(Math.abs((await row.boundingBox())!.y - at)).toBeLessThanOrEqual(1);
 
   // One chosen in the picker, then turned off, leaves the chat to the next; back on, it is chosen again.
   await page.keyboard.press("Enter");

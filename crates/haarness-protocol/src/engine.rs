@@ -733,6 +733,11 @@ pub struct HandoffThreadRequest {
     /// For Pengby's own agent, the provider of `targetModel`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_provider: Option<String>,
+    /// The agent the chat goes on as. One whose definition names an engine
+    /// fits that engine only, and brings its model unless `targetModel`
+    /// names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_agent: Option<String>,
     #[serde(default)]
     pub mode: HandoffMode,
     /// The new chat's title, for a fork.

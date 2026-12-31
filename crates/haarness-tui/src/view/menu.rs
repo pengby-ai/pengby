@@ -58,7 +58,7 @@ pub fn menu_lines(app: &App, width: usize, max_height: usize) -> TaggedLines {
             "agents",
             app.filtered_agents()
                 .into_iter()
-                .map(|agent| (agent.id.clone(), agent.description.clone()))
+                .map(|agent| (agent.id.clone(), app.agent_detail(agent)))
                 .collect(),
         ),
         Overlay::Options {
@@ -146,9 +146,13 @@ pub fn menu_lines(app: &App, width: usize, max_height: usize) -> TaggedLines {
                             } else if let Some(id) = path.strip_prefix(crate::engines::MENTION) {
                                 app.engine_mention_row(id)
                             } else if let Some(agent) = path.strip_prefix("agent://") {
+                                let does = app.language.text("Delegate to agent");
                                 (
                                     format!("@{agent}"),
-                                    app.language.text("Delegate to agent").into(),
+                                    match app.agent_engine_label(agent) {
+                                        Some(engine) => format!("{does} · {engine}"),
+                                        None => does.into(),
+                                    },
                                 )
                             } else if path.ends_with('/') {
                                 (path.clone(), app.language.text("Folder").into())
@@ -482,7 +486,7 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                 .map(|agent| {
                     SelectorRow::new(
                         agent.name.clone(),
-                        agent.description.clone(),
+                        app.agent_detail(agent),
                         agent.id == app.agent(),
                     )
                 })
@@ -716,7 +720,7 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
 const fn waiting_sign(waiting: crate::state::Waiting) -> &'static str {
     match waiting {
         crate::state::Waiting::Approval => "⚠",
-        crate::state::Waiting::Answer => "?",
+        crate::state::Waiting::Answer | crate::state::Waiting::Input => "?",
     }
 }
 
@@ -1791,7 +1795,7 @@ fn remote_control_dialog(app: &App, width: usize, max_height: usize) -> TaggedLi
 /// Chrome, resume it there), above the two settings people change here.
 fn chrome_dialog(app: &App, width: usize, max_height: usize) -> TaggedLines {
     use crate::chrome::{LocalAction, Off, Unavailable, View};
-    const ABOUT: &str = "Agents can use your own Chrome — with your sign-ins — through the Pengby for Chrome extension. Each new site asks first.";
+    const ABOUT: &str = "Agents can use your own Chrome — with your sign-ins — through the Pengby for Chrome extension. Each chat's approval mode decides whether a new site asks you first.";
     let theme = &app.theme;
     let language = app.language;
     let card = ModalCard::new(app, width);
@@ -2183,7 +2187,7 @@ fn chrome_connected(
     body.extend(wrap_panel_text(&text, content, "", theme.text));
     body.extend(wrap_panel_text(
         language
-            .text("Agents work only in their own tab groups, and each new site asks you first."),
+            .text("Agents work only in their own tab groups, and each chat's approval mode decides whether a new site asks you first."),
         content,
         "",
         theme.muted,

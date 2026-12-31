@@ -262,7 +262,7 @@ try:
     step("handoff-divider")
 
     line("now hold the tests")
-    sees("npm test", "Enter queues until this work is done")
+    sees("npm test", "  Enter queues\n")
     write("then sweep the floor")
     shown = sees("then sweep the floor")
     assert "━ Queue ━" in shown, shown

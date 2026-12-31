@@ -1931,6 +1931,7 @@ mod tests {
             turn_id: haarness_protocol::TurnId::new(),
             workspace: root.path().to_path_buf(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };

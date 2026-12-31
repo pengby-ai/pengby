@@ -22,11 +22,12 @@ use haarness_protocol::{
     AgentProfile, ApiDoc, ApiError, BTW_STREAM_CAPABILITY, BackgroundTaskInfo, BtwEvent,
     BtwRequest, BtwResponse, CloudAgentInput, CloudChatInput, CloudScheduleInput,
     CloudWorkspaceInput, CommandExecutionResponse, CompactRequest, CreateThreadRequest,
-    DictationPolishRequest, DictationPolishResponse, EventEnvelope, ExecuteCommandRequest,
-    FileDiff, ForkThreadRequest, GoalActionRequest, GoalActionResponse, LazyToolSettingsUpdate,
-    McpConfigureRequest, McpServerInfo, PTY_CAPABILITY, PendingPermissionInfo, PendingQuestionInfo,
-    PermissionReply, PluginActionRequest, PluginInfo, ProviderInfo, PtyCreateRequest, PtyId,
-    PtyInfo, PtyUpdateRequest, QuestionReply, QueueInputRequest, QueueInputResponse, ReviewFile,
+    DictationPolishRequest, DictationPolishResponse, ElicitationReply, EventEnvelope,
+    ExecuteCommandRequest, FileDiff, ForkThreadRequest, GoalActionRequest, GoalActionResponse,
+    LazyToolSettingsUpdate, McpConfigureRequest, McpServerInfo, PTY_CAPABILITY,
+    PendingElicitationInfo, PendingPermissionInfo, PendingQuestionInfo, PermissionReply,
+    PluginActionRequest, PluginInfo, ProviderInfo, PtyCreateRequest, PtyId, PtyInfo,
+    PtyUpdateRequest, QuestionReply, QueueInputRequest, QueueInputResponse, ReviewFile,
     SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo, SessionArchive,
     SessionArchiveImportRequest, SessionArchiveImportResult, ShellCommandInfo, ShellCommandOutput,
     SkillInfo, StartTurnRequest, StopTurnWorkRequest, StopTurnWorkResult, Thread, ThreadActivity,
@@ -382,6 +383,8 @@ pub async fn serve_with_access(
         .route("/permissions/{id}", post(reply_permission))
         .route("/questions", get(list_questions))
         .route("/questions/{id}", post(reply_question))
+        .route("/elicitations", get(list_elicitations))
+        .route("/elicitations/{id}", post(reply_elicitation))
         .route("/shutdown", post(shutdown_server))
         .route("/events", get(events))
         .layer(axum::Extension(shutdown.clone()))
@@ -483,6 +486,7 @@ fn polling_route(method: &axum::http::Method, route: Option<&str>) -> bool {
                     | "/v1/turns/active"
                     | "/v1/turns/{id}"
                     | "/v1/questions"
+                    | "/v1/elicitations"
                     | "/v1/permissions"
                     | "/v1/runner/downloads"
             )
@@ -912,6 +916,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             haarness_protocol::THREAD_CREATE_ID_CAPABILITY.into(),
             haarness_protocol::THREAD_DIRECTORY_CAPABILITY.into(),
             haarness_protocol::RESOURCE_MENTIONS_CAPABILITY.into(),
+            haarness_protocol::MCP_ELICITATION_CAPABILITY.into(),
             PTY_CAPABILITY.into(),
             SESSION_ARCHIVE_CAPABILITY.into(),
             haarness_protocol::BACKGROUND_COMMANDS_CAPABILITY.into(),
@@ -1652,20 +1657,24 @@ async fn list_threads(
 /// has `delegate_harness`, which holds to what the person asked for.
 const ENGINE_WORK_REFUSAL: &str = "Only you can write to a chat that runs on another engine, or start one. This request came from a program Pengby started, such as an agent's command or another engine.";
 
-/// Refuses a message to chat `id` from an agent when another engine runs it.
+/// Refuses a message to chat `id` from an agent when another engine runs it,
+/// or would do what it asks: the message names an `agent` that works on one,
+/// or a `command` with such an agent.
 async fn guard_engine_chat(
     state: &ServerState,
     id: ThreadId,
+    (agent, command): (Option<&str>, Option<&str>),
     headers: &HeaderMap,
     connection: &crate::request_origin::Connection,
 ) -> Result<(), ApiFailure> {
-    if state.runtime.engine_port().is_some()
-        && state
-            .runtime
-            .get_thread(id)
-            .await?
-            .engine
-            .is_some_and(|engine| !engine.is_native())
+    if state.runtime.starts_engine_work(agent, command)
+        || state.runtime.engine_port().is_some()
+            && state
+                .runtime
+                .get_thread(id)
+                .await?
+                .engine
+                .is_some_and(|engine| !engine.is_native())
     {
         guard(
             crate::request_origin::sender(connection, headers).await,
@@ -1681,10 +1690,9 @@ async fn create_thread(
     connection: crate::request_origin::Connection,
     Json(request): Json<CreateThreadRequest>,
 ) -> ApiResult<(StatusCode, Json<Thread>)> {
-    if request
-        .engine
-        .as_ref()
-        .is_some_and(|engine| !engine.is_native())
+    if state
+        .runtime
+        .new_chat_on_engine(request.agent.as_deref(), request.engine.as_deref())
     {
         guard(
             crate::request_origin::sender(&connection, &headers).await,
@@ -1887,7 +1895,8 @@ async fn start_turn(
             haarness_core::AUTO_APPROVE_REFUSAL,
         )?;
     }
-    guard_engine_chat(&state, id, &headers, &connection).await?;
+    let names = (request.agent.as_deref(), request.command.as_deref());
+    guard_engine_chat(&state, id, names, &headers, &connection).await?;
     // Levels are an open set: a provider can list one this release has never
     // seen, and the runtime fits any level to the levels the model lists.
     if let Some(effort) = request.reasoning_effort.as_deref()
@@ -1947,7 +1956,8 @@ async fn execute_command(
     connection: crate::request_origin::Connection,
     Json(mut request): Json<ExecuteCommandRequest>,
 ) -> ApiResult<(StatusCode, Json<CommandExecutionResponse>)> {
-    guard_engine_chat(&state, id, &headers, &connection).await?;
+    let names = (request.agent.as_deref(), Some(request.name.as_str()));
+    guard_engine_chat(&state, id, names, &headers, &connection).await?;
     let resources = std::mem::take(&mut request.resources);
     let mut text = None;
     if !resources.is_empty() {
@@ -3388,6 +3398,14 @@ async fn list_questions(
     Ok(Json(state.runtime.pending_questions()))
 }
 
+/// What MCP servers wait for the person to answer, oldest first, in chats and
+/// their subagents.
+async fn list_elicitations(
+    State(state): State<ServerState>,
+) -> ApiResult<Json<Vec<PendingElicitationInfo>>> {
+    Ok(Json(state.runtime.pending_elicitations()))
+}
+
 /// User input that works mid-turn: with a running turn the message is queued
 /// and steered into it; otherwise a normal turn starts.
 async fn queue_input(
@@ -3397,7 +3415,7 @@ async fn queue_input(
     connection: crate::request_origin::Connection,
     Json(mut request): Json<QueueInputRequest>,
 ) -> ApiResult<(StatusCode, Json<QueueInputResponse>)> {
-    guard_engine_chat(&state, id, &headers, &connection).await?;
+    guard_engine_chat(&state, id, (None, None), &headers, &connection).await?;
     let resources = std::mem::take(&mut request.resources);
     // Steered, it joins the running turn; queued (or steered as that turn
     // ends) it runs as a turn of its own under the chat's agent. Both must
@@ -3621,6 +3639,23 @@ async fn reply_question(
         haarness_core::QUESTION_ANSWER_REFUSAL,
     )?;
     state.runtime.reply_question(&id, reply)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+/// The person's answer to an MCP server. What they filled in goes to that
+/// server; everyone else is told only which answer it was.
+async fn reply_elicitation(
+    State(state): State<ServerState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    connection: crate::request_origin::Connection,
+    Json(reply): Json<ElicitationReply>,
+) -> ApiResult<StatusCode> {
+    // A no from an agent would speak for the person too.
+    guard(
+        crate::request_origin::sender(&connection, &headers).await,
+        haarness_core::ELICITATION_ANSWER_REFUSAL,
+    )?;
+    state.runtime.reply_elicitation(&id, reply)?;
     Ok(StatusCode::NO_CONTENT)
 }
 #[derive(Deserialize)]

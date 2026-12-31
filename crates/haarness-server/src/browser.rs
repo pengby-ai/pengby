@@ -1106,14 +1106,7 @@ impl BrowserBroker {
         };
         if host.extension.is_some() {
             return self
-                .prepare_chrome(
-                    thread,
-                    method,
-                    args,
-                    (host, generation),
-                    &settings.chrome,
-                    cancel,
-                )
+                .prepare_chrome(thread, method, args, (host, generation), &settings, cancel)
                 .await;
         }
         let policy = settings.policy;
@@ -1204,9 +1197,10 @@ impl BrowserBroker {
         method: &str,
         mut args: Value,
         (host, generation): (Arc<Host>, Value),
-        chrome: &ChromePolicy,
+        settings: &BrowserSettings,
         cancel: &CancellationToken,
     ) -> CoreResult<Value> {
+        let chrome = &settings.chrome;
         let context = self.command_context(thread).await;
         let mut action = args.clone();
         action["type"] = json!(method);
@@ -1230,6 +1224,8 @@ impl BrowserBroker {
             .collect();
         let primary = destination_origin(method, &args);
         let mut remember: Vec<String> = Vec::new();
+        // Of those, the sites a person set to Ask by name.
+        let mut pinned: Vec<String> = Vec::new();
         for category in ChromeCategory::for_method(method) {
             let asks = |origin: &str| chrome.decision(*category, origin) == PermissionDecision::Ask;
             for origin in &origins {
@@ -1238,13 +1234,16 @@ impl BrowserBroker {
                     && www_twin(primary.as_deref(), origin);
                 if asks(origin) && (!twin || primary.as_deref().is_some_and(asks)) {
                     let pattern = format!("chrome-{}:{thread}:{origin}", category.name());
+                    if settings.chrome_pins.asks(*category, origin) && !pinned.contains(&pattern) {
+                        pinned.push(pattern.clone());
+                    }
                     if !remember.contains(&pattern) {
                         remember.push(pattern);
                     }
                 }
             }
         }
-        args["__browser"] = json!({"lease":host.lease,"generation":generation,"target":target,"policy":chrome.browser_policy(),"chrome":chrome,"remember":remember,"browser":"chrome"});
+        args["__browser"] = json!({"lease":host.lease,"generation":generation,"target":target,"policy":chrome.browser_policy(),"chrome":chrome,"remember":remember,"pinned":pinned,"browser":"chrome"});
         Ok(args)
     }
 }
@@ -1960,9 +1959,27 @@ impl Tool for BrowserTool {
             Some(decision)
         }
     }
-    /// A site in the user's own Chrome needs a person's answer, for this chat.
+    /// A site in the user's own Chrome needs an answer given in this chat.
     fn explicit_approval(&self, _args: &Value, operation: &str) -> bool {
         operation.starts_with(haarness_core::EXPLICIT_GRANT_PREFIX)
+    }
+    /// Auto's reviewer answers for a Chrome site that asks only because Chrome
+    /// asks by default. One the person set to Ask by name stays theirs, as an
+    /// app set to ask every time does, and so does a call that does not say.
+    fn reviewer_may_answer(&self, args: &Value, operation: &str) -> bool {
+        operation.starts_with(haarness_core::EXPLICIT_GRANT_PREFIX)
+            && args["__browser"]["pinned"]
+                .as_array()
+                .is_some_and(|pinned| {
+                    !pinned
+                        .iter()
+                        .any(|pattern| operation.strip_prefix("browser_site:") == pattern.as_str())
+                })
+    }
+    /// Yolo answers for every site, in Chrome and in the Pengby browser, those
+    /// set to Ask included. A blocked site was refused before anything asked.
+    fn yolo_answers(&self, _args: &Value, operation: &str) -> bool {
+        operation.starts_with("browser:") || operation.starts_with("browser_site:")
     }
     async fn execute(&self, mut args: Value, context: ToolContext) -> CoreResult<ToolOutput> {
         let prepared = args
@@ -2065,7 +2082,17 @@ impl Tool for BrowserTool {
             );
         }
         args["type"] = json!(self.method);
-        let mut command = json!({"action":args,"files":files,"target":prepared["target"],"policy":prepared["policy"]});
+        // The browser holds the page to this policy while the call runs, so a
+        // site that asks would stop a link or a redirect nobody can be asked
+        // about in Yolo. Blocked sites stay blocked; the settings themselves
+        // are still compared as they were saved.
+        let mut policy = prepared["policy"].clone();
+        if context.yolo {
+            let asked: BrowserPolicy = serde_json::from_value(policy).map_err(error)?;
+            policy = json!(asked.allow_asks());
+        }
+        let mut command =
+            json!({"action":args,"files":files,"target":prepared["target"],"policy":policy});
         if !prepared["generation"].is_null() {
             command["generation"] = prepared["generation"].clone();
         }
@@ -2844,7 +2871,11 @@ mod tests {
         value: Value,
         files: Value,
     ) -> Value {
-        let message = messages.recv().await.unwrap();
+        // A call that ended before it reached the browser never sends one.
+        let message = tokio::time::timeout(Duration::from_secs(10), messages.recv())
+            .await
+            .expect("a command for the browser")
+            .unwrap();
         let id = message["id"].as_str().unwrap();
         host.pending
             .lock()
@@ -2892,6 +2923,7 @@ mod tests {
             turn_id: haarness_protocol::TurnId::new(),
             workspace: workspace.to_path_buf(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         }
@@ -3640,6 +3672,194 @@ mod tests {
             list.permission_constraint(&prepared, "browser:tabs_list:inventory"),
             None
         );
+    }
+
+    /// Who else may answer for a site that asks: Yolo for every one, Auto's
+    /// reviewer for one that asks only because Chrome asks by default.
+    #[tokio::test]
+    async fn yolo_answers_every_site_and_the_reviewer_those_nobody_set_to_ask() {
+        use crate::browser_policy::ChromeLayering;
+        let asks = json!({"browsing":"ask","downloads":"ask","uploads":"ask","scripts":"ask"});
+        let chrome_settings = json!({"enabled":true,"defaults":asks,"defaultBrowser":"auto","sites":[
+            {"origin":"https://bank.example","browsing":"ask","downloads":"ask","uploads":"ask","scripts":"ask"},
+            {"origin":"https://reads.example","browsing":"allow","downloads":"allow","uploads":"allow","scripts":"ask"},
+        ]});
+        let layering = ChromeLayering::new(Some(&chrome_settings), &[], &[]);
+        let settings = Arc::new(Mutex::new(BrowserSettings {
+            chrome: layering.policy,
+            chrome_pins: layering.pins,
+            ..BrowserSettings::default()
+        }));
+        let broker = live(&settings);
+        let thread = ThreadId::new();
+        let (host, mut messages) = chrome(&broker, 1, None);
+        let id = tab_id();
+        share(&host, thread, &[&id]);
+        let mut prepare = async |name: &'static str, resources: Value| -> (Arc<dyn Tool>, Value) {
+            let tool = tool(&broker, name);
+            let task = tokio::spawn({
+                let (tool, id) = (tool.clone(), id.clone());
+                let url = resources[0].clone();
+                async move {
+                    let args = json!({"tabID":id,"url":url,"script":"1"});
+                    tool.prepare_arguments(args, thread, CancellationToken::new())
+                        .await
+                        .unwrap()
+                }
+            });
+            answer(
+                &host,
+                &mut messages,
+                json!({"resources":resources,"key":"k"}),
+            )
+            .await;
+            (tool, task.await.unwrap())
+        };
+        let operation = |category: &str, origin: &str| {
+            format!("browser_site:chrome-{category}:{thread}:{origin}")
+        };
+        for (name, origin, category, reviewed) in [
+            ("browser_navigate", "https://news.example", "browsing", true),
+            ("browser_evaluate", "https://news.example", "scripts", true),
+            (
+                "browser_navigate",
+                "https://bank.example",
+                "browsing",
+                false,
+            ),
+            // The rule for a site holds for its www twin.
+            (
+                "browser_navigate",
+                "https://www.bank.example",
+                "browsing",
+                false,
+            ),
+            (
+                "browser_evaluate",
+                "https://reads.example",
+                "scripts",
+                false,
+            ),
+        ] {
+            let (tool, prepared) = prepare(name, json!([origin])).await;
+            let asked = operation(category, origin);
+            assert!(
+                prepared["__browser"]["remember"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|pattern| Some(pattern.as_str().unwrap())
+                        == asked.strip_prefix("browser_site:")),
+                "{asked}: {prepared}"
+            );
+            assert!(tool.explicit_approval(&prepared, &asked), "{asked}");
+            assert_eq!(
+                tool.reviewer_may_answer(&prepared, &asked),
+                reviewed,
+                "{asked}"
+            );
+            assert!(tool.yolo_answers(&prepared, &asked), "{asked}");
+        }
+        // The reviewer answers only for Chrome sites, and only where the call
+        // says which of them were set to Ask.
+        let (navigate, mut prepared) =
+            prepare("browser_navigate", json!(["https://news.example"])).await;
+        for other in [
+            "browser_site:browsing:https://news.example",
+            "browser:navigate:https://news.example",
+        ] {
+            assert!(!navigate.explicit_approval(&prepared, other), "{other}");
+            assert!(!navigate.reviewer_may_answer(&prepared, other), "{other}");
+            assert!(navigate.yolo_answers(&prepared, other), "{other}");
+        }
+        prepared["__browser"]
+            .as_object_mut()
+            .unwrap()
+            .remove("pinned");
+        assert!(
+            !navigate
+                .reviewer_may_answer(&prepared, &operation("browsing", "https://news.example"))
+        );
+        // Not what a call touches besides its site.
+        assert!(!navigate.yolo_answers(&prepared, "read:/etc/passwd"));
+    }
+
+    /// While a call in Yolo runs the browser lets the page go to any site
+    /// that asks, since nobody is asked, and still stops at a blocked one.
+    /// The settings are compared as they were saved, so the call runs on.
+    #[tokio::test]
+    async fn a_call_in_yolo_sends_the_browser_its_asks_answered_and_its_blocks_kept() {
+        use PermissionDecision::{Allow, Ask, Deny};
+        let shared = |origin: &str, browsing| crate::browser_policy::BrowserSite {
+            origin: origin.into(),
+            access: crate::browser_policy::BrowserAccess {
+                browsing,
+                ..Default::default()
+            },
+        };
+        let mut settings = BrowserSettings::default();
+        settings.chrome.sites = vec![site("https://blocked.test", Deny, Deny)];
+        settings.policy.defaults.browsing = Ask;
+        settings.policy.sites = vec![shared("https://blocked.test", Deny)];
+        let settings = Arc::new(Mutex::new(settings));
+        let broker = live(&settings);
+        let thread = ThreadId::new();
+        let workspace =
+            std::env::temp_dir().join(format!("haarness-browser-yolo-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&workspace).unwrap();
+        // Chrome, then the Pengby browser of another chat.
+        let (profile, mut chrome_messages) = chrome(&broker, 1, None);
+        let id = tab_id();
+        share(&profile, thread, &[&id]);
+        let desktop = ThreadId::new();
+        let (panel, mut panel_messages) = connected(&broker, desktop);
+        for yolo in [false, true] {
+            for (thread, host, messages, args) in [
+                (
+                    thread,
+                    &profile,
+                    &mut chrome_messages,
+                    json!({"tabID":id,"url":"https://example.test"}),
+                ),
+                (
+                    desktop,
+                    &panel,
+                    &mut panel_messages,
+                    json!({"url":"https://example.test"}),
+                ),
+            ] {
+                let task = tokio::spawn({
+                    let tool = tool(&broker, "browser_navigate");
+                    let context = ToolContext {
+                        yolo,
+                        ..context(thread, &workspace)
+                    };
+                    async move {
+                        let prepared = tool
+                            .prepare_arguments(args, thread, CancellationToken::new())
+                            .await
+                            .unwrap();
+                        tool.execute(prepared, context).await
+                    }
+                });
+                answer(
+                    host,
+                    messages,
+                    json!({"resources":["https://example.test"],"key":"k"}),
+                )
+                .await;
+                let command = answer(host, messages, json!({"url":"https://example.test/"})).await;
+                let policy: BrowserPolicy =
+                    serde_json::from_value(command["command"]["policy"].clone()).unwrap();
+                let open = if yolo { Allow } else { Ask };
+                assert!(policy.enabled);
+                assert_eq!(policy.decision("navigate", "https://example.test"), open);
+                assert_eq!(policy.decision("navigate", "https://elsewhere.test"), open);
+                assert_eq!(policy.decision("navigate", "https://blocked.test"), Deny);
+                task.await.unwrap().unwrap();
+            }
+        }
+        std::fs::remove_dir_all(workspace).unwrap();
     }
 
     #[tokio::test]

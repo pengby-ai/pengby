@@ -716,6 +716,8 @@ pub struct PhaseInfo {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Waiting {
     Answer,
+    /// Something an MCP server asked for.
+    Input,
     Approval,
 }
 
@@ -984,6 +986,9 @@ pub struct Toast {
     /// Repeats a question waiting for an answer: hidden while the question
     /// itself shows in the conversation.
     pub question: bool,
+    /// Repeats what an MCP server asks for: hidden while its card is on
+    /// screen.
+    pub elicitation: bool,
 }
 
 /// A context estimate keyed by the shown thread's item count, last sequence
@@ -1237,6 +1242,15 @@ pub struct App {
     /// keyboard, and replay updates deterministic without changing the
     /// protocol's textual reply envelope.
     pub question_selected: std::collections::BTreeSet<usize>,
+    /// What MCP servers ask in this conversation, the one on the card first.
+    pub pending_elicitations: Vec<haarness_protocol::PendingElicitationInfo>,
+    /// What is filled in so far, by request, for every chat on the server.
+    pub(crate) elicitation_drafts: std::collections::BTreeMap<String, crate::elicitation::Draft>,
+    /// The card has the keyboard.
+    pub(crate) elicitation_focus: bool,
+    /// The card's rows as last drawn: the first one shown, how many are, and
+    /// how many there are.
+    pub(crate) elicitation_rows: std::cell::Cell<(usize, usize, usize)>,
     pub selection: usize,
     pub overlay_filter: String,
     pub message_browser: Option<crate::messages::BrowserPosition>,
@@ -1589,6 +1603,10 @@ impl App {
             pending_questions: Vec::new(),
             question_selection: 0,
             question_selected: std::collections::BTreeSet::new(),
+            pending_elicitations: Vec::new(),
+            elicitation_drafts: std::collections::BTreeMap::new(),
+            elicitation_focus: false,
+            elicitation_rows: std::cell::Cell::default(),
             selection: 0,
             overlay_filter: String::new(),
             message_browser: None,
@@ -1999,6 +2017,7 @@ impl App {
             expires_at: std::time::Instant::now() + duration,
             approval: false,
             question: false,
+            elicitation: false,
         });
     }
 
@@ -2829,6 +2848,7 @@ impl App {
                 .pending_questions
                 .first()
                 .map_or_else(|| "Answer sent".into(), |pending| pending.prompt.clone());
+            self.offer_elicitation_keys();
         }
     }
 
@@ -2847,6 +2867,7 @@ impl App {
                 || "Question resolved".into(),
                 |pending| pending.prompt.clone(),
             );
+            self.offer_elicitation_keys();
         }
     }
     /// Total token usage across this thread's turns.
@@ -2996,7 +3017,9 @@ impl App {
                         .filter(|_| name != "task")
                         .or_else(|| arguments.get("prompt"))
                         .and_then(serde_json::Value::as_str),
-                    arguments.get("agent").and_then(serde_json::Value::as_str),
+                    ["agent", "subagent_type"]
+                        .iter()
+                        .find_map(|key| arguments.get(key)?.as_str()),
                 )),
                 _ => None,
             })
@@ -3008,12 +3031,20 @@ impl App {
         let agent_id = requested_agent
             .or_else(|| child_thread.map(|thread| thread.agent.as_str()))
             .unwrap_or("agent");
-        // Work an engine has goes by the engine's name: it is who does it.
+        // Work an engine has goes by the engine's name, for it is who does it,
+        // after the name of the person's agent it does it as.
         let agent_name = task
             .engine
             .as_ref()
             .map(|work| crate::escapes::spelled_out(&work.name))
             .or_else(|| child_thread.and_then(|thread| self.engine_name_of(thread)))
+            .map(|engine| {
+                if self.agent_engine(agent_id).is_some() {
+                    format!("{} · {engine}", crate::escapes::spelled_out(agent_id))
+                } else {
+                    engine
+                }
+            })
             .unwrap_or_else(|| {
                 self.agents
                     .iter()
@@ -3588,7 +3619,7 @@ impl App {
             Some(Waiting::Approval) => {
                 detail.push(language.text("waiting for approval").to_owned());
             }
-            Some(Waiting::Answer) => {
+            Some(Waiting::Answer | Waiting::Input) => {
                 detail.push(language.text("waiting for your answer").to_owned());
             }
             None => {}
@@ -3896,7 +3927,7 @@ impl App {
             .iter()
             .filter(|agent| {
                 agent.selectable()
-                    && self.agent_answers_here(&agent.id)
+                    && self.offers_agent(&agent.id)
                     && (query.is_empty()
                         || agent.id.to_ascii_lowercase().contains(&query)
                         || agent.name.to_ascii_lowercase().contains(&query))

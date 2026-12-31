@@ -920,6 +920,11 @@ pub struct ToolContext {
     /// The runtime populates this only after `external_directory` resolves to
     /// allow (by rule or by an interactive once/always reply).
     pub authorized_external_paths: Vec<PathBuf>,
+    /// The call runs in Yolo: its chat is set to it, or a person started the
+    /// turn or the server with `--yolo` (never a schedule's own approval,
+    /// nor a published chat). A tool that enforces a policy of its own while
+    /// it runs takes that policy's Ask as answered, and keeps its Deny.
+    pub yolo: bool,
     pub cancel: CancellationToken,
     /// Re-enter the active turn's ordinary tool boundary. Composite tools use
     /// this instead of calling a registry directly, so hooks, permissions,
@@ -985,6 +990,12 @@ pub trait ToolInvoker: Send + Sync {
     /// a click on a terminal's text could answer one shown there.
     fn approvals_waiting(&self) -> usize {
         0
+    }
+    /// Who asks the person when the MCP server `tool` (this call, by its name
+    /// in Pengby) runs on wants something from them. `None` where nobody is
+    /// there to ask: outside a turn, and in a run nobody attends.
+    fn elicitor(&self, _tool: &str) -> Option<Arc<dyn crate::Elicitor>> {
+        None
     }
     async fn invoke(&self, name: &str, arguments: Value) -> CoreResult<ToolOutput>;
     /// A batch step refused before it starts still takes its number, so the
@@ -1121,26 +1132,30 @@ pub trait Tool: Send + Sync {
     ) -> Option<crate::PermissionDecision> {
         None
     }
-    /// An operation only a person may approve, such as a site in the user's
-    /// own Chrome. Configured rules may deny it but never allow it; only an
-    /// answer given in this chat satisfies it, and Auto mode, `--yolo` and
-    /// hooks never answer it.
+    /// An operation a person approves for this chat, such as a site in the
+    /// user's own Chrome. Configured rules may deny it but never allow it,
+    /// and hooks never answer it. Auto's reviewer answers it only where
+    /// [`Self::reviewer_may_answer`] says so, Yolo only where
+    /// [`Self::yolo_answers`] does.
     fn explicit_approval(&self, _arguments: &Value, _operation: &str) -> bool {
         false
     }
     /// An operation only a person may approve ([`Self::explicit_approval`])
     /// that Auto's reviewer answers all the same, in a chat in Auto with the
-    /// reviewer on: computer use, apart from apps set to ask every time.
-    /// Configured allow rules and hooks still never answer it, a run nobody
-    /// watches still refuses it, and with the reviewer off it waits for a
-    /// person.
+    /// reviewer on: computer use, apart from apps set to ask every time, and
+    /// Chrome sites, apart from those set to Ask by name. Configured allow
+    /// rules and hooks still never answer it, a run nobody watches still
+    /// refuses it, and with the reviewer off or in a published chat it waits
+    /// for a person.
     fn reviewer_may_answer(&self, _arguments: &Value, _operation: &str) -> bool {
         false
     }
-    /// A request only a person answers, or one that asks every time, that
-    /// Yolo answers all the same, as it does everything else: computer use,
-    /// where choosing Yolo is the person handing over the Mac. Auto's
-    /// reviewer and hooks still never answer it.
+    /// An operation of [`Self::explicit_approval`], or one this tool's
+    /// [`Self::permission_constraint`] asks about every time, that Yolo
+    /// answers all the same, as it does everything else: choosing Yolo is
+    /// the person handing these over. Every built-in tool says yes; the
+    /// default is no, so a tool that says nothing keeps its person. A Deny,
+    /// and a file where Pengby keeps sign-ins, stay out of its reach.
     fn yolo_answers(&self, _arguments: &Value, _operation: &str) -> bool {
         false
     }
@@ -1566,6 +1581,18 @@ pub trait McpRegistry: Send + Sync {
     async fn disconnect(&self, name: &str) -> CoreResult<McpServerInfo>;
     async fn tools(&self, name: &str) -> CoreResult<Vec<ToolDefinition>>;
     async fn call(&self, name: &str, tool: &str, arguments: Value) -> CoreResult<ToolOutput>;
+    /// [`Self::call`] for a tool call of a chat: what the server asks the
+    /// person for while the call runs goes through `elicitor`. A registry
+    /// whose servers never ask ignores it.
+    async fn call_for(
+        &self,
+        name: &str,
+        tool: &str,
+        arguments: Value,
+        _elicitor: Option<Arc<dyn crate::Elicitor>>,
+    ) -> CoreResult<ToolOutput> {
+        self.call(name, tool, arguments).await
+    }
     /// The server that offers tool `tool` (`mcp__<server>__<tool>`). By
     /// default what comes before the first `__` after `mcp__`, for
     /// registries that keep no map of their tools.
@@ -1681,6 +1708,8 @@ pub struct ExternalEngine {
     pub delegate: bool,
     /// Pengby's agent may hand it work by its own choice.
     pub auto_delegate: bool,
+    /// It has a mode that reads and plans without changing anything.
+    pub plans: bool,
 }
 
 impl ExternalEngine {
@@ -1964,6 +1993,23 @@ pub trait ExternalEnginePort: Send + Sync {
             .into_iter()
             .find(|engine| engine.instance_id == instance_id)
     }
+
+    /// The engine a person means by `name`: its id, or a name only it goes
+    /// by. One that is off or missing counts too, so a name never slides on
+    /// to another engine because its own cannot work.
+    fn named(&self, name: &str) -> Option<ExternalEngine> {
+        let name = name.trim().trim_start_matches('@').to_lowercase();
+        let engines = self.engines();
+        if let Some(engine) = engines.iter().find(|engine| engine.instance_id == name) {
+            return Some(engine.clone());
+        }
+        let mut named = engines
+            .into_iter()
+            .filter(|engine| engine.names.contains(&name));
+        let first = named.next()?;
+        named.next().is_none().then_some(first)
+    }
+
     /// Opens or takes up the chat's session and gives it `input`.
     /// [`CoreError::NotFound`] when the engine no longer has the session to
     /// resume.

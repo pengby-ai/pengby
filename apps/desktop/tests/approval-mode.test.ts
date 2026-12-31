@@ -370,13 +370,13 @@ test("the pill's tip says what its mode does, and that Auto asks a reviewer only
   // auto_review.enabled false, or an older server: no approval-review.v1.
   assert.equal(
     approvalModeHint("auto", true, false, t),
-    "Auto: permission requests in this chat and its agents are allowed once without asking.",
+    "Auto: permission requests in this chat and its agents are allowed once without asking. Websites in Chrome, computer use and requests that ask every time still wait for you.",
   );
   assert.match(approvalModeHint("review", true, true, t), /^Review: .* this chat and its agents ask before/);
   assert.match(approvalModeHint("review", false, false, t), /new chats here ask before/);
   assert.equal(
     approvalModeHint("yolo", true, true, t),
-    "Yolo: every permission request in this chat and its agents is approved once without asking. Deny rules still hold, and requests only you can answer still ask.",
+    "Yolo: every permission request in this chat and its agents is approved once without asking, including the browser, computer use, schedules and Cloud. Deny rules still hold, and only Pengby's own sign-in files still ask you.",
   );
   assert.match(approvalModeHint("yolo", false, false, t), /^Yolo: every permission request in new chats here/);
   // A menu, not a toggle: no tip tells the reader to click to switch.

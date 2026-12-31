@@ -9,10 +9,13 @@ its stdin and stdout. The adapter is a client of the folder's ordinary Pengby se
 runtime: it starts or reuses that server, and every editor session is a durable Pengby chat that
 the TUI, Desktop and the API also see. Closing the editor ends the bridge, never the server's work.
 
+It works the other way round too: agents that speak the protocol, such as Gemini CLI, run inside
+Pengby as [engines](ENGINES.md). This page is about Pengby in your editor.
+
 ```sh
 pengby acp                                   # the current folder
 pengby acp --workspace ~/src/app -m openai/gpt-5.6 --agent build
-pengby acp --yolo                            # approve requests for this bridge (not Chrome sites)
+pengby acp --yolo                            # approve every request of this bridge's sessions
 ```
 
 `--provider`, `--model` and `--agent` apply to sessions the editor creates; a loaded session keeps
@@ -45,7 +48,8 @@ version 1.
   - `pengby.tools`, a map of Pengby tool names to `true` or `false` (`{"bash": false,
     "mcp__github__delete_repository": false}`): `false` takes the tool away from the session's turns,
     from the model's list and as a hard refusal of a call. `question` and `preview` are always off,
-    since an editor shows neither.
+    since an editor shows neither. Nor does it show what an MCP server asks the person for: such a
+    request is cancelled at once, so the server's tool ends rather than waiting for an answer.
 
   A `_meta` of another shape is refused with `-32602`.
 - **Options.** `session/new`, `session/load` and `session/set_config_option` answer with

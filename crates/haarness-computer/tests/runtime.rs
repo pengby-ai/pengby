@@ -740,6 +740,60 @@ async fn auto_s_reviewer_answers_computer_use_and_apps_set_to_ask_stay_with_the_
     assert_eq!(review_prompts(&lab).len(), 5);
 }
 
+/// A request that waits follows the mode its chat is switched to: Auto hands it to the reviewer, apart from an app set
+/// to ask every time, and Yolo approves both. An app set to Never stays refused.
+#[tokio::test]
+async fn switching_the_mode_answers_a_computer_use_request_that_waits() {
+    use haarness_protocol::ApprovalModeSetting::{Auto, Review, Yolo};
+    let lab = Lab::new(Lab::with(json!({"apps": {"com.apple.Notes": "ask"}})));
+    let thread = lab.thread().await;
+    let clicks = || lab.ops().iter().filter(|op| *op == "click").count();
+    // The reviewer allows the click in TextEdit.
+    lab.start(
+        thread,
+        vec![vec![call("to-auto", "mac_click", json!({"ref": "e1"}))]],
+    )
+    .await;
+    let pending = lab.permission().await;
+    assert_eq!(pending.yolo_answers, Some(true));
+    assert_eq!(clicks(), 0);
+    set_mode(&lab, thread, Auto).await;
+    // The card shows it is under review until the reviewer answers.
+    for _ in 0..500 {
+        if lab.runtime.pending_permissions().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let items = lab.finish(thread).await;
+    assert!(
+        !result(&items, "to-auto").1,
+        "{}",
+        result(&items, "to-auto").0
+    );
+    assert_eq!((clicks(), review_prompts(&lab).len()), (1, 1));
+    // Notes is set to ask every time: Auto leaves it, Yolo does not.
+    set_mode(&lab, thread, Review).await;
+    lab.start(
+        thread,
+        vec![vec![call("to-yolo", "mac_click", json!({"ref": "e4"}))]],
+    )
+    .await;
+    let pending = lab.permission().await;
+    set_mode(&lab, thread, Auto).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(lab.permission().await.permission_id, pending.permission_id);
+    assert_eq!((clicks(), review_prompts(&lab).len()), (1, 1));
+    set_mode(&lab, thread, Yolo).await;
+    let items = lab.finish(thread).await;
+    assert!(
+        !result(&items, "to-yolo").1,
+        "{}",
+        result(&items, "to-yolo").0
+    );
+    assert_eq!((clicks(), review_prompts(&lab).len()), (2, 1));
+}
+
 /// Hooks and configured allow rules never answer computer use, in Review or in Auto: the person (or in Auto the
 /// reviewer) still does.
 #[tokio::test]

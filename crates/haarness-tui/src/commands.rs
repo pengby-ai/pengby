@@ -3756,6 +3756,7 @@ impl App {
             || !matches!(self.overlay, Overlay::None)
             || !self.pending_questions.is_empty()
             || self.permission_focus
+            || self.elicitation_owns_keys()
         {
             return;
         }
@@ -4558,6 +4559,10 @@ impl App {
             .then(default_goal_completion);
         crate::hydrate_goal_snapshot(self, client).await;
         self.hydrate_questions(client.pending_questions().await.unwrap_or_default());
+        self.elicitation_focus = false;
+        if let Ok(asked) = client.pending_elicitations().await {
+            self.hydrate_elicitations(asked);
+        }
         // Repopulate pending approvals: live SSE alone cannot restore prompts
         // that were raised before this view attached to the thread.
         self.hydrate_permissions(
@@ -4571,6 +4576,10 @@ impl App {
         } else {
             self.permission_focus = self.composer.is_empty();
             self.update_permission_notice();
+            return Ok(());
+        }
+        if !self.pending_elicitations.is_empty() {
+            self.offer_elicitation_keys();
             return Ok(());
         }
         self.notice = if self.active_turn.is_some() {
@@ -5241,16 +5250,18 @@ impl App {
         let model = (native || self.thread.model != crate::engines::ENGINE_CHOICE)
             .then(|| self.thread.model.clone());
         let provider = native.then(|| self.thread.provider.clone());
-        self.open_chat_on(engine, provider, model, client).await
+        self.open_chat_on(engine, provider, model, None, client)
+            .await
     }
 
-    /// Open a new chat in place of this one on `engine`, with the agent and
-    /// approvals this one hands on where the engine has them.
+    /// Open a new chat in place of this one on `engine`, with `agent`, else
+    /// the agent this one hands on where the engine has it, as its approvals.
     pub(crate) async fn open_chat_on(
         &mut self,
         engine: haarness_protocol::EngineRef,
         provider: Option<String>,
         model: Option<String>,
+        agent: Option<String>,
         client: &ApiClient,
     ) -> Result<()> {
         let listed = engine.instance_id().and_then(|id| self.engine(id));
@@ -5261,9 +5272,13 @@ impl App {
                 modes.is_empty() || modes.contains(mode)
             })
         });
-        // Pengby's own agents stay with Pengby.
-        let agent = Some(self.agent().to_owned())
-            .filter(|agent| listed.is_none_or(|engine| crate::engines::takes_agent(engine, agent)));
+        // Pengby's own agents stay with Pengby, and an engine's with it.
+        let agent = agent.or_else(|| {
+            Some(self.agent().to_owned()).filter(|agent| match self.agent_engine(agent) {
+                Some(theirs) => engine.instance_id() == Some(theirs),
+                None => listed.is_none_or(|engine| crate::engines::takes_agent(engine, agent)),
+            })
+        });
         let thread = client
             .create_thread(CreateThreadRequest {
                 id: None,
@@ -5438,6 +5453,10 @@ impl App {
             return Ok(());
         };
         if !self.agent_answers_here(agent) {
+            if self.agent_engine(agent).is_some() {
+                // Boxed: every key press would carry the whole switch.
+                return Box::pin(self.go_to_agent(agent, client)).await;
+            }
             self.notice = self.no_agents_here();
             return Ok(());
         }

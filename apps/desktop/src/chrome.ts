@@ -251,9 +251,10 @@ export function chromeApproval(pattern: string) {
     : undefined;
 }
 /**
- * A request that only a person may answer. The server marks it `explicit`;
- * a Chrome site pattern is treated the same way, so a client never answers
- * one on the user's behalf even before the server says so.
+ * A request that asks until this chat's own answer. The server marks it
+ * `explicit`; a Chrome site pattern is treated the same way, so Desktop never
+ * answers one on the user's behalf: that is for the server, in a chat in Auto
+ * or Yolo.
  */
 export function isExplicitPermission(request: {
   explicit?: boolean | null;

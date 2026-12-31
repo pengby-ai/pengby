@@ -114,19 +114,23 @@ const record = (value: unknown) =>
 
 /** Who does an engine's delegation, how many steps it took and how long,
  * from its result once there is one, else from its live report and its call.
- * Undefined for a task of Pengby's own agents. */
-export function engineRun(task: AgentTask, progress?: TaskProgress) {
-  if (task.call?.name !== DELEGATE_ENGINE && task.result?.name !== DELEGATE_ENGINE && !progress?.engineId) return;
+ * `known` is the engine a `task` call's agent is set to run on. Undefined for
+ * a task of Pengby's own agents. */
+export function engineRun(task: AgentTask, progress?: TaskProgress, known = "") {
   const args = record(task.call?.arguments);
   const settled = record(task.result?.metadata);
+  const handed = task.call?.name === DELEGATE_ENGINE || task.result?.name === DELEGATE_ENGINE;
+  if (!handed && !progress?.engineId && !settled?.engineId && !known) return;
   const text = (...values: unknown[]) =>
     values.find((value): value is string => typeof value === "string" && !!value.trim())?.trim() ?? "";
   const number = (...values: unknown[]) =>
     values.find((value): value is number => typeof value === "number" && Number.isFinite(value));
-  const id = text(settled?.engineId, progress?.engineId, args?.engine);
+  const id = text(settled?.engineId, progress?.engineId, handed ? args?.engine : undefined, known);
   return {
     id,
-    name: text(settled?.engineName, progress?.engineName, args?.engineName, id),
+    name: text(settled?.engineName, progress?.engineName, handed ? args?.engineName : undefined, id),
+    /** The agent it works as, when the engine was not asked for itself. */
+    agent: text(settled?.agent, handed ? undefined : args?.agent, handed ? undefined : args?.subagent_type),
     steps: number(settled?.steps, progress?.steps),
     step: text(progress?.currentStep),
     durationMs: number(settled?.durationMs, progress?.durationMs),

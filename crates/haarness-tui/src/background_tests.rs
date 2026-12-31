@@ -377,7 +377,7 @@ async fn a_foreground_command_names_the_move_key_after_a_few_seconds() {
     let mut info = info_for(&thread, turn, "c1", "call-1", false);
     info.command = "cargo build".into();
     app.shell_commands.update(info.clone(), conversation);
-    let hint = "ctrl+x sends to background";
+    let hint = "  ctrl+x to background";
     // Too soon: a quick command never flashes it.
     assert!(
         !frame_text(&app, (100, 30))
@@ -403,14 +403,14 @@ async fn a_foreground_command_names_the_move_key_after_a_few_seconds() {
         .insert(crate::background::BACKGROUND_ACTION.into(), "alt+b".into());
     assert!(
         row_with(&frame_text(&app, (100, 30)), "bash cargo build")
-            .contains("alt+b sends to background")
+            .contains("  alt+b to background")
     );
     app.keybindings
         .insert(crate::background::BACKGROUND_ACTION.into(), "none".into());
     assert!(
         !frame_text(&app, (100, 30))
             .iter()
-            .any(|row| row.contains("sends to background"))
+            .any(|row| row.contains("to background"))
     );
     app.keybindings
         .insert(crate::background::BACKGROUND_ACTION.into(), "ctrl+x".into());
@@ -1066,23 +1066,15 @@ async fn the_idle_band_counts_commands_in_the_background_and_esc_esc_stops_them(
         info_for(&thread, TurnId::new(), "c1", "call-1", true),
         conversation,
     );
-    assert!(
-        band(&app).contains("Ready   1 command in background"),
-        "{}",
-        band(&app)
-    );
+    assert!(band(&app).contains("Ready  1 background"), "{}", band(&app));
     app.notice.clear();
     app.shell_commands.update(
         info_for(&thread, TurnId::new(), "c2", "call-2", true),
         conversation,
     );
-    assert!(
-        band(&app).contains("2 commands in background"),
-        "{}",
-        band(&app)
-    );
+    assert!(band(&app).contains("  2 background"), "{}", band(&app));
     app.language = crate::locale::Language::Arabic;
-    assert!(band(&app).contains("أوامر في الخلفية: 2"), "{}", band(&app));
+    assert!(band(&app).contains("2 في الخلفية"), "{}", band(&app));
     app.language = crate::locale::Language::English;
 
     // With nothing but them running, Esc Esc stops the chat's work, them
@@ -1298,7 +1290,7 @@ fn bash_output_and_bash_stop_rows_name_the_command_and_leftovers_are_said() {
     assert!(rows.iter().any(|row| row.contains("bash_stop npm run dev")));
     assert!(
         row_with(&rows, "bash sleep 300 & echo started")
-            .contains("·  stopped what it left running")
+            .contains("started  stopped what it left running")
     );
 }
 
@@ -1625,16 +1617,12 @@ fn the_view_says_it_waits_only_once_its_first_read_is_late_and_a_narrow_band_kee
             .checked_sub(std::time::Duration::from_secs(10))
             .unwrap(),
     ));
-    assert!(
-        band(&app).contains("1 command in background"),
-        "{}",
-        band(&app)
-    );
+    assert!(band(&app).contains("  1 background"), "{}", band(&app));
     app.notice = "Copied selection".into();
     app.notice_shown = Some(("Copied selection".into(), std::time::Instant::now()));
     let narrow = band(&app);
     assert!(
-        narrow.contains("Copied select") && !narrow.contains("1 command"),
+        narrow.contains("Copied select") && !narrow.contains("1 background"),
         "{narrow}"
     );
 }
@@ -1941,7 +1929,7 @@ fn a_person_stopping_a_foreground_command_reads_stopped_and_leftovers_running_sa
     );
     assert!(!stopped.contains("exit 130"), "{stopped}");
     assert!(
-        row_with(&rows, "bash setsid server &").contains("·  left processes running"),
+        row_with(&rows, "bash setsid server &").contains("server &  left processes running"),
         "{rows:#?}"
     );
 }

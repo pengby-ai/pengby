@@ -1294,7 +1294,8 @@ impl Tool for ManagementTool {
                     "mode": {"type":"string","enum":["all","primary","subagent"],"description":"Where the agent may be selected."},
                     "tools": {"type":"object","additionalProperties":{"type":"boolean"},"description":"Per-tool enable/disable ceiling."},
                     "externalDirectories": {"type":"array","items":{"type":"string"},"description":"External directory globs to allow. Plain directories are normalized to a trailing /* pattern."},
-                    "model": {"type":"string","description":"Optional provider/model override."}
+                    "model": {"type":"string","description":"Optional provider/model override. For an agent with an engine, one of that engine's own models."},
+                    "engine": {"type":"string","description":"Coding agent on this computer the agent runs on, by engine id (such as codex); native means Pengby itself. Set it only when the user names one. Changing it clears model unless model is given too; an empty string removes it."}
                 }),
                 vec!["create", "edit", "delete", "get", "list"],
             ),
@@ -3221,10 +3222,19 @@ impl Tool for McpProjectedTool {
     async fn execute(&self, arguments: Value, context: ToolContext) -> CoreResult<ToolOutput> {
         // MCP calls have no time limit of their own, so Stop must be able to
         // abandon one that hangs.
+        let elicitor = context
+            .invoker
+            .as_ref()
+            .and_then(|invoker| invoker.elicitor(&self.definition.name));
         let result = tokio::select! {
             biased;
             () = context.cancel.cancelled() => Err(CoreError::Cancelled),
-            result = self.registry.call(&self.server, &self.definition.name, arguments) => result,
+            result = self.registry.call_for(
+                &self.server,
+                &self.definition.name,
+                arguments,
+                elicitor,
+            ) => result,
         };
         match result {
             Ok(output) => capped_mcp_output(output, &tool_output_dir()).await,
@@ -7785,6 +7795,7 @@ mod tests {
             turn_id: TurnId::new(),
             workspace: workspace.to_path_buf(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         }
@@ -8614,6 +8625,7 @@ mod tests {
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -8733,6 +8745,7 @@ mod tests {
             turn_id: TurnId::new(),
             workspace: workspace.to_path_buf(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -9102,6 +9115,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -9152,6 +9166,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: vec![real.join("w/notes.md")],
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -9520,6 +9535,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -9634,6 +9650,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -9691,6 +9708,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -10001,6 +10019,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -10396,6 +10415,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -11130,6 +11150,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -11163,6 +11184,7 @@ export default workflow({
                 &workspace,
                 &target.to_string_lossy(),
             )],
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -11212,6 +11234,7 @@ export default workflow({
             turn_id: TurnId::new(),
             workspace: workspace.clone(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         };
@@ -11272,6 +11295,7 @@ export default workflow({
                 turn_id: TurnId::new(),
                 workspace: workspace.clone(),
                 authorized_external_paths: Vec::new(),
+                yolo: false,
                 cancel: CancellationToken::new(),
                 invoker: None,
             };
@@ -11434,6 +11458,7 @@ export default workflow({
                 turn_id: TurnId::new(),
                 workspace: workspace.clone(),
                 authorized_external_paths: Vec::new(),
+                yolo: false,
                 cancel: CancellationToken::new(),
                 invoker: None,
             };
@@ -11672,6 +11697,7 @@ export default workflow({
                     turn_id: TurnId::new(),
                     workspace: workspace.clone(),
                     authorized_external_paths: Vec::new(),
+                    yolo: false,
                     cancel: CancellationToken::new(),
                     invoker: None,
                 },
@@ -13730,6 +13756,7 @@ mod webfetch_tests {
             turn_id: TurnId::new(),
             workspace: workspace.to_path_buf(),
             authorized_external_paths: Vec::new(),
+            yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
         }
@@ -13814,6 +13841,7 @@ mod webfetch_tests {
                     turn_id: TurnId::new(),
                     workspace,
                     authorized_external_paths: Vec::new(),
+                    yolo: false,
                     cancel: CancellationToken::new(),
                     invoker: None,
                 },

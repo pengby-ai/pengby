@@ -738,6 +738,38 @@ async fn chrome_approval_offers_this_chat_once_or_deny_and_allows_with_one_press
     assert_eq!(app.confirm_always, None);
 }
 
+/// Auto's reviewer may leave a site to the person: the card says why, and
+/// offers what it did before.
+#[test]
+fn a_chrome_card_the_reviewer_left_to_a_person_says_why() {
+    let thread = fixture_thread();
+    let mut app = App::new(thread.clone(), vec![thread.clone()], vec![], vec![], vec![]);
+    let mut pending = chrome_permission(&thread, "chrome");
+    pending.review = Some(
+        serde_json::from_value(serde_json::json!({
+            "status": "asked", "risk": "high", "rule": "Shared state",
+            "rationale": "It reads mail nobody mentioned.",
+        }))
+        .unwrap(),
+    );
+    app.pending_permissions = vec![pending];
+    app.permission_focus = true;
+    for width in [60, 120] {
+        // The note may wrap: the words count, not the card's rail between.
+        let frame = flat(&frame_text(&app, (width, 40)).replace('▎', ""));
+        let frame = frame.split_whitespace().collect::<Vec<_>>().join(" ");
+        for expected in [
+            "Allow in Chrome",
+            "Auto review · Shared state: It reads mail nobody mentioned.",
+            "Allow in this chat a",
+            "Allow once y",
+            "Deny n",
+        ] {
+            assert!(frame.contains(expected), "{width}: {expected}\n{frame}");
+        }
+    }
+}
+
 /// "Allow once" approves one exact call, so the card shows that call: the
 /// address it opens, the script it runs and the files it uploads, wrapped to
 /// the card, without the broker's plumbing or opaque tab ids.
@@ -851,10 +883,79 @@ async fn enter_on_a_chrome_card_allows_it_in_this_chat() {
     );
 }
 
-/// `--yolo` and the client-side Auto answer nothing a person must grant:
-/// Chrome site requests keep their card.
+/// `--yolo` answers a Chrome site once where the server says Yolo answers
+/// it, and shows the card where it says a person does, as the request comes
+/// and when the chat is opened with it waiting.
 #[tokio::test]
-async fn yolo_and_auto_leave_chrome_site_requests_to_a_person() {
+async fn yolo_answers_a_chrome_site_where_the_server_says_so() {
+    let thread = fixture_thread();
+    let mut app = App::new(thread.clone(), vec![thread.clone()], vec![], vec![], vec![]);
+    app.yolo = true;
+    let (client, server) = workspace_http_status_client(vec![(200, "{}".into())], false).await;
+    for (id, answers) in [("theirs", false), ("ours", true)] {
+        let event = fixture_event(
+            "permission.requested",
+            thread.id,
+            thread.id,
+            serde_json::json!({
+                "permissionId": id, "permission": "browser_site", "explicit": true,
+                "allowAlways": true, "yoloAnswers": answers,
+                "patterns": [format!("chrome-browsing:{}:https://mail.google.com", thread.id)],
+            }),
+        );
+        app.reduce(event, &client).await.unwrap();
+    }
+    let requests = server.await.unwrap();
+    assert!(
+        requests[0].contains("/permissions/ours") && requests[0].contains("\"decision\":\"once\""),
+        "{requests:#?}"
+    );
+    let cards = |app: &App| {
+        app.pending_permissions
+            .iter()
+            .map(|pending| pending.permission_id.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(cards(&app), ["theirs"]);
+
+    // Opening a chat first reads the server's info and the chat's mode.
+    let info = serde_json::json!({
+        "name": "haarness", "version": "0",
+        "schemaVersion": haarness_protocol::SCHEMA_VERSION,
+        "serverInstanceId": uuid::Uuid::now_v7(),
+        "capabilities": [haarness_protocol::APPROVAL_MODE_CAPABILITY],
+    });
+    let mode = serde_json::json!({
+        "threadId": thread.id, "mode": "review", "sourceThreadId": thread.id,
+        "explicit": false, "revision": "0",
+    });
+    let (client, server) = workspace_http_status_client(
+        vec![
+            (200, info.to_string()),
+            (200, mode.to_string()),
+            (200, "{}".into()),
+        ],
+        false,
+    )
+    .await;
+    let waiting = |id: &str, answers| haarness_protocol::PendingPermissionInfo {
+        yolo_answers: Some(answers),
+        ..chrome_permission(&thread, id)
+    };
+    app.hydrate_permissions(vec![waiting("kept", false), waiting("open", true)], &client)
+        .await;
+    let requests = server.await.unwrap();
+    assert!(
+        requests[2].contains("/permissions/open") && requests[2].contains("\"decision\":\"once\""),
+        "{requests:#?}"
+    );
+    assert_eq!(cards(&app), ["kept"]);
+}
+
+/// This client's own Auto grants no Chrome site, and neither does `--yolo`
+/// on an older server, which does not say whether Yolo answers.
+#[tokio::test]
+async fn an_older_server_s_chrome_site_requests_stay_a_persons() {
     let thread = fixture_thread();
     let mut app = App::new(thread.clone(), vec![thread.clone()], vec![], vec![], vec![]);
     app.yolo = true;
@@ -933,7 +1034,10 @@ fn browser_rows_say_when_they_ran_in_chrome() {
         .lines()
         .find(|row| row.contains("https://mail.google.com"))
         .unwrap();
-    assert!(chrome.contains("·  Chrome"), "{frame}");
+    assert!(
+        chrome.contains("https://mail.google.com  Chrome"),
+        "{frame}"
+    );
     let haarness = frame
         .lines()
         .find(|row| row.contains("https://example.com"))
@@ -1039,8 +1143,119 @@ fn a_long_address_leaves_room_for_the_chrome_tag() {
         .lines()
         .find(|row| row.contains("browser_tabs_open https://www.example.com"))
         .unwrap();
-    assert!(row.trim_end().ends_with("·  Chrome"), "{frame}");
+    assert!(row.trim_end().ends_with("…  Chrome"), "{frame}");
     assert!(row.trim_end().chars().count() <= 80, "{frame}");
+}
+
+/// A browser step names what a person would: the address, the words, the key
+/// or the way it scrolls, then where it ran. One that only has ids shows its
+/// name alone, with no separator left hanging.
+#[test]
+fn browser_rows_name_their_target_and_never_an_element_or_tab_id() {
+    let tab = "tab_0a1b2c3d-0000-4000-8000-000000000000";
+    let cases = [
+        (
+            "browser_navigate",
+            serde_json::json!({"url": "https://pengby.com"}),
+            "browser_navigate https://pengby.com  Chrome",
+        ),
+        (
+            "browser_fill",
+            serde_json::json!({"ref": "@e4", "text": "alex@pengby.com"}),
+            "browser_fill alex@pengby.com  Chrome",
+        ),
+        (
+            "browser_press",
+            serde_json::json!({"key": "Enter"}),
+            "browser_press Enter  Chrome",
+        ),
+        (
+            "browser_scroll",
+            serde_json::json!({"deltaX": 0, "deltaY": 600}),
+            "browser_scroll down  Chrome",
+        ),
+        (
+            "browser_scroll",
+            serde_json::json!({"deltaX": -40, "deltaY": 0}),
+            "browser_scroll left  Chrome",
+        ),
+        (
+            "browser_select",
+            serde_json::json!({"ref": "@e9", "values": ["red", "blue"]}),
+            "browser_select red, blue  Chrome",
+        ),
+        (
+            "browser_find",
+            serde_json::json!({"text": "Sign in"}),
+            "browser_find Sign in  Chrome",
+        ),
+        (
+            "browser_evaluate",
+            serde_json::json!({"script": "document.title"}),
+            "browser_evaluate document.title  Chrome",
+        ),
+        (
+            "browser_files_upload",
+            serde_json::json!({"ref": "@e2", "paths": ["report.pdf"]}),
+            "browser_files_upload report.pdf  Chrome",
+        ),
+        (
+            "browser_dialog",
+            serde_json::json!({"action": "accept"}),
+            "browser_dialog accept  Chrome",
+        ),
+        (
+            "browser_click",
+            serde_json::json!({"ref": "@e4"}),
+            "browser_click  Chrome",
+        ),
+        (
+            "browser_click",
+            serde_json::json!({"selector": "@e4"}),
+            "browser_click  Chrome",
+        ),
+        (
+            "browser_snapshot",
+            serde_json::json!({}),
+            "browser_snapshot  Chrome",
+        ),
+    ];
+    for (name, mut arguments, expected) in cases {
+        arguments["browser"] = "chrome".into();
+        arguments["tabID"] = tab.into();
+        let thread = fixture_thread();
+        let items = vec![
+            message_item(
+                1,
+                &thread,
+                ItemData::ToolCall {
+                    call_id: "c1".into(),
+                    name: name.into(),
+                    arguments,
+                    provider_metadata: serde_json::Value::Null,
+                },
+            ),
+            message_item(
+                2,
+                &thread,
+                ItemData::ToolResult {
+                    call_id: "c1".into(),
+                    name: name.into(),
+                    output: "done".into(),
+                    is_error: false,
+                    metadata: serde_json::json!({"browser": "chrome"}),
+                },
+            ),
+        ];
+        let app = App::new(thread.clone(), vec![thread.clone()], items, vec![], vec![]);
+        let lines = app.lines((100, 30));
+        let row = lines
+            .iter()
+            .find(|line| line_text(line).contains(name))
+            .unwrap();
+        assert_eq!(line_text(row).trim(), format!("● {expected}"));
+        assert_eq!(span_of(row, "  Chrome").fg, app.theme.muted);
+    }
 }
 
 /// `/status` says whether this chat can use Chrome.

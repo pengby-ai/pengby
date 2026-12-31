@@ -85,20 +85,23 @@ def launch(thread, mode='review', width=160, height=40, extra=(), folder=workspa
     # The pane runs with this script's environment, not the tmux server's.
     args=[str(binary),'--workspace',str(folder),'--trust-project',*extra,'--thread',thread]
     run(['tmux','new-session','-d','-x',str(width),'-y',str(height),'-s',name,e2e_tmux.pane_command(environment,args)])
-    until(lambda:mode in capture(), mode+' mode not visible at launch')
+    until(lambda:band(mode), mode+' mode not visible at launch')
 
-def danger(label):
-    """Whether the band draws `label` in a red (the theme's danger colour):
+def band(mode):
+    """Whether the band, the last row, names the approval mode `mode`: a word
+    of its own (`yolo` is not `--yolo`)."""
+    return mode in capture().split('\n')[-2].split()
+
+def danger(mode):
+    """Whether the band draws `mode` in a red (the theme's danger colour):
     red well above green and blue, which sit close together, unlike the
     copper accent."""
-    for row in run(['tmux','capture-pane','-p','-e','-t',name+':0.0']).split('\n'):
-        if label in re.sub(r'\x1b\[[0-9;]*m','',row):
-            styled=re.search(r'38;2;(\d+);(\d+);(\d+)m(?:\x1b\[[0-9;]*m)*\s*'+re.escape(label),row)
-            if not styled:
-                return False
-            red,green,blue=map(int,styled.groups())
-            return red-max(green,blue)>=60 and abs(green-blue)<=30
-    return False
+    row=run(['tmux','capture-pane','-p','-e','-t',name+':0.0']).split('\n')[-2]
+    styled=re.search(r'38;2;(\d+);(\d+);(\d+)m(?:\x1b\[[0-9;]*m)*\s*'+re.escape(mode)+r'(?![\w-])',row)
+    if not styled:
+        return False
+    red,green,blue=map(int,styled.groups())
+    return red-max(green,blue)>=60 and abs(green-blue)<=30
 
 def resize(width, height):
     run(['tmux','resize-window','-t',name+':0','-x',str(width),'-y',str(height)])
@@ -234,7 +237,7 @@ try:
     until(lambda:(api('/v1/permissions') or [{}])[0].get('review',{}).get('status')=='asked','the reviewer did not leave the request to a person')
     assert not (workspace/'waited.txt').exists()
     keys('C-y')
-    until(lambda:'approvals: yolo' in capture() or 'Yolo on for this chat' in capture(),'Ctrl+Y did not go to Yolo')
+    until(lambda:band('yolo') or 'Yolo on for this chat' in capture(),'Ctrl+Y did not go to Yolo')
     proof('waited.txt','waited-proof')
     assert api('/v1/threads/'+yolo+'/approval-mode')['mode']=='yolo'
     check('Ctrl+Y goes Review → Auto → Yolo, and Yolo approves the request Auto\'s reviewer left to a person')
@@ -247,8 +250,8 @@ try:
     finished()
     assert not (workspace/'denied.txt').exists() and not api('/v1/permissions')
     check('in Yolo a request runs without a card or a review, and a deny rule still refuses')
-    until(lambda:'approvals: yolo' in capture(),'the band does not name Yolo')
-    assert danger('approvals: yolo'), run(['tmux','capture-pane','-p','-e','-t',name+':0.0'])
+    until(lambda:band('yolo'),'the band does not name Yolo')
+    assert danger('yolo'), run(['tmux','capture-pane','-p','-e','-t',name+':0.0'])
     save('yolo-band')
     check('the band names Yolo in the danger colour')
     keys('C-y')
@@ -261,14 +264,14 @@ try:
     check('Ctrl+Y returns from Yolo to Review, which asks again: Yolo approved once and remembered nothing')
     command('/approvals yolo')
     until(lambda:api('/v1/threads/'+yolo+'/approval-mode')['mode']=='yolo','/approvals yolo did not set Yolo')
-    until(lambda:'approvals: yolo' in capture() or 'Yolo on for this chat' in capture(),'the TUI does not show Yolo')
+    until(lambda:band('yolo') or 'Yolo on for this chat' in capture(),'the TUI does not show Yolo')
     api('/v1/threads/'+yolo+'/approval-mode',{'mode':'review'},'PUT')
-    until(lambda:'approvals: review' in capture() or 'review' in capture().split('\n')[-2],'the TUI did not follow Review set elsewhere')
+    until(lambda:band('review'),'the TUI did not follow Review set elsewhere')
     check('/approvals yolo sets Yolo, and the TUI follows a change made elsewhere')
     run(['tmux','kill-session','-t',name])
     start(yolo,'!tool bash '+json.dumps({'command':'printf flag-yolo-proof > flag-yolo.txt'}))
     until(lambda:len(api('/v1/permissions'))==1,'Review did not ask before --approvals yolo')
-    launch(yolo,'approvals: yolo',extra=['--approvals','yolo'])
+    launch(yolo,'yolo',extra=['--approvals','yolo'])
     proof('flag-yolo.txt','flag-yolo-proof')
     assert api('/v1/threads/'+yolo+'/approval-mode')['mode']=='yolo'
     check('haarness --approvals yolo opens the chat in Yolo on the server and approves what waits')
@@ -279,7 +282,7 @@ try:
     check('haarness run --approvals yolo keeps its chat in Yolo, so a run nobody watches gets every request approved')
     run(['tmux','kill-session','-t',name])
     plain=api('/v1/threads', {'title':'Yolo flag verification','provider':'echo','model':'echo-1'})['id']
-    launch(plain,'approvals: --yolo',extra=['--yolo'])
+    launch(plain,'--yolo',extra=['--yolo'])
     start(plain,'!tool bash '+json.dumps({'command':'printf client-yolo-proof > client-yolo.txt'}))
     proof('client-yolo.txt','client-yolo-proof')
     assert api('/v1/threads/'+plain+'/approval-mode')['mode']=='review'
@@ -354,7 +357,7 @@ try:
     flagged=api('/v1/threads', {'title':'Auto flag verification','provider':'echo','model':'echo-1'})['id']
     start(flagged,'!tool bash '+json.dumps({'command':'printf flag-proof > flag.txt'}))
     until(lambda:len(api('/v1/permissions'))==1,'a new chat did not ask before --auto')
-    launch(flagged,'  auto',extra=['--auto'])
+    launch(flagged,'auto',extra=['--auto'])
     proof('flag.txt','flag-proof')
     assert api('/v1/threads/'+flagged+'/approval-mode')['mode']=='auto'
     check('haarness --auto opens the chat in Auto on the server and releases the request waiting in it')
@@ -385,7 +388,7 @@ try:
     finished()
     assert not (unset/'denied.txt').exists() and not api('/v1/permissions')
     check('with no setting in any file a new chat is in Auto: the reviewer approves an ask once or blocks it, and a deny rule still refuses')
-    launch(fresh,'  auto',folder=unset,environment=unset_env)
+    launch(fresh,'auto',folder=unset,environment=unset_env)
     check('the TUI opens a chat with no setting in Auto')
     plain=subprocess.run([str(binary),'--workspace',str(unset),'run','--title','Unset run','!tool bash '+json.dumps({'command':'printf unset-run-proof > unset-run.txt'})],env=unset_env,input='',text=True,capture_output=True,timeout=120)
     assert plain.returncode==0, plain.stderr
@@ -401,7 +404,7 @@ try:
     opened=opened_by('/new')
     until(lambda:api('/v1/threads/'+opened+'/approval-mode')['mode']=='review','/new did not keep the Review chosen for the chat it replaced')
     assert api('/v1/threads/'+opened+'/approval-mode')['explicit']
-    until(lambda:'approvals: review' in capture().split('\n')[-2],'the TUI does not show the new chat in Review')
+    until(lambda:band('review'),'the TUI does not show the new chat in Review')
     check('/new keeps a Review the person chose where the default is Auto')
     replaced=opened
     opened=opened_by('/archive')
@@ -411,13 +414,13 @@ try:
     until(lambda:api('/v1/threads/'+opened+'/approval-mode')['mode']=='yolo','/approvals yolo did not set Yolo')
     opened=opened_by('/archive')
     until(lambda:api('/v1/threads/'+opened+'/approval-mode')['mode']=='yolo','/archive did not keep the Yolo of the chat it archived')
-    until(lambda:'approvals: yolo' in capture(),'the TUI does not show the new chat in Yolo')
+    until(lambda:band('yolo'),'the TUI does not show the new chat in Yolo')
     save('archive-keeps-yolo')
     check('/archive opens the next chat in the archived chat\'s Review or Yolo')
     # Another client clears that chat's own setting: its Auto now comes from
     # the default alone, so the chat /archive opens is left to the default.
     api('/v1/threads/'+opened+'/approval-mode',{'mode':'inherit'},'PUT')
-    until(lambda:'approvals: yolo' not in capture() and ' auto ' in capture().split('\n')[-2],'the TUI did not follow the cleared setting')
+    until(lambda:band('auto') and not band('yolo'),'the TUI did not follow the cleared setting')
     opened=opened_by('/archive')
     time.sleep(1)
     mode=api('/v1/threads/'+opened+'/approval-mode')

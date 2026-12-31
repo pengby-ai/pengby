@@ -1,26 +1,54 @@
 import { t } from "./i18n";
 import { ModelPicker } from "./ModelPicker";
 import { conversationAgents } from "./agent-selection";
-import { providerModelOptions } from "./provider-model-options";
+import { providerModelOptions, type ModelOption } from "./provider-model-options";
+import { Mark } from "./brand";
+import { ENGINE_CHOICE } from "./engines";
 import { ProviderIcon } from "./ProviderIcon";
 import { Show } from "solid-js";
 import { useApp } from "./state";
+import { agentPlace, engineNamed, namesPengby, placeLabel, placeRefusal } from "./agent-engines";
+import { EngineMark } from "./EngineMark";
 import { Select } from "./Select";
 import { modelName } from "../model-names";
 import { parseModel } from "./model-selection";
 
 export function ExecutionFields(props: {
   model: string;
+  /** The agent edited, for what is said of its engine. */
+  name?: string;
   agent?: string;
   variant?: string;
+  /** What an agent's file says it runs on, in the file's words. */
+  engine?: string;
   disabled: boolean;
   setModel: (value: string) => void;
   setAgent?: (value: string) => void;
+  /** Offers the engine beside the model; "" is Pengby. */
+  setEngine?: (value: string) => void;
   setVariant?: (value: string) => void;
 }) {
   const app = useApp();
   const agents = () => conversationAgents(app.state.agents);
-  const models = () => providerModelOptions(app.state.providers);
+  /** The engine set, as the server lists it; one it does not know keeps the
+   * file's word. */
+  const engine = () =>
+    props.setEngine && !namesPengby(props.engine)
+      ? { word: props.engine!, info: engineNamed(props.engine!, app.engines()) }
+      : undefined;
+  const place = () => agentPlace({ engine: engine()?.info?.id ?? engine()?.word }, app.engines(), app.engineDiscovery.isOn);
+  const engineNote = () => (engine() ? placeRefusal(props.name ?? "", place()) : "");
+  const models = (): ModelOption[] => {
+    const own = engine();
+    if (!own) return providerModelOptions(app.state.providers);
+    return (own.info?.models ?? [])
+      .filter((model) => model.id !== ENGINE_CHOICE)
+      .map((model) => ({
+        value: model.id,
+        label: model.name || model.id,
+        triggerIcon: () => <EngineMark name={own.info!.name} size="sm" />,
+      }));
+  };
   const currentName = () => {
     const key = parseModel(props.model);
     return key
@@ -38,10 +66,19 @@ export function ExecutionFields(props: {
             disabled={props.disabled}
             options={[
               { value: "", label: t("Use chat agent") },
-              ...agents().map((agent) => ({
-                value: agent.id,
-                label: agent.name || agent.id,
-              })),
+              ...agents().map((agent) => {
+                const place = agentPlace(agent, app.engines(), app.engineDiscovery.isOn);
+                return {
+                  value: agent.id,
+                  label: agent.name || agent.id,
+                  ...(place
+                    ? {
+                        hint: placeLabel(place),
+                        hintIcon: () => <EngineMark name={place.name} size="sm" />,
+                      }
+                    : {}),
+                };
+              }),
               ...(props.agent &&
               !agents().some((agent) => agent.id === props.agent)
                 ? [
@@ -57,6 +94,39 @@ export function ExecutionFields(props: {
           />
         </label>
       </Show>
+      <Show when={props.setEngine}>
+        <label class="field">
+          <span>{t("Engine")}</span>
+          <Select
+            aria-label={t("Engine")}
+            value={engine() ? (engine()!.info?.id ?? engine()!.word) : ""}
+            disabled={props.disabled}
+            options={[
+              { value: "", label: "Pengby", icon: () => <Mark class="engine-option-mark" /> },
+              ...app.engines().map((item) => {
+                const state = agentPlace({ engine: item.id }, app.engines(), app.engineDiscovery.isOn)?.state;
+                return {
+                  value: item.id,
+                  label: item.name,
+                  icon: () => <EngineMark name={item.name} size="sm" />,
+                  hint: state === "off" ? t("Off") : state === "missing" ? t("Not available") : undefined,
+                };
+              }),
+              ...(engine() && !engine()!.info
+                ? [
+                    {
+                      value: engine()!.word,
+                      label: t("{name} (unavailable)", { name: engine()!.word }),
+                      disabled: true,
+                    },
+                  ]
+                : []),
+            ]}
+            onOpen={() => app.askEngines()}
+            onChange={(value) => props.setEngine!(value)}
+          />
+        </label>
+      </Show>
       <label class="field">
         <span>{t("Model")}</span>
         <ModelPicker
@@ -66,12 +136,23 @@ export function ExecutionFields(props: {
           onEffortChange={props.setVariant}
           disabled={props.disabled}
           options={[
-            { value: "", label: t("Use chat model") },
+            {
+              value: "",
+              label: engine()
+                ? t("{engine} default", { engine: engine()!.info?.name ?? engine()!.word })
+                : t("Use chat model"),
+              triggerIcon: engine()
+                ? () => <EngineMark name={engine()!.info?.name ?? engine()!.word} size="sm" />
+                : undefined,
+            },
             ...models(),
             ...(props.model &&
             !models().some((model) => model.value === props.model)
               ? [
-                  {
+                  engine()
+                    ? // Its engine may know more models than it lists.
+                      { value: props.model, label: props.model }
+                    : {
                     value: props.model,
                     label: t("{name} (unavailable)", { name: currentName() }),
                     triggerIcon: () => (
@@ -84,14 +165,20 @@ export function ExecutionFields(props: {
                 ]
               : []),
           ]}
+          onOpen={() => engine() && app.askEngines()}
           onChange={props.setModel}
         />
-        <Show when={!models().length}>
+        <Show when={!models().length && !engine()}>
           <small class="muted">
             {t("Connect a provider to choose a specific model.")}
           </small>
         </Show>
       </label>
+      <Show when={engineNote()}>
+        <small class="muted field-span" role="status">
+          {engineNote()}
+        </small>
+      </Show>
     </div>
   );
 }

@@ -2,6 +2,8 @@ import { t, language, errorLine } from "./i18n";
 import { ProviderIcon } from "./ProviderIcon";
 import { ModelPicker } from "./ModelPicker";
 import { conversationAgents } from "./agent-selection";
+import { agentPlace, placeLabel, placeRefusal } from "./agent-engines";
+import { EngineMark } from "./EngineMark";
 import { providerModelOptions } from "./provider-model-options";
 import {
   createEffect,
@@ -154,6 +156,9 @@ function ScheduleForm(props: {
   const app = useApp();
   const item = props.item;
   const agents = () => conversationAgents(app.state.agents);
+  /** Where an agent runs that brings an engine, and with it the model. */
+  const placeOf = (id: string) =>
+    agentPlace(agents().find((agent) => agent.id === id), app.engines(), app.engineDiscovery.isOn);
   const initialAgent =
     item?.agent ??
     agents().find((agent) => agent.id === "build")?.id ??
@@ -215,7 +220,10 @@ function ScheduleForm(props: {
     try {
       if (!form.name.trim() || !form.prompt.trim())
         throw new Error("Add a name and prompt.");
-      if (!models().some((model) => model.value === form.model))
+      const place = placeOf(form.agent);
+      const refusal = placeRefusal(form.agent, place);
+      if (refusal) throw new Error(refusal);
+      if (!place && !models().some((model) => model.value === form.model))
         throw new Error(
           models().length
             ? "Choose a connected model."
@@ -237,8 +245,8 @@ function ScheduleForm(props: {
         "--prompt",
         form.prompt.trim(),
         ...trigger,
-        "--model",
-        form.model,
+        // An empty model takes back the one an edited schedule had.
+        ...(!place ? ["--model", form.model] : item ? ["--model", ""] : []),
         "--agent",
         form.agent,
       ];
@@ -430,10 +438,19 @@ function ScheduleForm(props: {
                 aria-label={t("Agent")}
                 value={form.agent}
                 options={[
-                  ...agents().map((agent) => ({
-                    value: agent.id,
-                    label: agent.name || agent.id,
-                  })),
+                  ...agents().map((agent) => {
+                    const place = placeOf(agent.id);
+                    return {
+                      value: agent.id,
+                      label: agent.name || agent.id,
+                      ...(place
+                        ? {
+                            hint: placeLabel(place),
+                            hintIcon: () => <EngineMark name={place.name} size="sm" />,
+                          }
+                        : {}),
+                    };
+                  }),
                   ...(agents().some((agent) => agent.id === form.agent)
                     ? []
                     : [
@@ -445,6 +462,8 @@ function ScheduleForm(props: {
                 ]}
                 onChange={(value) => {
                   setForm("agent", value);
+                  // The effort was chosen for the model an engine's agent leaves.
+                  if (placeOf(value)) setForm("variant", "");
                   const model = resolve(value);
                   if (model)
                     setForm({
@@ -454,50 +473,52 @@ function ScheduleForm(props: {
                 }}
               />
             </label>
-            <label class="field">
-              <span>{t("Model")}</span>
-              <Show
-                when={models().length || form.model}
-                fallback={
-                  <button
-                    type="button"
-                    onClick={() => {
-                      props.close();
-                      app.openConnect();
-                    }}
-                  >
-                    {t("Connect a provider")}
-                  </button>
-                }
-              >
-                <ModelPicker
-                  aria-label={t("Model")}
-                  value={form.model}
-                  options={[
-                    ...models(),
-                    ...(form.model &&
-                    !models().some((option) => option.value === form.model)
-                      ? [
-                          {
-                            value: form.model,
-                            label: t("{name} (unavailable)", { name: form.model }),
-                            disabled: true,
-                            triggerIcon: () => (
-                              <ProviderIcon
-                                provider={parseModel(form.model)?.provider}
-                              />
-                            ),
-                          },
-                        ]
-                      : []),
-                  ]}
-                  effort={form.variant}
-                  onEffortChange={(value) => setForm("variant", value)}
-                  onOpen={() => void app.run(() => app.catalogs(true))}
-                  onChange={(value) => setForm("model", value)}
-                />
-              </Show>
-            </label>
+            <Show when={!placeOf(form.agent)}>
+              <label class="field">
+                <span>{t("Model")}</span>
+                <Show
+                  when={models().length || form.model}
+                  fallback={
+                    <button
+                      type="button"
+                      onClick={() => {
+                        props.close();
+                        app.openConnect();
+                      }}
+                    >
+                      {t("Connect a provider")}
+                    </button>
+                  }
+                >
+                  <ModelPicker
+                    aria-label={t("Model")}
+                    value={form.model}
+                    options={[
+                      ...models(),
+                      ...(form.model &&
+                      !models().some((option) => option.value === form.model)
+                        ? [
+                            {
+                              value: form.model,
+                              label: t("{name} (unavailable)", { name: form.model }),
+                              disabled: true,
+                              triggerIcon: () => (
+                                <ProviderIcon
+                                  provider={parseModel(form.model)?.provider}
+                                />
+                              ),
+                            },
+                          ]
+                        : []),
+                    ]}
+                    effort={form.variant}
+                    onEffortChange={(value) => setForm("variant", value)}
+                    onOpen={() => void app.run(() => app.catalogs(true))}
+                    onChange={(value) => setForm("model", value)}
+                  />
+                </Show>
+              </label>
+            </Show>
           </div>
           <label class="schedule-enabled">
             <input

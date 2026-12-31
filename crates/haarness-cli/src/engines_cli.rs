@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use anyhow::{Context as _, Result, bail};
 use clap::{Args, Subcommand};
+use haarness_core::CustomAgent;
 use haarness_protocol::{
     CreateEngineRequest, EngineAuthStatus, EngineInfo, EngineInstanceConfig, EngineProtocol,
     EngineRef, InstallRegistryEngineRequest, UpdateEngineRequest,
@@ -150,6 +151,19 @@ impl EnginesCommand {
     }
 }
 
+/// The engines as the settings files have them, which it reads and writes
+/// alone; a running server sees a change by itself.
+fn hub(paths: &Paths) -> Result<Arc<EngineHub>> {
+    Ok(EngineHub::new(
+        Arc::new(engine_settings::GlobalEngineSettings::new(
+            paths.config_dir(),
+        )),
+        Arc::new(haarness_store::SqliteStore::in_memory()?),
+        haarness_core::EventBus::new(16),
+        &paths.data,
+    ))
+}
+
 pub async fn run(paths: &Paths, command: EnginesCommand) -> Result<()> {
     if !engine_settings::available_here() {
         bail!("Pengby Cloud workspaces run Pengby's own agent only.");
@@ -159,16 +173,7 @@ pub async fn run(paths: &Paths, command: EnginesCommand) -> Result<()> {
             "Only you can change which engines Pengby runs, and this command runs for an agent. Run it yourself in a terminal."
         );
     }
-    // Reads and writes the settings files alone; a running server sees the
-    // change by itself.
-    let hub = EngineHub::new(
-        Arc::new(engine_settings::GlobalEngineSettings::new(
-            paths.config_dir(),
-        )),
-        Arc::new(haarness_store::SqliteStore::in_memory()?),
-        haarness_core::EventBus::new(16),
-        &paths.data,
-    );
+    let hub = hub(paths)?;
     match command {
         EnginesCommand::List { json } => {
             let engines = hub.list_with_versions().await;
@@ -352,16 +357,115 @@ fn details(engine: &EngineInfo) -> String {
     lines.join("\n")
 }
 
-/// A new chat on the engine `--engine` names.
-pub async fn new_chat(client: &haarness_tui::api::ApiClient, name: &str) -> Result<uuid::Uuid> {
-    let engine = chosen(client, name).await?;
+/// What a new chat the command line opens is for.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NewChat<'a> {
+    /// `--engine`.
+    pub engine: Option<&'a str>,
+    /// `--agent`.
+    pub agent: Option<&'a str>,
+}
+
+impl NewChat<'_> {
+    /// Whether the command line asks for a new chat at all.
+    pub const fn is_asked(&self) -> bool {
+        self.engine.is_some() || self.agent.is_some()
+    }
+}
+
+/// A new chat on the engine `--engine` names, with the agent `--agent` does.
+pub async fn new_chat(
+    client: &haarness_tui::api::ApiClient,
+    asked: NewChat<'_>,
+) -> Result<uuid::Uuid> {
+    let engine = match asked.engine {
+        Some(name) => Some(chosen(client, name).await?),
+        None => None,
+    };
+    let elsewhere = match &engine {
+        Some(engine) => !engine.is_native(),
+        None => agent_engine(client, asked.agent).await?.is_some(),
+    };
+    // An engine brings its own models.
+    let (provider, model) = if elsewhere {
+        (None, None)
+    } else {
+        crate::default_run_model_client(client).await?.unzip()
+    };
     let chat = client
         .create_thread(haarness_protocol::CreateThreadRequest {
-            engine: Some(Box::new(engine)),
+            engine: engine.map(Box::new),
+            agent: asked.agent.map(str::to_owned),
+            provider,
+            model,
             ..haarness_protocol::CreateThreadRequest::default()
         })
         .await?;
     Ok(chat.id.0)
+}
+
+/// The other engine a new chat with `agent` (the default one when none is
+/// named) runs on. The server decides whether it can.
+pub async fn agent_engine(
+    client: &haarness_tui::api::ApiClient,
+    agent: Option<&str>,
+) -> Result<Option<String>> {
+    let agent = match agent {
+        Some(agent) => Some(agent.to_owned()),
+        None => client.info().await?.default_agent,
+    };
+    let Some(agent) = agent else {
+        return Ok(None);
+    };
+    Ok(client
+        .agents()
+        .await?
+        .iter()
+        .find(|profile| profile.id == agent)
+        .and_then(|profile| profile.external_engine())
+        .map(str::to_owned))
+}
+
+/// Why `engine` cannot run now, and what would change that. Whether it is
+/// here comes first: one that is not installed is off too, and turning it on
+/// would not help.
+fn out_of_reach(engine: &EngineInfo) -> Option<String> {
+    if !engine.available {
+        let missing = || format!("{} was not found on this computer.", engine.name);
+        return Some(engine.error.clone().unwrap_or_else(missing));
+    }
+    (!engine.enabled).then(|| {
+        format!(
+            "{} is off. Turn it on with: pengby engines enable {}",
+            engine.name, engine.id
+        )
+    })
+}
+
+/// What keeps each of `agents` from the engine its file names, for `pengby
+/// doctor`: a chat with such an agent is refused, never run elsewhere.
+pub fn agents_without_engine(paths: &Paths, agents: &[CustomAgent]) -> Result<Vec<String>> {
+    let pinned: Vec<(&str, &str)> = agents
+        .iter()
+        .filter_map(|agent| Some((agent.id.as_str(), agent.external_engine()?)))
+        .collect();
+    if pinned.is_empty() {
+        return Ok(Vec::new());
+    }
+    let hub = hub(paths)?;
+    let engines = hub.list();
+    let kept = pinned.into_iter().filter_map(|(agent, pin)| {
+        let known = hub.resolve(pin).ok();
+        let engine = known.and_then(|id| engines.iter().find(|engine| engine.id == id));
+        let why = match engine {
+            Some(engine) => out_of_reach(engine)?,
+            None => format!(
+                "There is no engine \"{pin}\" here. `pengby engines list` shows those there are."
+            ),
+        };
+        Some(format!("agent \"{agent}\" cannot run: {why}"))
+    });
+    Ok(kept.collect())
 }
 
 /// The engine `--engine` names on the server `client` talks to, ready to run
@@ -393,21 +497,8 @@ pub async fn chosen(client: &haarness_tui::api::ApiClient, name: &str) -> Result
         .with_context(|| {
             format!("There is no engine \"{name}\". `pengby engines list` shows them.")
         })?;
-    if !engine.enabled {
-        bail!(
-            "{} is off. Turn it on with: pengby engines enable {}",
-            engine.name,
-            engine.id
-        );
-    }
-    if !engine.available {
-        bail!(
-            "{}",
-            engine
-                .error
-                .clone()
-                .unwrap_or_else(|| format!("{} was not found on this computer.", engine.name))
-        );
+    if let Some(why) = out_of_reach(engine) {
+        bail!("{why}");
     }
     Ok(EngineRef::External {
         instance_id: engine.id.clone(),

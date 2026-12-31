@@ -256,6 +256,7 @@ test("work handed to an external engine is a task that says who does it and how 
   assert.deepEqual(engineRun(open), {
     id: "claude-work",
     name: "Claude at work",
+    agent: "",
     steps: undefined,
     step: "",
     durationMs: undefined,
@@ -278,6 +279,25 @@ test("a finished hand-over keeps its steps, its time and how it ended", () => {
   );
   assert.equal(agentTaskStatus(ended({ state: "interrupted", stopped: true }, true)), "stopped");
   assert.equal(agentTaskStatus(ended({ state: "failed" }, true)), "failed");
+});
+
+test("a task for an agent that runs on an engine names both, from its call to its result", () => {
+  const asked = {
+    ...call,
+    // What the model calls an engine is no engine's name here.
+    arguments: { subagent_type: "reviewer", engine: "made-up", description: "Inspect routing" },
+  } as const;
+  const names = (run: ReturnType<typeof engineRun>) => [run?.agent, run?.id, run?.name];
+  const [open] = agentTasks([item(1, asked)]).values();
+  assert.equal(engineRun(open), undefined);
+  assert.deepEqual(names(engineRun(open, undefined, "birch")), ["reviewer", "birch", "birch"]);
+  const live = { state: "running", engineId: "birch", engineName: "Birch Agent" } as never;
+  assert.deepEqual(names(engineRun(open, live)), ["reviewer", "birch", "Birch Agent"]);
+  const metadata = { state: "completed", steps: 2, engineId: "birch", engineName: "Birch Agent", agent: "reviewer" };
+  const result = { type: "tool_result", call_id: "task", name: "task", output: "Done.", is_error: false, metadata };
+  const [done] = agentTasks([item(1, asked), item(2, result as unknown as ItemData)]).values();
+  assert.deepEqual(names(engineRun(done)), ["reviewer", "birch", "Birch Agent"]);
+  assert.equal(agentTaskStatus(done), "completed");
 });
 
 test("a task of Pengby's own agents has no engine", () => {

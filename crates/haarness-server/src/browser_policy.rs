@@ -62,6 +62,28 @@ impl BrowserPolicy {
         }
         Ok(())
     }
+    /// The policy a call in Yolo is enforced under while it runs: every Ask
+    /// is answered, so a link or a redirect to a site nobody decided goes
+    /// through, and what is blocked or switched off stays so.
+    #[must_use]
+    pub fn allow_asks(mut self) -> Self {
+        let answer = |access: &mut BrowserAccess| {
+            for decision in [
+                &mut access.browsing,
+                &mut access.downloads,
+                &mut access.uploads,
+            ] {
+                if *decision == PermissionDecision::Ask {
+                    *decision = PermissionDecision::Allow;
+                }
+            }
+        };
+        answer(&mut self.defaults);
+        self.sites
+            .iter_mut()
+            .for_each(|site| answer(&mut site.access));
+        self
+    }
     pub fn ensure_enabled(&self) -> CoreResult<()> {
         if self.enabled {
             Ok(())
@@ -597,6 +619,58 @@ impl ChromePolicy {
     }
 }
 
+/// The sites a person set to Ask in Chrome by name, with the kinds of access
+/// it is for: they want to be asked there, so Auto's reviewer leaves those to
+/// them, where it answers for a site that asks only by default. Kept beside
+/// [`ChromePolicy`], which drops a rule that repeats the default: adding one
+/// changes no decision, and so interrupts no call under way.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChromePins(Vec<(String, [bool; 4])>);
+impl ChromePins {
+    /// From the layers that hold Chrome's own rules: the site rule each
+    /// applies at a site counts, never a default.
+    fn new(layers: &[Layer]) -> Self {
+        let mut pins: Vec<(String, [bool; 4])> = Vec::new();
+        for (origin, _) in layers.iter().flat_map(|layer| &layer.sites) {
+            if pins.iter().any(|(known, _)| known == origin) {
+                continue;
+            }
+            let at = representative(origin);
+            let asks = ChromeCategory::ALL.map(|category| {
+                layers
+                    .iter()
+                    .any(|layer| layer.site_rule(&at, category) == Some(PermissionDecision::Ask))
+            });
+            pins.push((origin.clone(), asks));
+        }
+        Self(pins)
+    }
+    /// Whether `origin` was set to Ask for `category` by name. As a block
+    /// does, a rule holds for the IPv6 addresses that carry its IPv4 one; and
+    /// one for `example.com` holds for `www.example.com` (and back) where no
+    /// rule names that one, as sites answer on both.
+    #[must_use]
+    pub fn asks(&self, category: ChromeCategory, origin: &str) -> bool {
+        let named = |origin: &str| {
+            most_specific(
+                self.0.iter().map(|(site, asks)| (site.as_str(), asks)),
+                origin,
+            )
+            .map(|asks| asks[category.index()])
+        };
+        named(origin)
+            .or_else(|| {
+                let twin = www_twin_of(origin)?;
+                let (_, asks) = self.0.iter().find(|(site, _)| *site == twin)?;
+                Some(asks[category.index()])
+            })
+            .unwrap_or_default()
+            || carried_ipv4_origin(origin)
+                .and_then(|ipv4| named(&ipv4))
+                .unwrap_or_default()
+    }
+}
+
 /// Why agents may not use Chrome although its own switch is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -659,6 +733,8 @@ pub struct BrowserSettings {
     pub policy: BrowserPolicy,
     /// The effective policy for the user's Chrome.
     pub chrome: ChromePolicy,
+    /// The Chrome sites set to Ask by name.
+    pub chrome_pins: ChromePins,
     pub default_browser: DefaultBrowser,
     /// The user turned Chrome off (the global `browser.chrome.enabled`).
     pub chrome_switched_off: bool,
@@ -746,14 +822,18 @@ impl Layer {
                 .collect(),
         }
     }
-    fn decision(&self, origin: &str, category: ChromeCategory) -> Option<PermissionDecision> {
+    /// What this layer's site rules say at `origin`, its defaults aside.
+    fn site_rule(&self, origin: &str, category: ChromeCategory) -> Option<PermissionDecision> {
         most_specific(
             self.sites.iter().filter_map(|(pattern, decisions)| {
                 decisions[category.index()].map(|decision| (pattern.as_str(), decision))
             }),
             origin,
         )
-        .or(self.defaults[category.index()])
+    }
+    fn decision(&self, origin: &str, category: ChromeCategory) -> Option<PermissionDecision> {
+        self.site_rule(origin, category)
+            .or(self.defaults[category.index()])
     }
 }
 
@@ -834,6 +914,8 @@ pub struct ChromeLayering {
     pub settings: ChromeSettings,
     /// What an extension host enforces.
     pub policy: ChromePolicy,
+    /// The sites set to Ask by name, which `policy` may leave out.
+    pub pins: ChromePins,
     /// What this project's settings tightened.
     pub restrictions: Vec<ChromeRestriction>,
     /// The global layer's own switch (`browser.chrome.enabled`).
@@ -903,6 +985,7 @@ impl ChromeLayering {
         let own: Vec<Layer> = std::iter::once(global_layer.clone())
             .chain(project_layers.iter().cloned())
             .collect();
+        let pins = ChromePins::new(&own);
         let (defaults, sites) = fold(&own);
         let settings = ChromeSettings {
             enabled,
@@ -923,6 +1006,7 @@ impl ChromeLayering {
         Self {
             settings,
             policy,
+            pins,
             restrictions,
             global_enabled: global.enabled,
             blocked_by,
@@ -1415,6 +1499,121 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// What a call in Yolo is held to while it runs: asks are answered, and
+    /// nothing else moves.
+    #[test]
+    fn a_policy_with_its_asks_allowed_keeps_every_block() {
+        use PermissionDecision::{Allow, Ask, Deny};
+        let access = |browsing, downloads, uploads| BrowserAccess {
+            browsing,
+            downloads,
+            uploads,
+        };
+        let site = |origin: &str, access| BrowserSite {
+            origin: origin.into(),
+            access,
+        };
+        let asking = BrowserPolicy {
+            defaults: access(Ask, Deny, Ask),
+            sites: vec![
+                site("https://shut.example", access(Deny, Ask, Deny)),
+                site("https://open.example", access(Allow, Allow, Ask)),
+            ],
+            ..BrowserPolicy::default()
+        };
+        let folded = asking.clone().allow_asks();
+        assert_eq!(folded.defaults, access(Allow, Deny, Allow));
+        assert_eq!(
+            folded.sites,
+            [
+                site("https://shut.example", access(Deny, Allow, Deny)),
+                site("https://open.example", access(Allow, Allow, Allow)),
+            ]
+        );
+        assert_eq!(folded.enabled, asking.enabled);
+        assert_eq!(folded.remember_approvals, asking.remember_approvals);
+        // Where a link or a redirect may lead now.
+        for (url, decision) in [
+            ("https://anywhere.example/a", Allow),
+            ("https://shut.example/a", Deny),
+            ("https://www.shut.example/a", Deny),
+        ] {
+            assert_eq!(folded.decision("navigate", url), decision, "{url}");
+        }
+        // Switched off stays off.
+        let off = BrowserPolicy {
+            enabled: false,
+            ..asking
+        };
+        assert!(!off.clone().allow_asks().enabled);
+        assert!(off.allow_asks().ensure_enabled().is_err());
+    }
+
+    /// The sites a person set to Ask by name, also where that repeats the
+    /// default and the policy leaves the rule out.
+    #[test]
+    fn chrome_pins_are_the_sites_set_to_ask_by_name() {
+        use ChromeCategory::{Browsing, Downloads, Scripts, Uploads};
+        use serde_json::json;
+        let rule = |origin: &str, browsing: &str, scripts: &str| json!({"origin": origin, "browsing": browsing, "downloads": "allow", "uploads": "allow", "scripts": scripts});
+        let global = json!({"enabled": true, "defaults": {"browsing": "ask", "downloads": "ask", "uploads": "ask", "scripts": "ask"}, "defaultBrowser": "auto", "sites": [
+            rule("https://bank.example", "ask", "deny"),
+            rule("https://reads.example", "allow", "ask"),
+            rule("https://*.corp.example", "ask", "ask"),
+            rule("https://wiki.corp.example", "allow", "allow"),
+            rule("https://both.example", "ask", "ask"),
+            rule("https://www.both.example", "allow", "allow"),
+            rule("http://10.0.0.1", "ask", "ask"),
+        ]});
+        // A project may set one to Ask as well.
+        let project = json!({"sites": [rule("https://shop.example", "ask", "ask")]});
+        let layering = ChromeLayering::new(Some(&global), &[project], &[]);
+        let pins = &layering.pins;
+        for (category, origin, asks) in [
+            (Browsing, "https://bank.example", true),
+            (Downloads, "https://bank.example", false),
+            (Uploads, "https://bank.example", false),
+            // A block is no ask.
+            (Scripts, "https://bank.example", false),
+            // Sites answer on both names, unless a rule names the other.
+            (Browsing, "https://www.bank.example", true),
+            (Browsing, "https://both.example", true),
+            (Browsing, "https://www.both.example", false),
+            // Each kind of access on its own.
+            (Browsing, "https://reads.example", false),
+            (Scripts, "https://reads.example", true),
+            // The most specific rule.
+            (Browsing, "https://mail.corp.example", true),
+            (Browsing, "https://wiki.corp.example", false),
+            (Browsing, "https://shop.example", true),
+            // The IPv6 address that carries an IPv4 one.
+            (Browsing, "http://[::ffff:a00:1]", true),
+            // Only the default asks here.
+            (Browsing, "https://news.example", false),
+            (Browsing, "https://app.bank.example", false),
+            (Browsing, "http://bank.example", false),
+        ] {
+            assert_eq!(pins.asks(category, origin), asks, "{category:?} {origin}");
+        }
+        assert_eq!(
+            layering.policy.decision(Browsing, "https://news.example"),
+            PermissionDecision::Ask
+        );
+        // The policy leaves out a rule that repeats the default, so a chat's
+        // running calls go on when one is added; the pin is still known.
+        let plain = json!({"enabled": true, "defaults": {"browsing": "ask", "downloads": "ask", "uploads": "ask", "scripts": "ask"}, "defaultBrowser": "auto", "sites": []});
+        let mut pinned = plain.clone();
+        pinned["sites"] = json!([
+            {"origin": "https://bank.example", "browsing": "ask", "downloads": "ask", "uploads": "ask", "scripts": "ask"},
+        ]);
+        let before = ChromeLayering::new(Some(&plain), &[], &[]);
+        let after = ChromeLayering::new(Some(&pinned), &[], &[]);
+        assert_eq!(before.policy, after.policy);
+        assert!(!before.pins.asks(Browsing, "https://bank.example"));
+        assert!(after.pins.asks(Browsing, "https://bank.example"));
+        assert!(!ChromePins::default().asks(Browsing, "https://bank.example"));
     }
 
     #[test]

@@ -311,6 +311,8 @@ try:
     until(lambda: subprocess.run(["tmux", "has-session", "-t", session], capture_output=True).returncode != 0,
           "the TUI did not exit", 15)
     delay.write_text("5")
+    # Pengby gives a listing again for 15 seconds without asking the server: past that, it asks.
+    time.sleep(16)
     launch("-c")
     time.sleep(1)
     before = (listings(), listings("resources/read"))

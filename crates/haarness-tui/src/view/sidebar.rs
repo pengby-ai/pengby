@@ -152,9 +152,7 @@ pub fn sidebar_lines(app: &App, width: usize, height: usize) -> TaggedLines {
                         activity.push(app.language.text("approval needed").into())
                     }
                     "running" => activity.push(app.language.text("running").into()),
-                    "background" => {
-                        activity.push(app.language.text("running in background").into())
-                    }
+                    "background" => activity.push(app.language.text("background").into()),
                     "done" => activity.push(app.language.text("completed").into()),
                     "failed" => activity.push(app.language.text("failed").into()),
                     "cancelled" => activity.push(app.language.text("cancelled").into()),

@@ -285,6 +285,7 @@ fn selector_fixture() -> App {
             max_subagents: 4,
             mode: Some("primary".into()),
             model: None,
+            engine: None,
         })
         .collect();
     App::new(
@@ -2183,7 +2184,7 @@ fn scrollback_offset_reveals_earlier_content() {
     assert!(!top.iter().any(|line| line_text(line).contains("marker-40")));
     assert!(
         top.iter()
-            .any(|line| line_text(line).contains("scrolled · end to resume")),
+            .any(|line| line_text(line).contains("scrolled  End")),
         "scroll indicator should be visible while scrolled"
     );
     app.scroll(-3);
@@ -2278,7 +2279,7 @@ fn active_stream_keeps_the_scroll_recovery_and_interrupt_hints_visible() {
             .unwrap_or_else(|| panic!("{width}-column active band lost its scroll hint"));
         let text = line_text(&status);
         assert!(
-            text.contains("end") && !text.contains("ctrl+c"),
+            text.contains("scrolled  End") && !text.contains("ctrl+c"),
             "{width}-column active band keeps the scroll hint and stays quiet about stopping until asked: {text}"
         );
     }
@@ -2461,6 +2462,7 @@ fn new_item_kinds_render_in_the_transcript() {
         .push(haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "p1".into(),
             operation: "bash:rm -rf target".into(),
@@ -2591,10 +2593,13 @@ fn a_question_a_hook_answered_says_so_on_its_row() {
             .cloned()
             .unwrap_or_default()
     };
-    assert!(row("hooked").contains("·  Answered by hook"), "{text:#?}");
+    assert!(
+        row("hooked").contains("?  Answered by hook  Unit tests"),
+        "{text:#?}"
+    );
     assert!(!row("asked").contains("Answered by hook"), "{text:#?}");
     // Once answered, a question's row says what was chosen.
-    assert!(row("asked").contains("·  Unit tests"), "{text:#?}");
+    assert!(row("asked").contains("?  Unit tests"), "{text:#?}");
 }
 
 /// The message a Stop hook kept the turn going with shows as one quiet line
@@ -3885,9 +3890,15 @@ fn edit_results_are_collapsed_then_expand_to_a_diff_block() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        collapsed_text.contains("edit a.rs  ·  +1 −1"),
+        collapsed_text.contains("edit a.rs  +1 −1"),
         "{collapsed_text}"
     );
+    let row = collapsed
+        .iter()
+        .find(|line| line_text(line).contains("edit a.rs"))
+        .unwrap();
+    assert_eq!(span_of(row, "  +1").fg, app.theme.success());
+    assert_eq!(span_of(row, " −1").fg, app.theme.danger);
     assert!(!collapsed_text.contains("- let x = 1;"), "{collapsed_text}");
     assert!(!collapsed_text.contains("+ let x = 2;"), "{collapsed_text}");
 
@@ -3905,6 +3916,64 @@ fn edit_results_are_collapsed_then_expand_to_a_diff_block() {
             .spans
             .iter()
             .any(|span| span.bg == Some(app.theme.diff.added_bg))
+    );
+}
+
+/// A search that found nothing says so on its row; one that found something
+/// stays the pattern and where it looked.
+#[test]
+fn a_search_row_says_when_nothing_matched() {
+    let thread = fixture_thread();
+    let mut items = Vec::new();
+    for (index, (name, output)) in [
+        ("grep", "No files found"),
+        (
+            "glob",
+            "No files found\n\n(skipped 1 file a read rule denies)",
+        ),
+        ("grep", "src/lib.rs:3: // needle"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let call_id = format!("c{index}");
+        let sequence = 2 * index as u64 + 1;
+        items.push(message_item(
+            sequence,
+            &thread,
+            ItemData::ToolCall {
+                call_id: call_id.clone(),
+                name: name.into(),
+                arguments: serde_json::json!({"pattern": "needle", "path": "src"}),
+                provider_metadata: serde_json::Value::Null,
+            },
+        ));
+        items.push(message_item(
+            sequence + 1,
+            &thread,
+            ItemData::ToolResult {
+                call_id,
+                name: name.into(),
+                output: output.into(),
+                is_error: false,
+                metadata: serde_json::Value::Null,
+            },
+        ));
+    }
+    let app = App::new(thread.clone(), vec![thread], items, vec![], vec![]);
+    let rows: Vec<String> = app
+        .lines((90, 30))
+        .iter()
+        .map(|line| line_text(line).trim().to_owned())
+        .filter(|row| row.contains("needle in src"))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "● grep needle in src  0 matches",
+            "● glob needle in src  0 matches",
+            "● grep needle in src",
+        ]
     );
 }
 
@@ -4012,8 +4081,8 @@ module.exports = { createServer };
         .map(Line::text)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("edit src/app.js  ·  +10 −2"), "{text}");
-    assert!(text.contains("edit big.js  ·  +3 −1"), "{text}");
+    assert!(text.contains("edit src/app.js  +10 −2"), "{text}");
+    assert!(text.contains("edit big.js  +3 −1"), "{text}");
 }
 
 #[test]
@@ -4443,7 +4512,7 @@ fn goal_header_leads_with_the_objective_and_right_aligns_compact_progress() {
         text.trim_start().starts_with("◆ Ship a verified release"),
         "{text}"
     );
-    assert!(text.ends_with("pursuing · 12.4k / 100k tokens "), "{text}");
+    assert!(text.ends_with("pursuing  12.4k / 100k tokens "), "{text}");
     assert!(
         !text.contains("goal ·"),
         "the header repeats its own label: {text}"
@@ -7183,7 +7252,7 @@ async fn durable_background_task_state_wins_over_the_launch_acknowledgement() {
     );
     // The detail line under the row carries the lane and the live activity.
     assert!(
-        rows[index + 1].contains("↳ running in background · grep"),
+        rows[index + 1].contains("↳ background · grep"),
         "{}",
         rows[index + 1]
     );
@@ -7195,7 +7264,7 @@ async fn durable_background_task_state_wins_over_the_launch_acknowledgement() {
         .join("\n");
     assert!(
         background_sidebar.contains(crate::view::span::spinner(0))
-            && background_sidebar.contains("running in background"),
+            && background_sidebar.contains("tools · background"),
         "sidebar must use the same active lifecycle: {background_sidebar}"
     );
     app.tick = 1;
@@ -7392,7 +7461,7 @@ async fn declared_background_mode_survives_live_progress_and_permission_round_tr
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        rendered.contains("running in background"),
+        rendered.contains("background"),
         "background mode must remain explicit after live progress: {rendered}"
     );
 
@@ -9741,6 +9810,7 @@ fn pending_permission_fixture(
     haarness_protocol::PendingPermissionInfo {
         allow_always: None,
         explicit: false,
+        yolo_answers: None,
         repository_scope: None,
         permission_id: id.into(),
         operation: "bash:git push origin main".into(),
@@ -10027,6 +10097,7 @@ fn an_always_rule_identical_to_the_subject_is_not_repeated() {
         .push(haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "perm-external".into(),
             operation: format!("external_directory:{path}"),
@@ -11078,6 +11149,7 @@ async fn a_key_that_sends_the_answer_does_not_act_again_after_it() {
                 max_subagents: 4,
                 mode: Some("primary".into()),
                 model: None,
+                engine: None,
             })
             .collect();
         let (client, server) = workspace_http_status_client(vec![(200, "{}".into())], false).await;
@@ -11923,6 +11995,7 @@ async fn a_compact_terminal_shows_the_waiting_request_and_its_answers() {
         vec![haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "perm-hydrated".into(),
             operation: "bash:rm -rf build".into(),
@@ -12004,7 +12077,7 @@ async fn an_unreadable_mode_after_a_chat_switch_reads_as_review() {
     assert!(app.approval_server);
     assert!(!app.auto_permissions);
     assert!(app.approval_mode.is_none());
-    assert!(frame_text(&app, (140, 40)).contains("approvals: review"));
+    assert!(frame_text(&app, (140, 40)).contains("  review"));
 
     // The open chat's own mode, once read, survives a failed re-read.
     let info = haarness_protocol::ApprovalModeInfo {
@@ -12052,7 +12125,7 @@ async fn approval_hints_use_plain_words_and_the_toast_yields_to_the_card() {
     app.release_permission_focus(false);
     assert_eq!(
         app.notice,
-        "Approval pending: Access outside the project: /tmp/elsewhere/notes.txt  ·  ctrl+g to answer"
+        "Approval pending: Access outside the project: /tmp/elsewhere/notes.txt · ctrl+g to answer"
     );
     // Staging Always names its real reach: every chat the server runs.
     crate::input::handle_key(
@@ -12560,25 +12633,103 @@ fn auto_reviews_note_its_block_and_a_slow_review_read_quietly() {
     app.phase.as_mut().unwrap().received = Some(heard(2_100));
     let band = frame_text(&app, (120, 36));
     let band = band.lines().last().unwrap().to_owned();
-    assert!(band.contains("reviewing…   2s"), "{band}");
+    assert!(band.contains("reviewing… 2s"), "{band}");
 }
 
+/// The mode is one word without a label: an agent called "review" is the
+/// inverted chip on the left, the mode the quiet word after the model.
 #[test]
 fn the_band_names_the_approval_mode_apart_from_a_review_agent() {
     let mut thread = fixture_thread();
     thread.agent = "review".into();
     let mut app = App::new(thread.clone(), vec![thread], vec![], vec![], vec![]);
-    let band = frame_text(&app, (120, 36));
-    let band = band.lines().last().unwrap();
-    assert!(band.contains("approvals: review"), "{band}");
-    assert!(!band.contains("⏸"), "{band}");
-    app.auto_permissions = true;
-    let band = frame_text(&app, (120, 36));
-    let last = band.lines().last().unwrap().to_owned();
+    let band = |app: &App| app.lines((120, 36)).last().unwrap().clone();
+    let shown = band(&app);
+    let text = line_text(&shown);
     assert!(
-        last.contains("  auto") && !last.contains("approvals:"),
-        "{last}"
+        text.starts_with(" review   openai/GPT-5.4  review "),
+        "{text}"
     );
+    assert!(!text.contains("approvals") && !text.contains('⏸'), "{text}");
+    let (chip, mode) = (&shown.spans[0], span_of(&shown, "  review"));
+    assert_eq!(chip.bg, Some(app.theme.primary));
+    assert_eq!(mode.fg, app.theme.muted);
+    assert_eq!(mode.bg, Some(app.theme.surface));
+    app.auto_permissions = true;
+    let shown = band(&app);
+    assert_eq!(span_of(&shown, "  auto").fg, app.theme.accent);
+    app.yolo = true;
+    let shown = band(&app);
+    assert_eq!(span_of(&shown, "  --yolo").fg, app.theme.danger);
+}
+
+/// The one span of `line` that reads exactly `text`.
+fn span_of<'a>(line: &'a Line, text: &str) -> &'a haarness_opentui::Span {
+    let mut found = line.spans.iter().filter(|span| span.text == text);
+    let span = found.next();
+    assert!(
+        found.next().is_none(),
+        "{text:?} twice: {}",
+        line_text(line)
+    );
+    span.unwrap_or_else(|| panic!("no {text:?}: {}", line_text(line)))
+}
+
+/// A chat that approves everything says so in the danger colour at every
+/// width, whatever else the band has to show and however long the agent's
+/// name is.
+#[test]
+fn a_chat_that_approves_everything_says_so_at_every_width() {
+    let answered = |app: &App, token: &str, width: u32, what: &str| {
+        let lines = app.lines((width, 30));
+        let band = lines.last().unwrap();
+        let text = line_text(band);
+        assert!(
+            band.spans
+                .iter()
+                .any(|span| span.text.trim() == token && span.fg == app.theme.danger),
+            "{what} at {width}: {text}"
+        );
+        assert_eq!(band.width(), width as usize, "{what}: {text}");
+    };
+    for agent in [
+        "build",
+        "reviewer-of-very-long-pull-requests-and-their-tests",
+    ] {
+        let mut thread = fixture_thread();
+        thread.agent = agent.into();
+        let mut app = App::new(thread.clone(), vec![thread.clone()], vec![], vec![], vec![]);
+        app.approval_server = true;
+        app.approval_mode = Some(
+            serde_json::from_value(serde_json::json!({
+                "threadId": thread.id,
+                "mode": "yolo",
+                "sourceThreadId": thread.id,
+                "explicit": true,
+                "revision": "1",
+            }))
+            .unwrap(),
+        );
+        for (flag, token) in [(false, "yolo"), (true, "--yolo")] {
+            app.yolo = flag;
+            for width in 12..=160 {
+                app.active_turn = None;
+                app.notice.clear();
+                answered(&app, token_at(width, token), width, "idle");
+                app.notice =
+                    "Unknown command /frobnicate · start with a space to send it as text".into();
+                answered(&app, token_at(width, token), width, "a notice");
+                app.active_turn = Some(TurnId::new());
+                app.turn_started = Some(std::time::Instant::now());
+                answered(&app, token_at(width, token), width, "a running turn");
+            }
+        }
+    }
+}
+
+/// Under 40 columns the band gives way to one row, which says `yolo` first.
+fn token_at(width: u32, token: &str) -> &str {
+    if width < 40 { "yolo" } else { token }
 }
 
 #[test]
@@ -13207,18 +13358,15 @@ fn a_running_turn_says_working_until_it_thinks_and_what_enter_does() {
     app.active_turn = Some(haarness_protocol::TurnId::new());
     app.turn_started = Some(std::time::Instant::now());
     let text = frame_text(&app, (100, 30));
-    assert!(text.contains("working   0s"), "{text}");
+    assert!(text.contains("working 0s"), "{text}");
     assert!(!text.contains("thinking"), "{text}");
     assert!(text.contains("Enter steers · alt+enter queues"), "{text}");
     app.reasoning_preview = "Looking at the parser first".into();
     let text = frame_text(&app, (100, 30));
-    assert!(text.contains("thinking   0s"), "{text}");
+    assert!(text.contains("thinking 0s"), "{text}");
     app.input_delivery = Some(haarness_protocol::InputDelivery::Queue);
     let text = frame_text(&app, (100, 30));
-    assert!(
-        text.contains("Enter queues until this work is done"),
-        "{text}"
-    );
+    assert!(text.contains("  Enter queues\n"), "{text}");
     app.active_turn = None;
     assert!(frame_text(&app, (100, 30)).contains("Ask anything…"));
 }
@@ -13269,7 +13417,7 @@ async fn turn_status_drives_the_status_line() {
         .iter()
         .map(|line| line_text(line) + "\n")
         .collect();
-    assert!(text.contains("ctrl+c again to interrupt"), "{text}");
+    assert!(text.contains("ctrl+c to stop"), "{text}");
 }
 
 #[tokio::test]
@@ -13398,7 +13546,7 @@ fn queued_messages_use_transient_running_status_instead_of_a_transcript_badge() 
         .map(|line| line_text(line) + "\n")
         .collect();
     assert!(!text.contains("QUEUED"));
-    assert!(text.contains("follow-up steer"));
+    assert!(text.contains("1 steering"));
     assert!(text.contains("also add tests"));
 
     app.items.push(message_item(
@@ -13412,7 +13560,7 @@ fn queued_messages_use_transient_running_status_instead_of_a_transcript_badge() 
         .map(|line| line_text(line) + "\n")
         .collect();
     assert!(!delivered.contains("QUEUED"));
-    assert!(!delivered.contains("follow-up steer"));
+    assert!(!delivered.contains("steering"));
 }
 
 #[test]
@@ -13445,7 +13593,7 @@ fn synthetic_workflow_delivery_stays_out_of_transcript_export_and_queue_status()
         .collect();
 
     assert!(!text.contains("internal result"), "{text}");
-    assert!(!text.contains("follow-up steer"), "{text}");
+    assert!(!text.contains("1 steering"), "{text}");
     assert!(!app.transcript_markdown().contains("internal result"));
 }
 
@@ -13502,13 +13650,13 @@ fn queued_status_yields_before_the_interrupt_shortcut_at_narrow_widths() {
     app.active_turn = Some(running);
 
     // Identity is 23 columns (" build   openai/GPT-5.4"); the right side is
-    // "thinking   0s" (13), "… steer" (21) or "… follow-up steer" (31), and a
-    // variant fits when identity + variant + 3 <= width. No interrupt hint
-    // competes for the room any more.
+    // "thinking 0s" (11) or "thinking 0s  1 steering" (23), and a variant
+    // fits when identity + variant + 3 <= width. No interrupt hint competes
+    // for the room any more.
     for (width, expected_queue, rejected_queue) in [
-        (40, "", "steer"),
-        (52, "steer", "follow-up steer"),
-        (100, "follow-up steer", ""),
+        (40, "", "steering"),
+        (52, "  1 steering", ""),
+        (100, "  1 steering", ""),
     ] {
         let lines = app.lines((width, 30));
         let status = lines
@@ -13673,6 +13821,7 @@ async fn mouse_hover_paints_chrome_but_keeps_transcript_rows_quiet() {
         .push(haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "permission-hover".into(),
             operation: "bash:echo hover".into(),
@@ -14043,7 +14192,7 @@ async fn a_narrow_terminal_keeps_the_plan_in_one_row_and_ctrl_b_opens_the_sideba
 
     let narrow = frame(&app, 80);
     assert!(
-        narrow.contains("[•] Make the greeting friendlier  ·  1/3 done  ·  ctrl+b shows the plan"),
+        narrow.contains("[•] Make the greeting friendlier  1/3 done  ctrl+b shows the plan"),
         "{narrow}"
     );
     assert!(!narrow.contains("▾ todo"), "{narrow}");
@@ -15958,7 +16107,7 @@ async fn confirmed_active_interrupt_returns_immediately_and_shows_stopping_state
         .map(Line::text)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(armed.contains("ctrl+c again to interrupt"), "{armed}");
+    assert!(armed.contains("ctrl+c to stop"), "{armed}");
 
     let second = tokio::time::timeout(
         std::time::Duration::from_millis(100),
@@ -16018,7 +16167,7 @@ async fn idle_root_with_live_child_stays_working_and_cancels_the_session_not_the
         .map(Line::text)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(rendered.contains("1 child turn running"), "{rendered}");
+    assert!(rendered.contains("1 agent"), "{rendered}");
 
     let client = offline_client();
     let first = crate::input::handle_key(
@@ -16751,6 +16900,7 @@ async fn left_and_right_step_through_child_agents_in_the_order_they_started() {
         max_subagents: 0,
         mode: Some("subagent".into()),
         model: None,
+        engine: None,
     });
     let header = |app: &App| app.lines((100, 30))[0].text();
     assert!(
@@ -17410,7 +17560,7 @@ fn shell_mode_output_shows_under_the_command_and_a_non_zero_exit_reads_as_failed
     assert!(text.contains("✗ bash cat missing.txt  exit 1"), "{text}");
     assert!(text.contains("No such file or directory"), "{text}");
     assert!(
-        text.contains("✗ bash grep -r nothing .  exit 1  ·  no output"),
+        text.contains("✗ bash grep -r nothing .  exit 1  no output"),
         "{text}"
     );
     // An agent's successful command stays a compact row.
@@ -21043,35 +21193,58 @@ async fn auto_mode_failure_stays_manual_and_allow_once_auto_requires_success() {
 
 /// `pengby --yolo`: the TUI answers what its own conversation asks, once,
 /// even on a server with shared approval modes, and leaves other chats and
-/// requests that always ask alone. The server never becomes a yolo server.
+/// what Yolo does not answer alone. The server never becomes a yolo server.
 #[tokio::test]
 async fn yolo_answers_its_own_conversation_once_and_leaves_the_rest() {
     let thread = fixture_thread();
     let mut app = App::new(thread.clone(), vec![thread.clone()], vec![], vec![], vec![]);
     app.yolo = true;
     app.approval_server = true;
-    let (client, server) = workspace_http_status_client(vec![(200, "{}".into()); 3], false).await;
+    let (client, server) = workspace_http_status_client(vec![(200, "{}".into()); 4], false).await;
     let other_chat = ThreadId::new();
-    for (id, owner, root, always, hook) in [
-        ("own", thread.id, thread.id, true, false),
-        ("child", ThreadId::new(), thread.id, true, false),
-        ("other-chat", other_chat, other_chat, true, false),
-        ("always-asks", thread.id, thread.id, false, false),
+    for (id, owner, root, always, hook, answers) in [
+        ("own", thread.id, thread.id, true, false, None),
+        ("child", ThreadId::new(), thread.id, true, false, None),
+        (
+            "other-chat",
+            other_chat,
+            other_chat,
+            true,
+            false,
+            Some(true),
+        ),
+        ("always-asks", thread.id, thread.id, false, false, None),
         // A hook's ask offers no Always, yet --yolo answers it once.
-        ("hook-asked", thread.id, thread.id, false, true),
+        ("hook-asked", thread.id, thread.id, false, true, None),
+        // The server's word counts over what the other fields suggest: a
+        // configuration edit is Yolo's, a read of the sign-ins is not.
+        (
+            "config-edit",
+            thread.id,
+            thread.id,
+            false,
+            false,
+            Some(true),
+        ),
+        ("sign-ins", thread.id, thread.id, true, true, Some(false)),
     ] {
         let event = fixture_event(
             "permission.requested",
             owner,
             root,
-            serde_json::json!({"permissionId":id,"permission":"bash","allowAlways":always,"hookAsked":hook}),
+            serde_json::json!({"permissionId":id,"permission":"bash","allowAlways":always,"hookAsked":hook,"yoloAnswers":answers}),
         );
         app.reduce(event.clone(), &client).await.unwrap();
         // A replayed event is not answered twice.
         app.reduce(event, &client).await.unwrap();
     }
     let requests = server.await.unwrap();
-    assert_eq!(requests.len(), 3, "{requests:#?}");
+    assert_eq!(requests.len(), 4, "{requests:#?}");
+    assert!(
+        requests[3].contains("/permissions/config-edit"),
+        "{}",
+        requests[3]
+    );
     assert!(requests[0].contains("/permissions/own"), "{}", requests[0]);
     assert!(
         requests[1].contains("/permissions/child"),
@@ -21093,8 +21266,8 @@ async fn yolo_answers_its_own_conversation_once_and_leaves_the_rest() {
         .iter()
         .map(|pending| pending.permission_id.as_str())
         .collect();
-    assert_eq!(cards, ["always-asks"]);
-    assert!(frame_text(&app, (140, 40)).contains("approvals: --yolo"));
+    assert_eq!(cards, ["always-asks", "sign-ins"]);
+    assert!(frame_text(&app, (140, 40)).contains("  --yolo"));
 
     // Opening a chat with requests already waiting answers its own only,
     // though the chat is in Review on a server that keeps modes (hydration
@@ -21126,6 +21299,7 @@ async fn yolo_answers_its_own_conversation_once_and_leaves_the_rest() {
     let waiting = |id: &str, thread_id, root| haarness_protocol::PendingPermissionInfo {
         allow_always: None,
         explicit: false,
+        yolo_answers: None,
         repository_scope: None,
         permission_id: id.into(),
         operation: "external_directory:/tmp/x".into(),
@@ -23827,6 +24001,7 @@ async fn at_mentions_complete_subagents_and_attach_a_delegation() {
         max_subagents: 0,
         mode: Some(mode.into()),
         model: None,
+        engine: None,
     };
     let mut app = App::new(
         thread.clone(),
@@ -24832,6 +25007,9 @@ mod long_session_tests;
 #[path = "panel_tests.rs"]
 mod panel_tests;
 
+#[path = "elicitation_tests.rs"]
+mod elicitation_tests;
+
 fn remote_control_text(app: &App, size: (u32, u32)) -> String {
     app.lines(size)
         .iter()
@@ -25466,7 +25644,7 @@ fn a_filtered_dialog_keeps_its_top_edge() {
     assert_eq!(top(&app), opened);
 }
 
-/// Small wording: the band says "1 child agent", /status names a language
+/// Small wording: the band says "1 agent", /status names a language
 /// server that is not installed as one, and /usage never calls a cost both
 /// unavailable and a subtotal.
 #[test]
@@ -25497,8 +25675,12 @@ fn report_wording_is_precise() {
     );
     app.children.insert(call, task);
     let text = frame_text(&app, (120, 30));
-    assert!(text.contains("1 child agent "), "{text}");
-    assert!(!text.contains("1 child agents"), "{text}");
+    let band = text.lines().last().unwrap();
+    assert!(
+        band.contains("  1 agent ") && band.contains("s  ctrl+o "),
+        "{band}"
+    );
+    assert!(!text.contains("1 agents"), "{text}");
 
     let server = |id: &str, status: &str, extensions: &[&str]| crate::api::LspStatus {
         id: id.into(),
@@ -25623,8 +25805,8 @@ fn the_band_keeps_auto_beside_a_passing_notice_and_lets_review_yield() {
     let band = |app: &App, width| line_text(app.lines((width, 30)).last().unwrap());
     let review = band(&app, 100);
     assert!(review.contains(notice), "{review}");
-    assert!(!review.contains("approvals"), "{review}");
-    assert!(band(&app, 160).contains("approvals: review"));
+    assert!(!review.contains("  review"), "{review}");
+    assert!(band(&app, 160).contains("  review"));
 
     app.set_auto_permissions(true);
     app.notice = notice.into();
@@ -25641,8 +25823,7 @@ fn the_band_keeps_auto_beside_a_passing_notice_and_lets_review_yield() {
         );
         assert_eq!(text.width(), width as usize, "{width}: {text}");
     }
-    // Where even the short mode leaves no room to read the notice, the mode
-    // still shows as "auto", never as a bare "review".
+    // Where the mode leaves little room to read the notice, it still shows.
     let narrow = band(&app, 50);
     assert!(narrow.contains("auto"), "{narrow}");
 }
@@ -26588,7 +26769,7 @@ fn a_local_model_nobody_chose_is_named_on_the_home_screen() {
     let text = home(&app);
     assert!(
         text.contains(
-            "Replies come from qwen3:0.6b, which Ollama runs on this computer.  ·  /connect"
+            "Replies come from qwen3:0.6b, which Ollama runs on this computer.  /connect"
         ),
         "{text}"
     );
@@ -26644,21 +26825,19 @@ fn a_new_cloud_account_is_told_how_to_start_before_its_first_prompt() {
     app.billing = billing(serde_json::json!({}));
     let text = home(&app, 100);
     assert!(
-        text.contains(
-            "no Pengby Cloud credits  ·  /billing to start the free trial or choose a plan"
-        ),
+        text.contains("no Pengby Cloud credits  /billing to start the free trial or choose a plan"),
         "{text}"
     );
     // Narrow: the command stays, the sentence around it goes.
     let narrow = home(&app, 40);
     assert!(
-        narrow.contains("no Pengby Cloud credits  ·  /billing"),
+        narrow.contains("no Pengby Cloud credits  /billing"),
         "{narrow}"
     );
     assert!(!narrow.contains("free trial"), "{narrow}");
     app.language = crate::locale::Language::Japanese;
     assert!(
-        home(&app, 100).contains("Pengby Cloud のクレジットがありません  ·  /billing で無料トライアルを開始するかプランを選択"),
+        home(&app, 100).contains("Pengby Cloud のクレジットがありません  /billing で無料トライアルを開始するかプランを選択"),
         "{}",
         home(&app, 100)
     );
@@ -26667,7 +26846,7 @@ fn a_new_cloud_account_is_told_how_to_start_before_its_first_prompt() {
     // The trial already used: a plan is the way in.
     app.billing = billing(serde_json::json!({"trialAvailable": false}));
     assert!(
-        home(&app, 100).contains("no Pengby Cloud credits  ·  /billing to choose a plan"),
+        home(&app, 100).contains("no Pengby Cloud credits  /billing to choose a plan"),
         "{}",
         home(&app, 100)
     );
@@ -27281,6 +27460,7 @@ async fn the_chosen_agent_stays_chosen_when_agents_reload() {
         max_subagents: 4,
         mode: Some("primary".into()),
         model: None,
+        engine: None,
     };
     let lists = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from([
         vec![
@@ -27375,6 +27555,7 @@ fn an_agent_set_aside_on_reload_comes_back_unless_another_is_picked() {
         max_subagents: 4,
         mode: Some(mode.into()),
         model: None,
+        engine: None,
     };
     let with = |custom: Option<haarness_protocol::AgentProfile>| {
         let mut agents = vec![
@@ -27432,6 +27613,7 @@ async fn sending_as_the_stand_in_forgets_the_agent_set_aside() {
         max_subagents: 4,
         mode: Some("primary".into()),
         model: None,
+        engine: None,
     };
     let thread = fixture_thread();
     let provider = ProviderInfo {
@@ -27506,15 +27688,11 @@ async fn ctrl_y_cycles_review_auto_yolo_and_the_band_shows_yolo_in_red() {
     app.notice.clear();
     let frame = app.lines((140, 40));
     let band = frame.last().unwrap();
-    assert!(
-        line_text(band).contains("approvals: yolo"),
-        "{}",
-        line_text(band)
-    );
+    assert!(line_text(band).contains("  yolo "), "{}", line_text(band));
     assert!(
         band.spans
             .iter()
-            .any(|span| span.text.contains("approvals: yolo") && span.fg == app.theme.danger),
+            .any(|span| span.text == "  yolo" && span.fg == app.theme.danger),
         "Yolo is never unnoticed"
     );
     crate::input::handle_key(&mut app, ctrl_y, &client)
@@ -28412,7 +28590,7 @@ async fn a_step_paused_on_the_strip_says_so_and_its_row_resumes_it() {
     app.reduce(paused(true), &offline_client()).await.unwrap();
     let text = frame_text(&app, (100, 30));
     assert!(text.contains("‖ mac_type"), "{text}");
-    assert!(text.contains("paused  ·  /mac resume"), "{text}");
+    assert!(text.contains("paused  /mac resume"), "{text}");
     assert!(!spins(&text), "nothing moves while paused: {text}");
     // The band says it too, without a clock running.
     let band = text
@@ -28432,10 +28610,13 @@ async fn a_step_paused_on_the_strip_says_so_and_its_row_resumes_it() {
         app.hit_at(row, column + 2),
         Some(crate::view::frame::HitTarget::ComputerResume)
     );
-    assert_ne!(
-        app.hit_at(row, 4),
-        Some(crate::view::frame::HitTarget::ComputerResume),
-        "only the command takes the click"
+    let taken: Vec<usize> = (0..100)
+        .filter(|&at| app.hit_at(row, at) == Some(crate::view::frame::HitTarget::ComputerResume))
+        .collect();
+    assert_eq!(
+        taken,
+        (column..column + "/mac resume".len()).collect::<Vec<_>>(),
+        "the command, all of it and nothing else, takes the click"
     );
     let (client, seen) = sign_in_server(vec![SignInReply::Json(
         r#"{"title":"Computer use","data":{"supported":true,"paused":false,"pausedChat":null}}"#,
@@ -28528,7 +28709,7 @@ async fn a_pause_says_paused_only_while_a_step_waits_on_the_screen() {
     app.items.push(call(4, "c3", "functions.mac_click"));
     assert!(app.screen_waiting());
     let text = frame_text(&app, (100, 30));
-    assert!(text.contains("paused  ·  /mac resume"), "{text}");
+    assert!(text.contains("paused  /mac resume"), "{text}");
 }
 
 /// `/mac resume` words its notice from the server's answer: an agent this

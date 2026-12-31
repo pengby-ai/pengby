@@ -2,10 +2,12 @@
 import { Browser } from "./rpc";
 import type { Protocol } from "devtools-protocol";
 import { Encoding, Result, Schema } from "effect";
-import { abortError, waitFor } from "./cdp";
+import { abortError, sleep, waitFor, within } from "./cdp";
 import { createDiagnostics } from "./diagnostics";
 import { createAgentCursor, cursorLabel, type CursorAction } from "./agent-cursor";
 import { BrowserCodeError } from "./errors";
+import { observation, pageText, sameText, type Observation, type PageText } from "./observation";
+import { readField, readText, scrollPage, selectEditor, settleEditor } from "./page-scripts";
 import { destinationOrigin, navigationResources, normalizeURL } from "./policy";
 import type {
   CdpTransport,
@@ -17,7 +19,7 @@ import type {
 
 /** `name` is the accessible name from the snapshot, for the agent cursor's label. */
 type Element = { backendID: number; frameID: string; sessionID?: string; name?: string };
-/** A frame as `browser.frames` lists it, plus the security origin permission targets may use. */
+/** A frame as `browser_frames` lists it, plus the security origin permission targets may use. */
 type Frame = { id: string; parentID?: string; url: string; name: string; origin: string };
 // One counter for every page in the process, so a ref never names an element of another tab.
 let nextRef = 0;
@@ -62,14 +64,71 @@ const actingOperations = new Set<Browser.Method>([
   "scroll",
 ]);
 /**
- * How long choosers stay held after an action: as long as Chromium lets a
- * page open one after a click, for a widget that first awaits a request.
+ * Actions that send the page input. Chromium holds a mouse move to a hidden
+ * tab back for 5 seconds, never answers a wheel, and drops the presses and
+ * keys of a tab that was never shown, so a hidden tab is woken for these.
  */
-const CHOOSER_HOLD_MS = 5_000;
+const inputOperations = new Set<Browser.Method>([
+  "click",
+  "hover",
+  "drag",
+  "fill",
+  "fill_form",
+  "check",
+  "press",
+  "scroll",
+  "files.drop",
+]);
+/**
+ * How long choosers stay held after an action: as long as Chromium lets a
+ * page open one after a click, for a widget that first awaits a request. A
+ * tab woken for the action stays awake as long, so the page can draw what the
+ * action set off, and one task's actions do not hide and show it each time.
+ */
+const HOLD_MS = 5_000;
+/** How long a wheel may go unanswered before the page is scrolled by script. */
+const WHEEL_MS = 1_000;
+/** How long one look at the page's text may take. */
+const LOOK_MS = 1_000;
+/** When a click's result looks at the page: at once, then again while nothing has changed. */
+const SETTLE_MS = [0, 50, 150];
+/** How long a click's result waits for the document it began to load. */
+const ARRIVE_MS = 1_000;
+/** When a fill looks whether the field took the text. */
+const TAKEN_MS = [0, 50, 200];
+/** The most element refs a page keeps; past it, those unseen longest go. */
+const MAX_REFS = 4_000;
+/** Roles that are text or decoration, never a target. */
+const textRoles = new Set([
+  "RootWebArea",
+  "StaticText",
+  "InlineTextBox",
+  "LineBreak",
+  "ListMarker",
+]);
+/** Roles that only group or divide a page: a target only with a name, or when the page made one focusable. */
+const structuralRoles = new Set([
+  "separator",
+  "generic",
+  "none",
+  "paragraph",
+  "group",
+  "list",
+  "navigation",
+  "banner",
+  "main",
+  "complementary",
+  "contentinfo",
+  "region",
+  "section",
+  "sectionheader",
+  "sectionfooter",
+  "article",
+]);
 const FILE_CHOOSER =
-  "The page opened a file chooser, which Pengby kept from appearing: the person's screen stays theirs while an agent works. To choose a file, take a fresh browser.snapshot and call browser.files.upload with the file input's ref. Do not click the control again to open the chooser.";
+  "The page opened a file chooser, which Pengby kept from appearing: the person's screen stays theirs while an agent works. To choose a file, take a fresh browser_snapshot and call browser_files_upload with the file input's ref. Do not click the control again to open the chooser.";
 const LATE_FILE_CHOOSER =
-  "Shortly after your last action, the page opened a file chooser, which Pengby kept from appearing: the person's screen stays theirs while an agent works. To choose a file, take a fresh browser.snapshot and call browser.files.upload with the file input's ref. Do not click the control again to open the chooser.";
+  "Shortly after your last action, the page opened a file chooser, which Pengby kept from appearing: the person's screen stays theirs while an agent works. To choose a file, take a fresh browser_snapshot and call browser_files_upload with the file input's ref. Do not click the control again to open the chooser.";
 
 /**
  * A document's permission resource when targets use origins: its HTTP(S)
@@ -83,7 +142,7 @@ function originResource(url: string, securityOrigin?: string) {
 }
 
 const TAB_CLOSED =
-  "Browser tab was closed. Call browser.tabs.list({}) and choose an existing tabID; do not reuse the closed tab's refs.";
+  "Browser tab was closed. Call browser_tabs_list({}) and choose an existing tabID; do not reuse the closed tab's refs.";
 
 /**
  * Whether a DevTools error says the document it read went away mid-call. A
@@ -157,7 +216,35 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
   const cursor = createAgentCursor(surface.cursor);
   const tr = (key: string) => options.translate?.(key) ?? key;
   const label = (action: CursorAction, element: Element) => cursorLabel(action, element.name, tr);
+  // An element keeps its ref for as long as its document lives, whichever
+  // snapshot or find shows it; both maps hold the same elements.
   const refs = new Map<string, Element>();
+  const refOf = new Map<string, string>();
+  const elementKey = (element: Element) =>
+    `${element.sessionID ?? ""}:${element.frameID}:${element.backendID}`;
+  /** The element's ref, new or the one it already has, with its current name. */
+  const refFor = (element: Element) => {
+    const key = elementKey(element);
+    const ref = refOf.get(key) ?? `e${++nextRef}`;
+    // Set again, the entry moves last: the first is the one unseen longest.
+    refs.delete(ref);
+    refs.set(ref, element);
+    refOf.set(key, ref);
+    if (refs.size > MAX_REFS) {
+      const [oldest, gone] = refs.entries().next().value!;
+      refs.delete(oldest);
+      refOf.delete(elementKey(gone));
+    }
+    return ref;
+  };
+  /** Expires every ref, or those of one frame whose document went away. */
+  const expireRefs = (frameID?: string) => {
+    for (const [ref, element] of refs) {
+      if (frameID !== undefined && element.frameID !== frameID) continue;
+      refs.delete(ref);
+      refOf.delete(elementKey(element));
+    }
+  };
   const sessions = new Map<string, string>();
   const parents = new Map<string, string>();
   const contexts = new Map<string, { id: number; sessionID?: string }>();
@@ -171,10 +258,12 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
   events.on("Page.frameNavigated", ({ frame }, sessionID) => {
     documents.set(frame.id, { url: frame.url, origin: frame.securityOrigin });
     if (!frame.parentId && !sessionID) mainFrameID = frame.id;
+    expireRefs(frame.id);
     revision++;
   });
   events.on("Page.frameDetached", ({ frameId }) => {
     documents.delete(frameId);
+    expireRefs(frameId);
     revision++;
   });
   let closed = false;
@@ -218,7 +307,10 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
   let acting: { opened: boolean } | undefined;
   /** A chooser held after the last action ended, not yet reported. */
   let lateChooser = false;
-  let chooserRelease: ReturnType<typeof setTimeout> | undefined;
+  /** A hidden tab was woken for the agent's input (`wake`). */
+  let awake = false;
+  /** Ends the hold on choosers and lets a woken tab be hidden again. */
+  let release: ReturnType<typeof setTimeout> | undefined;
   events.on("Page.fileChooserOpened", () => {
     if (acting) acting.opened = true;
     else if (holding) lateChooser = true;
@@ -239,10 +331,47 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
       ),
     );
   };
-  const releaseChoosers = () => {
-    clearTimeout(chooserRelease);
-    chooserRelease = undefined;
+  const letGo = () => {
+    clearTimeout(release);
+    release = undefined;
     if (holding && !closed) void holdChoosers(false);
+    if (awake && !closed)
+      void cdp
+        .send("Emulation.setFocusEmulationEnabled", { enabled: false })
+        .catch(() => undefined);
+    awake = false;
+  };
+  /**
+   * Has a hidden tab draw and take input as a shown one does, without showing
+   * it or taking anything from the tab the person is in. Resolves with whether
+   * the tab is in the background. `drawn` waits for its first frame: until
+   * then Chromium drops presses and keys.
+   */
+  const wake = async (drawn: boolean) => {
+    // Asked each time: a debugger that let go meanwhile ended the emulation.
+    const hidden = await within(
+      cdp.send("Runtime.evaluate", {
+        expression: "document.hidden",
+        returnByValue: true,
+      }),
+      LOOK_MS,
+    ).catch(() => undefined);
+    if (hidden?.result.value !== true) return awake;
+    awake = true;
+    await cdp
+      .send("Emulation.setFocusEmulationEnabled", { enabled: true })
+      .catch(() => undefined);
+    if (drawn)
+      await within(
+        cdp.send("Runtime.evaluate", {
+          expression:
+            "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(0))))",
+          awaitPromise: true,
+          returnByValue: true,
+        }),
+        LOOK_MS,
+      ).catch(() => undefined);
+    return awake;
   };
   events.on(
     "Target.attachedToTarget",
@@ -308,7 +437,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
     navigationStarted() {
       generation++;
       documents.clear();
-      refs.clear();
+      expireRefs();
       diagnostics.clear();
       options.onReset?.();
       publish();
@@ -324,7 +453,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
       if (closed) throw new Error(TAB_CLOSED);
       if (dialog && command.action.type !== "dialog")
         throw new Error(
-          'A JavaScript dialog is open. Inspect it with browser.dialog({tabID,action:"get"}), then explicitly accept or dismiss it before continuing.',
+          'A JavaScript dialog is open. Inspect it with browser_dialog({tabID,action:"get"}), then explicitly accept or dismiss it before continuing.',
         );
       if (command.inspect)
         return { value: await inspect(command.action), files: [] };
@@ -342,13 +471,13 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
         !retainedOperations.has(command.action.type)
       )
         throw new Error(
-          "The document changed before this operation ran. Call browser.tabs.list({}) to check its current URL, then browser.snapshot({tabID}) for fresh refs. Reconsider the action before retrying on the new page.",
+          "The document changed before this operation ran. Call browser_tabs_list({}) to check its current URL, then browser_snapshot({tabID}) for fresh refs. Reconsider the action before retrying on the new page.",
         );
       const modal = Promise.withResolvers<PageResult<F>>();
       const cancelled = Promise.withResolvers<never>();
       // The action underneath the race keeps running after a dialog wins it; it checks this
       // signal before each further step, so a validation alert on one field stops the rest.
-      // A navigation is left alone: its beforeunload dialog is answered through browser.dialog
+      // A navigation is left alone: its beforeunload dialog is answered through browser_dialog
       // and the pending load then proceeds or not.
       const run = new AbortController();
       const cancel = () => {
@@ -381,7 +510,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
         }
         modal.reject(
           new Error(
-            'A JavaScript dialog opened while the action was running. Inspect it with browser.dialog({tabID,action:"get"}) and accept or dismiss it. Do not repeat the original action just to close the dialog.',
+            'A JavaScript dialog opened while the action was running. Inspect it with browser_dialog({tabID,action:"get"}) and accept or dismiss it. Do not repeat the original action just to close the dialog.',
           ),
         );
       };
@@ -389,10 +518,9 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
       const watch = actingOperations.has(command.action.type)
         ? { opened: false }
         : undefined;
-      if (watch) {
-        clearTimeout(chooserRelease);
-        acting = watch;
-      }
+      const holds = !!watch || inputOperations.has(command.action.type);
+      if (holds) clearTimeout(release);
+      if (watch) acting = watch;
       try {
         if (watch && !holding) await holdChoosers(true);
         const outcome = await Promise.race([
@@ -413,24 +541,24 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
       } finally {
         signal.removeEventListener("abort", cancel);
         dialogs.delete(reject);
-        if (watch) {
-          acting = undefined;
-          clearTimeout(chooserRelease);
-          chooserRelease = setTimeout(releaseChoosers, CHOOSER_HOLD_MS);
+        if (watch) acting = undefined;
+        if (holds) {
+          clearTimeout(release);
+          release = setTimeout(letGo, HOLD_MS);
         }
       }
     },
     personActed() {
       // Input during an agent's action is the agent's own.
-      if (!acting) releaseChoosers();
+      if (!acting) letGo();
     },
     dispose() {
       if (closed) return;
       closed = true;
-      clearTimeout(chooserRelease);
+      clearTimeout(release);
       listeners.forEach((off) => off());
       listeners.clear();
-      refs.clear();
+      expireRefs();
     },
   };
   ready = Promise.all([
@@ -476,6 +604,9 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
         transfer,
         result,
       });
+    const background =
+      inputOperations.has(action.type) && (await wake(action.type !== "scroll"));
+    abortError(signal);
     switch (action.type) {
       case "navigate": {
         await surface.navigate(normalizeURL(action.url), signal);
@@ -512,7 +643,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
           : undefined;
         if (action.frameID && !context)
           throw new Error(
-            "Frame context is unavailable. Call browser.frames({tabID}) and use a current frameID from this tab, or omit frameID to target the main frame.",
+            "Frame context is unavailable. Call browser_frames({tabID}) and use a current frameID from this tab, or omit frameID to target the main frame.",
           );
         const value = await cdp.send(
           "Runtime.evaluate",
@@ -536,9 +667,13 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
         const element = target(action.ref);
         const position = await point(element);
         await cursor.move(position, label("click", element));
+        const before = await look(element.frameID);
+        const context = contexts.get(element.frameID)?.id;
+        const from = generation;
+        abortError(signal);
         cursor.click(position);
         await click(
-          element,
+          position,
           action.button ?? "left",
           action.count ?? 1,
           action.modifiers,
@@ -548,11 +683,12 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
         abortError(signal);
         // A click can submit without navigating. Return visible evidence so an unchanged
         // URL is not mistaken for a failed action and retried as a second submission.
-        return result({
-          ...state(),
-          dispatched: true,
-          observation: await observe(element.frameID),
-        });
+        const observation = await observe(
+          element.frameID,
+          { text: before, context, generation: from },
+          signal,
+        );
+        return result({ ...state(), dispatched: true, observation });
       }
       case "hover": {
         const element = target(action.ref);
@@ -645,7 +781,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
           if (field.type === "check") {
             await cursor.move(position, label(field.checked ? "check" : "uncheck", element));
             cursor.click(position);
-            await check(element, field.checked);
+            await check(element, field.checked, position);
           }
         }
         break;
@@ -662,7 +798,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
         const position = await point(element);
         await cursor.move(position, label(action.checked ? "check" : "uncheck", element));
         cursor.click(position);
-        await check(element, action.checked);
+        await check(element, action.checked, position);
         break;
       }
       case "press":
@@ -675,19 +811,13 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
           { x: bounds.width / 2, y: bounds.height / 2 },
           tr(action.deltaY < 0 ? "Scrolling up" : action.deltaY > 0 ? "Scrolling down" : "Scrolling"),
         );
-        await cdp.send("Input.dispatchMouseEvent", {
-          type: "mouseWheel",
-          x: bounds.width / 2,
-          y: bounds.height / 2,
-          deltaX: action.deltaX ?? 0,
-          deltaY: action.deltaY,
-        });
+        await scroll(bounds, action.deltaX ?? 0, action.deltaY, background);
         break;
       }
       case "wait": {
         if (action.condition !== "load" && !action.text)
           throw new Error(
-            'browser.wait requires non-empty text for condition "text" or "textGone". Use condition "load" without text to wait for loading.',
+            'Waiting needs non-empty text for condition "text" or "textGone". Use condition "load" without text to wait for loading.',
           );
         await waitFor(
           async () => {
@@ -699,7 +829,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
               : undefined;
             if (action.frameID && !context)
               throw new Error(
-                "Frame context is unavailable. Call browser.frames({tabID}) and use a frameID from this tab.",
+                "Frame context is unavailable. Call browser_frames({tabID}) and use a frameID from this tab.",
               );
             const value = await cdp
               .send(
@@ -728,7 +858,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
           if (signal.aborted) throw error;
           if (closed) throw new Error(TAB_CLOSED);
           throw new Error(
-            `browser.wait failed for condition ${JSON.stringify(action.condition)} (timeoutMs: ${action.timeoutMs ?? 10_000}). Inspect browser.snapshot({tabID}) and check text/frameID before retrying; timeoutMs can be increased up to 30000 for a genuinely slow page. Details: ${error instanceof Error ? error.message : String(error)}`,
+            `Condition ${JSON.stringify(action.condition)} was not met (timeoutMs: ${action.timeoutMs ?? 10_000}). Inspect browser_snapshot({tabID}) and check text/frameID before retrying; timeoutMs can be increased up to 30000 for a genuinely slow page. Details: ${error instanceof Error ? error.message : String(error)}`,
           );
         });
         break;
@@ -794,7 +924,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
         if (action.action !== "get") {
           if (!dialog)
             throw new Error(
-              'This tab has no JavaScript dialog to handle. browser.dialog({tabID,action:"get"}) returns null when none is open; continue without accepting or dismissing one.',
+              'This tab has no JavaScript dialog to handle. browser_dialog({tabID,action:"get"}) returns null when none is open; continue without accepting or dismissing one.',
             );
           await cdp.send("Page.handleJavaScriptDialog", {
             accept: action.action === "accept",
@@ -808,7 +938,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
       case "files.drop": {
         if (!transfers.length)
           throw new Error(
-            "Upload command has no file bytes. Supply server-local paths to browser.files.upload/drop; do not call the desktop RPC directly with desktop paths. If paths were supplied, report a client/server transfer mismatch.",
+            "Upload command has no file bytes. Supply server-local paths to browser_files_upload or browser_files_drop; do not call the desktop RPC directly with desktop paths. If paths were supplied, report a client/server transfer mismatch.",
           );
         const local = await options.input.stage(transfers, sources());
         const element = target(action.ref);
@@ -908,7 +1038,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
       const frame = tree.find((frame) => frame.id === id);
       if (!frame)
         throw new Error(
-          "Frame is unavailable. Call browser.frames({tabID}) and use a current frameID.",
+          "Frame is unavailable. Call browser_frames({tabID}) and use a current frameID.",
         );
       return resource(frame.url, frame.origin);
     });
@@ -946,7 +1076,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
     const value = refs.get(ref.replace(/^@/, ""));
     if (!value)
       throw new Error(
-        "Element ref is stale or belongs to another tab. Call browser.snapshot({tabID}) and use a ref from that tab's newest snapshot. Do not reuse refs after navigation or a newer snapshot.",
+        "Element ref is stale or belongs to another tab. Call browser_snapshot({tabID}) and use a ref it returns. A ref lasts until its page navigates; never reuse one after that.",
       );
     return value;
   }
@@ -996,7 +1126,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
     const objectId = object.object.objectId;
     if (!objectId)
       throw new Error(
-        "Element is no longer available. Call browser.snapshot({tabID}) and use a fresh ref; the page may have replaced the element.",
+        "Element is no longer available. Call browser_snapshot({tabID}) and use a fresh ref; the page may have replaced the element.",
       );
     try {
       const result = await cdp.send(
@@ -1099,12 +1229,11 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
   }
 
   async function click(
-    element: Element,
+    position: { x: number; y: number },
     button = "left",
     count = 1,
     modifiers: readonly string[] = [],
   ) {
-    const position = await point(element);
     const flags = modifiers.reduce(
       (mask, key) =>
         mask | ({ Alt: 1, Control: 2, Meta: 4, Shift: 8 }[key] ?? 0),
@@ -1133,14 +1262,60 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
     }
   }
 
+  async function scroll(
+    bounds: { width: number; height: number },
+    deltaX: number,
+    deltaY: number,
+    background: boolean,
+  ) {
+    const byScript = async (past: boolean) => {
+      const answer = await within(
+        cdp.send("Runtime.evaluate", {
+          expression: scrollPage(deltaX, deltaY, past),
+          returnByValue: true,
+        }),
+        LOOK_MS,
+      );
+      return answer?.result.value as string | undefined;
+    };
+    // Nobody watches a background tab glide, and its wheel can wait for a frame.
+    if (background) {
+      const answer = await byScript(false);
+      if (answer && answer !== "frame") return;
+    }
+    let answered = false;
+    const wheel = cdp
+      .send("Input.dispatchMouseEvent", {
+        type: "mouseWheel",
+        x: bounds.width / 2,
+        y: bounds.height / 2,
+        deltaX,
+        deltaY,
+      })
+      .then(() => {
+        answered = true;
+      });
+    await within(wheel, WHEEL_MS);
+    if (answered) return;
+    // A page that was only busy answers the wheel before it answers this.
+    const alive = await within(
+      cdp.send("Runtime.evaluate", { expression: "0", returnByValue: true }),
+      LOOK_MS,
+    );
+    if (answered || (alive && (await byScript(true)))) return;
+    throw new Error(
+      "The page is busy and did not answer the scroll. It may still scroll; take a browser_snapshot to see where it is before scrolling again.",
+    );
+  }
+
   async function fill(element: Element, value: string, signal: AbortSignal) {
     const kind = await call(
       element,
-      "function() { if (this.disabled || this.readOnly) return; if (this instanceof HTMLTextAreaElement || this.isContentEditable) return 'text'; if (!(this instanceof HTMLInputElement)) return; if (['date','time','datetime-local','month','week'].includes(this.type)) return 'structured'; if (!['file','checkbox','radio','button','submit','reset','image','hidden','range','color'].includes(this.type)) return 'text'; }",
+      "function() { if (this.disabled || this.readOnly) return; if (this.isContentEditable) return 'rich'; if (this instanceof HTMLTextAreaElement) return 'text'; if (!(this instanceof HTMLInputElement)) return; if (['date','time','datetime-local','month','week'].includes(this.type)) return 'structured'; if (!['file','checkbox','radio','button','submit','reset','image','hidden','range','color'].includes(this.type)) return 'text'; }",
     );
     if (!kind)
       throw new Error(
-        "Target is not an enabled editable text field. Take a fresh snapshot and choose a textbox; use browser.select for dropdowns, browser.check for checkboxes/radios, or browser.files.upload for file inputs.",
+        "Target is not an enabled editable text field. Take a fresh snapshot and choose a textbox; use browser_select for dropdowns, browser_check for checkboxes/radios, or browser_files_upload for file inputs.",
       );
     // Keyboard input cannot compose a date or time control's value; Chromium clears a malformed one.
     if (kind === "structured") {
@@ -1151,6 +1326,27 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
       );
       return;
     }
+    const rich = kind === "rich";
+    const before = await field(element);
+    /** Replaces what the focused field holds and answers whether it took the text. */
+    const replace = async () => {
+      // The field selects its own text too: macOS gives ⌘A only to the app in
+      // front, and the new text would then join the old one.
+      await call(element, rich ? settleEditor : "function() { this.select(); }");
+      await selectAll();
+      if (rich) await call(element, settleEditor);
+      await key("Backspace");
+      if (rich) await call(element, settleEditor);
+      abortError(signal);
+      await cdp.send("Input.insertText", { text: value });
+      for (const wait of TAKEN_MS) {
+        if (wait) await sleep(wait);
+        // A dialog the text raised is the agent's to answer; nothing is read or typed under it.
+        abortError(signal);
+        if (took(before, await field(element), value, rich)) return true;
+      }
+      return false;
+    };
     await cdp.send(
       "DOM.focus",
       { backendNodeId: element.backendID },
@@ -1158,10 +1354,52 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
     );
     // Focusing this field blurs the previous one; a validation dialog from that blur must stop here.
     abortError(signal);
-    await selectAll();
-    await key("Backspace");
+    if (!rich) {
+      if (await replace()) return;
+      throw new Error(
+        "The field is empty or unchanged after typing: the page or the field's type refused the text, or took it somewhere else (a tag or chip, say). Take a browser_snapshot to see what it holds before filling it again.",
+      );
+    }
+    // An editor keeps its own caret and ignores text while it has none.
+    if ((await call(element, selectEditor)) !== false && (await replace())) return;
     abortError(signal);
-    await cdp.send("Input.insertText", { text: value });
+    // Some editors only open on a press, and put the real field in this one's place.
+    await click(await point(element));
+    await sleep(TAKEN_MS[1]);
+    abortError(signal);
+    const opened = await field(element);
+    // Without an editor in focus the keys would reach the page's own shortcuts.
+    if ((!opened || opened.active !== null) && (await replace())) return;
+    throw new Error(
+      "The editor did not take the text, neither focused nor clicked, and may be empty now. Take a browser_snapshot: click the editor (or the button that opens it), then fill the textbox the new snapshot shows.",
+    );
+  }
+
+  /** What a field and the focused element hold; null for a password, undefined when it cannot be told. */
+  async function field(element: Element) {
+    const value = (await call(element, readField)) as
+      | { own: string | null; active: string | null }
+      | undefined;
+    return value && "own" in value ? value : undefined;
+  }
+
+  /** Whether a field took the text, allowing for a page that formats, shortens or trims it. */
+  function took(
+    before: { own: string | null } | undefined,
+    after: { own: string | null; active: string | null } | undefined,
+    value: string,
+    rich: boolean,
+  ) {
+    const compact = (text: string | null | undefined) =>
+      (text ?? "").replace(/[\s\u200B-\u200D\uFEFF]+/g, "");
+    const wanted = compact(value);
+    if (!wanted || !after || after.own === null) return true;
+    const own = compact(after.own);
+    // The old text still there is no proof, even when it contains the new one.
+    if (own === compact(before?.own)) return own === wanted || compact(after.active) === wanted;
+    if (own.includes(wanted) || compact(after.active).includes(wanted)) return true;
+    // An editor may turn typed marks into formatting, but keeps most of the text.
+    return own !== "" && (!rich || own.length * 2 >= wanted.length);
   }
 
   async function selectAll() {
@@ -1181,18 +1419,22 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
   async function select(element: Element, values: readonly string[]) {
     await call(
       element,
-      `function(values) { if (!(this instanceof HTMLSelectElement) || this.disabled) throw new Error('Target is not an enabled HTML select. Take a fresh snapshot and choose an enabled dropdown ref.'); if (!this.multiple && values.length !== 1) throw new Error('This dropdown accepts exactly one value; pass a one-item values array.'); for (const value of values) if (!Array.from(this.options).some(option => option.value === value && !option.disabled)) throw new Error('Option value was not found or is disabled. Inspect option values with browser.evaluate before retrying browser.select; values are not visible labels.'); for (const option of this.options) option.selected = values.includes(option.value); this.dispatchEvent(new Event('input',{bubbles:true})); this.dispatchEvent(new Event('change',{bubbles:true})); }`,
+      `function(values) { if (!(this instanceof HTMLSelectElement) || this.disabled) throw new Error('Target is not an enabled HTML select. Take a fresh snapshot and choose an enabled dropdown ref.'); if (!this.multiple && values.length !== 1) throw new Error('This dropdown accepts exactly one value; pass a one-item values array.'); for (const value of values) if (!Array.from(this.options).some(option => option.value === value && !option.disabled)) throw new Error('Option value was not found or is disabled. Inspect option values with browser_evaluate before retrying browser_select; values are not visible labels.'); for (const option of this.options) option.selected = values.includes(option.value); this.dispatchEvent(new Event('input',{bubbles:true})); this.dispatchEvent(new Event('change',{bubbles:true})); }`,
       [values],
     );
   }
 
-  async function check(element: Element, checked: boolean) {
+  async function check(
+    element: Element,
+    checked: boolean,
+    position: { x: number; y: number },
+  ) {
     const current = await call(
       element,
       "function(checked) { if (!(this instanceof HTMLInputElement) || !['checkbox','radio'].includes(this.type) || this.disabled) throw new Error('Target is not an enabled checkbox or radio. Take a fresh snapshot and choose the correct ref.'); if (this.type === 'radio' && this.checked && !checked) throw new Error('A selected radio cannot be cleared by clicking it. Select a different radio in its group instead.'); return this.checked; }",
       [checked],
     );
-    if (current !== checked) await click(element);
+    if (current !== checked) await click(position);
     if (
       (await call(element, "function() { return this.checked; }")) !== checked
     )
@@ -1241,7 +1483,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
           : undefined);
     if (code === undefined)
       throw new Error(
-        `Unknown key ${JSON.stringify(key)}. Use Enter, Tab, Escape, Backspace, Delete, ArrowUp/Down/Left/Right, PageUp/Down, Home, End, Space, F1–F12, or one character. Use browser.fill for text.`,
+        `Unknown key ${JSON.stringify(key)}. Use Enter, Tab, Escape, Backspace, Delete, ArrowUp/Down/Left/Right, PageUp/Down, Home, End, Space, F1–F12, or one character. Use browser_fill for text.`,
       );
     // Named keys need their character data too: Enter submits forms and inserts newlines only with "\r".
     const text =
@@ -1262,38 +1504,69 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...params });
   }
 
-  async function observe(frameID: string) {
+  /** A frame's visible text now, or undefined when it cannot be read in time. */
+  async function look(frameID: string): Promise<PageText | undefined> {
     const context = contexts.get(frameID);
-    if (!context)
-      return {
-        text: "",
-        truncated: false,
-        unavailable:
-          "Document changed; take a fresh snapshot before another action.",
-      };
-    try {
-      const output = await cdp.send(
+    if (!context) return undefined;
+    const output = await within(
+      cdp.send(
         "Runtime.evaluate",
         {
-          expression:
-            "(()=>{const text=document.body?.innerText??'';return {text:text.slice(0,12000),truncated:text.length>12000}})()",
+          expression: readText,
           contextId: context.id,
           returnByValue: true,
           timeout: 750,
         },
         context.sessionID,
-      );
-      if (output.exceptionDetails || !output.result.value)
-        throw new Error("Observation unavailable");
-      return output.result.value as { text: string; truncated: boolean };
-    } catch {
-      return {
-        text: "",
-        truncated: false,
-        unavailable:
-          "The click was dispatched. Inspect or wait for the page; do not repeat it merely to check success.",
-      };
+      ),
+      LOOK_MS,
+    ).catch(() => undefined);
+    return output?.exceptionDetails ? undefined : pageText(output?.result.value);
+  }
+
+  /** What a click changed, from a look before it and one or more after. */
+  async function observe(
+    frameID: string,
+    before: { text?: PageText; context?: number; generation: number },
+    signal: AbortSignal,
+  ): Promise<Observation> {
+    const replaced = () => contexts.get(frameID)?.id !== before.context;
+    const leaving = () => generation !== before.generation || replaced();
+    let after: PageText | undefined;
+    for (const wait of SETTLE_MS) {
+      if (wait) await sleep(wait);
+      abortError(signal);
+      if (leaving()) break;
+      after = await look(frameID);
+      // Without a look from before there is nothing to wait for.
+      if (!before.text || (after && !sameText(before.text, after))) break;
     }
+    abortError(signal);
+    if (before.text && leaving()) {
+      const deadline = Date.now() + ARRIVE_MS;
+      after = undefined;
+      while (!after && Date.now() < deadline) {
+        const text = replaced() ? await look(frameID) : undefined;
+        if (text && !text.loading && text.text.trim()) after = text;
+        else await sleep(50);
+        abortError(signal);
+      }
+      if (!after)
+        return {
+          text: "",
+          truncated: false,
+          unavailable:
+            'The click started loading another document or a download. Use browser_wait with condition "load", then take a fresh browser_snapshot; do not repeat the click.',
+        };
+    }
+    if (after) return observation(before.text, after, !!before.text && replaced());
+    return {
+      text: "",
+      truncated: false,
+      unavailable: contexts.has(frameID)
+        ? "The click was dispatched. Inspect or wait for the page; do not repeat it merely to check success."
+        : "Document changed; take a fresh snapshot before another action.",
+    };
   }
 
   async function snapshot(
@@ -1305,7 +1578,7 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
     const frameID = selected?.frameID ?? action.frameID ?? tree[0]?.id;
     if (!frameID || !tree.some((frame) => frame.id === frameID))
       throw new Error(
-        "Frame is unavailable. Call browser.frames({tabID}) and use a current frameID from this tab; omit frameID for the main frame.",
+        "Frame is unavailable. Call browser_frames({tabID}) and use a current frameID from this tab; omit frameID for the main frame.",
       );
     const sessionID = sessionFor(frameID, tree);
     const depth = action.type === "snapshot" ? (action.depth ?? 8) : 8;
@@ -1322,50 +1595,68 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
       : ax.nodes[0];
     if (!root)
       throw new Error(
-        "Element is absent from this frame's accessibility snapshot. Retry browser.snapshot with the same tabID and no ref to refresh the frame, then choose a returned ref.",
+        "Element is absent from this frame's accessibility snapshot. Retry browser_snapshot with the same tabID and no ref to refresh the frame, then choose a returned ref.",
       );
-    refs.clear();
+    const query =
+      action.type === "find" ? action.text.toLowerCase() : undefined;
     const lines: string[] = [];
     let truncated = false;
+    // The stretch of the page an outline covers. Text folded into the line above
+    // it counts too: leaving out repeats makes the outline shorter, not longer.
+    let covered = 0;
     let visited = 0;
     const walk = async (
       node: Protocol.Accessibility.AXNode,
       level: number,
+      above: string,
     ): Promise<void> => {
-      if (level > depth || lines.length >= 500 || ++visited > 10_000) {
-        truncated = true;
-        return;
-      }
       const role = String(node.role?.value ?? "node")
         .replace(/[^a-zA-Z0-9_-]/g, "")
         .slice(0, 40);
+      const name = String(node.name?.value ?? "")
+        .replace(/\s+/g, " ")
+        .slice(0, 300);
+      // Chromium's own line boxes repeat the text they lay out, a bullet says
+      // nothing, and a link's or button's text is already its name.
+      if (
+        role === "InlineTextBox" ||
+        role === "LineBreak" ||
+        (role === "ListMarker" && !/[\p{L}\p{N}]/u.test(name)) ||
+        (role === "StaticText" && above.includes(name.trim()))
+      ) {
+        if (!node.ignored) covered += 1 + (role === "StaticText" ? (node.childIds?.length ?? 0) : 0);
+        return;
+      }
+      if (level > depth || covered >= 500 || ++visited > 10_000) {
+        truncated = true;
+        return;
+      }
       const properties = new Map(
         node.properties?.map((property) => [
           property.name,
           property.value.value,
         ]) ?? [],
       );
-      const visible =
-        !node.ignored &&
-        !(
-          ["none", "generic", "LabelText", "form"].includes(role) &&
-          !node.name?.value
-        );
+      // A page can make any element a control or an editor.
+      const operable =
+        role !== "RootWebArea" &&
+        (properties.get("focusable") === true || !!properties.get("editable"));
+      const wrapper =
+        ["none", "generic", "LabelText", "form"].includes(role) &&
+        !node.name?.value;
+      const visible = !node.ignored && (!wrapper || operable);
       let structuredInput = false;
       if (visible) {
         // Drop zones, images and headings can be interaction targets without being
-        // keyboard-focusable. Text-only AX nodes do not represent targetable elements.
-        const actionable = ![
-          "RootWebArea",
-          "StaticText",
-          "InlineTextBox",
-          "LineBreak",
-        ].includes(role);
-        const ref = actionable && node.backendDOMNodeId ? `e${++nextRef}` : "";
+        // keyboard-focusable; text and unnamed structure cannot.
+        const targetable =
+          operable ||
+          (!textRoles.has(role) &&
+            (!structuralRoles.has(role.toLowerCase()) ||
+              (role !== "separator" && !!name.trim())));
         const element = node.backendDOMNodeId
           ? { backendID: node.backendDOMNodeId, frameID, sessionID, name: node.name?.value as string | undefined }
           : undefined;
-        if (ref && element) refs.set(ref, element);
         const flags = (
           ["checked", "disabled", "expanded", "selected"] as const
         ).flatMap((name) =>
@@ -1427,17 +1718,18 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
           }
           flags.push("value=" + JSON.stringify(value));
         }
-        const box =
-          action.type === "snapshot" && action.boxes && ref && element
-            ? await rect(element).catch(() => undefined)
-            : undefined;
-        lines.push(
-          `${"  ".repeat(level)}${ref ? `@${ref} ` : ""}[${role}] ${JSON.stringify(
-            String(node.name?.value ?? "")
-              .replace(/\s+/g, " ")
-              .slice(0, 300),
-          )} ${flags.join(" ")}${box ? ` box=${JSON.stringify(box)}` : ""}`,
-        );
+        const line = [`[${role}] ${JSON.stringify(name)}`, ...flags].join(" ");
+        covered++;
+        if (query === undefined || line.toLowerCase().includes(query)) {
+          const ref = targetable && element ? `@${refFor(element)} ` : "";
+          const box =
+            action.type === "snapshot" && action.boxes && ref && element
+              ? await rect(element).catch(() => undefined)
+              : undefined;
+          lines.push(
+            `${"  ".repeat(level)}${ref}${line}${box ? ` box=${JSON.stringify(box)}` : ""}`,
+          );
+        }
       }
       // Native date/time subfields are shadow DOM internals. The fill tool takes
       // the complete formatted value on the input, not one of those subfields.
@@ -1449,18 +1741,18 @@ export function createPage<F extends Browser.HostFile = Browser.HostFile>(
         return;
       for (const childID of node.childIds ?? []) {
         const child = nodes.get(childID);
-        if (child) await walk(child, level + (visible ? 1 : 0));
+        // A wrapper takes no level of the outline, whether or not it is a control.
+        if (child)
+          await walk(
+            child,
+            level + (visible && !wrapper ? 1 : 0),
+            visible ? name : above,
+          );
         else truncated = true;
       }
     };
-    await walk(root, 0);
-    const content = (
-      action.type === "find"
-        ? lines.filter((line) =>
-            line.toLowerCase().includes(action.text.toLowerCase()),
-          )
-        : lines
-    ).join("\n");
+    await walk(root, 0, "");
+    const content = lines.join("\n");
     return {
       content: content.slice(0, Browser.MAX_TEXT),
       truncated: truncated || content.length > Browser.MAX_TEXT,

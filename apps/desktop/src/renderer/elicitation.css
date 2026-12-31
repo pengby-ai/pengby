@@ -1,0 +1,192 @@
+/*
+ * What an MCP server asks for, docked where a question is: the head and the
+ * answers are the shared card's (.prompt-dock), and the form between them
+ * scrolls inside itself, so the chat above and the answers stay in view.
+ */
+.elicitation {
+  margin: 0;
+}
+.elicitation .prompt-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.elicitation-message {
+  margin: 0;
+  max-height: 7lh;
+  overflow: auto;
+  padding-inline: var(--s1);
+  color: var(--text);
+  font-size: var(--ui-lg);
+  line-height: var(--lh-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Short values share a row where there is room for two. */
+.elicitation-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: var(--s3);
+  max-height: min(42vh, 380px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: var(--s0) var(--s1) var(--s1);
+}
+.elicitation-field {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s0);
+  font-size: var(--ui);
+}
+.elicitation-field.short {
+  grid-column: auto;
+}
+.elicitation-name {
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.elicitation-required {
+  margin-inline-start: 2px;
+  color: var(--danger);
+}
+.elicitation-field small {
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+}
+.elicitation-line,
+.elicitation-select {
+  position: relative;
+  display: flex;
+}
+.elicitation-line > input,
+.elicitation-select > .select-trigger,
+.elicitation-field > textarea {
+  flex: 1;
+  width: 100%;
+}
+.elicitation-field > textarea {
+  min-height: 72px;
+  max-height: 160px;
+}
+.elicitation-line:has(> .icon-button) > input {
+  padding-inline-end: calc(var(--icon-button) + var(--s1));
+}
+/* The field's text runs left to right in every language, so its end, where
+   the eye sits, is the right. */
+.elicitation-line > .icon-button {
+  position: absolute;
+  inset-block: 1px;
+  right: 1px;
+  height: auto;
+}
+.elicitation-line > input[dir="ltr"]:has(+ .icon-button) {
+  padding-right: calc(var(--icon-button) + var(--s1));
+}
+.elicitation-select[data-empty] .select-label {
+  color: var(--muted);
+}
+.elicitation-select > .select-trigger {
+  justify-content: space-between;
+}
+.elicitation-field.invalid input:not([type="checkbox"]),
+.elicitation-field.invalid textarea,
+.elicitation-field.invalid .select-trigger {
+  border-color: var(--danger-edge);
+}
+.elicitation-field.invalid input:not([type="checkbox"]):focus,
+.elicitation-field.invalid textarea:focus,
+.elicitation-field.invalid .select-trigger:focus {
+  border-color: var(--danger);
+}
+.elicitation-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--ui-sm);
+  line-height: var(--lh-ui);
+}
+/* A box to tick, its words beside it. */
+.elicitation-tick {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  min-width: 0;
+  cursor: pointer;
+}
+.elicitation-tick > input {
+  margin: 2px 0 0;
+}
+.elicitation-tick > span,
+.elicitation-tick > bdi {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.elicitation-tick small {
+  display: block;
+}
+.elicitation-tick > input:focus-visible {
+  outline: 1px solid var(--muted);
+  outline-offset: 2px;
+}
+.elicitation-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s4);
+  padding-block: var(--s0);
+}
+/* Where a page leads comes first and plainest; the whole address follows, to
+   read or copy before anything opens. */
+.elicitation-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin-inline: var(--s1);
+}
+.elicitation-origin {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--ui);
+  overflow-wrap: anywhere;
+}
+.elicitation-origin strong {
+  color: var(--text);
+  font-weight: 600;
+  unicode-bidi: isolate;
+}
+.elicitation-address {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s1);
+  padding: 1px 1px 1px var(--s3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--page);
+}
+.elicitation-address code {
+  flex: 1;
+  min-width: 0;
+  max-height: 5lh;
+  overflow: auto;
+  padding-block: var(--s1);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+  font-size: var(--ui-sm);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+}
+/* The answers end where the fields above them do. */
+.elicitation .prompt-actions {
+  padding-inline: var(--s1);
+}
+/* What the card has to say sits at the answers' other end. */
+.elicitation-note {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  line-height: var(--lh-ui);
+}

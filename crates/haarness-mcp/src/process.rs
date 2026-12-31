@@ -22,6 +22,7 @@ use tokio::{
     io::{AsyncRead, ReadBuf},
     process::{ChildStdin, ChildStdout},
 };
+use tokio_util::sync::CancellationToken;
 
 /// The most one message from a stdio server may hold, its newline not
 /// counted. Real results of 20 MB and more pass; a server that never ends
@@ -36,6 +37,8 @@ pub(super) struct Process {
     transport: AsyncRwTransport<RoleClient, Capped<ChildStdout>, ChildStdin>,
     #[cfg(unix)]
     pid: Option<i32>,
+    /// Told when the server's output ends.
+    ended: CancellationToken,
     /// Stopped by the next server should this one die before it can.
     _recorded: haarness_core::process_groups::Recorded,
 }
@@ -74,7 +77,16 @@ impl Process {
             _recorded: haarness_core::process_groups::recorded(child.id()),
             transport: AsyncRwTransport::new(stdout, stdin),
             child,
+            ended: CancellationToken::new(),
         })
+    }
+
+    /// Cancels `ended` as soon as the server's output ends. rmcp gives what
+    /// still answers the server some seconds then, and the person must not be
+    /// asked meanwhile for a server that is gone.
+    pub fn telling(mut self, ended: CancellationToken) -> Self {
+        self.ended = ended;
+        self
     }
 
     #[cfg_attr(not(unix), allow(clippy::unused_self))]
@@ -178,8 +190,12 @@ impl Transport<RoleClient> for Process {
     ) -> impl Future<Output = io::Result<()>> + Send + 'static {
         self.transport.send(message)
     }
-    fn receive(&mut self) -> impl Future<Output = Option<ServerJsonRpcMessage>> + Send {
-        self.transport.receive()
+    async fn receive(&mut self) -> Option<ServerJsonRpcMessage> {
+        let message = self.transport.receive().await;
+        if message.is_none() {
+            self.ended.cancel();
+        }
+        message
     }
     async fn close(&mut self) -> io::Result<()> {
         self.stop();

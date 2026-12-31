@@ -51,7 +51,17 @@ import {
 import { btwQuestion, openSideChat } from "./SideChat";
 import { MAX_IMAGES } from "./side-chat";
 import { agentColor } from "./agent-colors";
-import { conversationAgents, selectConversationAgent } from "./agent-selection";
+import { selectConversationAgent } from "./agent-selection";
+import {
+  agentEngineId,
+  agentForEngine,
+  agentPlace,
+  agentsOffered,
+  answersOn,
+  placeLabel,
+  placeRefusal,
+} from "./agent-engines";
+import { EngineMark } from "./EngineMark";
 import { engineModelOptions, providerModelOptions, withUnlistedModel, type ModelOption } from "./provider-model-options";
 import {
   alreadySettled,
@@ -77,11 +87,13 @@ import { unpaidProviders } from "./cloud-billing";
 import {
   configuredMode,
   ENGINE_CHOICE,
+  engineCapabilities,
   engineId,
   engineModelValue,
   engineRef,
   engineSwitch,
   firstEngine,
+  NATIVE,
   parseEngineModel,
 } from "./engines";
 import { EngineDiscoveryStrip } from "./EngineDiscoveryStrip";
@@ -108,7 +120,7 @@ import type { QuickEntryMessage } from "../quick-entry";
 import { FolderPicker } from "./FolderPicker";
 import { PlanDock } from "./PlanDock";
 import { currentPlan } from "./plan";
-import { Select } from "./Select";
+import { Select, type SelectOption } from "./Select";
 import {
   For,
   Match,
@@ -134,6 +146,8 @@ import { createFileDrop, droppedPath, pathText } from "./file-drop";
 import { atEmptyItem, listNewline } from "./list-continue";
 import type { FileContent } from "../shared";
 import { composing, isTextEntry } from "./text-entry";
+import { cardKeyboard } from "./card-keyboard";
+import { ElicitationDock } from "./ElicitationDock";
 import { selection as chatSelection } from "./sidebar-selection";
 import { Markdown } from "./Markdown";
 import { createReplySelection } from "./reply-selection";
@@ -433,10 +447,13 @@ export function Session() {
     thread()?.agent ??
     selectConversationAgent(state.agents, choice().agent ?? state.connection?.info.defaultAgent ?? undefined) ??
     "build";
+  const agentById = (id: string) => state.agents.find((agent) => agent.id === id);
+  /** Where agent `id` runs, when its file names an engine. */
+  const placeOf = (id: string) => agentPlace(agentById(id), state.engines, app.engineDiscovery.isOn);
   // A new chat on an engine works as the engine itself: of Pengby's agents
-  // only planning first carries over.
+  // only planning first carries over, and one of the engine's own.
   const selectedAgent = () =>
-    thread() || caps().customAgents || nativeAgent() === "plan" ? nativeAgent() : "build";
+    thread() || caps().customAgents || nativeAgent() === "plan" || placeOf(nativeAgent()) ? nativeAgent() : "build";
   const setChoice = (value: Choice) => {
     const id = draftProject();
     setChoices((items) => ({ ...items, [id]: { ...items[id], ...value } }));
@@ -447,13 +464,26 @@ export function Session() {
    * marked as just active). */
   function chooseAgent(id: string) {
     const same = id === selectedAgent();
-    if (same && thread()) return;
+    const chat = thread();
+    if (same && chat) return;
     void app.run(async () => {
-      if (!thread()) {
-        setChoice(same || engineHere() ? { agent: id } : { agent: id, provider: undefined, model: undefined });
+      const place = placeOf(id);
+      const refusal = placeRefusal(id, place);
+      if (refusal) throw new Error(refusal);
+      if (!chat) {
+        // Its engine comes with it, and the one chosen before is back once
+        // another agent is.
+        if (same) setChoice({ agent: id });
+        else if (place) setChoice({ agent: id, engineModel: undefined });
+        else setChoice(plainEngine() ? { agent: id } : { agent: id, provider: undefined, model: undefined });
         return;
       }
-      await app.api("updateThread", state.selected, { agent: id });
+      if (place && place.id !== engineId(chat)) {
+        set("handoff", { thread: chat.id, engine: place.id, agent: id });
+        return;
+      }
+      const own = place && agentById(id)?.model;
+      await app.api("updateThread", chat.id, { agent: id, ...(own ? { model: own } : {}) });
       await app.refresh();
     });
   }
@@ -464,7 +494,11 @@ export function Session() {
   let cycledTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(cycledTimer));
   function cycleAgent(step: 1 | -1) {
-    const available = agentChoices();
+    // Stepping never asks anything: an agent out of reach, or one that would
+    // hand the chat to another engine, is chosen from the list.
+    const available = agentChoices().filter(
+      (agent) => !placeRefusal(agent.id, placeOf(agent.id)) && (!thread() || answersOn(agent, engineHere())),
+    );
     if (available.length < 2) return;
     const index = available.findIndex((agent) => agent.id === selectedAgent());
     const next = available[(index + step + available.length) % available.length];
@@ -520,17 +554,16 @@ export function Session() {
     return selectModel({
       providers: state.providers,
       explicit: chat ? (engineId(chat) ? {} : chat) : choice(),
-      agentModel: state.agents.find((agent) => agent.id === nativeAgent())
-        ?.model,
+      agentModel: placeOf(nativeAgent()) ? undefined : agentById(nativeAgent())?.model,
       defaultProvider: state.connection?.info.defaultProvider,
       defaultModel: state.connection?.info.defaultModel,
       recent: state.modelRecents,
       unpaid: unpaidProviders(state.connection?.remote),
     });
   });
-  /** The external engine a new chat starts on: the one chosen for it, or,
-   * with nothing else to answer, the first one that can. */
-  const draftEngine = createMemo(() => {
+  /** The external engine a new chat starts on whatever its agent: the one
+   * chosen for it, or, with nothing else to answer, the first one that can. */
+  const plainEngine = createMemo(() => {
     if (state.selected) return undefined;
     const direct = app.enabledDirectEngines();
     const chosen = choice().engine;
@@ -541,6 +574,13 @@ export function Session() {
     if (state.catalogLoading || nativeModel()) return undefined;
     return firstEngine(direct);
   });
+  /** The external engine a new chat starts on. An agent with one of its own
+   * has that or none: `send` says what keeps it from running. */
+  const draftEngine = createMemo(() => {
+    if (state.selected) return undefined;
+    const place = placeOf(nativeAgent());
+    return place ? app.enabledDirectEngines().find((item) => item.id === place.id) : plainEngine();
+  });
   createEffect(() => set("draftEngine", draftEngine()?.id ?? ""));
   onCleanup(() => set("draftEngine", ""));
   /** The external engine the shown chat runs on, or the new one will. */
@@ -550,19 +590,36 @@ export function Session() {
   const caps = app.composerCapabilities;
   /** The model chosen for the new chat, on the engine it was chosen from. */
   const draftEngineModel = () => (choice().engine === engineHere() ? choice().engineModel : undefined);
+  /** The model its agent brings to an engine. */
+  const draftAgentModel = () => {
+    const agent = placeOf(selectedAgent()) && agentById(selectedAgent());
+    return agent && agent.model?.trim().toLowerCase() !== "inherit" ? agent.model : undefined;
+  };
   const selectedModel = createMemo(() =>
     engineHere()
-      ? { provider: engineHere(), model: (thread() ? thread()!.model : draftEngineModel()) || ENGINE_CHOICE }
+      ? { provider: engineHere(), model: (thread() ? thread()!.model : (draftEngineModel() ?? draftAgentModel())) || ENGINE_CHOICE }
       : nativeModel(),
   );
   /** The agents this chat can be given. An engine that is not told of
    * Pengby's still offers to plan first where it has a mode for that. */
   const agentChoices = () => {
-    const all = conversationAgents(state.agents);
-    if (caps().customAgents) return all;
-    return engine()?.modes?.some((mode) => mode.id === "plan")
-      ? all.filter((agent) => agent.id === "build" || agent.id === "plan")
-      : [];
+    const here = state.selected ? engine() : plainEngine();
+    const able = state.selected ? caps() : here ? engineCapabilities(here) : NATIVE;
+    if (able.customAgents) return agentsOffered(state.agents);
+    return agentsOffered(state.agents, here?.modes?.some((mode) => mode.id === "plan") ? ["build", "plan"] : []);
+  };
+  /** An agent as its picker shows it: with its engine, when it has one. */
+  const agentOption = (agent: T.AgentProfile): SelectOption => {
+    const place = placeOf(agent.id);
+    if (!place) return { value: agent.id, label: agent.id };
+    return {
+      value: agent.id,
+      label: agent.id,
+      hint: placeLabel(place),
+      hintIcon: () => <EngineMark name={place.name} size="sm" />,
+      triggerIcon: () => <EngineMark name={place.name} size="sm" />,
+      tag: thread() && !placeRefusal(agent.id, place) && place.id !== engineHere() ? t("Handoff") : undefined,
+    };
   };
   let providerSetup = "";
   createEffect(() => {
@@ -1422,6 +1479,8 @@ export function Session() {
         (target !== document.body && !conversation.contains(target)) ||
         target?.closest("dialog, [role='dialog']") ||
         document.querySelector("dialog[open]") ||
+        // On a button of an MCP server's form, a paste was meant for the form.
+        target?.closest(".elicitation :not(.elicitation)") ||
         isTextEntry(target) ||
         isTextEntry(document.activeElement)
       )
@@ -1965,13 +2024,25 @@ export function Session() {
         item.threadId === state.selected ||
         item.rootThreadId === state.selected,
     );
-  const pending = () =>
-    visiblePermissions().length + visibleQuestions().length > 0;
+  const visibleElicitations = () =>
+    state.elicitations.filter(
+      (item) =>
+        item.threadId === state.selected ||
+        item.rootThreadId === state.selected,
+    );
+  const waiting = () =>
+    visiblePermissions().length + visibleQuestions().length + visibleElicitations().length;
+  const pending = () => waiting() > 0;
+  // An MCP server's form with the keyboard in it keeps its place until it is
+  // answered or left: a card that slid in front of it would take what is
+  // typed, a password's rest included.
+  const [heldForm, setHeldForm] = createSignal("");
+  const formHeld = () => !!heldForm() && visibleElicitations()[0]?.id === heldForm();
   // One decision at a time, oldest first, the way the TUI asks. The record
   // stays the same object while its id is unchanged, so a refresh does not
   // rebuild the prompt under the reader.
   const currentPermission = createMemo(
-    () => visiblePermissions()[0],
+    () => (formHeld() ? undefined : visiblePermissions()[0]),
     undefined,
     { equals: (a, b) => a?.permissionId === b?.permissionId },
   );
@@ -1979,9 +2050,17 @@ export function Session() {
   // person) keeps its card; only the note follows.
   const currentReview = () => visiblePermissions()[0]?.review;
   const currentQuestion = createMemo(
-    () => (visiblePermissions().length ? undefined : visibleQuestions()[0]),
+    () => (visiblePermissions().length || formHeld() ? undefined : visibleQuestions()[0]),
     undefined,
     { equals: (a, b) => a?.questionId === b?.questionId },
+  );
+  const currentElicitation = createMemo(
+    () =>
+      formHeld() || !(visiblePermissions().length + visibleQuestions().length)
+        ? visibleElicitations()[0]
+        : undefined,
+    undefined,
+    { equals: (a, b) => a?.id === b?.id },
   );
   createEffect(
     on(
@@ -2063,6 +2142,10 @@ export function Session() {
     on(
       () => state.drafts[draftKey()],
       (value) => {
+        // The box is on its way to this chat with what it holds, which the
+        // draft the chat was made with is behind: it is taken over above.
+        // Either of the two may come first.
+        if (carriedTo?.to === owner()) return;
         if (typeof value === "string" && value !== draft()) setDraft(value);
       },
     ),
@@ -2356,6 +2439,11 @@ export function Session() {
       setSendAfterConnect({ owner: owner(), text: draft().trim(), delivery });
       return;
     }
+    // The agent the message goes to runs elsewhere, and not now: nothing else
+    // answers in its place.
+    const place = placeOf(selectedAgent());
+    const refusal = state.selected ? "" : placeRefusal(selectedAgent(), place);
+    if (refusal) throw new Error(refusal);
     const starts = draftEngine();
     if (starts && !caps().approvalModes.includes(app.approvalMode())) {
       // Said here rather than after a chat that cannot answer was made. The
@@ -2377,11 +2465,17 @@ export function Session() {
     voice.cancel();
     let connection = project()?.id;
     let createdOwner = "";
-    const options = engineHere()
+    // Its agent brings the model a new chat has there, unless one was picked.
+    const engineChoice = starts && place ? draftEngineModel() : selectedModel()!.model;
+    const options = starts && place && !choice().agent
+      ? // A default agent nobody chose: the server, which knows whose it is,
+        // says whether a chat may start with it.
+        {}
+      : engineHere()
       ? {
           agent: selectedAgent(),
           ...(starts ? { engine: engineRef(starts) } : {}),
-          ...(selectedModel()!.model === ENGINE_CHOICE ? {} : { model: selectedModel()!.model }),
+          ...(engineChoice && (engineChoice !== ENGINE_CHOICE || place) ? { model: engineChoice } : {}),
         }
       : {
           provider: choice().provider,
@@ -2428,7 +2522,7 @@ export function Session() {
       for (const item of context)
         if (
           item.kind === "agent" &&
-          !mentionAgents(state.agents).some((agent) => agent.id === item.name)
+          !mentionAgents(state.agents, app.enabledDelegateEngines()).some((agent) => agent.id === item.name)
         )
           throw Error(
             `Agent ${item.name} is no longer available for delegation. Remove it from context before sending.`,
@@ -2662,7 +2756,8 @@ export function Session() {
       await window.haarness.api(connection, "updateThread", [selected, key]);
       if (state.connection?.id === connection) await app.refresh();
     }
-    if (draftProject() === project) setChoice({ ...key, engine: "" });
+    if (draftProject() === project)
+      setChoice({ ...key, engine: "", ...(selected ? {} : { agent: agentForEngine(state.agents, selectedAgent(), "") }) });
     await app.rememberModel(key);
   }
   // Settings → Local models gives this chat one of its models.
@@ -2678,7 +2773,11 @@ export function Session() {
   async function engineModel(picked: { engine: string; model: string }) {
     const chat = thread();
     if (!state.selected) {
-      setChoice({ engine: picked.engine, engineModel: picked.model });
+      setChoice({
+        engine: picked.engine,
+        engineModel: picked.model,
+        agent: agentForEngine(state.agents, nativeAgent(), picked.engine),
+      });
       return;
     }
     const target = state.engines.find((item) => item.id === picked.engine);
@@ -3205,6 +3304,15 @@ export function Session() {
               <Show when={currentQuestion()} keyed>
                 {(question) => <Question question={question} />}
               </Show>
+              <Show when={currentElicitation()} keyed>
+                {(asked) => (
+                  <ElicitationDock
+                    asked={asked}
+                    queued={waiting()}
+                    onHold={(held) => setHeldForm((id) => (held ? asked.id : id === asked.id ? "" : id))}
+                  />
+                )}
+              </Show>
             </div>
           </Show>
           <span class="sr-only" role="status">
@@ -3358,7 +3466,7 @@ export function Session() {
                       ? pickedElements() > 1
                         ? t("Ask about the selected elements…")
                         : t("Ask about the selected element…")
-                      : currentQuestion()
+                      : currentQuestion() || currentElicitation()
                         ? // A question waits above: what is typed here is a
                           // message of its own, not the answer.
                           t("Answer the question above, or send a message…")
@@ -3657,16 +3765,15 @@ export function Session() {
                       <Select
                         class="pill-select agent-select"
                         disabled={controls.busy() || !state.agents.length}
-                        aria-label={engineHere() ? t("Mode") : t("Agent")}
+                        aria-label={
+                          engineHere() && !agentChoices().some((agent) => agentEngineId(agent)) ? t("Mode") : t("Agent")
+                        }
                         value={selectedAgent()}
                         onChange={(value) => chooseAgent(value)}
                         // Until the agents are read, the one a message would use.
                         options={
                           state.agents.length
-                            ? agentChoices().map((agent) => ({
-                                value: agent.id,
-                                label: agent.id,
-                              }))
+                            ? agentChoices().map(agentOption)
                             : [{ value: selectedAgent(), label: selectedAgent() }]
                         }
                       />
@@ -4630,32 +4737,35 @@ function Permission(props: {
       <Show
         when={!explicit()}
         fallback={
-          // Computer use is the one request only a person answers that Auto's reviewer may leave to them.
-          <Show when={!computer()} fallback={<ReviewNote review={props.review} />}>
-            <ul class="prompt-subject chrome-approval">
-              <For each={chromeApprovalLines(props.permission.patterns ?? [])}>
-                {(line) => (
-                  <li>
-                    {splitAround(
-                      chromeRequestText(line.category),
-                      () => <bdi><ApprovalText text={line.origin} /></bdi>,
-                      "{origin}",
-                    )}
-                  </li>
-                )}
-              </For>
-              <For each={otherPatterns()}>
-                {(pattern) => (
-                  <li>
-                    <code><ApprovalText text={pattern} /></code>
-                  </li>
-                )}
-              </For>
-            </ul>
-            <Show when={explicitDetail()}>
-              <pre class="prompt-subject prompt-detail"><ApprovalText text={explicitDetail()} /></pre>
+          <>
+            <Show when={!computer()}>
+              <ul class="prompt-subject chrome-approval">
+                <For each={chromeApprovalLines(props.permission.patterns ?? [])}>
+                  {(line) => (
+                    <li>
+                      {splitAround(
+                        chromeRequestText(line.category),
+                        () => <bdi><ApprovalText text={line.origin} /></bdi>,
+                        "{origin}",
+                      )}
+                    </li>
+                  )}
+                </For>
+                <For each={otherPatterns()}>
+                  {(pattern) => (
+                    <li>
+                      <code><ApprovalText text={pattern} /></code>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={explicitDetail()}>
+                <pre class="prompt-subject prompt-detail"><ApprovalText text={explicitDetail()} /></pre>
+              </Show>
             </Show>
-          </Show>
+            {/* Auto's reviewer may leave a site in Chrome or computer use to the person. */}
+            <ReviewNote review={props.review} />
+          </>
         }
       >
         <Show
@@ -4684,6 +4794,9 @@ function Permission(props: {
         <Show when={delegation()}>
           {(work) => (
             <p class="approval-review">
+              <Show when={words(work().agent)}>
+                {(agent) => <><bdi class="approval-agent">{agent()}</bdi>{" · "}</>}
+              </Show>
               {t("Goes to {engine}.", { engine: words(work().engineName) || words(work().engine) })}{" "}
               <bdi>{words(work().sandbox)}</bdi>
             </p>
@@ -5046,72 +5159,6 @@ function chromeRequestText(category: ChromeField) {
 }
 /** How long a card answered elsewhere says so before it goes. */
 const SETTLED_NOTE_MS = 1500;
-/**
- * The keyboard around a card docked above the message box. A card never
- * takes the keyboard from where it is: the message box stays in view under
- * it, so what is typed there stays the next message, and Shift+Tab or the
- * pointer reaches the card's answers. Only when nothing has the keyboard, or
- * in an agent's chat, which has no message box, the card itself takes it
- * (never one of its answers), so Tab reaches them and no key answers by
- * itself. Answered with the keyboard inside it, a card gives the keyboard
- * back to the message box, or to the transcript in an agent's chat.
- */
-function cardKeyboard(dock: () => HTMLElement | undefined) {
-  let holding = false;
-  onMount(() => {
-    const element = dock();
-    if (!element) return;
-    const active = document.activeElement;
-    const idle = !active || active === document.body;
-    const agentChat =
-      !document.querySelector("[data-composer-input]") &&
-      !!active?.closest(".conversation") &&
-      !isTextEntry(active);
-    if (idle || agentChat) element.focus({ preventScroll: true });
-  });
-  onCleanup(() => {
-    if (!holding) return;
-    queueMicrotask(() => {
-      const active = document.activeElement;
-      // The next card took it, or the person put it somewhere.
-      if (active && active !== document.body && active.isConnected) return;
-      const box = document.querySelector<HTMLTextAreaElement>("[data-composer-input]");
-      (box && !box.disabled ? box : document.querySelector<HTMLElement>(".transcript"))?.focus({
-        preventScroll: true,
-      });
-    });
-  });
-  return (element: HTMLElement) => {
-    // The card itself binds no key; what is typed on it goes to the message
-    // box, where it was meant.
-    element.addEventListener("keydown", (event) => {
-      const box = document.querySelector<HTMLTextAreaElement>("[data-composer-input]");
-      if (
-        event.target !== element ||
-        event.key.length !== 1 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.isComposing ||
-        !box ||
-        box.disabled
-      )
-        return;
-      event.preventDefault();
-      box.focus({ preventScroll: true });
-      if (!document.execCommand("insertText", false, event.key)) {
-        box.setRangeText(event.key, box.selectionStart, box.selectionEnd, "end");
-        box.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-    });
-    element.addEventListener("focusin", () => (holding = true));
-    element.addEventListener("focusout", (event) => {
-      // Focus lost with its button (answered, disabled) is still held here.
-      const next = event.relatedTarget;
-      if (next instanceof Node && !element.contains(next)) holding = false;
-    });
-  };
-}
 
 /** Why Auto's reviewer left a request to the person, as one quiet line; nothing when it did not. */
 function ReviewNote(props: { review?: T.PermissionReview | null }) {

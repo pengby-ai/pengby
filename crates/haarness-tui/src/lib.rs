@@ -9,6 +9,7 @@ mod config;
 mod connect;
 mod diff;
 mod diffview;
+mod elicitation;
 mod engines;
 mod escapes;
 mod file_search;
@@ -455,6 +456,49 @@ pub async fn run_with_thread_and_resolver_fork_switching(
     .await
 }
 
+/// Puts the model the first chat starts with into `request`; whether nobody
+/// but this UI chose it.
+fn choose_first_model(
+    request: &mut CreateThreadRequest,
+    providers: &[haarness_protocol::ProviderInfo],
+    info: Option<&haarness_protocol::ServerInfo>,
+    recents: &[String],
+) -> bool {
+    let mut provider_overridden = false;
+    if let Ok(provider) = haarness_protocol::brand::env("PENGBY_DEFAULT_PROVIDER") {
+        request.provider = Some(provider);
+        provider_overridden = true;
+    }
+    if let Ok(model) = haarness_protocol::brand::env("PENGBY_DEFAULT_MODEL") {
+        request.model = Some(model);
+    } else if provider_overridden {
+        if let Some(model) = providers
+            .iter()
+            .find(|provider| Some(&provider.id) == request.provider.as_ref())
+            .and_then(|provider| provider.models.first())
+        {
+            request.model = Some(model.id.clone());
+        }
+    } else if let Some(configured) =
+        info.and_then(|info| Some((info.default_provider.clone()?, info.default_model.clone()?)))
+    {
+        // A configured model its provider has since retired gives way,
+        // quietly, to one it lists.
+        let chosen = listed_default_model(providers, configured.clone(), recents);
+        let changed = chosen != configured;
+        request.provider = Some(chosen.0);
+        request.model = Some(chosen.1);
+        return changed;
+    } else {
+        if let Some((provider, model)) = default_connected_model(providers) {
+            request.provider = Some(provider);
+            request.model = Some(model);
+        }
+        return true;
+    }
+    false
+}
+
 async fn run_with_client(
     client: ApiClient,
     initial_thread: Option<uuid::Uuid>,
@@ -475,6 +519,8 @@ async fn run_with_client(
             Err(_) => (Vec::new(), true),
         };
     let mut chose_model = false;
+    // Why the default agent's own engine did not open the first chat.
+    let mut refused = None;
     let mut threads = client.threads().await?;
     let saved = config::load_state();
     let saved_thread = saved
@@ -498,39 +544,39 @@ async fn run_with_client(
                 .and_then(|info| info.default_agent.clone()),
             ..Default::default()
         };
-        let mut provider_overridden = false;
-        if let Ok(provider) = haarness_protocol::brand::env("PENGBY_DEFAULT_PROVIDER") {
-            request.provider = Some(provider);
-            provider_overridden = true;
-        }
-        if let Ok(model) = haarness_protocol::brand::env("PENGBY_DEFAULT_MODEL") {
-            request.model = Some(model);
-        } else if provider_overridden {
-            if let Some(model) = providers
+        // A default agent of another engine brings that engine and its model,
+        // so the server is told nothing else. Where it cannot open that chat,
+        // one of Pengby's own opens and says why.
+        let elsewhere = match &request.agent {
+            Some(agent) => client
+                .agents()
+                .await
+                .unwrap_or_default()
                 .iter()
-                .find(|provider| Some(&provider.id) == request.provider.as_ref())
-                .and_then(|provider| provider.models.first())
-            {
-                request.model = Some(model.id.clone());
+                .any(|profile| profile.id == *agent && profile.external_engine().is_some()),
+            None => false,
+        };
+        let mut placed = None;
+        if elsewhere {
+            match client.create_thread(CreateThreadRequest::default()).await {
+                Ok(thread) => placed = Some(thread),
+                Err(error) => {
+                    refused = Some(error.to_string());
+                    request.agent = Some("build".into());
+                }
             }
-        } else if let Some(configured) = initial_info
-            .as_ref()
-            .and_then(|info| Some((info.default_provider.clone()?, info.default_model.clone()?)))
-        {
-            // A configured model its provider has since retired gives way,
-            // quietly, to one it lists.
-            let chosen = listed_default_model(&providers, configured.clone(), &saved.model_recents);
-            chose_model = chosen != configured;
-            request.provider = Some(chosen.0);
-            request.model = Some(chosen.1);
-        } else if let Some((provider, model)) = default_connected_model(&providers) {
-            request.provider = Some(provider);
-            request.model = Some(model);
-            chose_model = true;
-        } else {
-            chose_model = true;
         }
-        let thread = client.create_thread(request).await?;
+        let thread = if let Some(thread) = placed {
+            thread
+        } else {
+            chose_model = choose_first_model(
+                &mut request,
+                &providers,
+                initial_info.as_ref(),
+                &saved.model_recents,
+            );
+            client.create_thread(request).await?
+        };
         threads.push(thread.clone());
         thread
     };
@@ -570,6 +616,9 @@ async fn run_with_client(
     if models_loading {
         app.notice = "Loading models…".into();
     }
+    if let Some(reason) = refused {
+        app.notice = reason;
+    }
     app.yolo = client.auto_approves();
     app.input_queue = client.input_queue(app.thread.id).await.unwrap_or_default();
     // Engine answers come off the loop from the start: the server may look
@@ -593,6 +642,9 @@ async fn run_with_client(
     }
     if let Ok(questions) = client.pending_questions().await {
         app.hydrate_questions(questions);
+    }
+    if let Ok(asked) = client.pending_elicitations().await {
+        app.hydrate_elicitations(asked);
     }
     app.viewport_offset = restored_scroll;
     if let Some(view) = restored_view {
@@ -677,6 +729,7 @@ async fn run_with_client(
         app.permission_focus = app.composer.is_empty();
         app.update_permission_notice();
     }
+    app.offer_elicitation_keys();
     let statusline_config = config::load_statusline();
     let (saved_theme, saved_variant) = config::load_theme_selection();
     app.theme_selected = saved_theme.is_some() || saved_variant.is_some();
@@ -903,6 +956,7 @@ async fn run_with_client(
             }
             settle_armed = due;
         }
+        input.form = app.elicitation_owns_keys();
         tokio::select! {
             // Events let go by the `@` list come first, in order.
             (terminal, replayed) = async {
@@ -1045,6 +1099,9 @@ async fn run_with_client(
                                     | crate::state::Overlay::CommandOutput
                             )
                         {
+                            continue;
+                        }
+                        if app.paste_into_elicitation(&text) {
                             continue;
                         }
                         // Bracketed paste and terminal file drops bypass the
@@ -1190,6 +1247,10 @@ async fn run_with_client(
                         app.hydrate_questions(
                             client.pending_questions().await.unwrap_or_default(),
                         );
+                        // Unread, what is half filled in stays as it is.
+                        if let Ok(asked) = client.pending_elicitations().await {
+                            app.hydrate_elicitations(asked);
+                        }
                         let _ = app.refresh_threads(&client).await;
                         app.refresh_engines(&client).await;
                         hydrate_goal_snapshot(&mut app, &client).await;
@@ -1197,7 +1258,9 @@ async fn run_with_client(
                         // Only an empty composer gives up the keyboard to a
                         // prompt, as when it arrives live.
                         app.permission_focus = !app.pending_permissions.is_empty()
+                            && !app.elicitation_owns_keys()
                             && (app.permission_focus || app.composer.is_empty());
+                        app.offer_elicitation_keys();
                         app.reveal_goal_completion();
                         app.preview.clear();
                         app.reasoning_preview.clear();

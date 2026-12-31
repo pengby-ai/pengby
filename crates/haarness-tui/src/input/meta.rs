@@ -77,6 +77,10 @@ pub(crate) struct TerminalInput<S = EventStream> {
     /// Whether the terminal hands a paste over as the keys that would type
     /// it, as the Windows console does.
     pastes_as_keys: bool,
+    /// The keyboard is in a form: a Tab or a last Enter in a paste handed over
+    /// as keys belongs to the paste too, since as a key it would go on to the
+    /// next field, or to Submit.
+    pub(crate) form: bool,
     /// How many events at the front of `ready` were found to be no paste.
     typed: usize,
     /// When the last key that writes text was read, of those handed out.
@@ -116,6 +120,7 @@ impl TerminalInput {
     pub(crate) fn new() -> Self {
         Self {
             pastes_as_keys: cfg!(windows),
+            form: false,
             ..Self::reading(EventStream::new())
         }
     }
@@ -131,6 +136,7 @@ impl<S: Source> TerminalInput<S> {
             reads: 0,
             quiet_at: Instant::now(),
             pastes_as_keys: false,
+            form: false,
             typed: 0,
             wrote_at: None,
         }
@@ -284,7 +290,7 @@ impl<S: Source> TerminalInput<S> {
             }
         }
         let events = run.events;
-        let Some(text) = run.paste() else {
+        let Some(text) = run.paste(self.form) else {
             // Looked at once: they are handed out as the keys they are.
             self.typed = events;
             return None;
@@ -734,6 +740,24 @@ mod tests {
         input.pastes_as_keys = false;
         write(&written, "a\nb");
         assert_eq!(prompt(&mut input).await, "a⏎b");
+    }
+
+    /// In a form, a pasted row of a spreadsheet stays in the field it was
+    /// pasted into, its last line end included, while a person's own Tab and
+    /// Enter still go on.
+    #[tokio::test]
+    async fn a_paste_into_a_form_leaves_no_field() {
+        let (written, mut input) = console();
+        input.form = true;
+        write(&written, "octo\thello\n");
+        assert_eq!(prompt(&mut input).await, "«octo\thello\n»");
+        write(&written, "\t");
+        assert_eq!(prompt(&mut input).await, "⇥");
+        write(&written, "octo");
+        assert_eq!(prompt(&mut input).await, "octo");
+        input.form = false;
+        write(&written, "octo\t");
+        assert_eq!(prompt(&mut input).await, "octo⇥");
     }
 
     #[tokio::test]

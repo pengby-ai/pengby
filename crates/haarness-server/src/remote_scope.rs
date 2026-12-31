@@ -179,8 +179,8 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
     }
     let permitted = match parts.as_slice() {
         [
-            "threads" | "permissions" | "questions" | "info" | "events" | "providers" | "agents"
-            | "commands" | "plugins" | "tools",
+            "threads" | "permissions" | "questions" | "elicitations" | "info" | "events"
+            | "providers" | "agents" | "commands" | "plugins" | "tools",
         ]
         | ["turns" | "commands", "active"]
         | ["skills" | "mcp", ..] => get,
@@ -211,6 +211,11 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
             .pending_questions()
             .iter()
             .any(|q| q.question_id == *id && allowed.contains(&q.thread_id)),
+        ["elicitations", id] => state
+            .runtime
+            .pending_elicitations()
+            .iter()
+            .any(|asked| asked.id == *id && allowed.contains(&asked.thread_id)),
         ["files" | "vcs", ..] => true,
         _ => false,
     };
@@ -225,6 +230,7 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
             "/threads"
                 | "/permissions"
                 | "/questions"
+                | "/elicitations"
                 | "/turns/active"
                 | "/commands/active"
                 | "/info"

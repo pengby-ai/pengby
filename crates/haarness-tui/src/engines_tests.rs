@@ -300,7 +300,8 @@ async fn an_engines_request_names_who_asks_marks_hidden_characters_and_sends_its
         ..fixture_thread()
     };
     app.threads.push(child.clone());
-    // `--yolo` leaves what the engine leaves to a person in every mode.
+    // A server that does not say whether Yolo answers keeps what the engine
+    // leaves to a person with one.
     app.yolo = true;
     app.reduce(engine_request(child.id, app.thread.id), &client)
         .await
@@ -337,6 +338,30 @@ async fn an_engines_request_names_who_asks_marks_hidden_characters_and_sends_its
         [json!({"decision":"once","feedback":null,"optionId":"yes-1"})]
     );
     assert!(app.pending_permissions.is_empty());
+}
+
+/// `--yolo` answers an engine once where the server says so, also what the
+/// engine itself leaves to a person.
+#[tokio::test]
+async fn yolo_answers_an_engines_request_where_the_server_says_so() {
+    let (client, asked) = serving(|line, _| {
+        line.starts_with("POST /v1/permissions/ask-1")
+            .then(|| json!({}))
+    })
+    .await;
+    for answers in [false, true] {
+        let mut app = native_app();
+        app.yolo = true;
+        let mut event = engine_request(app.thread.id, app.thread.id);
+        event.payload["yoloAnswers"] = json!(answers);
+        app.reduce(event, &client).await.unwrap();
+        assert_eq!(app.pending_permissions.is_empty(), answers);
+        assert_eq!(asked.lock().unwrap().len(), usize::from(answers));
+    }
+    let line = asked.lock().unwrap()[0].0.clone();
+    let body = &asked_for(&asked, &line)[0];
+    assert_eq!(body["decision"], "once");
+    assert!(body["optionId"].is_null(), "{body}");
 }
 
 #[tokio::test]
@@ -382,6 +407,21 @@ async fn an_at_sign_offers_the_engines_that_take_work_and_writes_their_name() {
     press(&mut app, &client, KeyCode::Enter).await;
     assert_eq!(app.composer.text(), "@birch ");
     assert!(app.attachments.is_empty());
+
+    // What starts with the word typed is meant before what only holds it.
+    let mut app = native_app();
+    let mut codex = engine("codex", "Codex");
+    codex.aliases = vec!["openai codex".into()];
+    app.engines.list = vec![engine("claude-code", "Claude Code"), codex];
+    type_in(&mut app, "@cod");
+    crate::input::refresh_mentions(&mut app, &client);
+    crate::file_search::answered(&mut app, &client).await;
+    assert_eq!(
+        app.mention_suggestions,
+        ["engine://codex", "engine://claude-code"]
+    );
+    press(&mut app, &client, KeyCode::Enter).await;
+    assert_eq!(app.composer.text(), "@codex ");
 
     // Planning reads only, and an engine's chat has no one to hand on to.
     let plan = app
@@ -804,10 +844,7 @@ async fn a_message_to_an_engine_that_cannot_be_steered_waits_its_turn() {
 
     app.active_turn = Some(TurnId::new());
     let working = screen(&app, (100, 24));
-    assert!(
-        working.contains("Enter queues until this work is done"),
-        "{working}"
-    );
+    assert!(working.contains("  Enter queues "), "{working}");
     type_in(&mut app, "and then the tests");
     let typed = screen(&app, (100, 24));
     assert!(row_with(&typed, " Queue ").contains('━'), "{typed}");
@@ -1151,4 +1188,259 @@ fn a_model_an_engine_only_calls_its_default_goes_by_the_engine_alone() {
     app.engines.list[0].models[0].id = "default".into();
     app.engines.list[0].models[0].name = "Default (the usual)".into();
     assert_eq!(app.engine_model_name(), None);
+}
+
+// ------------------------------------------------ agents that name an engine
+
+/// An app that knows `reviewer`, which runs on Birch Agent, and agents whose
+/// engines are off, not on this computer, and not on this server.
+fn agents_app() -> App {
+    let mut app = native_app();
+    app.engines.list.push(EngineInfo {
+        enabled: false,
+        ..engine("dogwood", "Dogwood")
+    });
+    // One that is not installed is off as well.
+    app.engines.list.push(EngineInfo {
+        available: false,
+        enabled: false,
+        ..engine("elm", "Elm")
+    });
+    for (id, engine) in [
+        ("reviewer", "birch"),
+        ("sleeper", "dogwood"),
+        ("missing", "elm"),
+        ("lost", "fir"),
+    ] {
+        app.agents.push(haarness_protocol::AgentProfile {
+            id: id.into(),
+            name: id.into(),
+            description: format!("The {id}"),
+            hidden: false,
+            max_subagents: 4,
+            mode: Some("all".into()),
+            model: None,
+            engine: Some(engine.into()),
+        });
+    }
+    app
+}
+
+#[tokio::test]
+async fn agents_are_listed_with_the_engine_they_run_on() {
+    let client = offline_client();
+    let mut app = agents_app();
+    app.open_overlay(Overlay::Agents);
+    let drawn = screen(&app, (110, 40));
+    for (agent, engine) in [
+        ("reviewer", "Birch Agent · The reviewer"),
+        ("sleeper", "Dogwood (off)"),
+        ("missing", "Elm (not found)"),
+        ("lost", "fir (not available)"),
+    ] {
+        let row = row_with(&drawn, agent);
+        assert!(row.contains(engine), "{row}");
+    }
+    app.close_overlay();
+
+    // `@` offers only those whose engine takes work now.
+    type_in(&mut app, "@e");
+    crate::input::refresh_mentions(&mut app, &client);
+    crate::file_search::answered(&mut app, &client).await;
+    let offered = |app: &App, id: &str| app.mention_suggestions.contains(&format!("agent://{id}"));
+    assert!(offered(&app, "reviewer"), "{:?}", app.mention_suggestions);
+    for id in ["sleeper", "missing", "lost"] {
+        assert!(!offered(&app, id), "{id}: {:?}", app.mention_suggestions);
+    }
+    let drawn = screen(&app, (110, 40));
+    assert!(
+        row_with(&drawn, "@reviewer").contains("Delegate to agent · Birch Agent"),
+        "{drawn}"
+    );
+}
+
+#[tokio::test]
+async fn an_engines_agent_starts_an_empty_chat_over_on_its_engine() {
+    let mut app = agents_app();
+    let bound = Thread {
+        engine: Some(Box::new(on(&app.engines.list[0]))),
+        provider: "birch".into(),
+        model: "large".into(),
+        agent: "reviewer".into(),
+        ..fixture_thread()
+    };
+    let answer = serde_json::to_value(&bound).unwrap();
+    let threads = json!([bound]);
+    let (client, asked) = serving(move |line, _| match line {
+        "POST /v1/threads" => Some(answer.clone()),
+        "GET /v1/threads" => Some(threads.clone()),
+        _ => None,
+    })
+    .await;
+    app.thread.title = haarness_protocol::UNTITLED_CHAT_TITLE.into();
+    app.set_agent("reviewer", &client).await.unwrap();
+    let sent = asked_for(&asked, "POST /v1/threads");
+    assert_eq!(sent.len(), 1, "{:?}", asked.lock().unwrap());
+    assert_eq!(sent[0]["agent"], "reviewer");
+    assert_eq!(sent[0]["engine"]["instanceId"], "birch");
+    // Its model is the agent's own to bring.
+    assert!(sent[0]["model"].is_null() && sent[0]["provider"].is_null());
+    assert_eq!(app.thread.id, bound.id);
+    assert_eq!(app.agent(), "reviewer");
+}
+
+#[tokio::test]
+async fn an_engines_agent_takes_over_a_chat_only_once_the_person_says_how() {
+    let mut app = agents_app();
+    say(&mut app, "Start here");
+    let moved = Thread {
+        engine: Some(Box::new(on(&app.engines.list[0]))),
+        provider: "birch".into(),
+        model: "large".into(),
+        agent: "reviewer".into(),
+        ..app.thread.clone()
+    };
+    let before = app.thread.id;
+    let answer = json!({"thread": moved});
+    let threads = json!([moved]);
+    let (client, asked) = serving(move |line, _| {
+        if line == format!("POST /v1/threads/{before}/handoff") {
+            Some(answer.clone())
+        } else {
+            (line == "GET /v1/threads").then(|| threads.clone())
+        }
+    })
+    .await;
+    // Tab goes round the agents that answer here, and asks nothing.
+    for _ in 0..app.agents.len() {
+        app.cycle_agent();
+        assert!(app.agent_engine(app.agent()).is_none(), "{}", app.agent());
+    }
+    app.set_agent("reviewer", &client).await.unwrap();
+    assert!(asked.lock().unwrap().is_empty(), "nothing moves unasked");
+    assert!(screen(&app, (100, 30)).contains("Switch to Birch Agent"));
+    app.selection = 0;
+    press(&mut app, &client, KeyCode::Enter).await;
+    let sent = asked_for(&asked, &format!("POST /v1/threads/{before}/handoff"));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["targetAgent"], "reviewer");
+    assert_eq!(sent[0]["targetEngine"]["instanceId"], "birch");
+    assert!(sent[0]["targetModel"].is_null());
+    assert_eq!(app.agent(), "reviewer");
+}
+
+#[tokio::test]
+async fn an_agent_whose_engine_cannot_run_says_why_and_changes_nothing() {
+    let (client, asked) = serving(|_, _| None).await;
+    let mut app = agents_app();
+    app.engines.list[1].direct_enabled = false;
+    app.agents.push(haarness_protocol::AgentProfile {
+        id: "helper".into(),
+        engine: Some("cedar".into()),
+        ..app.agents.last().unwrap().clone()
+    });
+    let agent = app.agent().to_owned();
+    for (id, words) in [
+        (
+            "sleeper",
+            "Agent \"sleeper\" runs on Dogwood, which is switched off. Turn it on in /engines.",
+        ),
+        (
+            "missing",
+            "Agent \"missing\" runs on Elm, which was not found on this computer.",
+        ),
+        (
+            "lost",
+            "Agent \"lost\" runs on fir, which is not available on this server.",
+        ),
+        (
+            "helper",
+            "Agent \"helper\" runs on Cedar, which is not set to run chats. Allow that in /engines.",
+        ),
+    ] {
+        app.set_agent(id, &client).await.unwrap();
+        assert_eq!(app.notice, words);
+        assert_eq!(app.agent(), agent);
+    }
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn work_an_engines_agent_has_names_the_agent_and_its_engine() {
+    let mut app = agents_app();
+    delegated(&mut app, "running");
+    let Some(ItemData::ToolCall {
+        name, arguments, ..
+    }) = app.items.last_mut().map(|item| &mut item.data)
+    else {
+        panic!("the last item is the call");
+    };
+    *name = "task".into();
+    *arguments = json!({
+        "subagent_type":"reviewer","prompt":"Mend it","description":"Mend the date reader",
+    });
+    let drawn = screen(&app, (110, 24));
+    assert!(drawn.contains("reviewer · Birch Agent"), "{drawn}");
+    // Like any agent's task, it is titled by its prompt.
+    assert!(row_with(&drawn, "task Mend it").len() > 10, "{drawn}");
+}
+
+#[tokio::test]
+async fn a_request_to_hand_an_agent_work_says_who_gets_it_and_what_it_is_told() {
+    let client = offline_client();
+    let mut app = agents_app();
+    say(&mut app, "Have @reviewer mend it");
+    let request = |app: &App, detail: Value| {
+        fixture_event(
+            "permission.requested",
+            app.thread.id,
+            app.thread.id,
+            json!({
+                "permissionId": "ask-1",
+                "operation": "delegate_harness:birch",
+                "permission": "delegate_harness",
+                "patterns": ["birch"],
+                "alwaysPatterns": ["birch"],
+                "detail": detail,
+            }),
+        )
+    };
+    let named = request(
+        &app,
+        json!({
+            "agent": "reviewer", "engine": "birch", "engineName": "Birch\u{202e} Agent",
+            "prompt": "Mend the date reader", "sandbox": "asks first", "folder": "/orchard",
+        }),
+    );
+    app.reduce(named, &client).await.unwrap();
+    let drawn = screen(&app, (110, 40));
+    for words in [
+        "Hand work to an external engine",
+        "reviewer · Birch[U+202E RLO] Agent · /orchard",
+        "asks first",
+        "Mend the date reader",
+    ] {
+        assert!(drawn.contains(words), "{words:?} is not in\n{drawn}");
+    }
+
+    // An engine that works as itself is asked about with the same detail.
+    let mut app = agents_app();
+    let unnamed = request(
+        &app,
+        json!({
+            "engine": "birch", "engineName": "Birch Agent",
+            "prompt": "Mend the date reader", "sandbox": "asks first", "folder": "/orchard",
+        }),
+    );
+    app.reduce(unnamed, &client).await.unwrap();
+    let drawn = screen(&app, (110, 40));
+    for expected in [
+        "Hand work to an external engine",
+        "Birch Agent · /orchard",
+        "asks first",
+        "Mend the date reader",
+    ] {
+        assert!(drawn.contains(expected), "{expected}\n{drawn}");
+    }
+    assert!(!drawn.contains("reviewer · "), "{drawn}");
 }

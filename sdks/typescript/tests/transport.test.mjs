@@ -290,17 +290,20 @@ test("a silence limit that fires late, behind a blocked event loop, gives the st
 test("a terminal socket's ping says whether its server still answers, and closes one that does not", async () => {
   const { WebSocketServer } = await import("ws");
   for (const autoPong of [true, false]) {
-    const server = new WebSocketServer({ port: 0, autoPong });
+    // The address the client dials: on every interface, another program's
+    // server on this one address and port would answer in its place.
+    const server = new WebSocketServer({ host: "127.0.0.1", port: 0, autoPong });
     await new Promise((resolve) => server.once("listening", resolve));
     server.on("connection", (socket) => socket.send(JSON.stringify({ type: "cursor", start: 0, end: 0, truncated: false })));
     const client = new Pengby({ baseUrl: `http://127.0.0.1:${server.address().port}` });
-    const pty = await client.connectPty("fixture");
-    let cursor;
-    const arrived = new Promise((resolve) => (cursor = resolve));
-    const reading = (async () => {
-      for await (const _message of pty) cursor();
-    })();
+    let pty;
     try {
+      pty = await client.connectPty("fixture");
+      let cursor;
+      const arrived = new Promise((resolve) => (cursor = resolve));
+      const reading = (async () => {
+        for await (const _message of pty) cursor();
+      })();
       // Pinged once its replay is sent, as Desktop pings a terminal.
       await arrived;
       const started = Date.now();
@@ -312,7 +315,7 @@ test("a terminal socket's ping says whether its server still answers, and closes
       // A socket that missed its answer ends, so its reader connects again.
       await reading;
     } finally {
-      pty.close();
+      pty?.close();
       client.close();
       for (const socket of server.clients) socket.terminate();
       await new Promise((resolve) => server.close(resolve));
@@ -349,11 +352,19 @@ test("a terminal ping counts anything the server sends, fails a socket gone mid-
   const { WebSocketServer } = await import("ws");
   const cursor = JSON.stringify({ type: "cursor", start: 0, end: 0, truncated: false });
   const open = async (onConnection) => {
-    const server = new WebSocketServer({ port: 0, autoPong: false });
+    const server = new WebSocketServer({ host: "127.0.0.1", port: 0, autoPong: false });
     await new Promise((resolve) => server.once("listening", resolve));
     server.on("connection", onConnection);
     const client = new Pengby({ baseUrl: `http://127.0.0.1:${server.address().port}` });
-    const pty = await client.connectPty("fixture");
+    const stop = async () => {
+      client.close();
+      for (const socket of server.clients) socket.terminate();
+      await new Promise((resolve) => server.close(resolve));
+    };
+    const pty = await client.connectPty("fixture").catch(async (error) => {
+      await stop();
+      throw error;
+    });
     const reading = (async () => {
       for await (const _message of pty);
     })();
@@ -362,9 +373,7 @@ test("a terminal ping counts anything the server sends, fails a socket gone mid-
       async close() {
         pty.close();
         await reading;
-        client.close();
-        for (const socket of server.clients) socket.terminate();
-        await new Promise((resolve) => server.close(resolve));
+        await stop();
       },
     };
   };

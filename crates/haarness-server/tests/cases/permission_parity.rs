@@ -1511,10 +1511,32 @@ async fn parity_a_read_of_where_sign_ins_are_kept_asks_a_person_even_in_yolo() {
         "!tool write {}",
         json!({ "path": store.display().to_string(), "content": "{}" })
     );
-    for script in [&read, &cat, &write] {
+    // A line too deep to read whole, by the name in its text.
+    let unread = format!(
+        "!tool bash {}",
+        json!({ "command": format!("{}cat '{}'", "nice ".repeat(17), store.display()) })
+    );
+    for script in [&read, &cat, &write, &unread] {
         let turn = send(&runtime, &thread, script).await;
         let asked = pending(&runtime).await;
         assert_eq!(asked.allow_always, Some(false), "{script}");
+        // Nor does any `--yolo` client or turning Yolo on again.
+        assert_eq!(asked.yolo_answers, Some(false), "{script}");
+        for mode in [
+            haarness_protocol::ApprovalModeSetting::Review,
+            haarness_protocol::ApprovalModeSetting::Yolo,
+        ] {
+            let request = haarness_protocol::SetApprovalModeRequest {
+                mode,
+                revision: None,
+            };
+            runtime.set_approval_mode(thread.id, request).await.unwrap();
+        }
+        assert_eq!(
+            runtime.pending_permissions()[0].permission_id,
+            asked.permission_id,
+            "{script}"
+        );
         answer(&runtime, &asked.permission_id, Reply::Reject).await;
         assert_eq!(
             wait_done(&runtime, &turn).await.status,

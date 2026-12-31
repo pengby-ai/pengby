@@ -1,30 +1,80 @@
 # Other coding agents as engines
 
-Pengby can run a chat on another vendor's coding agent that is installed on this computer, or
-hand a piece of work to one and carry on. The agent keeps its own sign-in, models and tools;
-Pengby keeps the chat: its history, its queue, its approvals and its undo. No API key of
-Pengby's is needed for a chat on an engine.
-
-Pengby knows Claude Code, Codex, Antigravity, OpenCode, GitHub Copilot, Cursor Agent, Gemini CLI,
-Kiro, Pi, Muse Code, fx, Hermes Agent and Grok Build. Any other program that speaks the
-[Agent Client Protocol](https://agentclientprotocol.com) can be added.
-
-## Turning one on
-
-Pengby looks for engines by itself and starts none of them until you turn it on.
+Already use Claude Code, Codex or Antigravity? Pengby can run a chat on it, or hand it a piece of
+work and carry on. The agent keeps its own sign-in, models and tools, and its turns count against
+whatever it is signed in with: your Claude, ChatGPT or Google plan, or its own API key. Pengby keeps
+the chat: its history, its queue, its approvals and its undo. A chat on an engine needs no provider
+or API key in Pengby.
 
 ```sh
-pengby engines list                   # what is there, and what is on
-pengby engines enable codex
-pengby engines login codex            # the engine's own sign-in, in this terminal
-pengby engines probe codex            # version, sign-in, models, limits
-pengby --engine codex                 # a chat on it
+pengby engines list                                   # what is on this computer, and what is on
+pengby --engine claude                                # a new chat on Claude Code
 pengby run --engine codex "Why does the parser reject tabs?"
-pengby engines add claude-work --driver claude-code --config-dir ~/.claude-work
-pengby engines add mine --command my-agent --arg acp
-pengby engines registry               # engines of the public ACP registry
-pengby engines install <id>           # starts off, like any other
 ```
+
+There are three ways to use one:
+
+- **For a whole chat.** Pick it in the model picker (Desktop's composer, `/models` in the terminal)
+  or start with `--engine`. [Move a chat](#handing-a-chat-over) to another engine whenever you like.
+- **For part of the work.** Write `@codex`, or just "have codex review this", in one of Pengby's own
+  chats. The work runs in [a chat of its own](#handing-out-work) and the result comes back.
+- **For one of your agents.** Put `engine: codex` in [its file](#agents-that-run-on-an-engine), and
+  that specialist always works there.
+
+## Which engines Pengby knows
+
+| Engine | Id, and short names | Signs in with |
+| --- | --- | --- |
+| Claude Code | `claude-code`, `claude` | Your Claude plan or an API key |
+| Codex | `codex` | Your ChatGPT plan or an API key |
+| Antigravity | `antigravity`, `agy` | Your Google account |
+| OpenCode | `opencode` | The providers you set up in it |
+| GitHub Copilot | `copilot` | Your Copilot plan |
+| Cursor Agent | `cursor` | Your Cursor plan |
+| Gemini CLI | `gemini` | Its own sign-in |
+| Kiro | `kiro` | Your Kiro plan |
+| Pi, Muse Code, fx, Hermes Agent, Grok Build | `pi`, `muse`, `fx`, `hermes`, `grok` | Their own sign-in |
+
+Any other program that speaks the [Agent Client Protocol](https://agentclientprotocol.com) can be
+[added](#adding-another).
+
+## What is on by itself
+
+Pengby looks for these programs on this computer. **Claude Code, Codex and Antigravity are on as
+soon as they are installed and signed in**: `pengby engines list` marks them `on (auto)`, and Desktop
+shows them once under the message box of a new chat, as **Ready on this computer**, where one press
+turns each off. Every other engine waits until you turn it on, also when it is installed.
+
+Pengby sees a sign-in by a file the engine keeps on this computer. It checks that the file, or one
+key in it, is there and never reads the credential. An engine that keeps its sign-in only in the
+system's keychain is not noticed this way; turn it on yourself.
+
+```sh
+pengby engines enable gemini          # turn one on
+pengby engines disable codex          # turn one off; your choice holds from then on
+pengby engines login codex            # the engine's own sign-in, in this terminal
+pengby engines probe codex            # version, models and limits, asked of the engine itself
+```
+
+With no provider connected, the first chat in Desktop and in the terminal starts on an engine that
+is signed in instead of asking you to connect one. With a provider connected, new chats stay on
+Pengby's own agent until you choose otherwise. `pengby run` does not make that first choice for
+you: name an engine with `--engine`, or an agent that runs on one with `--agent`.
+
+Being on lets an engine run the chats you start on it and take the work you ask for, and nothing more:
+it is never given work unasked unless you set `autoDelegate`.
+
+## Adding another
+
+```sh
+pengby engines add claude-work --driver claude-code --config-dir ~/.claude-work   # a second account
+pengby engines add mine --command my-agent --arg acp    # any program that speaks ACP
+pengby engines registry                                 # the public ACP registry
+pengby engines install goose                            # one of its engines, by its id there
+```
+
+What you add or install starts off; turn it on with `pengby engines enable <id>`, or pass `--enable`
+to `add`. **Settings → Engines → Add engine** in Desktop and `/engines` in the terminal add one too.
 
 A program from the registry has to match the SHA-256 published for it; one without a published sum
 needs `--allow-unverified`. An entry that npm or Python packages provide is not
@@ -52,7 +102,7 @@ at all.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `enabled` | `false` | Pengby may start it at all |
+| `enabled` | on for Claude Code, Codex and Antigravity while installed and signed in, else off | Pengby may start it at all. `true` or `false` here always wins |
 | `direct` | `true` | Chats can run on it |
 | `delegate` | `true` | Pengby's agent can hand it work you ask it to have |
 | `autoDelegate` | `false` | Pengby's agent may hand it work by its own choice |
@@ -82,8 +132,10 @@ answer that it runs Pengby's own agent only.
 - **Steer and Queue.** Queue works on every engine. Steer joins the running turn where the engine
   can take a message in (`steer`); elsewhere the message waits and becomes the next turn.
 - **Approvals.** What the engine asks becomes an ordinary Pengby request, with `engineName`, the
-  engine's own answers in `options`, and `overrideReason` when it asks although the chat is in Auto
-  or Yolo. A reply can name the answer with `optionId`; clients that only send `decision` still work.
+  engine's own answers in `options`, and `overrideReason` when the engine leaves the request to a person,
+  such as an escalation out of its sandbox. In Review and Auto a person answers that; Yolo approves
+  it once, as it does everything the engine asks except a request about Pengby's own sign-in files.
+  A reply can name the answer with `optionId`; clients that only send `decision` still work.
   Your deny rules, and your ask rules for particular files or commands, hold for everything the
   engine asks about.
 - **What an engine does not ask, Pengby cannot decide.** Its own settings come first: Antigravity
@@ -103,6 +155,29 @@ answer that it runs Pengby's own agent only.
 After a restart the next message resumes the engine's session. If the engine no longer has it, a
 new one starts from the chat's history.
 
+## What stays with Pengby's own agent
+
+An engine works its own way, so some things are for chats on Pengby's own agent only: side questions
+(`/btw`) and **Ask** in Review, goals, Ultracode and Pengby's helper agents. A chat on an engine leaves
+them out or says why. Workflows run on Pengby's own agent as well. Everything around the chat stays the
+same: the diff review, files, terminals, the browser, approvals for what the engine asks, and
+[remote access](REMOTE-ACCESS.md).
+
+## In Desktop
+
+- **Model picker.** The models of every engine that is on are below Pengby's own. Choosing one in a
+  new chat starts the chat there. In a chat with messages, **Hand off this chat** moves it and **Fork
+  into** the engine leaves it as it was.
+- **Settings → Engines** lists what is installed, with a switch for each. An engine's own page says
+  whether it runs chats (**Use directly in chats**), takes work you ask for (**Take work by name**) or
+  takes it unasked (**Allow Pengby to delegate automatically**, off by default), and sets its default
+  model and mode, its account folder and whether it may use Pengby's tools. **More engines** says how
+  to install the rest.
+- **Work handed out** is a task row in the chat that asked for it. **Continue in** the engine makes
+  it a chat of its own.
+- **Plan limits.** When the engine says its plan has run out, a notice says when it resets and offers
+  **Switch engine**. Turns your plan covers are kept apart from what API keys cost.
+
 ## In the terminal
 
 `crates/haarness-tui/src/engines.rs` holds all the TUI knows of engines, and none of it by name:
@@ -115,6 +190,7 @@ is never asked, and none of this shows.
 - `/models` has a shelf for engines below Pengby's own models. Picking one in a new chat starts the
   chat there; in a chat with messages it asks whether to hand the chat off or fork it. `/handoff`
   asks the same without choosing a model.
+- `/agent` and `@` show the engine beside an agent that has one, and why it cannot run now.
 - `@name` in one of Pengby's own chats offers the engines that take work, except to the plan agent.
   The work shows as a task row with the engine's step, step count and time. Once it is over,
   `/promote`, or Alt+P in the task's view, makes it a chat of its own.
@@ -146,6 +222,52 @@ Ask in your own words ("have codex review this") or with `@codex`.
 
 An engine cannot hand work on, and neither can a subagent or the plan agent.
 
+## Agents that run on an engine
+
+An agent of your own can name the engine it runs on, and one of that engine's models:
+
+```markdown
+---
+description: Reads a change twice before it goes out
+engine: codex
+model: gpt-5.5
+skills: release-checklist
+---
+Review the change as its next maintainer would.
+```
+
+`engine` takes an id from `pengby engines list`, or one of an engine's short names (`claude`,
+`agy`). An engine you added goes by its exact id. `native` and `pengby` say that the agent stays on
+Pengby. An agent without the field does too, and so do Pengby's built-in agents whatever a file
+says. The same key works in a JSON `agent` entry, `pengby agent create --runs-on codex` writes it,
+and Desktop has it beside the model in Settings → Agents.
+
+- **A chat with the agent** starts on its engine, in Desktop's and the terminal's agent pickers and
+  with `pengby --agent NAME` or `pengby run --agent NAME`. The engine is told the agent's prompt and
+  the text of the skills it lists, again after a restart. In a chat on another engine, choosing the
+  agent asks for a [handoff](#handing-a-chat-over) first.
+- **Work for the agent** (`@name`, the `task` tool, a command with `agent:` and `context: fork`)
+  runs in a child chat on the engine, as [work handed out](#handing-out-work) does, with the same
+  approval, task row and **Continue in** button.
+- **The engine is never opened by a file.** An agent cannot turn an engine on, or change its
+  program, arguments or account. When its engine is off, missing or not allowed to take the chat or
+  the work, Pengby says which and runs nothing in its place. `pengby doctor` names every agent whose
+  engine is off, missing or unknown before you run into it.
+- **Work needs your word.** Unless the engine has `autoDelegate`, the message that started the turn
+  has to name the agent or its engine. For an agent that comes with a project, whose name may be any
+  word, only `@name` and "the NAME agent" count. What a message quotes or attaches does not. A
+  project's `default_agent` on an engine without `autoDelegate` waits until you choose it yourself.
+- **What only Pengby can hold an agent to is left out.** Another engine has its own tools and
+  approvals, so `tools`, `permission`, `mcpServers`, `hooks`, `steps` and the sampling fields do
+  nothing there, and `pengby doctor` and the daemon log list those an agent sets. Its denials and
+  asks still count for what the engine asks Pengby about; what it allows never answers for you.
+- **An agent that may not change files** (`permissionMode: plan`, or editing and writing switched off
+  or denied) runs in the engine's planning mode. An engine without one does not run it.
+
+`GET /v1/agents` gives the engine as `engine`, and a handoff takes the agent as `targetAgent`. The
+rules are in `crates/haarness-core/src/runtime/engine_agents.rs`, and what counts as naming an agent
+in `crates/haarness-core/src/wish.rs`.
+
 ## Pengby's tools in an engine
 
 Engines that take MCP servers over HTTP get one called `pengby`, at `POST /v1/threads/{id}/mcp`:
@@ -176,7 +298,7 @@ the approval mode, create schedules, change engines or hand chats over.
 ## Tests
 
 - `crates/haarness-server/tests/engines.rs`: chats, approvals, undo, forks, handoff and delegation
-  against a scripted port.
+  against a scripted port. `cases/engine_agents.rs` holds the agents that name an engine.
 - `crates/haarness-server/tests/engine_bridge.rs`: a real server and an engine process, for the
   token, the process marks and the routes.
 - `crates/haarness-harnesses/tests/drivers.rs`: each driver against a program that speaks its

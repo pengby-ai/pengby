@@ -6,6 +6,7 @@ import { useApp } from "./state";
 import { Select } from "./Select";
 import { FormDialog } from "./FormDialog";
 import { ExecutionFields } from "./ExecutionFields";
+import { namesPengby } from "./agent-engines";
 import { Button } from "./ui";
 
 export type AssetKind = "agent" | "command" | "skill";
@@ -17,6 +18,8 @@ export interface AssetRow {
   native?: boolean;
   readOnly?: boolean;
   customized?: boolean;
+  /** An agent's engine, in its file's words. */
+  engine?: string | null;
 }
 
 export function AssetForm(props: {
@@ -53,6 +56,7 @@ export function AssetForm(props: {
     scope: props.prior.scope === "local" ? "local" : "global",
     mode: String(props.prior.mode ?? "all"),
     model: String(props.prior.model ?? ""),
+    engine: String(props.prior.engine ?? ""),
     agent: String(props.prior.agent ?? ""),
     argumentHint: String(props.prior.argumentHint ?? ""),
     notes: String(props.prior.notes ?? ""),
@@ -86,6 +90,7 @@ export function AssetForm(props: {
         ...(props.kind === "agent"
           ? {
               mode: form.mode,
+              ...(form.engine || props.prior.engine ? { engine: form.engine || null } : {}),
               model: form.model || null,
               tools: Object.fromEntries(
                 form.tools.map((tool) => [tool.name, tool.enabled]),
@@ -234,6 +239,17 @@ export function AssetForm(props: {
             <ExecutionFields
               model={form.model}
               agent={form.agent}
+              name={form.name}
+              engine={form.engine}
+              setEngine={
+                props.kind === "agent" && !props.prior.native && (app.enginesOffered() || form.engine)
+                  ? (value) => {
+                      if (value === form.engine) return;
+                      // Another engine has models of its own.
+                      setForm({ engine: value, model: "" });
+                    }
+                  : undefined
+              }
               disabled={busy()}
               setModel={(value) => setForm("model", value)}
               setAgent={
@@ -278,7 +294,9 @@ export function AssetForm(props: {
                 </span>
               </summary>
               <p class="muted">
-                {t("Overrides apply within the chat’s permissions.")}
+                {namesPengby(form.engine)
+                  ? t("Overrides apply within the chat’s permissions.")
+                  : t("Other engines work with their own tools and approvals, so nothing set here applies to this agent.")}
               </p>
               <For each={form.tools}>
                 {(tool, index) => (

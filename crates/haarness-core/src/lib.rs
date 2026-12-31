@@ -11,6 +11,7 @@ pub mod chat_folders;
 pub mod chat_temp;
 mod config;
 pub mod definitions;
+mod elicitation;
 pub mod envelope;
 mod events;
 mod execution;
@@ -44,6 +45,7 @@ mod tool_validation;
 mod turn_context;
 mod unanswered;
 pub mod wire_names;
+mod wish;
 mod workflows;
 
 pub use agents::{
@@ -57,7 +59,8 @@ pub use background_commands::{
     OUTPUT_SAVED_LIMIT, OUTPUT_TAIL_KEPT, OutputPage, ProcessControl, ProcessEnd, ShellCall,
     StopSignal, output_reference, spoken_duration, whole_end, whole_start,
 };
-pub use config::{CompactionSettings, CustomAgent, OutputStyle, RuntimeConfig};
+pub use config::{CompactionSettings, CustomAgent, OutputStyle, RuntimeConfig, names_native};
+pub use elicitation::{ElicitationRequest, Elicitor};
 pub use events::{
     EncodedEvent, EventBus, EventSubscription, PENDING_EVENTS_LIMIT, PendingEvents, join_delta,
 };
@@ -97,6 +100,7 @@ pub use unanswered::{
     ToolCallPairs, UNFINISHED_CALL_RESULT, not_run, not_run_metadata, pair_tool_calls,
     unfinished_call_result,
 };
+pub use wish::{Wish, wish_for_agent, wish_for_engine, words_of_the_person};
 pub use workflows::{WorkflowLogDraft, WorkflowRepository};
 
 /// The `tracing` target for events that may be exported with OpenTelemetry
@@ -153,6 +157,10 @@ pub const PERMISSION_ANSWER_REFUSAL: &str = "Only you can allow what an agent as
 /// Why the server refuses an answer to an agent's question from a program
 /// that runs for an agent.
 pub const QUESTION_ANSWER_REFUSAL: &str = "Only you can answer an agent's question. This answer came from a program Pengby started, such as an agent's command or a hook, so the question is still waiting for you.";
+
+/// Why the server refuses an answer to an MCP server's request from a program
+/// that runs for an agent.
+pub const ELICITATION_ANSWER_REFUSAL: &str = "Only you can answer what an MCP server asks you for. This answer came from a program Pengby started, such as an agent's command or a hook, so the request is still waiting for you.";
 
 /// Why the server refuses to set up, change, switch on or start a schedule for
 /// a program that runs for an agent: a schedule's runs approve their own

@@ -414,7 +414,7 @@ export function createDiagnostics(
       const request = requests.get(id);
       if (!request)
         throw new Error(
-          "Request is no longer retained. Call browser.network.list({tabID}) and use a current request id. Do not reload or resend it just to inspect it.",
+          "Request is no longer retained. Call browser_network_list({tabID}) and use a current request id. Do not reload or resend it just to inspect it.",
         );
       return request.info;
     },
@@ -422,7 +422,7 @@ export function createDiagnostics(
       const request = requests.get(input.id);
       if (!request)
         throw new Error(
-          "Request ID is no longer retained in this tab or belongs to another tab. Call browser.network.list({tabID}) and copy a current id into browser.network.get with the same tabID. Do not reload or resend a request just to inspect it.",
+          "Request ID is no longer retained in this tab or belongs to another tab. Call browser_network_list({tabID}) and copy a current id into browser_network_get with the same tabID. Do not reload or resend a request just to inspect it.",
         );
       const max = input.maxBodyChars ?? 20_000;
       const text = (value: string): Browser.Body => ({

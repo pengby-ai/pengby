@@ -178,8 +178,13 @@ cancel server-owned work**. Use `interruptTurn`/`interrupt_turn` or
 
 Use `listPermissions`/`list_permissions` and `replyPermission`/`reply_permission`
 for approvals, and `listQuestions`/`list_questions` and
-`replyQuestion`/`reply_question` for user answers. A permission reply's
-`decision` is `once`, `always`, `always_workspace`, `always_repository`,
+`replyQuestion`/`reply_question` for user answers. What an MCP server asks for
+while one of its tools runs is in `listElicitations`/`list_elicitations`, and
+`replyElicitation`/`reply_elicitation` sends `{action: "accept", content}`,
+`{action: "decline"}` or `{action: "cancel"}`; servers with
+`mcp.elicitation.v1` in `info().capabilities` have both. The
+`elicitation.resolved` event names the action and never what was filled in. A
+permission reply's `decision` is `once`, `always`, `always_workspace`, `always_repository`,
 `reject` (a person's no, which also rejects the other requests waiting in the
 conversation) or `refuse`, which is for unattended runners only: it ends that
 one request, leaves the others waiting, and the agent reads `feedback` as
@@ -298,7 +303,9 @@ configuration. The environment opt-out `PENGBY_DISABLE_PROJECT_CONFIG=1`
 also applies. Legacy `trustProject: false` / `trust_project=False` remain
 explicit opt-outs; omitted values use the new default. The legacy server
 info field `projectTrusted` reports whether project configuration is enabled.
-Automatic approval remains controlled separately by `yolo`.
+Automatic approval remains controlled separately by `yolo`, which approves every
+request but one about Pengby's own sign-in files; a pending permission's
+`yoloAnswers` says which it answers.
 
 ## Errors
 

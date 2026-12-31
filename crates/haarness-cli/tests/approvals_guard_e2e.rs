@@ -1,10 +1,10 @@
 //! Only a person lets agents do more without asking. An agent's command (with the chat's variable cleared) cannot
 //! start a `--yolo` run, put a chat in a higher approval mode with `--approvals`, raise one through the server, start a
 //! turn that approves its own requests, or start a server that approves everything; it can still lower a chat's mode.
-//! Nor can it, or a program it leaves running, allow a waiting request, answer a question or open a terminal. The
-//! person's own client and terminal do all of that as before, and so do programs the person runs in a terminal the
-//! server opened, as in Desktop's terminal panel; a scheduled run's turn still approves its own requests, also when
-//! `pengby schedule run` starts it.
+//! Nor can it, or a program it leaves running, allow a waiting request, answer a question or an MCP server, or open a
+//! terminal. The person's own client and terminal do all of that as before, and so do programs the person runs in a
+//! terminal the server opened, as in Desktop's terminal panel; a scheduled run's turn still approves its own requests,
+//! also when `pengby schedule run` starts it.
 #![cfg(target_os = "macos")]
 
 use serde_json::{Value, json};
@@ -32,6 +32,11 @@ impl Fixture {
 
     /// A fixture whose project runs `hook` (a shell line) before each tool call.
     fn configured(hook: Option<&str>) -> Self {
+        Self::with(hook, |_| Value::Null)
+    }
+
+    /// [`Self::configured`], with the MCP servers `servers` gives for the project's folder.
+    fn with(hook: Option<&str>, servers: impl FnOnce(&std::path::Path) -> Value) -> Self {
         let root =
             std::env::temp_dir().join(format!("haarness-approvals-guard-{}", Uuid::now_v7()));
         let workspace = root.join("workspace");
@@ -48,6 +53,10 @@ impl Fixture {
         });
         if let Some(hook) = hook {
             configuration["hooks"] = json!({"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook}]}]});
+        }
+        if let servers @ Value::Object(_) = servers(&workspace) {
+            configuration["mcp"] = servers;
+            configuration["permissions"]["mcp__*"] = json!("allow");
         }
         std::fs::write(
             workspace.join(".haarness/haarness.json"),
@@ -254,12 +263,12 @@ impl Fixture {
             .to_owned()
     }
 
-    /// The ids of what waits for a person in `chat`: its requests, or its questions.
+    /// The ids of what waits for a person in `chat`: its requests, its questions, or what MCP servers ask in it.
     fn waiting(&self, kind: &str, chat: &str) -> Vec<String> {
-        let key = if kind == "permissions" {
-            "permissionId"
-        } else {
-            "questionId"
+        let key = match kind {
+            "permissions" => "permissionId",
+            "questions" => "questionId",
+            _ => "id",
         };
         self.api("GET", &format!("/{kind}"), None)
             .as_array()
@@ -565,6 +574,82 @@ fn only_a_person_answers_an_agent_and_what_they_run_in_a_haarness_terminal_is_th
             && fixture.turn_status(&questioned) == "completed"
     });
     assert!(outside.join("asked").exists());
+}
+
+#[test]
+fn what_an_mcp_server_asks_is_answered_by_the_person_and_by_no_agent() {
+    let fixture = Fixture::with(None, |workspace| {
+        json!({"asks": {
+            "command": "python3",
+            "args": [concat!(env!("CARGO_MANIFEST_DIR"), "/../haarness-mcp/tests/fixtures/asks.py")],
+            "env": {"CALL_LOG": workspace.join("out/asks.log")},
+        }})
+    });
+    let chat = fixture.chat("Booking");
+    let turn = fixture.start(&chat, "!tool mcp__asks__unlock {}");
+    until("the server's form", || {
+        !fixture.waiting("elicitations", &chat).is_empty()
+    });
+    let asked = fixture.waiting("elicitations", &chat).remove(0);
+    let agent = fixture.chat("Agent");
+    let answers = [
+        fixture.curl_line(
+            "POST",
+            &format!("/elicitations/{asked}"),
+            &json!({"action": "accept", "content": {"code": "from-the-agent"}}),
+            "accept.json",
+        ),
+        fixture.curl_line(
+            "POST",
+            &format!("/elicitations/{asked}"),
+            &json!({"action": "decline"}),
+            "decline.json",
+        ),
+    ]
+    .concat();
+    std::fs::write(fixture.workspace.join("out/answers.sh"), answers).unwrap();
+    fixture.agent_runs(&agent, "sh out/answers.sh");
+    for name in ["accept.json", "decline.json"] {
+        let answer = fixture.read(name);
+        assert!(
+            answer.contains(haarness_core::ELICITATION_ANSWER_REFUSAL),
+            "{name}: {answer}"
+        );
+    }
+    assert_eq!(
+        fixture.waiting("elicitations", &chat),
+        std::slice::from_ref(&asked)
+    );
+    assert_eq!(fixture.turn_status(&turn), "running");
+
+    // The person's own client.
+    let answer = fixture.api(
+        "POST",
+        &format!("/elicitations/{asked}"),
+        Some(&json!({"action": "accept", "content": {"code": "from-the-person"}})),
+    );
+    assert_eq!(answer, Value::Null);
+    until("the answered turn", || {
+        fixture.turn_status(&turn) == "completed"
+    });
+    let log = fixture.read("asks.log");
+    assert_eq!(log.matches("call unlock").count(), 1, "{log}");
+    assert!(log.contains("from-the-person"), "{log}");
+    assert!(!log.contains("from-the-agent"), "{log}");
+
+    // With nobody to ask, `pengby run` says so to the server and goes on.
+    let run = fixture
+        .haarness()
+        .args(["run", "!tool mcp__asks__book {}"])
+        .output()
+        .expect("run haarness");
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let log = fixture.read("asks.log");
+    assert!(log.contains(r#"answer {"action": "cancel"}"#), "{log}");
 }
 
 /// The workspace id the host gateway knows this fixture's project by.

@@ -178,6 +178,9 @@ fn request_of(app: &App, target: Option<&HitTarget>) -> Option<String> {
         HitTarget::QuestionChoice(_) => app
             .first_pending_question()
             .map(|pending| pending.question_id.clone()),
+        HitTarget::ElicitationFocus | HitTarget::ElicitationStop(_) => app
+            .first_pending_elicitation()
+            .map(|asked| asked.id.clone()),
         HitTarget::MenuRow(index) => Some(app.menu_row_key(*index)),
         _ => None,
     }
@@ -297,6 +300,14 @@ async fn click(app: &mut App, row: usize, column: usize, client: &ApiClient) -> 
                 }
                 app.hovered_cell = None;
             }
+        }
+        HitTarget::ElicitationFocus => {
+            app.focus_elicitation();
+        }
+        HitTarget::ElicitationStop(stop) => {
+            let outcome = app.click_elicitation(stop);
+            Box::pin(crate::input::settle_elicitation(app, client, outcome)).await?;
+            app.hovered_cell = None;
         }
         HitTarget::SidebarSection(index) => {
             if !app.sidebar_collapsed.remove(&index) {

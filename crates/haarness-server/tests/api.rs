@@ -16340,6 +16340,7 @@ async fn a_preview_whose_folder_was_removed_is_restored_into_a_new_folder() {
                 turn_id: haarness_protocol::TurnId::new(),
                 workspace: workspace.clone(),
                 authorized_external_paths: Vec::new(),
+                yolo: false,
                 cancel: CancellationToken::new(),
                 invoker: None,
             },
@@ -17072,7 +17073,7 @@ async fn auto_approves_once_without_a_prompt_and_review_asks() {
 }
 
 #[tokio::test]
-async fn a_configuration_file_edit_waits_for_a_person_even_in_auto() {
+async fn a_configuration_file_edit_waits_for_a_person_in_auto_and_runs_in_yolo() {
     let workspace =
         std::env::temp_dir().join(format!("haarness-config-edit-{}", uuid::Uuid::now_v7()));
     tokio::fs::create_dir_all(workspace.join(".haarness"))
@@ -17124,12 +17125,13 @@ async fn a_configuration_file_edit_waits_for_a_person_even_in_auto() {
     );
     assert!(workspace.join("notes.txt").exists());
 
-    // Neither Auto nor a turn that approves its own requests answers this one.
-    let mut request = turn_request(
-        r#"!tool write {"path":".haarness/haarness.json","content":"{\"permission\":\"allow\"}"}"#,
-    );
-    request.auto_approve = true;
-    let turn = runtime.start_turn(thread.id, request).await.unwrap();
+    // Auto does not answer this one, and neither does its reviewer.
+    const EDIT: &str =
+        r#"!tool write {"path":".haarness/haarness.json","content":"{\"permission\":\"allow\"}"}"#;
+    let turn = runtime
+        .start_turn(thread.id, turn_request(EDIT))
+        .await
+        .unwrap();
     let permission = wait_permission(&runtime, thread.id).await;
     let pending = runtime
         .pending_permissions()
@@ -17155,7 +17157,54 @@ async fn a_configuration_file_edit_waits_for_a_person_even_in_auto() {
         .await
         .unwrap();
     wait_done(&runtime, &turn).await;
-    assert!(!workspace.join(".haarness/haarness.json").exists());
+    let file = workspace.join(".haarness/haarness.json");
+    assert!(!file.exists());
+
+    // A turn that approves its own requests (`--yolo`) makes the edit.
+    let mut request = turn_request(EDIT);
+    request.auto_approve = true;
+    let turn = runtime.start_turn(thread.id, request).await.unwrap();
+    assert_eq!(
+        wait_done(&runtime, &turn).await.status,
+        TurnStatus::Completed
+    );
+    assert!(runtime.pending_permissions().is_empty());
+    tokio::fs::remove_file(&file).await.unwrap();
+
+    // So does turning Yolo on while one waits, and then nothing asks.
+    let turn = runtime
+        .start_turn(thread.id, turn_request(EDIT))
+        .await
+        .unwrap();
+    wait_permission(&runtime, thread.id).await;
+    runtime
+        .set_approval_mode(
+            thread.id,
+            haarness_protocol::SetApprovalModeRequest {
+                mode: haarness_protocol::ApprovalModeSetting::Yolo,
+                revision: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        wait_done(&runtime, &turn).await.status,
+        TurnStatus::Completed
+    );
+    assert!(file.exists());
+    let turn = runtime
+        .start_turn(
+            thread.id,
+            turn_request(r#"!tool write {"path":".mcp.json","content":"{}"}"#),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        wait_done(&runtime, &turn).await.status,
+        TurnStatus::Completed
+    );
+    assert!(runtime.pending_permissions().is_empty());
+    assert!(workspace.join(".mcp.json").exists());
     remove_test_folder(workspace).await;
 }
 
@@ -17304,3 +17353,6 @@ async fn delegated_agents_follow_the_chats_mode_and_forks_keep_their_own() {
 
 #[path = "cases/resource_mentions.rs"]
 mod resource_mentions;
+
+#[path = "cases/elicitations.rs"]
+mod elicitations;

@@ -1224,7 +1224,7 @@ if echo "$pane" | grep -q "line 120 marker-120"; then
   echo "Scrolled view should not still show the transcript bottom" >&2
   exit 1
 fi
-if ! echo "$pane" | grep -q "scrolled · end to resume"; then
+if ! echo "$pane" | grep -q "scrolled  End"; then
   echo "$pane" >&2
   echo "Scrolled status did not render the bounded navigation hint" >&2
   exit 1
@@ -1279,7 +1279,7 @@ tmux send-keys -t "$session":0.0 PageUp
 sleep 0.2
 pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
 stream_anchor_before="$(echo "$pane" | sed -nE 's/.*(line [0-9]+ marker-[0-9]+).*/\1/p')"
-if [ -z "$stream_anchor_before" ] || ! echo "$pane" | grep -q "scrolled · end to resume"; then
+if [ -z "$stream_anchor_before" ] || ! echo "$pane" | grep -q "scrolled  End"; then
   echo "$pane" >&2
   echo "PageUp did not pause the live stream on a durable transcript window" >&2
   exit 1
@@ -1297,7 +1297,7 @@ if [ "$stream_anchor_before" != "$stream_anchor_after" ]; then
   echo "Streaming Markdown reflow moved the manually paused transcript window" >&2
   exit 1
 fi
-if ! echo "$pane" | grep -q "scrolled · end to resume" || echo "$pane" | grep -q "STREAM_REFLOW_DONE"; then
+if ! echo "$pane" | grep -q "scrolled  End" || echo "$pane" | grep -q "STREAM_REFLOW_DONE"; then
   echo "$pane" >&2
   echo "Completed streaming resumed follow mode without an explicit return to bottom" >&2
   exit 1
@@ -1306,11 +1306,11 @@ tmux send-keys -t "$session":0.0 End
 attempt=0
 while [ "$attempt" -lt 40 ]; do
   pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
-  echo "$pane" | grep -q "STREAM_REFLOW_DONE" && ! echo "$pane" | grep -q "scrolled · end to resume" && break
+  echo "$pane" | grep -q "STREAM_REFLOW_DONE" && ! echo "$pane" | grep -q "scrolled  End" && break
   attempt=$((attempt + 1))
   sleep 0.05
 done
-if ! echo "$pane" | grep -q "STREAM_REFLOW_DONE" || echo "$pane" | grep -q "scrolled · end to resume"; then
+if ! echo "$pane" | grep -q "STREAM_REFLOW_DONE" || echo "$pane" | grep -q "scrolled  End"; then
   echo "$pane" >&2
   echo "End did not resume live transcript following at the latest output" >&2
   exit 1
@@ -1386,11 +1386,11 @@ tmux send-keys -t "$session":0.0 Escape
 attempt=0
 while [ "$attempt" -lt 10 ]; do
   pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
-  echo "$pane" | grep -q "esc again to interrupt" && break
+  echo "$pane" | grep -q "esc to stop" && break
   attempt=$((attempt + 1))
   sleep 0.05
 done
-if ! echo "$pane" | grep -q "esc again to interrupt"; then
+if ! echo "$pane" | grep -q "esc to stop"; then
   echo "$pane" >&2
   echo "First Escape interrupted instead of arming confirmation" >&2
   exit 1
@@ -1399,11 +1399,11 @@ tmux send-keys -t "$session":0.0 Escape
 attempt=0
 while [ "$attempt" -lt 10 ]; do
   pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
-  echo "$pane" | grep -Eq "stopping…|interrupt requested" && break
+  echo "$pane" | grep -Eq "stopping" && break
   attempt=$((attempt + 1))
   sleep 0.02
 done
-if ! echo "$pane" | grep -Eq "stopping…|interrupt requested|Ready"; then
+if ! echo "$pane" | grep -Eq "stopping|Ready"; then
   echo "$pane" >&2
   echo "Confirmed Escape interrupt gave no immediate feedback" >&2
   exit 1
@@ -1437,11 +1437,11 @@ tmux send-keys -t "$session":0.0 C-c
 attempt=0
 while [ "$attempt" -lt 10 ]; do
   pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
-  echo "$pane" | grep -q "again to interrupt" && break
+  echo "$pane" | grep -q "ctrl+c to stop" && break
   attempt=$((attempt + 1))
   sleep 0.05
 done
-if ! echo "$pane" | grep -q "again to interrupt"; then
+if ! echo "$pane" | grep -q "ctrl+c to stop"; then
   echo "$pane" >&2
   echo "First active Ctrl+C did not arm interruption" >&2
   exit 1
@@ -1450,11 +1450,11 @@ tmux send-keys -t "$session":0.0 C-c
 attempt=0
 while [ "$attempt" -lt 10 ]; do
   pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
-  echo "$pane" | grep -Eq "stopping…|interrupt requested|Ready" && break
+  echo "$pane" | grep -Eq "stopping|Ready" && break
   attempt=$((attempt + 1))
   sleep 0.02
 done
-if ! echo "$pane" | grep -Eq "stopping…|interrupt requested|Ready"; then
+if ! echo "$pane" | grep -Eq "stopping|Ready"; then
   echo "$pane" >&2
   echo "Confirmed Ctrl+C interrupt blocked without feedback" >&2
   exit 1
@@ -1981,7 +1981,7 @@ while [ "$attempt" -lt 60 ]; do
   echo "$pane" | grep -q "▾ agents" \
     && echo "$pane" | grep -Eq "!tool bash" \
     && echo "$pane" | grep -Eq "[Gg]eneral.*bash.*[0-9]+ tools?" \
-    && echo "$pane" | grep -q "running in background" \
+    && echo "$pane" | grep -q "↳ background · " \
     && ! echo "$pane" | grep -Eq "needs approval|waiting for approval|Run a shell command: sleep" \
     && ! echo "$pane" | grep -q "until the Pengby server stops" \
     && ! echo "$pane" | grep -q "Pengby needs approval" \
@@ -1992,7 +1992,7 @@ done
 if ! echo "$pane" | grep -q "▾ agents" \
   || ! echo "$pane" | grep -Eq "!tool bash" \
   || ! echo "$pane" | grep -Eq "[Gg]eneral.*bash.*[0-9]+ tools?" \
-  || ! echo "$pane" | grep -q "running in background" \
+  || ! echo "$pane" | grep -q "↳ background · " \
   || echo "$pane" | grep -Eq "needs approval|waiting for approval|Run a shell command: sleep" \
   || echo "$pane" | grep -q "until the Pengby server stops" \
   || echo "$pane" | grep -q "Pengby needs approval"; then
@@ -2013,12 +2013,7 @@ if [ -z "$task_row" ] \
   echo "Active child task did not use the working marker" >&2
   exit 1
 fi
-if ! echo "$pane" | grep -Eq '[Rr]unning'; then
-  echo "$pane" >&2
-  echo "Active child task had no textual running label" >&2
-  exit 1
-fi
-if ! echo "$pane" | grep -q 'running in background'; then
+if ! echo "$pane" | grep -q '↳ background · '; then
   echo "$pane" >&2
   echo "Background child lost its explicit execution mode after live progress" >&2
   exit 1
@@ -2121,11 +2116,11 @@ tmux send-keys -t "$session":0.0 C-c
 attempt=0
 while [ "$attempt" -lt 30 ]; do
   pane="$(tmux capture-pane -p -t "$session":0.0 2>/dev/null || true)"
-  echo "$pane" | grep -q "ctrl+c again to interrupt" && break
+  echo "$pane" | grep -q "ctrl+c to stop" && break
   attempt=$((attempt + 1))
   sleep 0.1
 done
-if ! echo "$pane" | grep -q "ctrl+c again to interrupt"; then
+if ! echo "$pane" | grep -q "ctrl+c to stop"; then
   echo "$pane" >&2
   echo "First ctrl+c did not arm and explain the interrupt" >&2
   exit 1

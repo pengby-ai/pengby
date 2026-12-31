@@ -8,9 +8,11 @@
  *   hold      works until it is stopped, sent another message or released
  *             (the file named by MOCK_ENGINE_RELEASE appears)
  *   limit     says its plan is used up
+ *   role      (codex) says what it was told to be
  *   anything  answers with who it is and what it was asked
  */
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 /** Writes a program at `path` that runs as `kind` ("claude", "codex", "acp"). */
@@ -31,11 +33,19 @@ const released = async () => {
   while (!existsSync(process.env.MOCK_ENGINE_RELEASE ?? "")) await new Promise((done) => setTimeout(done, 50));
 };
 
-export function run(kind) {
+/** An engine that is slow to start: it answers nothing while a file named after
+ * its kind is in the folder MOCK_ENGINE_SLOW names. */
+const started = async (kind) => {
+  const folder = process.env.MOCK_ENGINE_SLOW;
+  while (folder && existsSync(join(folder, kind))) await new Promise((done) => setTimeout(done, 50));
+};
+
+export async function run(kind) {
   if (process.argv.includes("--version")) {
     console.log(kind === "claude" ? "2.1.90 (Claude Code)" : "engine 1.4.2");
     return;
   }
+  await started(kind);
   const engine = { claude, codex, acp }[kind]();
   createInterface({ input: process.stdin }).on("line", (line) => line.trim() && engine(JSON.parse(line)));
 }
@@ -119,6 +129,7 @@ function claude() {
 
 function codex() {
   let turns = 0;
+  let role = "";
   const answers = {
     initialize: () => ({ userAgent: "engine/1.4.2" }),
     "account/read": () => ({ account: { type: "chatgpt", planType: "pro" }, requiresOpenaiAuth: true }),
@@ -140,13 +151,15 @@ function codex() {
   return (message) => {
     if (message.id === undefined || !message.method) return;
     const start = /^thread\/(start|resume|fork)$/.test(message.method);
+    if (start) role = message.params.developerInstructions ?? "";
     if (message.method === "turn/start") {
       const turn = "turn-" + ++turns;
       const threadId = message.params.threadId;
       const tell = (method, more) => say({ method, params: { threadId, turnId: turn, ...more }, emittedAtMs: 1 });
       say({ id: message.id, result: { turn: { id: turn, status: "inProgress" } } });
       tell("turn/started", { turn: { id: turn, status: "inProgress" } });
-      const text = "Codex stand-in heard: " + lastLine(message.params.input.map((part) => part.text ?? "").join("\n")).slice(0, 80);
+      const wish = lastLine(message.params.input.map((part) => part.text ?? "").join("\n"));
+      const text = /\brole\b/.test(wish) ? `Told to be: ${role}` : `Codex stand-in heard: ${wish.slice(0, 80)}`;
       tell("item/completed", { item: { type: "agentMessage", id: "reply-" + turn, text } });
       return tell("turn/completed", { turn: { id: turn, status: "completed", error: null, items: [] } });
     }

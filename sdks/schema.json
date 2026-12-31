@@ -6,6 +6,13 @@
           "description": {
             "type": "string"
           },
+          "engine": {
+            "description": "What the agent runs on, when its definition says: the id of an entry\nof `/v1/engines`, or `native` for Pengby itself. A name the server\nhas no engine for is sent as it was written. Without it the agent is\none of Pengby's own.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "hidden": {
             "type": "boolean"
           },
@@ -1441,6 +1448,378 @@
         "required": [
           "path",
           "directories"
+        ],
+        "type": "object"
+      },
+      "ElicitationAction": {
+        "description": "Which answer an elicitation got: all other clients are told of it.",
+        "enum": [
+          "accept",
+          "decline",
+          "cancel"
+        ],
+        "type": "string"
+      },
+      "ElicitationField": {
+        "description": "One value of a form.",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "input": {
+            "$ref": "#/components/schemas/ElicitationInput"
+          },
+          "name": {
+            "description": "The key the answer's `content` holds the value under.",
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "secret": {
+            "description": "The value is a password or a key: hide it while it is typed.",
+            "type": "boolean"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "input"
+        ],
+        "type": "object"
+      },
+      "ElicitationInput": {
+        "description": "What a field takes.",
+        "oneOf": [
+          {
+            "description": "A line of text.",
+            "properties": {
+              "default": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "format": {
+                "description": "`email`, `uri`, `date` or `date-time` when the text must be one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "maxLength": {
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "minLength": {
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A number, a whole one when `integer`.",
+            "properties": {
+              "default": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "integer": {
+                "type": "boolean"
+              },
+              "maximum": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "minimum": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "type": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Yes or no.",
+            "properties": {
+              "default": {
+                "type": "boolean"
+              },
+              "type": {
+                "enum": [
+                  "toggle"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One of `options`.",
+            "properties": {
+              "default": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "options": {
+                "items": {
+                  "$ref": "#/components/schemas/ElicitationOption"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "choice"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "options",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Any of `options`, or lines of the person's own when there are none.",
+            "properties": {
+              "default": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "maxItems": {
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "minItems": {
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "options": {
+                "items": {
+                  "$ref": "#/components/schemas/ElicitationOption"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "choices"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ElicitationKind": {
+        "description": "How an MCP server wants its answer.",
+        "oneOf": [
+          {
+            "description": "Values to fill in, in the order to show them. With no fields the server\nonly wants a yes.",
+            "properties": {
+              "fields": {
+                "items": {
+                  "$ref": "#/components/schemas/ElicitationField"
+                },
+                "type": "array"
+              },
+              "mode": {
+                "enum": [
+                  "form"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "fields",
+              "mode"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A page the person finishes something on. What they do there stays\nbetween them and the page.",
+            "properties": {
+              "elicitationId": {
+                "description": "The server's own id for this visit.",
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "url"
+                ],
+                "type": "string"
+              },
+              "origin": {
+                "description": "Where `url` leads: its scheme, host and port, in ASCII, to show\nbefore anything is opened.",
+                "type": "string"
+              },
+              "url": {
+                "description": "`https`, or `http` on this computer (`127.0.0.1`, `localhost`).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "origin",
+              "elicitationId",
+              "mode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ElicitationOption": {
+        "description": "A choice: what to show, and the value it stands for.",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "type": "object"
+      },
+      "ElicitationReply": {
+        "description": "The person's answer to an MCP server.",
+        "oneOf": [
+          {
+            "description": "Go ahead: with the form's values by field name, or with none for a page\nthe person has dealt with.",
+            "properties": {
+              "action": {
+                "enum": [
+                  "accept"
+                ],
+                "type": "string"
+              },
+              "content": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The person will not give this; the tool may go on without it.",
+            "properties": {
+              "action": {
+                "enum": [
+                  "decline"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The person put the request away without choosing.",
+            "properties": {
+              "action": {
+                "enum": [
+                  "cancel"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ElicitationResolvedEvent": {
+        "description": "The payload of `elicitation.resolved`. It never holds what was filled in.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ElicitationAction"
+          },
+          "id": {
+            "type": "string"
+          },
+          "threadId": {
+            "$ref": "#/components/schemas/ThreadId"
+          }
+        },
+        "required": [
+          "id",
+          "threadId",
+          "action"
         ],
         "type": "object"
       },
@@ -3144,6 +3523,13 @@
           },
           "mode": {
             "$ref": "#/components/schemas/HandoffMode"
+          },
+          "targetAgent": {
+            "description": "The agent the chat goes on as. One whose definition names an engine\nfits that engine only, and brings its model unless `targetModel`\nnames one.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "targetEngine": {
             "$ref": "#/components/schemas/EngineRef"
@@ -4926,6 +5312,75 @@
         },
         "type": "object"
       },
+      "PendingElicitationInfo": {
+        "description": "Something an MCP server waits for the person to answer. It is process-local\nand goes away once answered, or once the call that raised it ends.",
+        "properties": {
+          "callId": {
+            "description": "The tool call that waits, by the id of its `tool_call` item.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "description": "What the server says it needs. Plain text, written by the server.",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/ElicitationKind"
+          },
+          "rootThreadId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ThreadId"
+              }
+            ]
+          },
+          "serverName": {
+            "description": "The MCP server that asks, by its configured name.",
+            "type": "string"
+          },
+          "threadId": {
+            "$ref": "#/components/schemas/ThreadId"
+          },
+          "tool": {
+            "description": "The tool that was running when it asked, by the server's own name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TurnId"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "serverName",
+          "message",
+          "request",
+          "threadId",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "PendingInput": {
         "properties": {
           "attachments": {
@@ -5011,11 +5466,11 @@
             ]
           },
           "explicit": {
-            "description": "Only a person may answer: Auto, Yolo, `--yolo`, hooks and configured\nrules never do, so clients must not answer it automatically. Its\n\"always\" lasts for this chat only (a Chrome site approval).",
+            "description": "Asks whatever the rules allow, until this chat's own answer (a Chrome\nsite, computer use): hooks and configured rules never answer it, and\na client does so by itself only for `--yolo`, where `yoloAnswers`\nsays so. Its \"always\" lasts for this chat only.",
             "type": "boolean"
           },
           "hookAsked": {
-            "description": "A `PreToolUse` hook asked about the call, and nothing else makes the\nrequest a person's alone. The hook asks again next time, so the\nrequest offers no Always (`allowAlways` is `false`, apart from a\nChrome site's, whose Always is for this chat), yet `--yolo` and Yolo\nanswer it once, as any ask a person configured. Never set on a request\nthat always asks (a read of where sign-ins are kept, a Cloud action\nthat spends money), even when a hook asked too: `hookReason` still\nsays so there. Older servers send none.",
+            "description": "A `PreToolUse` hook asked about the call, and nothing else makes the\nrequest a person's alone. The hook asks again next time, so the\nrequest offers no Always (`allowAlways` is `false`, apart from a\nChrome site's, whose Always is for this chat), yet `--yolo` and Yolo\nanswer it once, as any ask a person configured. Never set on a request\nthat always asks (a read of where sign-ins are kept, a Cloud action\nthat spends money), even when a hook asked too: `hookReason` still\nsays so there, and `yoloAnswers` whether Yolo answers it. Older\nservers send none.",
             "type": "boolean"
           },
           "hookReason": {
@@ -5036,7 +5491,7 @@
             "type": "array"
           },
           "overrideReason": {
-            "description": "Why a person is asked although the chat is in Auto or Yolo, in a\nsentence the card can show.",
+            "description": "Why the engine leaves this to a person although the chat is in Auto,\nin a sentence the card can show. Yolo approves it all the same.",
             "type": [
               "string",
               "null"
@@ -5112,6 +5567,13 @@
               {
                 "$ref": "#/components/schemas/TurnId"
               }
+            ]
+          },
+          "yoloAnswers": {
+            "description": "Whether Yolo approves this request, and so whether a `--yolo` client\nanswers it once: true for everything but a request about where Pengby\nkeeps sign-ins and, in a published chat, one that always asks. This\nserver always says; an older one sends none, and a client then goes\nby `allowAlways`, `hookAsked` and `explicit`.",
+            "type": [
+              "boolean",
+              "null"
             ]
           }
         },

@@ -28,8 +28,8 @@ pub enum ApprovalMode {
     Auto,
     Review,
     /// Every request that would go to the reviewer or a person is approved
-    /// once without asking. Deny rules, the plan agent's read-only ceiling
-    /// and requests only a person answers still hold.
+    /// once without asking. Deny rules and the plan agent's read-only ceiling
+    /// still hold, and a request about where Pengby keeps sign-ins still asks.
     Yolo,
 }
 

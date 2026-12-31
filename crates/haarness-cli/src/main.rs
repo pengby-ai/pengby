@@ -154,9 +154,9 @@ struct Cli {
     /// mode on its server, whichever app shows it, until someone changes it:
     /// review asks before risky steps, auto answers safe requests without
     /// asking (see --auto), yolo approves every request without asking.
-    /// Permission denials and requests that always ask still hold in every
-    /// mode. Unlike --yolo, which lasts for this command only, the chat keeps
-    /// the mode.
+    /// Permission denials hold in every mode, and requests about Pengby's own
+    /// sign-in files ask in every mode. Unlike --yolo, which lasts for this
+    /// command only, the chat keeps the mode.
     #[arg(long, global = true, value_name = "MODE", conflicts_with = "yolo")]
     approvals: Option<ApprovalsArg>,
     /// Open a specific chat by id. `--session` is an alias.
@@ -175,6 +175,10 @@ struct Cli {
     /// account and models.
     #[arg(long, global = true, value_name = "ENGINE", conflicts_with_all = ["thread", "continue_last"])]
     engine: Option<String>,
+    /// Start the new chat with this agent (see `pengby agent list`), on the
+    /// engine it is set to run on.
+    #[arg(long = "agent", value_name = "AGENT", conflicts_with_all = ["thread", "continue_last"])]
+    chat_agent: Option<String>,
     /// Install the newest Pengby release in place, as `pengby upgrade`
     /// does (the terminal UI's home screen says when one is out).
     #[arg(long)]
@@ -1202,9 +1206,15 @@ enum AgentManageCommand {
         /// primary (choose it for a chat), subagent (delegate to it) or all.
         #[arg(long)]
         mode: Option<String>,
-        /// Model as provider/model (default: the chat's).
+        /// Model as provider/model (default: the chat's). With --runs-on, one
+        /// of that engine's own.
         #[arg(long)]
         model: Option<String>,
+        /// The engine it runs on, such as codex (see `pengby engines list`).
+        /// Without it, Pengby's own.
+        // Not `engine`: that is the `--engine` every command has.
+        #[arg(long, value_name = "ENGINE")]
+        runs_on: Option<String>,
         /// Per-agent tool ceiling, repeatable (for example: --tool bash=false).
         #[arg(long = "tool", value_name = "NAME=BOOL")]
         tools: Vec<String>,
@@ -2090,6 +2100,15 @@ async fn cli_main() -> Result<()> {
         {
             anyhow::bail!("--engine starts a new chat: use it with pengby, pengby tui or pengby run");
         }
+        if cli.chat_agent.is_some()
+            && !matches!(cli.command, None | Some(Command::Run(_) | Command::Tui(_)))
+        {
+            anyhow::bail!("--agent before a command starts a new chat: use it with pengby, pengby tui or pengby run");
+        }
+        let new_chat = engines_cli::NewChat {
+            engine: cli.engine.as_deref(),
+            agent: cli.chat_agent.as_deref(),
+        };
         match cli.command {
         Some(Command::Remote(args)) => remote_cloud::run(&paths, &workspace, project_config, args).await,
         Some(Command::Desktop) => {
@@ -2112,7 +2131,7 @@ async fn cli_main() -> Result<()> {
                 approvals,
                 cli.thread,
                 cli.continue_last,
-                cli.engine.as_deref(),
+                new_chat,
             )
             .await
         }
@@ -2131,7 +2150,15 @@ async fn cli_main() -> Result<()> {
             // `-m provider/model` names its provider, as for `pengby run`:
             // left whole, the id would go to the default provider, which can be
             // another account's.
-            let (provider, model) = if args.provider.is_some() || args.model.is_some() {
+            let elsewhere = args.provider.is_none()
+                && args.model.is_some()
+                && engines_cli::agent_engine(&client, args.agent.as_deref())
+                    .await?
+                    .is_some();
+            let (provider, model) = if elsewhere {
+                // One of the models of the engine its agent runs on.
+                (None, args.model)
+            } else if args.provider.is_some() || args.model.is_some() {
                 let (provider, model) = requested_run_model(
                     args.provider.as_deref(),
                     args.model.as_deref(),
@@ -2175,11 +2202,12 @@ async fn cli_main() -> Result<()> {
                 args,
                 cli.thread,
                 cli.continue_last,
-                cli.engine.as_deref(),
+                new_chat,
             )
             .await
         }
-        Some(Command::Run(args)) => {
+        Some(Command::Run(mut args)) => {
+            args.agent = args.agent.or_else(|| cli.chat_agent.clone());
             // Boxed: the chats it reads and waits on make its future large.
             Box::pin(run_command(
                 &paths,
@@ -3114,6 +3142,11 @@ fn agents_command(
     );
     let mut profiles = haarness_core::builtin_profiles();
     for agent in layers.agents {
+        let engine = if agent.wants_native() {
+            Some("native".to_owned())
+        } else {
+            agent.external_engine().map(str::to_owned)
+        };
         if let Some(profile) = profiles.iter_mut().find(|profile| profile.id == agent.id) {
             profile.description = agent.description;
             if agent.mode.is_some() {
@@ -3129,6 +3162,7 @@ fn agents_command(
                 max_subagents: 4,
                 mode: Some(agent.mode.unwrap_or_else(|| "all".into())),
                 model: agent.model,
+                engine,
             });
         }
     }
@@ -3152,6 +3186,9 @@ fn agents_command(
         let mut details = Vec::new();
         if let Some(mode) = profile.mode {
             details.push(format!("mode={mode}"));
+        }
+        if let Some(engine) = profile.engine {
+            details.push(format!("engine={engine}"));
         }
         if let Some(model) = profile.model {
             details.push(format!("model={model}"));
@@ -3206,6 +3243,7 @@ fn agent_manage_command(
                     "description": agent.description,
                     "mode": agent.mode,
                     "model": agent.model,
+                    "engine": agent.engine,
                     "tools": agent.tools,
                     "permissions": agent.permissions,
                     "prompt": agent.prompt,
@@ -3220,6 +3258,7 @@ fn agent_manage_command(
             file,
             mode,
             model,
+            runs_on,
             tools,
             permissions,
             project,
@@ -3231,9 +3270,7 @@ fn agent_manage_command(
             {
                 anyhow::bail!("agent mode must be primary, subagent, or all");
             }
-            if let Some(model) = model.as_deref() {
-                validate_qualified_model(model, "agent")?;
-            }
+            management::validate_agent_engine(&name, runs_on.as_deref(), model.as_deref())?;
             let tools = parse_agent_tools(&tools)?;
             let permissions = parse_agent_permissions(&permissions)?;
             let tools_json = if tools.is_empty() {
@@ -3253,6 +3290,7 @@ fn agent_manage_command(
                 ("description", Some(description.as_str())),
                 ("mode", mode.as_deref()),
                 ("model", model.as_deref()),
+                ("engine", runs_on.as_deref()),
                 ("tools", tools_json.as_deref()),
                 ("permissions", permissions_json.as_deref()),
             ];
@@ -4046,7 +4084,7 @@ async fn workspace_command(
                     approvals,
                     thread,
                     continue_last,
-                    None,
+                    engines_cli::NewChat::default(),
                 )
                 .await?;
             }
@@ -5842,9 +5880,10 @@ async fn ensure_run_work_stops(
     Ok(())
 }
 
-/// Decline the questions of the run's own turns and subagents (a scheduled
-/// run has nobody to answer them); a person's in the chat are theirs. With
-/// `look`, the chat is read first when anything in it asks.
+/// Decline the questions of the run's own turns and subagents, and dismiss
+/// what MCP servers ask in them (a scheduled run has nobody to answer); a
+/// person's in the chat are theirs. With `look`, the chat is read first when
+/// anything in it asks.
 async fn decline_run_questions_client(
     client: &haarness_tui::api::ApiClient,
     work: &mut RunWork,
@@ -5858,11 +5897,26 @@ async fn decline_run_questions_client(
             question.thread_id == work.thread || question.root_thread_id == Some(work.thread)
         })
         .collect::<Vec<_>>();
-    if asked.is_empty() {
+    let elicited = elicitations_in(client, work.thread).await?;
+    if asked.is_empty() && elicited.is_empty() {
         return Ok(());
     }
     if look {
         work.look(client).await?;
+    }
+    for request in elicited {
+        let own = if request.thread_id == work.thread {
+            work.owns(request.turn_id.or(work.active))
+                && !request
+                    .call_id
+                    .as_ref()
+                    .is_some_and(|call| work.persons_calls.contains(call))
+        } else {
+            work.owns_chat(client, request.thread_id).await?
+        };
+        if own {
+            dismiss_elicitation(client, &request.id).await?;
+        }
     }
     for question in asked {
         let own = if question.thread_id == work.thread {
@@ -6191,7 +6245,7 @@ async fn interactive(
     mut approvals: haarness_tui::ApprovalLaunch,
     thread: Option<Uuid>,
     continue_last: bool,
-    engine: Option<&str>,
+    mut new_chat: engines_cli::NewChat<'_>,
 ) -> Result<()> {
     require_terminal()?;
     let manager = paths.workspace_manager()?;
@@ -6199,14 +6253,14 @@ async fn interactive(
     let mut active_workspace = workspace;
     let mut initial_thread = thread;
     let mut resume = continue_last;
-    let mut engine = engine;
     loop {
         let discovery = ensure_workspace_server(&active_paths, &active_workspace, trust).await?;
         // Said of the chat this command opens, not of one in a workspace
         // switched to from there.
-        if let Some(engine) = engine.take() {
+        let asked = std::mem::take(&mut new_chat);
+        if asked.is_asked() {
             let client = haarness_tui::api::ApiClient::new(&discovery.url, &discovery.token)?;
-            initial_thread = Some(engines_cli::new_chat(&client, engine).await?);
+            initial_thread = Some(engines_cli::new_chat(&client, asked).await?);
         }
         let selected = haarness_tui::run_with_thread_and_resolver_switching(
             &discovery.url,
@@ -6871,7 +6925,7 @@ async fn tui_command(
     args: TuiArgs,
     thread: Option<Uuid>,
     continue_last: bool,
-    mut engine: Option<&str>,
+    mut new_chat: engines_cli::NewChat<'_>,
 ) -> Result<()> {
     if args.fork && thread.is_none() && !continue_last {
         anyhow::bail!("--fork requires --session/--thread or --continue");
@@ -6880,12 +6934,11 @@ async fn tui_command(
     if let Some(server) = args.connect {
         let (server, token) =
             attached_endpoint(paths, &server, args.token, args.authentication).await?;
-        let thread = match engine {
-            Some(engine) => {
-                let client = haarness_tui::api::ApiClient::with_auth(&server, token.clone())?;
-                Some(engines_cli::new_chat(&client, engine).await?)
-            }
-            None => thread,
+        let thread = if new_chat.is_asked() {
+            let client = haarness_tui::api::ApiClient::with_auth(&server, token.clone())?;
+            Some(engines_cli::new_chat(&client, new_chat).await?)
+        } else {
+            thread
         };
         return haarness_tui::run_attached_with_auth(
             &server,
@@ -6905,9 +6958,10 @@ async fn tui_command(
     let mut fork = args.fork;
     loop {
         let discovery = ensure_workspace_server(&active_paths, &active_workspace, trust).await?;
-        if let Some(engine) = engine.take() {
+        let asked = std::mem::take(&mut new_chat);
+        if asked.is_asked() {
             let client = haarness_tui::api::ApiClient::new(&discovery.url, &discovery.token)?;
-            initial_thread = Some(engines_cli::new_chat(&client, engine).await?);
+            initial_thread = Some(engines_cli::new_chat(&client, asked).await?);
         }
         let selected = haarness_tui::run_with_thread_and_resolver_fork_switching(
             &discovery.url,
@@ -7029,7 +7083,26 @@ async fn run_command(
             Some(engine) => Some(engines_cli::chosen(&client, engine).await?),
             None => None,
         };
-        let on_engine = engine.as_ref().is_some_and(|engine| !engine.is_native());
+        // The agent of a new chat may be set to run on an engine.
+        let agent_engine = if engine.is_none() && requested_thread.is_none() && !continue_last {
+            engines_cli::agent_engine(&client, args.agent.as_deref()).await?
+        } else {
+            None
+        };
+        if let Some(theirs) = &agent_engine {
+            if args.workflow.is_some() {
+                anyhow::bail!(
+                    "This agent runs on the engine {theirs}, and workflows run on Pengby's own. Choose another with --agent."
+                );
+            }
+            if args.provider.is_some() {
+                anyhow::bail!(
+                    "This agent runs on the engine {theirs}, which brings its own models: name one with --model, without --provider"
+                );
+            }
+        }
+        let on_engine = agent_engine.is_some()
+            || engine.as_ref().is_some_and(|engine| !engine.is_native());
         // Checked before a chat exists, so a typo leaves no empty chat behind.
         // An engine knows its models itself.
         let requested_model = if on_engine {
@@ -8341,9 +8414,30 @@ impl RunWatch {
                 feedback: None,
                 option_id: None,
             };
-            if self.approver == Approver::Nobody && pending.explicit {
-                // A site in the user's Chrome: neither a rule nor --yolo
-                // answers it, only a person.
+            // One the reviewer is deciding is the reviewer's to answer.
+            if self.approver == Approver::Nobody
+                && pending.review.as_ref().is_some_and(|review| {
+                    review.status == haarness_protocol::PermissionReviewStatus::Reviewing
+                })
+            {
+                continue;
+            }
+            // What --yolo would have answered, had the run been given it.
+            let or_yolo = if !self.yolo && pending.yolo_answers == Some(true) {
+                ", or run again with --yolo to approve every request"
+            } else {
+                ""
+            };
+            // Auto's reviewer may answer a site in the user's Chrome: one it
+            // left to a person is refused like any other below.
+            let reviewed = self.auto && pending.review.is_some();
+            let sites = chrome_sites(&pending);
+            if self.approver == Approver::Nobody
+                && pending.explicit
+                && !sites.is_empty()
+                && !reviewed
+            {
+                // A site in the user's Chrome: no rule answers it.
                 let _ = client.interrupt_session(root, false).await;
                 let _ = client
                     .reply_permission(
@@ -8352,12 +8446,15 @@ impl RunWatch {
                     )
                     .await;
                 anyhow::bail!(
-                    "Stopped: the agent asked to use {} in Chrome, which always needs a person. Answer in the TUI or Desktop, or allow the site under Settings → Browser → Chrome.",
-                    terminal_safe(&chrome_sites(&pending).join(", "), false)
+                    "Stopped: the agent asked to use {} in Chrome, which needs a person's answer. Answer in the TUI or Desktop, or allow the site under Settings → Browser → Chrome{or_yolo}.",
+                    terminal_safe(&sites.join(", "), false)
                 );
             }
-            if self.approver == Approver::Nobody && pending.allow_always == Some(false) {
-                // Neither a rule nor --yolo answers this kind of request.
+            if self.approver == Approver::Nobody
+                && (pending.allow_always == Some(false) || pending.explicit)
+                && !reviewed
+            {
+                // No rule answers this kind of request.
                 let _ = client.interrupt_session(root, false).await;
                 let _ = client
                     .reply_permission(
@@ -8366,27 +8463,24 @@ impl RunWatch {
                     )
                     .await;
                 anyhow::bail!(
-                    "Stopped: the agent asked to {request}, which always needs an answer, and nobody can give one in this run. Run it at a terminal, or from the terminal UI or Desktop."
+                    "Stopped: the agent asked to {request}, which always needs an answer, and nobody can give one in this run. Run it at a terminal, or from the terminal UI or Desktop{or_yolo}."
                 );
             }
-            let rule = allow_rule_example(&pending).map_or_else(
-                || "with a permission rule".to_owned(),
-                |rule| {
-                    format!(
-                        "by adding {rule} to haarness.json in the project or ~/.config/haarness/haarness.json"
-                    )
-                },
-            );
+            let rule = match allow_rule_example(&pending) {
+                // No rule allows a Chrome site or computer use: a setting does.
+                _ if pending.explicit && !sites.is_empty() => {
+                    "under Settings → Browser → Chrome".to_owned()
+                }
+                _ if pending.explicit => "under Settings → Computer use".to_owned(),
+                Some(rule) => format!(
+                    "by adding {rule} to haarness.json in the project or ~/.config/haarness/haarness.json"
+                ),
+                None => "with a permission rule".to_owned(),
+            };
             if self.approver == Approver::Nobody && self.auto {
                 // `--auto`: what still needs a person (the reviewer left it
                 // to one, or a rule asks for one) is refused with its reason,
-                // one line each, and the run goes on another way. A request
-                // the reviewer is deciding is the reviewer's to answer.
-                if pending.review.as_ref().is_some_and(|review| {
-                    review.status == haarness_protocol::PermissionReviewStatus::Reviewing
-                }) {
-                    continue;
-                }
+                // one line each, and the run goes on another way.
                 let why = pending.review.as_ref().map_or_else(
                     || "A permission rule asks a person for it.".to_owned(),
                     review_note,
@@ -8552,8 +8646,8 @@ fn explicit_answer(answer: &str) -> PermissionReplyDecision {
 }
 
 /// `--yolo` for one run: approve, once, every request in the run's chat (its
-/// agents, workflows and later turns included) that offers Always. Nothing is
-/// remembered, and a request that must ask every time is left to the caller.
+/// agents, workflows and later turns included) that Yolo answers. Nothing is
+/// remembered, and what it does not answer is left to the caller.
 /// The workspace server is never a yolo server on the run's behalf: it serves
 /// every chat in the folder and outlives the run.
 async fn approve_run_requests_once(
@@ -8593,14 +8687,16 @@ async fn approve_once(
     Ok(())
 }
 
-/// Whether `--yolo` may answer a request: not one that always asks (a Cloud
-/// action that spends money, a tool that requires approval each time), and
-/// never a site in the user's Chrome, which only a person answers. One a
-/// hook asked about (`hookAsked`, which the server never sets on a request
-/// that always asks) offers no Always, since the hook asks again, but it is
-/// answered once like any ask a person configured.
+/// Whether `--yolo` answers a request: what the server says Yolo does, which
+/// is everything but where Pengby keeps sign-ins. An older server does not
+/// say. There, `--yolo` leaves to a person what always asks and what only
+/// this chat's own answer settles (a site in the user's Chrome); one a hook
+/// asked about (`hookAsked`) offers no Always, since the hook asks again, but
+/// is answered once like any ask a person configured.
 fn yolo_answers(pending: &haarness_protocol::PendingPermissionInfo) -> bool {
-    (pending.allow_always != Some(false) || pending.hook_asked) && !pending.explicit
+    pending.yolo_answers.unwrap_or_else(|| {
+        (pending.allow_always != Some(false) || pending.hook_asked) && !pending.explicit
+    })
 }
 
 /// What a Chrome approval asks, one phrase per site and kind of access:
@@ -9076,6 +9172,36 @@ fn noninteractive_answer(question: &haarness_protocol::PendingQuestionInfo) -> S
     }
 }
 
+/// What MCP servers ask in the chat `root` and its subagents.
+async fn elicitations_in(
+    client: &haarness_tui::api::ApiClient,
+    root: ThreadId,
+) -> Result<Vec<haarness_protocol::PendingElicitationInfo>> {
+    Ok(client
+        .pending_elicitations()
+        .await?
+        .into_iter()
+        .filter(|request| request.thread_id == root || request.root_thread_id == Some(root))
+        .collect())
+}
+
+/// Tell the MCP server that nobody answers. One that stopped waiting since
+/// the listing needs no answer.
+async fn dismiss_elicitation(client: &haarness_tui::api::ApiClient, id: &str) -> Result<()> {
+    match client
+        .reply_elicitation(id, &haarness_protocol::ElicitationReply::Cancel)
+        .await
+    {
+        Err(error)
+            if haarness_tui::api::refusal_status(&error)
+                == Some(reqwest::StatusCode::NOT_FOUND) =>
+        {
+            Ok(())
+        }
+        other => other,
+    }
+}
+
 async fn resolve_noninteractive_questions_client(
     client: &haarness_tui::api::ApiClient,
     root_thread_id: ThreadId,
@@ -9096,6 +9222,13 @@ async fn resolve_noninteractive_questions_client(
         client
             .reply_question(&question.question_id, QuestionReply { answer })
             .await?;
+    }
+    for request in elicitations_in(client, root_thread_id).await? {
+        watch.notice(&format!(
+            "The MCP server {} asked for input that nobody can give in this run; it was told so.",
+            haarness_protocol::elicitation_text(&request.server_name)
+        ));
+        dismiss_elicitation(client, &request.id).await?;
     }
     Ok(())
 }
@@ -12982,6 +13115,17 @@ fn doctor(paths: &Paths, workspace: &Path, project_config: bool) -> Result<()> {
         &[],
     );
     println!("{}", auto_review_line(&layers));
+    // What an agent's file asks for that does not hold where it runs.
+    for notice in &layers.notices {
+        if notice.starts_with("agent ") {
+            println!("config notice: {notice}");
+        }
+    }
+    if engine_settings::available_here() {
+        for notice in engines_cli::agents_without_engine(paths, &layers.agents)? {
+            println!("config notice: {notice}");
+        }
+    }
     // What a load of this configuration leaves out or cannot read, which
     // the log also records: a project's instruction entry outside it, say.
     for warning in &layers.warnings {
@@ -14633,6 +14777,7 @@ fn init_logging(
             })
             .unwrap_or_else(|| haarness_filter("info"))
     });
+    let directives = without_mcp_messages(directives);
     let log_filter = EnvFilter::new(&directives);
     let stamp = || ProcessStamp {
         pid: std::process::id(),
@@ -14753,6 +14898,26 @@ fn haarness_filter(level: &str) -> String {
         let _ = write!(filter, ",{name}={level}");
     }
     filter
+}
+
+/// `directives` without the debug lines of the MCP transport, which carry
+/// whole messages: what the person typed into a server's form would be among
+/// them. Directives that name the transport keep their say.
+fn without_mcp_messages(directives: String) -> String {
+    let mut parts = directives.split(',').map(str::trim);
+    let named = parts.clone().any(|part| {
+        part.strip_prefix("rmcp")
+            .is_some_and(|rest| !rest.starts_with(|next: char| next.is_alphanumeric()))
+    });
+    let everything = parts.any(|part| {
+        part.parse::<tracing_subscriber::filter::LevelFilter>()
+            .is_ok_and(|level| level > tracing_subscriber::filter::LevelFilter::INFO)
+    });
+    if everything && !named {
+        directives + ",rmcp=info"
+    } else {
+        directives
+    }
 }
 
 /// The log targets of the Pengby crates.
@@ -15402,8 +15567,8 @@ async fn discover_workspace_server(
 }
 
 /// What stopping a project's server would end or leave unanswered: its turns,
-/// the terminals open in it, the approvals and questions waiting on someone,
-/// and its running or paused workflows. Desktop's worktree reset and removal
+/// the terminals open in it, the approvals, questions and MCP servers waiting on
+/// someone, and its running or paused workflows. Desktop's worktree reset and removal
 /// refuse on the same list.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct ServerActivity {
@@ -15412,6 +15577,7 @@ pub(crate) struct ServerActivity {
     terminals: Vec<String>,
     approvals: usize,
     questions: usize,
+    elicitations: usize,
     workflows: usize,
 }
 
@@ -15464,6 +15630,13 @@ impl std::fmt::Display for ServerActivity {
                 "unanswered questions",
             ));
         }
+        if self.elicitations > 0 {
+            parts.push(count(
+                self.elicitations,
+                "MCP server waiting for input",
+                "MCP servers waiting for input",
+            ));
+        }
         if self.workflows > 0 {
             parts.push(count(
                 self.workflows,
@@ -15494,11 +15667,12 @@ pub(crate) async fn server_activity(
             other => other,
         }
     }
-    let (turns, terminals, approvals, questions, workflows) = tokio::try_join!(
+    let (turns, terminals, approvals, questions, elicitations, workflows) = tokio::try_join!(
         client.active_turns(),
         async { absent(client.ptys().await) },
         async { absent(client.pending_permissions().await) },
         async { absent(client.pending_questions().await) },
+        client.pending_elicitations(),
         async { absent(client.workflow_runs(500).await) },
     )?;
     Ok(ServerActivity {
@@ -15510,6 +15684,7 @@ pub(crate) async fn server_activity(
             .collect(),
         approvals: approvals.len(),
         questions: questions.len(),
+        elicitations: elicitations.len(),
         workflows: workflows
             .iter()
             .filter(|run| {
@@ -19845,6 +20020,7 @@ request_timeout = 0
             "GET /v1/ptys",
             "GET /v1/permissions",
             "GET /v1/questions",
+            "GET /v1/elicitations",
             "GET /v1/workflows/runs",
         ] {
             assert!(
@@ -20098,18 +20274,33 @@ request_timeout = 0
     }
 
     #[test]
+    fn a_debug_log_leaves_out_what_mcp_messages_say() {
+        for (asked, used) in [
+            ("debug", "debug,rmcp=info"),
+            ("haarness=info, TRACE", "haarness=info, TRACE,rmcp=info"),
+            ("info", "info"),
+            ("warn,haarness_mcp=debug", "warn,haarness_mcp=debug"),
+            ("debug,rmcp=trace", "debug,rmcp=trace"),
+            ("debug,rmcp::service=debug", "debug,rmcp::service=debug"),
+        ] {
+            assert_eq!(super::without_mcp_messages(asked.into()), used);
+        }
+    }
+
+    #[test]
     fn server_activity_names_what_keeps_a_server_busy() {
         let activity = super::ServerActivity {
             turns: 1,
             terminals: vec!["zsh".into(), "npm run dev".into(), "a".into(), "b".into()],
             approvals: 2,
             questions: 1,
+            elicitations: 2,
             workflows: 0,
         };
         assert!(!activity.idle());
         assert_eq!(
             activity.to_string(),
-            "1 active turn, 4 open terminals (zsh, npm run dev, a and 1 more), 2 pending approvals, 1 unanswered question"
+            "1 active turn, 4 open terminals (zsh, npm run dev, a and 1 more), 2 pending approvals, 1 unanswered question, 2 MCP servers waiting for input"
         );
         assert!(super::ServerActivity::default().idle());
         // A shell's name is whatever a program last set: it is printed
@@ -21670,10 +21861,11 @@ request_timeout = 0
     }
 
     #[test]
-    fn yolo_leaves_requests_that_always_ask_to_a_person() {
+    fn yolo_follows_the_server_and_an_older_ones_flags() {
         let pending = |allow_always| haarness_protocol::PendingPermissionInfo {
             allow_always,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "p".into(),
             operation: "cloud:workspace_create".into(),
@@ -21716,18 +21908,29 @@ request_timeout = 0
         assert!(!super::yolo_answers(&forced));
         chrome.hook_asked = true;
         assert!(!super::yolo_answers(&chrome));
+        // A server that says is taken at its word, whatever the other flags
+        // read: Chrome and Cloud actions are answered, the sign-ins are not.
+        chrome.yolo_answers = Some(true);
+        assert!(super::yolo_answers(&chrome));
+        forced.yolo_answers = Some(true);
+        assert!(super::yolo_answers(&forced));
+        let mut sign_ins = pending(None);
+        sign_ins.yolo_answers = Some(false);
+        assert!(!super::yolo_answers(&sign_ins));
     }
 
-    /// `--yolo` never answers a site in the user's Chrome; with nobody at the
-    /// terminal the run stops and says who can.
+    /// `--yolo` answers a site in the user's Chrome once where the server
+    /// says Yolo does. An older server does not say: with nobody at the
+    /// terminal the run stops there and says who can answer.
     #[tokio::test]
-    async fn a_yolo_run_leaves_chrome_sites_to_a_person() {
+    async fn a_yolo_run_answers_chrome_sites_where_the_server_says_so() {
         use axum::{Json, Router, extract::Path, routing::get};
 
         let root = ThreadId::new();
         let request = haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: true,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "chrome".into(),
             operation: format!("browser_site:chrome-browsing:{root}:https://mail.example.test"),
@@ -21752,6 +21955,7 @@ request_timeout = 0
             options: Vec::new(),
             subagent_title: None,
         };
+        let request = Arc::new(std::sync::Mutex::new(request));
         let replies = Arc::new(std::sync::Mutex::new(
             Vec::<(String, serde_json::Value)>::new(),
         ));
@@ -21761,10 +21965,17 @@ request_timeout = 0
                 get(|| async { Json(serde_json::json!([])) }),
             )
             .route(
+                "/v1/elicitations",
+                get(|| async { Json(serde_json::json!([])) }),
+            )
+            .route(
                 "/v1/permissions",
-                get(move || {
+                get({
                     let request = request.clone();
-                    async move { Json(vec![request]) }
+                    move || {
+                        let request = request.lock().unwrap().clone();
+                        async move { Json(vec![request]) }
+                    }
                 }),
             )
             .route(
@@ -21782,43 +21993,67 @@ request_timeout = 0
         let url = format!("http://{}", listener.local_addr().unwrap());
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let client = haarness_tui::api::ApiClient::new(&url, "token").unwrap();
+        let watch = |approver, yolo| RunWatch {
+            approver,
+            yolo,
+            auto: false,
+            json: false,
+            refusals: std::sync::Mutex::default(),
+            progress: std::sync::OnceLock::new(),
+            activity: None,
+        };
         // Another client may answer: a scheduled run waits for it.
-        RunWatch {
-            approver: Approver::OtherClients,
-            yolo: true,
-            auto: false,
-            json: false,
-            refusals: std::sync::Mutex::default(),
-            progress: std::sync::OnceLock::new(),
-            activity: None,
-        }
-        .answer(&client, root)
-        .await
-        .unwrap();
+        watch(Approver::OtherClients, true)
+            .answer(&client, root)
+            .await
+            .unwrap();
         assert!(replies.lock().unwrap().is_empty());
-        let error = RunWatch {
-            approver: Approver::Nobody,
-            yolo: true,
-            auto: false,
-            json: false,
-            refusals: std::sync::Mutex::default(),
-            progress: std::sync::OnceLock::new(),
-            activity: None,
-        }
-        .answer(&client, root)
-        .await
-        .unwrap_err()
-        .to_string();
+        let error = watch(Approver::Nobody, true)
+            .answer(&client, root)
+            .await
+            .unwrap_err()
+            .to_string();
         assert_eq!(
             error,
-            "Stopped: the agent asked to use https://mail.example.test in Chrome, which always needs a person. Answer in the TUI or Desktop, or allow the site under Settings → Browser → Chrome."
+            "Stopped: the agent asked to use https://mail.example.test in Chrome, which needs a person's answer. Answer in the TUI or Desktop, or allow the site under Settings → Browser → Chrome."
         );
-        let replies = replies.lock().unwrap().clone();
-        assert_eq!(replies.len(), 1, "{replies:?}");
+        let taken = || std::mem::take(&mut *replies.lock().unwrap());
+        let refused = taken();
+        assert_eq!(refused.len(), 1, "{refused:?}");
         assert_eq!(
-            replies[0].1["decision"],
+            refused[0].1["decision"],
             serde_json::to_value(haarness_protocol::PermissionReplyDecision::Reject).unwrap()
         );
+        // This server says Yolo answers it: once, whoever else could.
+        request.lock().unwrap().yolo_answers = Some(true);
+        for approver in [Approver::Nobody, Approver::OtherClients] {
+            watch(approver, true).answer(&client, root).await.unwrap();
+            let approved = taken();
+            assert_eq!(approved.len(), 1, "{approved:?}");
+            assert_eq!(
+                approved[0].1["decision"],
+                serde_json::to_value(haarness_protocol::PermissionReplyDecision::Once).unwrap()
+            );
+        }
+        // Without --yolo, the run says it would have done.
+        let error = watch(Approver::Nobody, false)
+            .answer(&client, root)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.ends_with("Chrome, or run again with --yolo to approve every request."),
+            "{error}"
+        );
+        // One Auto's reviewer is deciding is left alone.
+        taken();
+        request.lock().unwrap().review =
+            serde_json::from_value(serde_json::json!({"status": "reviewing"})).unwrap();
+        watch(Approver::Nobody, false)
+            .answer(&client, root)
+            .await
+            .unwrap();
+        assert!(taken().is_empty());
         server.abort();
     }
 
@@ -21944,6 +22179,7 @@ request_timeout = 0
         let request = haarness_protocol::PendingPermissionInfo {
             allow_always: None,
             explicit: false,
+            yolo_answers: None,
             repository_scope: None,
             permission_id: "late".into(),
             operation: "external_directory:/outside".into(),
@@ -21974,6 +22210,10 @@ request_timeout = 0
         let app = Router::new()
             .route(
                 "/v1/questions",
+                get(|| async { Json(serde_json::json!([])) }),
+            )
+            .route(
+                "/v1/elicitations",
                 get(|| async { Json(serde_json::json!([])) }),
             )
             .route(

@@ -27,7 +27,7 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { WebSocket } from "ws";
-import { Pengby, type PendingPermissionInfo, type Thread } from "@haarness/sdk";
+import { Pengby, type JsonValue, type PendingPermissionInfo, type Thread } from "@haarness/sdk";
 import { stopChatHome } from "./fixtures/chat-home";
 
 let app: ElectronApplication, page: Page, temporary: string, site: Server, siteURL: string;
@@ -754,6 +754,7 @@ test("an explicit Chrome request docks as Allow in Chrome and Desktop's own Auto
     allowAlways: true,
     detail: { tabID: "tab_" + crypto.randomUUID(), expression: "document.title", __browser: { lease: "x" } },
     explicit: true,
+    review: { status: "asked", risk: "high", rule: "Shared state", rationale: "It reads mail nobody mentioned." },
   } as PendingPermissionInfo;
   const ordinary = {
     ...base,
@@ -782,6 +783,10 @@ test("an explicit Chrome request docks as Allow in Chrome and Desktop's own Auto
   ]);
   await expect(dock.locator(".prompt-detail")).toContainText("document.title");
   await expect(dock.locator(".prompt-detail")).not.toContainText("lease");
+  // Why Auto's reviewer left the site to the person.
+  await expect(dock.locator(".approval-review")).toHaveText(
+    "Auto review · Shared state: It reads mail nobody mentioned.",
+  );
   await expect(dock.getByRole("button")).toHaveText(["Deny", "Allow once", "Allow in this chat"]);
   await expect(dock.getByRole("button", { name: /Always|Auto/ })).toHaveCount(0);
   await expect(dock.getByRole("button", { name: "Allow in this chat", exact: true })).toHaveClass(/primary/);
@@ -805,7 +810,7 @@ async function fakeExtension(name = "Google Chrome") {
   // `ws` sends no Origin header unless asked to, like Chrome's native host.
   const socket = new WebSocket(url, { headers: { Authorization: "Bearer " + endpoint.token } });
   const tabs = new Map<string, { id: string; url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; generation: number }[]>();
-  const commands: { thread: string; title?: string; command: { action: { type: string; url?: string; tabID?: string; script?: string }; inspect?: boolean } }[] = [];
+  const commands: { thread: string; title?: string; command: { action: { type: string; url?: string; tabID?: string; script?: string }; inspect?: boolean; policy?: unknown } }[] = [];
   const send = (message: unknown) => socket.send(JSON.stringify(message));
   const attached = new Promise<void>((resolve, reject) => {
     socket.once("error", reject);
@@ -901,6 +906,18 @@ async function chromeTool(name: string, args: object, chat = thread) {
   }
 }
 
+/** Chrome's site rules in the global settings, as the site table saves them. */
+async function setChromeSites(sites: ChromeSettings["sites"]) {
+  const view = await client.managementView("browser-settings", { action: "get", scope: "global" });
+  const { chrome, revision } = view.data as unknown as { chrome: ChromeSettingsView; revision: string };
+  await client.manageResource("browser-settings", {
+    action: "set",
+    scope: "global",
+    revision,
+    chrome: { ...(chrome.globalSettings ?? defaults()), sites } as object as JsonValue,
+  });
+}
+
 test("[Chrome server] a connected Chrome shows in Settings, and Allow in this chat lets later calls through", async () => {
   test.skip(!chromeServer, "Needs a server with browser-extension.v1; runs once the server side is integrated.");
   test.setTimeout(180000);
@@ -912,7 +929,8 @@ test("[Chrome server] a connected Chrome shows in Settings, and Allow in this ch
     await expect(row).toContainText("Connected · Google Chrome");
     await expect(settings().getByRole("button", { name: "Manage…", exact: true })).toBeVisible();
     await closeSettings();
-    // Chrome's defaults ask first, and only a person answers.
+    // Chrome's defaults ask first, and in Review a person answers.
+    await client.setApprovalMode(thread.id, { mode: "review" });
     const first = chromeTool("tabs_open", { url: siteURL + "/first", browser: "chrome" });
     const dock = page.getByRole("alert", { name: "Permission request" });
     await expect(dock.locator(".prompt-title")).toHaveText("Allow in Chrome");
@@ -1126,7 +1144,7 @@ test("[Chrome server] Settings says what keeps Chrome off: this project, or agen
   expect(errors).toEqual([]);
 });
 
-test("[Chrome server] a real Chrome gate docks as Allow in Chrome, and neither server Auto nor Desktop's Auto answers it", async () => {
+test("[Chrome server] in Auto a site set to ask by name docks as Allow in Chrome, and others go to the reviewer", async () => {
   test.skip(!chromeServer, "Needs a server with browser-extension.v1; runs once the server side is integrated.");
   test.setTimeout(180000);
   const origin = "https://mail.example.test";
@@ -1136,7 +1154,8 @@ test("[Chrome server] a real Chrome gate docks as Allow in Chrome, and neither s
     .poll(() => page.evaluate((id) => window.haarness.storage("session:" + id), connection))
     .toBe(chat.id);
   // The server answers for this chat in Auto, and Desktop's own fallback
-  // would too.
+  // would too. This site was set to ask, so neither answers for it.
+  await setChromeSites([{ origin, browsing: "ask", downloads: "ask", uploads: "ask", scripts: "ask" }]);
   await client.setApprovalMode(chat.id, { mode: "auto" });
   await page.evaluate(
     ({ connection, chat }) => window.haarness.storage("approval-modes:v1", { [connection]: { [chat]: true } }),
@@ -1181,16 +1200,90 @@ test("[Chrome server] a real Chrome gate docks as Allow in Chrome, and neither s
     // Allowed in this chat: the next script runs without asking.
     expect((await chromeTool("evaluate", { tabID: tab.id, script: "1 + 1" }, chat)).isError).toBe(false);
     expect(await client.listPermissions()).toHaveLength(0);
+    // The agent's call to a site nobody set to ask goes to the reviewer, which allows this one.
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(
+      '!tool browser_tabs_open {"url":"https://news.example.test/","browser":"chrome"}',
+    );
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".tool-call", { hasText: "https://news.example.test/" }).last()).toContainText("Opened a tab");
+    await expect(dock).toHaveCount(0);
+    expect(await client.listPermissions()).toHaveLength(0);
     expect(extension.commands.filter((item) => !item.command.inspect).map((item) => item.command.action.type)).toEqual([
       "tabs.open",
       "evaluate",
       "evaluate",
+      "tabs.open",
     ]);
   } finally {
     extension.close();
+    await setChromeSites([]);
     await client.setApprovalMode(chat.id, { mode: "review" }).catch(() => {});
     await page.evaluate(() => window.haarness.storage("approval-modes:v1", {}));
     await stopStub();
+  }
+  await page.getByRole("button", { name: thread.title, exact: true }).click();
+  expect(errors).toEqual([]);
+});
+
+test("[Chrome server] picking Yolo answers a waiting Chrome site and the next ones, and a blocked site stays blocked", async () => {
+  test.skip(!chromeServer, "Needs a server with browser-extension.v1; runs once the server side is integrated.");
+  test.setTimeout(180000);
+  const pinned = "https://bank.example.test";
+  const blocked = "https://blocked.example.test";
+  const every = (access: "ask" | "deny") => ({ browsing: access, downloads: access, uploads: access, scripts: access });
+  await setChromeSites([
+    { origin: pinned, ...every("ask") },
+    { origin: blocked, ...every("deny") },
+  ]);
+  const chat = await client.createThread({ title: "Chrome Yolo chat", provider: "echo", model: "echo-1" });
+  await client.setApprovalMode(chat.id, { mode: "review" });
+  await page.getByRole("button", { name: chat.title, exact: true }).click();
+  await expect
+    .poll(() => page.evaluate((id) => window.haarness.storage("session:" + id), connection))
+    .toBe(chat.id);
+  const extension = await fakeExtension();
+  const dock = page.getByRole("alert", { name: "Permission request" });
+  try {
+    const waiting = chromeTool("tabs_open", { url: pinned + "/accounts", browser: "chrome" }, chat);
+    await expect(dock.locator(".prompt-title")).toHaveText("Allow in Chrome");
+    const pending = await client.listPermissions();
+    expect(pending).toHaveLength(1);
+    expect(pending[0].yoloAnswers).toBe(true);
+    // The approvals menu, as a person would.
+    await page.locator(".composer .approval-mode").first().click();
+    await page.getByRole("menuitemradio", { name: "Yolo", exact: true }).click();
+    const opened = await waiting;
+    expect(opened.isError).toBe(false);
+    await expect(dock).toHaveCount(0);
+    expect((await client.getApprovalMode(chat.id)).mode).toBe("yolo");
+    const tab = JSON.parse(opened.output) as { id: string };
+    // Neither the site set to ask, its scripts nor a new site asks again.
+    expect((await chromeTool("evaluate", { tabID: tab.id, script: "document.title" }, chat)).isError).toBe(false);
+    expect(
+      (await chromeTool("tabs_open", { url: "https://news.example.test/", browser: "chrome" }, chat)).isError,
+    ).toBe(false);
+    expect(await client.listPermissions()).toHaveLength(0);
+    // What Chrome is told holds no question, and keeps every block.
+    const policies = extension.commands
+      .filter((item) => !item.command.inspect)
+      .slice(1)
+      .map((item) => JSON.stringify(item.command.policy));
+    expect(policies).toHaveLength(2);
+    for (const policy of policies) {
+      expect(policy).not.toContain('"ask"');
+      expect(policy).toContain(blocked);
+    }
+    const refused = await chromeTool("tabs_open", { url: blocked + "/", browser: "chrome" }, chat).then(
+      (result) => (result.isError ? result.output : "opened"),
+      (error) => String(error),
+    );
+    expect(refused).toMatch(/block|denied|not allowed/i);
+    await expect(dock).toHaveCount(0);
+    await snap("chrome-yolo.png");
+  } finally {
+    extension.close();
+    await setChromeSites([]);
+    await client.setApprovalMode(chat.id, { mode: "review" }).catch(() => {});
   }
   await page.getByRole("button", { name: thread.title, exact: true }).click();
   expect(errors).toEqual([]);
@@ -1216,7 +1309,7 @@ test("[real setup] the setup dialog runs pengby browser setup into a test profil
   });
   await openSettings();
   await settings().getByRole("button", { name: "Set up Chrome…", exact: true }).click();
-  await expect(setupDialog().getByRole("alert")).toContainText("HAARNESS_BROWSER_MANIFEST_DIR");
+  await expect(setupDialog().getByRole("alert")).toContainText("PENGBY_BROWSER_MANIFEST_DIR");
   await app.evaluate(() => {
     process.env.HAARNESS_BROWSER_MANIFEST_DIR = (globalThis as any).manifestDir;
   });

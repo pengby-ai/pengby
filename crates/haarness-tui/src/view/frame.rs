@@ -36,6 +36,10 @@ pub enum HitTarget {
     /// the currently rendered chip row (answer choices, or confirm/cancel
     /// while an "always" answer awaits its confirmation).
     PermissionOption(usize),
+    /// The card of an MCP server's request: give it the keyboard.
+    ElicitationFocus,
+    /// A field, option or answer on that card.
+    ElicitationStop(crate::elicitation::Stop),
     /// Collapse/expand a sidebar section by index.
     SidebarSection(usize),
     /// Show or hide the sidebar, as ctrl+b does.

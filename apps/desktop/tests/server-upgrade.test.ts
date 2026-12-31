@@ -10,6 +10,7 @@ function lists(overrides: Partial<Record<keyof ActivityClient, () => Promise<unk
     listPtys: overrides.listPtys ?? empty,
     listPermissions: overrides.listPermissions ?? empty,
     listQuestions: overrides.listQuestions ?? empty,
+    listElicitations: overrides.listElicitations ?? empty,
     listWorkflowRuns: overrides.listWorkflowRuns ?? empty,
   } as ActivityClient;
 }
@@ -29,12 +30,13 @@ test("a server with nothing under way is idle", async () => {
   );
 });
 
-test("a turn, an open terminal, a waiting approval or question, or a running or paused workflow is work", async () => {
+test("a turn, an open terminal, a waiting approval, question or MCP request, or a running or paused workflow is work", async () => {
   for (const busy of [
     lists({ activeTurns: () => Promise.resolve([{ id: "t" }]) }),
     lists({ listPtys: () => Promise.resolve([{ status: "exited" }, { status: "running" }]) }),
     lists({ listPermissions: () => Promise.resolve([{ id: "p" }]) }),
     lists({ listQuestions: () => Promise.resolve([{ id: "q" }]) }),
+    lists({ listElicitations: () => Promise.resolve([{ id: "e" }]) }),
     lists({ listWorkflowRuns: () => Promise.resolve([{ status: "running" }]) }),
     lists({ listWorkflowRuns: () => Promise.resolve([{ status: "paused" }]) }),
   ])
@@ -42,7 +44,7 @@ test("a turn, an open terminal, a waiting approval or question, or a running or 
 });
 
 test("a list too new for an older server holds nothing; any other failure counts as work", async () => {
-  assert.equal(await serverIdle(lists({ listPtys: refused(404), listWorkflowRuns: refused(400) })), true);
+  assert.equal(await serverIdle(lists({ listPtys: refused(404), listElicitations: refused(404), listWorkflowRuns: refused(400) })), true);
   assert.equal(await serverIdle(lists({ listQuestions: refused(500) })), false);
   assert.equal(await serverIdle(lists({ listPtys: () => Promise.reject(new Error("socket hang up")) })), false);
   // Every server lists its turns: not being able to is not knowing.

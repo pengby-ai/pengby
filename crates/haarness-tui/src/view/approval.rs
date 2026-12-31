@@ -325,6 +325,11 @@ fn subject(pending: &PendingPermissionInfo, language: Language, show: Show) -> O
             return Some(text);
         }
     }
+    if category(pending) == "delegate_harness"
+        && let Some(work) = delegated_work(&pending.detail, show)
+    {
+        return Some(work);
+    }
     for key in ["command", "path", "url"] {
         if let Some(value) = pending
             .detail
@@ -382,6 +387,37 @@ fn subject(pending: &PendingPermissionInfo, language: Language, show: Show) -> O
             .map_or(operation, |(_, rest)| rest.trim()),
     ))
     .filter(|subject| !subject.is_empty())
+}
+
+/// Work for another engine, or for one of the person's agents on it: who gets
+/// it, in which folder, what holds the engine there, and what it is told. The
+/// task comes last, since a long one is cut.
+fn delegated_work(detail: &serde_json::Value, show: Show) -> Option<String> {
+    let text = |key: &str| {
+        detail[key]
+            .as_str()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    let engine = text("engineName").or_else(|| text("engine"));
+    let taker = text("agent").or(engine)?;
+    let place = [engine.filter(|engine| *engine != taker), text("folder")];
+    let mut lines = vec![
+        std::iter::once(taker)
+            .chain(place.into_iter().flatten())
+            .map(show)
+            .collect::<Vec<_>>()
+            .join(" · "),
+    ];
+    lines.extend(text("sandbox").map(show));
+    if let Some(prompt) = text("prompt") {
+        let mut cut: String = prompt.chars().take(MAX_ARGUMENT_CHARS).collect();
+        if cut.len() < prompt.len() {
+            cut.push_str(" …");
+        }
+        lines.push(show(&cut));
+    }
+    Some(lines.join("\n"))
 }
 
 /// The computer use card's text: the planned action and its app, any text to
@@ -1064,7 +1100,7 @@ fn printable(line: &str) -> String {
 /// `line` cut into rows of at most `width` cells, where they fall: code is
 /// not reflowed at spaces, so its indentation reads as written. The rows it
 /// continues on hang two cells in, so they do not read as lines of their own.
-fn hard_wrap(line: &str, width: usize) -> Vec<String> {
+pub(super) fn hard_wrap(line: &str, width: usize) -> Vec<String> {
     const HANG: &str = "  ";
     let mut rows = vec![String::new()];
     let mut used = 0;
@@ -1279,7 +1315,7 @@ pub fn approval_lines(app: &App, width: usize, max_rows: usize) -> TaggedLines {
     // prompts are stacked.
     let position = (app.pending_permissions.len() > 1).then(|| {
         format!(
-            "  ·  {}",
+            "  {}",
             language
                 .text("1 of {count}")
                 .replace("{count}", &app.pending_permissions.len().to_string())

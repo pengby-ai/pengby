@@ -41,8 +41,8 @@ disable, run, history). The model's `cloud_schedule` tool is the Cloud counterpa
 A schedule's runs approve their own requests, so setting one up, changing it, switching it on and
 starting a run are the person's to approve. The `schedule` tool's create, update, enable and run
 wait for an answer in the chat, which neither Auto's reviewer nor a hook gives. Yolo gives it, as it
-does for computer use, since choosing Yolo is approving everything; so do a `--yolo` run and a
-scheduled run, which approve their own requests. From an agent's shell, `pengby schedule
+does for everything else, since choosing Yolo is approving everything, and so does a `--yolo` run. A
+scheduled run's own approval does not: it is refused unless its chat is itself in Yolo. From an agent's shell, `pengby schedule
 add|update|enable` and the server's requests to set up or start a schedule are refused
 ([Automatic approvals](AUTO-APPROVALS.md#the-server-keeps-the-mode)).
 
@@ -91,8 +91,9 @@ Every native entry runs the hidden command
    one turn with the stored prompt, model, agent and variant.
 4. That turn and everything it starts (subagents, workflows, background completions) approve ordinary
    permission prompts on their own and cannot use the question tool, since nobody is there to answer.
-   Requests only a person can answer, such as a site in the user's Chrome, fail at once instead of
-   waiting ([Chrome approvals](PERMISSIONS-AND-EXECUTION.md#chrome-approvals)). Computer use works only
+   Requests that always ask, such as a site in the user's Chrome, a Cloud action that spends money or
+   an edit of Pengby's configuration, fail at once instead of waiting, unless the chat is itself in
+   Yolo, by `defaults.approval_mode` ([Chrome approvals](PERMISSIONS-AND-EXECUTION.md#chrome-approvals)). Computer use works only
    in apps set to **Act without asking**; any other app is refused, also on a server started with
    `serve --yolo` ([Computer use](COMPUTER-USE.md#approvals-and-app-rules)).
 5. The run then waits for its own work: the subagents, workflows and shell commands its turn started

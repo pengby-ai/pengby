@@ -71,9 +71,15 @@ impl Run {
 
     /// The text, when the run is a paste an Enter would have cut: it came
     /// too fast to be typed and goes on after a line end. One line, with its
-    /// Enter or without, does the same either way.
-    pub(super) fn paste(self) -> Option<String> {
-        (self.is_fast() && self.text.trim_end_matches('\n').contains('\n')).then_some(self.text)
+    /// Enter or without, does the same either way; not in a `form`, where a
+    /// line end or a tab anywhere in it leaves the field.
+    pub(super) fn paste(self, form: bool) -> Option<String> {
+        let cut = if form {
+            self.text.contains(['\n', '\t'])
+        } else {
+            self.text.trim_end_matches('\n').contains('\n')
+        };
+        (self.is_fast() && cut).then_some(self.text)
     }
 }
 

@@ -12,6 +12,7 @@ import {
   keptContext,
   keptFiles,
   mentionAgents,
+  startingFirst,
   pasteSize,
   pastedText,
   pasteFolds,
@@ -354,4 +355,13 @@ test("files kept while a search runs are those the server would find, in its ord
   // A path spelled out lists a folder on the server: nothing is kept.
   for (const query of ["/", "~", "~/notes", ".", "..", "./src", "../up"]) assert.deepEqual(keptFiles(["src/a.md"], query), []);
   assert.deepEqual(keptFiles([".haarness/x.md"], ".haar"), [".haarness/x.md"]);
+});
+
+test("@ puts a name that starts with what is typed ahead of one that only holds it", () => {
+  const engines = [["claude-code", "Claude Code"], ["codex", "Codex"], ["antigravity", "Antigravity"]];
+  const order = (query: string) => startingFirst(engines, query, (names) => names).map(([id]) => id);
+  assert.deepEqual(order("cod"), ["codex", "claude-code", "antigravity"]);
+  assert.deepEqual(order("COD"), order("cod"));
+  assert.deepEqual(order("c"), ["claude-code", "codex", "antigravity"]);
+  assert.deepEqual(order(""), ["claude-code", "codex", "antigravity"]);
 });

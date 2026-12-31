@@ -28,7 +28,7 @@ const hints = {
     network:
       "The site failed to load through the connected server. Check its URL/network and the Pengby connection before retrying; inspect the current tab first.",
     capture:
-      "Chromium could not capture a rendered frame. Call browser.tabs.focus({tabID}) and keep the desktop window visible. If it is already visible, report the capture failure instead of repeating it unchanged.",
+      "Chromium could not capture a rendered frame. Call browser_tabs_focus({tabID}) and keep the desktop window visible. If it is already visible, report the capture failure instead of repeating it unchanged.",
     unsupported:
       "This Chromium target does not support or allow the operation. Check Desktop/server compatibility and report it; do not retry unchanged or disable browser security.",
   },
@@ -41,7 +41,7 @@ const hints = {
     network:
       "The site failed to load in the user's Chrome. Check its URL before retrying; inspect the current tab first.",
     capture:
-      "Chrome could not capture a rendered frame. Call browser.tabs.focus({tabID}) first. If the tab is already showing, report the capture failure instead of repeating it unchanged.",
+      "Chrome could not capture a rendered frame. Call browser_tabs_focus({tabID}) first. If the tab is already showing, report the capture failure instead of repeating it unchanged.",
     unsupported:
       "Chrome does not support or allow this operation for Pengby. Report it; do not retry unchanged or disable browser security.",
   },
@@ -56,20 +56,20 @@ export function protocolError(
   const detail = message(error);
   const recovery =
     method === "DOM.setFileInputFiles" && /not.*file input/i.test(detail)
-      ? "Target is not a file input. Call browser.snapshot({tabID}) and choose an input[type=file] ref for browser.files.upload, or use browser.files.drop for a drop area."
+      ? "Target is not a file input. Call browser_snapshot({tabID}) and choose an input[type=file] ref for browser_files_upload, or use browser_files_drop for a drop area."
       : /(?:node|object).*(?:not found|not exist)|(?:find|resolve).*(?:node|object)|detached/i.test(
             detail,
           )
-        ? "The element may have detached. Call browser.snapshot({tabID}) and use a fresh ref from that tab."
+        ? "The element may have detached. Call browser_snapshot({tabID}) and use a fresh ref from that tab."
         : /context.*(?:destroyed|not found)|find.*context|session.*not found/i.test(
               detail,
             )
-          ? "The document or frame changed. Call browser.frames({tabID}) and browser.snapshot({tabID}); use current frame IDs and refs."
+          ? "The document or frame changed. Call browser_frames({tabID}) and browser_snapshot({tabID}); use current frame IDs and refs."
           : /wasn't found|method not found|not implemented|not allowed/i.test(
                 detail,
               )
             ? hints[host].unsupported
-            : "Inspect browser.tabs.list({}) and the target tab before deciding to retry; a partially completed action is not automatically safe to repeat.";
+            : "Inspect browser_tabs_list({}) and the target tab before deciding to retry; a partially completed action is not automatically safe to repeat.";
   return new Error(`${recovery} Chromium command ${method} failed: ${detail}`, {
     cause: error,
   });
@@ -105,7 +105,7 @@ export function browserFailure(
         : network?.startsWith("ERR_CERT_") || network?.startsWith("ERR_SSL_")
           ? wording.tls
           : network === "ERR_ABORTED"
-            ? "Navigation was interrupted or became a download. Inspect browser.tabs.list({}) and browser.files.list({tabID}) before deciding to navigate again."
+            ? "Navigation was interrupted or became a download. Inspect browser_tabs_list({}) and browser_files_list({tabID}) before deciding to navigate again."
             : network
               ? wording.network
               : action.type === "screenshot" &&
@@ -123,7 +123,7 @@ export function browserFailure(
   };
 }
 
-/** The model calls tools by their catalog names: browser.files.get → browser_files_get. */
+/** The model calls tools by their catalog names: browser_files_get → browser_files_get. */
 function methodNames(text: string) {
   return text.replace(
     /browser\.([a-z_]+(?:\.[a-z_]+)?)/g,

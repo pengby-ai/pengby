@@ -1086,6 +1086,61 @@ async fn an_image_sent_only_by_its_address_reaches_the_model_as_a_link() {
     daemon_guard.stop().await;
 }
 
+/// An editor shows no form for what an MCP server asks while its tool runs:
+/// the server is told at once that nobody fills it in, and the prompt goes on
+/// to its end rather than waiting for an answer that cannot come.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_mcp_servers_form_is_put_away_where_no_editor_can_show_it() {
+    let directory = TestDirectory::new();
+    let (mut daemon_guard, mut child, mut stdin, mut lines, workspace, _, _) =
+        acp_session(&directory).await;
+    let calls = directory.0.join("calls.log");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../haarness-mcp/tests/fixtures/asks.py")
+        .canonicalize()
+        .expect("the MCP fixture");
+    send(
+        &mut stdin,
+        json!({"jsonrpc":"2.0", "id":3, "method":"session/new",
+               "params":{"cwd":workspace, "mcpServers":[
+                   {"name":"asks", "command":python3(), "args":[script],
+                    "env":[{"name":"CALL_LOG", "value":calls}]}]}}),
+    )
+    .await;
+    let mut messages = Vec::new();
+    let session =
+        receive_response(&mut lines, &mut stdin, 3, &mut messages).await["result"]["sessionId"]
+            .as_str()
+            .expect("ACP session id")
+            .to_owned();
+    let api = daemon_api(&directory.0.join("data"));
+    let server = editor_server(&api, &session, "asks").await;
+    let started = std::time::Instant::now();
+    asked(
+        &mut stdin,
+        &mut lines,
+        4,
+        &session,
+        &format!("mcp__{server}__book"),
+        "once",
+    )
+    .await;
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "the prompt waited for an answer nobody gives"
+    );
+    let calls = std::fs::read_to_string(&calls).expect("the server was called");
+    assert!(calls.contains(r#"answer {"action": "cancel"}"#), "{calls}");
+
+    drop(stdin);
+    let status = timeout(Duration::from_secs(20), child.wait())
+        .await
+        .expect("Pengby ACP agent did not exit after stdin closed")
+        .expect("wait for Pengby ACP agent");
+    assert!(status.success(), "Pengby ACP process failed");
+    daemon_guard.stop().await;
+}
+
 /// The note a model writes for the person before a tool call reaches the
 /// editor as message text, live and when the session is loaded again; the
 /// thinking before it stays a thought. A note long enough to have streamed as

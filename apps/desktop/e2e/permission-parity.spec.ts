@@ -135,10 +135,14 @@ test("Always on a shell read of .env shows the command's rule and keeps only tha
   }
   await app.evaluate(({nativeTheme})=>{nativeTheme.themeSource="system";});await page.emulateMedia({colorScheme:null});
   await folder.click();await idle();
-  await expect(page.locator(".transcript")).toContainText("PARITY_SECRET=fixture-only");
+  // The command ran, and what it printed of the secret is its name alone: leave to
+  // read the file is no leave to keep its value in the chat or show it to a model.
+  const shown="PARITY_SECRET=[credential hidden by Pengby]";
+  await expect(page.locator(".transcript")).toContainText(shown);
   // The same command runs again without a card: its output shows a second time.
   await send('!tool bash {"command":"cat .env"}');
-  await expect.poll(async()=>(await page.locator(".transcript").innerText()).split("PARITY_SECRET=fixture-only").length-1).toBeGreaterThanOrEqual(2);
+  await expect.poll(async()=>(await page.locator(".transcript").innerText()).split(shown).length-1).toBeGreaterThanOrEqual(2);
+  await expect(page.locator(".transcript")).not.toContainText("fixture-only");
   await idle();
   await expect(page.getByRole("button",{name:"Allow once",exact:true})).toHaveCount(0);
   // Another secret file through the same program, and the read tool, still ask.

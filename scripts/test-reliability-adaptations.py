@@ -131,7 +131,7 @@ with tempfile.TemporaryDirectory(prefix='haarness-reliability-adaptations-') as 
         command = shlex.join(['env', *[f'{key}={value}' for key, value in env.items()], *args, '--thread', thread])
         run(['tmux', 'new-session', '-d', '-x', str(width), '-y', '45', '-s', name, command])
         # The logo every new chat opens on, at any width; the band's
-        # "approvals: review" only takes spare room, none at 60 columns.
+        # "review" only takes spare room.
         until(lambda: 'p e n g b y' in capture(name), 'TUI did not open')
         return name
 

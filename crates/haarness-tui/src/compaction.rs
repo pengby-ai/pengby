@@ -67,7 +67,7 @@ pub(crate) struct Held {
 
 /// The same words a turn's own compaction shows in the band.
 pub(crate) fn compacting_text(seconds: impl std::fmt::Display) -> String {
-    format!("compacting   {seconds}s")
+    format!("compacting {seconds}s")
 }
 
 impl App {

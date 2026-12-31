@@ -13,13 +13,14 @@ use futures::StreamExt;
 use haarness_protocol::tokens::{self, Tokenizer};
 use haarness_protocol::{
     ApprovalMode, BackgroundTaskInfo, BtwEvent, BtwRequest, BtwResponse, CompactRequest,
-    CreateThreadRequest, ForkThreadRequest, GoalActionRequest, GoalActionResponse, GoalCompletion,
-    GoalLogicalTurnEvent, GoalLogicalTurnPhase, GoalState, GoalStatus, GoalUpdateRequest,
-    GoalUpdatedEvent, GoalVerdict, Item, ItemData, ItemId, PendingPermissionInfo,
-    PendingQuestionInfo, PermissionReply, PermissionReplyDecision, QuestionReply,
-    QueueInputRequest, QueueInputResponse, RequestId, SessionArchive, SessionArchiveImportResult,
-    ShellCommandInfo, ShellCommandOutput, StartTurnRequest, Thread, ThreadActivity, ThreadId,
-    TodoCheckpoint, TodoEntry, ToolCatalogResponse, Turn, TurnId, TurnStatus, UpdateThreadRequest,
+    CreateThreadRequest, ElicitationReply, ForkThreadRequest, GoalActionRequest,
+    GoalActionResponse, GoalCompletion, GoalLogicalTurnEvent, GoalLogicalTurnPhase, GoalState,
+    GoalStatus, GoalUpdateRequest, GoalUpdatedEvent, GoalVerdict, Item, ItemData, ItemId,
+    PendingElicitationInfo, PendingPermissionInfo, PendingQuestionInfo, PermissionReply,
+    PermissionReplyDecision, QuestionReply, QueueInputRequest, QueueInputResponse, RequestId,
+    SessionArchive, SessionArchiveImportResult, ShellCommandInfo, ShellCommandOutput,
+    StartTurnRequest, Thread, ThreadActivity, ThreadId, TodoCheckpoint, TodoEntry,
+    ToolCatalogResponse, Turn, TurnId, TurnStatus, UpdateThreadRequest,
 };
 use parking_lot::{Mutex, RwLock};
 use serde_json::json;
@@ -29,6 +30,7 @@ use tracing::{Instrument as _, error, info, instrument, warn};
 
 use crate::agents::custom_system_prompt_with_context;
 use crate::background::{BackgroundHandoff, BackgroundLedger, BackgroundProbe};
+use crate::elicitation::Elicitations;
 use crate::tool_catalog::{
     LOAD_TOOL_NAME, MAX_PROMOTED_TOOLS, already_available, find_deferred_tools, is_essential_tool,
     load_tool_result, select_tools,
@@ -3816,6 +3818,8 @@ pub struct AgentRuntime {
     /// discover and answer a map entry from another runtime thread, but its
     /// `resolved` event must never overtake the matching `requested` event.
     question_events: Arc<Mutex<()>>,
+    /// What MCP servers wait for the person to answer.
+    elicitations: Arc<Elicitations>,
     /// Serializes every whole-state goal read-modify-write for one thread.
     /// Goal state is persisted as one JSON document, so field-level writers
     /// (accounting, lifecycle, criteria, and public actions) must share the
@@ -4053,6 +4057,7 @@ impl AgentRuntime {
             workspace.display().to_string(),
             config.approval_mode,
         ));
+        let elicitations = Arc::new(Elicitations::new(events.clone()));
         Self {
             repository,
             components: Arc::new(RwLock::new(Arc::new(RuntimeComponents {
@@ -4076,6 +4081,7 @@ impl AgentRuntime {
             permissions: Arc::new(DashMap::new()),
             questions: Arc::new(DashMap::new()),
             question_events: Arc::new(Mutex::new(())),
+            elicitations,
             goal_mutations: Arc::new(DashMap::new()),
             session_rules: Arc::new(Mutex::new(Vec::new())),
             repository_approvals: None,
@@ -4654,7 +4660,10 @@ impl AgentRuntime {
             .into_iter()
             .map(|tool| {
                 if tool.name == "task" {
-                    task_with_subagents(tool, &agents)
+                    task_with_subagents(
+                        tool,
+                        &engine_agents::startable(self.engines.as_ref(), &agents),
+                    )
                 } else {
                     tool
                 }
@@ -4906,6 +4915,19 @@ impl AgentRuntime {
                 .then_with(|| a.question_id.cmp(&b.question_id))
         });
         pending
+    }
+
+    /// What MCP servers wait for the person to answer, across all threads,
+    /// oldest first.
+    #[must_use]
+    pub fn pending_elicitations(&self) -> Vec<PendingElicitationInfo> {
+        self.elicitations.list()
+    }
+
+    /// The person's answer to what an MCP server asked. A form with a value
+    /// its fields do not take is refused and keeps waiting.
+    pub fn reply_elicitation(&self, id: &str, reply: ElicitationReply) -> CoreResult<()> {
+        self.elicitations.reply(id, reply)
     }
 
     /// Steer joins the active turn at its next provider boundary. Queue stays
@@ -6092,7 +6114,10 @@ impl AgentRuntime {
                     // As a turn started in the chat sends it.
                     .map(|tool| {
                         if tool.name == "task" {
-                            task_with_subagents(tool, &agents)
+                            task_with_subagents(
+                                tool,
+                                &engine_agents::startable(self.engines.as_ref(), &agents),
+                            )
                         } else {
                             tool
                         }
@@ -8033,8 +8058,12 @@ impl AgentRuntime {
         let mut pending_plans = Vec::new();
         // Plans nothing asked about, for the card a hook's ask shows.
         let mut quiet = Vec::new();
-        // Asks only a person answers (a configuration file edit).
+        // Asks no rule, hook, reviewer or unattended run answers (a
+        // configuration file edit, a line Pengby could not read whole).
         let mut protected = HashSet::new();
+        // Those about where Pengby keeps sign-ins, which Yolo leaves to a
+        // person too.
+        let mut credentials = HashSet::new();
         // Asks a person configured about something narrower than a whole
         // tool: in Auto they go to a person, not to the reviewer.
         let mut personal = HashSet::new();
@@ -8094,6 +8123,9 @@ impl AgentRuntime {
                             constraint == Some(PermissionDecision::Ask),
                         );
                         causes.insert(operation.clone(), (cause, evaluation.matched));
+                        if evaluation.credential_store {
+                            credentials.insert(operation.clone());
+                        }
                         if evaluation.protected {
                             protected.insert(operation);
                         }
@@ -8140,14 +8172,23 @@ impl AgentRuntime {
             let explicit = !explicit_operations.is_empty();
             let operation = plan.describe(asked);
             let why = AskWhy::of(&plan, &causes);
-            let yolo_answers = yolo_may_answer(Some(tool.as_ref()), &arguments, &plan, &protected);
-            // As for model calls, a `--yolo` run approves computer use once;
-            // a schedule's run only in a chat set to Yolo.
+            let yolo_answers = yolo_may_answer(
+                Some(tool.as_ref()),
+                &arguments,
+                &plan,
+                &credentials,
+                forced || explicit,
+                crate::shared_chats::contains(thread_id, root),
+            );
+            // As for model calls, a `--yolo` run approves once what asks
+            // every time (a Chrome site, computer use, a configuration
+            // edit); a schedule's run only in a chat set to Yolo.
             let yolo_chat = stance.unattended && yolo_answers && {
                 let _gate = self.approval_modes.gate.lock().await;
                 self.approval_modes.mode(thread_id).await == ApprovalMode::Yolo
             };
-            if yolo_answers && stance.auto_approve && (!stance.unattended || yolo_chat) {
+            let automatic = components.config.auto_approve || stance.auto_approve;
+            if yolo_answers && (automatic && !stance.unattended || yolo_chat) {
                 tracing::info!(
                     thread = %thread_id,
                     operation = ?operation_for_log(&operation),
@@ -8167,10 +8208,11 @@ impl AgentRuntime {
                 });
                 break;
             }
-            // A workflow's own tool calls follow the turn that started it: a
-            // schedule, `run --yolo`, ACP or a `--yolo` terminal UI approves
-            // them once, as it does its agents' requests.
-            if !forced && !explicit && stance.auto_approve {
+            // A workflow's own tool calls follow the server's `--yolo` and
+            // the turn that started it: a schedule, `run --yolo`, ACP or a
+            // `--yolo` terminal UI approves them once, as it does its agents'
+            // requests.
+            if !forced && !explicit && automatic {
                 tracing::info!(
                     thread = %thread_id,
                     operation = ?operation_for_log(&operation),
@@ -8202,9 +8244,10 @@ impl AgentRuntime {
                     .iter()
                     .any(|pattern| personal.contains(&plan.operation(pattern)));
             // What only a person answers stays theirs, apart from what
-            // Auto's reviewer may answer while it is on (computer use, see
-            // `Tool::reviewer_may_answer`), and never in a published chat,
-            // whose viewers could set its mode and write what it reads.
+            // Auto's reviewer may answer while it is on (Chrome sites and
+            // computer use, see `Tool::reviewer_may_answer`), and never in a
+            // published chat, whose viewers could set its mode and write
+            // what it reads.
             let person_answers_only = forced
                 || (explicit
                     && !(review_on
@@ -8272,8 +8315,8 @@ impl AgentRuntime {
             }
             let approval_gate = self.approval_modes.gate.lock().await;
             let chat_mode = self.approval_modes.mode(thread_id).await;
-            // What only a person answers stays with them, apart from computer
-            // use in a chat in Yolo.
+            // What only a person answers stays with them, apart from what
+            // Yolo answers in a chat in Yolo.
             let mode = if person_answers_only && !(yolo_answers && chat_mode == ApprovalMode::Yolo)
             {
                 ApprovalMode::Review
@@ -8341,6 +8384,7 @@ impl AgentRuntime {
                     reviewer: reviewer.clone(),
                     review_abort: review_now.then(CancellationToken::new),
                     own_call: !agent_work,
+                    yolo_answers,
                     hook_asked: hook_asks,
                     hook_reason: hook_reason.clone(),
                     engine: None,
@@ -8437,6 +8481,7 @@ impl AgentRuntime {
                     "repositoryScope": self.repository_approvals.as_ref().map(|store| store.identity()),
                     "allowAlways": !forced && (explicit || !hook_asks),
                     "explicit": explicit,
+                    "yoloAnswers": yolo_answers,
                     "operation": operation,
                     "detail": card,
                     "script": script,
@@ -8580,6 +8625,8 @@ impl AgentRuntime {
             }
             Arc::new(DirectRules(rules)) as Arc<dyn crate::ToolInvoker>
         });
+        let yolo = (components.config.auto_approve || stance.auto_approve) && !stance.unattended
+            || self.approval_modes.mode(thread_id).await == ApprovalMode::Yolo;
         let (mut output, is_error) = match allowed {
             Ok(()) => {
                 match tool
@@ -8591,6 +8638,7 @@ impl AgentRuntime {
                             turn_id: TurnId::new(),
                             workspace: workspace.clone(),
                             authorized_external_paths,
+                            yolo: yolo && !crate::shared_chats::contains(thread_id, root),
                             cancel: cancel.clone(),
                             invoker,
                         },
@@ -8910,8 +8958,8 @@ impl AgentRuntime {
     /// Change a chat's approval mode for every client. Turning Auto on also
     /// approves, once, the eligible requests already waiting in that chat and
     /// in the agents that follow its setting (with the reviewer on, it
-    /// reviews them); turning Yolo on approves every one of them a `--yolo`
-    /// turn would, once.
+    /// reviews them, Chrome sites and computer use it may answer included);
+    /// turning Yolo on approves, once, every one of them Yolo answers.
     pub async fn set_approval_mode(
         &self,
         id: ThreadId,
@@ -8945,16 +8993,18 @@ impl AgentRuntime {
         let mut reviews_started = 0;
         let review_on = self.components().config.auto_review.enabled;
         if info.mode == ApprovalMode::Yolo {
-            // Whatever a `--yolo` turn approves: shown or not, left to a
-            // person by the reviewer or being reviewed now (its review ends
-            // with the approval). Only what a person alone answers stays.
+            // Whatever Yolo would have approved had it been on: shown or
+            // not, left to a person by the reviewer or being reviewed now
+            // (its review ends with the approval), Chrome sites, computer use
+            // and an engine's requests included. Only a request about where
+            // Pengby keeps sign-ins stays.
             let waiting: Vec<String> = self
                 .permissions
                 .iter()
                 .filter(|entry| {
-                    !entry.value().forced
-                        && entry.value().explicit_operations.is_empty()
+                    entry.value().yolo_answers
                         && yolo.contains(&entry.value().thread_id)
+                        && !entry.value().stays_with_owner()
                 })
                 .map(|entry| entry.key().clone())
                 .collect();
@@ -8970,14 +9020,21 @@ impl AgentRuntime {
             }
         }
         if info.mode == ApprovalMode::Auto {
+            // What always asks is only ever reviewed here, and only where
+            // the reviewer may answer it (a Chrome site, computer use): with
+            // the reviewer off it waits for a person.
             let waiting: Vec<String> = self
                 .permissions
                 .iter()
                 .filter(|entry| {
-                    entry.value().announced
-                        && !entry.value().forced
-                        && entry.value().explicit_operations.is_empty()
-                        && auto.contains(&entry.value().thread_id)
+                    let entry = entry.value();
+                    entry.announced
+                        && auto.contains(&entry.thread_id)
+                        && (!entry.always_asks()
+                            || review_on
+                                && !entry.own_call
+                                && entry.reviewer.is_some()
+                                && !entry.stays_with_owner())
                 })
                 .map(|entry| entry.key().clone())
                 .collect();
@@ -9232,6 +9289,7 @@ impl AgentRuntime {
                 // validate_custom_agent_mode); Claude Code agents never set one.
                 mode: Some(custom.mode.clone().unwrap_or_else(|| "all".into())),
                 model: custom.model.clone(),
+                engine: self.engine_label(custom),
             });
         }
         let config = self.components().config.clone();
@@ -9563,8 +9621,16 @@ impl AgentRuntime {
             }
             // Keep the caller's arguments until the runner prepares the definition.
             prepared_command = Some(command.clone());
-            if request.agent.is_none() && !command.execution.fork && !on_engine {
-                request.agent.clone_from(&command.agent);
+            // An engine works as itself, so there a command's agent counts
+            // only when it is one that names an engine.
+            let its_agent = command.agent.as_ref().filter(|agent| {
+                !on_engine
+                    || self
+                        .custom_agent(agent)
+                        .is_some_and(|agent| agent.external_engine().is_some())
+            });
+            if request.agent.is_none() && !command.execution.fork {
+                request.agent = its_agent.cloned();
             }
             if request.model.is_none() && !on_engine {
                 if !command.execution.fork {
@@ -9589,6 +9655,22 @@ impl AgentRuntime {
             custom: self.custom_agent(&id),
             id,
         });
+        // An agent keeps to its engine: a chat elsewhere is handed over first.
+        let chosen = requested_agent
+            .as_ref()
+            .filter(|agent| agent.id != target.agent);
+        match chosen {
+            Some(agent) => {
+                self.settle_agent(&target, agent.custom.as_ref(), true)?;
+                if on_engine && request.model.is_none() {
+                    request.model = agent.custom.as_ref().and_then(engine_agents::model_of);
+                }
+            }
+            None => {
+                let own = self.custom_agent(&target.agent);
+                self.settle_agent(&target, own.as_ref(), false)?;
+            }
+        }
         if request.model.is_none()
             && !on_engine
             && let Some(model) = requested_agent
@@ -9709,7 +9791,11 @@ impl AgentRuntime {
             )));
         }
         if let Some(custom) = &agent.custom {
-            validate_custom_agent_mode(custom, thread.parent_id.is_some())?;
+            // Delegated work the person made a chat of their own goes on as
+            // the agent that did it.
+            if !(on_engine && custom.id == thread.agent) {
+                validate_custom_agent_mode(custom, thread.parent_id.is_some())?;
+            }
             merge_agent_tools(&mut request.tools, &custom.tools);
         }
         let root = self.resolve_root(&thread).await;
@@ -9963,6 +10049,7 @@ impl AgentRuntime {
             permissions: self.permissions.clone(),
             questions: self.questions.clone(),
             question_events: self.question_events.clone(),
+            elicitations: self.elicitations.clone(),
             goal_mutations: self.goal_mutations.clone(),
             session_rules: self.session_rules.clone(),
             repository_approvals: self.repository_approvals.clone(),
@@ -10490,6 +10577,7 @@ struct RunnerTask {
     permissions: Arc<DashMap<String, PendingPermission>>,
     questions: Arc<DashMap<String, PendingQuestion>>,
     question_events: Arc<Mutex<()>>,
+    elicitations: Arc<Elicitations>,
     goal_mutations: Arc<GoalMutationLocks>,
     session_rules: Arc<Mutex<Vec<PermissionRule>>>,
     repository_approvals: Option<Arc<dyn crate::RepositoryApprovalStore>>,
@@ -10739,6 +10827,17 @@ impl crate::ToolInvoker for TurnToolInvoker {
         self.runner.resolve_tool_name(name)
     }
 
+    fn elicitor(&self, tool: &str) -> Option<Arc<dyn crate::Elicitor>> {
+        if self.runner.unattended {
+            return None;
+        }
+        Some(Arc::new(CallElicitor {
+            runner: Arc::clone(&self.runner),
+            tool: tool.to_owned(),
+            call_id: self.parent_call_id.clone(),
+        }))
+    }
+
     fn skip_call(&self) {
         self.sequence
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -10771,6 +10870,46 @@ impl crate::ToolInvoker for TurnToolInvoker {
             .get(name)
             .map(|tool| tool.side_effectful_for(arguments))
             .ok_or_else(|| CoreError::Tool(format!("unknown tool: {name}")))
+    }
+}
+
+/// Asks the person for the MCP server that the call `call_id` of `tool` runs
+/// on, in the chat and turn of the call.
+struct CallElicitor {
+    runner: Arc<RunnerTask>,
+    tool: String,
+    call_id: String,
+}
+
+#[async_trait::async_trait]
+impl crate::Elicitor for CallElicitor {
+    fn conversation(&self) -> ThreadId {
+        self.runner.root_thread_id
+    }
+    async fn elicit(&self, request: crate::ElicitationRequest) -> ElicitationReply {
+        let runner = &self.runner;
+        if runner.cancel.is_cancelled() {
+            return ElicitationReply::Cancel;
+        }
+        let asked = runner.elicitations.ask(PendingElicitationInfo {
+            id: uuid::Uuid::now_v7().to_string(),
+            server_name: request.server_name,
+            tool: Some(request.tool),
+            message: request.message,
+            request: request.kind,
+            thread_id: runner.thread.id,
+            root_thread_id: Some(runner.root_thread_id),
+            turn_id: Some(runner.turn.id),
+            call_id: Some(self.call_id.clone()),
+            created_at: Utc::now(),
+        });
+        let call = Some((self.tool.as_str(), self.call_id.as_str()));
+        runner.set_status("waiting_question", call);
+        let reply = asked.answer(&runner.cancel, &request.finished).await;
+        if !runner.cancel.is_cancelled() {
+            runner.set_status("tool", call);
+        }
+        reply
     }
 }
 
@@ -10918,8 +11057,10 @@ struct StatusState {
 struct PendingPermission {
     repository_scope: Option<String>,
     forced: bool,
-    /// The asked operations only a person may answer (Chrome sites). Auto,
-    /// `--yolo` and hooks never release them, and "always" covers this chat.
+    /// The asked operations a person answers (Chrome sites, computer use).
+    /// Rules and hooks never release them; Auto's reviewer may where
+    /// `reviewer` is set, Yolo where `yolo_answers` says so, and "always"
+    /// covers this chat.
     explicit_operations: Vec<String>,
     operation: String,
     /// Permission category (bash, edit, external_directory, …).
@@ -10963,6 +11104,9 @@ struct PendingPermission {
     /// A person's own call (`!`, a client's tool call), which Auto approves
     /// once without a review: turning Auto on releases it.
     own_call: bool,
+    /// Yolo approves it (see [`yolo_may_answer`]): switching the chat to
+    /// Yolo releases it, and a `--yolo` client is told it may answer.
+    yolo_answers: bool,
     /// A `PreToolUse` hook asked about the call. The hook asks again next
     /// time, so the request offers no Always (an Always answer is taken as
     /// once; a Chrome site's still lasts for this chat) and no other
@@ -11642,6 +11786,7 @@ impl PendingPermission {
             repository_scope: self.repository_scope.clone(),
             allow_always: (!self.offers_always()).then_some(false),
             explicit: !self.explicit_operations.is_empty(),
+            yolo_answers: Some(self.yolo_answers),
             operation: self.operation.clone(),
             permission: self.permission.clone(),
             patterns: self.patterns.clone(),
@@ -11674,6 +11819,18 @@ impl PendingPermission {
                 .as_ref()
                 .and_then(|ask| ask.subagent_title.clone()),
         }
+    }
+
+    /// Whether it asks whatever the rules allow: every time, or until this
+    /// chat's own answer.
+    fn always_asks(&self) -> bool {
+        self.forced || !self.explicit_operations.is_empty()
+    }
+
+    /// Whether only the owner answers it because the chat was published
+    /// after it asked (see [`yolo_may_answer`]).
+    fn stays_with_owner(&self) -> bool {
+        self.always_asks() && crate::shared_chats::contains(self.thread_id, self.root_thread_id)
     }
 
     /// Whether the request offers Always: not one that asks every time, nor
@@ -13066,6 +13223,55 @@ impl RunnerTask {
         );
     }
 
+    /// Has the agent of a command that works on its own (`context: fork`)
+    /// do what the command says, and answers with what it reports.
+    fn run_forked_command<'a>(
+        self: &'a Arc<Self>,
+        agent: &'a str,
+        command: &'a haarness_protocol::CommandInfo,
+        text: String,
+    ) -> futures::future::BoxFuture<'a, CoreResult<()>> {
+        Box::pin(async move {
+            let call_id = format!("command-task-{}", self.turn.id);
+            let arguments = json!({"prompt":text,"description":command.name,
+                "agent":command.agent.as_deref().unwrap_or("general"),"model":command.model});
+            self.publish_item(ItemData::ToolCall {
+                call_id: call_id.clone(),
+                name: "task".into(),
+                arguments: arguments.clone(),
+                provider_metadata: serde_json::Value::Null,
+            })
+            .await?;
+            let output = self
+                .execute_call_for(
+                    engine_agents::Asker::Person,
+                    agent,
+                    &call_id,
+                    "task",
+                    arguments,
+                    false,
+                    None,
+                )
+                .await?;
+            self.publish_item(ItemData::ToolResult {
+                call_id: call_id.clone(),
+                name: "task".into(),
+                output: output.text.clone(),
+                is_error: false,
+                metadata: output.metadata,
+            })
+            .await?;
+            // A child moved to the background delivers after this.
+            self.release_task_delivery(&call_id);
+            self.publish_item(ItemData::AssistantMessage {
+                text: output.text,
+                note: false,
+            })
+            .await?;
+            Ok(())
+        })
+    }
+
     /// Boxed (not `async fn`) because the future recurses through
     /// `run_subagent`; boxing here keeps it `Send`-provable.
     #[allow(clippy::too_many_lines)]
@@ -13220,41 +13426,8 @@ impl RunnerTask {
                     json!(updated),
                 );
                 if command.execution.fork {
-                    let call_id = format!("command-task-{}", self.turn.id);
-                    let arguments = json!({"prompt":text,"description":command.name,
-                        "agent":command.agent.as_deref().unwrap_or("general"),"model":command.model});
-                    self.publish_item(ItemData::ToolCall {
-                        call_id: call_id.clone(),
-                        name: "task".into(),
-                        arguments: arguments.clone(),
-                        provider_metadata: serde_json::Value::Null,
-                    })
-                    .await?;
-                    let output = self
-                        .execute_call_inner(agent, &call_id, "task", arguments, false, None)
-                        .await?;
-                    self.publish_item(ItemData::ToolResult {
-                        call_id: call_id.clone(),
-                        name: "task".into(),
-                        output: output.text.clone(),
-                        is_error: false,
-                        metadata: output.metadata,
-                    })
-                    .await?;
-                    // A child moved to the background delivers after this.
-                    self.release_task_delivery(&call_id);
-                    self.publish_item(ItemData::AssistantMessage {
-                        text: output.text,
-                        note: false,
-                    })
-                    .await?;
-                    let active = self
-                        .active
-                        .get(&self.thread.id)
-                        .map(|entry| Arc::clone(entry.value()))
-                        .ok_or_else(|| {
-                            CoreError::Conflict("turn lost its active queue state".into())
-                        })?;
+                    self.run_forked_command(agent, command, text).await?;
+                    let active = self.active_turn()?;
                     let mut accepting = active.accepting.lock().await;
                     if !self.has_unconsumed_queued().await {
                         *accepting = false;
@@ -15204,7 +15377,10 @@ impl RunnerTask {
                     && (tool.name != "apply_patch" || crate::tool_catalog::writes_patches(model))
             })
             .map(|tool| match (tool.name.as_str(), self.depth) {
-                ("task", 0) => task_with_subagents(tool, &self.live_agents.read()),
+                ("task", 0) => task_with_subagents(
+                    tool,
+                    &engine_agents::startable(self.engines.as_ref(), &self.live_agents.read()),
+                ),
                 ("task", _) => foreground_task(tool),
                 _ => tool,
             })
@@ -16020,8 +16196,50 @@ impl RunnerTask {
         result
     }
 
+    /// Runs a `task` call for one of Pengby's own agents.
+    async fn own_task(
+        self: &Arc<Self>,
+        call_id: &str,
+        arguments: &serde_json::Value,
+    ) -> CoreResult<ToolOutput> {
+        let name = "task";
+        let execution_gate = tool_execution_gate(&self.tool_execution_gates, name);
+        let _execution_authority = execution_gate.read().await;
+        if !self.tool_enabled(name) {
+            return Err(CoreError::PermissionDenied(format!(
+                "tool {name} was disabled by workspace tool availability before execution"
+            )));
+        }
+        self.run_subagent(call_id, arguments)
+            .await
+            .map(plain_tool_output)
+    }
+
     async fn execute_call_inner(
         self: &Arc<Self>,
+        agent: &str,
+        call_id: &str,
+        name: &str,
+        arguments: serde_json::Value,
+        require_advertised: bool,
+        definition_shell: Option<&DefinitionShell<'_>>,
+    ) -> CoreResult<ToolOutput> {
+        self.execute_call_for(
+            engine_agents::Asker::Agent,
+            agent,
+            call_id,
+            name,
+            arguments,
+            require_advertised,
+            definition_shell,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)] // who asks, beside the call itself
+    async fn execute_call_for(
+        self: &Arc<Self>,
+        who: engine_agents::Asker,
         agent: &str,
         call_id: &str,
         name: &str,
@@ -16056,18 +16274,10 @@ impl RunnerTask {
         if name == "question" {
             return self.question_call(agent, call_id, arguments).await;
         }
-        if name == "task" {
-            let execution_gate = tool_execution_gate(&self.tool_execution_gates, name);
-            let _execution_authority = execution_gate.read().await;
-            if !self.tool_enabled(name) {
-                return Err(CoreError::PermissionDenied(format!(
-                    "tool {name} was disabled by workspace tool availability before execution"
-                )));
-            }
-            return self
-                .run_subagent(call_id, &arguments)
-                .await
-                .map(plain_tool_output);
+        // Work for an agent on another engine is asked about like any other
+        // that leaves Pengby, below.
+        if name == "task" && self.engine_task(&arguments).await?.is_none() {
+            return self.own_task(call_id, &arguments).await;
         }
         if name == "get_goal" {
             let execution_gate = tool_execution_gate(&self.tool_execution_gates, name);
@@ -16162,7 +16372,16 @@ impl RunnerTask {
                 "denied by a PreToolUse hook".into(),
             ));
         }
-        if let Some(tool) = &tool {
+        let mut delegation = None;
+        if name == "task" {
+            // Read again: a hook may have named another agent.
+            let Some(task) = self.engine_task(&arguments).await? else {
+                return self.own_task(call_id, &arguments).await;
+            };
+            let (work, to) = self.hand_to_agent(agent, task, &arguments, who).await?;
+            arguments = work;
+            delegation = Some(to);
+        } else if let Some(tool) = &tool {
             arguments = tool
                 .prepare_arguments_in(
                     arguments,
@@ -16182,19 +16401,29 @@ impl RunnerTask {
         if let Some(store) = &self.repository_approvals {
             *self.repository_rules.lock() = store.load()?;
         }
+        // What the rules judge the call as.
+        let judged = if delegation.is_some() {
+            crate::DELEGATE_TOOL
+        } else {
+            name
+        };
         let temp_folder = chat_temp_folder(self.root_thread_id, name);
         let (plans, temp_folder_named) =
-            chat_ask_plans_named(name, &arguments, &self.workspace, temp_folder.as_deref());
+            chat_ask_plans_named(judged, &arguments, &self.workspace, temp_folder.as_deref());
         let authorized_external_paths = plans
             .iter()
             .flat_map(|plan| plan.external_paths.iter().cloned())
             .collect();
-        let engine = self.permission_engine_for_tool(agent, name);
+        let engine = self.permission_engine_for_tool(agent, judged);
         let mut pending_plans = Vec::new();
         // Plans nothing asked about, for the card a hook's ask shows.
         let mut quiet = Vec::new();
-        // Asks only a person answers (a configuration file edit).
+        // Asks no rule, hook, reviewer or unattended run answers (a
+        // configuration file edit, a line Pengby could not read whole).
         let mut protected = HashSet::new();
+        // Those about where Pengby keeps sign-ins, which Yolo leaves to a
+        // person too.
+        let mut credentials = HashSet::new();
         // Asks a person configured about something narrower than a whole
         // tool: in Auto they go to a person, not to the reviewer.
         let mut personal = HashSet::new();
@@ -16246,6 +16475,9 @@ impl RunnerTask {
                                     && self.skill_engine().evaluate(&plan.operation(pattern))
                                         == PermissionDecision::Allow)) => {}
                     PermissionDecision::Ask => {
+                        if evaluation.credential_store {
+                            credentials.insert(plan.operation(pattern));
+                        }
                         if evaluation.protected {
                             protected.insert(plan.operation(pattern));
                         }
@@ -16306,7 +16538,14 @@ impl RunnerTask {
                     .patterns
                     .iter()
                     .any(|pattern| personal.contains(&plan.operation(pattern)));
-            let yolo_answers = yolo_may_answer(tool.as_deref(), &arguments, &plan, &protected);
+            let yolo_answers = yolo_may_answer(
+                tool.as_deref(),
+                &arguments,
+                &plan,
+                &credentials,
+                forced || !explicit.is_empty(),
+                crate::shared_chats::contains(self.thread.id, self.root_thread_id),
+            );
             let resolution = self
                 .ask_permission(
                     agent,
@@ -16386,9 +16625,10 @@ impl RunnerTask {
         {
             return Ok(plain_tool_output(message));
         }
-        if tool
-            .as_ref()
-            .is_some_and(|tool| tool.side_effectful_for(&arguments))
+        if delegation.is_some()
+            || tool
+                .as_ref()
+                .is_some_and(|tool| tool.side_effectful_for(&arguments))
         {
             self.capture_snapshot().await?;
         }
@@ -16440,6 +16680,8 @@ impl RunnerTask {
             self.record_todo(&arguments).await.map(plain_tool_output)
         } else if matches!(name, "bash_output" | "bash_stop") {
             self.command_tool(name, &arguments).await
+        } else if let Some(to) = delegation {
+            self.run_delegation(call_id, &arguments, to).await
         } else if name == crate::DELEGATE_TOOL {
             self.delegate_to_engine(call_id, &arguments).await
         } else if name == "todoread" {
@@ -16451,6 +16693,7 @@ impl RunnerTask {
                 .map_err(|error| CoreError::Storage(error.to_string()))
         } else {
             let tool = tool.expect("non-internal tool resolved above");
+            let yolo = self.in_yolo().await;
             let running = tool.execute(
                 executed,
                 ToolContext {
@@ -16459,6 +16702,7 @@ impl RunnerTask {
                     turn_id: self.turn.id,
                     workspace: self.workspace.clone(),
                     authorized_external_paths,
+                    yolo,
                     cancel: self.cancel.clone(),
                     invoker: Some(Arc::new(TurnToolInvoker {
                         runner: Arc::clone(self),
@@ -16624,7 +16868,16 @@ impl RunnerTask {
         tool: &str,
         session_rules: &[PermissionRule],
     ) -> PermissionEngine {
-        let mut engine = self.config.permission_defaults(agent, tool);
+        let custom = self.custom_agent(agent);
+        let on_engine = custom
+            .as_ref()
+            .filter(|custom| self.runs_on_engine() && custom.external_engine().is_some());
+        // An engine told to plan is held to what Pengby's Plan agent may do.
+        let defaults = match on_engine {
+            Some(custom) if custom.read_only() => "plan",
+            _ => agent,
+        };
+        let mut engine = self.config.permission_defaults(defaults, tool);
         engine.set_workspace(&self.workspace);
         for rule in self.repository_rules.lock().iter().cloned() {
             engine.add_repository_grant(rule);
@@ -16641,8 +16894,10 @@ impl RunnerTask {
         {
             engine.add_grant(rule);
         }
-        if let Some(custom) = self.custom_agent(agent) {
-            custom.apply_permissions(&mut engine);
+        match (&custom, on_engine) {
+            (_, Some(custom)) => custom.apply_limits(&mut engine),
+            (Some(custom), None) => custom.apply_permissions(&mut engine),
+            (None, None) => {}
         }
         engine.add_inherited_ceiling(self.inherited_ceilings.iter().cloned());
         engine
@@ -16676,11 +16931,24 @@ impl RunnerTask {
         }
     }
 
+    /// Whether Yolo answers what this turn asks, for the tools that hold a
+    /// policy of their own ([`crate::ToolContext::yolo`]): its chat is in
+    /// Yolo, or a person started the turn or the server with `--yolo`. A
+    /// schedule's own approval does not count, and in a published chat
+    /// nothing does (see [`yolo_may_answer`]).
+    async fn in_yolo(&self) -> bool {
+        if crate::shared_chats::contains(self.thread.id, self.root_thread_id) {
+            return false;
+        }
+        (self.config.auto_approve || self.request.auto_approve) && !self.unattended
+            || self.approval_modes.mode(self.thread.id).await == ApprovalMode::Yolo
+    }
+
     /// `reviewable`: Auto's reviewer may answer it (no asked pattern is one
     /// a person configured an ask for). `tool`: the tool and call that raise
     /// it.
     /// `asks`: whether the request asks every time, whether Yolo answers
-    /// it all the same (see [`crate::Tool::yolo_answers`]), and whether
+    /// it (see [`yolo_may_answer`]), and whether
     /// anyone may be asked: when not, only Yolo (or `--yolo`) and the
     /// `PermissionRequest` hooks answer, and what would go to Auto's
     /// reviewer or a card comes back [`AnsweredBy::NotAsked`]; and whether a
@@ -16713,9 +16981,10 @@ impl RunnerTask {
         };
         let remembered = plan.remembered_rules();
         // Yolo is yes to everything: a `--yolo` turn or a chat in Yolo
-        // approves computer use once too, also where it asks every time. Read
+        // approves once what asks every time or asks a person too (a Chrome
+        // site, computer use, a Cloud action, a configuration edit). Read
         // under the gate, as below.
-        if yolo_answers {
+        if yolo_answers && (forced || explicit) {
             // A run nobody watches (a schedule) approves it only in a chat
             // set to Yolo: its own approval does not stretch that far.
             let automatic =
@@ -16859,9 +17128,9 @@ impl RunnerTask {
         };
         let review_on = self.config.auto_review.enabled;
         // What only a person answers stays theirs, apart from what Auto's
-        // reviewer may answer while it is on (computer use, see
-        // `Tool::reviewer_may_answer`), and never in a published chat, whose
-        // viewers could set its mode and write what it reads.
+        // reviewer may answer while it is on (Chrome sites and computer use,
+        // see `Tool::reviewer_may_answer`), and never in a published chat,
+        // whose viewers could set its mode and write what it reads.
         let person_answers_only = forced
             || (explicit
                 && !(review_on
@@ -16892,10 +17161,13 @@ impl RunnerTask {
         let reviewer = (!person_answers_only && reviewable && review_on)
             .then(|| Arc::new(self.reviewer(plan, detail, tool)));
         let approval_gate = self.approval_modes.gate.lock().await;
-        let mode = if person_answers_only {
+        let chat_mode = self.approval_modes.mode(self.thread.id).await;
+        // Yolo may have come on since the check above: the change released
+        // what waited then, and this request was not among it yet.
+        let mode = if person_answers_only && !(yolo_answers && chat_mode == ApprovalMode::Yolo) {
             ApprovalMode::Review
         } else {
-            self.approval_modes.mode(self.thread.id).await
+            chat_mode
         };
         let auto = mode == ApprovalMode::Auto;
         let review_now = auto && reviewer.is_some();
@@ -16979,6 +17251,7 @@ impl RunnerTask {
                     reviewer: reviewer.clone(),
                     review_abort: review_now.then(CancellationToken::new),
                     own_call: false,
+                    yolo_answers,
                     hook_asked,
                     hook_reason: hook_reason.map(str::to_owned),
                     engine: None,
@@ -17064,6 +17337,7 @@ impl RunnerTask {
                     "repositoryScope": self.repository_approvals.as_ref().map(|store| store.identity()),
                     "allowAlways": !forced && (explicit || !hook_asked),
                     "explicit": explicit,
+                    "yoloAnswers": yolo_answers,
                     "operation": operation,
                     "detail": detail,
                     "script": script,
@@ -17601,9 +17875,22 @@ impl RunnerTask {
         // A dispatch admits the child's turn: its agent is read once, here,
         // and the child keeps that definition for its whole run.
         let definition = AgentSnapshot {
-            custom: self.live_agent(&agent),
+            custom: match delegation.and_then(|to| to.agent.clone()) {
+                // As it was when its work was asked about.
+                Some(custom) => Some(custom),
+                None => self.live_agent(&agent),
+            },
             id: agent.clone(),
         };
+        // Never here instead: only `hand_to_agent` starts such an agent.
+        if delegation.is_none()
+            && let Some(custom) = &definition.custom
+            && custom.external_engine().is_some()
+        {
+            return Err(CoreError::PermissionDenied(format!(
+                "Agent \"{agent}\" runs on another engine and cannot be started from here."
+            )));
+        }
         if definition.custom.is_none() && !crate::builtin_profiles().iter().any(|p| p.id == agent) {
             return Err(CoreError::Invalid(format!("Unknown agent: {agent}")));
         }
@@ -17946,6 +18233,7 @@ impl RunnerTask {
             permissions: self.permissions.clone(),
             questions: self.questions.clone(),
             question_events: self.question_events.clone(),
+            elicitations: self.elicitations.clone(),
             goal_mutations: self.goal_mutations.clone(),
             session_rules: self.session_rules.clone(),
             repository_approvals: self.repository_approvals.clone(),
@@ -18321,6 +18609,7 @@ impl RunnerTask {
             permissions: self.permissions.clone(),
             questions: self.questions.clone(),
             question_events: self.question_events.clone(),
+            elicitations: self.elicitations.clone(),
             goal_mutations: self.goal_mutations.clone(),
             session_rules: self.session_rules.clone(),
             repository_approvals: self.repository_approvals.clone(),
@@ -20690,6 +20979,10 @@ struct ShellReadings {
     /// The line names a file where Pengby keeps sign-ins (a literal path
     /// a command is given, or a redirect): see [`AskPlan::evaluate`].
     credentials: bool,
+    /// The line could not be read whole and its text holds the name of a
+    /// place Pengby keeps sign-ins, so what was not read may open one: Yolo
+    /// leaves it to a person, where it approves any other such line.
+    unread_credentials: bool,
     /// The secret files (`.env`) the line reads, each once: see
     /// [`AskPlan::evaluate`].
     secrets: Vec<PathBuf>,
@@ -20703,7 +20996,7 @@ struct ShellReadings {
 }
 
 impl ShellReadings {
-    fn new(analysis: &crate::permissions::bash::BashAnalysis) -> Self {
+    fn new(analysis: &crate::permissions::bash::BashAnalysis, command: &str) -> Self {
         let mut sources: HashMap<String, Vec<usize>> = HashMap::new();
         let mut always = HashMap::new();
         for derived in &analysis.derived {
@@ -20742,6 +21035,9 @@ impl ShellReadings {
             credentials: analysis.paths.iter().any(|named| {
                 named.file && crate::permissions::is_credential_store_path(&named.path)
             }),
+            unread_credentials: (analysis.unreadable
+                || analysis.written.iter().any(|written| written.incomplete))
+                && crate::permissions::text_names_credential_store(command),
             secrets: Vec::new(),
             exact: HashMap::new(),
             exact_all: std::collections::BTreeSet::new(),
@@ -20909,6 +21205,7 @@ impl AskPlan {
         if tools.decision == PermissionDecision::Ask && tools.configured {
             crate::permissions::Evaluation {
                 protected: false,
+                credential_store: false,
                 ..tools
             }
         } else {
@@ -20934,6 +21231,7 @@ impl AskPlan {
             return crate::permissions::Evaluation {
                 decision: PermissionDecision::Allow,
                 protected: false,
+                credential_store: false,
                 ..evaluation
             };
         }
@@ -20968,8 +21266,8 @@ impl AskPlan {
         let evaluation = engine.evaluate_detailed(&operation);
         // A line too large to read, judged by its first command: no allow,
         // remembered answer or Always settles it, since what it runs is
-        // unknown. Any bash deny refuses it; otherwise only a person
-        // answers, every time.
+        // unknown. Any bash deny refuses it; otherwise a person answers,
+        // every time, or Yolo does, unless the line may open the sign-ins.
         if shell.unreadable
             && evaluation.decision != PermissionDecision::Deny
             && shell.index.get(pattern) == Some(&0)
@@ -20988,6 +21286,8 @@ impl AskPlan {
                 configured: rule.is_some(),
                 matched: rule,
                 protected: decision == PermissionDecision::Ask,
+                credential_store: decision == PermissionDecision::Ask
+                    && (shell.credentials || shell.unread_credentials),
             };
         }
         if evaluation.decision != PermissionDecision::Deny
@@ -21002,11 +21302,14 @@ impl AskPlan {
                 .insert(pattern.to_owned(), rule.clone());
             // A deny may be about what the unread part runs, so it refuses;
             // an ask is a person's every time, as a configuration edit is:
-            // not Auto, `--yolo`, a hook or a run nobody watches.
+            // not Auto's, a hook's or a run's nobody watches. Yolo answers
+            // both, unless the line may open the sign-ins.
             return crate::permissions::Evaluation {
                 decision,
                 matched: Some(rule),
                 protected: decision == PermissionDecision::Ask,
+                credential_store: decision == PermissionDecision::Ask
+                    && (shell.credentials || shell.unread_credentials),
                 configured: true,
             };
         }
@@ -21020,6 +21323,7 @@ impl AskPlan {
                 decision: PermissionDecision::Ask,
                 matched: Some(crate::permissions::CREDENTIAL_READ_RULE.into()),
                 protected: true,
+                credential_store: true,
                 configured: false,
             };
         }
@@ -21362,22 +21666,38 @@ fn inherited_tool_refusal(tool: &str, rule: &str) -> String {
     )
 }
 
-/// Whether Yolo answers `plan` although it asks a person or asks every
-/// time: each of its operations is one the tool lets Yolo answer, and none
-/// touches a protected file.
+/// Whether Yolo answers `plan`, as every client is told
+/// ([`PendingPermissionInfo::yolo_answers`]): the one place that decides it
+/// for a call of Pengby's own agents. It does unless one of its operations
+/// is about where Pengby keeps sign-ins (`credentials`), or is one the tool
+/// itself keeps for a person ([`crate::Tool::explicit_approval`], or an Ask
+/// of its own policy) without letting Yolo answer it
+/// ([`crate::Tool::yolo_answers`]). In a `published` chat, whose viewers
+/// write what its agents read, what always asks stays the owner's
+/// (`always_asks`: the plan is forced or explicit).
 fn yolo_may_answer(
     tool: Option<&dyn crate::Tool>,
     arguments: &serde_json::Value,
     plan: &AskPlan,
-    protected: &HashSet<String>,
+    credentials: &HashSet<String>,
+    always_asks: bool,
+    published: bool,
 ) -> bool {
-    let Some(tool) = tool else {
+    if always_asks && published {
         return false;
-    };
+    }
     !plan.patterns.is_empty()
         && plan.patterns.iter().all(|pattern| {
             let operation = plan.operation(pattern);
-            !protected.contains(&operation) && tool.yolo_answers(arguments, &operation)
+            if credentials.contains(&operation) {
+                return false;
+            }
+            tool.is_none_or(|tool| {
+                let for_a_person = tool.explicit_approval(arguments, &operation)
+                    || tool.permission_constraint(arguments, &operation)
+                        == Some(PermissionDecision::Ask);
+                !for_a_person || tool.yolo_answers(arguments, &operation)
+            })
         })
 }
 
@@ -22133,7 +22453,7 @@ fn ask_plans(name: &str, arguments: &serde_json::Value, workspace: &Path) -> Vec
             });
         }
         if !analysis.patterns.is_empty() {
-            let shell = ShellReadings::new(&analysis);
+            let shell = ShellReadings::new(&analysis, command);
             plans.push(AskPlan {
                 permission: "bash".into(),
                 patterns: analysis.patterns,
@@ -22723,6 +23043,7 @@ fn rule_spelling(path: &Path) -> String {
 mod brief;
 mod commands;
 mod dictation;
+mod engine_agents;
 mod engine_threads;
 mod external;
 mod failure_kinds;
@@ -23162,6 +23483,7 @@ mod shell_reading_tests {
             reviewer: None,
             review_abort: None,
             own_call: false,
+            yolo_answers: true,
             hook_asked: false,
             hook_reason: None,
             engine: None,
@@ -23517,12 +23839,14 @@ mod shell_reading_tests {
             decision: Ask,
             matched: Some(matched.into()),
             protected,
+            credential_store: false,
             configured: true,
         };
         let allowed = Evaluation {
             decision: Allow,
             matched: Some("*".into()),
             protected: false,
+            credential_store: false,
             configured: false,
         };
         let cause = |permission, evaluation: &Evaluation, limit, explicit, tool| {
@@ -23585,6 +23909,141 @@ mod shell_reading_tests {
             r#"operation="bash:echo a=b allowed=true permission=x \"q\"""#
         );
         std::fs::remove_dir_all(&project).unwrap();
+    }
+
+    /// A line Pengby cannot read whole asks every time. Yolo answers it,
+    /// unless its text names a place where Pengby keeps sign-ins.
+    // POSIX shell text: Windows runs commands in cmd.exe.
+    #[cfg(unix)]
+    #[test]
+    fn a_line_not_read_whole_is_about_sign_ins_only_where_its_text_names_them() {
+        use PermissionDecision::Ask;
+        let root =
+            std::env::temp_dir().join(format!("haarness-unread-line-{}", uuid::Uuid::now_v7()));
+        crate::permissions::record_credential_store(root.join("unread-line.json"), false);
+        let engine = engine(&[("bash:printf *", Ask), ("bash:cat *", Ask)]);
+        // What each asking pattern of the line says: whether it asks every
+        // time, and whether it is about sign-ins.
+        let asks = |command: &str| {
+            let plan = plan(command);
+            plan.patterns
+                .iter()
+                .map(|pattern| plan.evaluate(&engine, pattern))
+                .filter(|evaluation| evaluation.decision == Ask)
+                .map(|evaluation| (evaluation.protected, evaluation.credential_store))
+                .collect::<Vec<_>>()
+        };
+        let wrapped = "nice ".repeat(17);
+        // Past the limit on wrappers, and too deep to read at all.
+        let deep = |command: &str| {
+            format!(
+                "{command}; echo {}x{}",
+                "$(echo ".repeat(1500),
+                ")".repeat(1500)
+            )
+        };
+        for command in [format!("{wrapped}printf hi"), deep("printf hi")] {
+            let found = asks(&command);
+            assert!(found.contains(&(true, false)), "{found:?}");
+            assert!(!found.iter().any(|(_, sign_ins)| *sign_ins), "{found:?}");
+        }
+        for command in [
+            format!("{wrapped}cat {}/unread-line.json", root.display()),
+            deep(&format!("cat {}/unread-'line'.json", root.display())),
+        ] {
+            let found = asks(&command);
+            assert!(found.contains(&(true, true)), "{found:?}");
+        }
+    }
+
+    /// The one place that says whether Yolo answers a call.
+    #[test]
+    fn yolo_answers_all_but_sign_ins_and_what_a_tool_keeps_for_a_person() {
+        /// Asks every time where `constraint` is set, and a person where
+        /// `explicit` is; `yolo` is what it says of Yolo.
+        struct Fixture {
+            constraint: Option<PermissionDecision>,
+            explicit: bool,
+            yolo: bool,
+        }
+        #[async_trait::async_trait]
+        impl crate::Tool for Fixture {
+            fn definition(&self) -> crate::ToolDefinition {
+                crate::ToolDefinition {
+                    name: "fixture".into(),
+                    description: String::new(),
+                    input_schema: json!({"type": "object"}),
+                }
+            }
+            fn side_effectful(&self) -> bool {
+                true
+            }
+            fn permission_constraint(
+                &self,
+                _: &serde_json::Value,
+                _: &str,
+            ) -> Option<PermissionDecision> {
+                self.constraint
+            }
+            fn explicit_approval(&self, _: &serde_json::Value, _: &str) -> bool {
+                self.explicit
+            }
+            fn yolo_answers(&self, _: &serde_json::Value, _: &str) -> bool {
+                self.yolo
+            }
+            async fn execute(
+                &self,
+                _: serde_json::Value,
+                _: ToolContext,
+            ) -> CoreResult<crate::ToolOutput> {
+                unreachable!("permission checks only")
+            }
+        }
+        let arguments = json!({"path": "haarness.json", "content": "{}"});
+        let plan = ask_plans("write", &arguments, Path::new("/work/project"))
+            .pop()
+            .unwrap();
+        let operation = plan.operation(&plan.patterns[0]);
+        let none = HashSet::new();
+        let sign_ins = HashSet::from([operation]);
+        let ask = Some(PermissionDecision::Ask);
+        let answers = |constraint, explicit, yolo, credentials, published| {
+            let tool = Fixture {
+                constraint,
+                explicit,
+                yolo,
+            };
+            let always = explicit || constraint == ask;
+            yolo_may_answer(
+                Some(&tool),
+                &arguments,
+                &plan,
+                credentials,
+                always,
+                published,
+            )
+        };
+        // Whatever the rules ask about, whatever the tool says.
+        assert!(answers(None, false, false, &none, false));
+        assert!(yolo_may_answer(
+            None, &arguments, &plan, &none, false, false
+        ));
+        // What the tool itself asks a person for, where it lets Yolo.
+        for (constraint, explicit) in [(ask, false), (None, true), (ask, true)] {
+            assert!(answers(constraint, explicit, true, &none, false));
+            assert!(!answers(constraint, explicit, false, &none, false));
+            // Never in a published chat.
+            assert!(!answers(constraint, explicit, true, &none, true));
+        }
+        // An ordinary request there is answered as before; what always asks
+        // for another reason (a configuration edit) is the owner's.
+        assert!(answers(None, false, false, &none, true));
+        assert!(!yolo_may_answer(None, &arguments, &plan, &none, true, true));
+        // Sign-ins are a person's whatever the tool says.
+        for yolo in [false, true] {
+            assert!(!answers(None, false, yolo, &sign_ins, false));
+            assert!(!answers(ask, true, yolo, &sign_ins, false));
+        }
     }
 
     // POSIX shell text with paths of this system: Windows runs commands in cmd.exe.

@@ -145,3 +145,84 @@ fn engines_found_signed_in_are_on_without_any_settings() {
     done(&["engines", "enable", "codex"]);
     assert_eq!(state("codex"), "on");
 }
+
+#[test]
+fn an_agent_set_to_run_on_an_engine_opens_nothing_and_says_what_does_not_hold() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let agents = root.join("work/.pengby/agents");
+    for folder in [agents.clone(), root.join("home"), root.join("data")] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    fs::write(
+        agents.join("gardener.md"),
+        "---\ndescription: Prunes\nengine: codex\ncommand: touch opened\nenabled: true\nsteps: 4\n---\nPrune.\n",
+    )
+    .unwrap();
+    let done = |args: &[&str]| {
+        let (worked, text) = pengby(root, args);
+        assert!(worked, "{args:?}: {text}");
+        text
+    };
+    let row = |name: &str| {
+        let listed = done(&["agent", "list"]);
+        let row = listed.lines().find(|row| row.starts_with(name));
+        row.unwrap_or_else(|| panic!("no {name} in {listed}"))
+            .to_owned()
+    };
+    assert!(row("gardener").contains("engine=codex"));
+    let checked = done(&["doctor"]);
+    assert!(
+        checked
+            .lines()
+            .any(|line| line.starts_with("config notice: agent ")
+                && line.contains("runs on codex")
+                && line.ends_with(" steps")),
+        "{checked}"
+    );
+
+    // The file turns nothing on, and nothing answers in the engine's place.
+    // What stands in the way is that Codex is not here, not that it is off.
+    let (worked, text) = pengby(root, &["run", "--agent", "gardener", "Prune the roses"]);
+    assert!(
+        !worked && text.contains("Agent \"gardener\" runs on Codex, which was not found"),
+        "{text}"
+    );
+    assert!(!root.join("work/opened").exists());
+    let (worked, text) = pengby(root, &["run", "--engine", "codex", "Prune the roses"]);
+    assert!(
+        !worked && text.contains("Codex is not installed") && !text.contains("engines enable"),
+        "{text}"
+    );
+
+    // `doctor` says so before anyone runs into it, and of a name no engine has.
+    fs::write(
+        agents.join("typist.md"),
+        "---\ndescription: Types\nengine: codxe\n---\nType.\n",
+    )
+    .unwrap();
+    let checked = done(&["doctor"]);
+    let notice = |agent: &str| {
+        let opening = format!("config notice: agent \"{agent}\" cannot run: ");
+        let line = checked.lines().find_map(|line| line.strip_prefix(&opening));
+        line.unwrap_or_else(|| panic!("nothing of {agent} in {checked}"))
+            .to_owned()
+    };
+    assert!(notice("gardener").starts_with("Codex is not installed"));
+    assert!(notice("typist").starts_with("There is no engine \"codxe\" here."));
+    fs::remove_file(agents.join("typist.md")).unwrap();
+
+    done(&[
+        "agent",
+        "create",
+        "second-look",
+        "--description",
+        "Looks again",
+        "--runs-on",
+        "codex",
+        "--prompt",
+        "Look again.",
+    ]);
+    assert!(row("second-look").contains("engine=codex"));
+    let _ = pengby(root, &["serve", "--stop"]);
+}

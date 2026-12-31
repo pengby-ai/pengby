@@ -217,7 +217,7 @@ try:
     serving = ": serving; trap '' INT TERM; printf 'serving\\n'; sleep 120"
     held = api(f"/threads/{thread}/turns", {"requestId": str(uuid.uuid4()), "text": tool("bash", {"command": serving}).strip()})
     assert "id" in held, held
-    row_reads("serving", "ctrl+x sends to background", timeout=20)
+    row_reads("serving", "ctrl+x to background", timeout=20)
     screen("04-move-hint")
     text("keep this draft")
     keys("C-x")
@@ -232,7 +232,7 @@ try:
     ok("a foreground command names Ctrl+X, which sends it to the background and keeps the draft")
 
     # Nothing else running: the band counts it.
-    until(lambda: "1 command in background" in pane(), "the band did not count the command", timeout=20)
+    until(lambda: "1 background" in pane().rstrip().splitlines()[-1], "the band did not count the command", timeout=20)
     screen("06-idle-band")
     ok("with nothing else running the band counts the command in the background")
 

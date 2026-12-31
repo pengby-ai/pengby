@@ -200,7 +200,14 @@ test("fill selects a field's text with the host's chord or an editing command", 
     const keys = cdp.sent.filter((entry) => entry.method === "Input.dispatchKeyEvent").map((entry) => entry.params);
     assert.deepEqual(keys[0], expected);
     assert.equal(keys[2].key, "Backspace");
-    assert.deepEqual(cdp.sent.at(-1), { method: "Input.insertText", params: { text: "Grace" }, sessionID: undefined });
+    // macOS gives the chord to the app in front only, so the field selects its text before it.
+    const at = (found: (entry: (typeof cdp.sent)[number]) => boolean) => cdp.sent.findIndex(found);
+    const selected = at((entry) => String(entry.params.functionDeclaration).includes("this.select()"));
+    assert.ok(selected > at((entry) => entry.method === "DOM.focus"));
+    assert.ok(selected < at((entry) => entry.method === "Input.dispatchKeyEvent"));
+    assert.deepEqual(cdp.sent.filter((entry) => entry.method === "Input.insertText"), [
+      { method: "Input.insertText", params: { text: "Grace" }, sessionID: undefined },
+    ]);
     assert.ok(surface.calls.includes("repaint"));
   }
 });
@@ -274,7 +281,7 @@ test("a file chooser the page opens during an action is held back, and the actio
       return {};
     };
     const result = await click();
-    assert.match(note(result) ?? "", /^The page opened a file chooser, which Pengby kept from appearing.*browser\.files\.upload/);
+    assert.match(note(result) ?? "", /^The page opened a file chooser, which Pengby kept from appearing.*browser_files_upload/);
     assert.equal((result.value as { dispatched: boolean }).dispatched, true);
     // A click that opens nothing says nothing, and holding continues across it without asking twice.
     cdp.handlers["Input.dispatchMouseEvent"] = () => ({});
@@ -301,7 +308,7 @@ test("a chooser the page opens shortly after an action is held too, and the next
     opened();
     assert.deepEqual(holds(), [held]);
     const next = await tab.execute({ action: { type: "frames", tabID }, files: [] }, signal());
-    assert.match(note(next) ?? "", /^Shortly after your last action, the page opened a file chooser.*browser\.files\.upload/);
+    assert.match(note(next) ?? "", /^Shortly after your last action, the page opened a file chooser.*browser_files_upload/);
     const after = await tab.execute({ action: { type: "frames", tabID }, files: [] }, signal());
     assert.equal(note(after), undefined);
     tab.dispose();
@@ -408,7 +415,7 @@ test("a wait for text looks again when a navigation replaces the document it was
   };
   await assert.rejects(
     tab.execute({ action: { type: "wait", tabID, condition: "text", text: "Thanks", timeoutMs: 2_000 }, files: [] }, signal()),
-    /browser.wait failed/,
+    /^Error: Condition "text" was not met \(timeoutMs: 2000\)/,
   );
 });
 
@@ -426,4 +433,303 @@ test("a wait on a tab that closes fails at once", async () => {
     /^Error: Browser tab was closed\./,
   );
   assert.ok(Date.now() - started < 2_000, `${Date.now() - started} ms`);
+});
+
+type AX = { nodeId: string; ignored: boolean; role: { type: string; value: string }; name: { type: string; value: string }; properties: { name: string; value: { type: string; value: unknown } }[]; childIds: string[]; backendDOMNodeId: number };
+/** An accessibility tree from nested [role, name, children, properties]; a text gets the line box Chromium gives it. */
+type Outline = [role: string, name?: string, children?: Outline[], properties?: Record<string, unknown>];
+function tree(root: Outline) {
+  const nodes: AX[] = [];
+  const add = ([role, name = "", children = [], properties = {}]: Outline): string => {
+    const node: AX = { nodeId: String(nodes.length + 1), ignored: false, role: { type: "role", value: role }, name: { type: "computedString", value: name }, properties: Object.entries(properties).map(([key, value]) => ({ name: key, value: { type: "boolean", value } })), childIds: [], backendDOMNodeId: nodes.length + 100 };
+    nodes.push(node);
+    node.childIds = (role === "StaticText" ? [["InlineTextBox", name] as Outline] : children).map(add);
+    return node.nodeId;
+  };
+  add(root);
+  return { nodes };
+}
+const text = (value: string): Outline => ["StaticText", value];
+type Tab = ReturnType<typeof page>;
+const read = async (made: Tab, action: { type: "snapshot" } | { type: "find"; text: string } = { type: "snapshot" }) =>
+  (await made.page.execute({ action: { ...action, tabID }, files: [] }, signal())).value as { content: string; truncated: boolean };
+const refOn = (content: string, line: string) => Browser.Ref.make(new RegExp(`@(e\\d+) ${line.replace(/[[\]]/g, "\\$&")}`).exec(content)![1]);
+const hover = (made: Tab, ref: Browser.Ref) => made.page.execute({ action: { type: "hover", tabID, ref }, files: [] }, signal());
+
+test("a find keeps the refs of the snapshot before it, and an element keeps one ref until its page navigates", async () => {
+  const made = page();
+  await made.page.ready;
+  const first = (await read(made)).content;
+  const buy = refOn(first, '[button] "Buy now"');
+  const name = refOn(first, '[textbox] "Name"');
+  const minted = lastRef();
+  const found = (await read(made, { type: "find", text: "BUY" })).content;
+  assert.match(found, new RegExp(`^\\s*@${buy} \\[button\\] "Buy now"$`));
+  await hover(made, name);
+  // The next snapshot shows the same elements under the same refs, with their current names.
+  made.cdp.handlers["Accessibility.getFullAXTree"] = () => ({
+    nodes: ax.nodes.map((node) => (node.backendDOMNodeId === 10 ? { ...node, name: { type: "computedString", value: "Bought" } } : node)),
+  });
+  assert.equal(refOn((await read(made)).content, '[button] "Bought"'), buy);
+  assert.equal(lastRef(), minted);
+  made.page.navigationStarted();
+  await assert.rejects(hover(made, buy), /Element ref is stale/);
+  assert.notEqual(refOn((await read(made)).content, '[button] "Bought"'), buy);
+});
+
+test("a frame that loads another document expires its own refs and no others", async () => {
+  const made = page({ tree: frameTree("https://shop.test/cart", "https://shop.test", [{ id: "ad", url: "https://ads.test/", securityOrigin: "https://ads.test" }]) });
+  await made.page.ready;
+  const main = refOn((await read(made)).content, '[button] "Buy now"');
+  const framed = (await made.page.execute({ action: { type: "snapshot", tabID, frameID: "ad" }, files: [] }, signal())).value as { content: string };
+  // The two frames may number their nodes alike: each still has its own ref.
+  const inner = refOn(framed.content, '[button] "Buy now"');
+  assert.notEqual(inner, main);
+  made.cdp.emit("Page.frameNavigated", { frame: { id: "ad", parentId: "main", url: "https://ads.test/next", securityOrigin: "https://ads.test" } });
+  await assert.rejects(hover(made, inner), /Element ref is stale/);
+  await hover(made, main);
+});
+
+test("a page that keeps making elements loses the refs unseen longest first", async () => {
+  const made = page();
+  await made.page.ready;
+  let batch = 0;
+  made.cdp.handlers["Accessibility.getFullAXTree"] = () => ({
+    nodes: tree(["RootWebArea", "", Array.from({ length: 400 }, (_, index): Outline => ["button", `B${index}`])]).nodes.map((node) => ({ ...node, backendDOMNodeId: node.backendDOMNodeId + batch * 1_000 })),
+  });
+  const first = refOn((await read(made)).content, '[button] "B0"');
+  let last = first;
+  for (batch = 1; batch <= 10; batch++) last = refOn((await read(made)).content, '[button] "B0"');
+  await assert.rejects(hover(made, first), /Element ref is stale/);
+  await hover(made, last);
+});
+
+test("snapshots say each text once and give refs only to what can be acted on", async () => {
+  const made = page();
+  await made.page.ready;
+  made.cdp.handlers["Accessibility.getFullAXTree"] = () =>
+    tree(["RootWebArea", "Forum", [
+      ["link", "Skip to main content", [text("Skip to main content")], { focusable: true }],
+      ["banner", "", [text("Rate limit exceeded. Wait 8 minutes.")]],
+      ["navigation", "Topics", [["list", "", [["listitem", "", [["ListMarker", "• "], ["link", "Paper  lanterns", [text("Paper"), text(" lanterns")], { focusable: true }]]]]]]],
+      ["separator"],
+      ["heading", "Which lasted?", [text("Which lasted?")]],
+      ["paragraph", "", [text("Wax "), ["LineBreak", "\n"], text("matters")]],
+      ["button", "Upvote", [text("▲ 12")], { focusable: true }],
+      ["generic", "", [["paragraph", "", [text("Draft")], { editable: "richtext" }]], { focusable: true, editable: "richtext" }],
+      ["group", "", [["image", "A lantern"]], { focusable: true }],
+      ["region", "Drop zone", [text("Drop here")]],
+      ["generic", "", [text("  ")]],
+    ], { focusable: true }]);
+  const { content, truncated } = await read(made);
+  assert.equal(content.replace(/@e\d+/g, "@"), [
+    '[RootWebArea] "Forum"',
+    '  @ [link] "Skip to main content"',
+    '  [banner] ""',
+    '    [StaticText] "Rate limit exceeded. Wait 8 minutes."',
+    '  @ [navigation] "Topics"',
+    '    [list] ""',
+    '      @ [listitem] ""',
+    '        @ [link] "Paper lanterns"',
+    '  [separator] ""',
+    '  @ [heading] "Which lasted?"',
+    '  [paragraph] ""',
+    '    [StaticText] "Wax "',
+    '    [StaticText] "matters"',
+    '  @ [button] "Upvote"',
+    '    [StaticText] "▲ 12"',
+    '  @ [generic] ""',
+    '  @ [group] ""',
+    '    @ [image] "A lantern"',
+    '  @ [region] "Drop zone"',
+    '    [StaticText] "Drop here"',
+  ].join("\n"));
+  assert.equal(truncated, false);
+  // Finding an unlabelled text answers its line without minting refs for the rest of the page.
+  const minted = lastRef();
+  assert.equal((await read(made, { type: "find", text: "rate limit" })).content.trim(), '[StaticText] "Rate limit exceeded. Wait 8 minutes."');
+  assert.equal(lastRef(), minted);
+});
+
+test("a long discussion's snapshot is under half of its full outline and covers as much of the page", async () => {
+  const made = page();
+  await made.page.ready;
+  const comment = (index: number): Outline => ["article", "", [
+    ["link", `member_${index}`, [text(`member_${index}`)], { focusable: true }],
+    ["paragraph", "", [text(`Comment ${index} says why the lanterns from this booth lasted all evening.`)]],
+    ["button", "Reply", [text("Reply")], { focusable: true }],
+    ["button", "Share", [text("Share")], { focusable: true }],
+  ]];
+  const outline = tree(["RootWebArea", "Forum", Array.from({ length: 80 }, (_, index) => comment(index))]);
+  made.cdp.handlers["Accessibility.getFullAXTree"] = () => outline;
+  const { content, truncated } = await read(made);
+  // Every node on its own line with a ref, as far as 500 lines reach.
+  const full = outline.nodes.slice(0, 500);
+  const whole = full.map((node) => `    @e1000 [${node.role.value}] ${JSON.stringify(node.name.value)} `).join("\n");
+  assert.ok(content.length < whole.length / 2, `${content.length} of ${whole.length}`);
+  assert.equal(truncated, true);
+  for (const node of full.slice(0, 490)) assert.ok(content.includes(JSON.stringify(node.name.value).slice(1, -1)), node.name.value);
+});
+
+/** A page whose main frame answers a look with `texts` in turn (the last one stays). */
+async function clickable(texts: { url?: string; text: string }[], during?: (made: Tab) => void) {
+  const made = page();
+  await made.page.ready;
+  made.cdp.emit("Runtime.executionContextCreated", { context: { id: 1, origin: "", name: "", uniqueId: "1", auxData: { frameId: "main", isDefault: true } } });
+  const ref = refOn((await read(made)).content, '[button] "Buy now"');
+  let looks = 0;
+  made.cdp.handlers["Runtime.evaluate"] = ({ expression }) => {
+    if (!String(expression).includes("innerText")) return { result: { value: false } };
+    const answer = texts[Math.min(looks++, texts.length - 1)];
+    return { result: { value: { url: "https://shop.test/cart", length: answer.text.length, loading: false, ...answer } } };
+  };
+  made.cdp.handlers["Input.dispatchMouseEvent"] = ({ type }) => {
+    if (type === "mouseReleased") during?.(made);
+    return {};
+  };
+  const before = made.cdp.sent.length;
+  const result = await made.page.execute({ action: { type: "click", tabID, ref }, files: [] }, signal());
+  return { made, sent: made.cdp.sent.slice(before), value: result.value as { dispatched: boolean; observation: Record<string, unknown> }, looks: () => looks };
+}
+
+test("a click measures its target once and reports only what it changed, even a moment later", async () => {
+  const { sent, value, looks } = await clickable([{ text: "Menu\nCart" }, { text: "Menu\nCart" }, { text: "Menu\nCart\nSold out" }]);
+  assert.equal(sent.filter((entry) => entry.method === "DOM.scrollIntoViewIfNeeded").length, 1);
+  assert.deepEqual(sent.filter((entry) => entry.method.startsWith("Input.")).map((entry) => entry.params.type), ["mouseMoved", "mousePressed", "mouseReleased"]);
+  assert.equal(value.dispatched, true);
+  assert.deepEqual(value.observation, { text: "Sold out", truncated: false, changed: true, added: ["Sold out"] });
+  assert.equal(looks(), 3);
+  // A shown tab is left as it is.
+  assert.ok(!sent.some((entry) => entry.method.startsWith("Emulation.")));
+  const quiet = await clickable([{ text: "Menu\nCart" }]);
+  assert.deepEqual(quiet.value.observation, { text: "", truncated: false, changed: false });
+});
+
+test("a click that loads another document waits for it and gives its start", async () => {
+  const { value } = await clickable([{ text: "Cart" }, { url: "https://shop.test/done", text: "Order placed" }], (made) => {
+    made.page.navigationStarted();
+    setTimeout(() => made.cdp.emit("Runtime.executionContextCreated", { context: { id: 2, origin: "", name: "", uniqueId: "2", auxData: { frameId: "main", isDefault: true } } }), 80);
+  });
+  assert.deepEqual(value.observation, { text: "Order placed", truncated: false, changed: true, navigated: true });
+  // One that never arrives (a download, a slow server) says what to do instead of showing the old page.
+  const started = Date.now();
+  const away = await clickable([{ text: "Cart" }], (made) => made.page.navigationStarted());
+  assert.equal(away.value.observation.text, "");
+  assert.match(String(away.value.observation.unavailable), /browser_wait with condition "load"/);
+  assert.ok(Date.now() - started < 2_500, `${Date.now() - started} ms`);
+});
+
+test("a hidden tab is woken before input reaches it, stays awake between actions, and is let go after", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const made = page();
+    await made.page.ready;
+    const ref = refOn((await read(made)).content, '[button] "Buy now"');
+    let hidden = true;
+    const scripts: string[] = [];
+    made.cdp.handlers["Emulation.setFocusEmulationEnabled"] = ({ enabled }) => ((hidden = !enabled), {});
+    made.cdp.handlers["Runtime.evaluate"] = ({ expression }) => {
+      scripts.push(String(expression));
+      if (expression === "document.hidden") return { result: { value: hidden } };
+      return { result: { value: String(expression).includes("WheelEvent") ? "scrolled" : 0 } };
+    };
+    const from = made.cdp.sent.length;
+    const emulation = () => made.cdp.sent.filter((entry) => entry.method === "Emulation.setFocusEmulationEnabled").map((entry) => entry.params.enabled);
+    // Reading a hidden tab leaves it hidden.
+    await read(made);
+    assert.deepEqual(emulation(), []);
+    await hover(made, ref);
+    const order = made.cdp.sent.slice(from).map((entry) => entry.method);
+    assert.ok(order.indexOf("Emulation.setFocusEmulationEnabled") < order.indexOf("Input.dispatchMouseEvent"));
+    assert.ok(scripts.some((script) => script.includes("requestAnimationFrame")), "waits for the first frame");
+    // A background tab is scrolled by script: no wheel that waits for a frame.
+    await made.page.execute({ action: { type: "scroll", tabID, deltaY: 600 }, files: [] }, signal());
+    assert.ok(!made.cdp.sent.some((entry) => entry.params.type === "mouseWheel"));
+    assert.ok(scripts.at(-1)!.includes("dy = 600"));
+    assert.deepEqual(emulation(), [true]);
+    mock.timers.tick(5_000);
+    assert.deepEqual(emulation(), [true, false]);
+    made.page.dispose();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a wheel the page never answers becomes a scroll by script, and one that a busy page answers late does not", async () => {
+  const made = page();
+  await made.page.ready;
+  const scripts: string[] = [];
+  let wheel: () => Promise<unknown> = () => new Promise(() => {});
+  made.cdp.handlers["Input.dispatchMouseEvent"] = () => wheel();
+  made.cdp.handlers["Runtime.evaluate"] = ({ expression }) => {
+    scripts.push(String(expression));
+    return { result: { value: expression === "document.hidden" ? false : String(expression).includes("WheelEvent") ? "scrolled" : 0 } };
+  };
+  const scroll = () => made.page.execute({ action: { type: "scroll", tabID, deltaY: 600 }, files: [] }, signal());
+  const started = Date.now();
+  await scroll();
+  assert.ok(Date.now() - started < 2_000, `${Date.now() - started} ms`);
+  assert.equal(scripts.filter((script) => script.includes("WheelEvent")).length, 1);
+  scripts.length = 0;
+  // Busy for longer than a wheel is waited for: it answers the wheel, then the question after it.
+  let answer!: (value: unknown) => void;
+  wheel = () => new Promise((resolve) => (answer = resolve));
+  const evaluate = made.cdp.handlers["Runtime.evaluate"];
+  made.cdp.handlers["Runtime.evaluate"] = async (params) => {
+    if (params.expression === "0") answer({});
+    return evaluate(params);
+  };
+  await scroll();
+  assert.ok(!scripts.some((script) => script.includes("WheelEvent")), "scrolled twice");
+});
+
+/** Fills the "Name" field of a page whose field behaves as `editor` says, and lists what was sent. */
+async function filled(kind: string, editor: { focused?: boolean; read(sent: string[]): { own: string | null; active: string | null } }, value = "Wax matters") {
+  const made = page();
+  await made.page.ready;
+  const ref = refOn((await read(made)).content, '[textbox] "Name"');
+  const from = made.cdp.sent.length;
+  const sent = () => made.cdp.sent.slice(from).filter((entry) => entry.method.startsWith("Input.") || entry.method === "DOM.focus").map((entry) => (entry.params.type as string | undefined) ?? entry.method);
+  made.cdp.handlers["Runtime.callFunctionOn"] = ({ functionDeclaration }) => {
+    const source = String(functionDeclaration);
+    if (source.includes("getBoundingClientRect")) return { result: { value: { x: 10, y: 20, width: 100, height: 40 } } };
+    if (source.includes("this.readOnly")) return { result: { value: kind } };
+    if (source.includes("setBaseAndExtent")) return { result: { value: editor.focused ?? true } };
+    return { result: { value: source.includes("own:") ? editor.read(sent()) : undefined } };
+  };
+  const error = await made.page.execute({ action: { type: "fill", tabID, ref, text: value }, files: [] }, signal()).then(() => undefined, (error: Error) => error);
+  return { error, sent: sent() };
+}
+const typed = ["keyDown", "keyUp", "keyDown", "keyUp", "Input.insertText"];
+
+test("a fill checks that the field took the text", async () => {
+  const took = (text: string) => ({ read: (sent: string[]) => ({ own: sent.includes("Input.insertText") ? text : "Old", active: null }) });
+  for (const [kind, text] of [["text", "Wax matters"], ["rich", "Wax matters\n"], ["rich", "Wax\u00a0matters\u200b"], ["text", "(Wax) mat"]])
+    assert.deepEqual(await filled(kind, took(text)), { error: undefined, sent: ["DOM.focus", ...typed] }, `${kind} ${text}`);
+  // Never read back, so never in a message either.
+  assert.equal((await filled("text", { read: () => ({ own: null, active: null }) }, "hunter2")).error, undefined);
+  const refused = (await filled("text", took(""))).error;
+  assert.match(refused!.message, /field is empty or unchanged after typing/);
+  assert.doesNotMatch(refused!.message, /Wax/);
+  // The old text still there proves nothing, though the new one is part of it.
+  assert.match((await filled("text", { read: () => ({ own: "Wax matters most", active: null }) })).error!.message, /unchanged/);
+  // Clearing a field leaves nothing to look for.
+  assert.equal((await filled("rich", { read: () => ({ own: "", active: null }) }, "")).error, undefined);
+});
+
+test("an editor that ignores the text when focused is pressed and filled again, and a fill that still fails says so", async () => {
+  const pressed = (sent: string[]) => sent.includes("mouseReleased");
+  const press = ["mouseMoved", "mousePressed", "mouseReleased"];
+  // It opens on the press, with the real field in another element.
+  const opens = await filled("rich", { read: (sent) => ({ own: "", active: pressed(sent) && sent.at(-1) === "Input.insertText" ? "Wax matters" : "" }) });
+  assert.deepEqual(opens, { error: undefined, sent: ["DOM.focus", ...typed, ...press, ...typed] });
+  // Not focusable from outside: nothing is typed until the press.
+  const shy = await filled("rich", { focused: false, read: (sent) => ({ own: pressed(sent) && sent.at(-1) === "Input.insertText" ? "Wax matters" : "", active: "" }) });
+  assert.deepEqual(shy, { error: undefined, sent: ["DOM.focus", ...press, ...typed] });
+  const locked = await filled("rich", { read: () => ({ own: "", active: "" }) });
+  assert.match(locked.error!.message, /editor did not take the text.*browser_snapshot/);
+  // The press opened no field: typing would reach the page's own shortcuts.
+  const elsewhere = await filled("rich", { read: () => ({ own: "", active: null }) });
+  assert.match(elsewhere.error!.message, /editor did not take the text/);
+  assert.deepEqual(elsewhere.sent, ["DOM.focus", ...typed, ...press]);
 });
