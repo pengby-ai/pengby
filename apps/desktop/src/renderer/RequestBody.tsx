@@ -51,9 +51,11 @@ export function RequestBody(props: { item: WaitingRequest; approval: QuickApprov
               </For>
             </Show>
             <Show when={request().reason}>
-              <p class="request-words">
-                <ApprovalText text={request().reason!} />
-              </p>
+              {(reason) => (
+                <p class="request-words">
+                  <ApprovalText text={reason()} />
+                </p>
+              )}
             </Show>
             <Show when={!request().whole}>
               <p class="request-note">{t("There is more to this request. Open the chat to see it before you allow it.")}</p>

@@ -144,7 +144,8 @@ function remember(app: ReturnType<typeof useApp>, connection: string, commands: 
 /** Stops a command with the processes it started; it reads Stopping… until
  * it has exited. */
 export async function stopCommand(app: ReturnType<typeof useApp>, command: ShellCommandInfo) {
-  const connection = app.state.connection!.id;
+  const connection = app.state.connection?.id;
+  if (!connection) return;
   let answer: ShellCommandInfo;
   try {
     answer = await app.api<ShellCommandInfo>("stopShellCommand", command.threadId, command.id);
@@ -166,7 +167,8 @@ export async function backgroundCommands(
   thread: string,
   command?: string,
 ): Promise<ShellCommandInfo[]> {
-  const connection = app.state.connection!.id;
+  const connection = app.state.connection?.id;
+  if (!connection) return [];
   let moved: ShellCommandInfo[];
   try {
     moved = await app.api<ShellCommandInfo[]>("backgroundShellCommands", thread, command ? { commandId: command } : {});

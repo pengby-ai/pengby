@@ -14,6 +14,7 @@ import { formatNumber, splitAround, t, languages } from "./i18n";
 import { InputSettings } from "./InputSettings";
 import { CompactionSettings } from "./CompactionSettings";
 import { PermissionSettings } from "./PermissionSettings";
+import { Kept } from "./keyed-rows";
 import { LanguageMemory } from "./LanguageMemory";
 import { openServerConnection } from "./ServerConnect";
 import { canRest, keepsRunning, noteResting, restingState, setKeepRunning } from "./mcp-rest";
@@ -165,15 +166,13 @@ export function Settings() {
   });
   onCleanup(off);
   async function cli(args: string[]) {
+    const connection = app.state.connection?.id;
+    if (!connection) throw new Error("Open project first");
     const id = crypto.randomUUID();
     setTask(id);
     setOutput("");
     try {
-      const value = await window.haarness.command(
-        app.state.connection!.id,
-        args,
-        id,
-      );
+      const value = await window.haarness.command(connection, args, id);
       setOutput(value.output);
       await app.catalogs();
       return value.value;
@@ -181,8 +180,10 @@ export function Settings() {
       setTask("");
     }
   }
+  /** The page shown; none in the moment Settings goes. */
+  const page = () => app.state.settings ?? "";
   const connected = () => !!app.state.connection;
-  const local = () => connected() && !app.state.connection!.remote;
+  const local = () => app.state.connection?.remote === false;
   return (
     <dialog
       ref={dialog}
@@ -312,7 +313,7 @@ export function Settings() {
                   when={
                     !local() &&
                     ["agents", "commands", "skills", "extensions"].includes(
-                      app.state.settings!,
+                      page(),
                     )
                   }
                 >
@@ -333,10 +334,10 @@ export function Settings() {
                       "hooks",
                       "schedules",
                       "profiles",
-                    ].includes(app.state.settings!)
+                    ].includes(page())
                   }
                 >
-                  <ManagementPanel resource={app.state.settings!} rootHeading={false} />
+                  <ManagementPanel resource={page()} rootHeading={false} />
                 </Show>
                 <Show when={app.state.settings === "marketplace"}>
                   <ManagementPanel resource="marketplace-ui" rootHeading={false} />
@@ -347,7 +348,7 @@ export function Settings() {
                     fallback={<Empty title={t("This server can't run local models")} />}
                   >
                     {/* Another project's server has a runner of its own. */}
-                    <Show when={app.state.connection!.id} keyed>
+                    <Show when={app.state.connection?.id} keyed>
                       <LocalModelsSettings />
                     </Show>
                   </Show>
@@ -365,10 +366,10 @@ export function Settings() {
                 </Show>
                 <Show
                   when={["agents", "commands", "skills"].includes(
-                    app.state.settings!,
+                    page(),
                   )}
                 >
-                  <Assets kind={app.state.settings!} cli={cli} />
+                  <Assets kind={page()} cli={cli} />
                 </Show>
                 <Show when={app.state.settings === "permissions"}>
                   <Show
@@ -381,16 +382,18 @@ export function Settings() {
                 <Show when={app.state.settings === "tools"}>
                   <Tools />
                 </Show>
-                <Show when={app.state.settings === "hooks" && local()}>
-                  <Hooks />
+                <Show when={app.state.settings === "hooks" && local() && app.state.connection}>
+                  {(connection) => <Hooks connection={connection()} />}
                 </Show>
                 <Show when={app.state.settings === "mcp" && local()}>
                   <Mcp cli={cli} />
                 </Show>
                 <Show when={app.state.settings === "memory" && local()}>
                   {/* Each project has a memory of its own. */}
-                  <Show when={app.state.connection!.id} keyed>
-                    <MemoryPanel connection={app.state.connection!} />
+                  <Show when={app.state.connection?.id} keyed>
+                    <Show when={app.state.connection}>
+                      {(connection) => <MemoryPanel connection={connection()} />}
+                    </Show>
                   </Show>
                 </Show>
                 <Show when={app.state.settings === "plugins"}>
@@ -899,8 +902,8 @@ function Shortcuts() {
       <Row title="Switch server">
         <kbd dir="ltr">
           {[0, 8]
-            .map((index) => serverShortcut(index, app.state.platform)!)
-            .map(({ held, key }) => held + key)
+            .map((index) => serverShortcut(index, app.state.platform))
+            .map((shortcut) => (shortcut ? shortcut.held + shortcut.key : ""))
             .join(" – ")}
         </kbd>
       </Row>
@@ -944,7 +947,7 @@ async function removeSavedServer(app: ReturnType<typeof useApp>, item: SavedServ
  * what went wrong in place of its address, and one button is the next step. */
 function SshServerRow(props: { server: SavedServer }) {
   const app = useApp();
-  const target = () => props.server.ssh!;
+  const target = () => props.server.ssh ?? "";
   const status = () => sshStatus(target());
   const current = () => app.state.activeServer === props.server.id;
   const up = () => status().state === "connected" || status().state === "reconnecting";
@@ -1683,12 +1686,16 @@ function Assets(props: { kind: string; cli: Cli }) {
                   {(word) => {
                     const info = () => engineNamed(word(), app.engines());
                     const place = () =>
-                      agentPlace({ engine: info()?.id ?? word() }, app.engines(), app.engineDiscovery.isOn)!;
+                      agentPlace({ engine: info()?.id ?? word() }, app.engines(), app.engineDiscovery.isOn);
                     return (
-                      <span class="agent-engine-tag" title={placeRefusal(item.name, place()) || undefined}>
-                        <EngineMark name={place().name} size="sm" />
-                        {placeLabel(place())}
-                      </span>
+                      <Show when={place()}>
+                        {(place) => (
+                          <span class="agent-engine-tag" title={placeRefusal(item.name, place()) || undefined}>
+                            <EngineMark name={place().name} size="sm" />
+                            {placeLabel(place())}
+                          </span>
+                        )}
+                      </Show>
                     );
                   }}
                 </Show>
@@ -1819,72 +1826,74 @@ function Tools() {
       .join(" · ");
   };
   function ToolRow(props: { id: string; prefix?: string }) {
-    const tool = () => index().tools.get(props.id)!;
     return (
-      <Show when={index().tools.get(props.id)}>
-        <Row
-          literal
-          title={toolTitle(tool(), props.prefix)}
-          description={toolSummary(tool().description)}
-          tag={<code class="setting-id">{tool().id}</code>}
-          target={"tool:" + tool().id}
-        >
-          <input
-            type="checkbox"
-            role="switch"
-            aria-label={t("Enable {name}", { name: tool().id })}
-            checked={tool().enabled}
-            onChange={(event) =>
-              app.run(async () =>
-                setCatalog(
-                  await app.api("updateTool", tool().id, {
-                    enabled: event.currentTarget.checked,
-                  }),
-                ),
-              )
-            }
-          />
-        </Row>
-      </Show>
+      <Kept when={index().tools.get(props.id)}>
+        {(tool) => (
+          <Row
+            literal
+            title={toolTitle(tool(), props.prefix)}
+            description={toolSummary(tool().description)}
+            tag={<code class="setting-id">{tool().id}</code>}
+            target={"tool:" + tool().id}
+          >
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label={t("Enable {name}", { name: tool().id })}
+              checked={tool().enabled}
+              onChange={(event) =>
+                app.run(async () =>
+                  setCatalog(
+                    await app.api("updateTool", tool().id, {
+                      enabled: event.currentTarget.checked,
+                    }),
+                  ),
+                )
+              }
+            />
+          </Row>
+        )}
+      </Kept>
     );
   }
   function GroupView(props: { group: string; part?: boolean }) {
-    const group = () => index().groups.get(props.group)!;
     const body = "tool-group-" + props.group.replace(/[^\w-]/g, "_");
     return (
-      <Show when={index().groups.get(props.group)}>
-        <div class="tool-group" classList={{ "tool-group-part": props.part }}>
-          <button
-            type="button"
-            class="tool-group-toggle disclosure-toggle"
-            aria-expanded={expanded(group())}
-            aria-controls={body}
-            onClick={() => toggle(group())}
-          >
-            <Icon name="chevron" size="xs" />
-            <strong>{groupTitle(group())}</strong>
-            <span>{groupMeta(group())}</span>
-          </button>
-          <Show when={expanded(group())}>
-            <div id={body}>
-              <Show
-                when={group().groups}
-                fallback={
-                  <For each={group().tools.map((tool) => tool.id)}>
-                    {(id) => <ToolRow id={id} prefix={group().prefix} />}
-                  </For>
-                }
-              >
-                {(parts) => (
-                  <For each={parts().map((part) => part.key)}>
-                    {(key) => <GroupView group={key} part />}
-                  </For>
-                )}
-              </Show>
-            </div>
-          </Show>
-        </div>
-      </Show>
+      <Kept when={index().groups.get(props.group)}>
+        {(group) => (
+          <div class="tool-group" classList={{ "tool-group-part": props.part }}>
+            <button
+              type="button"
+              class="tool-group-toggle disclosure-toggle"
+              aria-expanded={expanded(group())}
+              aria-controls={body}
+              onClick={() => toggle(group())}
+            >
+              <Icon name="chevron" size="xs" />
+              <strong>{groupTitle(group())}</strong>
+              <span>{groupMeta(group())}</span>
+            </button>
+            <Show when={expanded(group())}>
+              <div id={body}>
+                <Show
+                  when={group().groups}
+                  fallback={
+                    <For each={group().tools.map((tool) => tool.id)}>
+                      {(id) => <ToolRow id={id} prefix={group().prefix} />}
+                    </For>
+                  }
+                >
+                  {(parts) => (
+                    <For each={parts().map((part) => part.key)}>
+                      {(key) => <GroupView group={key} part />}
+                    </For>
+                  )}
+                </Show>
+              </div>
+            </Show>
+          </div>
+        )}
+      </Kept>
     );
   }
   return (

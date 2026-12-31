@@ -175,6 +175,7 @@ import {
   promptTarget,
   type PromptMove,
 } from "./keyboard-nav";
+import { Kept } from "./keyed-rows";
 import { MenuButton, type MenuAction } from "./MenuButton";
 import { ScreenshotPicker } from "./ScreenshotPicker";
 import { Portal } from "solid-js/web";
@@ -246,21 +247,23 @@ export function Session() {
       .then((view) => app.setRemoteShare(key, parseShare(view), read))
       .catch(() => {});
   }
-  const remoteShared = () =>
-    !!state.connection &&
-    !!state.selected &&
-    isLive(state.remoteShares[sessionKey(state.connection.id, state.selected)]);
-  const sharingPaused = () =>
-    remoteShared() &&
-    state.remoteShares[sessionKey(state.connection!.id, state.selected)]?.sharingBlockedReason;
+  /** The open chat's share while it goes on. */
+  const liveShare = () => {
+    const share = state.connection && state.selected
+      ? state.remoteShares[sessionKey(state.connection.id, state.selected)]
+      : undefined;
+    return isLive(share) ? share : undefined;
+  };
+  const remoteShared = () => !!liveShare();
+  const sharingPaused = () => liveShare()?.sharingBlockedReason;
   /** A shared chat's approvals changed, which can hold its sharing back or
    * let it go on; the connector notices within a second. */
   createEffect(
     on(
       () => (remoteShared() ? app.approvalMode() : undefined),
       (mode, before) => {
-        if (!mode || !before || mode === before) return;
-        const key = sessionKey(state.connection!.id, state.selected);
+        if (!mode || !before || mode === before || !state.connection) return;
+        const key = sessionKey(state.connection.id, state.selected);
         const timer = setTimeout(() => readShare(key), 1_000);
         onCleanup(() => clearTimeout(timer));
       },
@@ -276,13 +279,14 @@ export function Session() {
   const approvalModeHint = () => {
     const mode = app.approvalMode();
     if (engineHere()) {
-      const own = engine() && configuredMode(engine()!, state.engineDefaults[engineHere()]?.mode);
+      const here = engine();
+      const own = here && configuredMode(here, state.engineDefaults[engineHere()]?.mode);
       return engineModeHint(
         mode,
         {
           name: engineName(),
           boundary: caps().policyEnforcement === "client-boundary",
-          fixed: own ? (engine()!.modes?.find((item) => item.id === own)?.name ?? own) : undefined,
+          fixed: own ? (here.modes?.find((item) => item.id === own)?.name ?? own) : undefined,
         },
         t,
       );
@@ -350,10 +354,10 @@ export function Session() {
       },
     ),
   );
-  const hasForkOrigin = () =>
-    !!thread() &&
-    !thread()!.isSubagent &&
-    !!(thread()!.parentId || thread()!.forkOrigin);
+  const hasForkOrigin = () => {
+    const chat = thread();
+    return !!chat && !chat.isSubagent && !!(chat.parentId || chat.forkOrigin);
+  };
   const forkSource = () =>
     state.threads.find((t) => t.id === thread()?.parentId);
   const forkSourceTitle = () =>
@@ -607,11 +611,11 @@ export function Session() {
     const agent = placeOf(selectedAgent()) && agentById(selectedAgent());
     return agent && agent.model?.trim().toLowerCase() !== "inherit" ? agent.model : undefined;
   };
-  const selectedModel = createMemo(() =>
-    engineHere()
-      ? { provider: engineHere(), model: (thread() ? thread()!.model : (draftEngineModel() ?? draftAgentModel())) || ENGINE_CHOICE }
-      : nativeModel(),
-  );
+  const selectedModel = createMemo(() => {
+    if (!engineHere()) return nativeModel();
+    const chat = thread();
+    return { provider: engineHere(), model: (chat ? chat.model : (draftEngineModel() ?? draftAgentModel())) || ENGINE_CHOICE };
+  });
   /** The agents this chat can be given. An engine that is not told of
    * Pengby's still offers to plan first where it has a mode for that. */
   const agentChoices = () => {
@@ -721,10 +725,10 @@ export function Session() {
       ...native.map((option) => placed(option, "Pengby", "")),
       ...engineModelOptions(
         own && !direct.includes(own) ? [...direct, own] : direct,
-        here ? { engine: here, model: selectedModel()!.model, name: engineName() } : undefined,
+        here ? { engine: here, model: selectedModel()?.model ?? ENGINE_CHOICE, name: engineName() } : undefined,
         app.engineAsked,
       ).map((option) =>
-        placed(option, t("External engines"), parseEngineModel(String(option.value))!.engine),
+        placed(option, t("External engines"), parseEngineModel(String(option.value))?.engine ?? here),
       ),
     ];
   });
@@ -870,9 +874,9 @@ export function Session() {
         attachments: attachments(),
         context: app.promptContext(),
       });
-    const entry = copyEntry(
-      next === -1 ? savedPrompt! : recalled[next],
-    );
+    const recalledEntry = next === -1 ? savedPrompt : recalled[next];
+    if (!recalledEntry) return false;
+    const entry = copyEntry(recalledEntry);
     historyIndex = next;
     applyingHistory = true;
     try {
@@ -1217,9 +1221,14 @@ export function Session() {
   });
   const active = () => state.turns.find((t) => t.threadId === state.selected);
   /** The chat whose goal, repeat and workflows the strip above the box shows. */
-  const chatWithWork = createMemo(() => (thread() && !thread()!.isSubagent ? thread() : undefined), undefined, {
-    equals: (before, after) => before?.id === after?.id,
-  });
+  const chatWithWork = createMemo(
+    () => {
+      const chat = thread();
+      return chat?.isSubagent ? undefined : chat;
+    },
+    undefined,
+    { equals: (before, after) => before?.id === after?.id },
+  );
   /** Page elements picked into this draft: the box then asks what to do with them. */
   const pickedElements = () =>
     app.promptContext().filter((item) => item.kind === "element").length;
@@ -1293,7 +1302,10 @@ export function Session() {
       if (active() && !stopping() && editable()) void app.run(stop);
     }),
   );
-  const stream = () => (active() ? state.streams[active()!.id] : undefined);
+  const stream = () => {
+    const turn = active();
+    return turn && state.streams[turn.id];
+  };
   const [findOpen, setFindOpen] = createSignal(false);
   const [findMatch, setFindMatch] = createSignal("");
   type RestoredDraft = {
@@ -1308,10 +1320,13 @@ export function Session() {
     resources?: string[];
   };
   let restoredDraft: RestoredDraft | undefined;
+  /** What an undo left in the box, while the box still holds just that. */
   const pristineUndoDraft = () =>
     restoredDraft?.owner === owner() &&
     restoredDraft.text === draft() &&
-    restoredDraft.attachments === JSON.stringify(attachments());
+    restoredDraft.attachments === JSON.stringify(attachments())
+      ? restoredDraft
+      : undefined;
   /** What had the keyboard when Find opened, which gets it back. */
   let findOpener: HTMLElement | undefined;
   const closeFind = () => {
@@ -1373,14 +1388,13 @@ export function Session() {
       const key = app.draftKey();
       for (const chip of [...pastes, ...resources])
         void app.run(() => app.addPromptContext(chip, key));
-      const baseText = pristineUndoDraft()
-        ? restoredDraft!.baseText
+      const pristine = pristineUndoDraft();
+      const baseText = pristine
+        ? pristine.baseText
         : /^\/(undo|redo|compact)\s*$/.test(draft())
           ? ""
           : draft();
-      const baseAttachments = pristineUndoDraft()
-        ? restoredDraft!.baseAttachments
-        : attachments();
+      const baseAttachments = pristine ? pristine.baseAttachments : attachments();
       // Preserve a draft the user has already started instead of overwriting it.
       change(
         !baseText.trim() || baseText === text ? text : baseText + "\n\n" + text,
@@ -1409,11 +1423,12 @@ export function Session() {
       composer?.focus();
     },
     redone: () => {
-      if (pristineUndoDraft()) {
-        change(restoredDraft!.baseText);
-        setAttachments(restoredDraft!.baseAttachments);
-        const pastes = new Set(restoredDraft!.pastes ?? []);
-        const resources = new Set(restoredDraft!.resources ?? []);
+      const pristine = pristineUndoDraft();
+      if (pristine) {
+        change(pristine.baseText);
+        setAttachments(pristine.baseAttachments);
+        const pastes = new Set(pristine.pastes ?? []);
+        const resources = new Set(pristine.resources ?? []);
         const key = app.draftKey();
         if (pastes.size || resources.size)
           void app.run(() =>
@@ -1650,7 +1665,7 @@ export function Session() {
   const stopToEdit = createMemo(() => {
     const items = retainedItems(state.items, thread());
     const stop = items.findLast((item) => item.data.type === "error" && item.data.turn_left_out);
-    return editableStop(items, stop) ? stop!.id : undefined;
+    return editableStop(items, stop) ? stop?.id : undefined;
   });
   const commandLine = (id: string) => lines().get(id);
   /* File → Send to background (no key unless the person gives it one): the
@@ -2598,7 +2613,7 @@ export function Session() {
     // The local-model hint has been read once a first message goes to it.
     if (localModel() && !localHintDismissed()) dismissLocalHint();
     voice.cancel();
-    let connection = project()?.id;
+    const asked = project()?.id;
     let createdOwner = "";
     // Its agent brings the model a new chat has there, unless one was picked.
     const engineChoice = starts && place ? draftEngineModel() : selectedModel()?.model;
@@ -2670,13 +2685,17 @@ export function Session() {
         );
       };
       const historyEntry = { text, attachments: originalAttachments, context, thread: selected ?? undefined };
-      void app.run(() => history.record(historyKey(connection!), historyEntry));
+      if (!asked) throw new Error("Open project first");
+      void app.run(() => history.record(historyKey(asked), historyEntry));
       persistDraft();
       resumeFollowing();
+      let opened: string | undefined;
       if (!state.connection && !state.openingProject) {
-        if (!(await app.connect({ recent: project()!.id }, true))) return;
-        connection = state.connection!.id;
+        if (!(await app.connect({ recent: asked }, true))) return;
+        // A folder moved since goes by another id once it is open.
+        opened = project()?.id;
       }
+      const connection = opened ?? asked;
       // Continuing an archived chat brings it back to the sidebar, as
       // resuming one does in the TUI; the server leaves that to clients.
       if (selected && wasArchived) await restore(connection, selected);
@@ -2687,7 +2706,7 @@ export function Session() {
         options,
         (id) => {
           void app.run(() =>
-            app.setPromptContext(sessionKey(connection!, id), context),
+            app.setPromptContext(sessionKey(connection, id), context),
           );
           createdOwner = connection + ":" + id;
           if (discovered.length) void app.engineDiscovery.acknowledge(discovered);
@@ -2700,7 +2719,7 @@ export function Session() {
               fromKey: contextKey,
               fromStored: storedKey,
               to: createdOwner,
-              toKey: sessionKey(connection!, id),
+              toKey: sessionKey(connection, id),
               toStored: "draft:" + connection + ":" + id,
               flight,
               sent: { files: originalAttachments, chips: context },
@@ -2708,7 +2727,7 @@ export function Session() {
           // Commit the destination before removing the persisted starter
           // attachments. A failed disk write must leave the original recoverable.
           void app.run(async () => {
-            await app.setAttachmentDraft(sessionKey(connection!, id), originalAttachments);
+            await app.setAttachmentDraft(sessionKey(connection, id), originalAttachments);
             await clearSentAttachments(contextKey);
           });
           if (!taken && state.drafts["new:" + originProject] === text)
@@ -2733,7 +2752,7 @@ export function Session() {
       for (const key of landedStored) unsent.delete(key);
       if (draftSave && landedStored.includes(draftSave.key)) draftSave = { key: draftSave.key, text: draft() };
       void app.run(() =>
-        history.record(historyKey(connection!), {
+        history.record(historyKey(connection), {
           text,
           attachments: originalAttachments,
           context,
@@ -2743,7 +2762,7 @@ export function Session() {
       await app.clearPromptContext(contextKey, context);
       if (createdOwner)
         await app.clearPromptContext(
-          sessionKey(connection!, threadId),
+          sessionKey(connection, threadId),
           context,
         );
       const shown =
@@ -2769,12 +2788,12 @@ export function Session() {
       }
       // app.send already clears the shared text draft. Attachments have
       // their own lifecycle, and files added during the request must survive.
-      for (const key of [contextKey, createdOwner ? sessionKey(connection!, threadId) : ""]) {
+      for (const key of [contextKey, createdOwner ? sessionKey(connection, threadId) : ""]) {
         if (key) await clearSentAttachments(key);
       }
       await window.haarness.storage(
         "draft:" + connection + ":" + threadId,
-        state.drafts[sessionKey(connection!, threadId)] ?? "",
+        state.drafts[sessionKey(connection, threadId)] ?? "",
       );
     } finally {
       setSubmissions((items) =>
@@ -2930,7 +2949,8 @@ export function Session() {
       return;
     }
     if (how === "model" && chat.model === picked.model) return;
-    const connection = state.connection!.id;
+    const connection = state.connection?.id;
+    if (!connection) return;
     await window.haarness.api(connection, "updateThread", [
       chat.id,
       { model: picked.model, ...(how === "continue" && target ? { engine: engineRef(target) } : {}) },
@@ -2938,8 +2958,8 @@ export function Session() {
     if (state.connection?.id === connection) await app.refresh();
   }
   async function fork(item: T.Item) {
-    if (item.data.type !== "assistant_message") return;
-    const connection = state.connection!.id;
+    const connection = state.connection?.id;
+    if (item.data.type !== "assistant_message" || !connection) return;
     const parent = state.selected;
     // Include the selected answer and bind the source before awaiting.
     const value = await window.haarness.api<T.Thread>(
@@ -2953,15 +2973,16 @@ export function Session() {
         await app.choose(value.id);
     }
   }
-  const chatModel = () =>
-    engineHere()
-      ? engine()?.models?.find(
-          (item) =>
-            item.id === (selectedModel()!.model === ENGINE_CHOICE ? engine()!.defaultModel : selectedModel()!.model),
-        )
-      : state.providers
-          .find((p) => p.id === selectedModel()?.provider)
-          ?.models.find((m) => m.id === selectedModel()?.model);
+  const chatModel = () => {
+    const chosen = selectedModel();
+    if (!engineHere())
+      return state.providers
+        .find((p) => p.id === chosen?.provider)
+        ?.models.find((m) => m.id === chosen?.model);
+    const here = engine();
+    const id = chosen?.model === ENGINE_CHOICE ? here?.defaultModel : chosen?.model;
+    return here?.models?.find((item) => item.id === id);
+  };
   /** The level the server's settings give Pengby's own turns. */
   const configuredEffort = () =>
     engineHere() ? undefined : state.connection?.info.defaultReasoningEffort;
@@ -3086,7 +3107,10 @@ export function Session() {
     {
       label: t("Show worktrees in sidebar"),
       icon: "settings" as const,
-      run: () => void app.run(() => app.setWorktreeView(group()!.id, true)),
+      run: () => {
+        const project = group()?.id;
+        if (project) void app.run(() => app.setWorktreeView(project, true));
+      },
     },
   ]);
   /** Opens the message box's folder picker, from the heading's project name. */
@@ -3343,7 +3367,7 @@ export function Session() {
                   {t("Thinking")}
                 </Shimmer>
               </div>
-              <Markdown text={stream()!.reasoning} live />
+              <Markdown text={stream()?.reasoning ?? ""} live />
             </div>
           </Show>
           <Show when={stream()?.text}>
@@ -3372,7 +3396,7 @@ export function Session() {
                   class="message assistant"
                   data-testid="streaming-reply"
                 >
-                  <Markdown text={stream()!.text} live />
+                  <Markdown text={stream()?.text ?? ""} live />
                 </div>
               );
             })()}
@@ -3490,18 +3514,20 @@ export function Session() {
           {/* One dock at a time: a waiting decision takes the checklist's
               place, which returns once the queue is empty. A plan to decide on
               keeps it in view, folded, since both say where the work stands. */}
-          <Show when={todos().length && (!pending() || currentPlanReview())}>
-            <PlanDock
-              id={plan()!.id}
-              items={todos()}
-              scope={(state.connection?.id ?? "") + ":" + state.selected}
-              running={!!active() && !pending()}
-              onDismiss={() => {
-                const target = editable() ? composer : scrolling;
-                if (target?.isConnected) target.focus({ preventScroll: true });
-              }}
-            />
-          </Show>
+          <Kept when={todos().length && (!pending() || currentPlanReview()) ? plan() : undefined}>
+            {(plan) => (
+              <PlanDock
+                id={plan().id}
+                items={plan().items}
+                scope={(state.connection?.id ?? "") + ":" + state.selected}
+                running={!!active() && !pending()}
+                onDismiss={() => {
+                  const target = editable() ? composer : scrolling;
+                  if (target?.isConnected) target.focus({ preventScroll: true });
+                }}
+              />
+            )}
+          </Kept>
           <Show when={editable()}>
             <Show when={voice.error()}>
               <div class="dictation-error" role="alert">
@@ -4307,7 +4333,7 @@ function Message(props: {
       <article class={"message " + kind()} data-type={content().type}>
         <Switch>
           <Match when={props.task}>
-            <AgentTask task={props.task!} />
+            <Kept when={props.task}>{(task) => <AgentTask task={task()} />}</Kept>
           </Match>
           <Match when={note()}>
             {(hook) => (
@@ -4490,12 +4516,14 @@ function Message(props: {
                     when={props.edit}
                     fallback={
                       <Show when={recovery()}>
-                        <button
-                          class="inline-error-action"
-                          onClick={() => app.set("settings", recovery()!.pane)}
-                        >
-                          {t(recovery()!.label)}
-                        </button>
+                        {(fix) => (
+                          <button
+                            class="inline-error-action"
+                            onClick={() => app.set("settings", fix().pane)}
+                          >
+                            {t(fix().label)}
+                          </button>
+                        )}
                       </Show>
                     }
                   >
@@ -4690,8 +4718,8 @@ function Permission(props: {
     settledTimer = setTimeout(() => void app.refresh(), SETTLED_NOTE_MS);
   };
   const decide = (decision: string | T.PermissionReply) => {
-    if (answered()) return;
-    const connection = app.state.connection!.id;
+    const connection = app.state.connection?.id;
+    if (answered() || !connection) return;
     const id = props.permission.permissionId;
     setAnswered(true);
     void app.run(async () => {
@@ -4978,9 +5006,9 @@ function Permission(props: {
             engine()
               ? engineSubject(props.permission.detail)
               : delegation()
-                ? words(delegation()!.prompt)
+                ? words(delegation()?.prompt)
                 : recruit()
-                  ? words(recruit()!.brief)
+                  ? words(recruit()?.brief)
                   : permissionCommand(props.permission.detail)
           }
           fallback={<pre class="prompt-subject prompt-detail"><ApprovalText text={detail()} cut /></pre>}
@@ -5162,7 +5190,7 @@ function Permission(props: {
               <button
                 disabled={answered()}
                 onClick={() => decide("app")}
-                title={computerCard()!.alwaysHint ?? undefined}
+                title={computerCard()?.alwaysHint ?? undefined}
                 data-testid="computer-always"
               >
                 {always().label}
@@ -5178,7 +5206,7 @@ function Permission(props: {
               onClick={() => decide("always")}
               title={t("Lasts for this chat until its Pengby server stops.")}
             >
-              {computer() ? computerCard()!.inChat : t("Allow in this chat")}
+              {computer() ? computerCard()?.inChat : t("Allow in this chat")}
             </button>
           </Show>
         </footer>
@@ -5202,7 +5230,7 @@ function Permission(props: {
               when={
                 own().more.length + (autoOffered() ? 1 : 0) > 1 ||
                 (autoOffered() && !own().more.length) ||
-                (own().more[0] && !fitsButton(t(plainLabel(own().more[0]!.label))))
+                own().more.slice(0, 1).some((option) => !fitsButton(t(plainLabel(option.label))))
               }
               fallback={
                 <Show when={own().more[0]}>

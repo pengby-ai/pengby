@@ -52,13 +52,14 @@ export function ConfigErrorNotice() {
           </For>
           <p class="muted">{t("Your last working settings stay in use until this is fixed.")}</p>
           <div class="config-notice-actions">
-            <Show when={local() && errors().find((error) => error.path)}>
-              {(error) => (
+            <Show when={local() && errors().find((error) => error.path)?.path}>
+              {(path) => (
                 <button
                   type="button"
-                  onClick={() =>
-                    void app.run(() => window.haarness.reveal(app.state.connection!.id, error().path!))
-                  }
+                  onClick={() => {
+                    const connection = app.state.connection?.id;
+                    if (connection) void app.run(() => window.haarness.reveal(connection, path()));
+                  }}
                 >
                   {revealLabel(app.state.platform)}
                 </button>

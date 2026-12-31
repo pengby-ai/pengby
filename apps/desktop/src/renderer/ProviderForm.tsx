@@ -75,6 +75,8 @@ export function ProviderForm(props: { close: () => void }) {
     )
       throw Error(t("Add at least one model ID, with no duplicates."));
     if (!created()) {
+      const connection = app.state.connection?.id;
+      if (!connection) throw new Error("Open project first");
       const args = [
         "provider",
         "add",
@@ -93,7 +95,7 @@ export function ProviderForm(props: { close: () => void }) {
       if (form.discovery === "manual")
         for (const model of models) args.push("--model", model);
       const added = (await window.haarness.command(
-        app.state.connection!.id,
+        connection,
         args,
         crypto.randomUUID(),
       )) as { value?: { notes?: unknown } } | undefined;

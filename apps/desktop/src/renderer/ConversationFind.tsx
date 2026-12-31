@@ -34,7 +34,8 @@ export function ConversationFind(props: {
   const move = (step: number) => {
     if (!matches().length) return;
     setIndex((value) => (value + step + matches().length) % matches().length);
-    if (current()) props.reveal(current()!.id);
+    const found = current();
+    if (found) props.reveal(found.id);
   };
   return (
     <div

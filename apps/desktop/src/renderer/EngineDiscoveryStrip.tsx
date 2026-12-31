@@ -1,6 +1,7 @@
-import { createSignal, For } from "solid-js";
+import { createSignal } from "solid-js";
 import { EngineMark } from "./EngineMark";
 import { t } from "./i18n";
+import { KeyedRows } from "./keyed-rows";
 import { useApp } from "./state";
 import { Button, Icon } from "./ui";
 
@@ -28,26 +29,26 @@ export function EngineDiscoveryStrip(props: {
     <div class="engine-strip" classList={{ leaving: leaving() }} role="group" aria-label={t("Ready on this computer")}>
       <span class="engine-strip-label" aria-hidden="true">{t("Ready on this computer")}</span>
       <div class="engine-chips">
-        <For each={found.engines().map((engine) => engine.id)}>
-          {(id) => {
-            const engine = () => found.engines().find((item) => item.id === id)!;
-            return (
-              <button
-                type="button"
-                class="engine-chip"
-                role="checkbox"
-                aria-checked={found.isOn(engine())}
-                aria-busy={found.isChanging(id) || undefined}
-                title={found.isOn(engine()) ? t("Turn off") : t("Turn on")}
-                onClick={() => void app.run(() => found.toggle(engine()))}
-              >
-                <EngineMark name={engine().name} size="sm" />
-                <bdi>{engine().name}</bdi>
-                <Icon name="check" size="xs" class="engine-chip-check" />
-              </button>
-            );
-          }}
-        </For>
+        <KeyedRows
+          keys={found.engines().map((engine) => engine.id)}
+          find={(id) => found.engines().find((item) => item.id === id)}
+        >
+          {(engine, id) => (
+            <button
+              type="button"
+              class="engine-chip"
+              role="checkbox"
+              aria-checked={found.isOn(engine())}
+              aria-busy={found.isChanging(id) || undefined}
+              title={found.isOn(engine()) ? t("Turn off") : t("Turn on")}
+              onClick={() => void app.run(() => found.toggle(engine()))}
+            >
+              <EngineMark name={engine().name} size="sm" />
+              <bdi>{engine().name}</bdi>
+              <Icon name="check" size="xs" class="engine-chip-check" />
+            </button>
+          )}
+        </KeyedRows>
       </div>
       <div class="engine-strip-end">
         <button

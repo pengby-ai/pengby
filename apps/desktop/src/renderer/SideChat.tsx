@@ -93,8 +93,9 @@ function grow(thread: string, text: string) {
 function settle(key: string, thread: string, turn: Partial<SideTurn>) {
   const threads = store.chats[key]?.threads;
   const at = threads?.findIndex((item) => item.id === thread) ?? -1;
-  const last = at < 0 ? undefined : threads![at].turns.length - 1;
-  if (last === undefined || last < 0 || threads![at].turns[last].state !== "pending") return;
+  const turns = threads?.[at]?.turns ?? [];
+  const last = turns.length - 1;
+  if (turns[last]?.state !== "pending") return;
   setStore("chats", key, "threads", at, "turns", last, { answer: store.live[thread] ?? "", ...turn });
   setStore("live", produce((live) => void delete live[thread]));
   running.delete(thread);
@@ -297,7 +298,7 @@ export function SideChatPanel(props: { onHide: () => void; onEscape: () => void 
   const key = createMemo(() =>
     app.state.connection && app.state.selected ? sideChatKey(app.state.connection.id, app.state.selected) : undefined,
   );
-  const chat = () => (key() ? store.chats[key()!] : undefined);
+  const chat = () => store.chats[key() ?? ""];
   const threads = () => chat()?.threads ?? [];
   const front = () => {
     const value = chat();
@@ -319,7 +320,10 @@ export function SideChatPanel(props: { onHide: () => void; onEscape: () => void 
       id: "side-chat",
       tabs: () => threads().map((item) => item.id),
       active: front,
-      select: (id) => key() && show(key()!, id),
+      select: (id) => {
+        const value = key();
+        if (value) show(value, id);
+      },
     }),
   );
   let strip: HTMLDivElement | undefined;
@@ -360,9 +364,11 @@ export function SideChatPanel(props: { onHide: () => void; onEscape: () => void 
       }}
       onKeyDown={(event) => {
         const mod = app.state.platform === "darwin" ? event.metaKey : event.ctrlKey;
-        if (!mod || event.shiftKey || event.altKey || event.key.toLowerCase() !== "w" || !key()) return;
+        const connection = app.state.connection?.id;
+        const chat = app.state.selected;
+        if (!mod || event.shiftKey || event.altKey || event.key.toLowerCase() !== "w" || !connection || !chat) return;
         event.preventDefault();
-        closeFrontSideThread(app.state.connection!.id, app.state.selected!);
+        closeFrontSideThread(connection, chat);
       }}
     >
       <Show
@@ -446,6 +452,8 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
   const turns = () => current()?.turns ?? [];
   const busy = () => sideBusy(current());
   const images = () => current()?.images ?? [];
+  /** The same as plain values, to keep beyond this moment. */
+  const held = () => [...(unwrap(current())?.images ?? [])];
   const takesImages = () => !!app.state.connection?.info.capabilities.includes("btw.images.v1");
   /** Images being read and fitted; a question sent meanwhile waits for them. */
   const [adding, setAdding] = createSignal(0);
@@ -516,7 +524,7 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
     sendAfter = adding() > 0;
     if (sendAfter || !ready()) return;
     const question = text().trim();
-    const asking = current()?.images ? [...unwrap(current()!).images!] : [];
+    const asking = held();
     setText("");
     clearTimeout(saving);
     saving = undefined;
@@ -640,7 +648,7 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
                     // Focus stays in the box, so the next paste still reaches it.
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => {
-                      setImages(props.chat, props.id, unwrap(current()!).images!.filter((item) => item.id !== image.id));
+                      setImages(props.chat, props.id, held().filter((item) => item.id !== image.id));
                       focus();
                     }}
                   >
@@ -813,7 +821,7 @@ function SideTurnView(props: { chat: string; turn: SideTurn; answer: string; las
             <Markdown text={props.turn.question} />
           </Show>
           <Show when={props.turn.images?.length}>
-            <SideTurnImages chat={props.chat} images={props.turn.images!} />
+            <SideTurnImages chat={props.chat} images={props.turn.images ?? []} />
           </Show>
         </div>
       </article>

@@ -45,7 +45,7 @@ export function InputSettings() {
   // (with no override, the server says where the value in effect comes from).
   const fallback = () => (savedOverride() ? value()?.inheritedDelivery : value()?.delivery) ?? "steer";
   const fallbackFromParent = () =>
-    !!value() && (savedOverride() ? value()!.inheritedDelivery !== globalDelivery() : value()!.source === "project");
+    !!value() && (savedOverride() ? value()?.inheritedDelivery !== globalDelivery() : value()?.source === "project");
   const overridden = () => projectConfig() && (pending().overridden ?? savedOverride());
   const fromParent = () => projectConfig() && !overridden() && fallbackFromParent();
   const writeScope = () => (overridden() || fromParent() ? "project" : "global");

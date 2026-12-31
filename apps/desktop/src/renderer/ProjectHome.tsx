@@ -2,6 +2,7 @@ import { t, errorLine } from "./i18n";
 import { createEffect, createSignal, For, on, Show } from "solid-js";
 import type { WorkspaceInfo } from "@haarness/sdk";
 import { primaryLocation } from "../projects";
+import { inOrder } from "./ordering";
 import { Mark } from "./brand";
 import { useApp } from "./state";
 import { Icon } from "./ui";
@@ -21,13 +22,10 @@ export function ProjectHome() {
   const app = useApp();
   const state = app.state;
   const busy = () => !state.ready || !!state.openingProject;
-  const projects = () =>
-    app
-      .ordered(
-        "list:projects",
-        app.projects().map((item) => item.id),
-      )
-      .map((id) => app.projects().find((item) => item.id === id)!);
+  const projects = () => {
+    const values = app.projects();
+    return inOrder(app.ordered("list:projects", values.map((item) => item.id)), values);
+  };
   const computer = () => app.currentServer().label;
   const host = () => app.currentServer().host;
   // Another computer lists the projects it offers when its home shows, not
@@ -91,14 +89,16 @@ export function ProjectHome() {
   };
   /** Opens a project of the computer, as saved when it was opened before. */
   const openHostProject = (workspace: WorkspaceInfo) => {
+    const remoteHost = host();
+    if (!remoteHost) return;
     const saved = state.recent.find(
-      (item) => item.remoteHost === host() && item.remoteWorkspace === workspace.id,
+      (item) => item.remoteHost === remoteHost && item.remoteWorkspace === workspace.id,
     );
     return app.run(() =>
       app.connect(
         saved
           ? { recent: saved.id }
-          : { remoteHost: host()!, remoteWorkspace: workspace.id },
+          : { remoteHost, remoteWorkspace: workspace.id },
       ),
     );
   };
@@ -223,8 +223,8 @@ export function ProjectHome() {
               {/* A project that could not open already says why above. */}
               <Show when={hostProjects()?.status === "error" && !state.projectFailure}>
                 <div class="project-home-status">
-                  <p class="project-home-error" role="alert" title={errorText(hostProjects()!.error).detail}>
-                    {errorLine(hostProjects()!.error)}
+                  <p class="project-home-error" role="alert" title={errorText(hostProjects()?.error).detail}>
+                    {errorLine(hostProjects()?.error)}
                   </p>
                   <button onClick={() => void loadCatalog(app.currentServer().id)}>
                     {t("Try again")}

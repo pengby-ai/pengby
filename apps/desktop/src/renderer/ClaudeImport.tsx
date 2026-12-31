@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onMount } from "solid-js";
-import type { ClaudeChat } from "../shared";
+import type { ClaudeChat, Connection } from "../shared";
 import { errorText, errorTextLine } from "./error-text";
 import { t } from "./i18n";
 import { matchingChats } from "./claude-chats";
@@ -13,9 +13,9 @@ const PAGE = 60;
 type Place = "here" | "other";
 
 /** The chats Claude Code keeps on this computer, to go on with one of them in Pengby. */
-export function ClaudeImport(props: { close: () => void }) {
+export function ClaudeImport(props: { connection: Connection; close: () => void }) {
   const app = useApp();
-  const connection = app.state.connection!;
+  const connection = props.connection;
   let dialog!: HTMLDialogElement;
   let list!: HTMLDivElement;
   const [chats] = createResource(() => window.haarness.claudeChats(connection.id));

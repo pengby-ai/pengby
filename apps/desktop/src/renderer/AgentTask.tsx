@@ -70,10 +70,11 @@ export function AgentTask(props: { task: Task }) {
     app.state.turns.find((turn) => turn.threadId === childId());
   const model = () => {
     const id = child()?.model || turn()?.model;
-    if (engine())
+    const run = engine();
+    if (run)
       return id === ENGINE_CHOICE
         ? ""
-        : (app.engines().find((item) => item.id === engine()!.id)?.models?.find((item) => item.id === id)?.name ?? id);
+        : (app.engines().find((item) => item.id === run.id)?.models?.find((item) => item.id === id)?.name ?? id);
     const provider = child()?.provider || turn()?.provider;
     return modelName(provider, id, app.state.providers);
   };
@@ -204,7 +205,10 @@ export function AgentTask(props: { task: Task }) {
         disabled={!childId()}
         aria-label={`${childId() ? t("Open agent task") : t("Agent task")}: ${title()}`}
         aria-description={label()}
-        onClick={() => app.run(() => app.choose(childId()!))}
+        onClick={() => {
+          const id = childId();
+          if (id) void app.run(() => app.choose(id));
+        }}
       >
         <span class="agent-task-mark" title={label()} aria-hidden="true">
           <Icon
@@ -298,12 +302,12 @@ export function AgentTask(props: { task: Task }) {
           ref={measure}
           type="button"
           class="agent-task-send"
-          aria-label={`${t("Continue in {engine}", { engine: engine()!.name })}: ${title()}`}
+          aria-label={`${t("Continue in {engine}", { engine: engine()?.name ?? "" })}: ${title()}`}
           title={t("Makes this task a chat of its own")}
           disabled={promoting()}
           onClick={() => void app.run(promote)}
         >
-          {t("Continue in {engine}", { engine: engine()!.name })}
+          {t("Continue in {engine}", { engine: engine()?.name ?? "" })}
         </button>
       </Show>
       <Show when={active()}>

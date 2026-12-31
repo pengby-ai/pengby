@@ -2,6 +2,7 @@ import { language, t, errorLine } from "./i18n";
 import { For, Show, createMemo, createSignal, onMount } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { ToolCatalogResponse } from "@haarness/sdk";
+import type { Connection } from "../shared";
 import { useApp } from "./state";
 import { FormDialog } from "./FormDialog";
 import { Select } from "./Select";
@@ -56,9 +57,8 @@ function neverRunsText(target: MatcherTarget | undefined) {
   const values = new Intl.ListFormat(language(), { type: "disjunction" }).format(target?.values ?? []);
   return t("Never runs: this event only matches {values}.", { values });
 }
-export function Hooks() {
-  const app = useApp();
-  const connection = app.state.connection!;
+export function Hooks(props: { connection: Connection }) {
+  const connection = props.connection;
   const request = <T,>(input: Record<string, unknown>) =>
     window.haarness.native<T>(connection.id, {
       action: "asset",
@@ -144,7 +144,7 @@ export function Hooks() {
           fallback={<p class="muted">{t("Loading hooks…")}</p>}
         >
           <Show
-            when={catalog()!.projectTrusted}
+            when={catalog()?.projectTrusted}
             fallback={
               <p class="notice-inline">
                 {t("Project configuration is off for this folder, so its hooks don’t run. Global and installed plugin hooks still run.")}
@@ -158,7 +158,7 @@ export function Hooks() {
             <span />
           </Show>
           <Show
-            when={catalog()!.items.length}
+            when={catalog()?.items.length}
             fallback={
               <Empty
                 title={t("No hooks yet")}
@@ -166,7 +166,7 @@ export function Hooks() {
               />
             }
           >
-            <For each={catalog()!.items}>
+            <For each={catalog()?.items}>
               {(hook) => (
                 <article class="management-card" data-setting={"hooks:" + hook.id}>
                   <div class="management-card-heading">

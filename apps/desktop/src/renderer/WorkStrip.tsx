@@ -4,6 +4,7 @@ import type * as T from "@haarness/sdk";
 import { now } from "./clock";
 import { FormDialog } from "./FormDialog";
 import { language, t } from "./i18n";
+import { Kept } from "./keyed-rows";
 import { floatingBox, onNativeArea } from "./native-area";
 import { ranFor } from "./shell-commands";
 import { useApp } from "./state";
@@ -31,7 +32,8 @@ export function WorkStrip(props: {
   submit: (text: string) => Promise<unknown>;
 }) {
   const app = useApp();
-  const connection = () => app.state.connection!.id;
+  // Empty once the project is left, which has no work of its own.
+  const connection = () => app.state.connection?.id ?? "";
   const goal = createMemo(() => {
     const value = app.work.goal(connection(), props.chat.id);
     return goalOpen(value) ? value : undefined;
@@ -53,87 +55,94 @@ export function WorkStrip(props: {
     if ((open() === "goal" && !goal()) || (open() === "loop" && !repeat())) setOpen(undefined);
   });
   const since = () => (props.turn ? Date.parse(props.turn.createdAt) : undefined);
-  const spent = () => ranFor(goalTime(goal()!, since(), now()), language());
-  const progress = () => goalProgress(goal()!);
-  const trouble = () => goalTrouble(goal()!);
+  const spent = (goal: T.GoalState) => ranFor(goalTime(goal, since(), now()), language());
   const wait = () => {
     const ends = props.turn ? undefined : props.items.at(-1)?.createdAt;
-    return loop() && ends ? loopWait(loop()!, Date.parse(ends), now()) : undefined;
+    const running = loop();
+    return running && ends ? loopWait(running, Date.parse(ends), now()) : undefined;
   };
   return (
     <>
       <Show when={goal() || repeat() || runs().length}>
         <div class="work-strip" role="group" aria-label={t("Ongoing work")}>
-          <Show when={goal()}>
-            <WorkPill
-              name="goal"
-              open={open() === "goal"}
-              onToggle={(value) => setOpen(value ? "goal" : undefined)}
-              title={goalParts(goal()!).objective}
-              tone={trouble() ? "held" : props.turn ? "working" : undefined}
-              mark={
-                <Show when={progress().total} fallback={<Icon name="goal" size="sm" />}>
-                  <Ring part={progress().met / progress().total} />
-                </Show>
-              }
-              card={(close) => (
-                <GoalCard
-                  goal={goal()!}
-                  spent={spent()}
-                  onEdit={() => {
-                    close();
-                    setForm("goal");
-                  }}
-                  onAction={(action) => goalAction(action)}
-                />
-              )}
-              label={t("Goal")}
-            >
-              <span class="work-name">{t("Goal")}</span>
-              <span class="work-facts">
-                {[
-                  trouble(),
-                  progress().total ? t("{met}/{total} criteria", progress()) : "",
-                  spent(),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-              <span class="work-words" dir="auto">{goalParts(goal()!).objective}</span>
-            </WorkPill>
-          </Show>
-          <Show when={repeat()}>
-            <WorkPill
-              name="loop"
-              open={open() === "loop"}
-              onToggle={(value) => setOpen(value ? "loop" : undefined)}
-              title={repeat()!.prompt}
-              tone={paused() ? "held" : undefined}
-              mark={<Icon name="repeat" size="sm" />}
-              card={(close) => (
-                <LoopCard
-                  loop={repeat()!}
-                  until={loop()?.expiresAt}
-                  wait={wait()}
-                  onEdit={() => {
-                    close();
-                    setForm("loop");
-                  }}
-                  onPause={() => app.run(() => app.work.pauseLoop(connection(), props.chat.id))}
-                  onResume={() => app.run(() => startLoop(paused()!))}
-                  onStop={() => app.run(() => app.work.stopLoop(connection(), props.chat.id))}
-                />
-              )}
-              label={t("Repeating message")}
-            >
-              <span class="work-name">
-                {t("Every {interval}", { interval: intervalText(repeat()!.intervalSeconds, language()) })}
-              </span>
-              <span class="work-facts">
-                {paused() ? t("Paused") : timesSent(loopRuns(props.items, repeat()!))}
-              </span>
-            </WorkPill>
-          </Show>
+          <Kept when={goal()}>
+            {(goal) => {
+              const progress = () => goalProgress(goal());
+              const trouble = () => goalTrouble(goal());
+              return (
+                <WorkPill
+                  name="goal"
+                  open={open() === "goal"}
+                  onToggle={(value) => setOpen(value ? "goal" : undefined)}
+                  title={goalParts(goal()).objective}
+                  tone={trouble() ? "held" : props.turn ? "working" : undefined}
+                  mark={
+                    <Show when={progress().total} fallback={<Icon name="goal" size="sm" />}>
+                      <Ring part={progress().met / progress().total} />
+                    </Show>
+                  }
+                  card={(close) => (
+                    <GoalCard
+                      goal={goal()}
+                      spent={spent(goal())}
+                      onEdit={() => {
+                        close();
+                        setForm("goal");
+                      }}
+                      onAction={(action) => goalAction(action)}
+                    />
+                  )}
+                  label={t("Goal")}
+                >
+                  <span class="work-name">{t("Goal")}</span>
+                  <span class="work-facts">
+                    {[
+                      trouble(),
+                      progress().total ? t("{met}/{total} criteria", progress()) : "",
+                      spent(goal()),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                  <span class="work-words" dir="auto">{goalParts(goal()).objective}</span>
+                </WorkPill>
+              );
+            }}
+          </Kept>
+          <Kept when={repeat()}>
+            {(repeat) => (
+              <WorkPill
+                name="loop"
+                open={open() === "loop"}
+                onToggle={(value) => setOpen(value ? "loop" : undefined)}
+                title={repeat().prompt}
+                tone={paused() ? "held" : undefined}
+                mark={<Icon name="repeat" size="sm" />}
+                card={(close) => (
+                  <LoopCard
+                    loop={repeat()}
+                    until={loop()?.expiresAt}
+                    wait={wait()}
+                    onEdit={() => {
+                      close();
+                      setForm("loop");
+                    }}
+                    onPause={() => app.run(() => app.work.pauseLoop(connection(), props.chat.id))}
+                    onResume={() => app.run(() => startLoop(repeat()))}
+                    onStop={() => app.run(() => app.work.stopLoop(connection(), props.chat.id))}
+                  />
+                )}
+                label={t("Repeating message")}
+              >
+                <span class="work-name">
+                  {t("Every {interval}", { interval: intervalText(repeat().intervalSeconds, language()) })}
+                </span>
+                <span class="work-facts">
+                  {paused() ? t("Paused") : timesSent(loopRuns(props.items, repeat()))}
+                </span>
+              </WorkPill>
+            )}
+          </Kept>
           <Show when={runs().length}>
             <button
               type="button"
@@ -514,7 +523,10 @@ function LoopForm(props: {
       submit={t("Start")}
       pendingLabel={t("Starting…")}
       submitDisabled={!prompt().trim() || !parseInterval(interval())}
-      save={() => props.save({ prompt: prompt().trim(), intervalSeconds: parseInterval(interval())! })}
+      save={async () => {
+        const intervalSeconds = parseInterval(interval());
+        if (intervalSeconds) await props.save({ prompt: prompt().trim(), intervalSeconds });
+      }}
       close={props.close}
     >
       {() => (

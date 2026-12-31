@@ -286,18 +286,20 @@ function Registry() {
                       <strong>{entry.name}</strong>
                       <span class="engine-version" dir="ltr">{entry.version}</span>
                       <Show when={way()}>
-                        <span
-                          class="engine-verified"
-                          data-verified={way()!.checksum ? "" : undefined}
-                          title={
-                            way()!.checksum
-                              ? t("Pengby checks the download against its published checksum.")
-                              : t("No published checksum, so Pengby cannot check what is downloaded.")
-                          }
-                        >
-                          <Icon name={way()!.checksum ? "todo-done" : "info"} size="xs" />
-                          {way()!.checksum ? t("Verified") : t("Unverified")}
-                        </span>
+                        {(way) => (
+                          <span
+                            class="engine-verified"
+                            data-verified={way().checksum ? "" : undefined}
+                            title={
+                              way().checksum
+                                ? t("Pengby checks the download against its published checksum.")
+                                : t("No published checksum, so Pengby cannot check what is downloaded.")
+                            }
+                          >
+                            <Icon name={way().checksum ? "todo-done" : "info"} size="xs" />
+                            {way().checksum ? t("Verified") : t("Unverified")}
+                          </span>
+                        )}
                       </Show>
                     </span>
                     <span class="engine-description" dir="auto" title={entry.description}>{entry.description}</span>
@@ -319,7 +321,7 @@ function Registry() {
                           : t("Install {name}", { name: entry.name })
                       }
                       disabled={!way()?.ready || !!installing()}
-                      title={way()?.ready ? way()!.source : t("Not available for this computer")}
+                      title={way()?.ready ? way()?.source : t("Not available for this computer")}
                       onClick={() => void install(entry)}
                     >
                       {installing() === entry.id

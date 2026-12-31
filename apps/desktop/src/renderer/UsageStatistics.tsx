@@ -62,7 +62,7 @@ export function UsageStatisticsSetting() {
       return t("Off because DO_NOT_TRACK is set where Pengby started.");
     if (setting?.source === "environment")
       return t("Set by {variable} where Pengby started.", {
-        variable: status()!.environmentVariable,
+        variable: status()?.environmentVariable ?? "",
       });
     return "";
   };

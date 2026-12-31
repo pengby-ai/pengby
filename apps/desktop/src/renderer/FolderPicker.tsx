@@ -9,6 +9,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js";
+import { inOrder } from "./ordering";
 import { Portal } from "solid-js/web";
 import { useApp } from "./state";
 import { Icon, type IconName } from "./ui";
@@ -55,7 +56,7 @@ function ChatFolder() {
   const name = () =>
     state.connection?.chatHome
       ? directory()
-        ? folderName(directory()!)
+        ? folderName(directory() ?? "")
         : t("No folder")
       : (app.currentProject()?.label ?? app.project()?.label ?? "");
   return (
@@ -84,12 +85,10 @@ function ChatFolder() {
             detail: shortPath(path() ?? "", 3),
             icon: "folder-open",
             run: () =>
-              void app.run(() =>
-                window.haarness.reveal(
-                  state.connection!.id,
-                  state.connection!.chatHome ? path() : undefined,
-                ),
-              ),
+              void app.run(async () => {
+                const connection = state.connection;
+                if (connection) await window.haarness.reveal(connection.id, connection.chatHome ? path() : undefined);
+              }),
           },
         ]}
       />
@@ -110,12 +109,7 @@ function NewChatFolder() {
   const folderless = () => !!app.project()?.chatHome;
   const projects = createMemo(() => {
     const values = app.projects();
-    return app
-      .ordered(
-        "list:projects",
-        values.map((item) => item.id),
-      )
-      .map((id) => values.find((item) => item.id === id)!);
+    return inOrder(app.ordered("list:projects", values.map((item) => item.id)), values);
   });
   type Choice = { id: string; label: string; detail?: string; icon: IconName };
   const choices = createMemo<Choice[]>(() => [

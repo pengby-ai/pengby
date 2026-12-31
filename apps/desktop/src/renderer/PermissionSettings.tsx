@@ -23,10 +23,11 @@ export function PermissionSettings() {
   let reading = 0;
   async function read() {
     const mine = ++reading;
+    const connection = app.state.connection?.id;
     try {
       const [global, project] = await Promise.all([
         readLayer(app.native, "global", "permission"),
-        mayProject() ? readLayer(app.native, "project", "permission", projectFiles(app.state.connection!.id)) : undefined,
+        connection && mayProject() ? readLayer(app.native, "project", "permission", projectFiles(connection)) : undefined,
       ]);
       if (mine !== reading) return;
       setLayers({ global, project });

@@ -587,7 +587,8 @@ export function ConnectProvider(props: {
                         <button
                           type="button"
                           onClick={() => {
-                            const device = provider().methods.find((m) => m.id === "device")!;
+                            const device = provider().methods.find((m) => m.id === "device");
+                            if (!device) return;
                             void manage({ action: "login_cancel", id: login().id }).catch(() => {});
                             stopPolling();
                             void start(provider(), device);

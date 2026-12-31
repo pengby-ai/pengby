@@ -33,11 +33,12 @@ const LIVE_REFRESH = 10000;
  * computer; the server runs the connector.
  */
 export function RemoteControlDialog(props: {
+  connection: string;
   action: RemoteAction;
   close: () => void;
 }) {
   const app = useApp();
-  const connection = app.state.connection!.id;
+  const connection = props.connection;
   const thread = app.state.selected;
   const key = sessionKey(connection, thread);
   const [share, setShare] = createSignal<RemoteShare | undefined>(

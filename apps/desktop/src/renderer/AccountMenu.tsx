@@ -48,6 +48,7 @@ const workspaceStates: Record<string, string> = {
   failed: "Failed",
   deleting: "Deleting…",
 };
+const subscriptionState = (state: string | null | undefined) => (state ? t(subscriptionStates[state] ?? state) : "");
 const subscriptionStates: Record<string, string> = {
   active: "Active",
   trialing: "Trial",
@@ -417,7 +418,7 @@ export function AccountMenu(props: {
                         {planLabel(s()) ?? t("No plan")}
                         <Show when={s().billingInterval === "year"}>{" · " + t("Yearly")}</Show>
                         <Show when={planName(s().plan) && s().subscriptionStatus && s().subscriptionStatus !== "active"}>
-                          {" · " + t(subscriptionStates[s().subscriptionStatus!] ?? s().subscriptionStatus!)}
+                          {" · " + subscriptionState(s().subscriptionStatus)}
                         </Show>
                       </span>
                     )}
@@ -451,11 +452,13 @@ export function AccountMenu(props: {
                       <dt>{t("Included credits")}</dt>
                       <dd data-testid="included-credits">{credits(s().includedCredits)}</dd>
                       <span>
-                        {s().resetsAt
-                          ? s().trial || s().cancelAtPeriodEnd
-                            ? t("Ends {date}", { date: date(s().resetsAt!) })
-                            : t("Resets {date}", { date: date(s().resetsAt!) })
-                          : t("From your plan")}
+                        <Show when={s().resetsAt} fallback={t("From your plan")}>
+                          {(at) =>
+                            s().trial || s().cancelAtPeriodEnd
+                              ? t("Ends {date}", { date: date(at()) })
+                              : t("Resets {date}", { date: date(at()) })
+                          }
+                        </Show>
                       </span>
                     </div>
                     <div>
@@ -475,13 +478,13 @@ export function AccountMenu(props: {
                   <Show when={waitsForOverage(s())}>
                     <p class="account-note" data-testid="overage-off">{t("Overage is off, so purchased credits are not spent. Turn it on in Billing.")}</p>
                   </Show>
-                  <Show when={!s().outOfCredits && s().daysLeft != null && s().daysLeft! < 30}>
+                  <Show when={!s().outOfCredits && (s().daysLeft ?? 30) < 30}>
                     <p class="account-note" data-testid="days-left">
                       {s().daysLeft === 0
                         ? t("Less than a day left at this pace")
                         : s().daysLeft === 1
                           ? t("About 1 day left at this pace")
-                          : t("About {days} days left at this pace", { days: s().daysLeft! })}
+                          : t("About {days} days left at this pace", { days: s().daysLeft ?? 0 })}
                     </p>
                   </Show>
                   <Show when={s().trialRefused}>
@@ -653,7 +656,7 @@ export function AccountMenu(props: {
                               active={/…$/.test(workspaceStates[w.observedState] ?? "")}
                             >
                               {t(workspaceStates[w.observedState] ?? w.observedState)}
-                              <Show when={w.agentSnapshot?.name}>{" · " + w.agentSnapshot!.name}</Show>
+                              <Show when={w.agentSnapshot?.name}>{(name) => " · " + name()}</Show>
                             </Shimmer>
                           </div>
                           <div class="account-workspace-actions">

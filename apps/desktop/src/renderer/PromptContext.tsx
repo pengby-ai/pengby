@@ -240,8 +240,9 @@ export function PromptContextControls(props: {
     return searchResources(query, known.entry.rows(), known.off).map((item) => ({ kind: "resource" as const, ...item }));
   };
   const options = (): Option[] => {
-    if (!open()) return [];
-    const q = mention()!.query.toLowerCase();
+    const asked = mention()?.query;
+    if (!open() || asked === undefined) return [];
+    const q = asked.toLowerCase();
     const agents = (props.agents ? mentionAgents(app.state.agents, app.enabledDelegateEngines()) : [])
       .filter((agent) => agent.id.toLowerCase().includes(q));
     const helpers = [
@@ -267,7 +268,7 @@ export function PromptContextControls(props: {
       // resources never pushes files down; and only once this query's files
       // have come, so a resource never sits where a file is about to go and
       // a quick Enter never picks one in its place.
-      ...(loading() ? [] : resourceRows(mention()!.query)),
+      ...(loading() ? [] : resourceRows(asked)),
     ];
   };
   /** The files the list shows: while a search runs, the last one's that
@@ -653,7 +654,7 @@ export function PromptContextControls(props: {
                       />
                     }
                   >
-                    <EngineMark name={option.description!} size="sm" />
+                    <EngineMark name={option.description ?? ""} size="sm" />
                   </Show>
                   <span>
                     <strong>{option.name}</strong>

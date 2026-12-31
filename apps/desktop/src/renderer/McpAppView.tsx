@@ -446,7 +446,7 @@ export function McpAppView(props: {
           <span>
             {refused()
               ? t("This app tried to open a {scheme} link. Apps may open only http, https and mailto links.", {
-                  scheme: refused()!,
+                  scheme: refused() ?? "",
                 })
               : t("This app tried to open a link Pengby does not open. Apps may open only http, https and mailto links.")}
           </span>

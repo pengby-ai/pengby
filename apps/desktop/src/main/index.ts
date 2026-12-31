@@ -1107,7 +1107,7 @@ function installHandlers() {
             ? await tunnels
                 .open(server.ssh, { folder: server.folder })
                 .then(({ url, token }) => browseRemote(url, token, path, options))
-            : await browseRemote(server.url!, serverAuth(id), path, options),
+            : await browseRemote(server.url ?? "", serverAuth(id), path, options),
       };
     },
   );
@@ -1455,16 +1455,17 @@ function installHandlers() {
       });
       if (result.canceled) return null;
       workspace = result.filePaths[0];
+      if (!workspace) return null;
     }
     if (input.deepLink)
-      workspace = await realpath(workspace!).catch(() => {
+      workspace = await realpath(workspace ?? "").catch(() => {
         throw new Error(say("The folder in this link was not found."));
       });
     else if (!url) {
       // A saved chat home whose folder went missing is made again.
       if (recent?.chatHome && (await isChatHome(recent.workspace)))
         workspace = await chatHomeFolder();
-      workspace = await realpath(workspace!);
+      workspace = await realpath(workspace ?? "");
     }
     // Chats without a project live in the chat home. Whichever way it is
     // asked for, it opens as itself: with project configuration off, and
@@ -1472,14 +1473,14 @@ function installHandlers() {
     // A folder inside it, such as a chat's own folder, opens This computer
     // on that chat rather than making a project inside the chat home.
     let askedFolder: string | undefined;
-    if (!url && !(await isChatHome(workspace!))) {
+    if (!url && workspace && !(await isChatHome(workspace))) {
       const root = await chatHomePath();
-      if (workspace!.startsWith(root + sep)) {
+      if (workspace.startsWith(root + sep)) {
         askedFolder = workspace;
         workspace = await chatHomeFolder();
       }
     }
-    const home = !url && (await isChatHome(workspace!));
+    const home = !url && !!workspace && (await isChatHome(workspace));
     // A pengby:// link can name any folder. One already in the sidebar
     // opens as it was saved; any other is confirmed first and opens with its
     // project configuration off, so a link can never start a folder's MCP
@@ -1495,7 +1496,7 @@ function installHandlers() {
           type: "question",
           message: say("Open “{folder}” from a link?").replace(
             "{folder}",
-            basename(workspace!) || workspace!,
+            basename(workspace ?? "") || (workspace ?? ""),
           ),
           detail:
             workspace +
@@ -1577,7 +1578,7 @@ function installHandlers() {
             remoteWorkspace,
           )
         : await connectLocal(
-            workspace!,
+            workspace ?? "",
             !home &&
               (linkTrust ??
                 input.trust ??
@@ -2307,9 +2308,9 @@ function installHandlers() {
       .strict()
       .optional()
       .parse(raw);
-    if (change?.action === "show") unread!.show(win.id, change.key ?? undefined);
-    else if (change?.key) unread![change.action === "mark" ? "mark" : "read"](change.key);
-    return unread!.list();
+    if (change?.action === "show") unread?.show(win.id, change.key ?? undefined);
+    else if (change?.key) unread?.[change.action === "mark" ? "mark" : "read"](change.key);
+    return unread?.list() ?? [];
   });
   handle("now", () => now());
   handle("nowAnswer", (_, id: unknown, request: unknown, allow: unknown) =>
@@ -3182,7 +3183,7 @@ else {
           void persist();
         },
         changed: () => {
-          broadcast({ kind: "unread", data: unread!.list() });
+          broadcast({ kind: "unread", data: unread?.list() ?? [] });
           workChanged();
         },
       });

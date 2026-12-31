@@ -1,4 +1,5 @@
 import type { EngineInfo, ProviderInfo } from "@haarness/sdk";
+import { Show } from "solid-js";
 import { modelName } from "../model-names";
 import { EngineMark } from "./EngineMark";
 import {
@@ -51,11 +52,13 @@ function EngineNote(props: { engine: EngineInfo; pending?: boolean }) {
           {t("Sign in needed")}
         </>
       ) : (
-        quota() && (
-          <span class="engine-quota" title={quota()!.label}>
-            {t("{percent}% used", { percent: quotaPercent(quota()!) })}
-          </span>
-        )
+        <Show when={quota()}>
+          {(quota) => (
+            <span class="engine-quota" title={quota().label}>
+              {t("{percent}% used", { percent: quotaPercent(quota()) })}
+            </span>
+          )}
+        </Show>
       )}
     </span>
   );

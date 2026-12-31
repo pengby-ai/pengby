@@ -193,7 +193,10 @@ export function RemoteProjectPicker(props: {
               icon="up"
               label={t("Up one folder")}
               disabled={!listing()?.parent || busy()}
-              onClick={() => void browse(listing()!.parent!)}
+              onClick={() => {
+                const parent = listing()?.parent;
+                if (parent) void browse(parent);
+              }}
             />
             <button
               type="button"

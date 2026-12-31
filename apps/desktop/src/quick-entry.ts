@@ -1,7 +1,7 @@
 import type { Attachment } from "./attachments";
 import type { Preferences, Recent, SavedServer } from "./shared";
 import { groupProjects, primaryLocation, projectKey, projectLocations, readProjectMeta } from "./projects";
-import { orderedIds, readOrdering } from "./renderer/ordering";
+import { inOrder, orderedIds, readOrdering } from "./renderer/ordering";
 import { serverKey } from "./servers";
 
 /**
@@ -124,8 +124,7 @@ export function quickEntryProjects(
     groups.map((item) => item.id),
     readOrdering(values["ordering:v1"])["list:projects"],
   );
-  const listed = order
-    .map((id) => groups.find((item) => item.id === id)!)
+  const listed = inOrder(order, groups)
     .map((group) => ({ group, label: names[group.id]?.name ?? group.label }));
   const projects = listed.map(({ group, label }) => {
     const location = primaryLocation(group);

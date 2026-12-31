@@ -426,8 +426,10 @@ function createApp(saved?: Preferences) {
     if (!state.connection) throw new Error("Open project first");
     return window.haarness.api<V>(state.connection.id, method, args);
   };
-  const native = <V,>(input: Record<string, unknown>) =>
-    window.haarness.native<V>(state.connection!.id, input);
+  const native = <V,>(input: Record<string, unknown>) => {
+    if (!state.connection) throw new Error("Open project first");
+    return window.haarness.native<V>(state.connection.id, input);
+  };
   const work = createChatWork({
     connection: () => state.connection?.info && { id: state.connection.id, capabilities: state.connection.info.capabilities },
     connected: () => state.connectionStatus === "Connected",
@@ -921,6 +923,8 @@ function createApp(saved?: Preferences) {
     return api<T.PendingPlanReview[]>("listPlanReviews");
   }
   async function refresh() {
+    const connection = state.connection?.id;
+    if (!connection) throw new Error("Open project first");
     const current = generation;
     const journal: T.EventEnvelope[] = [];
     journals.add(journal);
@@ -945,9 +949,9 @@ function createApp(saved?: Preferences) {
         set("questions", values[3]);
         // By id, so the card a person is filling in is not built again.
         set("elicitations", reconcile(values[5], { key: "id" }));
-        keepElicitations(state.connection!.id, values[5]);
+        keepElicitations(connection, values[5]);
         set("planReviews", reconcile(values[6], { key: "id" }));
-        keepPlans(state.connection!.id, values[6]);
+        keepPlans(connection, values[6]);
         if (values[4]) {
           set(
             "shellCommands",
@@ -961,7 +965,7 @@ function createApp(saved?: Preferences) {
         for (const event of journal)
           if (!event.type.endsWith("_delta") && event.type !== "item.created")
             reduceEvent(state, set, event);
-        retainPermissionErrors(state.connection!.id, state.permissions);
+        retainPermissionErrors(connection, state.permissions);
       });
     } finally {
       journals.delete(journal);
@@ -977,8 +981,10 @@ function createApp(saved?: Preferences) {
       if (options.tab === "keep") keepTab(id);
       return;
     }
+    // The project it is in was left meanwhile: there is nowhere to open it.
+    const connection = state.connection?.id;
+    if (!connection) return;
     const current = ++selection;
-    const connection = state.connection!.id;
     const next = openTab(state.tabs, state.preview, id, options.tab);
     // Double-clicked while it opened: the preview it takes is kept. Only this
     // chat consumes the mark; a project opening first chooses its own.
@@ -1174,11 +1180,11 @@ function createApp(saved?: Preferences) {
    * Another server instance, or a server out of reach, reconnects as a
    * dropped stream does. */
   async function resubscribe() {
-    if (renewing) return;
+    const connection = state.connection?.id;
+    if (renewing || !connection) return;
     renewing = true;
     const current = generation,
-      operation = ++hydration,
-      connection = state.connection!.id;
+      operation = ++hydration;
     // A drop meanwhile has a full reconnect of its own waiting.
     const valid = () =>
       current === generation &&
@@ -1295,7 +1301,9 @@ function createApp(saved?: Preferences) {
     lastInstance = info.serverInstanceId;
     lastCursor = cursor;
     forceSnapshot = false;
-    const id = await window.haarness.subscribe(state.connection!.id, cursor);
+    const connection = state.connection?.id;
+    if (!connection) return;
+    const id = await window.haarness.subscribe(connection, cursor);
     if (!valid()) {
       await window.haarness.unsubscribe(id);
       return;
@@ -2118,10 +2126,10 @@ function createApp(saved?: Preferences) {
     state.recent.find((item) => item.id === state.connection?.id) ??
     state.connection ??
     undefined;
-  const currentProject = () =>
-    projects().find(
-      (item) => item.id === (project() && projectKey(project()!)),
-    );
+  const currentProject = () => {
+    const open = project();
+    return open && projects().find((item) => item.id === projectKey(open));
+  };
   const newDraftScope = () =>
     state.worktreeViews[currentProject()?.id ?? ""]
       ? (project()?.id ?? "")
@@ -2488,13 +2496,14 @@ function createApp(saved?: Preferences) {
       // gone meanwhile, and with any chat chosen while the project loaded.
       if (!sameTabs(remembered, keptTabs(state.tabs, state.preview))) rememberTabs(view.id);
       // A chat's own folder chosen as a folder opens that chat.
-      const asked = view.askedFolder
+      const folder = view.askedFolder;
+      const asked = folder
         ? state.threads.find(
             (thread) =>
               !!thread.directory &&
-              (view.askedFolder === thread.directory ||
-                (view.askedFolder!.startsWith(thread.directory) &&
-                  /[\\/]/.test(view.askedFolder![thread.directory.length]))),
+              (folder === thread.directory ||
+                (folder.startsWith(thread.directory) &&
+                  /[\\/]/.test(folder[thread.directory.length]))),
           )
         : undefined;
       if (asked) {
@@ -3148,7 +3157,8 @@ function createApp(saved?: Preferences) {
       reconnect(!event.id);
       return;
     }
-    if (event.kind !== "server" || event.connection !== state.connection?.id)
+    const connection = state.connection?.id;
+    if (event.kind !== "server" || !connection || event.connection !== connection)
       return;
     const item = event.data as T.EventEnvelope | { type: "resync_required" };
     if (item.type === "resync_required") {
@@ -3183,13 +3193,13 @@ function createApp(saved?: Preferences) {
     reduceEvent(state, set, item as T.EventEnvelope);
     // Nothing is left for a Stop still on its way to stop.
     if (envelope.type === "turn.finished" && envelope.threadId) stops.ended(stopKey(envelope.threadId));
-    work.event(state.connection!.id, envelope);
-    swarm.event(state.connection!.id, envelope);
+    work.event(connection, envelope);
+    swarm.event(connection, envelope);
     // Goals pause, block and finish on their own. One still open says so in
     // the strip above the composer; the last word of one that is over has
     // no other place than a note beside the composer.
     if (envelope.type === "goal.updated" && envelope.threadId) {
-      const key = sessionKey(state.connection!.id, envelope.threadId);
+      const key = sessionKey(connection, envelope.threadId);
       const { message: said, state: goal } = envelope.payload as Partial<T.GoalUpdatedEvent>;
       const message = said?.trim();
       // A /goal command already showing this message keeps its own title.
@@ -3210,15 +3220,12 @@ function createApp(saved?: Preferences) {
           set("commandNotes", key, followRun(note, workflowRun));
     }
     if (envelope.type === "approval_mode.changed")
-      rememberApprovalMode(
-        state.connection!.id,
-        envelope.payload as T.ApprovalModeInfo,
-      );
+      rememberApprovalMode(connection, envelope.payload as T.ApprovalModeInfo);
     if (preview)
-      set("fileRequest", { connection: state.connection!.id, path: preview.path, mode: preview.mode, thread: state.selected, preview: true, automatic: true, fromHome: true, sequence: envelope.eventId });
+      set("fileRequest", { connection, path: preview.path, mode: preview.mode, thread: state.selected, preview: true, automatic: true, fromHome: true, sequence: envelope.eventId });
 
     if (item.type === "permission.resolved")
-      retainPermissionErrors(state.connection!.id, state.permissions);
+      retainPermissionErrors(connection, state.permissions);
     // A reloaded configuration can change models, agents, commands and the
     // server's capabilities (Auto's reviewer turned on or off).
     if (item.type === "assets.updated" && (envelope.payload as { resource?: string })?.resource === "engines")
@@ -3239,7 +3246,6 @@ function createApp(saved?: Preferences) {
       "threadId" in item &&
       item.threadId === state.selected
     ) {
-      const connection = state.connection?.id;
       const selected = state.selected;
       const read = ++historyReads;
       // A compaction happens mid-turn, and the turn goes on: what it writes

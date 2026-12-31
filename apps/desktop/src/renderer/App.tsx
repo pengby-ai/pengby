@@ -56,6 +56,7 @@ import { BackgroundPill } from "./BackgroundPill";
 import { chatModes, modeCopy } from "./approval-mode";
 import { registerCyclePanel, stepFocusedPanel, tabButton } from "./tab-cycle";
 import { keyPlace, overlayOpen, stepIndex, stepsChats } from "./keyboard-nav";
+import { Kept } from "./keyed-rows";
 import { agentReveal, awayChats, type BrowserStage } from "./browser-stage";
 import { SelectionBar } from "./SelectionBar";
 import { selection } from "./sidebar-selection";
@@ -575,6 +576,7 @@ export function App() {
   /** Brings the open chat's side chat on screen, its box focused; `fresh` starts another thread. */
   function openSide(fresh = false) {
     if (!state.connection) return;
+    const chat = selected();
     if (!state.selected) {
       app.notify(t("Send a first message, then ask side questions with /btw."));
       return;
@@ -582,7 +584,7 @@ export function App() {
     if (!sideOffered()) {
       app.notify(
         t("Side questions are not available in {engine} chats.", {
-          engine: app.engineForThread(selected())?.name ?? selected()!.provider,
+          engine: app.engineForThread(chat)?.name ?? chat?.provider ?? "",
         }),
       );
       return;
@@ -1040,8 +1042,9 @@ export function App() {
           icon: kind === "file" ? "file-new" : "folder-new",
           disabled: !connected,
           action: () => {
+            if (!state.connection) return;
             set("fileRequest", {
-              connection: state.connection!.id,
+              connection: state.connection.id,
               path: "",
               action: kind,
               sequence: Date.now(),
@@ -1809,9 +1812,10 @@ export function App() {
                       label={t("Back to parent chat")}
                       icon="chevron"
                       class="parent-conversation"
-                      onClick={() =>
-                        app.run(() => app.choose(selected()!.parentId!))
-                      }
+                      onClick={() => {
+                        const parent = selected()?.parentId;
+                        if (parent) void app.run(() => app.choose(parent));
+                      }}
                     />
                   </Show>
                   <Show
@@ -1830,15 +1834,16 @@ export function App() {
                           <span
                             class="session-bar-name"
                             title={
-                              chatTitle(selected()!.title) +
+                              chatTitle(selected()?.title) +
                               "\n" +
                               t("Double-click to rename")
                             }
-                            onDblClick={() =>
-                              app.run(() => renameSession(app, selected()!))
-                            }
+                            onDblClick={() => {
+                              const chat = selected();
+                              if (chat) void app.run(() => renameSession(app, chat));
+                            }}
                           >
-                            {chatTitle(selected()!.title)}
+                            {chatTitle(selected()?.title)}
                           </span>
                         </Show>
                       </div>
@@ -1873,8 +1878,8 @@ export function App() {
                               title={tabTitle(id)}
                               ref={(element) =>
                                 createEffect(() => {
-                                  if (id === state.selected && state.panel === "chat")
-                                    revealInStrip(element.parentElement!);
+                                  if (id === state.selected && state.panel === "chat" && element.parentElement)
+                                    revealInStrip(element.parentElement);
                                 })
                               }
                               onClick={(event) => {
@@ -1900,12 +1905,14 @@ export function App() {
                     </div>
                   </Show>
                   <div class="session-bar-actions">
-                    <Show when={selected()}>
-                      <SessionActions
-                        thread={selected()!}
-                        label={t("Chat actions")}
-                      />
-                    </Show>
+                    <Kept when={selected()}>
+                      {(chat) => (
+                        <SessionActions
+                          thread={chat()}
+                          label={t("Chat actions")}
+                        />
+                      )}
+                    </Kept>
                     <Button
                       icon="plus"
                       label={t("New chat tab")}
@@ -2163,33 +2170,48 @@ export function App() {
         <Settings />
       </Show>
       <HandoffDialog />
-      <Show when={state.memoryOpen && state.connection}>
-        <MemoryDialog close={()=>set("memoryOpen",false)} />
-      </Show>
-      <Show when={state.connection && state.workflows}>
-        {(asked) => <WorkflowRuns run={asked().run} start={asked().start} close={() => set("workflows", null)} />}
-      </Show>
-      <Show when={state.connection && state.exporting} keyed>
-        {(chat) => <ExportChat chat={chat} close={() => set("exporting", null)} />}
-      </Show>
-      <Show when={state.connection && state.importing}>
-        <ClaudeImport close={() => set("importing", false)} />
-      </Show>
-      <Show when={state.connection && state.connect}>
-        {(options) => (
-          <ConnectProvider
-            provider={options().provider}
-            onboarding={options().onboarding}
-            close={() => set("connect", null)}
-          />
-        )}
-      </Show>
-      <Show when={state.connection && state.selected ? state.remoteControl : null}>
-        {(request) => (
-          <RemoteControlDialog
-            action={request().action}
-            close={() => set("remoteControl", null)}
-          />
+      {/* What is about the open project goes with it. */}
+      <Show when={state.connection}>
+        {(connection) => (
+          <>
+            <Show when={state.memoryOpen}>
+              <MemoryDialog connection={connection()} close={() => set("memoryOpen", false)} />
+            </Show>
+            <Show when={state.workflows}>
+              {(asked) => (
+                <WorkflowRuns
+                  connection={connection()}
+                  run={asked().run}
+                  start={asked().start}
+                  close={() => set("workflows", null)}
+                />
+              )}
+            </Show>
+            <Show when={state.exporting} keyed>
+              {(chat) => <ExportChat connection={connection().id} chat={chat} close={() => set("exporting", null)} />}
+            </Show>
+            <Show when={state.importing}>
+              <ClaudeImport connection={connection()} close={() => set("importing", false)} />
+            </Show>
+            <Show when={state.connect}>
+              {(options) => (
+                <ConnectProvider
+                  provider={options().provider}
+                  onboarding={options().onboarding}
+                  close={() => set("connect", null)}
+                />
+              )}
+            </Show>
+            <Show when={state.selected ? state.remoteControl : null}>
+              {(request) => (
+                <RemoteControlDialog
+                  connection={connection().id}
+                  action={request().action}
+                  close={() => set("remoteControl", null)}
+                />
+              )}
+            </Show>
+          </>
         )}
       </Show>
       <Show when={state.remoteProjectRequest}>

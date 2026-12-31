@@ -53,7 +53,7 @@ export function PlanDock(props: {
   );
   const settled = () => done() + cancelled() === props.items.length;
   const visible = createMemo(
-    () => !settled() && !record.loading && !!record() && !record()!.dismissed,
+    () => !settled() && !record.loading && record()?.dismissed === false,
   );
   const open = createMemo(() => expanded() ?? (props.running && !settled()));
   const progress = createMemo(() =>
@@ -143,7 +143,8 @@ export function PlanDock(props: {
             label={t("Dismiss plan")}
             hint={t("Hide this checklist until a new plan starts")}
             onClick={() => {
-              const value = record()!;
+              const value = record();
+              if (!value) return;
               mutate({ ...value, dismissed: true });
               props.onDismiss();
               void app.run(() => window.haarness.storage(value.key, true));

@@ -3,7 +3,7 @@ import { formatNumber, t } from "./i18n";
 import type { Item, Thread } from "@haarness/sdk";
 import { useApp } from "./state";
 import { confirm } from "./ui";
-import { lastUserMessage, unrestoredFiles } from "./conversation-history";
+import { lastUserMessage, ownChat, unrestoredFiles } from "./conversation-history";
 import { shortcutLabel, type SearchEntry } from "./search";
 import { CHAT_CHANGED, isCompactionCut, stoppedOnPurpose, watchCompaction } from "./compaction-wait";
 import { COMPACTION_WAIT_MS, type CompactionCut } from "../shared";
@@ -40,8 +40,7 @@ export function createConversationControls(props: {
   });
   const disabled = (action: string) =>
     !app.state.ready ||
-    !thread() ||
-    thread()!.isSubagent ||
+    !ownChat(thread()) ||
     busy() ||
     props.submitting() ||
     app.state.turns.some((turn) => turn.threadId === app.state.selected) ||
@@ -58,12 +57,13 @@ export function createConversationControls(props: {
           : "This chat action is unavailable while work is running or there is no eligible history.",
       );
     const id = app.state.selected;
-    const connection = app.state.connection!.id;
+    const connection = app.state.connection?.id;
+    if (!connection) throw new Error("Open project first");
     const key = owner();
     // An engine that cannot step back forgets the chat with the turn: said
     // before, since Redo brings the messages back and not its session.
     if (action === "undo" && !app.capabilitiesForThread(thread()).rollbackConversation) {
-      const engine = app.engineForThread(thread())?.name ?? thread()!.provider;
+      const engine = app.engineForThread(thread())?.name ?? thread()?.provider ?? "";
       const agreed = await confirm(
         t("Undo the last turn?"),
         t("Restores your files and starts a fresh {engine} session on your next message.", { engine }),
@@ -157,7 +157,7 @@ export function createConversationControls(props: {
             hint: shortcutLabel("Mod+F", app.state.platform),
             action: props.openFind,
           },
-          ...(!thread()!.isSubagent
+          ...(!thread()?.isSubagent
             ? offered().map((command) => ({
                 key: "conversation:" + command.name,
                 group: "Chat actions",
