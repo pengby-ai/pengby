@@ -201,10 +201,11 @@ export class Chat {
     return this.need().lastTurnDiff(this.thread.id);
   }
 
+  /** The project's chats, forks included; the threads of subagents are left out. */
   async chats(): Promise<Thread[]> {
     await this.open(true);
     const threads = await this.need().listThreads({ sort: "recent" });
-    return threads.filter((thread) => !thread.archived && !thread.parentId);
+    return threads.filter((thread) => !thread.archived && !thread.isSubagent);
   }
 
   dispose(): void {
