@@ -693,6 +693,7 @@ async fn a_published_chat_cannot_answer_chrome_sites() {
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -874,6 +875,7 @@ async fn chrome_server(access: haarness_server::auth::ServerAccess) -> Server {
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
         None,
         access,

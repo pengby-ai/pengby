@@ -687,7 +687,7 @@ mod tests {
         let (auth, fence) = current(paths, workspace, &config).unwrap();
         let credentials = crate::resolved_credentials(&auth);
         let (instances, mut disabled) = crate::provider_instances(&config, &credentials, &fence);
-        disabled.extend(["ollama".to_owned(), "lmstudio".to_owned()]);
+        disabled.extend(["ollama", "lmstudio", "pengby-runner"].map(str::to_owned));
         let registry = NativeProviderRegistry::with_providers_and_store(
             instances,
             &disabled,

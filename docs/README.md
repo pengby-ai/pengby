@@ -16,6 +16,7 @@ New to the code? Read the [README](../README.md) quick start and the [reference]
 - [Pengby Desktop](DESKTOP.md): first run, where things live, how each surface behaves, and Desktop development and packaging.
 - [Desktop notifications](DESKTOP-NOTIFICATIONS.md): notifications that open the chat that finished or needs an answer.
 - [Other coding agents as engines](ENGINES.md): chats on Claude Code, Codex, Antigravity and others, handing them work, moving a chat between them, and the tools Pengby gives them.
+- [Local models](LOCAL-MODELS.md): downloading open models and running them on your own computers with Pengby Model Runner, from every client.
 - [Extensions](EXTENSIONS.md): TypeScript and JavaScript extensions that add tools and hooks, trust and installation.
 - [Sign in to Pengby](PENGBY-ACCOUNT.md): the Pengby account in the CLI, TUI and Desktop, Cloud models, agents and workspaces, billing commands, development sign-in.
 - [Steer and Queue](INPUT-QUEUE.md): correcting work in progress versus queuing the next task, in both apps and the API.
@@ -83,6 +84,7 @@ date; the pages above are.
 | Extensions | [Extensions](EXTENSIONS.md) |
 | Subagents, goals, workflows | [Agents, goals and workflows](REFERENCE.md#agents-goals-and-workflows), [workflows](WORKFLOWS.md) |
 | Claude Code, Codex and other engines | [Engines](ENGINES.md) |
+| Open models on your own computers | [Local models](LOCAL-MODELS.md) |
 | Schedules | [Schedules](SCHEDULES.md) |
 | Worktrees and chats | [Worktrees](REFERENCE.md#worktrees), [projects](DESKTOP-PROJECT-MODEL.md), [command examples](REFERENCE.md#command-examples) |
 | Your Chrome | [Pengby for Chrome](CHROME-EXTENSION.md), [browser](BROWSER.md) |

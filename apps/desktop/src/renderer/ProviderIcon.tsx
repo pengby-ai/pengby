@@ -1,6 +1,6 @@
 import { Show, type ParentProps } from "solid-js";
-import { isRouterConnection, providerBrand } from "../provider-brands";
-import { Icon, type IconSize } from "./icons";
+import { isModelRunner, isRouterConnection, providerBrand } from "../provider-brands";
+import { Icon, type IconName, type IconSize } from "./icons";
 import "./provider-icons.css";
 
 // Static, bundled assets only. Never fetch a logo from a configured endpoint.
@@ -15,20 +15,24 @@ export function ProviderIcon(props: {
   size?: IconSize;
 }) {
   const brand = () => providerBrand(props.provider);
-  const router = () => isRouterConnection(props.provider);
+  /** What Pengby's own providers and unknown ones are drawn as. */
+  const own = (): { mark: string; icon: IconName } =>
+    isRouterConnection(props.provider)
+      ? { mark: "router", icon: "layers" }
+      : isModelRunner(props.provider)
+        ? { mark: "runner", icon: "runner" }
+        : { mark: "generic", icon: "cloud" };
   const url = () => assets[`../assets/providers/${brand()}.svg`];
   return (
     <span
       class="provider-icon"
-      data-provider-icon={brand() ?? (router() ? "router" : "generic")}
+      data-provider-icon={brand() ?? own().mark}
       data-size={props.size ?? "md"}
       aria-hidden="true"
     >
       <Show
         when={url()}
-        fallback={
-          <Icon name={router() ? "layers" : "cloud"} size={props.size ?? "md"} />
-        }
+        fallback={<Icon name={own().icon} size={props.size ?? "md"} />}
       >
         <span
           class="provider-icon-mask"

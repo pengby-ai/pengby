@@ -27,6 +27,20 @@ test("an engine check, a handoff and an install outlast the client's deadline; l
   assert.equal(withDeadline("listEngines", list), list);
 });
 
+test("Pengby Model Runner has time to start, to unload and to look a model up; its lists do not wait longer", () => {
+  const wait = (method: string, args: unknown[]) =>
+    (withDeadline(method, args).at(-1) as { timeoutMs?: number } | undefined)?.timeoutMs;
+  for (const method of ["startRunner", "stopRunner", "runnerCatalog"]) assert.equal(wait(method, []), 120_000, method);
+  assert.equal(wait("setRunnerEngine", [{ engine: "mlx" }]), 120_000);
+  assert.equal(wait("pullRunnerModel", [{ model: "qwen3:4b" }]), 120_000);
+  assert.equal(wait("unloadRunnerModel", ["qwen3:4b"]), 120_000);
+  assert.equal(wait("removeRunnerModel", ["qwen3:4b", { format: "mlx" }]), 120_000);
+  for (const method of ["runnerStatus", "runnerModels", "runnerDownloads", "runnerCluster"]) {
+    const list: unknown[] = [];
+    assert.equal(withDeadline(method, list), list, method);
+  }
+});
+
 test("the longer deadline reaches the request: a summary slower than the client's own deadline still answers", async () => {
   const item = { id: "item", threadId: "chat", sequence: 3, data: { type: "compaction" } };
   // The client gives up after 20 ms; this server answers after 80 ms.

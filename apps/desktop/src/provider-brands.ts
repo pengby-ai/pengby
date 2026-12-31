@@ -54,6 +54,12 @@ export function isRouterConnection(id?: string | null): boolean {
   return /^router(?:_\d+)?$/.test(id?.trim().toLowerCase() ?? "");
 }
 
+/** Pengby Model Runner, which runs open models on the person's own computers.
+ * It is Pengby's, so it has a mark of its own rather than a company's logo. */
+export function isModelRunner(id?: string | null): boolean {
+  return id?.trim().toLowerCase() === "pengby-runner";
+}
+
 export function providerBrand(id?: string | null): string | undefined {
   const key = id?.trim().toLowerCase();
   return key && Object.hasOwn(providerBrands, key)

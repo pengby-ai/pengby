@@ -860,6 +860,11 @@ pub trait ModelProvider: Send + Sync {
     }
     /// Revalidate model availability and metadata without interrupting active requests.
     async fn refresh_models(&self, _force: bool) {}
+    /// The models on offer are known to have changed just now: their list is
+    /// read again, however lately it was read.
+    async fn models_changed(&self) {
+        self.refresh_models(true).await;
+    }
     /// Whether the account behind this provider can pay for a request now, as
     /// far as the provider knows. Only a provider that sells metered credits
     /// (Pengby Cloud) says no, for an account with no credit that can pay:

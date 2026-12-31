@@ -2042,6 +2042,7 @@ async fn detached_sse_client_and_thread_switch_leave_turn_owned_by_server_until_
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -2500,6 +2501,7 @@ async fn workflow_catalog_rest_is_read_only_and_never_executes_source() {
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -2622,6 +2624,7 @@ return { ok: true, input: args.input }
             project_trusted: true,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -2801,6 +2804,7 @@ return {{ workflow: "{name}", input: args.input }}
             project_trusted: true,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -3177,6 +3181,7 @@ async fn authenticated_rest_turn_runs_end_to_end() {
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -3318,6 +3323,7 @@ async fn creating_a_chat_with_a_chosen_id_twice_returns_the_first_chat() {
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -3868,6 +3874,7 @@ async fn info_reports_the_configured_effort_and_turns_accept_the_model_default()
                 project_trusted: false,
                 language: None,
                 engines: None,
+                runner: None,
             },
         )
         .await
@@ -6391,6 +6398,7 @@ async fn rest_compaction_rejects_active_turn_and_preserves_queued_steering() {
             project_trusted: true,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -7700,6 +7708,7 @@ async fn undo_server(
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -8436,6 +8445,7 @@ async fn parallel_child_questions_hydrate_and_resolve_independently_over_rest() 
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -9988,6 +9998,7 @@ async fn activity_server(
             project_trusted: true,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -11116,6 +11127,7 @@ async fn running_foreground_subagent_can_be_promoted_without_restart() {
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -13545,6 +13557,7 @@ async fn server_goal_command_rejects_an_active_turn_before_mutating_state() {
             project_trusted: true,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -14161,6 +14174,7 @@ async fn workspace_rest_lifecycle_uses_real_git_and_enforces_activity_leases() {
             project_trusted: true,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -16202,6 +16216,7 @@ async fn workspace_file_routes_answer_a_missing_file_with_404_in_plain_words() {
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -16361,6 +16376,7 @@ async fn a_preview_whose_folder_was_removed_is_restored_into_a_new_folder() {
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -16460,6 +16476,7 @@ async fn a_reply_image_is_read_only_from_inside_the_project_wherever_its_links_l
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -16566,6 +16583,7 @@ async fn published_remote_chat_cannot_read_or_control_other_conversations() {
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await

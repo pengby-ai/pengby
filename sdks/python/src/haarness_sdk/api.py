@@ -579,6 +579,54 @@ class Api(Transport):
         """POST /v1/threads/{id}/promote."""
         return cast("T.PromoteThreadResponse", self.request('POST', f'/v1/threads/{self.segment(id)}/promote', body=body, binary_body=False, binary_response=False, options=options))
 
+    def runner_status(self, *, options: RequestOptions | None = None) -> T.RunnerStatus:
+        """GET /v1/runner/status."""
+        return cast("T.RunnerStatus", self.request('GET', f'/v1/runner/status', binary_body=False, binary_response=False, options=options))
+
+    def start_runner(self, *, options: RequestOptions | None = None) -> T.RunnerStatus:
+        """POST /v1/runner/start."""
+        return cast("T.RunnerStatus", self.request('POST', f'/v1/runner/start', binary_body=False, binary_response=False, options=options))
+
+    def stop_runner(self, *, options: RequestOptions | None = None) -> T.RunnerStatus:
+        """POST /v1/runner/stop."""
+        return cast("T.RunnerStatus", self.request('POST', f'/v1/runner/stop', binary_body=False, binary_response=False, options=options))
+
+    def runner_catalog(self, *, options: RequestOptions | None = None) -> T.RunnerCatalogResponse:
+        """GET /v1/runner/catalog."""
+        return cast("T.RunnerCatalogResponse", self.request('GET', f'/v1/runner/catalog', binary_body=False, binary_response=False, options=options))
+
+    def runner_models(self, *, options: RequestOptions | None = None) -> T.RunnerModelsResponse:
+        """GET /v1/runner/models."""
+        return cast("T.RunnerModelsResponse", self.request('GET', f'/v1/runner/models', binary_body=False, binary_response=False, options=options))
+
+    def pull_runner_model(self, body: T.RunnerPullRequest, *, options: RequestOptions | None = None) -> T.RunnerDownload:
+        """POST /v1/runner/models/pull."""
+        return cast("T.RunnerDownload", self.request('POST', f'/v1/runner/models/pull', body=body, binary_body=False, binary_response=False, options=options))
+
+    def remove_runner_model(self, id: str, query: T.RunnerRemoveQuery | None = None, *, options: RequestOptions | None = None) -> None:
+        """DELETE /v1/runner/models/{id}."""
+        return cast("None", self.request('DELETE', f'/v1/runner/models/{self.segment(id)}', query=query, binary_body=False, binary_response=False, options=options))
+
+    def unload_runner_model(self, id: str, *, options: RequestOptions | None = None) -> None:
+        """POST /v1/runner/models/{id}/unload."""
+        return cast("None", self.request('POST', f'/v1/runner/models/{self.segment(id)}/unload', binary_body=False, binary_response=False, options=options))
+
+    def runner_downloads(self, *, options: RequestOptions | None = None) -> T.RunnerDownloadsResponse:
+        """GET /v1/runner/downloads."""
+        return cast("T.RunnerDownloadsResponse", self.request('GET', f'/v1/runner/downloads', binary_body=False, binary_response=False, options=options))
+
+    def cancel_runner_download(self, id: str, *, options: RequestOptions | None = None) -> None:
+        """DELETE /v1/runner/downloads/{id}."""
+        return cast("None", self.request('DELETE', f'/v1/runner/downloads/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    def set_runner_engine(self, body: T.RunnerEngineRequest, *, options: RequestOptions | None = None) -> T.RunnerStatus:
+        """POST /v1/runner/engine."""
+        return cast("T.RunnerStatus", self.request('POST', f'/v1/runner/engine', body=body, binary_body=False, binary_response=False, options=options))
+
+    def runner_cluster(self, *, options: RequestOptions | None = None) -> T.RunnerClusterSummary:
+        """GET /v1/runner/cluster."""
+        return cast("T.RunnerClusterSummary", self.request('GET', f'/v1/runner/cluster', binary_body=False, binary_response=False, options=options))
+
 class AsyncApi(AsyncTransport):
     async def manage_resource(self, resource: str, body: T.JsonValue, *, options: RequestOptions | None = None) -> T.JsonValue:
         """POST /v1/manage/{resource}."""
@@ -1155,3 +1203,51 @@ class AsyncApi(AsyncTransport):
     async def promote_thread(self, id: str, body: T.PromoteThreadRequest, *, options: RequestOptions | None = None) -> T.PromoteThreadResponse:
         """POST /v1/threads/{id}/promote."""
         return cast("T.PromoteThreadResponse", await self.request('POST', f'/v1/threads/{self.segment(id)}/promote', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def runner_status(self, *, options: RequestOptions | None = None) -> T.RunnerStatus:
+        """GET /v1/runner/status."""
+        return cast("T.RunnerStatus", await self.request('GET', f'/v1/runner/status', binary_body=False, binary_response=False, options=options))
+
+    async def start_runner(self, *, options: RequestOptions | None = None) -> T.RunnerStatus:
+        """POST /v1/runner/start."""
+        return cast("T.RunnerStatus", await self.request('POST', f'/v1/runner/start', binary_body=False, binary_response=False, options=options))
+
+    async def stop_runner(self, *, options: RequestOptions | None = None) -> T.RunnerStatus:
+        """POST /v1/runner/stop."""
+        return cast("T.RunnerStatus", await self.request('POST', f'/v1/runner/stop', binary_body=False, binary_response=False, options=options))
+
+    async def runner_catalog(self, *, options: RequestOptions | None = None) -> T.RunnerCatalogResponse:
+        """GET /v1/runner/catalog."""
+        return cast("T.RunnerCatalogResponse", await self.request('GET', f'/v1/runner/catalog', binary_body=False, binary_response=False, options=options))
+
+    async def runner_models(self, *, options: RequestOptions | None = None) -> T.RunnerModelsResponse:
+        """GET /v1/runner/models."""
+        return cast("T.RunnerModelsResponse", await self.request('GET', f'/v1/runner/models', binary_body=False, binary_response=False, options=options))
+
+    async def pull_runner_model(self, body: T.RunnerPullRequest, *, options: RequestOptions | None = None) -> T.RunnerDownload:
+        """POST /v1/runner/models/pull."""
+        return cast("T.RunnerDownload", await self.request('POST', f'/v1/runner/models/pull', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def remove_runner_model(self, id: str, query: T.RunnerRemoveQuery | None = None, *, options: RequestOptions | None = None) -> None:
+        """DELETE /v1/runner/models/{id}."""
+        return cast("None", await self.request('DELETE', f'/v1/runner/models/{self.segment(id)}', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def unload_runner_model(self, id: str, *, options: RequestOptions | None = None) -> None:
+        """POST /v1/runner/models/{id}/unload."""
+        return cast("None", await self.request('POST', f'/v1/runner/models/{self.segment(id)}/unload', binary_body=False, binary_response=False, options=options))
+
+    async def runner_downloads(self, *, options: RequestOptions | None = None) -> T.RunnerDownloadsResponse:
+        """GET /v1/runner/downloads."""
+        return cast("T.RunnerDownloadsResponse", await self.request('GET', f'/v1/runner/downloads', binary_body=False, binary_response=False, options=options))
+
+    async def cancel_runner_download(self, id: str, *, options: RequestOptions | None = None) -> None:
+        """DELETE /v1/runner/downloads/{id}."""
+        return cast("None", await self.request('DELETE', f'/v1/runner/downloads/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    async def set_runner_engine(self, body: T.RunnerEngineRequest, *, options: RequestOptions | None = None) -> T.RunnerStatus:
+        """POST /v1/runner/engine."""
+        return cast("T.RunnerStatus", await self.request('POST', f'/v1/runner/engine', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def runner_cluster(self, *, options: RequestOptions | None = None) -> T.RunnerClusterSummary:
+        """GET /v1/runner/cluster."""
+        return cast("T.RunnerClusterSummary", await self.request('GET', f'/v1/runner/cluster', binary_body=False, binary_response=False, options=options))

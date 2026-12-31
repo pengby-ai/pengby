@@ -9,7 +9,8 @@ running-style previous copy and reports its version.
 Pengby Router goes through the same checks with PENGBY_PRODUCT=router and
 through install-router.ps1, the same script with router as its default product
 (the Cloud's one-line substitution, made here as the Cloud makes it). On Windows
-with HAARNESS_ROUTER_BIN set, the real router build installs and runs.
+with HAARNESS_ROUTER_BIN set, the real router build installs and runs. Pengby
+Model Runner (PENGBY_PRODUCT=runner, install-runner.ps1) is checked likewise.
 """
 import hashlib, http.server, os, shutil, subprocess, sys, tempfile, threading
 from pathlib import Path
@@ -70,13 +71,14 @@ def install(env, script=ROOT / 'install.ps1'):
                            f"Get-Content -Raw -LiteralPath '{script}' | Invoke-Expression"],
                           env=env, capture_output=True, text=True, timeout=600)
 
-def router_variant(text):
-    # install-router.ps1 as the Cloud serves it (haarness-cloud releases.rs): exactly one line changes.
+def product_variant(text, product):
+    # install-router.ps1 and install-runner.ps1 as the Cloud serves them (haarness-cloud releases.rs): exactly one
+    # line changes.
     line = "\n$DefaultProduct = 'all'\n"
     assert text.count(line) == 1, 'install.ps1 must name its default product on one line'
-    variant = text.replace(line, "\n$DefaultProduct = 'router'\n")
+    variant = text.replace(line, f"\n$DefaultProduct = '{product}'\n")
     changed = [(a, b) for a, b in zip(text.splitlines(), variant.splitlines()) if a != b]
-    assert changed == [("$DefaultProduct = 'all'", "$DefaultProduct = 'router'")], changed
+    assert changed == [("$DefaultProduct = 'all'", f"$DefaultProduct = '{product}'")], changed
     return variant
 
 def main():
@@ -167,14 +169,15 @@ def main():
                 assert [q.get('kind') for q in state['queries']] == [['binary'], ['exe']], state['queries']
                 assert subprocess.check_output([str(installed), '--version'], text=True).strip() == f"pengby {state['version']}"
                 print('PASS: the default install reports a missing Desktop and keeps the CLI')
-        with tempfile.TemporaryDirectory(prefix='pengby-install-router-ps1-') as folder:
-            folder = Path(folder)
-            variant = folder.parent / f'{folder.name}-install-router.ps1'
-            variant.write_text(router_variant((ROOT / 'install.ps1').read_text()))
-            try:
-                router_cases(server, folder, variant)
-            finally:
-                variant.unlink()
+        for product, title in (('router', 'Pengby Router'), ('runner', 'Pengby Model Runner')):
+            with tempfile.TemporaryDirectory(prefix=f'pengby-install-{product}-ps1-') as folder:
+                folder = Path(folder)
+                variant = folder.parent / f'{folder.name}-install-{product}.ps1'
+                variant.write_text(product_variant((ROOT / 'install.ps1').read_text(), product))
+                try:
+                    product_cases(server, folder, variant, product, title)
+                finally:
+                    variant.unlink()
     finally:
         server.shutdown()
         server.server_close()
@@ -214,40 +217,45 @@ def names(env):
         shutil.rmtree(former)
         assert step('pengby', '2.0.1', current) == {'haarness.exe': 'pengby 2.0.1', 'pengby.exe': 'pengby 2.0.1'}
         assert not former.exists()
+        # Pengby Model Runner never had another name: only its own command is left, and the next step names it.
+        shutil.rmtree(current)
+        env['PENGBY_PRODUCT'] = 'runner'
+        assert step('pengby-runner', '2.0.0', current) == {'pengby-runner.exe': 'pengby-runner 2.0.0'}
+        assert step('pengby-runner', '2.0.1', current) == {'pengby-runner.exe': 'pengby-runner 2.0.1'}
     print('PASS: over an install of the former name both commands run the new program, in the folder it has; '
-          'a first install has a folder of the new name')
+          'a first install has a folder of the new name; the runner is alone in it')
 
-def router_cases(server, folder, variant):
-    installed = folder / 'pengby-router.exe'
-    installed.write_bytes(b'existing router')
+def product_cases(server, folder, variant, product, title):
+    installed = folder / f'pengby-{product}.exe'
+    installed.write_bytes(b'existing program')
     env = {**os.environ, 'PENGBY_INSTALL_DIR': str(folder), 'PENGBY_CHANNEL': 'preview',
            'PENGBY_RELEASE_URL': f'http://127.0.0.1:{server.server_port}', 'PENGBY_NO_MODIFY_PATH': '1'}
     env.pop('PENGBY_PRODUCT', None)
     env.setdefault('PROCESSOR_ARCHITECTURE', 'AMD64')
-    service = '/api/v1/releases/preview/router/download'
+    service = f'/api/v1/releases/preview/{product}/download'
     state.update(edge=None, edge_status=200, edge_corrupt=False, no_desktop_release=False)
-    # Through PENGBY_PRODUCT=router and through the router variant's own default.
-    for script, extra in ((ROOT / 'install.ps1', {'PENGBY_PRODUCT': 'router'}), (variant, {})):
+    # Through PENGBY_PRODUCT and through the variant's own default.
+    for script, extra in ((ROOT / 'install.ps1', {'PENGBY_PRODUCT': product}), (variant, {})):
         for mode, message in (('corrupt', 'Checksum mismatch'), ('missing', 'Checksum mismatch'),
-                              ('absent', 'No preview release of Pengby router for windows x64 yet')):
+                              ('absent', f'No preview release of Pengby {product} for windows x64 yet')):
             state.update(mode=mode, version='0.1.0', paths=[], queries=[])
             result = install({**env, **extra}, script)
             output = result.stdout + result.stderr
             assert result.returncode != 0 and message in output, (script.name, mode, output)
             assert state['paths'] == [service] and state['queries'] == [{'os': ['windows'], 'arch': ['x64'], 'kind': ['binary']}], state
-            assert installed.read_bytes() == b'existing router' and sorted(p.name for p in folder.iterdir()) == ['pengby-router.exe'], mode
+            assert installed.read_bytes() == b'existing program' and sorted(p.name for p in folder.iterdir()) == [installed.name], mode
         state.update(mode='ok', payload=b'MZ not a program', version='1.2.3', paths=[])
         result = install({**env, **extra}, script)
-        assert result.returncode != 0 and 'The downloaded Pengby Router does not run on this computer' in result.stdout + result.stderr, result
-        assert installed.read_bytes() == b'existing router' and state['paths'] == [service]
-    print('PASS: PENGBY_PRODUCT=router and install-router.ps1 fetch the router binary; corrupt, unchecked, unpublished '
-          'and broken downloads leave the previous pengby-router.exe and a clean folder')
+        assert result.returncode != 0 and f'The downloaded {title} does not run on this computer' in result.stdout + result.stderr, result
+        assert installed.read_bytes() == b'existing program' and state['paths'] == [service]
+    print(f'PASS: PENGBY_PRODUCT={product} and install-{product}.ps1 fetch the {product} binary; corrupt, unchecked, '
+          f'unpublished and broken downloads leave the previous {installed.name} and a clean folder')
     state['paths'] = []
-    result = install({**env, 'PENGBY_PRODUCT': 'routers'}, variant)
+    result = install({**env, 'PENGBY_PRODUCT': f'{product}s'}, variant)
     assert result.returncode != 0 and 'Invalid release selection' in result.stdout + result.stderr and not state['paths'], result
     print('PASS: an unknown product is refused before any request')
     binary = os.environ.get('HAARNESS_ROUTER_BIN')
-    if os.name == 'nt' and binary:
+    if product == 'router' and os.name == 'nt' and binary:
         state['payload'] = Path(binary).read_bytes()
         state['version'] = subprocess.check_output([binary, '--version'], text=True).split()[-1]
         result = install(env, variant)

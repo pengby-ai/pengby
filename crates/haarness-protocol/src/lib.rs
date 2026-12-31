@@ -16,6 +16,7 @@ mod management;
 mod mention;
 mod model_names;
 mod pty;
+mod runner;
 mod shell_commands;
 pub mod tokens;
 mod tools;
@@ -41,6 +42,7 @@ pub use model_names::{
     model_display_id, model_display_name, provider_display_id, provider_storage_id,
 };
 pub use pty::*;
+pub use runner::*;
 pub use shell_commands::*;
 pub use tools::*;
 pub use workflow::*;
@@ -2079,7 +2081,25 @@ pub enum RefusalReason {
         RegistryEngineInfo,
         EngineRegistryResponse,
         InstallRegistryEngineRequest,
-        InstallRegistryEngineResponse
+        InstallRegistryEngineResponse,
+        RunnerEngine,
+        RunnerFit,
+        RunnerCapabilities,
+        RunnerHardwareSummary,
+        RunnerEngineInfo,
+        RunnerStatus,
+        RunnerCatalogEntry,
+        RunnerCatalogResponse,
+        RunnerInstalledModel,
+        RunnerModelsResponse,
+        RunnerDownloadState,
+        RunnerDownload,
+        RunnerDownloadsResponse,
+        RunnerPullRequest,
+        RunnerEngineRequest,
+        RunnerPeerHealth,
+        RunnerPeer,
+        RunnerClusterSummary
     ))
 )]
 pub struct ApiDoc;

@@ -160,7 +160,7 @@ const NATIVE_PROVIDERS: &[&str] = &[
     "google-vertex",
     "amazon-bedrock",
 ];
-const LOCAL_PROVIDERS: &[&str] = &["ollama", "lmstudio"];
+const LOCAL_PROVIDERS: &[&str] = &["ollama", "lmstudio", haarness_protocol::RUNNER_PROVIDER];
 /// Native providers whose model ids are the account's own deployment names,
 /// ARNs or endpoints: reported as `custom` models.
 const DEPLOYMENT_PROVIDERS: &[&str] = &["azure", "google-vertex", "amazon-bedrock"];
@@ -1529,6 +1529,13 @@ mod tests {
             reported_model("ollama", "acme-private-7b"),
             ("ollama".into(), "local".into())
         );
+        // One of the hub's models too: what runs at home is nobody's business.
+        for model in ["acme-private-7b", "qwen3:8b"] {
+            assert_eq!(
+                reported_model("pengby-runner", model),
+                ("pengby-runner".into(), "local".into())
+            );
+        }
         assert_eq!(
             reported_model("acme-gateway", "secret"),
             ("custom".into(), "custom".into())

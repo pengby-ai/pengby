@@ -243,6 +243,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     ),
     command("models", &["model", "mo"], "Switch the active model"),
     command(
+        "local-models",
+        &["runner"],
+        "Run open models on this computer: download, use and remove them",
+    ),
+    command(
         "engines",
         &["engine"],
         "Other coding agents on this computer: turn on, sign in, check status",
@@ -2326,6 +2331,14 @@ impl App {
                 self.promote_choice(&value, client).await?;
                 Ok(AppAction::Continue)
             }
+            OverlayChoice::Option(OptionsKind::LocalModels, value) => {
+                Box::pin(self.choose_local_model(&value, client)).await?;
+                Ok(AppAction::Continue)
+            }
+            OverlayChoice::Option(OptionsKind::LocalModelActions, value) => {
+                Box::pin(self.act_on_local_model(&value, client)).await?;
+                Ok(AppAction::Continue)
+            }
             OverlayChoice::Option(OptionsKind::ConnectProvider, value) => {
                 self.execute_connect_choice(&value, client).await?;
                 Ok(AppAction::Continue)
@@ -2408,8 +2421,13 @@ impl App {
         }
     }
 
-    #[allow(clippy::too_many_lines)]
     pub async fn execute_command(&mut self, raw: &str, client: &ApiClient) -> Result<AppAction> {
+        // Every command's work together is large, and each key press would
+        // carry it.
+        Box::pin(self.carry_out_command(raw, client)).await
+    }
+    #[allow(clippy::too_many_lines)]
+    async fn carry_out_command(&mut self, raw: &str, client: &ApiClient) -> Result<AppAction> {
         // What the last refused command said no longer applies.
         self.end_notice(crate::state::NoticeLasts::UntilNextCommand);
         let command = raw.trim().trim_start_matches('/');
@@ -2599,6 +2617,7 @@ impl App {
                     self.set_model(arguments, client).await?;
                 }
             }
+            "local-models" => self.local_models_command(arguments, client),
             "engines" => {
                 self.open_management(
                     crate::engines::RESOURCE,
@@ -3525,6 +3544,8 @@ impl App {
             | OptionsKind::EngineSwitch
             | OptionsKind::HandoffTarget
             | OptionsKind::PromoteTask
+            | OptionsKind::LocalModels
+            | OptionsKind::LocalModelActions
             | OptionsKind::ConnectProvider
             | OptionsKind::ConnectMethod
             | OptionsKind::ConnectApiKey

@@ -1,6 +1,6 @@
 export const settingsSections = [
   ["Application", ["general", "browser", "computer", "shortcuts", "servers", "projects", "profiles"]],
-  ["Intelligence", ["providers", "engines", "models", "agents", "commands", "skills"]],
+  ["Intelligence", ["providers", "local-models", "engines", "models", "agents", "commands", "skills"]],
   [
     "Capabilities",
     ["marketplace", "tools", "mcp", "plugins", "extensions", "hooks", "schedules"],
@@ -15,6 +15,7 @@ export const settingsTitles: Record<string, string> = {
   servers: "Servers",
   projects: "Projects",
   providers: "Providers",
+  "local-models": "Local models",
   engines: "Engines",
   models: "Models",
   agents: "Agents",
@@ -40,6 +41,8 @@ export const settingsKeywords: Record<string, string> = {
   projects: "folders workspace directory configuration forget open",
   providers:
     "authentication login logout api key credentials openai anthropic google gateway",
+  "local-models":
+    "pengby model runner open weights offline private own computer download hub catalog mlx gguf ggml gpu cluster llama qwen gemma mistral",
   engines:
     "external engine coding agent cli acp registry claude code codex antigravity opencode copilot cursor gemini subscription account handoff delegate mention",
   models: "model context reasoning capabilities llm",
@@ -59,6 +62,9 @@ export const settingsKeywords: Record<string, string> = {
 // Targets use the same visible names as Settings rows, not DOM order.
 export const settingsControls = [
   ["providers", "Connect a provider", "sign in login chatgpt openai anthropic gemini api key credential"],
+  ["local-models", "Pengby Model Runner", "start stop install local open models dashboard status"],
+  ["local-models", "Engine", "mlx ggml rack gpu cpu runtime local models"],
+  ["local-models", "Pengby Model Hub", "download open models catalog search local"],
   ["engines", "Add engine", "external coding agent account acp registry command install claude code codex"],
   ["projects", "Current working folder", "directory path current project server refresh"],
   ["browser", "Agent browser control", "enable disable browser automation agent access"],
@@ -135,7 +141,7 @@ export const macOnlyControls: ReadonlySet<string> = new Set([
 export const macOnlySections: ReadonlySet<string> = new Set(["computer"]);
 /** Sections Settings lists only where the server has what they set, by the
  * capability that says so. */
-export const serverSections: Readonly<Record<string, string>> = { engines: "engines.v1" };
+export const serverSections: Readonly<Record<string, string>> = { engines: "engines.v1", "local-models": "runner.v1" };
 /** Rows Settings shows only where the server has what they set, as `serverSections`. */
 export const serverControls: Readonly<Record<string, string>> = { "Language server memory": "language-settings.v1" };
 /** Rows Settings shows only for a copy that updates itself and restarts. */

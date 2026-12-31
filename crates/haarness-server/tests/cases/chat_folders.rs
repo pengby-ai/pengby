@@ -498,6 +498,7 @@ async fn the_api_refuses_a_folder_outside_the_project_and_says_it_takes_one() {
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await
@@ -1339,6 +1340,7 @@ async fn served(
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await

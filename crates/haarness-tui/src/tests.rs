@@ -24823,6 +24823,9 @@ mod reply_files_tests;
 #[path = "engines_tests.rs"]
 mod engines_tests;
 
+#[path = "runner_tests.rs"]
+mod runner_tests;
+
 #[path = "long_session_tests.rs"]
 mod long_session_tests;
 

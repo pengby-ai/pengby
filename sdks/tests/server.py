@@ -8,7 +8,10 @@ from datetime import datetime, timezone
 import queue
 import re
 import secrets
+import shlex
+import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -39,6 +42,19 @@ class Fixture:
             # Nor hands a schedule to launchd or systemd, whose folders and
             # login domain a test HOME does not change.
             "HAARNESS_SCHEDULE_SKIP_INSTALL": "1",
+        }
+        # Pengby Model Runner is a stand-in, never the person's own.
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        self.runner = self.root / "pengby-runner"
+        stand_in = shlex.join([sys.executable, str(ROOT / "sdks/tests/model_runner.py")])
+        self.runner.write_text(f'#!/bin/sh\nexec {stand_in} "$@"\n')
+        self.runner.chmod(0o755)
+        self.env |= {
+            "PENGBY_RUNNER_BIN": str(self.runner),
+            "PENGBY_RUNNER_URL": f"http://127.0.0.1:{port}",
+            "PENGBY_RUNNER_HOME": str(self.root / "runner"),
         }
         # Use explicit echo defaults, Review and an ask rule to test approval
         # round-trips (a chat with no setting of its own is otherwise in Auto).
@@ -289,6 +305,9 @@ class Fixture:
                 assert not errors, errors
 
     def close(self):
+        if (self.root / "runner" / "stand-in.pid").exists():
+            # Already stopped, unless its scenario failed before that.
+            subprocess.run([str(self.runner), "stop"], env=self.env, capture_output=True)
         if self.process and self.process.poll() is None:
             self.process.terminate()
             try:

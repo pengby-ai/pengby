@@ -24,6 +24,7 @@ mod profiles;
 pub mod remote;
 mod remote_scope;
 pub mod request_origin;
+pub mod runner;
 pub mod sharing;
 pub mod skills;
 pub mod tools;

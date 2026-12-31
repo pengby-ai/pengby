@@ -68,6 +68,7 @@ impl Fixture {
                 project_trusted: true,
                 language: None,
                 engines: None,
+                runner: None,
             },
         )
         .await

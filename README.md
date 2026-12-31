@@ -49,7 +49,8 @@ scripts, the SDKs and Pengby Cloud are all clients of the same server, with the 
 <td width="50%" valign="top">
 
 **Any model you already use.** Sign in with ChatGPT, GitHub Copilot or xAI, bring keys for OpenAI,
-Anthropic, Gemini, OpenRouter and dozens more, run Ollama or LM Studio locally, or use one Pengby account.
+Anthropic, Gemini, OpenRouter and dozens more, run open models locally with
+[Pengby Model Runner](docs/LOCAL-MODELS.md), Ollama or LM Studio, or use one Pengby account.
 
 </td>
 </tr>
@@ -128,6 +129,12 @@ $env:PENGBY_NO_DESKTOP='1'; irm https://pengby.com/install.ps1 | iex        # CL
 Pengby Router, the OpenAI-compatible model router you run yourself, installs the same way into the CLI's
 folder: `curl -fsSL https://pengby.com/install-router.sh | sh`, or `irm https://pengby.com/install-router.ps1 | iex`
 on Windows ([Connect Pengby Router](docs/ROUTER.md#install-the-router)).
+
+Pengby Model Runner, the Rust runner for local and clustered open models (native MLX on Apple silicon,
+GGML on CUDA/Vulkan/CPU, and GPU rack workers), installs with
+`curl -fsSL https://pengby.com/install-runner.sh | sh` (or `irm https://pengby.com/install-runner.ps1 | iex`
+on Windows) and integrates directly into the CLI (`pengby runner`), TUI (`/local-models`) and Desktop
+([Local models](docs/LOCAL-MODELS.md)).
 
 On Debian and Ubuntu you can also install Desktop system-wide from the
 [download page](https://pengby.com/download): `sudo apt install ./Pengby-<version>-linux-x64.deb`.
@@ -319,6 +326,7 @@ DTOs, MCP SDK types, CLI parsing or OpenTUI; outer crates implement those ports,
 | Repository | What it is |
 | --- | --- |
 | **[pengby](https://github.com/pengby-ai/pengby)** | This repository: Pengby Agent, with Pengby CLI, Pengby Desktop, Pengby for Chrome, the server and the SDKs. Apache 2.0. |
+| **[pengby-runner](https://github.com/pengby-ai/pengby-runner)** | Pengby Model Runner: one Rust binary to run open models on Apple silicon (native MLX), Linux GPUs (GGML CUDA/Vulkan), server racks and multi-node clusters. Apache 2.0. |
 | **[pengby-router](https://github.com/pengby-ai/pengby-router)** | Pengby Router: a stateless, OpenAI-compatible model router you can host yourself. MIT. |
 
 [Pengby Cloud](https://pengby.com/product/cloud) is the hosted service at pengby.com. Pengby for

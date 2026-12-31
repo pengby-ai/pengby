@@ -39,6 +39,7 @@ import {
   type PromptContext,
 } from "./prompt-context";
 import { readModelRecents, type ModelKey } from "./model-selection";
+import { RUNNER, RUNNER_PROVIDER } from "./local-models";
 import {
   createContext,
   batch,
@@ -199,6 +200,9 @@ interface State extends Live {
   /** The dialog that moves a chat to another engine, when open: the engine
    * ("" for Pengby itself) and the model picked on it. */
   handoff: { thread: string; engine: string; model?: string; provider?: string } | null;
+  /** A model chosen outside the message box (`provider/model`), for the chat
+   * on screen to take. */
+  modelPick: string;
   panel: Pane;
   settings: string | null;
   /** The connect-a-provider dialog, when open. */
@@ -311,6 +315,7 @@ function createApp(saved?: Preferences) {
     engineDefaults: {},
     limits: {},
     handoff: null,
+    modelPick: "",
     enginesRead: false,
     draftEngine: "",
     panel: "chat",
@@ -742,6 +747,31 @@ function createApp(saved?: Preferences) {
     if (state.selected || !state.draftEngine) return capabilitiesForThread(thread);
     return engineCapabilities(state.engines.find((engine) => engine.id === state.draftEngine));
   };
+  const localModelsOffered = () => !!state.connection?.info.capabilities.includes(RUNNER);
+  /** Has the chat on screen, or the next one, answer with Pengby Model
+   * Runner's `model`, and shows it. */
+  async function useLocalModel(model: string) {
+    const listed = () =>
+      state.providers.some((item) => item.id === RUNNER_PROVIDER && item.models.some((entry) => entry.id === model));
+    const current = generation;
+    // The runner or the model may be newer than the lists.
+    if (!listed()) {
+      await catalogs(true);
+      await catalogsIn();
+    }
+    // The server finds a runner a few seconds after it starts, and says so.
+    for (const end = Date.now() + 10_000; !listed() && Date.now() < end; ) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      // Closing the page meanwhile takes the choice back.
+      if (current !== generation || !state.settings) return;
+    }
+    if (!listed()) throw new Error(t("Pengby is still adding {model}. Try again in a moment.", { model }));
+    batch(() => {
+      set("modelPick", RUNNER_PROVIDER + "/" + model);
+      set("settings", null);
+      set("settingsTarget", null);
+    });
+  }
   const enginesOffered = () => !!state.connection?.info.capabilities.includes(ENGINES);
   let engineRequest = 0;
   let versionReads = 0;
@@ -3214,6 +3244,8 @@ function createApp(saved?: Preferences) {
      * thing: without it, nothing about engines shows. */
     engines: () => state.engines,
     enginesOffered,
+    localModelsOffered,
+    useLocalModel,
     enabledDirectEngines,
     enabledDelegateEngines: () => delegateEngines(state.engines),
     engineForThread: (thread: T.Thread | null | undefined) => threadEngine(thread, state.engines),

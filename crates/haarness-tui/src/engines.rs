@@ -452,6 +452,7 @@ impl App {
     pub(crate) fn offers_command(&self, name: &str) -> bool {
         match name {
             "engines" | "handoff" | "promote" => self.serves_engines(),
+            "local-models" => self.offers_local_models(),
             "btw" => self.capabilities().btw,
             "compact" => self.capabilities().compact,
             "agents" => self.chooses_agents(),

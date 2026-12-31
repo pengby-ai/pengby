@@ -180,6 +180,7 @@ async fn stage(mode: ApprovalMode, extra: Value) -> Stage {
         project_trusted: false,
         language: None,
         engines: Some(hub.clone()),
+        runner: None,
     };
     let handle = serve(listener, SERVER_TOKEN, state).await.unwrap();
     Stage {

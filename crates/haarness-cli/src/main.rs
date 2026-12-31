@@ -33,6 +33,7 @@ mod remote_cloud;
 mod remote_hold;
 mod rendezvous;
 mod router_connection;
+mod runner_cli;
 mod upgrade;
 mod usage_stats;
 
@@ -416,6 +417,7 @@ fn workspace_need(command: Option<&Command>) -> WorkspaceNeed {
             | Command::Plugin { .. }
             | Command::Schedule { .. }
             | Command::Engines { .. }
+            | Command::Runner { .. }
             | Command::Models { .. }
             | Command::Doctor
             | Command::Upgrade(_)
@@ -557,6 +559,12 @@ enum Command {
     Engines {
         #[command(subcommand)]
         command: engines_cli::EnginesCommand,
+    },
+    /// Run open models on this computer with Pengby Model Runner: install and
+    /// start it, and download, list and remove models.
+    Runner {
+        #[command(subcommand)]
+        command: runner_cli::RunnerCommand,
     },
     /// Store or remove provider credentials.
     Auth {
@@ -2256,6 +2264,7 @@ async fn cli_main() -> Result<()> {
             schedule_command(&paths, &workspace, project_config, project_config_override, command).await
         }
         Some(Command::Engines { command }) => engines_cli::run(&paths, command).await,
+        Some(Command::Runner { command }) => runner_cli::run(&paths, command).await,
         Some(Command::Models { provider, verbose }) => {
             models_command(
                 &paths,
@@ -2361,6 +2370,7 @@ impl Command {
             Self::Workflow { .. } => "workflow",
             Self::Schedule { .. } => "schedule",
             Self::Engines { .. } => "engines",
+            Self::Runner { .. } => "runner",
             Self::Models { .. } => "models",
             Self::Doctor => "doctor",
             Self::Logs { .. } => "logs",
@@ -7761,6 +7771,11 @@ fn unavailable_provider(id: &str) -> String {
             "http://127.0.0.1:1234".to_owned(),
             "turn it on in LM Studio's Developer tab or run `lms server start`",
         )),
+        haarness_protocol::RUNNER_PROVIDER => Some((
+            haarness_protocol::RUNNER_NAME,
+            haarness_providers::runner_url(),
+            "run `pengby runner start`",
+        )),
         _ => None,
     };
     if let Some((name, url, start)) = local {
@@ -10579,7 +10594,8 @@ fn runtime_source_fingerprint_for(
 }
 
 /// Which local model runtimes accept connections where they listen (Ollama
-/// on 11434 or where `OLLAMA_HOST` says, LM Studio on 1234), checked at
+/// on 11434 or where `OLLAMA_HOST` says, LM Studio on 1234, Pengby Model
+/// Runner on 11440 or where `PENGBY_RUNNER_URL` says), checked at
 /// most every few seconds: a refused connection on this computer answers at
 /// once and sends nothing to a runtime that is up.
 fn local_runtimes_listening() -> String {
@@ -10593,6 +10609,10 @@ fn local_runtimes_listening() -> String {
     let listening = [
         ("ollama", haarness_providers::ollama_url()),
         ("lmstudio", "http://127.0.0.1:1234".to_owned()),
+        (
+            haarness_protocol::RUNNER_PROVIDER,
+            haarness_providers::runner_url(),
+        ),
     ]
     .into_iter()
     .filter(|(_, url)| accepts_connections(url, Duration::from_millis(100)))
@@ -11147,6 +11167,8 @@ async fn application_at(
             project_trusted: trust,
             language: Some(language),
             engines,
+            runner: engine_settings::available_here()
+                .then(|| haarness_server::runner::RunnerHub::from_env(&paths.data)),
         },
         hot_reload,
     ))
@@ -17204,6 +17226,7 @@ mod tests {
                 project_trusted: false,
                 language: None,
                 engines: None,
+                runner: None,
             },
         )
         .await
@@ -24874,6 +24897,7 @@ request_timeout = 0
                 project_trusted: true,
                 language: None,
                 engines: None,
+                runner: None,
             },
         )
         .await

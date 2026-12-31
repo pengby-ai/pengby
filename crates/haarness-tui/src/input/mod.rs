@@ -2296,7 +2296,29 @@ async fn handle_overlay_key(app: &mut App, key: KeyEvent, client: &ApiClient) ->
         {
             app.return_to_sessions();
         }
+        KeyCode::Esc | KeyCode::Left
+            if matches!(
+                app.overlay,
+                Overlay::Options {
+                    kind: crate::state::OptionsKind::LocalModelActions,
+                    ..
+                }
+            ) =>
+        {
+            app.return_to_local_models();
+        }
         KeyCode::Esc => app.close_overlay(),
+        KeyCode::Right | KeyCode::Tab
+            if matches!(
+                app.overlay,
+                Overlay::Options {
+                    kind: crate::state::OptionsKind::LocalModels,
+                    ..
+                }
+            ) =>
+        {
+            app.open_chosen_local_model();
+        }
         KeyCode::Right | KeyCode::Tab if matches!(app.overlay, Overlay::Threads) => {
             app.open_selected_session_actions();
         }

@@ -7,6 +7,9 @@ import { compareVersions } from "../updates";
 const ENGINE_CHECK_MS = 90_000;
 /** Adding an engine from the registry downloads it. */
 const ENGINE_INSTALL_MS = 10 * 60_000;
+/** Pengby Model Runner starts, or finishes its replies, before the server
+ * answers, and a download is looked up on the hub first. */
+const RUNNER_MS = 120_000;
 
 /**
  * Server calls that may take longer than the client's own 30 s (45 s
@@ -21,6 +24,13 @@ const DEADLINES: Record<string, { options: number; timeoutMs: number }> = {
   engineRegistry: { options: 1, timeoutMs: ENGINE_CHECK_MS },
   installEngine: { options: 2, timeoutMs: ENGINE_INSTALL_MS },
   handoffThread: { options: 2, timeoutMs: ENGINE_CHECK_MS },
+  startRunner: { options: 0, timeoutMs: RUNNER_MS },
+  stopRunner: { options: 0, timeoutMs: RUNNER_MS },
+  runnerCatalog: { options: 0, timeoutMs: RUNNER_MS },
+  setRunnerEngine: { options: 1, timeoutMs: RUNNER_MS },
+  pullRunnerModel: { options: 1, timeoutMs: RUNNER_MS },
+  removeRunnerModel: { options: 2, timeoutMs: RUNNER_MS },
+  unloadRunnerModel: { options: 1, timeoutMs: RUNNER_MS },
 };
 
 /** `args` for `method`, with its longer deadline when it has one. */

@@ -229,6 +229,7 @@ fn local_runtime_name(provider: &str) -> Option<&'static str> {
     match provider {
         "ollama" => Some("Ollama"),
         "lmstudio" => Some("LM Studio"),
+        haarness_protocol::RUNNER_PROVIDER => Some(haarness_protocol::RUNNER_NAME),
         _ => None,
     }
 }
@@ -905,7 +906,7 @@ impl App {
     }
 
     /// The runtime's name when this chat's model comes from a runtime Pengby
-    /// found on this computer by itself (Ollama, LM Studio) and nothing else is
+    /// found on this computer by itself (see [`local_runtime_name`]) and nothing else is
     /// connected: a fresh install then answers with a small local model
     /// nobody chose, which is worth saying once on the home screen.
     pub(crate) fn local_only_runtime(&self) -> Option<&'static str> {

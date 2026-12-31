@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 /// What a terminal of `size` shows, drawn into OpenTUI's own buffer.
-fn screen(app: &App, size: (u32, u32)) -> String {
+pub(super) fn screen(app: &App, size: (u32, u32)) -> String {
     let lines = app.lines(size);
     for (row, line) in lines.iter().enumerate() {
         assert!(
@@ -24,7 +24,7 @@ fn screen(app: &App, size: (u32, u32)) -> String {
         .snapshot_lines(&lines)
 }
 
-fn row_with<'a>(drawn: &'a str, words: &str) -> &'a str {
+pub(super) fn row_with<'a>(drawn: &'a str, words: &str) -> &'a str {
     drawn
         .lines()
         .find(|row| row.contains(words))
@@ -107,18 +107,18 @@ fn say(app: &mut App, text: &str) {
     app.items.push(item);
 }
 
-fn type_in(app: &mut App, text: &str) {
+pub(super) fn type_in(app: &mut App, text: &str) {
     for character in text.chars() {
         app.composer.insert_char(character);
     }
 }
 
-async fn press(app: &mut App, client: &crate::api::ApiClient, code: KeyCode) {
+pub(super) async fn press(app: &mut App, client: &crate::api::ApiClient, code: KeyCode) {
     let key = KeyEvent::new(code, KeyModifiers::NONE);
     crate::input::handle_key(app, key, client).await.unwrap();
 }
 
-type Asked = Arc<Mutex<Vec<(String, Value)>>>;
+pub(super) type Asked = Arc<Mutex<Vec<(String, Value)>>>;
 
 /// What any server says of a chat with nothing in it.
 fn ordinary(line: &str) -> Option<Value> {
@@ -141,7 +141,7 @@ fn ordinary(line: &str) -> Option<Value> {
 
 /// A server that answers `"<METHOD> <path>"` with what `answer` gives for it
 /// and its body, 404 where that is nothing, and keeps what was asked.
-async fn serving(
+pub(super) async fn serving(
     answer: impl Fn(&str, &Value) -> Option<Value> + Send + Sync + 'static,
 ) -> (crate::api::ApiClient, Asked) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -205,7 +205,7 @@ async fn serving(
     (client, asked)
 }
 
-fn asked_for(asked: &Asked, line: &str) -> Vec<Value> {
+pub(super) fn asked_for(asked: &Asked, line: &str) -> Vec<Value> {
     asked
         .lock()
         .unwrap()

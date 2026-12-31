@@ -288,6 +288,7 @@ def specification():
         "Filters": obj({"query": S, "offset": N, "limit": N}),
         "EngineRegistryQuery": obj({"refresh": B}),
         "EngineListQuery": obj({"versions": B}),
+        "RunnerRemoveQuery": obj({"format": S}),
     }
     schemas.update(queries)
     overrides = {

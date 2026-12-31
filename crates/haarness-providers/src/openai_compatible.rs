@@ -236,6 +236,7 @@ impl OpenAiCompatibleProvider {
                 self.id.as_str(),
                 "ollama"
                     | "lmstudio"
+                    | haarness_protocol::RUNNER_PROVIDER
                     | "deepseek"
                     | "mistral"
                     | "groq"
@@ -426,6 +427,8 @@ impl OpenAiCompatibleProvider {
             };
             headers.insert(AUTHORIZATION, value);
         }
+        let runner = self.id == haarness_protocol::RUNNER_PROVIDER;
+        let runner_headers = runner.then(|| headers.clone());
         let language_models = if self.id == "xai" {
             self.xai_language_models(base, headers.clone()).await
         } else {
@@ -508,10 +511,16 @@ impl OpenAiCompatibleProvider {
             let (models, weak) = match self.id.as_str() {
                 "ollama" => self.ollama_details(base, models).await,
                 "lmstudio" => self.lmstudio_details(base, models).await,
+                haarness_protocol::RUNNER_PROVIDER => {
+                    let root = base.strip_suffix("/v1").unwrap_or(base);
+                    let headers = runner_headers.unwrap_or_default();
+                    let details = crate::pengby_runner::own_list(&self.client, root, headers).await;
+                    crate::pengby_runner::with_details(models, &details)
+                }
                 _ => (models, HashSet::new()),
             };
             let mut models = crate::merge_discovered_models(self.models.clone(), models);
-            if matches!(self.id.as_str(), "ollama" | "lmstudio") {
+            if runner || matches!(self.id.as_str(), "ollama" | "lmstudio") {
                 // Every client gives a new chat a provider's first model:
                 // on this computer, one that can do the work.
                 models.sort_by_key(|model| local_rank(model, &weak));
@@ -1652,7 +1661,7 @@ fn deepseek_charge(model: &str, at: chrono::DateTime<chrono::Utc>, usage: &Value
 /// Under this many billion parameters a model on this computer seldom
 /// follows an agent's instructions and tools: SmolLM2 1.7B answers with
 /// nothing, Llama 3.2 3B breaks the code it edits.
-const SMALL_MODEL_BILLIONS: f64 = 4.0;
+pub(crate) const SMALL_MODEL_BILLIONS: f64 = 4.0;
 
 /// The least window a model a new chat gets on this computer should have.
 const LOCAL_ROOM: u64 = 16_384;
@@ -1688,7 +1697,7 @@ fn writes_calls_as_text(id: &str) -> bool {
 
 /// A parameter count as runtimes write it, in billions: `7.6B`, `135M`, `30B-A3B`
 /// (its total), or a bare count (`116829156672`).
-fn billions_of_parameters(text: &str) -> Option<f64> {
+pub(crate) fn billions_of_parameters(text: &str) -> Option<f64> {
     let text = text.trim();
     let digits = text
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
@@ -2579,6 +2588,10 @@ impl ModelProvider for OpenAiCompatibleProvider {
         self.live_models
             .refresh(force, || self.fetch_models())
             .await;
+    }
+    async fn models_changed(&self) {
+        self.live_models.outdated().await;
+        self.refresh_models(true).await;
     }
     async fn check_api_key(&self, key: &str) -> KeyCheck {
         // Presets without a usable `/models` route have nothing cheap to ask.

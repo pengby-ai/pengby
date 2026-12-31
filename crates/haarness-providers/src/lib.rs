@@ -24,6 +24,7 @@ mod notes;
 mod ollama;
 mod openai;
 mod openai_compatible;
+mod pengby_runner;
 mod sse;
 mod test_echo;
 mod tool_ids;
@@ -428,6 +429,9 @@ impl ModelProvider for Withheld {
     async fn refresh_models(&self, force: bool) {
         self.inner.refresh_models(force).await;
     }
+    async fn models_changed(&self) {
+        self.inner.models_changed().await;
+    }
     fn can_pay(&self) -> bool {
         self.inner.can_pay()
     }
@@ -820,6 +824,9 @@ impl ModelProvider for Limited {
     }
     async fn refresh_models(&self, force: bool) {
         self.inner.refresh_models(force).await;
+    }
+    async fn models_changed(&self) {
+        self.inner.models_changed().await;
     }
     fn can_pay(&self) -> bool {
         self.inner.can_pay()
@@ -1237,6 +1244,7 @@ pub fn builtin_provider(id: &str) -> bool {
             | "openai-compatible"
             | "ollama"
             | "lmstudio"
+            | haarness_protocol::RUNNER_PROVIDER
             | "echo"
     ) || compatible_preset(id).is_some()
 }
@@ -1274,6 +1282,14 @@ fn preset_environment_key(preset: &CompatiblePreset) -> Option<String> {
 #[must_use]
 pub fn ollama_url() -> String {
     ollama::root_url(std::env::var("OLLAMA_HOST").ok().as_deref())
+}
+
+/// Where Pengby Model Runner listens: `PENGBY_RUNNER_URL`, or
+/// `PENGBY_RUNNER_HOST` and `PENGBY_RUNNER_PORT`, else
+/// `http://127.0.0.1:11440`.
+#[must_use]
+pub fn runner_url() -> String {
+    haarness_protocol::RunnerAddress::from_env().url
 }
 
 /// Whether something accepts a connection at `root`'s host and port within a
@@ -1386,8 +1402,14 @@ async fn detect_local_runtimes(
             headers: ProviderHeaders::default(),
         })
     };
-    let (ollama, lmstudio) = tokio::join!(ollama, lmstudio);
-    [ollama, lmstudio].into_iter().flatten().collect()
+    let runner = async {
+        if disabled.contains(haarness_protocol::RUNNER_PROVIDER) {
+            return None;
+        }
+        pengby_runner::detect(&client, &haarness_protocol::RunnerAddress::from_env()).await
+    };
+    let (runner, ollama, lmstudio) = tokio::join!(runner, ollama, lmstudio);
+    [runner, ollama, lmstudio].into_iter().flatten().collect()
 }
 
 fn merge_discovered_models(

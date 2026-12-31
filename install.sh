@@ -3,8 +3,10 @@
 #   curl -fsSL https://pengby.com/install.sh | sh                      CLI and Desktop
 #   curl -fsSL https://pengby.com/install.sh | sh -s -- --no-desktop   CLI only (or PENGBY_NO_DESKTOP=1)
 #   curl -fsSL https://pengby.com/install-router.sh | sh               Pengby Router
-# PENGBY_PRODUCT=cli, desktop or router installs only that one (`pengby upgrade` installs the CLI this way).
-# install-router.sh is this script with router as the default product: the Cloud changes only the next line.
+#   curl -fsSL https://pengby.com/install-runner.sh | sh               Pengby Model Runner
+# PENGBY_PRODUCT=cli, desktop, router or runner installs only that one (`pengby upgrade` installs the CLI this way).
+# install-router.sh and install-runner.sh are this script with another default product: the Cloud changes only the
+# next line.
 set -eu
 default_product=all
 # Pengby was called Haarness first: a setting under its former name (HAARNESS_CHANNEL) counts where the new one is unset.
@@ -28,6 +30,18 @@ PENGBY_INSTALL_DIR    where pengby-router goes (default ~/.local/bin)
 USAGE
     return
   fi
+  if [ "$default_product" = runner ]; then
+    cat <<'USAGE'
+Install Pengby Model Runner, which runs open models on your own Mac or GPU.
+
+  curl -fsSL https://pengby.com/install-runner.sh | sh
+
+PENGBY_CHANNEL        stable (default) or preview
+PENGBY_VERSION        a published version (default: latest)
+PENGBY_INSTALL_DIR    where pengby-runner goes (default ~/.local/bin)
+USAGE
+    return
+  fi
   cat <<'USAGE'
 Install Pengby: the CLI, then Desktop (macOS, and Linux with a graphical session).
 
@@ -35,10 +49,10 @@ Install Pengby: the CLI, then Desktop (macOS, and Linux with a graphical session
 
   --no-desktop   Install only the CLI (or set PENGBY_NO_DESKTOP=1)
 
-PENGBY_PRODUCT        cli, desktop or router: install only that one
+PENGBY_PRODUCT        cli, desktop, router or runner: install only that one
 PENGBY_CHANNEL        stable (default) or preview
 PENGBY_VERSION        a published version (default: latest)
-PENGBY_INSTALL_DIR    the CLI and router folder (default ~/.local/bin), or Desktop's with PENGBY_PRODUCT=desktop
+PENGBY_INSTALL_DIR    the folder for commands (default ~/.local/bin), or Desktop's with PENGBY_PRODUCT=desktop
 PENGBY_DESKTOP_DIR    the Desktop folder (macOS: /Applications when writable, else ~/Applications;
                       Linux: ~/.local/bin)
 USAGE
@@ -55,7 +69,7 @@ case "$base" in *@*|*\\*) echo 'Release URL cannot hold a user name, a password 
 case "$base" in https://*|http://127.0.0.1:*|http://localhost:*) ;; *) echo 'Release URL requires HTTPS (HTTP is allowed only on loopback).' >&2; exit 1;; esac
 case "$channel" in stable|preview) ;; *) echo 'Invalid release channel' >&2; exit 1;; esac
 case "$version" in *[!a-zA-Z0-9._+-]*|'') echo 'Invalid release version' >&2; exit 1;; esac
-case "$product" in all|cli|desktop|router) ;; *) echo 'Invalid product' >&2; exit 1;; esac
+case "$product" in all|cli|desktop|router|runner) ;; *) echo 'Invalid product' >&2; exit 1;; esac
 case "$(uname -s)" in Darwin) os=macos;; Linux) os=linux;; *) echo 'Use install.ps1 on Windows' >&2; exit 1;; esac
 case "$(uname -m)" in arm64|aarch64) arch=arm64;; x86_64|amd64) arch=x64;; *) echo 'Unsupported architecture' >&2; exit 1;; esac
 
@@ -101,10 +115,12 @@ has_fuse2() {
 install_product() (
   set -e
   product=$1 destination=$2 running=
-  # name: the file installed; former: the name it had, which goes on leading to it; title: what messages call it.
+  # name: the file installed; former: the name it had, which goes on leading to it (empty: it never had another);
+  # title: what messages call it.
   case "$product:$os" in
     cli:*) kind=binary; name=pengby; former=haarness; title=Pengby;;
     router:*) kind=binary; name=pengby-router; former=haarness-router; title='Pengby Router';;
+    runner:*) kind=binary; name=pengby-runner; former=; title='Pengby Model Runner';;
     desktop:macos) kind=zip; name=Pengby.app; former=Haarness.app; title='Pengby Desktop';;
     desktop:linux) kind=AppImage; name=Pengby.AppImage; former=Haarness.AppImage; title='Pengby Desktop';;
   esac
@@ -270,7 +286,7 @@ install_product() (
   else
     chmod 755 "$stage/payload"
     clear_quarantine "$stage/payload"
-    # The CLI and the router are programs: signed if need be, then run once to show they start here.
+    # The CLI, the router and the runner are programs: signed if need be, then run once to show they start here.
     if [ "$kind" = binary ]; then
       ensure_signature "$stage/payload"
       if ! actual_version=$("$stage/payload" --version 2>"$stage/error"); then
@@ -279,12 +295,12 @@ install_product() (
         [ "$os" != linux ] || echo "$title for Linux needs glibc 2.17 or newer; musl systems such as Alpine are not supported yet." >&2
         exit 1
       fi
-      [ "$actual_version" != "$former $released" ] || swap_names
+      [ -z "$former" ] || [ "$actual_version" != "$former $released" ] || swap_names
       [ "$actual_version" = "$name $released" ] || { echo "Binary version mismatch: $actual_version" >&2; exit 1; }
     fi
     mv -f "$stage/payload" "$destination/$name"
     # The command answers to its former name as well; an AppImage only where one was there under it.
-    if [ "$kind" = binary ] || [ -e "$destination/$former" ] || [ -L "$destination/$former" ]; then
+    if [ -n "$former" ] && { [ "$kind" = binary ] || [ -e "$destination/$former" ] || [ -L "$destination/$former" ]; }; then
       link_former || echo "Could not make $destination/$former a link to $name." >&2
     fi
   fi
@@ -344,13 +360,15 @@ ENTRY
     fi
   }
   [ "$product:$os" != desktop:linux ] || install_linux_launcher
-  case "$product" in router) installed=$title;; *) installed=Pengby;; esac
+  case "$product" in router|runner) installed=$title;; *) installed=Pengby;; esac
   printf 'Installed %s %s: %s/%s\n' "$installed" "$released" "$destination" "$name"
   if [ "$kind" = binary ]; then
     run=$name
     case ":$PATH:" in *":$destination:"*) ;; *) run="$destination/$name"; printf 'Add to your shell profile: export PATH="%s:$PATH"\n' "$destination";; esac
     [ "$product" != router ] ||
       printf 'Run %s to start it with the provider keys in your environment; its dashboard is at http://127.0.0.1:8080/ui\n' "$run"
+    [ "$product" != runner ] ||
+      printf 'Download a first model with %s pull qwen3:4b, or see them all at https://pengby.com/models/local\n' "$run"
   elif [ "$os" = linux ]; then
     printf 'Start Pengby from your applications menu, or run %s/pengby-desktop.\n' "$destination"
     has_fuse2 || echo 'Installing FUSE 2 (libfuse2; libfuse2t64 on Ubuntu 24.04 and later) lets it start faster.'
@@ -371,7 +389,7 @@ ENTRY
 )
 
 case "$product" in
-  cli|router) install_product "$product" "${install_dir:-$HOME/.local/bin}";;
+  cli|router|runner) install_product "$product" "${install_dir:-$HOME/.local/bin}";;
   desktop) install_product desktop "${install_dir:-$(default_desktop_dir)}";;
   all)
     install_product cli "${install_dir:-$HOME/.local/bin}"
