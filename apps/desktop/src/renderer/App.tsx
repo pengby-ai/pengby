@@ -1242,6 +1242,9 @@ export function App() {
         );
         return;
       }
+      // What was picked in a native menu did not work.
+      if (input.action === "failed")
+        return app.notify((value as { message: string }).message, "blocked");
       if (input.action === "deep-link")
         void app.run(async () => {
           const link = parseDeepLink(input.url);

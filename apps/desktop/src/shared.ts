@@ -349,6 +349,12 @@ export interface DesktopEvent {
   id?: string;
   data: unknown;
 }
+/** An editor or terminal on this computer that a path can be opened in. */
+export interface ExternalApp {
+  id: string;
+  name: string;
+  kind: "editor" | "terminal";
+}
 export interface DirectoryListing {
   path: string;
   parent: string | null;
@@ -398,6 +404,13 @@ export interface Bridge {
   ): Promise<{
     listing: DirectoryListing;
   }>;
+  /** The editors and terminals installed on this computer. */
+  externalApps(): Promise<ExternalApp[]>;
+  /** Opens a saved project's folder, or `path` in it, in one of them. */
+  openIn(app: string, connection: string, path?: string): Promise<void>;
+  /** The right-click menu of a file or folder of a project: the same apps,
+   * and the file manager. */
+  openInMenu(connection: string, path: string): Promise<void>;
   /** The right-click under way is on words of a finished reply, so the menu
    * about to open offers a comment; choosing it comes as `reply-comment`. */
   replySelection(): Promise<void>;

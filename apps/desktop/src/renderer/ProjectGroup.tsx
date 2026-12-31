@@ -27,6 +27,7 @@ import { revealInList } from "./reveal";
 import { searchArchived } from "./UniversalSearch";
 import { focusComposerWhenShown } from "./composer-focus";
 import { revealLabel as folderRevealLabel } from "./FolderPicker";
+import { openInItem, readExternalApps } from "./external-apps";
 import {
   drawnChats,
   emptySelection,
@@ -244,6 +245,7 @@ function ProjectGroup(props: {
         <MenuButton
           label={t("Project options for {name}", { name: props.project.label })}
           icon="more"
+          onOpen={props.project.remote ? undefined : readExternalApps}
           items={[
             {
               label: pinned() ? t("Unpin") : t("Pin"),
@@ -269,12 +271,14 @@ function ProjectGroup(props: {
             ...(props.project.remote
               ? []
               : [
-                  {
-                    label: revealLabel(),
-                    icon: "folder-open" as const,
-                    run: () =>
-                      void app.run(() => app.revealProject(props.project.id)),
-                  },
+                  openInItem({
+                    connection: primaryLocation(props.project).id,
+                    run: (task) => void app.run(task),
+                    reveal: {
+                      label: revealLabel(),
+                      run: () => void app.run(() => app.revealProject(props.project.id)),
+                    },
+                  }),
                 ]),
             {
               label: t("Open in a new window"),
@@ -584,6 +588,7 @@ function LocationGroup(props: { project: DesktopProject; location: Recent }) {
         <MenuButton
           label={t("Checkout options for {name}", { name: name() })}
           icon="more"
+          onOpen={readExternalApps}
           items={[
             {
               label: t("Open checkout"),
@@ -597,6 +602,15 @@ function LocationGroup(props: { project: DesktopProject; location: Recent }) {
                   }
                 }),
             },
+            openInItem({
+              connection: props.location.id,
+              disabled: missing(),
+              run: (task) => void app.run(task),
+              reveal: {
+                label: folderRevealLabel(app.state.platform),
+                run: () => void app.run(() => window.haarness.reveal(props.location.id)),
+              },
+            }),
             ...(props.location.checkout?.managed
               ? [
                   {

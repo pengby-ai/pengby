@@ -123,6 +123,7 @@ import { createUiSession } from "./ui-session";
 import { createQuickEntryWindow } from "./quick-entry";
 import { createQuickEntryMail, quickEntryLook, quickEntryProjects } from "../quick-entry";
 import { createNotifications, notificationPlace } from "./notifications";
+import { createExternalApps } from "./external-apps";
 import { contextMenuItems, systemSpellings, terminalMenuItems } from "./context-menu";
 import { chatHomeFolder, chatHomePath, isChatHome } from "./chat-home";
 import { quietClosedSocketReads } from "./closed-socket-read";
@@ -353,6 +354,7 @@ const quickEntry = createQuickEntryWindow({
 });
 // End-to-end tests press the shortcut and look at the window through this.
 if (setting("PENGBY_DESKTOP_TEST") === "1") Object.assign(globalThis, { haarnessQuickEntry: quickEntry });
+const externalApps = createExternalApps();
 const notificationReady = new Set<number>();
 const notificationPending = new Map<number, NotificationTarget>();
 const notifications = createNotifications({
@@ -815,6 +817,28 @@ const apis = new Set(
     " ",
   ),
 );
+/** What a module without the reader's language says went wrong, in it. */
+const worded = <V>(work: Promise<V>) =>
+  work.catch((error: unknown) => {
+    throw new Error(say(error instanceof Error ? error.message : String(error)));
+  });
+/** A path in a saved project of this computer, links followed; it need not
+ * have been opened this session. */
+async function localPath(id: string, path: string) {
+  const view = connections.get(id)?.view ?? data().recent.find((item) => item.id === id);
+  if (!view) throw new Error("Saved project was not found");
+  if (view.remote) throw new Error("This path belongs to a remote server");
+  const root = await realpath(view.workspace);
+  const target = await realpath(resolve(root, path));
+  if (target !== root && !target.startsWith(root + sep)) {
+    // A settings file the server cannot read may be the person's own, in
+    // their home folder: only one the server itself names is shown.
+    const info = await connections.get(id)?.client.info();
+    if (!info?.configErrors?.some((error) => error.path === path))
+      throw new Error("Path escapes workspace");
+  }
+  return target;
+}
 function installHandlers() {
   handle("voice", (win, action: unknown, id: unknown, locale: unknown) => {
     const input = z
@@ -1946,6 +1970,40 @@ function installHandlers() {
     createWindow(id);
   });
   handle("replySelection", (win) => void replySelections.add(win.id));
+  handle("externalApps", () => externalApps.list());
+  handle("openIn", async (_, app: unknown, id: string, path: unknown = "") => {
+    const target = await localPath(id, z.string().max(8192).parse(path));
+    await worded(externalApps.open(z.string().max(100).parse(app), target, (await stat(target)).isFile()));
+  });
+  // The file tree's right-click: the same choices as a project's Open in….
+  handle("openInMenu", async (win, id: string, raw: unknown) => {
+    const path = z.string().max(8192).parse(raw);
+    const target = await localPath(id, path);
+    const file = (await stat(target)).isFile();
+    const apps = await externalApps.list();
+    const failed = (error: unknown) => send(win, { kind: "menu", data: { action: "failed", message: failureMessage(error) } });
+    const kinds = (["editor", "terminal"] as const).map((kind) => apps.filter((item) => item.kind === kind)).filter((group) => group.length);
+    showContextMenu(win, [
+      ...kinds.flatMap((group, index) => [
+        ...(index ? [{ type: "separator" as const }] : []),
+        ...group.map((item) => ({
+          label: say("Open in {app}").replace("{app}", item.name),
+          click: () => void worded(externalApps.open(item.id, target, file)).catch(failed),
+        })),
+      ]),
+      ...(kinds.length ? [{ type: "separator" as const }] : []),
+      {
+        label: say(
+          process.platform === "darwin"
+            ? "Reveal in Finder"
+            : process.platform === "win32"
+              ? "Show in Explorer"
+              : "Show in file manager",
+        ),
+        click: () => shell.showItemInFolder(target),
+      },
+    ]);
+  });
   handle("windowAction", (win, action: string) => {
     if (action === "new") {
       createWindow();
@@ -2038,21 +2096,7 @@ function installHandlers() {
     return browserData(id);
   });
   handle("reveal", async (_, id: string, path: string = "") => {
-    // A saved project can be revealed before it has been opened this session.
-    const view =
-      connections.get(id)?.view ?? data().recent.find((item) => item.id === id);
-    if (!view) throw new Error("Saved project was not found");
-    if (view.remote) throw new Error("This path belongs to a remote server");
-    const root = await realpath(view.workspace);
-    const target = await realpath(resolve(root, path));
-    if (target !== root && !target.startsWith(root + sep)) {
-      // A settings file the server cannot read may be the person's own, in
-      // their home folder: only one the server itself names is shown.
-      const info = await connections.get(id)?.client.info();
-      if (!info?.configErrors?.some((error) => error.path === path))
-        throw new Error("Path escapes workspace");
-    }
-    shell.showItemInFolder(target);
+    shell.showItemInFolder(await localPath(id, path));
   });
   handle("update", async (_, action: unknown) => {
     if (!updater) return updatesOff;

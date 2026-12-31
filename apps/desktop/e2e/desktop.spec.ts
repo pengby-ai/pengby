@@ -1880,6 +1880,7 @@ test("the project menu pins, renames, files under a section, reveals, archives c
     };
   });
   await options("Client app").click();
+  await item("Open in…").click();
   await item(/^(Reveal in Finder|Show in Explorer|Show in file manager)$/).click();
   await expect
     .poll(() => app.evaluate(() => (globalThis as { revealed?: string[] }).revealed))

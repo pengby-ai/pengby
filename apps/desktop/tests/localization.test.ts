@@ -279,6 +279,8 @@ test("keys translated through a variable are in the catalog", () => {
     "Question notifications", "Notify when input is needed while the app is in the background.",
     // The tools Settings → Permissions lists, and what each covers.
     ...permissionTools.flatMap((tool) => [tool.title, tool.detail]),
+    // Failures of modules that do not know the reader's language.
+    "That app is not on this computer any more.", "The app could not be started.",
     // Custom definition removal, from `assetCopy`.
     "Remove this custom agent from this project?", "Remove this custom agent from all projects?",
     "Remove this custom command from this project?", "Remove this custom command from all projects?",
