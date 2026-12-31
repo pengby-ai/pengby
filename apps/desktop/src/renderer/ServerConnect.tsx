@@ -3,11 +3,15 @@ import { createSignal, onMount, Show } from "solid-js";
 import { useApp } from "./state";
 import { Button, dismissOnBackdrop } from "./ui";
 import { cancelled } from "./error-text";
+import { Segmented } from "./Segmented";
+import { SshForm } from "./SshForm";
 import "./server-connect.css";
 
-const [opened, setOpened] = createSignal(false);
-export function openServerConnection() {
-  setOpened(true);
+type Way = "ssh" | "url";
+const [opened, setOpened] = createSignal<Way | false>(false);
+/** Opens the dialog on one of its two ways to reach a server. */
+export function openServerConnection(way: Way = "url") {
+  setOpened(way);
 }
 export function ServerConnect() {
   return (
@@ -16,9 +20,49 @@ export function ServerConnect() {
     </Show>
   );
 }
+/** A server is reached over SSH, or at an address it already listens on. */
 function ConnectionForm() {
-  const app = useApp();
+  const [way, setWay] = createSignal<Way>(opened() || "url");
   let dialog!: HTMLDialogElement;
+  const close = () => {
+    if (!dialog.isConnected || !dialog.open) return;
+    dialog.close();
+    setOpened(false);
+  };
+  onMount(() => dialog.showModal());
+  return (
+    <dialog
+      ref={dialog}
+      class="dialog server-connect"
+      aria-label={t("Connect to server")}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      {...dismissOnBackdrop(close)}
+    >
+      <header>
+        <h2>{t("Connect to server")}</h2>
+        <Button icon="close" label={t("Close dialog")} onClick={close} />
+      </header>
+      <Segmented
+        label={t("How to connect")}
+        value={way()}
+        options={[
+          { value: "ssh", label: "SSH" },
+          { value: "url", label: t("Web address") },
+        ]}
+        onChange={setWay}
+      />
+      <Show when={way() === "ssh"} fallback={<AddressForm close={close} />}>
+        <SshForm close={close} />
+      </Show>
+    </dialog>
+  );
+}
+/** A server at an address, with a username and password if it wants them. */
+function AddressForm(props: { close: () => void }) {
+  const app = useApp();
   const [url, setUrl] = createSignal("");
   const [name, setName] = createSignal("");
   const [username, setUsername] = createSignal("");
@@ -27,12 +71,6 @@ function ConnectionForm() {
   const [visible, setVisible] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
-  const close = () => {
-    if (!dialog.isConnected || !dialog.open) return;
-    dialog.close();
-    setOpened(false);
-  };
-  onMount(() => dialog.showModal());
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (busy()) return;
@@ -67,7 +105,7 @@ function ConnectionForm() {
       );
       if (connected) {
         setBusy(false);
-        close();
+        props.close();
       } else
         setError(t("The connection was cancelled. Try again when you’re ready."));
     } catch (failure) {
@@ -100,25 +138,7 @@ function ConnectionForm() {
     }
   };
   return (
-    <dialog
-      ref={dialog}
-      class="dialog server-connect"
-      aria-label={t("Connect to server")}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      {...dismissOnBackdrop(close)}
-    >
       <form onSubmit={submit} aria-busy={busy()}>
-        <header>
-          <h2>{t("Connect to server")}</h2>
-          <Button
-            icon="close"
-            label={t("Close dialog")}
-            onClick={close}
-          />
-        </header>
         <p class="muted">
           {t("Access your projects and chats on another Pengby server.")}
         </p>
@@ -194,7 +214,7 @@ function ConnectionForm() {
           </p>
         </Show>
         <footer>
-          <button type="button" onClick={close}>
+          <button type="button" onClick={props.close}>
             {t("Cancel")}
           </button>
           <button
@@ -206,6 +226,5 @@ function ConnectionForm() {
           </button>
         </footer>
       </form>
-    </dialog>
   );
 }

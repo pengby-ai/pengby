@@ -1,4 +1,5 @@
 import { setting, settingPair } from "../environment";
+import { spawn } from "node:child_process";
 import { accountRequest, accountLogin, cancelAccountLogin, connectCloud, closeCloudConnections, billingState, startBillingWatch, stopBillingWatch } from "./account";
 import { createReviewStorage, type ReviewRequest } from "../review-drafts";
 import { browserLinkDestination } from "../browser-settings";
@@ -50,6 +51,8 @@ import { onceMoreForUnknownSender } from "./unknown-sender";
 import { alreadyCompacting, cutOnTheWay, DID_NOT_COME_BACK, withDeadline } from "./api-deadlines";
 import { browseRemote, openRemote, remoteLocationId, responseFailure } from "./remote-projects";
 import { connectHost, createRelay, hostBrowse, hostCatalog, hostServerId } from "./remote-hosts";
+import { createSshTunnels, readSshHosts } from "./ssh";
+import { sshLocationId, sshServerId, sshTarget } from "../ssh";
 import { withThreadKinds } from "../thread-kinds";
 import {
   app,
@@ -102,6 +105,7 @@ import {
   invoke,
   command,
   commands,
+  environment,
   executable,
   stopCommand,
   onUpgradePending,
@@ -751,6 +755,58 @@ function saveHostServer(host: string, label?: string) {
     if (label) saved.label = label;
   } else data().servers.push({ id, label: label || say("Remote"), host });
 }
+/** The computers reached over SSH. Each tunnel stays while Desktop runs, or
+ * until it is disconnected: closing its server's window keeps its chats'
+ * alerts coming. */
+const tunnels = createSshTunnels({
+  start: async (args) =>
+    spawn(await executable(), args, { env: environment(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true }),
+  changed: (states) => broadcast({ kind: "ssh", data: states }),
+  back: (target) => void reattachSsh(target),
+});
+app.on("will-quit", () => tunnels.closeAll());
+/** The projects of a computer whose connection was made again get clients of
+ * their own again: the server there may have started anew, with another
+ * token. Windows showing one read it again at once. */
+async function reattachSsh(target: string) {
+  for (const { view } of [...connections.values()]) {
+    if (view.ssh !== target) continue;
+    try {
+      await connectSsh(target, view.remoteWorkspace, view);
+      const watch = notificationWatches.get(view.id);
+      if (watch) watchNotifications(view.id, watch.owner);
+    } catch {
+      // The window's own reconnect says what is wrong, if it still is.
+    }
+    broadcast({ kind: "connection", connection: view.id, data: "back" });
+  }
+}
+/** Closes a computer's tunnel with everything that used it. */
+function closeSsh(target: string) {
+  for (const [id, item] of [...connections]) {
+    if (item.view.ssh !== target) continue;
+    forgetNotifications(id);
+    closeSubscriptions(id);
+    browserHost.disconnect(id);
+    item.client.close();
+    connections.delete(id);
+  }
+  tunnels.close(target);
+}
+/** Opens a project of a computer over its tunnel, made first if need be.
+ * `known` is the project as it was, whose name and checkout it keeps. */
+async function connectSsh(
+  target: string,
+  remoteWorkspace: string | undefined,
+  known?: Pick<Recent, "project" | "checkout">,
+) {
+  const server = data().servers.find((item) => item.id === sshServerId(target));
+  const { url, token } = await tunnels.open(target, { folder: server?.folder });
+  const view = await establish("", url, token, true, false, undefined, false, remoteWorkspace, target);
+  if (known?.project) view.project = known.project;
+  if (known?.checkout) view.checkout = known.checkout;
+  return view;
+}
 let projectCatalog: Promise<Recent[]> | undefined;
 /** How long an opening waits for the project catalog (see `waitBriefly`). */
 const CATALOG_WAIT_MS = 2000;
@@ -1026,7 +1082,7 @@ function installHandlers() {
       const id = z.string().parse(rawServer);
       const path = z.string().max(16384).optional().parse(rawPath);
       const server = data().servers.find((item) => item.id === id);
-      if (!server?.url && !server?.host) throw new Error("Saved remote server was not found");
+      if (!server?.url && !server?.host && !server?.ssh) throw new Error("Saved remote server was not found");
       const options = z
         .object({
           prefix: z.string().max(4096).optional(),
@@ -1040,7 +1096,11 @@ function installHandlers() {
       return {
         listing: server.host
           ? await hostBrowse(relay, server.host, say, { ...options, ...(path ? { path } : {}) })
-          : await browseRemote(server.url!, serverAuth(id), path, options),
+          : server.ssh
+            ? await tunnels
+                .open(server.ssh, { folder: server.folder })
+                .then(({ url, token }) => browseRemote(url, token, path, options))
+            : await browseRemote(server.url!, serverAuth(id), path, options),
       };
     },
   );
@@ -1209,6 +1269,8 @@ function installHandlers() {
         cloudWorkspace: z.string().uuid().optional(),
         remoteHost: z.string().uuid().optional(),
         remoteWorkspace: z.string().min(1).max(200).optional(),
+        ssh: z.string().max(300).optional(),
+        install: z.boolean().optional(),
         url: z.string().optional(),
         token: z.string().optional(),
         username: z.string().max(1024).optional(),
@@ -1237,6 +1299,7 @@ function installHandlers() {
         input.url ||
         input.recent ||
         input.cloudWorkspace ||
+        input.ssh ||
         input.remoteHost)
     )
       throw new Error("A link can only open a folder on this computer");
@@ -1309,6 +1372,69 @@ function installHandlers() {
         watch: () => watchNotifications(view.id, win.id),
       });
       return kept ? view : null;
+    }
+
+    const ssh = input.ssh ?? recent?.ssh;
+    if (ssh) {
+      const target = sshTarget(ssh);
+      if (!target) throw new Error(say("Enter a host from your SSH config, or user@host."));
+      const serverId = sshServerId(target);
+      const saved = data().servers.find((item) => item.id === serverId);
+      const folder = input.workspace?.trim() || undefined;
+      const endpoint = await tunnels.open(target, {
+        folder: saved ? saved.folder : folder,
+        install: input.install,
+      });
+      let remoteWorkspace = recent?.remoteWorkspace;
+      let known = recent;
+      // A folder other than the one its server was opened for is one more
+      // project of that server. Where it is, the other computer says.
+      if (saved && folder && !recent) {
+        const { path } = await browseRemote(endpoint.url, endpoint.token, /^[/~]/.test(folder) ? folder : "~/" + folder, { limit: 1 });
+        known = data().recent.find((item) => item.ssh === target && item.workspace === path);
+        remoteWorkspace = known
+          ? known.remoteWorkspace
+          : path === endpoint.workspace
+            ? undefined
+            : (await openRemote(endpoint.url, endpoint.token, path)).id;
+      }
+      return projectTransaction(sshLocationId(target, remoteWorkspace), async () => {
+        const view = await connectSsh(target, remoteWorkspace, known).catch((error) => {
+          // Not a server of the list yet: nothing is left open for it.
+          if (!data().servers.some((item) => item.id === serverId)) closeSsh(target);
+          throw error;
+        });
+        const kept = await rememberConnected({
+          recent: () => data().recent,
+          saved: {
+            id: view.id,
+            label: view.label,
+            workspace: view.workspace,
+            remote: true,
+            ssh: target,
+            remoteWorkspace,
+            trust: false,
+            ...(view.project ? { project: view.project } : {}),
+            ...(view.checkout ? { checkout: view.checkout } : {}),
+          },
+          requested: input.recent,
+          save: async (next) => {
+            const server = data().servers.find((item) => item.id === serverId);
+            if (!server)
+              data().servers.push({
+                id: serverId,
+                ssh: target,
+                label: input.label?.trim() || target,
+                ...(folder ? { folder } : {}),
+              });
+            else if (input.label?.trim()) server.label = input.label.trim();
+            data().recent = next;
+            await persist();
+          },
+          watch: () => watchNotifications(view.id, win.id),
+        });
+        return kept ? view : null;
+      });
     }
 
     let workspace = input.chatHome
@@ -1577,12 +1703,19 @@ function installHandlers() {
           (item) => serverKey(item) !== input.id,
         );
         delete data().credentials[input.id];
+        if (server.ssh) {
+          closeSsh(server.ssh);
+          tunnels.forget(server.ssh);
+        }
       }
       await persist();
       broadcast({ kind: "projects", data: data().recent });
       return data().servers;
     });
   });
+  handle("sshHosts", async () => readSshHosts((await invoke(homedir(), false, ["ssh", "--hosts", "--json"])).value));
+  handle("sshStates", () => tunnels.states());
+  handle("sshDisconnect", (_, raw: unknown) => closeSsh(z.string().max(300).parse(raw)));
   handle("api", async (_, raw) => {
     const input = request.parse(raw);
     if (!apis.has(input.method)) throw new Error("Unsupported API operation");

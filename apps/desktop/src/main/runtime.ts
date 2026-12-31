@@ -1,6 +1,7 @@
 import { isPengbyServer } from "./daemon-record";
 import { setting } from "../environment";
 import { remoteLocationId } from "./remote-projects";
+import { sshLocationId } from "../ssh";
 import { app } from "electron";
 import { spawn, type ChildProcess } from "node:child_process";
 import { access, realpath } from "node:fs/promises";
@@ -237,6 +238,9 @@ export async function establish(
   label?: string,
   upgradePending = false,
   remoteWorkspace?: string,
+  /** The computer `url`'s port of this one leads to over SSH: the project is
+   * that computer's, whichever port it is today. */
+  ssh?: string,
 ) {
   const parsed = new URL(url);
   if (
@@ -254,7 +258,9 @@ export async function establish(
     throw new Error(
       "Remote servers require HTTPS. For HTTP servers, connect through a local SSH tunnel.",
     );
-  const id = remote
+  const id = ssh
+    ? sshLocationId(ssh, remoteWorkspace)
+    : remote
     ? remoteLocationId(url, remoteWorkspace)
     : "local:" + workspace;
   const endpoint =
@@ -279,7 +285,7 @@ export async function establish(
     throw new Error("Incompatible Pengby server");
   const view: Connection = {
     id,
-    ...(remote ? { url: parsed.origin } : {}),
+    ...(ssh ? { ssh } : remote ? { url: parsed.origin } : {}),
     label:
       label ||
       (remote ? String(info.workspace) : workspace).split(/[\\/]/).pop() ||

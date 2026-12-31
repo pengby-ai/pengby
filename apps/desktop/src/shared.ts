@@ -20,6 +20,9 @@ export interface ProjectLocation {
   /** Another of your computers, opened through Pengby Cloud's relay: its
    * Cloud host id. `remoteWorkspace` names the folder there. */
   remoteHost?: string;
+  /** A computer reached over SSH, as it is named to `ssh`. `remoteWorkspace`
+   * names the folder there, unless it is the one its server was opened for. */
+  ssh?: string;
   project?: { id: string; name: string; root: string; git: boolean };
   /** The chat home: the one folder on this computer that holds the chats
    * started without a project ("This computer"), each in a folder of its
@@ -300,6 +303,10 @@ export interface SavedServer {
   cloud?: boolean;
   /** Another of your computers, opened through Pengby Cloud: its host id. */
   host?: string;
+  /** A computer reached over SSH, as it is named to `ssh`. */
+  ssh?: string;
+  /** The folder its server is opened for; the home folder there without one. */
+  folder?: string;
 }
 /** One of your other computers, as the account lists it (`pengby remote enable`). */
 export interface Computer {
@@ -368,6 +375,7 @@ export interface DesktopEvent {
     | "reply-comment"
     | "unread"
     | "now"
+    | "ssh"
     | "window";
   connection?: string;
   id?: string;
@@ -501,6 +509,10 @@ export interface Bridge {
      * from its catalog or `workspace`, a folder to open there. */
     remoteHost?: string;
     remoteWorkspace?: string;
+    /** A computer reached over SSH, with `workspace`, a folder there, and
+     * `install` to put Pengby on it first when it has none. */
+    ssh?: string;
+    install?: boolean;
     workspace?: string;
     url?: string;
     token?: string;
@@ -528,6 +540,12 @@ export interface Bridge {
     action: "rename" | "remove" | "host" | "shown";
     label?: string;
   }): Promise<SavedServer[]>;
+  /** The computers ~/.ssh/config names. */
+  sshHosts(): Promise<import("./ssh").SshHost[]>;
+  /** How each SSH connection goes; changes arrive as `ssh` events. */
+  sshStates(): Promise<import("./ssh").SshStatus[]>;
+  /** Closes the tunnel of a saved server, or gives up one being opened. */
+  sshDisconnect(target: string): Promise<void>;
   projects(): Promise<Recent[]>;
   api<T = unknown>(
     connection: string,

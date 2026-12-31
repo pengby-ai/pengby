@@ -5,6 +5,7 @@ import { Notifications } from "./Notifications";
 import { formatNumber, t } from "./i18n";
 import { COMPUTER_USE_CAPABILITY, barWords, pausedChatIn } from "./computer-use";
 import { ServerConnect, openServerConnection } from "./ServerConnect";
+import { sshLabel, sshStatus } from "./ssh-state";
 import { RemoteProjectPicker } from "./RemoteProjectPicker";
 import { ConnectProvider } from "./ConnectProvider";
 import { RemoteControlDialog } from "./RemoteControlDialog";
@@ -164,8 +165,8 @@ const Settings = lazy(() =>
 );
 /** This computer, a remote server, Pengby Cloud or another of your
  * computers, each with its own picture. */
-const serverIcon = (server: { url?: string; cloud?: boolean; host?: string }): IconName =>
-  server.cloud ? "cloud" : server.url ? "server" : server.host ? "host" : "computer";
+const serverIcon = (server: { url?: string; ssh?: string; cloud?: boolean; host?: string }): IconName =>
+  server.cloud ? "cloud" : server.url || server.ssh ? "server" : server.host ? "host" : "computer";
 export function App() {
   const app = useApp();
   const { state, set } = app;
@@ -221,7 +222,9 @@ export function App() {
       .map((server) => ({
         id: server.id,
         label: t(server.label),
-        detail: server.url ?? t(server.cloud ? "Cloud workspaces" : "Local projects"),
+        detail: server.ssh
+          ? "SSH · " + sshLabel(sshStatus(server.ssh))
+          : (server.url ?? t(server.cloud ? "Cloud workspaces" : "Local projects")),
         icon: serverIcon(server),
         away: false,
         numbered: true,
@@ -946,7 +949,7 @@ export function App() {
       },
     ),
   );
-  const remote = openServerConnection;
+  const remote = () => openServerConnection();
   app.registerSearch("application", () => {
     const connected = !!state.connection && !state.openingProject;
     const current = selected();

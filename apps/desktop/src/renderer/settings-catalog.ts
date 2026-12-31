@@ -97,6 +97,7 @@ export const settingsControls = [
   ["general", "Menu bar icon", "tray status bar popover quick approve allow deny background"],
   ["general", "Stay awake while chats work", "sleep power battery keep awake caffeinate suspend"],
   ["profiles", "Restore configuration", "restore import archive preview rollback"],
+  ["servers", "Add SSH server", "ssh config host tunnel key remote computer user connect"],
   ["servers", "Add remote server", "connect URL authentication password token host"],
   ["servers", "Your computers", "other computers remote hosts machines mac pc laptop cloud relay remote enable"],
   ["hooks", "Create hook", "add event command matcher timeout shell async"],

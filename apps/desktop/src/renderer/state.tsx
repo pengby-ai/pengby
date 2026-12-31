@@ -1734,7 +1734,7 @@ function createApp(saved?: Preferences) {
   async function openProject(newChat = false) {
     stopOpening();
     const server = currentServer();
-    if (server.url || server.host) {
+    if (server.url || server.host || server.ssh) {
       set("remoteProjectRequest", { server, newChat });
       return false;
     }

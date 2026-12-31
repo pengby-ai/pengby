@@ -155,7 +155,9 @@ export function RemoteProjectPicker(props: {
             !(await app.connect(
               props.server.host
                 ? { remoteHost: props.server.host, workspace: path().trim() }
-                : { url: props.server.url, workspace: path().trim() },
+                : props.server.ssh
+                  ? { ssh: props.server.ssh, workspace: path().trim() }
+                  : { url: props.server.url, workspace: path().trim() },
               props.newChat,
               true,
             ))

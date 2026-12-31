@@ -127,7 +127,7 @@ export function ProjectHome() {
                     ? t("Start or open a workspace from your Pengby account.")
                     : host()
                       ? t("Prompts, tools and terminals run on {computer}.", { computer: computer() })
-                      : app.currentServer().url
+                      : app.currentServer().url || app.currentServer().ssh
                         ? t("Choose the folder where Pengby should work on this server.")
                         : t("Choose the folder where Pengby should work.")}
                 </p>

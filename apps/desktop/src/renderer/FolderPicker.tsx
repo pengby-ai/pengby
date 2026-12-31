@@ -404,7 +404,7 @@ function NewChatFolder() {
                 <Icon name="folder-open" size="lg" />
                 {local()
                   ? t("Open folder…")
-                  : app.currentServer().url
+                  : app.currentServer().url || app.currentServer().ssh
                     ? t("Open project")
                     : t("New project")}
               </button>
