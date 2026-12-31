@@ -28636,6 +28636,66 @@ async fn a_computer_use_card_names_the_action_and_stays_in_this_chat() {
     );
 }
 
+/// A mobile approval says what would happen and on which device, and the rows
+/// of the mobile tools say what each step did.
+#[tokio::test]
+async fn a_mobile_step_and_its_card_name_the_action_and_the_device() {
+    let thread = fixture_thread();
+    let call = |sequence, name: &str, arguments| {
+        message_item(
+            sequence,
+            &thread,
+            ItemData::ToolCall {
+                call_id: format!("c{sequence}"),
+                name: name.into(),
+                arguments,
+                provider_metadata: serde_json::Value::Null,
+            },
+        )
+    };
+    let items = vec![
+        call(
+            1,
+            "mobile_logs",
+            serde_json::json!({"app": "com.example.shop"}),
+        ),
+        call(
+            2,
+            "mobile_action",
+            serde_json::json!({"action": "swipe", "x": 10, "y": 900.4, "to_x": 10, "to_y": 200}),
+        ),
+    ];
+    let mut app = App::new(thread.clone(), vec![thread.clone()], items, vec![], vec![]);
+    let text = frame_text(&app, (130, 40));
+    assert!(text.contains("mobile_logs com.example.shop"), "{text}");
+    assert!(text.contains("swipe 10, 900 → 10, 200"), "{text}");
+    app.reduce(
+        fixture_event(
+            "permission.requested",
+            thread.id,
+            thread.id,
+            serde_json::json!({
+                "permissionId": "p1",
+                "permission": "mobile_action",
+                "operation": "mobile_action:tap:pixel-9",
+                "patterns": ["tap:pixel-9"],
+                "alwaysPatterns": ["mobile_action:tap:pixel-9"],
+                "detail": {
+                    "action": "tap", "x": 120, "y": 300,
+                    "__mobile": {"summary": "tap 120, 300 · pixel-9", "pattern": "tap:pixel-9"},
+                },
+            }),
+        ),
+        &offline_client(),
+    )
+    .await
+    .unwrap();
+    let text = frame_text(&app, (130, 40));
+    assert!(text.contains("Use a mobile device"), "{text}");
+    assert!(text.contains("tap 120, 300 · pixel-9"), "{text}");
+    assert!(!text.contains("__mobile"), "{text}");
+}
+
 /// An action in an ordinary app can also allow that app in every chat, on
 /// its own key; the card says the action in the person's language from the
 /// request's parts.

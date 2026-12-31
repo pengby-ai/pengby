@@ -29,6 +29,7 @@ New to the code? Read the [README](../README.md) quick start and the [reference]
 - [Desktop notifications](DESKTOP-NOTIFICATIONS.md): notifications that open the chat that finished or needs an answer.
 - [Other coding agents as engines](ENGINES.md): chats on Claude Code, Codex, Antigravity and any ACP agent, which of them are on by themselves, handing them work, agents that name an engine, moving a chat between engines, and the tools Pengby gives them.
 - [Local models](LOCAL-MODELS.md): downloading open models and running them on your own computers with Pengby Model Runner, from every client.
+- [Mobile simulators and phones](MOBILE.md): agents starting iOS Simulators and Android emulators, installing and operating apps, screenshots and logs, approvals and permission rules.
 - [Extensions](EXTENSIONS.md): TypeScript and JavaScript extensions that add tools and hooks, trust and installation.
 - [Sign in to Pengby](PENGBY-ACCOUNT.md): the Pengby account in the CLI, TUI and Desktop, Cloud models, agents and workspaces, billing commands, development sign-in.
 - [Steer and Queue](INPUT-QUEUE.md): correcting work in progress versus queuing the next task, in both apps and the API.

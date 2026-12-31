@@ -1760,6 +1760,7 @@
   "Access outside the project": "프로젝트 외부 접근",
   "Use the browser": "브라우저 사용",
   "Allow site access": "사이트 접근 허용",
+  "Use a mobile device": "모바일 기기 사용",
   "Allow browser and file access": "브라우저 및 파일 접근 허용",
   "Fetch a URL": "URL 가져오기",
   "Switch the active agent": "활성 에이전트 전환",

@@ -86,6 +86,7 @@ fn headline(pending: &PendingPermissionInfo) -> &str {
         "agent_switch" => "Switch the active agent",
         "doom_loop" => "Keep repeating the same action",
         "delegate_harness" => "Hand work to an external engine",
+        "mobile_action" => "Use a mobile device",
         // A malformed request must still produce a card that reads as a
         // question rather than a bare warning glyph.
         "" => "Permission needed",
@@ -324,6 +325,12 @@ fn subject(pending: &PendingPermissionInfo, language: Language, show: Show) -> O
             }
             return Some(text);
         }
+    }
+    // What it does, and the device the server resolved it to.
+    if category(pending) == "mobile_action"
+        && let Some(summary) = pending.detail["__mobile"]["summary"].as_str()
+    {
+        return Some(show(summary));
     }
     if category(pending) == "delegate_harness"
         && let Some(work) = delegated_work(&pending.detail, show)

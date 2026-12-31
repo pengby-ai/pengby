@@ -119,6 +119,9 @@ fn primary_argument(
             .iter()
             .find_map(|key| text(key));
     }
+    if let Some(step) = bare_tool(name).strip_prefix("mobile_") {
+        return mobile_argument(step, arguments);
+    }
     if (same_tool(name, "grep") || same_tool(name, "glob"))
         && let Some(pattern) = text("pattern")
     {
@@ -145,6 +148,45 @@ fn primary_argument(
     ]
     .iter()
     .find_map(|key| text(key))
+}
+
+/// What a mobile step (the name after `mobile_`) does and on what: `launch
+/// com.example.app`, `tap 120, 300`, or for a look the app or the device.
+fn mobile_argument(step: &str, arguments: &serde_json::Value) -> Option<String> {
+    let text = |key: &str| {
+        arguments
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(crate::escapes::spelled_out)
+    };
+    if step != "action" {
+        return ["app", "contains", "device", "platform"]
+            .iter()
+            .find_map(|key| text(key));
+    }
+    let point = |x: &str, y: &str| {
+        let pixel = |key: &str| arguments.get(key).and_then(serde_json::Value::as_f64);
+        Some(format!("{:.0}, {:.0}", pixel(x)?, pixel(y)?))
+    };
+    let action = text("action")?;
+    let target = match action.as_str() {
+        "tap" => point("x", "y"),
+        "swipe" => point("x", "y")
+            .zip(point("to_x", "to_y"))
+            .map(|(from, to)| format!("{from} → {to}")),
+        "install" => text("path"),
+        "launch" | "terminate" => text("app"),
+        "open_url" => text("url"),
+        "type" => text("text"),
+        "key" => text("key"),
+        _ => text("device"),
+    };
+    Some(match target {
+        Some(target) => format!("{action} {target}"),
+        None => action,
+    })
 }
 
 /// What a browser step (`action`, the name after `browser_`) acts on, as a

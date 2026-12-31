@@ -6,6 +6,7 @@ members = [
     "crates/haarness-protocol",
     "crates/haarness-core",
     "crates/haarness-computer",
+    "crates/haarness-mobile-sim",
     "crates/haarness-store",
     "crates/haarness-insights",
     "crates/haarness-profiles",

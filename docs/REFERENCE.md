@@ -38,6 +38,10 @@ publishing, platform validation and rollback.
   the reviewer answers, except for terminals and apps set to ask every time), the agent works behind
   your window, a bar on the screen offers Pause and Stop, and a paused chat offers Resume too.
 
+- [Mobile simulators and phones](MOBILE.md): agents start iOS Simulators and Android emulators,
+  install and open apps, and read their screens and logs with the `mobile_*` tools. Offered where
+  Xcode or the Android SDK is installed; each change to a device asks first.
+
 - [Pengby Router integration](ROUTER.md): connect a self-hosted router by
   address in Desktop, TUI, or CLI. Access keys are optional, models refresh
   automatically, and multiple named connections are supported.

@@ -496,6 +496,7 @@ const THREAD_READ: &str = "pengby_thread_read";
 fn bridged(name: &str) -> bool {
     name.starts_with("browser_")
         || name.starts_with("mac_")
+        || name.starts_with("mobile_")
         || name == "preview"
         || name.starts_with("preview_")
 }

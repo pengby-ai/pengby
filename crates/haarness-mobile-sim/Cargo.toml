@@ -1,0 +1,29 @@
+[package]
+name = "haarness-mobile-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Mobile tools for Pengby agents: iOS Simulators through simctl, Android emulators and devices through adb"
+
+[dependencies]
+async-trait.workspace = true
+futures.workspace = true
+haarness-core = { path = "../haarness-core" }
+haarness-protocol = { path = "../haarness-protocol" }
+image.workspace = true
+parking_lot.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+haarness-server = { path = "../haarness-server" }
+haarness-store = { path = "../haarness-store" }
+
+[lints]
+workspace = true

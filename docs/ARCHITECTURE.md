@@ -25,6 +25,7 @@ How the Pengby code is put together: the crates and apps in this repository, the
 | `crates/haarness-profiles` | Portable configuration archives |
 | `crates/haarness-language` | Formatter and LSP processes |
 | `crates/haarness-computer` | Computer use on macOS: the embedded native helper, its settings, the screen lease and the `mac_*` tools |
+| `crates/haarness-mobile-sim` | The `mobile_*` tools: iOS Simulators, Android emulators and phones through `simctl`, `adb` and `emulator`, see [MOBILE.md](MOBILE.md) |
 | `crates/haarness-pty` | Server-owned terminal sessions |
 | `crates/haarness-ripgrep` | The embedded, checksummed ripgrep |
 | `apps/desktop` | Pengby Desktop (Electron and SolidJS), see [DESKTOP.md](DESKTOP.md) |

@@ -8804,7 +8804,7 @@ fn permission_arguments(pending: &haarness_protocol::PendingPermissionInfo) -> V
         return Vec::new();
     };
     let mut lines = Vec::new();
-    // The server's own preparation (`__browser`, `__mac`) is plumbing.
+    // The server's own preparation (`__browser`, `__mac`, `__mobile`) is plumbing.
     for (key, value) in arguments.iter().filter(|(key, _)| !key.starts_with("__")) {
         let text = match value {
             serde_json::Value::String(text) => shown(text),
@@ -8845,6 +8845,13 @@ fn describe_permission(pending: &haarness_protocol::PendingPermissionInfo) -> St
                     })
                 },
             );
+    }
+    // A mobile action, with the device it resolved to ("launch com.example.app
+    // · Pixel 9").
+    if pending.permission == "mobile_action"
+        && let Some(summary) = pending.detail["__mobile"]["summary"].as_str()
+    {
+        return format!("use a mobile device ({summary})");
     }
     if pending.explicit {
         let phrases: Vec<String> = chrome_requests(pending)
@@ -10210,6 +10217,7 @@ impl HotReloadController {
             .with_management(self.management.clone())
             .with_language(self.language.clone())
             .with_tools(computer_use(&self.paths).tools())
+            .with_tools(mobile_tools(&sources.runtime_config))
             .with_tools(engine_tools(
                 self.engines.as_ref(),
                 &self.store,
@@ -11156,6 +11164,7 @@ async fn application_at(
         .with_management(management.clone())
         .with_language(language.clone())
         .with_tools(computer.tools())
+        .with_tools(mobile_tools(&runtime_config))
         .with_tools(engine_tools(engines.as_ref(), &store, workspace))
         .with_claude_instructions(claude_compat(&file_config).project.instructions()),
     );
@@ -15138,6 +15147,16 @@ fn computer_use(paths: &Paths) -> Arc<haarness_computer::Computer> {
             .filter(|path| path.is_absolute()),
         console: None,
     })
+}
+
+/// The mobile simulator tools, listed where this computer has Xcode's `simctl`
+/// or the Android SDK's `adb`, and everywhere for a project whose configuration
+/// switches one of them on by name.
+fn mobile_tools(config: &haarness_core::RuntimeConfig) -> Vec<Arc<dyn haarness_core::Tool>> {
+    let named = haarness_mobile_sim::TOOLS
+        .iter()
+        .any(|name| config.tool_availability.get(*name) == Some(&true));
+    haarness_mobile_sim::MobileSim::new(named).tools()
 }
 
 #[derive(Clone)]
@@ -22236,6 +22255,33 @@ request_timeout = 0
         assert_eq!(super::permission_arguments(&pending), vec!["  ref: e1"]);
         pending.detail = serde_json::json!({});
         assert_eq!(describe_permission(&pending), "use this Mac");
+    }
+
+    #[test]
+    fn a_mobile_approval_names_the_action_and_the_device() {
+        let pending: haarness_protocol::PendingPermissionInfo =
+            serde_json::from_value(serde_json::json!({
+                "permissionId": "p1",
+                "operation": "mobile_action:launch:pixel-9:com.example.shop",
+                "permission": "mobile_action",
+                "detail": {
+                    "action": "launch",
+                    "app": "com.example.shop",
+                    "__mobile": {"summary": "launch com.example.shop · pixel-9"},
+                },
+                "patterns": ["launch:pixel-9:com.example.shop"],
+                "threadId": haarness_protocol::ThreadId::new(),
+                "createdAt": "2026-12-31T00:00:00Z",
+            }))
+            .unwrap();
+        assert_eq!(
+            describe_permission(&pending),
+            "use a mobile device (launch com.example.shop · pixel-9)"
+        );
+        assert_eq!(
+            super::permission_arguments(&pending),
+            vec!["  action: launch", "  app: com.example.shop"]
+        );
     }
 
     #[test]

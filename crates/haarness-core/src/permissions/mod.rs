@@ -708,6 +708,9 @@ impl PermissionEngine {
             // Acting on this Mac's screen asks a person (the computer tools'
             // approvals are explicit, so no allow rule answers them anyway).
             rule("computer:*", PermissionDecision::Ask),
+            // Starting a simulator, or using an app on one or on a connected
+            // phone, reaches past the project. Looking at one does not ask.
+            rule("mobile_action:*", PermissionDecision::Ask),
         ];
         rules.extend(
             SECRET_READ_RULES
@@ -1941,6 +1944,7 @@ pub fn plan_ceiling() -> Vec<PermissionRule> {
         rule("computer:each:*", PermissionDecision::Deny),
         rule("computer:launch:*", PermissionDecision::Deny),
         rule("computer:screen:*", PermissionDecision::Deny),
+        rule("mobile_action:*", PermissionDecision::Deny),
         rule("write:*", PermissionDecision::Deny),
         rule("edit:*", PermissionDecision::Deny),
         rule("apply_patch:*", PermissionDecision::Deny),
@@ -2322,6 +2326,17 @@ mod tests {
             engine.evaluate("media_generate:image:generate"),
             PermissionDecision::Ask
         );
+        assert_eq!(
+            engine.evaluate("mobile_action:tap:pixel-9"),
+            PermissionDecision::Ask
+        );
+        for look in [
+            "mobile_devices:*",
+            "mobile_screenshot:pixel-9",
+            "mobile_logs:pixel-9",
+        ] {
+            assert_eq!(engine.evaluate(look), PermissionDecision::Allow, "{look}");
+        }
     }
 
     #[test]
@@ -2659,6 +2674,7 @@ mod tests {
         let mut plan = PermissionEngine::plan_defaults();
         plan.add_rule(rule("task:*", PermissionDecision::Deny));
         assert!(plan.hides_tool("media_generate"));
+        assert!(plan.hides_tool("mobile_action") && !plan.hides_tool("mobile_screenshot"));
         assert!(plan.hides_tool("task"));
         assert_eq!(plan.inherited_tool_denial("media_generate"), None);
     }
