@@ -17,6 +17,10 @@
   align-items: center;
   gap: var(--s3);
 }
+/* The glyph, not its button, ends where the ticks and Done do. */
+.reasoning-heading > .icon-button {
+  margin-inline-end: calc(var(--s1) * -1);
+}
 .reasoning-heading > .icon {
   color: var(--primary);
   flex: none;

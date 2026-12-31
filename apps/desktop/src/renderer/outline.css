@@ -152,12 +152,12 @@
 }
 .with-outline .transcript,
 .with-outline .composer-area {
-  padding-inline: max(var(--outline-clear), calc((100% - var(--measure)) / 2));
+  --column-inset: max(var(--outline-clear), calc((100% - var(--measure)) / 2));
 }
 @media (max-width: 1100px) {
   .with-outline .transcript,
   .with-outline .composer-area {
-    padding-inline: var(--outline-clear);
+    --column-inset: var(--outline-clear);
   }
 }
 /* A narrow conversation has no room beside its text for the stack. */
@@ -167,6 +167,6 @@
   }
   .with-outline .transcript,
   .with-outline .composer-area {
-    padding-inline: var(--s4);
+    --column-inset: var(--s4);
   }
 }

@@ -43,7 +43,8 @@
   gap: var(--s1);
   height: 36px;
   flex: none;
-  padding-inline: var(--s2) var(--s1);
+  /* Its 24px button ends in the column of the title bar's 28px ones. */
+  padding-inline: var(--s2) calc(var(--bar-end) + (var(--icon-button) - 24px) / 2);
   border-bottom: 1px solid var(--hairline);
   min-width: 0;
 }
@@ -323,6 +324,10 @@
 
 /* -- its box: one slim field, the send key turning into Stop -------------- */
 .side-chat-composer {
+  /* What a line of the field has over a button, half above it and half below:
+     the buttons sit on the last line, as far from the box's end as from its
+     bottom. */
+  --button-rest: calc((var(--font-size) * var(--lh-read) + 2 * var(--s1) - var(--icon-button)) / 2);
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -330,7 +335,7 @@
   gap: var(--s1);
   margin: 0 var(--s3) var(--s3);
   padding-block: var(--s1);
-  padding-inline: var(--s4) var(--s1);
+  padding-inline: var(--s4) calc(var(--s1) + var(--button-rest));
   border: 1px solid var(--hairline);
   border-radius: var(--r-xl);
   background: var(--raised);
@@ -350,7 +355,8 @@
 .side-chat-images {
   flex: 0 0 100%;
   /* Clear of the box's rounded corner. */
-  padding: var(--s1) var(--s3) 0 0;
+  padding-block: var(--s1) 0;
+  padding-inline: 0 var(--s3);
 }
 .side-chat-images .attachment-chip {
   background: var(--page);
@@ -369,6 +375,9 @@
   font-size: var(--font-size);
   line-height: var(--lh-read);
   color: var(--text);
+}
+.side-chat-composer > :not(textarea, .side-chat-images) {
+  margin-block-end: var(--button-rest);
 }
 .side-chat-composer textarea:focus {
   box-shadow: none;

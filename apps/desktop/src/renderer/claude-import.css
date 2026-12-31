@@ -61,7 +61,13 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: var(--s2);
+}
+.claude-import-list > * {
+  flex: none;
 }
 .claude-import-none {
   margin: 0;

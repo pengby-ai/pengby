@@ -126,6 +126,7 @@ import { createQuickEntryMail, quickEntryLook, quickEntryProjects } from "../qui
 import { createNotifications, notificationPlace } from "./notifications";
 import { createActivity } from "./activity";
 import { createUnread } from "./unread";
+import { windowButtons } from "./window-buttons";
 import { badgeCount, createKeepAwake, createQuitGuard } from "./work-signals";
 import { createTray } from "./tray";
 import { atWork } from "../tray-panel";
@@ -2424,7 +2425,7 @@ function createWindow(project?: string) {
     title: "Pengby",
     backgroundColor: windowBackground(),
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
-    trafficLightPosition: { x: 18, y: 17 },
+    trafficLightPosition: windowButtons(),
     webPreferences: {
       preload,
       contextIsolation: true,

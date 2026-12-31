@@ -44,6 +44,10 @@
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
+/* It reads left to right in every language, so there its start is elsewhere. */
+:root[dir="rtl"] .local-version {
+  margin-inline: 0 var(--s2);
+}
 .local-state {
   display: inline-flex;
   align-items: center;

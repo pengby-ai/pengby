@@ -35,7 +35,10 @@
   color: var(--muted);
   white-space: nowrap;
 }
+/* Once granted, no button follows, so the word itself ends the row where every
+   other control does. */
 .computer-permission.granted {
+  margin-inline-end: 0;
   color: var(--text);
 }
 .computer-permission.granted svg {

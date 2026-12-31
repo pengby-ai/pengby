@@ -2354,8 +2354,8 @@ function Extensions(props: { cli: Cli }) {
         />
       </Show>
       <div class="toolbar" data-setting="Extension scope">
-        <label>
-          {t("Scope")}{" "}
+        <label class="settings-inline-label">
+          {t("Scope")}
           <Select
             aria-label={t("Extension scope")}
             value={scope()}

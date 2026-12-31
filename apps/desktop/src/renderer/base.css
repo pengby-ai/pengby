@@ -221,7 +221,15 @@ fieldset {
   height: 6px;
   border-radius: 50%;
   background: var(--primary);
-  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+/* The glyph gives way around the dot, a clear ring on whatever is behind the
+   button, so the two never touch. */
+.icon-button:has(> .icon-button-dot) > .icon {
+  --dot-from: calc(100% - 1px);
+  mask: radial-gradient(circle at var(--dot-from) 1px, transparent 4.5px, #000 5px);
+}
+:root[dir="rtl"] .icon-button:has(> .icon-button-dot) > .icon {
+  --dot-from: 1px;
 }
 .ghost {
   border-color: transparent;
@@ -316,6 +324,9 @@ input[type="checkbox"] {
   background: transparent;
   display: inline-grid;
   place-content: center;
+  /* Its row or label spaces it: the browser's own margin would hold a switch
+     3px short of the line every other control ends on. */
+  margin: 0;
   cursor: pointer;
 }
 input[type="checkbox"]::after {
@@ -361,6 +372,10 @@ input[type="checkbox"][role="switch"]:checked {
 }
 input[type="checkbox"][role="switch"]:checked::after {
   translate: 14px 0;
+}
+/* Right to left it starts at the right, and on is to the left. */
+:root[dir="rtl"] input[type="checkbox"][role="switch"]:checked::after {
+  translate: -14px 0;
 }
 input[type="range"] {
   appearance: none;
@@ -572,8 +587,8 @@ hr {
 }
 
 ::-webkit-scrollbar {
-  width: 11px;
-  height: 11px;
+  width: var(--scrollbar);
+  height: var(--scrollbar);
 }
 ::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--muted) 30%, transparent);

@@ -76,14 +76,12 @@
   inset-inline: 0;
   max-height: min(380px, 50vh);
   overflow: auto;
-  padding: var(--s2);
+  padding: var(--s1);
 }
 .mention-options {
   display: flex;
   flex-direction: column;
-  /* Each option stacks a name over a path; rows need more air than the two
-     lines inside one row. */
-  gap: var(--s0);
+  gap: 2px;
 }
 .mention-options [role="option"] {
   display: flex;

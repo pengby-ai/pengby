@@ -91,7 +91,7 @@
   font-weight: 600;
 }
 .account-plan {
-  padding: 3px var(--s2);
+  padding: 2px var(--s2);
   border-radius: var(--r-pill);
   background: var(--accent-soft);
   color: var(--accent);
@@ -206,7 +206,8 @@
   display: flex;
   align-items: center;
   gap: var(--s3);
-  padding: var(--s2) var(--s2) var(--s2) var(--s4);
+  padding-block: var(--s2);
+  padding-inline: var(--s4) var(--s2);
   min-height: 52px;
 }
 .account-workspace + .account-workspace {
@@ -422,7 +423,8 @@ button.account-connect {
   align-items: center;
   justify-content: flex-start;
   gap: var(--s3);
-  padding: var(--s3) var(--s4) var(--s3) var(--s3);
+  padding-block: var(--s3);
+  padding-inline: var(--s3) var(--s4);
   width: 100%;
   min-height: 56px;
   margin: 0 0 var(--s3);

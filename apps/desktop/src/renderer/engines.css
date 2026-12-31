@@ -86,7 +86,8 @@
   gap: var(--s3);
   height: auto;
   min-height: 0;
-  padding: var(--s4) var(--s1) var(--s4) 0;
+  padding-block: var(--s4);
+  padding-inline: 0 var(--s1);
   border: 0;
   background: transparent;
   text-align: start;
@@ -417,7 +418,7 @@ button.engine-link:hover:not(:disabled) {
 .engine-installed {
   display: inline-flex;
   align-items: baseline;
-  gap: 3px;
+  gap: var(--s0);
   flex: none;
   color: var(--muted);
   font-size: var(--ui-xs);

@@ -5,6 +5,10 @@
  * wrapped around the work.
  */
 .application {
+  /* The clear space after the last button of every bar that reaches the
+     window's end (the title bar, the chat's tabs, the side panel's, the
+     terminal's), so those buttons stand in one column. */
+  --bar-end: var(--s3);
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -37,28 +41,28 @@
   align-items: center;
   justify-content: flex-start;
   flex: none;
-  min-width: 46px;
+  /* With the sidebar hidden the toolbar is as wide as what is in it, so the
+     project's name starts after its last button. */
+  min-width: max-content;
 }
 /* macOS draws the traffic lights at the window's physical top left in every
    language. Left to right, the sidebar toggle's toolbar sits there and keeps
    them clear; right to left it moves to the far right, so the title bar
    itself keeps the corner free and the side-panel buttons stay out of it. */
 .application[data-platform="darwin"] .window-toolbar {
-  padding-left: 78px;
-  min-width: 116px;
+  padding-left: var(--window-buttons);
 }
+/* The buttons' own padding there counts towards that room. */
 :root[dir="rtl"] .application[data-platform="darwin"] .titlebar {
-  padding-left: 78px;
+  padding-left: calc(var(--window-buttons) - var(--bar-end));
 }
 :root[dir="rtl"] .application[data-platform="darwin"] .window-toolbar {
   padding-left: var(--s2);
-  min-width: 46px;
 }
 /* Full screen hides the traffic lights, so their room goes too: the toggle
    lines up with the sidebar's wordmark and rows below it. */
 .application[data-platform="darwin"][data-fullscreen] .window-toolbar {
   padding-left: var(--s2);
-  min-width: 46px;
 }
 :root[dir="rtl"] .application[data-platform="darwin"][data-fullscreen] .titlebar {
   padding-left: 0;
@@ -73,10 +77,6 @@
 }
 :root[dir="rtl"] .titlebar-trail .icon {
   transform: scaleX(-1);
-}
-/* With the sidebar hidden the toolbar is as wide as what is in it. */
-.window-toolbar:has(.titlebar-trail) {
-  min-width: max-content;
 }
 .titlebar-session {
   min-width: 0;
@@ -99,7 +99,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 var(--s3);
+  padding-inline: var(--s3) var(--bar-end);
   flex: none;
 }
 .titlebar-divider {
@@ -146,10 +146,8 @@
 }
 .sidebar {
   /* A project heading's height, which the rows brought into view stop
-     below, and the scrollbar's width (base.css), which the list's gutter
-     takes from the sidebar's padding. */
+     below. */
   --project-row: 30px;
-  --scrollbar: 11px;
   width: var(--sidebar-width);
   flex: none;
   display: flex;
@@ -213,6 +211,11 @@
   opacity: 0;
   transition: opacity var(--fast) var(--ease);
 }
+/* Keys read left to right in every language, so right to left it is their own
+   end that takes the row's free space. */
+:root[dir="rtl"] :is(.nav-row kbd, .new-session kbd, .menu-shortcut) {
+  margin-inline: 0 auto;
+}
 .nav-row:hover kbd,
 .nav-row:focus-visible kbd,
 .new-session:hover kbd,
@@ -238,6 +241,10 @@
   flex-direction: column;
   flex: none;
   padding-bottom: var(--s3);
+}
+/* With no chat of its own yet the section is its heading alone. */
+.computer-chats > .sessions:not(:has(> *)) {
+  display: none;
 }
 /* The label keeps the row's start; its controls group at the end. */
 .section-label-actions {
@@ -438,7 +445,9 @@
 }
 .project-disclosure {
   flex: none;
-  width: 28px;
+  /* The mark under the icons above it, and the name on the line their words
+     and its own chats' titles start on. */
+  width: 32px;
   min-height: var(--project-row);
   padding: 0;
   border: 0;
@@ -600,7 +609,7 @@ html[data-order-dragging] * {
 }
 
 /* Conversations are children of a project heading whose disclosure owns the
-   first 28px, so the list is inset to put its titles on the heading's rail. */
+   first 32px, so the list is inset to put its titles on the heading's rail. */
 .sessions {
   display: flex;
   flex-direction: column;
@@ -800,7 +809,7 @@ html[data-order-dragging] * {
   color: var(--muted);
   font-size: var(--ui-sm);
   padding-block: var(--s1);
-  padding-inline: var(--s5) var(--s2);
+  padding-inline: var(--s6) var(--s2);
   margin: 0;
 }
 /* "3 archived": quiet, but plainly something to press. */
@@ -972,7 +981,7 @@ html[data-order-dragging] * {
   align-items: center;
   gap: var(--s2);
   padding-block: 0;
-  padding-inline: var(--s4) var(--s2);
+  padding-inline: var(--s4) var(--bar-end);
   border-bottom: 1px solid var(--hairline);
   min-width: 0;
 }
@@ -991,6 +1000,9 @@ html[data-order-dragging] * {
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 0 var(--s1);
+  /* The words start on the line the project's name above starts on; only the
+     hover tint reaches past it. */
+  margin-inline-start: calc(var(--s1) * -1);
   border-radius: var(--r-sm);
   line-height: 26px;
   max-width: 100%;
@@ -1049,6 +1061,8 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   background: var(--selected);
 }
 .workspace-tab > button:first-child {
+  /* Takes the tab's room, so the close button ends a short title's tab too. */
+  flex: 1;
   border: 0;
   min-height: 0;
   height: 26px;
@@ -1120,7 +1134,8 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   display: flex;
   height: 36px;
   align-items: center;
-  padding: 0 var(--s2);
+  /* Its buttons are smaller, and centred on the larger ones above. */
+  padding-inline: var(--s2) calc(var(--bar-end) + (var(--icon-button) - 24px) / 2);
   gap: 2px;
   border-bottom: 1px solid var(--hairline);
   flex: none;
@@ -1210,7 +1225,7 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 var(--s2);
+  padding-inline: var(--s2) calc(var(--bar-end) + (var(--icon-button) - 24px) / 2);
   background: var(--page);
   border-bottom: 1px solid var(--hairline);
 }
@@ -1478,9 +1493,11 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   background: var(--hairline);
 }
 @media (max-width: 940px) {
+  .application {
+    --bar-end: var(--s2);
+  }
   .titlebar-actions {
     gap: 0;
-    padding-inline-end: var(--s2);
   }
   .titlebar-session {
     padding: 0 var(--s2);
@@ -1495,7 +1512,10 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   padding: var(--s1);
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+}
+.action-menu > * {
+  flex: none;
 }
 .action-menu button {
   justify-content: flex-start;
@@ -1520,7 +1540,7 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
   flex: 1;
   text-align: start;
@@ -1534,8 +1554,8 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   white-space: nowrap;
 }
 .action-menu button:has(.menu-item-label) {
-  min-height: 40px;
-  padding-block: var(--s1);
+  height: auto;
+  padding-block: var(--s2);
 }
 
 /* A branch item opens its alternatives beside the menu instead of running. */
@@ -1828,7 +1848,8 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   align-items: center;
   gap: var(--s2);
   min-height: 32px;
-  padding-inline: var(--s2);
+  /* Less the button's own border, which the rows below do not have. */
+  padding-inline: calc(var(--s2) - 1px);
   text-align: start;
 }
 .server-switcher-button > span {

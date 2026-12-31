@@ -56,7 +56,8 @@
   flex: none;
   align-items: center;
   gap: calc(6 * var(--unit));
-  padding: 0 calc(10 * var(--unit)) calc(10 * var(--unit)) calc(12 * var(--unit));
+  padding-block: 0 calc(10 * var(--unit));
+  padding-inline: calc(12 * var(--unit)) calc(10 * var(--unit));
 }
 .quick-entry button {
   min-height: 0;
