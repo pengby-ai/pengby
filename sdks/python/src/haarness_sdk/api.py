@@ -403,6 +403,10 @@ class Api(Transport):
         """POST /v1/dictation/polish."""
         return cast("T.DictationPolishResponse", self.request('POST', f'/v1/dictation/polish', body=body, binary_body=False, binary_response=False, options=options))
 
+    def enhance_prompt(self, body: T.PromptEnhanceRequest, *, options: RequestOptions | None = None) -> T.PromptEnhanceResponse:
+        """POST /v1/prompt/enhance."""
+        return cast("T.PromptEnhanceResponse", self.request('POST', f'/v1/prompt/enhance', body=body, binary_body=False, binary_response=False, options=options))
+
     def import_session_archive(self, body: T.SessionArchiveImportRequest, *, options: RequestOptions | None = None) -> T.SessionArchiveImportResult:
         """POST /v1/session-archives/import."""
         return cast("T.SessionArchiveImportResult", self.request('POST', f'/v1/session-archives/import', body=body, binary_body=False, binary_response=False, options=options))
@@ -550,6 +554,14 @@ class Api(Transport):
     def read_shared_session(self, token: str, *, options: RequestOptions | None = None) -> str:
         """GET /s/{token}."""
         return cast("str", self.request('GET', f'/s/{self.segment(token)}', text_response=True, binary_body=False, binary_response=False, options=options))
+
+    def vcs_branches(self, query: T.VcsBranchesQuery | None = None, *, options: RequestOptions | None = None) -> T.VcsBranchesResponse:
+        """GET /v1/vcs/branches."""
+        return cast("T.VcsBranchesResponse", self.request('GET', f'/v1/vcs/branches', query=query, binary_body=False, binary_response=False, options=options))
+
+    def vcs_checkout(self, body: T.VcsCheckoutRequest, *, options: RequestOptions | None = None) -> T.VcsCheckoutResponse:
+        """POST /v1/vcs/checkout."""
+        return cast("T.VcsCheckoutResponse", self.request('POST', f'/v1/vcs/checkout', body=body, binary_body=False, binary_response=False, options=options))
 
     def list_engines(self, query: T.EngineListQuery | None = None, *, options: RequestOptions | None = None) -> list[T.EngineInfo]:
         """GET /v1/engines."""
@@ -988,6 +1000,10 @@ class AsyncApi(AsyncTransport):
         """POST /v1/dictation/polish."""
         return cast("T.DictationPolishResponse", await self.request('POST', f'/v1/dictation/polish', body=body, binary_body=False, binary_response=False, options=options))
 
+    async def enhance_prompt(self, body: T.PromptEnhanceRequest, *, options: RequestOptions | None = None) -> T.PromptEnhanceResponse:
+        """POST /v1/prompt/enhance."""
+        return cast("T.PromptEnhanceResponse", await self.request('POST', f'/v1/prompt/enhance', body=body, binary_body=False, binary_response=False, options=options))
+
     async def import_session_archive(self, body: T.SessionArchiveImportRequest, *, options: RequestOptions | None = None) -> T.SessionArchiveImportResult:
         """POST /v1/session-archives/import."""
         return cast("T.SessionArchiveImportResult", await self.request('POST', f'/v1/session-archives/import', body=body, binary_body=False, binary_response=False, options=options))
@@ -1135,6 +1151,14 @@ class AsyncApi(AsyncTransport):
     async def read_shared_session(self, token: str, *, options: RequestOptions | None = None) -> str:
         """GET /s/{token}."""
         return cast("str", await self.request('GET', f'/s/{self.segment(token)}', text_response=True, binary_body=False, binary_response=False, options=options))
+
+    async def vcs_branches(self, query: T.VcsBranchesQuery | None = None, *, options: RequestOptions | None = None) -> T.VcsBranchesResponse:
+        """GET /v1/vcs/branches."""
+        return cast("T.VcsBranchesResponse", await self.request('GET', f'/v1/vcs/branches', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def vcs_checkout(self, body: T.VcsCheckoutRequest, *, options: RequestOptions | None = None) -> T.VcsCheckoutResponse:
+        """POST /v1/vcs/checkout."""
+        return cast("T.VcsCheckoutResponse", await self.request('POST', f'/v1/vcs/checkout', body=body, binary_body=False, binary_response=False, options=options))
 
     async def list_engines(self, query: T.EngineListQuery | None = None, *, options: RequestOptions | None = None) -> list[T.EngineInfo]:
         """GET /v1/engines."""

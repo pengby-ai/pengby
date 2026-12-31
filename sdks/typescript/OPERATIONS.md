@@ -104,6 +104,7 @@
 | `vcs_diff` | `vcsDiff` | `GET /v1/vcs/diff` |
 | `search_files` | `searchFiles` | `GET /v1/files/search` |
 | `polish_dictation` | `polishDictation` | `POST /v1/dictation/polish` |
+| `enhance_prompt` | `enhancePrompt` | `POST /v1/prompt/enhance` |
 | `import_session_archive` | `importSessionArchive` | `POST /v1/session-archives/import` |
 | `active_turns` | `activeTurns` | `GET /v1/turns/active` |
 | `active_shell_commands` | `activeShellCommands` | `GET /v1/commands/active` |
@@ -145,6 +146,8 @@
 | `host_open` | `hostOpen` | `POST /v1/host/open` |
 | `host_close` | `hostClose` | `DELETE /v1/host/projects/{workspace_id}` |
 | `read_shared_session` | `readSharedSession` | `GET /s/{token}` |
+| `vcs_branches` | `vcsBranches` | `GET /v1/vcs/branches` |
+| `vcs_checkout` | `vcsCheckout` | `POST /v1/vcs/checkout` |
 | `list_engines` | `listEngines` | `GET /v1/engines` |
 | `add_engine` | `addEngine` | `POST /v1/engines` |
 | `engine_registry` | `engineRegistry` | `GET /v1/engines/registry` |

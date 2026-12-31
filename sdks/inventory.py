@@ -17,7 +17,7 @@ NOT_CLIENTS = {"front.rs", "host_mcp.rs"}
 
 def routes():
     result = []
-    filenames = ("api.rs", "profiles.rs", "files.rs", "preview.rs", "browser.rs", "remote.rs", "sharing.rs", "engines/routes.rs")
+    filenames = ("api.rs", "profiles.rs", "files.rs", "preview.rs", "browser.rs", "remote.rs", "sharing.rs", "branches.rs", "engines/routes.rs")
     root = ROOT / "crates/haarness-server/src"
     for source in root.rglob("*.rs"):
         module = source.relative_to(root).as_posix()

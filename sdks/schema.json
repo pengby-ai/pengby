@@ -4888,6 +4888,29 @@
               "null"
             ]
           },
+          "idleTimeoutSecs": {
+            "description": "How many seconds a local server that is not kept running may go\nunused before it is stopped; `0` never stops it. 300 when absent here\nand in the general setting.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "keepAlive": {
+            "description": "Keep a local (stdio) server running while nothing uses it, from when\nPengby starts. Otherwise the first request starts it, and it stops\nonce unused for `idleTimeoutSecs`. The general setting when absent.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "lazy": {
+            "description": "The same choice the other way around, for configurations that name\nit so: `false` keeps the server running. `keepAlive` wins.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "oauth": {
             "description": "Generic public MCP OAuth. `None` auto-detects OAuth for Streamable HTTP;\n`Some(false)` disables discovery for servers using another auth scheme.",
             "type": [
@@ -5000,8 +5023,22 @@
               "null"
             ]
           },
+          "keepAlive": {
+            "description": "Whether a local server is kept running while nothing uses it, by its\nown setting or the general one. Absent for a remote server and from\nolder servers.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
+          },
+          "process": {
+            "description": "Whether the process of a connected local server runs: `running`, or\n`idle` when nothing uses the server. An idle server offers all it\ndid, and starts again once something is asked of it. Absent for a\nremote server, one that is not connected, and from older servers.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "scope": {
             "description": "`system` for a server of the system configuration folder\n(`PENGBY_SYSTEM_CONFIG_DIR`), which Pengby lists but never changes:\nan edit saves the person's own copy. Absent for every other server and\nfrom older servers.",
@@ -6019,6 +6056,50 @@
         ],
         "type": "object"
       },
+      "PromptEnhanceRequest": {
+        "description": "A draft message to write out more clearly before the person sends it.",
+        "properties": {
+          "draft": {
+            "type": "string"
+          },
+          "threadId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ThreadId",
+                "description": "The chat the draft is for. Its model does the work when no small model\nis configured or that one fails; without a chat, the default model\ndoes. Nothing of the chat itself is sent."
+              }
+            ]
+          }
+        },
+        "required": [
+          "draft"
+        ],
+        "type": "object"
+      },
+      "PromptEnhanceResponse": {
+        "description": "The rewritten draft. Every `@` mention, link, path and piece of code in it\nis as it was in the draft: a rewrite that changed one is an error, and the\ndraft stays as it is.",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "description": "The provider and model that wrote it.",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "provider",
+          "model"
+        ],
+        "type": "object"
+      },
       "PromptUsage": {
         "description": "Estimates of the final prepared request, after request hooks, with the\nweights of the model's tokenizer family. Provider framing is not included;\nthe reported input of the same request calibrates later estimates.",
         "properties": {
@@ -6521,6 +6602,12 @@
       },
       "Report": {
         "properties": {
+          "damagedRecordsSkipped": {
+            "description": "Turns and events left out because what the history holds of them\ncannot be read (a time or a record that is damaged).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "databasesRead": {
             "minimum": 0,
             "type": "integer"
@@ -7738,6 +7825,10 @@
               }
             ]
           },
+          "pinned": {
+            "description": "Kept at the top of chat lists by the person. Always `false` from\nservers without `pinned-chats.v1`.",
+            "type": "boolean"
+          },
           "provider": {
             "type": "string"
           },
@@ -8314,6 +8405,13 @@
               "null"
             ]
           },
+          "pinned": {
+            "description": "Pins or unpins the chat. On its own it leaves `updatedAt` as it is, so\nan unpinned chat returns to its old place in a list by recency.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "provider": {
             "type": [
               "string",
@@ -8343,6 +8441,218 @@
           "unknown"
         ],
         "type": "string"
+      },
+      "VcsBranch": {
+        "description": "One branch of the project folder's repository.",
+        "properties": {
+          "ahead": {
+            "description": "Commits the branch has and its upstream does not, as of the last\nfetch. Absent without an upstream, or when the upstream is gone.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "behind": {
+            "description": "Commits its upstream has and the branch does not.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "commit": {
+            "description": "The commit it points at.",
+            "type": "string"
+          },
+          "committedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current": {
+            "description": "The project folder is on this branch.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "`topic` for a local branch, `origin/topic` for a remote one: what a\ncheckout takes as `branch` or `base`.",
+            "type": "string"
+          },
+          "remote": {
+            "description": "The remote it was last seen on; none for a local branch.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "description": "The first line of that commit's message.",
+            "type": "string"
+          },
+          "upstream": {
+            "description": "The remote branch a local one follows (`origin/topic`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "worktree": {
+            "description": "Another folder that has this branch checked out. Git keeps a branch\nin one folder at a time, so this one cannot switch to it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "current",
+          "commit"
+        ],
+        "type": "object"
+      },
+      "VcsBranchesResponse": {
+        "description": "The project folder's branches and whether it holds uncommitted work.",
+        "properties": {
+          "branches": {
+            "description": "Local branches, then remote ones, each with the newest commit first.",
+            "items": {
+              "$ref": "#/components/schemas/VcsBranch"
+            },
+            "type": "array"
+          },
+          "changedFiles": {
+            "description": "Tracked files with changes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "commit": {
+            "description": "The commit checked out; none before the first one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current": {
+            "description": "The branch the folder is on, also one with no commit yet. None when\na commit is checked out by itself.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "defaultBranch": {
+            "description": "The branch the repository is built around, when it can be told.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dirty": {
+            "description": "Whether anything is changed, staged or untracked. Absent when Git did\nnot say in time (a very large folder), which is not the same as clean.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "fetchError": {
+            "description": "Why the last fetch this server ran brought nothing.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fetching": {
+            "description": "The remotes are being asked for news. The list is what was known\nbefore; ask again for what comes of it.",
+            "type": "boolean"
+          },
+          "repository": {
+            "description": "The folder is in a Git repository. Everything else is empty when it\nis not.",
+            "type": "boolean"
+          },
+          "truncated": {
+            "description": "There are more branches than the list holds.",
+            "type": "boolean"
+          },
+          "untrackedFiles": {
+            "description": "New files and folders Git does not track yet.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "repository",
+          "branches"
+        ],
+        "type": "object"
+      },
+      "VcsCheckoutRequest": {
+        "description": "Puts the project folder on another branch.\n\nUncommitted work is never overwritten. Changes that do not touch what\ndiffers between the branches come along, as they do with Git itself; when\none would be lost, ignored files included, nothing is switched and the\nanswer is a conflict that names the files.",
+        "properties": {
+          "base": {
+            "description": "The branch, tag or commit a created branch starts from; the commit\nchecked out now when it is left out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch": {
+            "description": "The branch to switch to. A remote one (`origin/topic`) gets a local\nbranch of its name that follows it, unless there already is one.",
+            "type": "string"
+          },
+          "create": {
+            "description": "Make `branch`, which must not exist yet, and switch to it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "branch"
+        ],
+        "type": "object"
+      },
+      "VcsCheckoutResponse": {
+        "description": "Where the project folder is after a checkout.",
+        "properties": {
+          "branch": {
+            "description": "The local branch the folder is on now.",
+            "type": "string"
+          },
+          "commit": {
+            "description": "Its commit; none on a branch with no commit yet.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created": {
+            "description": "The checkout made the local branch.",
+            "type": "boolean"
+          },
+          "previous": {
+            "description": "The branch it was on before; none when a commit was checked out by\nitself.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "warning": {
+            "description": "The branch was switched, but a hook of the repository then failed:\nwhat it said.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "branch",
+          "created"
+        ],
+        "type": "object"
       },
       "WorkflowArgument": {
         "properties": {

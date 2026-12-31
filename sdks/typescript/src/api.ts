@@ -405,6 +405,10 @@ export class Api extends Transport {
   polishDictation(body: T.DictationPolishRequest, options: RequestOptions = {}): Promise<T.DictationPolishResponse> {
     return this.request("POST", `/v1/dictation/polish`, { body, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** POST /v1/prompt/enhance */
+  enhancePrompt(body: T.PromptEnhanceRequest, options: RequestOptions = {}): Promise<T.PromptEnhanceResponse> {
+    return this.request("POST", `/v1/prompt/enhance`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
   /** POST /v1/session-archives/import */
   importSessionArchive(body: T.SessionArchiveImportRequest, options: RequestOptions = {}): Promise<T.SessionArchiveImportResult> {
     return this.request("POST", `/v1/session-archives/import`, { body, binaryBody: false, binaryResponse: false, ...options });
@@ -554,6 +558,14 @@ export class Api extends Transport {
   /** GET /s/{token} */
   readSharedSession(token: string, options: RequestOptions = {}): Promise<string> {
     return this.request("GET", `/s/${this.segment(token)}`, { textResponse: true, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /v1/vcs/branches */
+  vcsBranches(query: T.VcsBranchesQuery = {}, options: RequestOptions = {}): Promise<T.VcsBranchesResponse> {
+    return this.request("GET", `/v1/vcs/branches`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/vcs/checkout */
+  vcsCheckout(body: T.VcsCheckoutRequest, options: RequestOptions = {}): Promise<T.VcsCheckoutResponse> {
+    return this.request("POST", `/v1/vcs/checkout`, { body, binaryBody: false, binaryResponse: false, ...options });
   }
   /** GET /v1/engines */
   listEngines(query: T.EngineListQuery = {}, options: RequestOptions = {}): Promise<Array<T.EngineInfo>> {
