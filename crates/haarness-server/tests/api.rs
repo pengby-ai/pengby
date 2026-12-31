@@ -3444,6 +3444,81 @@ async fn forked_thread_continues_with_parent_history() {
 }
 
 #[tokio::test]
+async fn forked_thread_with_primary_custom_agent_accepts_turns_while_subagent_still_refuses() {
+    let store = Arc::new(SqliteStore::in_memory().unwrap());
+    let providers = Arc::new(StaticProviderRegistry::new(vec![
+        Arc::new(Capturing::default()) as Arc<dyn ModelProvider>,
+    ]));
+    let runtime = AgentRuntime::new(
+        store,
+        providers,
+        Arc::new(EmptyToolRegistry),
+        EventBus::new(64),
+    );
+    runtime.replace_custom_agents(vec![haarness_core::CustomAgent {
+        id: "cloud-agent".into(),
+        mode: Some("primary".into()),
+        ..Default::default()
+    }]);
+    let thread = runtime
+        .create_thread(CreateThreadRequest {
+            title: Some("Primary custom agent chat".into()),
+            agent: Some("cloud-agent".into()),
+            provider: Some("echo".into()),
+            model: Some("echo-1".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let first = runtime
+        .start_turn(thread.id, turn_request("hello"))
+        .await
+        .unwrap();
+    assert_eq!(
+        wait_done(&runtime, &first).await.status,
+        TurnStatus::Completed
+    );
+
+    // Forks keep parent_id for lineage, but are primary chats, not subagents.
+    let fork = runtime.fork_thread(thread.id, None, None).await.unwrap();
+    assert_eq!(fork.parent_id, Some(thread.id));
+    assert!(!fork.is_subagent);
+    let fork_turn = runtime
+        .start_turn(fork.id, turn_request("follow-up on fork"))
+        .await
+        .expect("fork of a primary custom agent chat must accept turns");
+    assert_eq!(
+        wait_done(&runtime, &fork_turn).await.status,
+        TurnStatus::Completed
+    );
+
+    // A delegated subagent child still refuses a primary-only custom agent.
+    let subagent = runtime
+        .create_thread(CreateThreadRequest {
+            title: Some("Delegated child".into()),
+            parent_id: Some(thread.id),
+            provider: Some("echo".into()),
+            model: Some("echo-1".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(subagent.is_subagent);
+    let mut subagent_turn = turn_request("try primary agent in subagent");
+    subagent_turn.agent = Some("cloud-agent".into());
+    let refused = runtime
+        .start_turn(subagent.id, subagent_turn)
+        .await
+        .expect_err("subagent must still refuse primary-only custom agent");
+    assert!(
+        refused
+            .to_string()
+            .contains("available only as a primary agent"),
+        "{refused}"
+    );
+}
+
+#[tokio::test]
 async fn binary_read_attachment_is_persisted_and_replayed_to_the_provider() {
     let root =
         std::env::temp_dir().join(format!("haarness-binary-read-e2e-{}", uuid::Uuid::now_v7()));

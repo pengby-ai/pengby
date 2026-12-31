@@ -9797,9 +9797,10 @@ impl AgentRuntime {
         }
         if let Some(custom) = &agent.custom {
             // Delegated work the person made a chat of their own goes on as
-            // the agent that did it.
+            // the agent that did it. Forks keep `parent_id` for lineage but are
+            // primary chats, not delegated subagents.
             if !(on_engine && custom.id == thread.agent) {
-                validate_custom_agent_mode(custom, thread.parent_id.is_some())?;
+                validate_custom_agent_mode(custom, thread.is_subagent)?;
             }
             merge_agent_tools(&mut request.tools, &custom.tools);
         }
