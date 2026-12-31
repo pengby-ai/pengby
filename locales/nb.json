@@ -3585,6 +3585,7 @@
   "Unread": "Ulest",
   "Untitled": "Uten navn",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "Ikke lagt ved: {names}. Du kan legge ved tekst på opptil 1 MB, bilder, PDF-er, lyd og video.",
+  "Nothing was attached: the drag brought no file.": "Ingenting ble lagt ved: Det fulgte ingen fil med det du dro.",
   "Edit goal…": "Rediger målet …",
   "Set a goal…": "Angi et mål …",
   "Work goes on, turn after turn, until it is met": "Arbeidet fortsetter, runde etter runde, til målet er nådd",

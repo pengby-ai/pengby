@@ -22,6 +22,8 @@ export const attachmentMimeTypes = new Set([
   "video/webm",
   "video/quicktime",
 ]);
+/** The type a file is attached as: macOS names one of them its own way. */
+export const attachmentType = (type: string) => (type === "audio/x-m4a" ? "audio/mp4" : type);
 /**
  * The image type a file's first bytes announce. Browsers and file pickers go
  * by the name, and a JPEG saved as `shot.png` is refused by providers when it

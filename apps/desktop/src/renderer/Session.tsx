@@ -141,11 +141,11 @@ import type * as T from "@haarness/sdk";
 import { asksGoalCriteria, questionAnswer } from "./question-answer";
 import { useApp } from "./state";
 import { Button, Icon, ago, stringify } from "./ui";
-import { attachable, attachmentName, relabelAttachments, type Attachment } from "./media";
+import { attachmentName, relabelAttachments, type Attachment } from "./media";
 import { watchOpenImages } from "./ImageViewer";
 import { barWords, computerApproval, isComputerPermission, pausedChatIn, pausedHere, waitsOnScreen } from "./computer-use";
 import "./computer-use.css";
-import { createFileDrop, droppedPath, inlineText, namesFor, pathText } from "./file-drop";
+import { createFileDrop, droppedPath, notAttached, nothingDropped, pathText, sortFiles } from "./file-drop";
 import { atEmptyItem, listNewline } from "./list-continue";
 import { fenceNewline, opensFence } from "./fence-complete";
 import type { FileContent } from "../shared";
@@ -396,24 +396,10 @@ export function Session() {
   async function receiveFiles(files: File[], uris = "") {
     const key = app.draftKey();
     const connection = state.connection;
-    const media: File[] = [],
-      paths: string[] = [],
-      texts: { name: string; text: string }[] = [],
-      refused: string[] = [];
-    for (const file of files) {
-      if (await attachable(file)) {
-        media.push(file);
-        continue;
-      }
-      const path = connection?.remote ? "" : droppedPath(file, uris, window.haarness.pathForFile(file));
-      if (path) {
-        paths.push(path);
-        continue;
-      }
-      const text = await inlineText(file);
-      if (text) texts.push({ name: file.name || t("Untitled"), text: pastedText(text) });
-      else refused.push(file.name || t("Untitled"));
-    }
+    if (!files.length) return app.notify(nothingDropped(), "blocked");
+    const { media, paths, texts, refused } = await sortFiles(files, (file) =>
+      connection?.remote ? "" : droppedPath(file, uris, window.haarness.pathForFile(file)),
+    );
     // In This computer a chat's files are those of its own folder (none
     // before its first message).
     const scope = app.fileScope();
@@ -450,13 +436,7 @@ export function Session() {
       );
     for (const { name, text } of texts)
       await app.addPromptContext({ kind: "paste", id: crypto.randomUUID(), name, text }, key);
-    if (refused.length)
-      app.notify(
-        t("Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.", {
-          names: namesFor(refused, (count) => "+" + count),
-        }),
-        "blocked",
-      );
+    if (refused.length) app.notify(notAttached(refused), "blocked");
     if (media.length) await app.attachFiles(key, media);
   }
   /** What a new chat starts with. `engine` is the external engine chosen for

@@ -3585,6 +3585,7 @@
   "Unread": "No leído",
   "Untitled": "Sin título",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "Sin adjuntar: {names}. Se puede adjuntar texto de hasta 1 MB, imágenes, PDF, audio y video.",
+  "Nothing was attached: the drag brought no file.": "No se adjuntó nada: lo que arrastraste no traía ningún archivo.",
   "Edit goal…": "Editar el objetivo…",
   "Set a goal…": "Definir un objetivo…",
   "Work goes on, turn after turn, until it is met": "El trabajo sigue, turno tras turno, hasta cumplir el objetivo",

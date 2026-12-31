@@ -3585,6 +3585,7 @@
   "Unread": "Não lida",
   "Untitled": "Sem título",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "Não anexado: {names}. É possível anexar texto de até 1 MB, imagens, PDFs, áudio e vídeo.",
+  "Nothing was attached: the drag brought no file.": "Nada foi anexado: o item arrastado não trouxe nenhum arquivo.",
   "Edit goal…": "Editar a meta…",
   "Set a goal…": "Definir uma meta…",
   "Work goes on, turn after turn, until it is met": "O trabalho continua, turno após turno, até a meta ser cumprida",

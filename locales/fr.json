@@ -3585,6 +3585,7 @@
   "Unread": "Non lue",
   "Untitled": "Sans titre",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "Non joint : {names}. Vous pouvez joindre du texte jusqu’à 1 Mo, des images, des PDF, de l’audio et de la vidéo.",
+  "Nothing was attached: the drag brought no file.": "Rien n’a été joint : le glisser-déposer ne contenait aucun fichier.",
   "Edit goal…": "Modifier l’objectif…",
   "Set a goal…": "Définir un objectif…",
   "Work goes on, turn after turn, until it is met": "Le travail se poursuit, tour après tour, jusqu’à ce que l’objectif soit atteint",

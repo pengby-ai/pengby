@@ -3585,6 +3585,7 @@
   "Unread": "ยังไม่ได้อ่าน",
   "Untitled": "ไม่มีชื่อ",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "ไม่ได้แนบ: {names} (แนบได้เฉพาะข้อความไม่เกิน 1 MB รูปภาพ PDF เสียง และวิดีโอ)",
+  "Nothing was attached: the drag brought no file.": "ไม่มีการแนบสิ่งใด: สิ่งที่ลากมาไม่มีไฟล์",
   "Edit goal…": "แก้ไขเป้าหมาย…",
   "Set a goal…": "ตั้งเป้าหมาย…",
   "Work goes on, turn after turn, until it is met": "ทำงานต่อไปทีละเทิร์นจนกว่าจะบรรลุเป้าหมาย",

@@ -3585,6 +3585,7 @@
   "Unread": "Okunmadı",
   "Untitled": "Adsız",
   "Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.": "Eklenmedi: {names}. 1 MB'ye kadar metin, görsel, PDF, ses ve video eklenebilir.",
+  "Nothing was attached: the drag brought no file.": "Hiçbir şey eklenmedi: sürüklenen öğede dosya yoktu.",
   "Edit goal…": "Hedefi düzenle…",
   "Set a goal…": "Hedef belirle…",
   "Work goes on, turn after turn, until it is met": "Hedefe ulaşılana kadar çalışma tur tur sürer",
