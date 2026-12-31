@@ -701,8 +701,8 @@ impl WorkspaceManager {
         })
     }
 
-    /// The branch of a managed worktree and how many commits only it has, for
-    /// asking whether to delete it with the worktree.
+    /// What removing a managed worktree would lose: its uncommitted files,
+    /// and the commits only its branch (or its detached checkout) has.
     pub fn worktree_branch(&self, reference: &str) -> Result<WorkspaceBranchResponse> {
         let registry = self.read_registry_locked()?;
         let workspace = resolve_workspace(&registry, reference)?;
@@ -711,12 +711,27 @@ impl WorkspaceManager {
         verify_workspace_identity(workspace, project)?;
         let path = PathBuf::from(&workspace.path);
         let home = repository_home(project, &path)?;
-        let Some(branch) = git_branch(&path).filter(|branch| !is_main_branch(&home, branch)) else {
-            return Ok(WorkspaceBranchResponse::default());
+        let uncommitted_files = worktree_status(&path).ok().map(|status| status.files);
+        let Some(branch) = git_branch(&path) else {
+            return Ok(WorkspaceBranchResponse {
+                branch: None,
+                unmerged_commits: commits_on_no_branch(&path)?,
+                detached: true,
+                uncommitted_files,
+            });
         };
+        // The main branch is never offered for deletion.
+        if is_main_branch(&home, &branch) {
+            return Ok(WorkspaceBranchResponse {
+                uncommitted_files,
+                ..WorkspaceBranchResponse::default()
+            });
+        }
         Ok(WorkspaceBranchResponse {
             unmerged_commits: commits_only_on(&home, &branch)?,
             branch: Some(branch),
+            detached: false,
+            uncommitted_files,
         })
     }
 
@@ -1449,16 +1464,28 @@ fn project_for<'a>(registry: &'a Registry, workspace: &WorkspaceInfo) -> Result<
 struct WorktreeStatus {
     tracked: bool,
     untracked: bool,
+    /// Entries Git listed: a new folder counts once.
+    files: u64,
 }
 
 fn worktree_status(path: &Path) -> Result<WorktreeStatus> {
     let output = git_checked(path, ["status", "--porcelain=v1", "-z"])?;
     let mut status = WorktreeStatus::default();
-    for record in output.split('\0').filter(|record| !record.is_empty()) {
+    let mut records = output.split('\0').filter(|record| !record.is_empty());
+    while let Some(record) = records.next() {
+        status.files += 1;
         if record.starts_with("?? ") {
             status.untracked = true;
         } else {
             status.tracked = true;
+            // A renamed or copied file is followed by the name it had.
+            if record
+                .bytes()
+                .take(2)
+                .any(|kind| matches!(kind, b'R' | b'C'))
+            {
+                records.next();
+            }
         }
     }
     Ok(status)
@@ -1776,6 +1803,25 @@ fn commits_only_on(home: &Path, branch: &str) -> Result<u64> {
             &format!("refs/heads/{branch}"),
             "--not",
             &format!("--exclude={branch}"),
+            "--branches",
+            "--remotes",
+        ],
+    )?;
+    count
+        .trim()
+        .parse()
+        .map_err(|_| WorkspaceError::Git(format!("Git counted the commits as {}", count.trim())))
+}
+
+/// How many commits of a detached checkout no branch has, local or remote.
+fn commits_on_no_branch(path: &Path) -> Result<u64> {
+    let count = git_checked(
+        path,
+        [
+            "rev-list",
+            "--count",
+            "HEAD",
+            "--not",
             "--branches",
             "--remotes",
         ],
@@ -4050,6 +4096,35 @@ mod tests {
             )
             .unwrap()
         );
+    }
+
+    #[test]
+    fn a_worktree_says_what_removing_it_would_lose() {
+        let fixture = Fixture::new();
+        let workspace = fixture.create("what is lost");
+        let worktree = PathBuf::from(&workspace.path);
+        let told = || fixture.manager.worktree_branch(&workspace.id).unwrap();
+        assert_eq!(told().uncommitted_files, Some(0));
+        assert!(!told().detached);
+
+        // New, changed and renamed files each count once.
+        fs::write(worktree.join("first.txt"), "a line to follow\n").unwrap();
+        command(&worktree, ["add", "first.txt"]);
+        command(&worktree, ["commit", "-m", "a file"]);
+        assert_eq!(told().uncommitted_files, Some(0));
+        command(&worktree, ["mv", "first.txt", "second.txt"]);
+        fs::write(worktree.join("new.txt"), "new\n").unwrap();
+        assert_eq!(told().uncommitted_files, Some(2));
+        command(&worktree, ["add", "--all"]);
+        command(&worktree, ["commit", "-m", "renamed"]);
+
+        // On no branch, the commits only the checkout has are what is lost.
+        command(&worktree, ["checkout", "--detach"]);
+        let detached = told();
+        assert!(detached.detached);
+        assert_eq!((detached.branch, detached.unmerged_commits), (None, 0));
+        command(&worktree, ["commit", "--allow-empty", "-m", "on no branch"]);
+        assert_eq!(told().unmerged_commits, 1);
     }
 
     #[test]

@@ -171,9 +171,17 @@ pub struct WorkspaceBranchResponse {
     pub branch: Option<String>,
     /// Its commits that are on no other local or remote branch. With none,
     /// removal with `deleteBranch` deletes it; otherwise only
-    /// `forceDeleteBranch` does.
+    /// `forceDeleteBranch` does. For a detached checkout, the commits no
+    /// branch has: removing the worktree loses those.
     #[serde(default)]
     pub unmerged_commits: u64,
+    /// The checkout stands on a commit instead of a branch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub detached: bool,
+    /// Files with changes that are not committed, new files included. Absent
+    /// when Git could not tell, or from a server that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncommitted_files: Option<u64>,
 }
 
 /// Explicitly remove a stale managed-workspace registration after its checkout
