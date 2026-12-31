@@ -1,0 +1,49 @@
+/* A control's name, what it does and its shortcut, under the control
+   (tooltip.tsx): the popovers' own surface at a smaller size. */
+.tooltip {
+  position: fixed;
+  z-index: 2100;
+  width: max-content;
+  max-width: min(272px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--raised);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  font-size: var(--ui-sm);
+  line-height: 16px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  /* Over the title bar's drag region too. */
+  -webkit-app-region: no-drag;
+  user-select: none;
+  animation: tooltip-in var(--fast) var(--ease);
+}
+.tooltip-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  font-weight: 500;
+}
+.tooltip-title kbd {
+  flex: none;
+}
+.tooltip-detail {
+  color: var(--muted);
+}
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    animation: none;
+  }
+}
