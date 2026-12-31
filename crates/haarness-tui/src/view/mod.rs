@@ -13,6 +13,7 @@ pub mod present;
 pub mod side_chat;
 pub mod sidebar;
 pub mod span;
+pub mod swarm;
 pub mod transcript;
 pub mod workflow;
 
@@ -121,6 +122,9 @@ pub(crate) fn header_rows(app: &App, width: usize) -> (Vec<Line>, Vec<frame::Hit
     let position = sibling_position(app);
     let control = |label: &str| format!(" {} ", app.language.text(label));
     let mut controls = vec![(control("↑ parent"), frame::HitTarget::ChildParent)];
+    if app.swarm_member().is_some() {
+        controls.push((control("↵ team"), frame::HitTarget::ChildTeam));
+    }
     if position.is_some() {
         controls.extend([
             (control("← previous"), frame::HitTarget::ChildPrevious),
@@ -139,6 +143,7 @@ pub(crate) fn header_rows(app: &App, width: usize) -> (Vec<Line>, Vec<frame::Hit
             let arrow = match target {
                 frame::HitTarget::ChildPrevious => " ← ",
                 frame::HitTarget::ChildNext => " → ",
+                frame::HitTarget::ChildTeam => " ↵ ",
                 _ => " ↑ ",
             };
             arrow.clone_into(label);
@@ -286,6 +291,11 @@ impl App {
         // The side chat is a place too, at any size: its box must stay usable.
         if matches!(self.overlay, Overlay::SideChat) {
             let (mut lines, mut hits) = side_chat::frame(self, width, height);
+            apply_toast(self, &mut lines, &mut hits, width, height);
+            return self.finish_frame(lines, hits, height);
+        }
+        if matches!(self.overlay, Overlay::Swarm) {
+            let (mut lines, mut hits) = swarm::frame(self, width, height);
             apply_toast(self, &mut lines, &mut hits, width, height);
             return self.finish_frame(lines, hits, height);
         }
@@ -1075,6 +1085,7 @@ fn apply_dialog(
             | Overlay::RemoteControl
             | Overlay::Chrome
             | Overlay::SideChat
+            | Overlay::Swarm
     );
     // A tall terminal should show more of the list, not the same fifteen rows
     // with empty space above and below the card.

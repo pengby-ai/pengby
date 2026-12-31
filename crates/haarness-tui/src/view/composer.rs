@@ -881,8 +881,9 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
         app.language
             .count(commands as u64, "1 background", "{count} background")
     });
+    let team = app.swarm_hint();
     if background > 0 {
-        let mut activity = agent_count(app, background);
+        let mut activity = team.unwrap_or_else(|| agent_count(app, background));
         if let Some(commands) = &running_commands {
             activity = format!("{activity}  {commands}");
         }
@@ -959,7 +960,12 @@ fn right_segments(app: &App, width: usize) -> (Vec<Vec<Span>>, usize) {
     // A notice that fits nowhere whole is cut to the room the band has left
     // (`status_band`), not to a fixed share of it. Commands in the background
     // stay beside it while there is room, and take its place once it fades.
-    if let Some(commands) = running_commands {
+    // So is a team between two turns.
+    let quietly = match (team, running_commands) {
+        (Some(team), Some(commands)) => Some(format!("{team}  {commands}")),
+        (team, commands) => team.or(commands),
+    };
+    if let Some(commands) = quietly {
         let mut variants = Vec::new();
         let tiers = usage.map_or_else(Vec::new, |(full, medium, flow)| vec![full, medium, flow]);
         let lead = if notice.is_empty() {
@@ -1124,6 +1130,9 @@ fn child_lifecycle(app: &App, compact: bool) -> (String, Color) {
         .values()
         .find(|task| task.child_thread_id == app.thread.id);
     let Some(task) = task else {
+        if let Some(state) = super::swarm::member_state(app) {
+            return state;
+        }
         return if app.active_turn.is_some() {
             (app.language.text("running").into(), app.theme.primary)
         } else {

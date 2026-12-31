@@ -2434,6 +2434,9 @@ impl App {
         let (name, arguments) = command
             .split_once(char::is_whitespace)
             .map_or((command, ""), |(name, arguments)| (name, arguments.trim()));
+        if self.toggle_swarm(name, arguments) {
+            return Ok(AppAction::Continue);
+        }
         let Some(spec) = COMMANDS.iter().find(|entry| {
             entry.name.eq_ignore_ascii_case(name)
                 || entry
@@ -4571,6 +4574,7 @@ impl App {
         if let Ok(plans) = client.pending_plan_reviews().await {
             self.hydrate_plans(plans);
         }
+        self.hydrate_team(client).await;
         // Repopulate pending approvals: live SSE alone cannot restore prompts
         // that were raised before this view attached to the thread.
         self.hydrate_permissions(
@@ -4773,10 +4777,7 @@ impl App {
                 self.turn_started = Some(std::time::Instant::now());
             }
         }
-        self.notice = self
-            .language
-            .text("Child agent view — ↑ parent · ←/→ siblings")
-            .into();
+        self.notice = self.child_notice();
         Ok(())
     }
 
@@ -4961,10 +4962,7 @@ impl App {
         let result = self.switch_thread(thread, client).await;
         self.parent_stack = stack;
         result?;
-        self.notice = self
-            .language
-            .text("Child agent view — ↑ parent · ←/→ siblings")
-            .into();
+        self.notice = self.child_notice();
         Ok(())
     }
 

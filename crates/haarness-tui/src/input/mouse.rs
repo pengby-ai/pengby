@@ -31,6 +31,8 @@ pub async fn handle_mouse(
                 viewer.scroll_by(-3);
             } else if matches!(app.overlay, Overlay::SideChat) {
                 app.wheel_side_chat(true);
+            } else if matches!(app.overlay, Overlay::Swarm) {
+                app.wheel_swarm(true);
             } else if matches!(app.overlay, Overlay::CommandOutput) {
                 app.wheel_command_output(true);
             } else if matches!(app.overlay, Overlay::Panel { .. } | Overlay::Chrome) {
@@ -51,6 +53,8 @@ pub async fn handle_mouse(
                 viewer.scroll_by(3);
             } else if matches!(app.overlay, Overlay::SideChat) {
                 app.wheel_side_chat(false);
+            } else if matches!(app.overlay, Overlay::Swarm) {
+                app.wheel_swarm(false);
             } else if matches!(app.overlay, Overlay::CommandOutput) {
                 app.wheel_command_output(false);
             } else if matches!(app.overlay, Overlay::Panel { .. } | Overlay::Chrome) {
@@ -248,6 +252,7 @@ async fn click(app: &mut App, row: usize, column: usize, client: &ApiClient) -> 
         HitTarget::ChildParent => {
             app.leave_child(client).await?;
         }
+        HitTarget::ChildTeam => app.open_swarm(),
         HitTarget::ChildPrevious => {
             app.cycle_child(-1, client).await?;
         }

@@ -407,65 +407,67 @@ impl App {
             }
             _ => {}
         }
-        let composer = &mut self.side.composer;
-        let plain = key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT;
-        match key.code {
-            KeyCode::Enter => composer.insert_char('\n'),
-            KeyCode::Char(character) if plain => composer.insert_char(character),
-            KeyCode::Backspace
-                if key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-            {
-                composer.delete_word_back();
-            }
-            KeyCode::Left if key.modifiers.contains(KeyModifiers::ALT) => {
-                composer.move_word_left();
-            }
-            KeyCode::Right if key.modifiers.contains(KeyModifiers::ALT) => {
-                composer.move_word_right();
-            }
-            KeyCode::Backspace => composer.backspace(),
-            KeyCode::Delete => composer.delete(),
-            KeyCode::Left => composer.move_left(),
-            KeyCode::Right => composer.move_right(),
-            KeyCode::Home => composer.move_home(),
-            KeyCode::End => composer.move_end(),
-            KeyCode::Up => {
-                composer.move_up();
-            }
-            KeyCode::Down => {
-                composer.move_down();
-            }
-            KeyCode::Char('z' | 'Z') if key.modifiers == KeyModifiers::SUPER => composer.undo(),
-            KeyCode::Char('z' | 'Z')
-                if key.modifiers == KeyModifiers::SUPER | KeyModifiers::SHIFT =>
-            {
-                composer.redo();
-            }
-            _ if crate::input::undo_key(key) => composer.undo(),
-            KeyCode::Char(character) if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                match character {
-                    'a' => composer.move_home(),
-                    'e' => composer.move_end(),
-                    'f' => composer.move_right(),
-                    'b' => composer.move_left(),
-                    'w' => composer.delete_word_back(),
-                    'k' => composer.kill_to_end(),
-                    'u' => composer.kill_to_start(),
-                    'j' => composer.insert_char('\n'),
-                    '.' => composer.redo(),
-                    _ => {}
-                }
-            }
-            _ => {}
-        }
+        edit_box(&mut self.side.composer, key);
         AppAction::Continue
     }
 
     /// Text pasted while the side chat is open goes into its box.
     pub(crate) fn paste_side_chat(&mut self, text: &str) {
         self.side.composer.paste(text);
+    }
+}
+
+/// What `key` does to the text in a pane's own box.
+pub(crate) fn edit_box(composer: &mut Composer, key: KeyEvent) {
+    let plain = key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT;
+    match key.code {
+        KeyCode::Enter => composer.insert_char('\n'),
+        KeyCode::Char(character) if plain => composer.insert_char(character),
+        KeyCode::Backspace
+            if key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
+            composer.delete_word_back();
+        }
+        KeyCode::Left if key.modifiers.contains(KeyModifiers::ALT) => {
+            composer.move_word_left();
+        }
+        KeyCode::Right if key.modifiers.contains(KeyModifiers::ALT) => {
+            composer.move_word_right();
+        }
+        KeyCode::Backspace => composer.backspace(),
+        KeyCode::Delete => composer.delete(),
+        KeyCode::Left => composer.move_left(),
+        KeyCode::Right => composer.move_right(),
+        KeyCode::Home => composer.move_home(),
+        KeyCode::End => composer.move_end(),
+        KeyCode::Up => {
+            composer.move_up();
+        }
+        KeyCode::Down => {
+            composer.move_down();
+        }
+        KeyCode::Char('z' | 'Z') if key.modifiers == KeyModifiers::SUPER => composer.undo(),
+        KeyCode::Char('z' | 'Z') if key.modifiers == KeyModifiers::SUPER | KeyModifiers::SHIFT => {
+            composer.redo();
+        }
+        _ if crate::input::undo_key(key) => composer.undo(),
+        KeyCode::Char(character) if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            match character {
+                'a' => composer.move_home(),
+                'e' => composer.move_end(),
+                'f' => composer.move_right(),
+                'b' => composer.move_left(),
+                'w' => composer.delete_word_back(),
+                'k' => composer.kill_to_end(),
+                'u' => composer.kill_to_start(),
+                'j' => composer.insert_char('\n'),
+                '.' => composer.redo(),
+                _ => {}
+            }
+        }
+        _ => {}
     }
 }
 

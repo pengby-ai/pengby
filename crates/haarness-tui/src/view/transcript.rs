@@ -122,6 +122,9 @@ fn primary_argument(
     if let Some(step) = bare_tool(name).strip_prefix("mobile_") {
         return mobile_argument(step, arguments);
     }
+    if let Some(step) = bare_tool(name).strip_prefix("team_") {
+        return super::swarm::tool_argument(step, arguments);
+    }
     if (same_tool(name, "grep") || same_tool(name, "glob"))
         && let Some(pattern) = text("pattern")
     {

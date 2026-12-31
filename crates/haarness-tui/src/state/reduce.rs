@@ -413,6 +413,9 @@ impl App {
             }
         }
         self.follow_waiting(&event);
+        if self.follow_team(&event) {
+            return Ok(());
+        }
         // Commands are followed in every chat: the session list says which
         // chats have work running in the background.
         if self.follow_shell_command(&event) {

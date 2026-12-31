@@ -840,6 +840,8 @@ pub async fn handle_key_at(
             app.cancel_login(client);
         } else if matches!(app.overlay, Overlay::SideChat) {
             app.side_interrupt();
+        } else if matches!(app.overlay, Overlay::Swarm) {
+            app.swarm_interrupt();
         } else if !matches!(app.overlay, Overlay::None) {
             app.management = crate::management::Management::default();
             app.close_overlay();
@@ -1072,6 +1074,11 @@ pub async fn handle_key_at(
         // Typing here goes nowhere, so say why rather than drop it silently.
         let typing = matches!(key.code, KeyCode::Char(_) | KeyCode::Enter)
             && (key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT);
+        // A member of a team is written to on the team's board.
+        if typing && app.swarm_member().is_some() {
+            app.write_to_member(key);
+            return Ok(AppAction::Continue);
+        }
         if typing {
             app.notice =
                 "A child agent's conversation is read-only · ↑ returns to its parent".into();
@@ -2187,6 +2194,9 @@ async fn handle_overlay_key(app: &mut App, key: KeyEvent, client: &ApiClient) ->
     }
     if matches!(app.overlay, Overlay::SideChat) {
         return Ok(app.handle_side_key(key, client));
+    }
+    if matches!(app.overlay, Overlay::Swarm) {
+        return app.swarm_key(key, client).await;
     }
     if matches!(app.overlay, Overlay::CommandOutput) {
         app.command_output_key(key, client).await?;

@@ -37,6 +37,7 @@ mod servers;
 mod side_chat;
 mod state;
 mod statusline;
+mod swarm;
 mod terminal;
 mod theme;
 mod theme_embedded;
@@ -660,6 +661,7 @@ async fn run_with_client(
             .collect();
     }
     app.server_info = server_info;
+    app.hydrate_team(&client).await;
     app.refresh_engines(&client).await;
     crate::management::send_computer_words(&mut app, &client).await;
     app.hydrate_shell_commands(&client).await;
@@ -1082,6 +1084,10 @@ async fn run_with_client(
                             app.paste_side_chat(&text);
                             continue;
                         }
+                        if matches!(app.overlay, state::Overlay::Swarm) {
+                            app.paste_swarm(&text);
+                            continue;
+                        }
                         if app.overlay.is_filterable() {
                             if matches!(app.overlay, state::Overlay::Options { kind: state::OptionsKind::ManagementField, .. }) {
                                 app.overlay_filter.push_str(&text.replace("\r\n", "\n"));
@@ -1258,6 +1264,7 @@ async fn run_with_client(
                         if let Ok(plans) = client.pending_plan_reviews().await {
                             app.hydrate_plans(plans);
                         }
+                        app.hydrate_team(&client).await;
                         let _ = app.refresh_threads(&client).await;
                         app.refresh_engines(&client).await;
                         hydrate_goal_snapshot(&mut app, &client).await;

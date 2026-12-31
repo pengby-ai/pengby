@@ -22,6 +22,8 @@ pub enum HitTarget {
     CommandOpen(String),
     /// Return from a child-agent thread to its parent conversation.
     ChildParent,
+    /// The team of the member whose chat is open.
+    ChildTeam,
     /// Move to the previous child-agent thread in the current sibling set.
     ChildPrevious,
     /// Move to the next child-agent thread in the current sibling set.

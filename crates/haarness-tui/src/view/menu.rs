@@ -173,6 +173,7 @@ pub fn menu_lines(app: &App, width: usize, max_height: usize) -> TaggedLines {
         | Overlay::RemoteControl
         | Overlay::Chrome
         | Overlay::SideChat
+        | Overlay::Swarm
         | Overlay::CommandOutput => {
             return TaggedLines::default();
         }
@@ -632,6 +633,7 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
         | Overlay::RemoteControl
         | Overlay::Chrome
         | Overlay::SideChat
+        | Overlay::Swarm
         | Overlay::CommandOutput => {
             unreachable!()
         }

@@ -86,6 +86,7 @@ fn headline(pending: &PendingPermissionInfo) -> &str {
         "agent_switch" => "Switch the active agent",
         "doom_loop" => "Keep repeating the same action",
         "delegate_harness" => "Hand work to an external engine",
+        "team_spawn" => "Start a team member",
         "mobile_action" => "Use a mobile device",
         // A malformed request must still produce a card that reads as a
         // question rather than a bare warning glyph.
@@ -332,6 +333,11 @@ fn subject(pending: &PendingPermissionInfo, language: Language, show: Show) -> O
     {
         return Some(show(summary));
     }
+    if category(pending) == "team_spawn"
+        && let Some(member) = team_member(&pending.detail, show)
+    {
+        return Some(member);
+    }
     if category(pending) == "delegate_harness"
         && let Some(work) = delegated_work(&pending.detail, show)
     {
@@ -418,13 +424,31 @@ fn delegated_work(detail: &serde_json::Value, show: Show) -> Option<String> {
     ];
     lines.extend(text("sandbox").map(show));
     if let Some(prompt) = text("prompt") {
-        let mut cut: String = prompt.chars().take(MAX_ARGUMENT_CHARS).collect();
-        if cut.len() < prompt.len() {
-            cut.push_str(" …");
-        }
-        lines.push(show(&cut));
+        lines.push(show(&beginning(prompt)));
     }
     Some(lines.join("\n"))
+}
+
+/// A new member of a team: who it is, whether it gets a worktree of its own,
+/// and what it is told, last as above.
+pub(crate) fn team_member(detail: &serde_json::Value, show: Show) -> Option<String> {
+    let text = |key: &str| detail[key].as_str().unwrap_or_default().trim();
+    let name = Some(text("name")).filter(|name| !name.is_empty())?;
+    let mut who = format!("@{name} · {}", text("role"));
+    if text("workspace") == "worktree" {
+        who.push_str(" · worktree");
+    }
+    let brief = beginning(text("brief"));
+    Some(format!("{}\n{}", show(&who), show(&brief)))
+}
+
+/// As much of a long task as a card holds.
+fn beginning(task: &str) -> String {
+    let mut cut: String = task.chars().take(MAX_ARGUMENT_CHARS).collect();
+    if cut.len() < task.len() {
+        cut.push_str(" …");
+    }
+    cut
 }
 
 /// The computer use card's text: the planned action and its app, any text to

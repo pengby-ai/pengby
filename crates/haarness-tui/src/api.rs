@@ -2246,6 +2246,51 @@ impl ApiClient {
         .await?;
         Ok(())
     }
+    /// The team chat `thread` leads or works for now; none on a server
+    /// without teams.
+    pub async fn team_of(
+        &self,
+        thread: haarness_protocol::ThreadId,
+    ) -> Result<Option<haarness_protocol::TeamSnapshot>> {
+        let listed: Result<Vec<haarness_protocol::Team>> =
+            self.get(&format!("/v1/teams?threadId={thread}")).await;
+        let team = match listed {
+            Ok(teams) => teams.into_iter().next(),
+            Err(error) if refusal_status(&error) == Some(reqwest::StatusCode::NOT_FOUND) => None,
+            Err(error) => return Err(error),
+        };
+        match team {
+            Some(team) => self.get(&format!("/v1/teams/{}", team.id)).await.map(Some),
+            None => Ok(None),
+        }
+    }
+    /// The person writes on a team's board.
+    pub async fn post_team_message(
+        &self,
+        team: haarness_protocol::TeamId,
+        body: &str,
+    ) -> Result<()> {
+        let body = haarness_protocol::TeamPostRequest { body: body.into() };
+        self.guarded(|| {
+            self.request(reqwest::Method::POST, &format!("/v1/teams/{team}/messages"))
+                .json(&body)
+        })
+        .await?;
+        Ok(())
+    }
+    /// Stops one member, or the whole team.
+    pub async fn stop_team(
+        &self,
+        team: haarness_protocol::TeamId,
+        request: &haarness_protocol::TeamStopRequest,
+    ) -> Result<()> {
+        self.guarded(|| {
+            self.request(reqwest::Method::POST, &format!("/v1/teams/{team}/stop"))
+                .json(request)
+        })
+        .await?;
+        Ok(())
+    }
     /// The person's decision on a plan.
     pub async fn reply_plan_review(
         &self,

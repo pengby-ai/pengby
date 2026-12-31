@@ -804,6 +804,8 @@ pub enum Overlay {
     Chrome,
     /// `/btw`: the open chat's side chat; the state lives in `App::side`.
     SideChat,
+    /// `/swarm`: the conversation's team; the state lives in `App::swarm`.
+    Swarm,
     /// One shell command's output, full screen; the state lives in
     /// `App::command_view`.
     CommandOutput,
@@ -932,6 +934,7 @@ impl Overlay {
             | Self::RemoteControl
             | Self::Chrome
             | Self::SideChat
+            | Self::Swarm
             | Self::CommandOutput => false,
         }
     }
@@ -1077,6 +1080,7 @@ pub struct App {
     pub(crate) logs: crate::logs::Logs,
     /// `/btw`: each chat's side chat.
     pub(crate) side: crate::side_chat::SideChats,
+    pub(crate) swarm: crate::swarm::Swarm,
     pub thread: Thread,
     pub threads: Vec<Thread>,
     /// Whether the current session catalog includes archived conversations.
@@ -1661,6 +1665,7 @@ impl App {
             local_models: crate::runner::LocalModels::default(),
             logs: crate::logs::Logs::default(),
             side: crate::side_chat::SideChats::default(),
+            swarm: crate::swarm::Swarm::default(),
             pending_server: None,
             original_client: None,
             keybindings,
@@ -3294,6 +3299,7 @@ impl App {
             | Overlay::RemoteControl
             | Overlay::Chrome
             | Overlay::SideChat
+            | Overlay::Swarm
             | Overlay::CommandOutput => 0,
             Overlay::Options { ref entries, .. } => self.filtered_options(entries).len(),
             Overlay::None | Overlay::Panel { .. } | Overlay::Diff(_) => self
@@ -4049,6 +4055,7 @@ impl App {
             | Overlay::RemoteControl
             | Overlay::Chrome
             | Overlay::SideChat
+            | Overlay::Swarm
             | Overlay::CommandOutput => None,
         }
     }
