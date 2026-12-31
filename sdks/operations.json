@@ -1857,6 +1857,82 @@
     }
   },
   {
+    "name": "vcs_pull_request",
+    "method": "GET",
+    "path": "/v1/vcs/pr",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/VcsPullRequestResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/VcsPullRequestQuery"
+    }
+  },
+  {
+    "name": "vcs_pull_requests",
+    "method": "GET",
+    "path": "/v1/vcs/prs",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/VcsPullRequestsResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/VcsPullRequestQuery"
+    }
+  },
+  {
+    "name": "list_followups",
+    "method": "GET",
+    "path": "/v1/followups",
+    "pathParams": [],
+    "response": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/FollowUp"
+      }
+    },
+    "query": {
+      "$ref": "#/components/schemas/FollowupsQuery"
+    }
+  },
+  {
+    "name": "create_followup",
+    "method": "POST",
+    "path": "/v1/followups",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/FollowUp"
+    },
+    "body": {
+      "$ref": "#/components/schemas/FollowUpCreateRequest"
+    }
+  },
+  {
+    "name": "update_followup",
+    "method": "PATCH",
+    "path": "/v1/followups/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/FollowUp"
+    },
+    "body": {
+      "$ref": "#/components/schemas/FollowUpUpdateRequest"
+    }
+  },
+  {
+    "name": "delete_followup",
+    "method": "DELETE",
+    "path": "/v1/followups/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    }
+  },
+  {
     "name": "list_engines",
     "method": "GET",
     "path": "/v1/engines",
