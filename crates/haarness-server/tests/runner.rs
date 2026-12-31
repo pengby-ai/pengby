@@ -128,6 +128,8 @@ struct Kept {
     /// Looks at the download that are left until it is over.
     looks: u32,
     download: Option<(String, String)>,
+    /// What each download was asked for with.
+    pulls: Vec<Value>,
     asked: Vec<String>,
     /// Ends it, as its API is asked to.
     stop: CancellationToken,
@@ -194,6 +196,7 @@ fn stand_in(kept: Shared) -> Router {
         .route("/models/pull", post(|State(kept): State<Shared>, Json(body): Json<Value>| async move {
             let model = body["model"].as_str().unwrap().to_owned();
             let mut kept = kept.lock().unwrap();
+            kept.pulls.push(body);
             if kept.installed.contains(&model) {
                 return refused(StatusCode::CONFLICT, &format!("{model} is already installed"));
             }
@@ -517,6 +520,56 @@ async fn a_download_is_followed_to_its_end_and_its_model_offered() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(refused["message"], "the hub has no model nobody:1b");
+}
+
+/// The runner picks the format unless it is told which, and one that knows
+/// nothing of formats is sent nothing about them.
+#[tokio::test]
+async fn a_model_is_downloaded_in_the_format_that_is_named() {
+    for (body, sent) in [
+        (
+            json!({"model": "qwen3:4b", "format": "mlx"}),
+            json!({"model": "qwen3:4b", "format": "mlx"}),
+        ),
+        (
+            json!({"model": "qwen3:4b", "format": " GGUF "}),
+            json!({"model": "qwen3:4b", "format": "gguf"}),
+        ),
+        (
+            json!({"model": "qwen3:4b", "format": "safetensors"}),
+            json!({"model": "qwen3:4b", "format": "safetensors"}),
+        ),
+        (json!({"model": "qwen3:4b"}), json!({"model": "qwen3:4b"})),
+        (
+            json!({"model": "qwen3:4b", "format": null}),
+            json!({"model": "qwen3:4b"}),
+        ),
+    ] {
+        let stage = with_runner().await;
+        let (status, download) = stage.send(Method::POST, "models/pull", body).await;
+        assert_eq!(status, StatusCode::OK, "{download}");
+        assert_eq!(download["model"], "qwen3:4b");
+        assert_eq!(stage.kept.lock().unwrap().pulls, [sent]);
+    }
+}
+
+#[tokio::test]
+async fn a_format_no_model_comes_in_never_reaches_the_runner() {
+    let running = with_runner().await;
+    // Refused for its format before anybody looks for a runner to start.
+    let absent = stage(nowhere(), Shared::default(), None).await;
+    for stage in [&running, &absent] {
+        for format in ["", " ", "zip", "../mlx", "gguf,mlx"] {
+            let body = json!({"model": "qwen3:4b", "format": format});
+            let (status, refused) = stage.send(Method::POST, "models/pull", body).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{format:?}");
+            assert_eq!(
+                refused["message"], "Name one format, such as gguf or mlx.",
+                "{format:?}"
+            );
+        }
+        assert_eq!(stage.asked(), Vec::<String>::new());
+    }
 }
 
 #[tokio::test]

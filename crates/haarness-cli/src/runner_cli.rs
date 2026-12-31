@@ -48,6 +48,9 @@ pub enum RunnerCommand {
         /// The model's id in the catalog, such as qwen3:4b.
         #[arg(value_name = "MODEL")]
         name: String,
+        /// Download its files in this format: gguf or mlx.
+        #[arg(long)]
+        format: Option<String>,
     },
     /// List the models on this computer.
     #[command(alias = "list")]
@@ -168,7 +171,7 @@ pub async fn run(paths: &Paths, command: RunnerCommand) -> Result<()> {
             println!("{}", catalog_table(&catalog.models));
             println!("\nDownload one with: pengby runner pull <model>");
         }
-        RunnerCommand::Pull { name } => pull(&hub, &name).await?,
+        RunnerCommand::Pull { name, format } => pull(&hub, &name, format.as_deref()).await?,
         RunnerCommand::Ls { json } => {
             let models = hub.models().await?;
             if json {
@@ -287,13 +290,14 @@ const fn install_shell(windows: bool) -> (&'static str, &'static [&'static str])
     }
 }
 
-/// Downloads `name` and shows how far it is until it is here. The runner
-/// does the work, so it goes on if this command is interrupted.
-async fn pull(hub: &Arc<RunnerHub>, name: &str) -> Result<()> {
+/// Downloads `name`, in `format` if one is named, and shows how far it is
+/// until it is here. The runner does the work, so it goes on if this command
+/// is interrupted.
+async fn pull(hub: &Arc<RunnerHub>, name: &str, format: Option<&str>) -> Result<()> {
     if !hub.running().await && hub.status().await.installed {
         eprintln!("Starting {RUNNER_NAME}…");
     }
-    let mut download = hub.pull(name).await?;
+    let mut download = hub.pull(name, format).await?;
     let live = std::io::stderr().is_terminal();
     let mut said = None;
     let mut missed = 0;
@@ -328,7 +332,7 @@ async fn pull(hub: &Arc<RunnerHub>, name: &str) -> Result<()> {
         }
         // The runner may forget a download as soon as it is over.
         let here = hub.models().await?;
-        if here.models.iter().any(|model| model.id == download.model) {
+        if is_here(&download.model, format, &here.models) {
             download.state = RunnerDownloadState::Completed;
             continue;
         }
@@ -358,6 +362,15 @@ async fn pull(hub: &Arc<RunnerHub>, name: &str) -> Result<()> {
                 .unwrap_or("the runner didn't say why")
         ),
     }
+}
+
+/// Whether `model` is among the models `here`, in `format` if one is named:
+/// its files in another format are not the ones that were asked for.
+fn is_here(model: &str, format: Option<&str>, here: &[RunnerInstalledModel]) -> bool {
+    here.iter().any(|known| {
+        known.id == model
+            && format.is_none_or(|format| known.format.eq_ignore_ascii_case(format.trim()))
+    })
 }
 
 /// What to say of `model` once it is among the models `here`. One that only
@@ -668,6 +681,39 @@ mod tests {
         assert!(progress(&download).ends_with("checking"));
         download.total_bytes = 0;
         assert_eq!(progress(&download), "qwen3:4b  checking…");
+    }
+
+    #[test]
+    fn a_download_takes_the_format_it_is_told() {
+        use clap::Parser as _;
+        for (options, wanted) in [
+            (&[][..], None),
+            (&["--format", "gguf"][..], Some("gguf")),
+            (&["--format", "mlx"][..], Some("mlx")),
+        ] {
+            let words = ["pengby", "runner", "pull", "qwen3:4b"];
+            let cli = crate::Cli::try_parse_from(words.iter().chain(options)).unwrap();
+            let Some(crate::Command::Runner {
+                command: RunnerCommand::Pull { name, format },
+            }) = cli.command
+            else {
+                panic!("{options:?} is no download");
+            };
+            assert_eq!((name.as_str(), format.as_deref()), ("qwen3:4b", wanted));
+        }
+    }
+
+    #[test]
+    fn a_model_in_another_format_is_not_the_one_asked_for() {
+        let here = [RunnerInstalledModel {
+            id: "qwen3:4b".into(),
+            format: "mlx".into(),
+            ..RunnerInstalledModel::default()
+        }];
+        assert!(is_here("qwen3:4b", None, &here));
+        assert!(is_here("qwen3:4b", Some(" MLX "), &here));
+        assert!(!is_here("qwen3:4b", Some("gguf"), &here));
+        assert!(!is_here("qwen3:8b", None, &here));
     }
 
     #[test]
