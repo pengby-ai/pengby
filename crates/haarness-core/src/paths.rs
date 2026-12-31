@@ -11,6 +11,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub use haarness_protocol::files::replace_file;
+
 /// `path` with links followed, `.` and `..` folded and names spelled as on
 /// disk, in the plain form on Windows whatever its length (see the module
 /// documentation). Elsewhere it is [`dunce::canonicalize`].
@@ -101,11 +103,71 @@ pub fn windows_spelling(value: &str) -> Option<String> {
     windows_spelling_of(value)
 }
 
-fn windows_spelling_of(value: &str) -> Option<String> {
-    let unquoted = value
+/// The Windows variables that name a standard folder. No other is ever read
+/// for a path: its value (a key, a token) would show in what is said of it.
+const FOLDER_VARIABLES: &[&str] = &[
+    "USERPROFILE",
+    "HOME",
+    "TEMP",
+    "TMP",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "PROGRAMDATA",
+    "PUBLIC",
+    "WINDIR",
+    "SYSTEMROOT",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "COMMONPROGRAMFILES",
+    "ONEDRIVE",
+];
+
+/// A path that starts with a standard folder's variable (`%TEMP%\out.txt`),
+/// as a model on Windows also writes it, with the folder in its place.
+/// `None` for every other path, and elsewhere, where `%` is a character like
+/// any other.
+#[must_use]
+pub fn windows_folder_variable(value: &str) -> Option<String> {
+    if !cfg!(windows) {
+        return None;
+    }
+    expand_windows_env_with(value, |name| std::env::var(name).ok())
+}
+
+fn expand_windows_env_with(value: &str, lookup: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let text = unquoted(value).unwrap_or(value);
+    let (name, rest) = text.strip_prefix('%')?.split_once('%')?;
+    if !(rest.is_empty() || rest.starts_with(['\\', '/'])) {
+        return None;
+    }
+    let name = FOLDER_VARIABLES
+        .iter()
+        .find(|known| known.eq_ignore_ascii_case(name))?;
+    let folder = lookup(name).filter(|folder| absolute_on_windows(folder))?;
+    Some(if rest.is_empty() {
+        folder
+    } else {
+        format!("{}{rest}", folder.trim_end_matches(['\\', '/']))
+    })
+}
+
+/// Whether `path` starts at a drive's root (`C:\`, `C:/`) or on a network
+/// share (`\\server`).
+fn absolute_on_windows(path: &str) -> bool {
+    path.starts_with(r"\\")
+        || matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
+}
+
+/// What `value` holds between double quotes around all of it.
+fn unquoted(value: &str) -> Option<&str> {
+    value
         .strip_prefix('"')
         .and_then(|rest| rest.strip_suffix('"'))
-        .filter(|inner| !inner.is_empty() && !inner.contains('"'));
+        .filter(|inner| !inner.is_empty() && !inner.contains('"'))
+}
+
+fn windows_spelling_of(value: &str) -> Option<String> {
+    let unquoted = unquoted(value);
     let text = unquoted.unwrap_or(value);
     let drive = |rest: &str| -> Option<String> {
         let mut chars = rest.chars();
@@ -164,6 +226,77 @@ mod tests {
             r"\\?\C:\proj\.git",
         ] {
             assert!(plain(Path::new(allowed)).is_some(), "{allowed}");
+        }
+    }
+
+    #[test]
+    fn a_standard_folders_variable_at_the_start_of_a_path_is_read() {
+        let environment = |name: &str| {
+            Some(
+                match name {
+                    "TEMP" => r"C:\Users\sam\AppData\Local\Temp",
+                    "USERPROFILE" => r"C:\Users\sam",
+                    "PROGRAMFILES(X86)" => r"C:\Program Files (x86)",
+                    "PUBLIC" => r"D:\",
+                    "ONEDRIVE" => r"\\files\sam",
+                    "OPENAI_API_KEY" => r"C:\not-a-key",
+                    // Set to something that is no folder's path.
+                    "APPDATA" => "",
+                    "HOME" => "sam",
+                    "TMP" => "/tmp",
+                    "WINDIR" => "C:Windows",
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        };
+        let read = |value: &str| expand_windows_env_with(value, environment);
+        for (given, expected) in [
+            (
+                r"%TEMP%\out.txt",
+                r"C:\Users\sam\AppData\Local\Temp\out.txt",
+            ),
+            (
+                "%temp%/sub/a.rs",
+                r"C:\Users\sam\AppData\Local\Temp/sub/a.rs",
+            ),
+            ("%USERPROFILE%", r"C:\Users\sam"),
+            (
+                "\"%TEMP%\\a.txt\"",
+                r"C:\Users\sam\AppData\Local\Temp\a.txt",
+            ),
+            (r"%ProgramFiles(x86)%\Git", r"C:\Program Files (x86)\Git"),
+            (r"%PUBLIC%\a.txt", r"D:\a.txt"),
+            ("%PUBLIC%", r"D:\"),
+            (r"%OneDrive%\a.txt", r"\\files\sam\a.txt"),
+        ] {
+            assert_eq!(read(given).as_deref(), Some(expected), "{given}");
+        }
+        for kept in [
+            // Any other variable, whatever it holds.
+            r"%OPENAI_API_KEY%\x",
+            "%OPENAI_API_KEY%",
+            // Only as the whole first name of the path.
+            r"dir\%TEMP%\x",
+            r"%TEMP%x\y",
+            r"%TEMP%%TEMP%\x",
+            r"x%TEMP%\y",
+            "%TEMP",
+            "%",
+            "%%",
+            "%%/x",
+            "",
+            // Unset, empty, or not a folder's full path.
+            r"%LOCALAPPDATA%\x",
+            r"%APPDATA%\x",
+            r"%HOME%\x",
+            r"%TMP%\x",
+            r"%WINDIR%\x",
+        ] {
+            assert_eq!(read(kept), None, "{kept}");
+        }
+        if !cfg!(windows) {
+            assert_eq!(windows_folder_variable(r"%TEMP%\x"), None);
         }
     }
 

@@ -64,11 +64,12 @@ struct RegExe;
 
 impl RegExe {
     fn run(args: &[String]) -> Result<String> {
-        let output = std::process::Command::new("reg")
-            .args(args)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .context("cannot run reg.exe")?;
+        let output =
+            haarness_protocol::process::without_window(&mut std::process::Command::new("reg"))
+                .args(args)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .context("cannot run reg.exe")?;
         if !output.status.success() {
             bail!(
                 "reg {} failed: {}",

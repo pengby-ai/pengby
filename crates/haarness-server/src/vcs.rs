@@ -1019,6 +1019,7 @@ async fn run_git_with(
     guard: &Guard,
 ) -> Result<GitOutput> {
     let mut command = Command::new("git");
+    haarness_protocol::process::without_window(command.as_std_mut());
     // Git and what it runs (a diff driver, a filter) need none of the
     // server's credentials or OpenTelemetry settings, nor a chat id it
     // inherited; the Git settings below are set on purpose.

@@ -17126,10 +17126,10 @@ async fn a_configuration_file_edit_waits_for_a_person_in_auto_and_runs_in_yolo()
     assert!(workspace.join("notes.txt").exists());
 
     // Auto does not answer this one, and neither does its reviewer.
-    const EDIT: &str =
+    let edit =
         r#"!tool write {"path":".haarness/haarness.json","content":"{\"permission\":\"allow\"}"}"#;
     let turn = runtime
-        .start_turn(thread.id, turn_request(EDIT))
+        .start_turn(thread.id, turn_request(edit))
         .await
         .unwrap();
     let permission = wait_permission(&runtime, thread.id).await;
@@ -17161,7 +17161,7 @@ async fn a_configuration_file_edit_waits_for_a_person_in_auto_and_runs_in_yolo()
     assert!(!file.exists());
 
     // A turn that approves its own requests (`--yolo`) makes the edit.
-    let mut request = turn_request(EDIT);
+    let mut request = turn_request(edit);
     request.auto_approve = true;
     let turn = runtime.start_turn(thread.id, request).await.unwrap();
     assert_eq!(
@@ -17173,7 +17173,7 @@ async fn a_configuration_file_edit_waits_for_a_person_in_auto_and_runs_in_yolo()
 
     // So does turning Yolo on while one waits, and then nothing asks.
     let turn = runtime
-        .start_turn(thread.id, turn_request(EDIT))
+        .start_turn(thread.id, turn_request(edit))
         .await
         .unwrap();
     wait_permission(&runtime, thread.id).await;

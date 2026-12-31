@@ -1758,6 +1758,7 @@ dependencies = [
  "dunce",
  "futures",
  "haarness-core",
+ "haarness-protocol",
  "haarness-ripgrep",
  "nix 0.31.3",
  "serde",

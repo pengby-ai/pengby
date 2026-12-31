@@ -2180,6 +2180,7 @@ async fn spawn_connector(
         return Ok(start);
     }
     let mut command = std::process::Command::new(std::env::current_exe()?);
+    haarness_protocol::process::without_window(&mut command);
     if let Some(root) = &paths.root {
         command.arg("--data-dir").arg(root);
     }

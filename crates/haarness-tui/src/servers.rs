@@ -407,7 +407,9 @@ impl App {
             // Messages waiting for a compaction are kept as the chat's draft.
             self.return_held();
             save_current(self, current)?;
-            let connection = prepare(target, self).await?;
+            // Boxed: every key and click handler that can come here would
+            // carry its size otherwise.
+            let connection = Box::pin(prepare(target, self)).await?;
             self.pending_server = Some(Box::new(connection));
             return Ok(View {
                 title: "Connecting…".into(),

@@ -11194,7 +11194,7 @@ async fn application_at(
     if let Some(folders) = folders {
         spawn_snapshot_retention(folders, &snapshot_config);
     }
-    let common = std::process::Command::new("git")
+    let common = haarness_protocol::process::without_window(&mut std::process::Command::new("git"))
         .arg("-C")
         .arg(workspace)
         .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])

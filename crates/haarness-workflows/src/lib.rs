@@ -419,6 +419,7 @@ impl WorkflowExecutor {
 
     fn command(bun_path: &Path, scratch: &TempDir) -> Command {
         let mut command = Command::new(bun_path);
+        haarness_protocol::process::without_window(command.as_std_mut());
         command.args(["--eval", RUNNER_SOURCE]);
         command
             .stdin(Stdio::piped())

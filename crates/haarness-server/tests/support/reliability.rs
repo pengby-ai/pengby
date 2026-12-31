@@ -391,6 +391,133 @@ async fn reliability_connection_cut_after_a_tool_call_closes_it_without_running_
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+/// Whether the request ends with a message of the user's, as every provider
+/// takes it: one that ends with the model's own words is refused by Gemini
+/// and by newer Claude models.
+fn ends_with_user_text(request: &ProviderRequest, words: &str) -> bool {
+    matches!(request.messages.last(),
+        Some(ProviderMessage::Text {role, content}) if role == "user" && content.contains(words))
+}
+
+#[tokio::test]
+async fn reliability_a_retried_recovery_still_asks_the_model_to_continue() {
+    // A partial answer, then the request to continue it fails before the
+    // provider answered anything: once while it is busy, once after only its
+    // usage arrived, once with an end that reports a failure.
+    let failures: [(&str, Vec<CoreResult<ProviderEvent>>); 3] = [
+        (
+            "busy",
+            vec![cut("HTTP 503 Service Unavailable: try again later")],
+        ),
+        ("usage only", vec![Ok(usage())]),
+        ("failed end", vec![Ok(usage()), Ok(finish("incomplete"))]),
+    ];
+    for (label, failure) in failures {
+        let (directory, runtime, provider, hooks) = setup_streams(
+            vec![
+                vec![Ok(text("partial answer")), Ok(usage())],
+                failure,
+                vec![Ok(text("rest of it")), Ok(usage()), Ok(finish("stop"))],
+            ],
+            RuntimeConfig::default(),
+            true,
+        );
+        let thread = echo_thread(&runtime).await;
+        let turn = runtime
+            .start_turn(thread.id, turn_request("write it"))
+            .await
+            .unwrap();
+        let finished = settled(&runtime, &turn).await;
+        assert_eq!(
+            finished.status,
+            TurnStatus::Completed,
+            "{label}: {:?}",
+            finished.error
+        );
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 3, "{label}");
+        {
+            let requests = provider.requests.lock().unwrap();
+            assert!(!recovery_note(&requests[0]), "{label}");
+            for request in &requests[1..] {
+                assert!(
+                    ends_with_user_text(request, "Continue from the saved partial response"),
+                    "{label}: {:?}",
+                    request.messages
+                );
+            }
+            assert_eq!(requests[1].messages, requests[2].messages, "{label}");
+        }
+        assert!(hooks.failures.lock().unwrap().is_empty(), "{label}");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn reliability_an_answered_recovery_is_not_asked_to_continue_again() {
+    // The recovered reply calls a tool: the request with its result is an
+    // ordinary one.
+    let (directory, runtime, provider, _) = setup_streams(
+        vec![
+            vec![Ok(text("partial answer")), Ok(usage())],
+            vec![Ok(read_notes("missing")), Ok(finish("tool_use"))],
+            vec![Ok(text("not there")), Ok(usage()), Ok(finish("stop"))],
+        ],
+        RuntimeConfig::default(),
+        true,
+    );
+    let thread = echo_thread(&runtime).await;
+    let turn = runtime
+        .start_turn(thread.id, turn_request("read it"))
+        .await
+        .unwrap();
+    assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+    let notes = provider
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(recovery_note)
+        .collect::<Vec<_>>();
+    assert_eq!(notes, [false, true, false]);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[tokio::test]
+async fn reliability_a_cut_after_text_and_a_note_continues_from_the_text() {
+    // The note saved the text before it, so nothing was left unsaved when
+    // the connection broke: the chat still ends with the model's words.
+    let (directory, runtime, provider, _) = setup_streams(
+        vec![
+            vec![
+                Ok(text("partial answer")),
+                Ok(ProviderEvent::Note {
+                    text: "Looking it up.".into(),
+                    streamed_as_reasoning: false,
+                }),
+                cut(CUTS[0]),
+            ],
+            vec![Ok(text("rest of it")), Ok(usage()), Ok(finish("stop"))],
+        ],
+        RuntimeConfig::default(),
+        true,
+    );
+    let thread = echo_thread(&runtime).await;
+    let turn = runtime
+        .start_turn(thread.id, turn_request("write it"))
+        .await
+        .unwrap();
+    assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+    {
+        let requests = provider.requests.lock().unwrap();
+        assert!(
+            ends_with_user_text(&requests[1], "Continue from the saved partial response"),
+            "{:?}",
+            requests[1].messages
+        );
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
 #[tokio::test]
 async fn reliability_connection_cut_before_any_output_sends_the_request_again() {
     let (directory, runtime, provider, hooks) = setup_streams(
@@ -2167,6 +2294,149 @@ async fn reliability_a_tool_call_the_provider_refused_is_corrected_by_the_model(
     }
     assert!(hooks.failures.lock().unwrap().is_empty());
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[tokio::test]
+async fn reliability_a_retry_still_tells_the_model_why_its_call_was_refused() {
+    let (directory, runtime, provider, hooks) = setup_streams(
+        vec![
+            vec![cut(REFUSED_CALL)],
+            vec![cut("HTTP 503 Service Unavailable: try again later")],
+            vec![Ok(read_notes("missing")), Ok(finish("tool_use"))],
+            vec![Ok(text("corrected")), Ok(finish("stop"))],
+        ],
+        RuntimeConfig::default(),
+        true,
+    );
+    let thread = echo_thread(&runtime).await;
+    let turn = runtime
+        .start_turn(thread.id, turn_request("patch it"))
+        .await
+        .unwrap();
+    let finished = settled(&runtime, &turn).await;
+    assert_eq!(
+        finished.status,
+        TurnStatus::Completed,
+        "{:?}",
+        finished.error
+    );
+    assert_eq!(provider.calls.load(Ordering::SeqCst), 4);
+    {
+        let requests = provider.requests.lock().unwrap();
+        // Said until the model answered, and not after.
+        let notes = requests.iter().map(correction_note).collect::<Vec<_>>();
+        assert_eq!(notes, [false, true, true, false]);
+        assert_eq!(requests[1].messages, requests[2].messages);
+    }
+    assert!(hooks.failures.lock().unwrap().is_empty());
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// The request a turn sends once a message joined it while it waited to try
+/// again after `first`, and the words of that message.
+async fn request_after_a_message_joins(
+    first: Vec<CoreResult<ProviderEvent>>,
+    synthetic: bool,
+) -> (ProviderRequest, &'static str) {
+    let (directory, runtime, provider, hooks) = setup_streams(
+        vec![
+            first,
+            // Two seconds pass before the next request.
+            vec![cut("HTTP 503 Service Unavailable: try again later")],
+            vec![Ok(text("done")), Ok(usage()), Ok(finish("stop"))],
+        ],
+        RuntimeConfig::default(),
+        true,
+    );
+    let thread = echo_thread(&runtime).await;
+    let turn = runtime
+        .start_turn(thread.id, turn_request("write it"))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while provider.calls.load(Ordering::SeqCst) < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the second request was never sent");
+    let words = if synthetic {
+        "The background build finished"
+    } else {
+        "Keep it short, please"
+    };
+    let queued = runtime
+        .queue_input(
+            thread.id,
+            haarness_protocol::QueueInputRequest {
+                request_id: haarness_protocol::RequestId::new(),
+                text: words.into(),
+                synthetic,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(queued.queued, "the message joins the waiting turn");
+    let finished = settled(&runtime, &turn).await;
+    assert_eq!(
+        finished.status,
+        TurnStatus::Completed,
+        "{:?}",
+        finished.error
+    );
+    assert_eq!(provider.calls.load(Ordering::SeqCst), 3);
+    assert!(hooks.failures.lock().unwrap().is_empty());
+    let request = {
+        let requests = provider.requests.lock().unwrap();
+        assert!(!says(&requests[1], words));
+        assert!(says(&requests[2], words), "{:?}", requests[2].messages);
+        requests[2].clone()
+    };
+    std::fs::remove_dir_all(directory).unwrap();
+    (request, words)
+}
+
+fn says(request: &ProviderRequest, words: &str) -> bool {
+    request.messages.iter().any(|message| {
+        matches!(message,
+        ProviderMessage::Text {role, content} if role == "user" && content.contains(words))
+    })
+}
+
+#[tokio::test]
+async fn reliability_a_notice_during_a_recovery_leaves_the_request_to_continue() {
+    let partial = vec![Ok(text("partial answer")), Ok(usage())];
+    let (request, _) = request_after_a_message_joins(partial, true).await;
+    assert!(
+        ends_with_user_text(&request, "Continue from the saved partial response"),
+        "{:?}",
+        request.messages
+    );
+}
+
+#[tokio::test]
+async fn reliability_a_persons_words_during_a_recovery_replace_the_request_to_continue() {
+    let partial = vec![Ok(text("partial answer")), Ok(usage())];
+    let (request, words) = request_after_a_message_joins(partial, false).await;
+    assert!(!recovery_note(&request), "{:?}", request.messages);
+    assert!(
+        ends_with_user_text(&request, words),
+        "{:?}",
+        request.messages
+    );
+}
+
+#[tokio::test]
+async fn reliability_a_notice_after_a_refused_call_leaves_the_reason_said() {
+    let (request, _) = request_after_a_message_joins(vec![cut(REFUSED_CALL)], true).await;
+    assert!(correction_note(&request), "{:?}", request.messages);
+}
+
+#[tokio::test]
+async fn reliability_a_persons_words_after_a_refused_call_leave_the_reason_said() {
+    let (request, _) = request_after_a_message_joins(vec![cut(REFUSED_CALL)], false).await;
+    assert!(correction_note(&request), "{:?}", request.messages);
 }
 
 #[tokio::test]

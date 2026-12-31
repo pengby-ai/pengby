@@ -204,11 +204,12 @@ fn registry_folders() -> Vec<PathBuf> {
         r"HKCU\SOFTWARE\GitForWindows",
         r"HKLM\SOFTWARE\WOW6432Node\GitForWindows",
     ] {
-        let Ok(output) = std::process::Command::new(&reg)
-            .args(["query", key, "/v", "InstallPath"])
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output()
+        let Ok(output) =
+            haarness_protocol::process::without_window(&mut std::process::Command::new(&reg))
+                .args(["query", key, "/v", "InstallPath"])
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .output()
         else {
             continue;
         };

@@ -13,6 +13,8 @@ import { localArgs } from "./validation";
 import { giveInput } from "./child-input";
 import { isChatHome } from "./chat-home";
 import { toolEnvironment } from "./tool-path";
+import { stopCommand } from "./stop-command";
+export { stopCommand };
 export interface ProjectConnection {
   view: Connection;
   client: Pengby;
@@ -38,16 +40,6 @@ export function connectionClient(item: ProjectConnection, wrap?: (response: Resp
   });
 }
 export const commands = new Map<string, ChildProcess>();
-export function stopCommand(child: ChildProcess) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  if (process.platform !== "win32" && child.pid) {
-    try {
-      process.kill(-child.pid, "SIGTERM");
-    } catch {
-      child.kill();
-    }
-  } else child.kill();
-}
 const root = resolve(fileURLToPath(new URL("../../../..", import.meta.url)));
 export async function executable() {
   const program = process.platform === "win32" ? "pengby.exe" : "pengby";

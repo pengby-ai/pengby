@@ -4818,6 +4818,7 @@ async fn resolve_headers(
             env.get(name).cloned().or_else(|| std::env::var(name).ok())
         });
         let mut command = tokio::process::Command::new("cmd.exe");
+        haarness_protocol::process::without_window(command.as_std_mut());
         command.raw_arg(format!("/d /s /c \"{helper}\""));
         command.envs(values);
         command

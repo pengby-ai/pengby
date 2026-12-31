@@ -1668,9 +1668,14 @@ impl Drop for TestHome {
 /// anywhere else stay as written, so a project folder named `~` is written
 /// `./~`. Without a home folder the path stays as written. On Windows a Git
 /// Bash, Cygwin or WSL drive path and a path in double quotes are read as the
-/// drive path they name ([`crate::paths::windows_spelling`]).
+/// drive path they name ([`crate::paths::windows_spelling`]), and one that
+/// starts with a standard folder's variable, such as `%TEMP%`, as the path in
+/// that folder ([`crate::paths::windows_folder_variable`]).
 #[must_use]
 pub fn expand_home(value: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(expanded) = crate::paths::windows_folder_variable(value) {
+        return std::borrow::Cow::Owned(expanded);
+    }
     if let Some(spelled) = crate::paths::windows_spelling(value) {
         return std::borrow::Cow::Owned(home_expanded(&spelled).into_owned());
     }

@@ -149,7 +149,8 @@ pub(super) fn words(words: &str, private: &[&str], max: usize) -> String {
 }
 
 /// Every one of `private` (three characters or more) as `<name>`, whatever
-/// its case.
+/// its case, where it stands as a word of its own: a provider named `sage`
+/// leaves "message" whole.
 fn names(text: &str, private: &[&str]) -> String {
     let mut private: Vec<&str> = private
         .iter()
@@ -158,14 +159,43 @@ fn names(text: &str, private: &[&str]) -> String {
         .collect();
     // Longest first, so a model named after its provider goes whole.
     private.sort_by_key(|name| std::cmp::Reverse(name.len()));
-    let mut text = text.to_owned();
-    for name in private {
-        let pattern = format!("(?i){}", regex::escape(name));
-        if let Ok(pattern) = Regex::new(&pattern) {
-            text = pattern.replace_all(&text, "<name>").into_owned();
-        }
+    let mut kept = String::with_capacity(text.len());
+    let mut before = None;
+    let mut rest = text;
+    while let Some(next) = rest.chars().next() {
+        let named = private.iter().find_map(|name| {
+            let after = without_name(rest, name)?;
+            let apart = |inside: Option<char>, outside: Option<char>| {
+                let of_word = |side: Option<char>| side.is_some_and(|c| c.is_ascii_alphanumeric());
+                !(of_word(inside) && of_word(outside))
+            };
+            (apart(name.chars().next(), before)
+                && apart(name.chars().next_back(), after.chars().next()))
+            .then_some(after)
+        });
+        let after = if let Some(after) = named {
+            kept.push_str("<name>");
+            after
+        } else {
+            kept.push(next);
+            &rest[next.len_utf8()..]
+        };
+        before = rest[..rest.len() - after.len()].chars().next_back();
+        rest = after;
     }
-    text
+    kept
+}
+
+/// What follows `name` at the start of `text`, whatever the case of either.
+fn without_name<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let mut rest = text.chars();
+    name.chars()
+        .all(|wanted| {
+            rest.next().is_some_and(|found| {
+                found == wanted || found.to_lowercase().eq(wanted.to_lowercase())
+            })
+        })
+        .then_some(rest.as_str())
 }
 
 /// A web address as its scheme and host when the host is a public service's
@@ -372,6 +402,49 @@ mod tests {
             "Could not reach <name>: model <name> is not loaded on <name>"
         );
         assert_eq!(words("model x failed", &["x"], 500), "model x failed");
+    }
+
+    #[test]
+    fn a_short_name_goes_only_where_it_is_a_word_of_its_own() {
+        for (said, private, kept) in [
+            (
+                "Send the message without the picture",
+                &["sage"][..],
+                "Send the message without the picture",
+            ),
+            (
+                "Could not reach sage at localhost:8080",
+                &["sage"],
+                "Could not reach <name> at localhost:8080",
+            ),
+            (
+                "Provider sage/sage-7b failed: 'sage'",
+                &["sage", "sage/sage-7b"],
+                "Provider <name> failed: '<name>'",
+            ),
+            // Next to each other, with one character between.
+            ("sage/sage sage", &["sage"], "<name>/<name> <name>"),
+            (
+                "SAGE: sages, usage, Sage.",
+                &["sage"],
+                "<name>: sages, usage, <name>.",
+            ),
+            // A name that begins or ends with a mark needs no gap there.
+            ("model my(lab)x", &["(lab)"], "model my<name>x"),
+            // Letters of any script, whatever their case.
+            (
+                "ÉCOLE refused; école too",
+                &["École"],
+                "<name> refused; <name> too",
+            ),
+            (
+                "模型 山田の設定 failed",
+                &["山田の設定"],
+                "模型 <name> failed",
+            ),
+        ] {
+            assert_eq!(words(said, private, 500), kept, "{said}");
+        }
     }
 
     #[test]

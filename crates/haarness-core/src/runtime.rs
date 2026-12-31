@@ -13717,6 +13717,22 @@ impl RunnerTask {
                     // explain a failure they may have answered themselves.
                     unexplained_failure = false;
                     explain_failure = false;
+                    // Nor is a reply cut short continued over their words. A
+                    // notice of the runtime's own leaves that request in
+                    // place, and why a call was refused stays said until the
+                    // model answers, whoever wrote meanwhile.
+                    if items.iter().any(|item| {
+                        consumed_now.contains(&item.id)
+                            && matches!(
+                                item.data,
+                                ItemData::UserMessage {
+                                    synthetic: false,
+                                    ..
+                                }
+                            )
+                    }) {
+                        recovering = false;
+                    }
                 }
                 let current_attachments =
                     crate::image_budget::turn_attachments(&items, Some(self.turn.id));
@@ -13740,15 +13756,17 @@ impl RunnerTask {
                         "oldest attachments left out to fit the provider's request limits"
                     );
                 }
+                // Said in every request until one is answered, not only in the
+                // next: a retry that left it out would end with the model's
+                // own partial reply, which providers refuse.
                 if recovering {
                     messages.push(ProviderMessage::Text { role: "user".into(), content:
                         "The previous provider response ended before completion. Continue from the saved partial response without repeating it. Completed tool results are already in the conversation; do not repeat those actions.".into() });
-                    recovering = false;
                 }
-                if let Some(note) = refused_call.take() {
+                if let Some(note) = &refused_call {
                     messages.push(ProviderMessage::Text {
                         role: "user".into(),
-                        content: note,
+                        content: note.clone(),
                     });
                 }
                 // Asked in every request until a reply to it shows words, a
@@ -14264,6 +14282,14 @@ impl RunnerTask {
                     };
                     if answered {
                         explain_failure = false;
+                        // An end that reports a failure answered neither the
+                        // request to continue nor the one to correct a call.
+                        let failed = matches!(&event, ProviderEvent::Finished { reason }
+                            if ProviderEvent::finish_error(reason).is_some());
+                        if !failed {
+                            recovering = false;
+                            refused_call = None;
+                        }
                     }
                     match event {
                         ProviderEvent::TextDelta(delta) => {
@@ -14478,8 +14504,12 @@ impl RunnerTask {
                         .await?;
                     }
                 }
+                // Text a note already flushed is in the chat too.
                 let partial = saw_provider_event
-                    && (!text.is_empty() || !reasoning.is_empty() || !calls.is_empty());
+                    && (wrote_text
+                        || !text.is_empty()
+                        || !reasoning.is_empty()
+                        || !calls.is_empty());
                 self.flush_reasoning_segment(&mut reasoning, thought_from)
                     .await?;
                 if blocked.is_some() {

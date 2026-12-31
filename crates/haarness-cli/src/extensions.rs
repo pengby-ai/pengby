@@ -481,6 +481,7 @@ async fn install_npm_source(paths: &Paths, source: &str, name: &str) -> Result<P
     std::fs::create_dir_all(&root)?;
     std::fs::write(root.join("package.json"), "{\"private\":true}")?;
     let mut command = tokio::process::Command::new(haarness_extensions::bun()?);
+    haarness_protocol::process::without_window(command.as_std_mut());
     command
         .args([
             "add",

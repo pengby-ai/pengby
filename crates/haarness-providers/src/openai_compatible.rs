@@ -3,6 +3,7 @@ use crate::{
     media::Unreadable,
     ollama,
     sse::{json_lines_stream, json_stream},
+    tool_ids::{MistralToolIds, mistral_model, refuses_foreign_ids},
 };
 use async_stream::try_stream;
 use async_trait::async_trait;
@@ -937,9 +938,10 @@ fn model_info(provider: &str, id: &str, defaults: CompatibleModelDefaults) -> Mo
             .into_iter()
             .map(str::to_owned)
             .collect(),
-        // Chat Completions itself does not guarantee multimodal input. Keep
-        // this false unless discovery or config proves otherwise.
-        images: false,
+        // Chat Completions itself does not guarantee multimodal input: only
+        // a model known by name to read images starts out as one that does.
+        // What the server's list or the config says wins over it.
+        images: crate::catalog::known_images(id).unwrap_or(false),
         video: false,
         tools: true,
         context_window: None,
@@ -1370,14 +1372,11 @@ fn discovered_model_info(
     override_bool(entry, "supports_tool_calling", &mut info.tools);
     override_bool(entry, "supports_function_calling", &mut info.tools);
     override_bool(entry, "supports_reasoning", &mut info.reasoning);
+    if let Some(capabilities) = entry.get("capabilities") {
+        override_bool(capabilities, "vision", &mut info.images);
+    }
 
     if provider == "mistral" {
-        if let Some(value) = entry
-            .pointer("/capabilities/vision")
-            .and_then(Value::as_bool)
-        {
-            info.images = value;
-        }
         if let Some(value) = entry
             .pointer("/capabilities/function_calling")
             .and_then(Value::as_bool)
@@ -2481,6 +2480,16 @@ fn refuses_parallel_calls(text: &str) -> bool {
         || lower.contains("only supports single tool call")
 }
 
+/// Endpoints and models (`endpoint\0model`) that take only tool-call ids of
+/// nine letters or digits, learned from their refusal (see
+/// [`refuses_foreign_ids`]) for as long as this process runs. Mistral's own
+/// models are known by name.
+fn nine_character_ids() -> &'static std::sync::Mutex<HashSet<String>> {
+    static LEARNED: std::sync::OnceLock<std::sync::Mutex<HashSet<String>>> =
+        std::sync::OnceLock::new();
+    LEARNED.get_or_init(Default::default)
+}
+
 /// `body`'s messages with each assistant message that holds several tool
 /// calls split into one per call, each followed by its result, the way a
 /// model that calls one tool at a time would have written them, and the
@@ -2988,12 +2997,20 @@ impl ModelProvider for OpenAiCompatibleProvider {
         for (key, value) in &parameters.options {
             body[key.as_str()] = value.clone();
         }
-        let single_calls_key = format!("{}\u{0}{model}", self.endpoint);
+        let template_key = format!("{}\u{0}{model}", self.endpoint);
         if one_call_a_message()
             .lock()
-            .is_ok_and(|learned| learned.contains(&single_calls_key))
+            .is_ok_and(|learned| learned.contains(&template_key))
         {
             one_call_per_message(&mut body);
+        }
+        if self.id == "mistral"
+            || mistral_model(&model)
+            || nine_character_ids()
+                .lock()
+                .is_ok_and(|learned| learned.contains(&template_key))
+        {
+            MistralToolIds::rewrite(&mut body);
         }
         let mut headers = self.headers.map();
         crate::apply_request_headers(&mut headers, &parameters.headers);
@@ -3161,14 +3178,30 @@ impl ModelProvider for OpenAiCompatibleProvider {
             // message (Llama 3's, on a server the person runs or behind a
             // gateway) refuses every request once the model made two calls
             // at once: ask again with each call in a message of its own, as
-            // every later request to that model will be.
-            if matches!(status.as_u16(), 400 | 422 | 500)
+            // every later request to that model will be. One that takes only
+            // ids of nine letters or digits (Mistral's, under a name that
+            // doesn't say so) refuses a chat begun with another model: ask
+            // again with ids it takes.
+            let refused_messages = matches!(status.as_u16(), 400 | 422 | 500);
+            let learned = if refused_messages
                 && refuses_parallel_calls(&text)
                 && one_call_per_message(&mut body)
             {
                 tracing::info!(provider = %self.id, model = %body["model"], "asking again with one tool call a message");
-                if let Ok(mut learned) = one_call_a_message().lock() {
-                    learned.insert(single_calls_key);
+                Some(one_call_a_message())
+            } else if refused_messages
+                && ollama_native.is_none()
+                && refuses_foreign_ids(&text)
+                && MistralToolIds::rewrite(&mut body)
+            {
+                tracing::info!(provider = %self.id, model = %body["model"], "asking again with tool call ids of nine characters");
+                Some(nine_character_ids())
+            } else {
+                None
+            };
+            if let Some(learned) = learned {
+                if let Ok(mut learned) = learned.lock() {
+                    learned.insert(template_key);
                 }
                 let builder = self
                     .client
@@ -3948,9 +3981,12 @@ fn provider_error(error: impl std::fmt::Display) -> CoreError {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
+    use std::{
+        collections::{HashMap, HashSet},
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
     };
 
     use axum::{
@@ -8462,6 +8498,227 @@ mod tests {
         assert!(!super::refuses_parallel_calls(
             "This model's maximum context length is 8192 tokens"
         ));
+    }
+
+    /// A chat another model began: two calls at once under ids of its own,
+    /// their results, then a call whose id is already nine letters and digits.
+    fn moved_chat(model: &str) -> ProviderRequest {
+        let call = |id: &str| ProviderMessage::ToolCall {
+            call_id: id.into(),
+            name: "read".into(),
+            arguments: json!({"path": "a.txt"}),
+            provider_metadata: Value::Null,
+        };
+        let result = |id: &str| ProviderMessage::ToolResult {
+            call_id: id.into(),
+            name: "read".into(),
+            output: format!("result of {id}"),
+            is_error: false,
+            attachments: vec![],
+        };
+        let mut request = hello(model);
+        request.messages.extend([
+            call("call_abc123"),
+            call("toolu_01Xy"),
+            result("call_abc123"),
+            result("toolu_01Xy"),
+            call("aB3dE6gH9"),
+            result("aB3dE6gH9"),
+        ]);
+        request
+    }
+
+    /// Checks that a request `moved_chat` made carries only ids Mistral
+    /// takes, each result under its call's.
+    fn assert_mistral_ids(request: &Value) {
+        let messages = request["messages"].as_array().unwrap();
+        let calls: Vec<&str> = messages
+            .iter()
+            .filter_map(|message| message["tool_calls"].as_array())
+            .flatten()
+            .map(|call| call["id"].as_str().unwrap())
+            .collect();
+        let results: Vec<(&str, &str)> = messages
+            .iter()
+            .filter(|message| message["role"] == "tool")
+            .map(|message| {
+                (
+                    message["tool_call_id"].as_str().unwrap(),
+                    message["content"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(calls.len(), 3);
+        assert_eq!(calls.iter().collect::<HashSet<_>>().len(), 3, "{calls:?}");
+        for id in &calls {
+            assert!(
+                id.len() == 9 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+                "{id}"
+            );
+        }
+        assert_eq!(calls[2], "aB3dE6gH9");
+        assert_eq!(
+            results,
+            [
+                (calls[0], "result of call_abc123"),
+                (calls[1], "result of toolu_01Xy"),
+                (calls[2], "result of aB3dE6gH9"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn mistral_gets_ids_it_takes_from_the_first_request() {
+        let state = FixtureState::default();
+        let root = serve(
+            Router::new()
+                .route(
+                    "/v1/chat/completions",
+                    post(
+                        |State(state): State<FixtureState>, Json(request): Json<Value>| async move {
+                            state.0.lock().push(request);
+                            ready_stream().await
+                        },
+                    ),
+                )
+                .with_state(state.clone()),
+        )
+        .await;
+        // The provider itself whatever the model's name, and a Mistral model
+        // behind any other.
+        for (id, model) in [
+            ("mistral", "a-new-name"),
+            ("my-endpoint", "mistralai/Devstral-Small-2"),
+        ] {
+            let provider = OpenAiCompatibleProvider::new(CompatibleInstance {
+                id: id.into(),
+                ..custom_instance(format!("{root}/v1"))
+            });
+            let events = outcome(&provider, moved_chat(model)).await.unwrap();
+            assert_eq!(text_of(&events), "ready", "{id}");
+            let sent = std::mem::take(&mut *state.0.lock());
+            assert_eq!(sent.len(), 1, "{id}");
+            assert_mistral_ids(&sent[0]);
+        }
+        // Any other model gets the chat's ids as they are.
+        let provider = custom_at(format!("{root}/v1"));
+        outcome(&provider, moved_chat("some-model")).await.unwrap();
+        let sent = std::mem::take(&mut *state.0.lock());
+        assert_eq!(sent[0]["messages"][2]["tool_calls"][0]["id"], "call_abc123");
+    }
+
+    #[tokio::test]
+    async fn a_template_that_takes_only_mistrals_ids_is_asked_again_with_them() {
+        // vLLM answers a template's refusal with a 400, llama.cpp with a 500.
+        for status in [400, 500] {
+            let state = FixtureState::default();
+            let root = serve(
+                Router::new()
+                    .route(
+                        "/v1/chat/completions",
+                        post(
+                            move |State(state): State<FixtureState>, Json(request): Json<Value>| async move {
+                                let foreign = request["messages"].as_array().unwrap().iter().any(
+                                    |message| message["tool_call_id"].as_str().is_some_and(|id| id.len() != 9),
+                                );
+                                state.0.lock().push(request);
+                                if foreign {
+                                    return (
+                                        axum::http::StatusCode::from_u16(status).unwrap(),
+                                        [(CONTENT_TYPE, "application/json")],
+                                        r#"{"error":{"message":"Error: Jinja Exception: Tool call IDs should be alphanumeric strings with length 9!"}}"#,
+                                    );
+                                }
+                                (
+                                    axum::http::StatusCode::OK,
+                                    [(CONTENT_TYPE, "text/event-stream")],
+                                    "data: {\"choices\":[{\"delta\":{\"content\":\"ready\"},\"finish_reason\":\"stop\"}]}\n\n",
+                                )
+                            },
+                        ),
+                    )
+                    .with_state(state.clone()),
+            )
+            .await;
+            let provider = custom_at(format!("{root}/v1"));
+            let events = outcome(&provider, moved_chat("house-model")).await.unwrap();
+            assert_eq!(text_of(&events), "ready", "{status}");
+            {
+                let requests = state.0.lock();
+                assert_eq!(requests.len(), 2, "{status}");
+                assert_eq!(
+                    requests[0]["messages"][2]["tool_calls"][0]["id"],
+                    "call_abc123"
+                );
+                assert_mistral_ids(&requests[1]);
+            }
+            // Every later request to that model carries them at once.
+            outcome(&provider, moved_chat("house-model")).await.unwrap();
+            let requests = state.0.lock();
+            assert_eq!(requests.len(), 3, "{status}");
+            assert_eq!(requests[1]["messages"], requests[2]["messages"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_known_model_behind_a_custom_endpoint_reads_images_unless_it_says_not() {
+        let listed = |list: Value, defaults: CompatibleModelDefaults| async move {
+            let root = serve(Router::new().route(
+                "/v1/models",
+                get(move || {
+                    let list = list.clone();
+                    async move { Json(list) }
+                }),
+            ))
+            .await;
+            OpenAiCompatibleProvider::new(CompatibleInstance {
+                models: Vec::new(),
+                discover_models: true,
+                model_defaults: defaults,
+                ..custom_instance(format!("{root}/v1"))
+            })
+            .discover_models()
+            .await
+            .info()
+            .models
+            .into_iter()
+            .map(|model| (model.id, model.images))
+            .collect::<HashMap<_, _>>()
+        };
+        let plain = json!({"data": [
+            {"id": "gpt-6.3-astra"},
+            {"id": "claude-sonnet-5.6"},
+            {"id": "gemini-4-hydrogen"},
+            {"id": "my-text-only-7b"}
+        ]});
+        let images = listed(plain.clone(), CompatibleModelDefaults::default()).await;
+        assert_eq!(images.len(), 4);
+        for id in ["gpt-6.3-astra", "claude-sonnet-5.6", "gemini-4-hydrogen"] {
+            assert!(images[id], "{id}");
+        }
+        assert!(!images["my-text-only-7b"]);
+        // The server's own word wins, in each form servers say it.
+        for said in [
+            json!({"supports_vision": false}),
+            json!({"architecture": {"input_modalities": ["text"]}}),
+            json!({"input_modalities": ["text"]}),
+            json!({"capabilities": {"vision": false}}),
+        ] {
+            let mut entry = said.clone();
+            entry["id"] = json!("gpt-6.3-astra");
+            let images = listed(json!({"data": [entry]}), CompatibleModelDefaults::default()).await;
+            assert!(!images["gpt-6.3-astra"], "{said}");
+        }
+        // And so does the config.
+        let images = listed(
+            plain,
+            CompatibleModelDefaults {
+                images: Some(false),
+                ..CompatibleModelDefaults::default()
+            },
+        )
+        .await;
+        assert!(images.values().all(|images| !images), "{images:?}");
     }
 
     #[tokio::test]

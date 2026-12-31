@@ -417,11 +417,10 @@ impl ChildTask {
             Some(work) if work.steps > 0 => {
                 Some(language.count(work.steps, "1 step", "{count} steps"))
             }
-            Some(_) => None,
             None if self.tool_calls > 0 => {
                 Some(language.count(self.tool_calls, "1 tool", "{count} tools"))
             }
-            None => None,
+            _ => None,
         }
     }
 

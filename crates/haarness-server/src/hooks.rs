@@ -577,6 +577,7 @@ fn hook_command_with(
         );
     }
     let mut command = tokio::process::Command::new(program);
+    haarness_protocol::process::without_window(command.as_std_mut());
     command.args(arguments);
     for name in haarness_core::private_env_names() {
         command.env_remove(name);

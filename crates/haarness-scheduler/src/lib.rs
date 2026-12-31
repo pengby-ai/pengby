@@ -5,7 +5,7 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Datelike as _, Local, SecondsFormat, Timelike as _, Utc};
 use directories::{BaseDirs, ProjectDirs};
-use haarness_protocol::brand;
+use haarness_protocol::{brand, files::replace_file, process::without_window};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -901,14 +901,16 @@ impl Scheduler {
     }
 
     pub fn render_windows(&self, schedule: &Schedule) -> Result<String> {
+        // Each trigger's elements stand in the order the task schema lists
+        // them: Enabled, StartBoundary, then what repeats it.
         let triggers = match &schedule.trigger {
             Trigger::Interval { seconds } => format!(
-                "    <TimeTrigger>\n      <StartBoundary>{}</StartBoundary>\n      <Enabled>true</Enabled>\n      <Repetition><Interval>PT{seconds}S</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>\n    </TimeTrigger>",
+                "    <TimeTrigger>\n      <Enabled>true</Enabled>\n      <StartBoundary>{}</StartBoundary>\n      <Repetition><Interval>PT{seconds}S</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>\n    </TimeTrigger>",
                 (Local::now() + chrono::Duration::minutes(1))
                     .to_rfc3339_opts(SecondsFormat::Secs, false)
             ),
             Trigger::Once { at } => format!(
-                "    <TimeTrigger><StartBoundary>{}</StartBoundary><Enabled>true</Enabled></TimeTrigger>",
+                "    <TimeTrigger><Enabled>true</Enabled><StartBoundary>{}</StartBoundary></TimeTrigger>",
                 at.with_timezone(&Local)
                     .to_rfc3339_opts(SecondsFormat::Secs, false)
             ),
@@ -939,14 +941,16 @@ impl Scheduler {
             );
             command = "cmd.exe".into();
         }
-        Ok(format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Task version=\"1.4\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n  <RegistrationInfo><Description>Pengby scheduled run {}</Description></RegistrationInfo>\n  <Triggers>\n{}\n  </Triggers>\n  <Principals><Principal id=\"Author\"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Enabled>true</Enabled></Settings>\n  <Actions Context=\"Author\"><Exec><Command>{}</Command><Arguments>{}</Arguments><WorkingDirectory>{}</WorkingDirectory></Exec></Actions>\n</Task>\n",
+        let xml = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.4\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n  <RegistrationInfo><Description>Pengby scheduled run {}</Description></RegistrationInfo>\n  <Triggers>\n{}\n  </Triggers>\n  <Principals><Principal id=\"Author\"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Enabled>true</Enabled></Settings>\n  <Actions Context=\"Author\"><Exec><Command>{}</Command><Arguments>{}</Arguments><WorkingDirectory>{}</WorkingDirectory></Exec></Actions>\n</Task>\n",
             xml_escape(&schedule.name),
             triggers,
             xml_escape(command),
             xml_escape(arguments),
             xml_escape(schedule.workspace.display())
-        ))
+        );
+        // As Task Scheduler writes a task itself (`schtasks /Query /XML`).
+        Ok(xml.replace('\n', "\r\n"))
     }
 
     fn persist(&self, schedule: &Schedule) -> Result<()> {
@@ -1048,12 +1052,12 @@ impl Scheduler {
 
     fn install_windows(&self, schedule: &Schedule) -> Result<()> {
         let path = self.windows_xml_path(schedule);
-        write_text(&path, &self.render_windows(schedule)?)?;
+        write_private(&path, &encode_windows_xml(&self.render_windows(schedule)?))?;
         if !self.install {
             return Ok(());
         }
         successful(
-            Command::new("schtasks.exe")
+            without_window(&mut Command::new("schtasks.exe"))
                 .args(["/Create", "/TN"])
                 .arg(self.label(schedule))
                 .args(["/XML"])
@@ -1067,7 +1071,7 @@ impl Scheduler {
         if self.install {
             // output(), not status(): schtasks prints SUCCESS/ERROR lines that
             // would land in the terminal UI.
-            let _ = Command::new("schtasks.exe")
+            let _ = without_window(&mut Command::new("schtasks.exe"))
                 .args(["/Delete", "/TN"])
                 .arg(self.label(schedule))
                 .arg("/F")
@@ -1101,6 +1105,7 @@ impl Scheduler {
         let args = self.runner_args(schedule, source);
         let mut command = Command::new(&args[0]);
         command.args(&args[1..]).current_dir(&schedule.workspace);
+        without_window(&mut command);
         command
     }
 }
@@ -1658,7 +1663,7 @@ fn windows_cron_triggers(expression: &str) -> Result<String> {
                 },
             );
             triggers.push(format!(
-                "    <CalendarTrigger><StartBoundary>{boundary}</StartBoundary><Enabled>true</Enabled>{schedule}</CalendarTrigger>"
+                "    <CalendarTrigger><Enabled>true</Enabled><StartBoundary>{boundary}</StartBoundary>{schedule}</CalendarTrigger>"
             ));
             if triggers.len() > MAX_EXPANSIONS {
                 anyhow::bail!("cron expression is too complex for Windows Task Scheduler")
@@ -1781,6 +1786,17 @@ fn launchd_domain() -> Result<String> {
     Ok(format!("gui/{}", String::from_utf8(output.stdout)?.trim()))
 }
 
+/// A task's XML as `schtasks /Create /XML` reads it: UTF-16, little-endian,
+/// with a byte order mark. Any other file is read in the system's code page,
+/// which loses names outside it, and refused when its declaration names
+/// another encoding.
+fn encode_windows_xml(xml: &str) -> Vec<u8> {
+    std::iter::once(0xFEFF)
+        .chain(xml.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
 fn successful(command: &mut Command, label: &str) -> Result<()> {
     let output = command
         .output()
@@ -1837,7 +1853,7 @@ fn write_private(path: &Path, body: &[u8]) -> Result<()> {
     file.write_all(body)?;
     file.flush()?;
     drop(file);
-    if let Err(error) = fs::rename(&temporary, path) {
+    if let Err(error) = replace_file(&temporary, path) {
         if !path.exists() {
             return Err(error.into());
         }
@@ -2308,6 +2324,111 @@ mod tests {
                 .unwrap()
                 .contains("<Monday/>")
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The names of the elements directly inside each `trigger`, in order.
+    fn trigger_children(xml: &str, trigger: &str) -> Vec<Vec<String>> {
+        let (open, close) = (format!("<{trigger}>"), format!("</{trigger}>"));
+        xml.split(&open)
+            .skip(1)
+            .map(|rest| {
+                let mut body = rest.split_once(&close).unwrap().0.trim_start();
+                let mut names = Vec::new();
+                while !body.is_empty() {
+                    let name = body[1..].split_once('>').unwrap().0;
+                    let end = format!("</{name}>");
+                    body = body.split_once(&end).unwrap().1.trim_start();
+                    names.push(name.to_owned());
+                }
+                names
+            })
+            .collect()
+    }
+
+    #[test]
+    fn windows_triggers_keep_the_order_the_task_schema_gives() {
+        let (root, scheduler) = fixture(Backend::WindowsTask);
+        let interval = create(&scheduler, &root, Trigger::Interval { seconds: 300 });
+        let cron = |expression: &str| Trigger::Cron {
+            expression: expression.into(),
+        };
+        for (trigger, element, children) in [
+            (
+                interval.trigger.clone(),
+                "TimeTrigger",
+                vec![vec!["Enabled", "StartBoundary", "Repetition"]],
+            ),
+            (
+                Trigger::Once { at: Utc::now() },
+                "TimeTrigger",
+                vec![vec!["Enabled", "StartBoundary"]],
+            ),
+            (
+                cron("0 8,20 * * *"),
+                "CalendarTrigger",
+                vec![vec!["Enabled", "StartBoundary", "ScheduleByDay"]; 2],
+            ),
+            (
+                cron("0 8 * * 1"),
+                "CalendarTrigger",
+                vec![vec!["Enabled", "StartBoundary", "ScheduleByWeek"]],
+            ),
+        ] {
+            let schedule = Schedule {
+                trigger,
+                ..interval.clone()
+            };
+            let xml = scheduler.render_windows(&schedule).unwrap();
+            assert_eq!(trigger_children(&xml, element), children, "{xml}");
+            assert!(xml.contains("<Enabled>true</Enabled>"), "{xml}");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Reads a task file the way `schtasks` does: UTF-16 after its mark.
+    fn decode_windows_xml(bytes: &[u8]) -> String {
+        assert_eq!(bytes[..2], [0xFF, 0xFE], "a little-endian byte order mark");
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        assert_eq!(units.len() * 2 + 2, bytes.len());
+        String::from_utf16(&units).unwrap()
+    }
+
+    #[test]
+    fn a_windows_task_is_utf_16_as_task_scheduler_reads_it() {
+        let (root, scheduler) = fixture(Backend::WindowsTask);
+        let mut schedule = create(&scheduler, &root, Trigger::Interval { seconds: 300 });
+        schedule.name = "毎朝のレビュー — déjà vu 🗓".into();
+        schedule.workspace = PathBuf::from(r"C:\Users\山田\proj");
+        let xml = scheduler.render_windows(&schedule).unwrap();
+        assert!(
+            xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<Task "),
+            "{xml}"
+        );
+        assert!(xml.ends_with("</Task>\r\n"));
+        assert_eq!(
+            xml.matches('\n').count(),
+            xml.matches("\r\n").count(),
+            "every line ends as Windows ends one"
+        );
+        assert!(xml.contains("毎朝のレビュー — déjà vu 🗓"));
+        assert!(xml.contains(r"<WorkingDirectory>C:\Users\山田\proj</WorkingDirectory>"));
+        assert_eq!(decode_windows_xml(&encode_windows_xml(&xml)), xml);
+
+        // What is written to disk is the same, over the file already there.
+        scheduler.install_windows(&schedule).unwrap();
+        let path = scheduler.windows_xml_path(&schedule);
+        let written = decode_windows_xml(&fs::read(&path).unwrap());
+        assert!(written.starts_with("<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"));
+        assert!(written.contains("毎朝のレビュー — déjà vu 🗓"));
+        assert!(written.contains(r"C:\Users\山田\proj"));
+        let beside = fs::read_dir(path.parent().unwrap()).unwrap().count();
+        assert_eq!(beside, 1, "nothing is left beside it");
+        scheduler.uninstall_windows(&schedule).unwrap();
+        assert!(!path.exists());
         fs::remove_dir_all(root).unwrap();
     }
 

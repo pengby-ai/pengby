@@ -109,7 +109,14 @@ impl Supervised {
         let mut command = CommandWrap::from(command);
         command.wrap(KillOnDrop);
         #[cfg(windows)]
-        command.wrap(process_wrap::tokio::JobObject);
+        {
+            // First: the job sets creation flags of its own and adds these to
+            // them only when they came before it.
+            let mut hidden = process_wrap::tokio::CreationFlags(Default::default());
+            hidden.0.0 = haarness_protocol::process::CREATE_NO_WINDOW;
+            command.wrap(hidden);
+            command.wrap(process_wrap::tokio::JobObject);
+        }
         let mut child = command.spawn().map_err(failed)?;
         let pid = child
             .id()

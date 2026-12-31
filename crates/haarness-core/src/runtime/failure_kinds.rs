@@ -224,6 +224,10 @@ impl FailureKind {
             "out of credit",
             "has no credit left",
             "has reached its spending cap",
+            // A provider's own words for it, whatever status they came with.
+            "insufficient balance",
+            "insufficient_balance",
+            "prepaid credit balance is exhausted",
         ]) || super::cloud_billing_advice(text)
         {
             return Self::Quota;
@@ -526,6 +530,25 @@ mod tests {
                 "acme-1",
                 Quota,
             ),
+            // The same words as a bad request.
+            (
+                "HTTP 400 Bad Request: insufficient balance",
+                &custom,
+                "acme-1",
+                Quota,
+            ),
+            (
+                "HTTP 400 Bad Request: insufficient_balance",
+                &custom,
+                "acme-1",
+                Quota,
+            ),
+            (
+                "HTTP 403 Forbidden: Your prepaid credit balance is exhausted.",
+                &custom,
+                "acme-1",
+                Quota,
+            ),
             (
                 "Your included Pengby Cloud credits can't cover this request. Add credits or turn on overage.",
                 &anthropic,
@@ -720,6 +743,11 @@ mod tests {
                 super::super::turn_failure_words(&error, Some(info), model, true)
             );
         }
+        // As a turn stores it.
+        assert_eq!(
+            FailureKind::of("Acme rejected the request: insufficient balance"),
+            Quota
+        );
         // Words that name no provider read the same.
         assert_eq!(
             kinds(

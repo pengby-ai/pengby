@@ -685,7 +685,7 @@ the API or raw address that has the same content.
 require the `media_generate` permission unless an explicit later rule allows
 them. Image generation uses `PENGBY_IMAGE_GENERATE_URL`, or the OpenAI Images
 endpoint when `OPENAI_API_KEY` is present. Video generation uses
-`PENGBY_VIDEO_GENERATE_URL`. Custom endpoints must be HTTPS (exact loopback
+`PENGBY_VIDEO_GENERATE_URL`, and agents see the tool only while it is set. Custom endpoints must be HTTPS (exact loopback
 HTTP is accepted), receive only `PENGBY_MEDIA_API_KEY` when configured (the
 OpenAI key is reserved for Pengby's implicit OpenAI Images endpoint), and must
 return JSON with a `b64_json`, `base64`, or `data` field plus an optional `mime`, `mime_type`, or

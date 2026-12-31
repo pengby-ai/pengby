@@ -48,7 +48,8 @@ fn taskkill(pid: u32, force: bool) {
         if force {
             command.arg("/F");
         }
-        let _ = command.args(["/T", "/PID", pid.as_str()]).output();
+        command.args(["/T", "/PID", pid.as_str()]);
+        let _ = haarness_protocol::process::without_window(&mut command).output();
     };
     match tokio::runtime::Handle::try_current() {
         Ok(handle) => drop(handle.spawn_blocking(run)),
@@ -223,7 +224,14 @@ async fn spawn(
     // and `&` leave processes whose parent is gone, out of `taskkill /T`'s
     // reach) ends too.
     #[cfg(windows)]
-    command.wrap(process_wrap::tokio::JobObject);
+    {
+        // First: the job sets creation flags of its own and adds these to
+        // them only when they came before it.
+        let mut hidden = process_wrap::tokio::CreationFlags(Default::default());
+        hidden.0.0 = haarness_protocol::process::CREATE_NO_WINDOW;
+        command.wrap(hidden);
+        command.wrap(process_wrap::tokio::JobObject);
+    }
     let mut child = command.spawn().map_err(|e| {
         let why = if e.kind() == std::io::ErrorKind::NotFound {
             if cfg!(windows) {

@@ -159,7 +159,7 @@ async fn the_light_model_tidies_the_words_in_one_bare_request() {
             ("small-mini", Answer::Text(WRITTEN)),
         ],
     ));
-    let runtime = runtime(&[provider.clone()], RuntimeConfig::default());
+    let runtime = runtime(std::slice::from_ref(&provider), RuntimeConfig::default());
     assert_eq!(
         runtime.polish_dictation(request(HEARD)).await.unwrap(),
         answer(WRITTEN, true)
@@ -189,7 +189,7 @@ async fn the_chats_own_model_answers_when_the_light_one_cannot() {
             ("small-mini", Answer::Fail),
         ],
     ));
-    let runtime = runtime(&[provider.clone()], RuntimeConfig::default());
+    let runtime = runtime(std::slice::from_ref(&provider), RuntimeConfig::default());
     assert_eq!(
         runtime.polish_dictation(request(HEARD)).await.unwrap(),
         answer(WRITTEN, true)
@@ -241,7 +241,7 @@ async fn without_a_provider_to_ask_the_words_come_back_at_once() {
         authenticated: false,
         ..Speech::new("speech", &[("large", Answer::Text(WRITTEN))])
     });
-    let runtime = runtime(&[signed_out.clone()], RuntimeConfig::default());
+    let runtime = runtime(std::slice::from_ref(&signed_out), RuntimeConfig::default());
     assert_eq!(
         runtime.polish_dictation(request(HEARD)).await.unwrap(),
         answer(HEARD, false)
@@ -268,7 +268,7 @@ async fn a_chat_that_names_no_provider_uses_the_default_one() {
         default_model: Some("large".into()),
         ..Default::default()
     };
-    let runtime = runtime(&[provider.clone()], config);
+    let runtime = runtime(std::slice::from_ref(&provider), config);
     let request = DictationPolishRequest {
         text: HEARD.into(),
         ..Default::default()
@@ -280,7 +280,7 @@ async fn a_chat_that_names_no_provider_uses_the_default_one() {
 #[tokio::test]
 async fn a_silent_provider_is_given_up_within_seconds_and_its_request_ends() {
     let provider = Arc::new(Speech::new("speech", &[("large", Answer::Silent)]));
-    let runtime = runtime(&[provider.clone()], RuntimeConfig::default());
+    let runtime = runtime(std::slice::from_ref(&provider), RuntimeConfig::default());
     let started = Instant::now();
     assert_eq!(
         runtime.polish_dictation(request(HEARD)).await.unwrap(),
@@ -297,7 +297,7 @@ async fn a_silent_provider_is_given_up_within_seconds_and_its_request_ends() {
 #[tokio::test]
 async fn only_words_that_can_be_answered_are_taken() {
     let provider = Arc::new(Speech::new("speech", &[("large", Answer::Text(WRITTEN))]));
-    let runtime = runtime(&[provider.clone()], RuntimeConfig::default());
+    let runtime = runtime(std::slice::from_ref(&provider), RuntimeConfig::default());
     for text in ["", "  \n", &"a".repeat(DICTATION_POLISH_LIMIT + 1)] {
         let error = runtime.polish_dictation(request(text)).await.unwrap_err();
         assert!(matches!(error, CoreError::Invalid(_)), "{error}");

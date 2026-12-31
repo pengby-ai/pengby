@@ -786,7 +786,7 @@ fn configured_ssh_command() -> Option<String> {
     if let Ok(command) = std::env::var("GIT_SSH_COMMAND") {
         return Some(command);
     }
-    Command::new("git")
+    haarness_protocol::process::without_window(&mut Command::new("git"))
         .args(["config", "--get", "core.sshCommand"])
         .stdin(std::process::Stdio::null())
         .output()
@@ -809,6 +809,10 @@ fn git_run(args: &[std::ffi::OsString], mode: GitMode) -> Result<String> {
     let finish = |status| git_finished(status, &out_path, &err_path);
     let result = (|| -> Result<String> {
         let mut command = Command::new("git");
+        // Only where ssh asks nothing: a question goes to the terminal.
+        if mode.batch {
+            haarness_protocol::process::without_window(&mut command);
+        }
         if mode.limit.is_some() {
             command.args([
                 "-c",

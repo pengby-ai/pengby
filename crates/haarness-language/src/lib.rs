@@ -827,6 +827,7 @@ impl LanguageService {
         let mut used_file = program.contains("$FILE");
         let program = program.replace("$FILE", &display);
         let mut command = Command::new(program);
+        haarness_protocol::process::without_window(command.as_std_mut());
         for argument in formatter.command.iter().skip(1) {
             used_file |= argument.contains("$FILE");
             command.arg(argument.replace("$FILE", &display));
@@ -1293,6 +1294,7 @@ fn stop_tree(leader: u32) {
 #[cfg(windows)]
 async fn stop_tree(leader: u32) {
     let mut command = Command::new("taskkill");
+    haarness_protocol::process::without_window(command.as_std_mut());
     command
         .args(["/F", "/T", "/PID", &leader.to_string()])
         .stdin(Stdio::null())
@@ -1314,6 +1316,7 @@ impl Client {
         cancel: &CancellationToken,
     ) -> Result<Arc<Self>, String> {
         let mut command = Command::new(&config.command[0]);
+        haarness_protocol::process::without_window(command.as_std_mut());
         // As for a formatter: the configured environment still wins.
         for name in haarness_core::private_env_names() {
             command.env_remove(name);

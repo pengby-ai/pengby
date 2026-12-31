@@ -3572,7 +3572,7 @@ fn write_whole(path: &Path, bytes: &[u8], mode: ConfigMode) -> Result<()> {
         }
         file.write_all(bytes)?;
         file.sync_all()?;
-        fs::rename(&temporary, path)?;
+        haarness_core::paths::replace_file(&temporary, path)?;
         Ok(true)
     })();
     let _ = fs::remove_file(&temporary);
@@ -6779,7 +6779,7 @@ mod tests {
             layers
                 .agents
                 .iter()
-                .all(|agent| agent.project == !matches!(agent.id.as_str(), "cleaner" | "sweeper"))
+                .all(|agent| agent.project != matches!(agent.id.as_str(), "cleaner" | "sweeper"))
         );
         fs::remove_dir_all(root).unwrap();
     }

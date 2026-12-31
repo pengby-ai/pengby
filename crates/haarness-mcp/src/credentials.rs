@@ -127,7 +127,7 @@ fn atomic_write(path: &std::path::Path, body: &[u8]) -> Result<(), AuthError> {
         std::io::Write::write_all(&mut file, body)?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&temporary, path)?;
+        haarness_core::paths::replace_file(&temporary, path)?;
         #[cfg(unix)]
         std::fs::File::open(path.parent().expect("credential parent"))?.sync_all()?;
         Ok(())

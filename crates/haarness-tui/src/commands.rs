@@ -5268,8 +5268,8 @@ impl App {
         let carried = self.carried_approval_mode().filter(|mode| {
             // An engine that names no modes takes any, as the server reads it.
             listed.is_none_or(|engine| {
-                let modes = &engine.capabilities.approval_modes;
-                modes.is_empty() || modes.contains(mode)
+                let named = &engine.capabilities.approval_modes;
+                named.is_empty() || named.contains(mode)
             })
         });
         // Pengby's own agents stay with Pengby, and an engine's with it.

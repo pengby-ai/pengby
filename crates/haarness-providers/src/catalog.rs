@@ -579,6 +579,81 @@ fn metadata<'a>(provider: &'a str, model_id: &str) -> Option<(&'a str, &'static 
         })
 }
 
+/// Whether a model known by its name reads images, for an OpenAI-compatible
+/// endpoint whose list says only its id: `Some(true)` for the families whose
+/// own provider sends them pictures and for models that carry vision in their
+/// name, `Some(false)` for a member of one that takes text or sound only, and
+/// `None` for a model this doesn't know. What an endpoint or the config says
+/// of a model wins over it.
+#[must_use]
+pub fn known_images(model_id: &str) -> Option<bool> {
+    const READ_IMAGES: &[&str] = &[
+        "gpt-6",
+        "gpt-5",
+        "gpt-4.1",
+        "gpt-4o",
+        "gpt-chat-latest",
+        "chatgpt-4o",
+        "o1",
+        "o3",
+        "o4-mini",
+        "codex",
+        "claude-3",
+        "claude-4",
+        "claude-5",
+        "claude-opus",
+        "claude-sonnet",
+        "claude-haiku",
+        "claude-fable",
+        "claude-mythos",
+        "gemini",
+        "grok-4",
+        "llama-4",
+        "meta-llama-4",
+        "llama4",
+        "mistral-small-4",
+        "mistral-medium-3",
+        "mistral-large-4",
+        "pixtral",
+    ];
+    let name = model_id.rsplit('/').next().unwrap_or(model_id);
+    let name = name.to_ascii_lowercase();
+    // A cloud's id with its vendor before a dot: `us.anthropic.claude-…`.
+    let name = name
+        .rsplit_once("anthropic.")
+        .map_or(name.as_str(), |(_, name)| name);
+    let mut words = name.split(|c: char| !c.is_ascii_alphanumeric());
+    // OpenAI's names for models that hear or speak but see nothing, and its
+    // small early reasoning models.
+    if ["gpt-", "o1", "o3"]
+        .iter()
+        .any(|family| name.starts_with(family))
+        && (words
+            .clone()
+            .any(|word| matches!(word, "audio" | "realtime" | "live" | "transcribe" | "tts"))
+            || names_release(name, "o1-mini")
+            || names_release(name, "o1-preview")
+            || names_release(name, "o3-mini"))
+    {
+        return Some(false);
+    }
+    let reads = READ_IMAGES.iter().any(|family| names_release(name, family))
+        || words.any(|word| {
+            word == "vision"
+                || word.strip_prefix("vl").is_some_and(|rest| {
+                    rest == "m" || rest.bytes().all(|byte| byte.is_ascii_digit())
+                })
+        });
+    reads.then_some(true)
+}
+
+/// Whether `name` is `family` or a version or variant of it: the family's
+/// name ends there (`gpt-5` → `gpt-5.4-mini`, never `gpt-50`).
+fn names_release(name: &str, family: &str) -> bool {
+    name.strip_prefix(family)
+        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric()))
+}
+
 /// Fill catalog metadata into a `ModelInfo`, leaving explicitly set values
 /// untouched.
 #[must_use]
@@ -599,7 +674,7 @@ pub fn annotate(provider: &str, mut info: ModelInfo) -> ModelInfo {
 mod tests {
     use chrono::NaiveDate;
 
-    use super::{annotate, lookup, pricing, pricing_on, reviewed, ships};
+    use super::{annotate, known_images, lookup, pricing, pricing_on, reviewed, ships};
 
     fn day(date: &str) -> NaiveDate {
         date.parse().unwrap()
@@ -620,6 +695,92 @@ mod tests {
             "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/acmeprod"
         ));
         assert!(!ships("acme-internal-deployment"));
+    }
+
+    #[test]
+    fn models_known_to_read_images_are_told_by_name() {
+        // Every model a native provider offers and sends pictures to.
+        for model in crate::openai::preferred_models()
+            .into_iter()
+            .chain(crate::anthropic::preferred_models())
+            .chain(crate::gemini::preferred_models())
+        {
+            assert_eq!(
+                known_images(&model.id),
+                model.images.then_some(true),
+                "{}",
+                model.id
+            );
+        }
+        for id in [
+            "openai/gpt-6.3-astra",
+            "gpt-5",
+            "GPT-5.4-Mini",
+            "gpt-4.1-nano",
+            "gpt-4o-2024-11-20",
+            "chatgpt-4o-latest",
+            "gpt-chat-latest",
+            "o1",
+            "o1-pro",
+            "o3",
+            "o3-pro",
+            "o3-2025-04-16",
+            "o4-mini",
+            "codex-mini-latest",
+            "claude-sonnet-5.6",
+            "claude-3-5-sonnet-20241022",
+            "claude-4.5-sonnet",
+            "claude-mythos-5-2",
+            "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "google/gemini-2.5-flash",
+            "x-ai/grok-4.3",
+            "grok-4-fast",
+            "grok-2-vision-1212",
+            "Qwen/Qwen2.5-VL-72B-Instruct",
+            "qwen3_vl_8b",
+            "deepseek-vl2",
+            "pixtral-12b-2409",
+            "llama3.2-vision:11b",
+            "meta-llama/Llama-4-Scout-17B-16E-Instruct",
+            "mistral-small-4-0-26-03",
+            "mistral-medium-3.5",
+            "mistral-large-4",
+        ] {
+            assert_eq!(known_images(id), Some(true), "{id}");
+        }
+        for id in [
+            "o3-mini",
+            "o3-mini-2025-01-31",
+            "o1-mini",
+            "o1-preview",
+            "gpt-4o-audio-preview",
+            "gpt-4o-realtime-preview",
+            "gpt-4o-mini-transcribe",
+        ] {
+            assert_eq!(known_images(id), Some(false), "{id}");
+        }
+        for id in [
+            "glm-5.1",
+            "gpt-oss-120b",
+            "openai/gpt-oss-20b",
+            "deepseek-v4-pro",
+            "qwen3-coder",
+            "custom-text-model",
+            "my-text-only-7b",
+            "my-model-vllm",
+            "house-revision-2",
+            "gpt-50b",
+            "o10",
+            "claude-2.1",
+            "grok-3",
+            "llama-3.3-70b",
+            "mistral-large-2411",
+            "mistral-7b-instruct",
+            "openai",
+            "",
+        ] {
+            assert_eq!(known_images(id), None, "{id}");
+        }
     }
 
     #[test]

@@ -439,6 +439,7 @@ fn shell_with_binary(
             path_with_binary(binary, env::var_os("PATH").as_deref())?,
         );
     }
+    haarness_protocol::process::without_window(&mut command);
     Ok(command)
 }
 
@@ -451,7 +452,10 @@ mod tests {
     /// program, and Linux will not run a file open for writing meanwhile.
     fn version(binary: &Path) -> std::process::Output {
         for _ in 0..50 {
-            match Command::new(binary).arg("--version").output() {
+            match haarness_protocol::process::without_window(&mut Command::new(binary))
+                .arg("--version")
+                .output()
+            {
                 Err(error) if error.kind() == io::ErrorKind::ExecutableFileBusy => {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }

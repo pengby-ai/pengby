@@ -27,7 +27,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use haarness_core::{
     ChangedFile, CoreError, CoreResult, DeltaRestore, Refusal, SnapshotInfo, SnapshotStore,
-    UndoStep,
+    UndoStep, paths::replace_file,
 };
 use haarness_protocol::{FileDiff, FileDiffStatus, ThreadId, UnrestoredFile, UnrestoredReason};
 use parking_lot::Mutex;
@@ -1687,7 +1687,7 @@ impl Copies {
                 Ok((hash, size)) if hash == entry.hash && size == entry.size => Ok(()),
                 _ => Err(NotKept::Changed),
             })
-            .and_then(|()| fs::rename(&partial, &target).map_err(|_| NotKept::Full))
+            .and_then(|()| replace_file(&partial, &target).map_err(|_| NotKept::Full))
             .and_then(|()| sync_folder(&set).map_err(|_| NotKept::Full))
             .and_then(|()| sync_folder(&self.root).map_err(|_| NotKept::Full));
         if let Err(not_kept) = copied {
@@ -1724,7 +1724,7 @@ impl Copies {
                 file.write_all(&text)?;
                 file.sync_all()
             })
-            .and_then(|()| fs::rename(&partial, set.join(LEFT_RECORD)))
+            .and_then(|()| replace_file(&partial, &set.join(LEFT_RECORD)))
             .and_then(|()| sync_folder(&set))
             .and_then(|()| sync_folder(&self.root));
         if let Err(error) = written {
@@ -2679,7 +2679,7 @@ impl<'a> RestoreJournal<'a> {
         let temporary = scratch_path(parent, SCRATCH_NAMES[0]);
         let written = write_temporary(&temporary, prepared)
             .and_then(|()| self.move_aside(&target, relative))
-            .and_then(|()| fs::rename(&temporary, &target).map_err(io_error));
+            .and_then(|()| replace_file(&temporary, &target).map_err(io_error));
         if let Err(error) = written {
             let _ = fs::remove_file(&temporary);
             return Err(error);
@@ -2704,7 +2704,7 @@ impl<'a> RestoreJournal<'a> {
             .parent()
             .ok_or_else(|| CoreError::Invalid(format!("invalid snapshot path {relative}")))?;
         let backup = scratch_path(parent, SCRATCH_NAMES[1]);
-        fs::rename(target, &backup).map_err(io_error)?;
+        replace_file(target, &backup).map_err(io_error)?;
         self.steps.push(RestoreStep::MovedAside {
             target: target.to_path_buf(),
             backup,
@@ -2751,7 +2751,7 @@ impl<'a> RestoreJournal<'a> {
                     }
                 }
                 RestoreStep::MovedAside { target, backup } => {
-                    if let Err(error) = fs::rename(&backup, &target) {
+                    if let Err(error) = replace_file(&backup, &target) {
                         stuck.push(format!(
                             "{} ({error}; its previous content is in {})",
                             relative(&target),

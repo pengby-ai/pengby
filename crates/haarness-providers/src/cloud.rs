@@ -224,7 +224,9 @@ impl AzureProvider {
                 self.instance.name, self.instance.name
             )));
         }
-        let output = Command::new("az")
+        let mut az = Command::new("az");
+        haarness_protocol::process::without_window(az.as_std_mut());
+        let output = az
             .args([
                 "account",
                 "get-access-token",
@@ -898,7 +900,9 @@ impl VertexProvider {
             ["auth", "application-default", "print-access-token"].as_slice(),
             ["auth", "print-access-token"].as_slice(),
         ] {
-            if let Ok(output) = Command::new("gcloud").args(args).output().await
+            let mut gcloud = Command::new("gcloud");
+            haarness_protocol::process::without_window(gcloud.as_std_mut());
+            if let Ok(output) = gcloud.args(args).output().await
                 && output.status.success()
             {
                 let token = String::from_utf8_lossy(&output.stdout).trim().to_owned();

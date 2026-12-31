@@ -1855,6 +1855,7 @@ fn git_output<'a>(path: &Path, args: impl IntoIterator<Item = &'a str>) -> Resul
 /// inherited (`private_env_names`).
 fn git_command<'a>(path: &Path, args: impl IntoIterator<Item = &'a str>) -> Command {
     let mut command = Command::new("git");
+    haarness_protocol::process::without_window(&mut command);
     for name in haarness_core::private_env_names() {
         command.env_remove(name);
     }

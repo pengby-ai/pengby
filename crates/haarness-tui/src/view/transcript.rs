@@ -3084,8 +3084,8 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
                 }),
                 _ => None,
             });
-            let delegates = crate::state::hands_off_work(name);
-            let child_state = delegates
+            let passes_on = crate::state::hands_off_work(name);
+            let child_state = passes_on
                 .then(|| app.children.get(call_id))
                 .flatten()
                 .map(|task| task.state.as_str());
@@ -3122,7 +3122,7 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
             // A batch whose children are running is live work, never a
             // call waiting its turn behind another tool; nor is one
             // whose own step (`<call id>:N`) is the running tool.
-            let unfinished = !delegates && !batch_active && status.is_none();
+            let unfinished = !passes_on && !batch_active && status.is_none();
             let this_call = |active: &str| {
                 active == call_id || crate::state::batch_parent_call(active) == Some(call_id)
             };
@@ -3317,7 +3317,7 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
                 // A task row already opens its durable child, where the
                 // complete response belongs; a command in the background
                 // its output.
-                if delegates || background.is_some() {
+                if passes_on || background.is_some() {
                     return Vec::new();
                 }
                 let ItemData::ToolResult {
@@ -3458,7 +3458,7 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
             let wrapper_hidden = !batch_children.is_empty() && batch_is_only_tasks(arguments);
             if wrapper_hidden {
                 // rows follow below
-            } else if delegates && let Some(task) = app.children.get(call_id) {
+            } else if passes_on && let Some(task) = app.children.get(call_id) {
                 block.push_tagged(row, HitTarget::TaskOpen(call_id.clone()));
                 block.push_tagged(
                     delegation_detail_line(app, task, status == Some("unfinished"), width),

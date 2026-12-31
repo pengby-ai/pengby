@@ -199,7 +199,8 @@ fn id_for(name: &str, taken: &[EngineInfo]) -> String {
     if free(base) {
         return base.to_owned();
     }
-    (2..)
+    // One of these is free: there are more than there are ids to avoid.
+    (2..=taken.len() + RESERVED.len() + 2)
         .map(|number| format!("{base}-{number}"))
         .find(|id| free(id))
         .unwrap_or_default()
@@ -223,7 +224,6 @@ fn split_words(line: &str) -> Vec<String> {
             {
                 word.get_or_insert_default().extend(characters.next());
             }
-            Some(_) => word.get_or_insert_default().push(character),
             None if matches!(character, '\'' | '"') => {
                 quote = Some(character);
                 word.get_or_insert_default();
@@ -232,7 +232,7 @@ fn split_words(line: &str) -> Vec<String> {
                 word.get_or_insert_default().extend(characters.next());
             }
             None if character.is_whitespace() => words.extend(word.take()),
-            None => word.get_or_insert_default().push(character),
+            _ => word.get_or_insert_default().push(character),
         }
     }
     words.extend(word);
@@ -1589,7 +1589,7 @@ impl App {
             .list
             .iter()
             .partition(|engine| engine.available);
-        let shelf = language.text("Installed on this computer");
+        let heading = language.text("Installed on this computer");
         let mut entries: Vec<_> = here
             .iter()
             .map(|engine| {
@@ -1600,11 +1600,11 @@ impl App {
                 entry(
                     spelled_out(&engine.name),
                     words.join(" · "),
-                    json!({"action":"inspect","id":engine.id,"shelf":shelf,"checked":engine.enabled}),
+                    json!({"action":"inspect","id":engine.id,"shelf":heading,"checked":engine.enabled}),
                 )
             })
             .collect();
-        let shelf = language.format(
+        let heading = language.format(
             "More engines ({count})",
             &[("count", &missing.len().to_string())],
         );
@@ -1615,20 +1615,20 @@ impl App {
                     || language.text("not installed").to_owned(),
                     |hint| spelled_out(install_step(hint)),
                 ),
-                json!({"action":"inspect","id":engine.id,"shelf":shelf}),
+                json!({"action":"inspect","id":engine.id,"shelf":heading}),
             )
         }));
-        let shelf = language.text("Manage");
+        let heading = language.text("Manage");
         entries.push(entry(
             language.text("Add engine"),
             language.text("Any program on the computer that speaks the Agent Client Protocol."),
-            json!({"action":"form","shelf":shelf}),
+            json!({"action":"form","shelf":heading}),
         ));
         if here.iter().any(|engine| engine.enabled) {
             entries.push(entry(
                 language.text("Refresh models & status"),
                 language.text("Asks every engine that is on"),
-                json!({"action":"refresh","shelf":shelf}),
+                json!({"action":"refresh","shelf":heading}),
             ));
         }
         ManagementView {
@@ -1664,23 +1664,7 @@ impl App {
         };
         // Label and value apart by two spaces, as every panel's rows are.
         let pair = |label: &str, value: &str| format!("{}  {value}", language.text(label));
-        if !engine.available {
-            view.lines
-                .push(pair("Status", language.text("not installed")));
-            if let Some(hint) = &engine.install_hint {
-                view.lines.push(spelled_out(hint));
-                view.entries.push(entry(
-                    language.format("Copy how to install {name}", &named),
-                    spelled_out(install_step(hint)),
-                    json!({"action":"copy","id":id}),
-                ));
-            }
-            view.entries.push(entry(
-                language.text("Look again"),
-                language.text("Once it is installed"),
-                json!({"action":"ask","id":id,"key":"ask"}),
-            ));
-        } else {
+        if engine.available {
             self.engine_controls(engine, &mut view);
             let mut status = state_words(engine, language);
             status.truncate(status.len() - usize::from(!engine.quotas.is_empty()));
@@ -1714,6 +1698,22 @@ impl App {
             if let Some(binary) = &engine.binary {
                 view.lines.push(pair("Program", &spelled_out(binary)));
             }
+        } else {
+            view.lines
+                .push(pair("Status", language.text("not installed")));
+            if let Some(hint) = &engine.install_hint {
+                view.lines.push(spelled_out(hint));
+                view.entries.push(entry(
+                    language.format("Copy how to install {name}", &named),
+                    spelled_out(install_step(hint)),
+                    json!({"action":"copy","id":id}),
+                ));
+            }
+            view.entries.push(entry(
+                language.text("Look again"),
+                language.text("Once it is installed"),
+                json!({"action":"ask","id":id,"key":"ask"}),
+            ));
         }
         if engine.removable {
             view.entries.push(ManagementEntry {

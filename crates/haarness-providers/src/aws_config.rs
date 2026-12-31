@@ -151,6 +151,7 @@ impl AwsSignIn {
             // As written: Rust's own quoting puts a backslash before the
             // quotes a path with spaces needs, which cmd does not read.
             let mut process = tokio::process::Command::new("cmd");
+            haarness_protocol::process::without_window(process.as_std_mut());
             process.raw_arg(format!("/d /s /c \"{command}\""));
             process
         };

@@ -3823,6 +3823,11 @@ impl Tool for BuiltinTool {
                 | Kind::VideoGenerate
         )
     }
+    /// Video generation has no service of its own to fall back on: until one
+    /// is configured every call would fail.
+    fn offered(&self) -> bool {
+        !matches!(self.kind, Kind::VideoGenerate) || video_endpoint().is_some()
+    }
     fn side_effectful_for(&self, arguments: &Value) -> bool {
         if matches!(self.kind, Kind::Bash)
             && arguments
@@ -6282,14 +6287,19 @@ async fn generate_media(
     generate_media_from_endpoint(kind, args, workspace, client, cancel, endpoint).await
 }
 
+/// The address the person set for video generation.
+fn video_endpoint() -> Option<String> {
+    haarness_protocol::brand::env("PENGBY_VIDEO_GENERATE_URL")
+        .ok()
+        .filter(|url| !url.trim().is_empty())
+}
+
 fn media_endpoint(kind: GeneratedMediaKind) -> CoreResult<MediaEndpoint> {
     let configured = match kind {
         GeneratedMediaKind::Image => {
             haarness_protocol::brand::env("PENGBY_IMAGE_GENERATE_URL").ok()
         }
-        GeneratedMediaKind::Video => {
-            haarness_protocol::brand::env("PENGBY_VIDEO_GENERATE_URL").ok()
-        }
+        GeneratedMediaKind::Video => video_endpoint(),
     };
     let (url, implicit_openai) = match (kind, configured) {
         (_, Some(url)) => (url, false),
@@ -7798,6 +7808,48 @@ mod tests {
             yolo: false,
             cancel: CancellationToken::new(),
             invoker: None,
+        }
+    }
+
+    /// Video generation is listed only while an address for it is set, under
+    /// either name; image generation always is. The environment is read as
+    /// the list is built, so each setting is tried in a process of its own.
+    #[test]
+    fn video_generation_is_offered_only_once_it_is_configured() {
+        const EXPECTED: &str = "HAARNESS_TEST_VIDEO_OFFERED";
+        const NAMES: [&str; 2] = ["PENGBY_VIDEO_GENERATE_URL", "HAARNESS_VIDEO_GENERATE_URL"];
+        if let Ok(expected) = std::env::var(EXPECTED) {
+            let registry = NativeToolRegistry::new(std::env::temp_dir());
+            let listed: Vec<_> = registry.list().into_iter().map(|tool| tool.name).collect();
+            assert_eq!(
+                listed.iter().any(|name| name == "video_generate"),
+                expected == "yes",
+                "{listed:?}"
+            );
+            assert!(listed.iter().any(|name| name == "image_generate"));
+            return;
+        }
+        let url = "https://video.example.test/generate";
+        for (set, expected) in [
+            (None, "no"),
+            (Some((NAMES[0], "")), "no"),
+            (Some((NAMES[0], url)), "yes"),
+            (Some((NAMES[1], url)), "yes"),
+        ] {
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command.args([
+                "--exact",
+                "tools::tests::video_generation_is_offered_only_once_it_is_configured",
+            ]);
+            for name in NAMES {
+                command.env_remove(name);
+            }
+            let output = command.env(EXPECTED, expected).envs(set).output().unwrap();
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && said.contains("1 passed"),
+                "{set:?}: {said}"
+            );
         }
     }
 

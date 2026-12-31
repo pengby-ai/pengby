@@ -216,6 +216,7 @@ impl Process {
         let mut flag = std::ffi::OsString::from("--config=");
         flag.push(&bunfig);
         let mut command = Command::new(bun()?);
+        haarness_protocol::process::without_window(command.as_std_mut());
         for name in haarness_core::private_env_names() {
             command.env_remove(name);
         }

@@ -1227,7 +1227,7 @@ struct Server {
     handle: haarness_server::ServerHandle,
     runtime: Arc<AgentRuntime>,
     base: String,
-    _workspace: Workspace,
+    workspace: Workspace,
 }
 async fn chrome_server(access: haarness_server::auth::ServerAccess) -> Server {
     chrome_server_on(access, haarness_server::browser::BrowserBroker::new()).await
@@ -1286,7 +1286,7 @@ async fn chrome_server_on(
         handle,
         runtime,
         base,
-        _workspace: workspace,
+        workspace,
     }
 }
 type Socket =
@@ -1565,6 +1565,14 @@ async fn a_chrome_extension_host_serves_tools_through_the_server() {
 /// the file Pengby keeps sign-ins in stay as they are in every mode.
 #[tokio::test]
 async fn yolo_drives_chrome_unasked_and_keeps_every_block() {
+    /// Whether the policy a command carries lets a page go to `origin`.
+    fn opens(command: &Value, origin: &str) -> D {
+        let policy: haarness_server::browser_policy::BrowserPolicy =
+            serde_json::from_value(command["command"]["policy"].clone()).unwrap();
+        assert!(policy.enabled);
+        policy.decision("navigate", origin)
+    }
+
     use haarness_server::browser_policy::{BrowserSettings, ChromeAccess, ChromeSite};
     let mut settings = BrowserSettings::default();
     settings.chrome.sites = vec![ChromeSite {
@@ -1584,7 +1592,7 @@ async fn yolo_drives_chrome_unasked_and_keeps_every_block() {
     )
     .await;
     let runtime = &server.runtime;
-    let folder = &server._workspace.0;
+    let folder = &server.workspace.0;
     std::fs::write(folder.join("notes.txt"), "notes").unwrap();
     std::fs::write(folder.join("chrome-keys.json"), "{}").unwrap();
     haarness_core::record_credential_store(folder.join("chrome-keys.json"), false);
@@ -1608,14 +1616,6 @@ async fn yolo_drives_chrome_unasked_and_keeps_every_block() {
             .extend(more.as_object().unwrap().clone());
         turn_request(&format!("!tool {name} {arguments}"))
     };
-    /// Whether the policy a command carries lets a page go to `origin`.
-    fn opens(command: &Value, origin: &str) -> D {
-        let policy: haarness_server::browser_policy::BrowserPolicy =
-            serde_json::from_value(command["command"]["policy"].clone()).unwrap();
-        assert!(policy.enabled);
-        policy.decision("navigate", origin)
-    }
-
     set_mode(runtime, thread.id, ApprovalModeSetting::Yolo).await;
     for (name, arguments) in [
         ("browser_navigate", json!({"url":"https://example.test/a"})),

@@ -427,7 +427,7 @@ fn write_state(data: &Path, state: &State) -> Result<()> {
     let path = directory.join("state.json");
     let temporary = directory.join(format!("state.{}.tmp", std::process::id()));
     fs::write(&temporary, serde_json::to_vec_pretty(state)?)?;
-    fs::rename(&temporary, &path)?;
+    haarness_core::paths::replace_file(&temporary, &path)?;
     Ok(())
 }
 

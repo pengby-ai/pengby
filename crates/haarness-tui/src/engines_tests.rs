@@ -758,7 +758,7 @@ async fn a_server_without_engines_is_never_asked_and_shows_nothing_of_them() {
     let names: Vec<_> = app
         .filtered_slash_entries("")
         .iter()
-        .map(|entry| entry.name.to_owned())
+        .map(|entry| entry.name.clone())
         .collect();
     for name in ["engines", "handoff", "promote"] {
         assert!(
@@ -788,7 +788,7 @@ async fn a_chat_offers_and_does_only_what_its_engine_can() {
         type_in(&mut app, "/");
         let entries = app.filtered_slash_entries("");
         app.composer.clear();
-        entries.iter().map(|entry| entry.name.to_owned()).collect()
+        entries.iter().map(|entry| entry.name.clone()).collect()
     };
     for name in ["btw", "compact", "agents"] {
         assert!(
