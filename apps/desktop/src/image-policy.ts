@@ -1,3 +1,4 @@
+import { PRODUCTION } from "./cloud-address";
 import { setting } from "./environment";
 /**
  * Images on the Desktop page come from the app itself and, for marketplace
@@ -10,9 +11,6 @@ import { setting } from "./environment";
 export const IMAGE_POLICY = "img-src 'self' data: blob: https://pengby.com https://haarness.ai";
 
 type Env = Record<string, string | undefined>;
-
-/** Production's addresses: one Cloud answers at both. */
-export const PRODUCTION = ["https://pengby.com", "https://haarness.ai"];
 
 /** Pengby Cloud's https origins: production first, then any the environment names. */
 export function cloudImageOrigins(env: Env) {

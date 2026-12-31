@@ -1,9 +1,13 @@
+import { knownCloud } from "./cloud-address";
 import type { Recent, SavedServer } from "./shared";
 
 export const localServer: SavedServer = {
   id: "local",
   label: "This computer",
 };
+
+const cloudKey = (address: string, account: string) =>
+  `cloud:${knownCloud(address)}:${account}`;
 
 /** Local directory daemons share one server choice; remote origins stay separate. */
 export function serverKey(location: {
@@ -20,9 +24,10 @@ export function serverKey(location: {
   if (location.remoteHost) return "host:" + location.remoteHost;
   // Every Cloud workspace of one account is one place to switch to. Workspaces are
   // reached through the Cloud gateway's URL, but that origin is not a server
-  // the user added and must not become one.
+  // the user added and must not become one. Production is one Cloud at
+  // either of its addresses.
   if (location.cloudAccount)
-    return `cloud:${location.cloudApiUrl ?? ""}:${location.cloudAccount}`;
+    return cloudKey(location.cloudApiUrl ?? "", location.cloudAccount);
   if (location.url) return "remote:" + new URL(location.url).origin;
   return location.id;
 }
@@ -72,6 +77,31 @@ export function migrateServers(recent: Recent[], saved: SavedServer[] = []) {
       });
   }
   return [...servers.values()];
+}
+
+/** What windows remember by server (the one last shown, and each one's last
+ * project), under the IDs `serverKey` gives now: production's former address
+ * used to make an account a server of its own. The same object when nothing
+ * in it changes. */
+export function migrateServerValues(values: Record<string, unknown>) {
+  const current = (id: string) => {
+    const [, address, account] = /^cloud:(.*):([^:]+)$/.exec(id) ?? [];
+    return account ? cloudKey(address, account) : id;
+  };
+  const project = "server-project:";
+  let next = values;
+  for (const [key, value] of Object.entries(values)) {
+    if (key === "active-server" && typeof value === "string") {
+      if (current(value) !== value) next = { ...next, [key]: current(value) };
+    } else if (key.startsWith(project)) {
+      const now = project + current(key.slice(project.length));
+      if (now === key) continue;
+      const { [key]: _, ...others } = next;
+      // Remembered under both, the present address's is the later choice.
+      next = { ...others, [now]: values[now] ?? value };
+    }
+  }
+  return next;
 }
 
 export function serverProjects(recent: Recent[], server: string) {

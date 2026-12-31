@@ -5,6 +5,8 @@ import { Pengby, type ServerAuth } from "@haarness/sdk";
 import { executable, environment, invoke, connections } from "./runtime";
 import type { Connection } from "../shared";
 import type { BillingState } from "../billing";
+import { sameCloud } from "../cloud-address";
+import { cloudOrigin } from "./remote-hosts";
 import { loginEvent } from "./login-output";
 import { signInSlot } from "./sign-in-slot";
 
@@ -150,7 +152,8 @@ export async function connectCloud(
   if (
     expected?.cloudAccount &&
     (expected.cloudAccount !== status.selectedAccountId ||
-      expected.cloudApiUrl !== status.apiUrl)
+      (expected.cloudApiUrl &&
+        !sameCloud(cloudOrigin(expected.cloudApiUrl), cloudOrigin(status.apiUrl))))
   )
     throw new Error("Switch to this workspace’s Pengby account to open it.");
   const metadata = await accountRequest({ action: "workspace", id: workspace });

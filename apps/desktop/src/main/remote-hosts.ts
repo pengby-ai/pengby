@@ -1,7 +1,7 @@
 import { isPengbyServer } from "./daemon-record";
 import { ApiError, Pengby, type ServerAuth, type WorkspaceListResponse } from "@haarness/sdk";
 import type { Connection } from "../shared";
-import { PRODUCTION } from "../image-policy";
+import { sameCloud } from "../cloud-address";
 import { failureMessage } from "../renderer/error-text";
 
 /** What the account bridge hands main: the current Cloud sign-in and the
@@ -130,11 +130,6 @@ export function cloudOrigin(value: string) {
     throw new Error("Pengby Cloud must use HTTPS.");
   return url.href.replace(/\/+$/, "");
 }
-
-/** Whether two of `cloudOrigin`'s addresses are one Cloud: production answers
- * at both of its own, and projects saved before it moved name the former. */
-const sameCloud = (one: string, other: string) =>
-  one === other || (PRODUCTION.includes(one) && PRODUCTION.includes(other));
 
 /** The host gateway of one computer, as Cloud relays it. */
 export const hostRuntime = (apiUrl: string, host: string) =>

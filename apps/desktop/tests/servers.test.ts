@@ -4,11 +4,13 @@ import {
   cloudServers,
   localServer,
   migrateServers,
+  migrateServerValues,
   serverAfterRemoval,
   serverKey,
   serverProjects,
   sortComputers,
 } from "../src/servers";
+import { PRODUCTION, sameCloud } from "../src/cloud-address";
 import { groupProjects } from "../src/projects";
 import type { Recent } from "../src/shared";
 
@@ -113,6 +115,97 @@ test("Cloud workspaces of one account form one Pengby Cloud server, never a save
   assert.deepEqual(migrateServers(recent, [stale]), [
     { id: remote.id, label: "Build server", url: "https://one.example" },
   ]);
+});
+
+const otherClouds = [
+  "https://cloud.example",
+  "https://haarness.ai:8443",
+  "https://staging.haarness.ai",
+  "https://pengby.com.example",
+  "https://haarness.ai/other",
+  "http://haarness.ai",
+  "http://127.0.0.1:18080",
+];
+
+test("production is one Cloud at both of its addresses, and every other address is a Cloud of its own", () => {
+  const production = PRODUCTION.flatMap((address) => [address, address + "/"]);
+  assert.deepEqual(production, [
+    "https://pengby.com",
+    "https://pengby.com/",
+    "https://haarness.ai",
+    "https://haarness.ai/",
+  ]);
+  for (const one of production)
+    for (const other of production) assert.ok(sameCloud(one, other), `${one} ${other}`);
+  for (const other of otherClouds) {
+    assert.ok(sameCloud(other, other + "/"), other);
+    for (const one of [...production, ...otherClouds.filter((item) => item !== other)]) {
+      assert.ok(!sameCloud(one, other), `${one} ${other}`);
+      assert.ok(!sameCloud(other, one), `${other} ${one}`);
+    }
+  }
+});
+
+test("an account's Cloud workspaces from before and after production moved are under one Pengby Cloud", () => {
+  const workspace = (cloudApiUrl: string | undefined, cloudWorkspace: string, cloudAccount = "acct-1"): Recent => ({
+    ...local,
+    id: `cloud:${cloudApiUrl}:${cloudAccount}:${cloudWorkspace}`,
+    remote: true,
+    url: `https://gateway.example/ws/${cloudWorkspace}`,
+    cloudWorkspace,
+    cloudAccount,
+    cloudApiUrl,
+  });
+  const mine = [
+    workspace("https://haarness.ai/", "a"),
+    workspace("https://pengby.com/", "b"),
+    workspace("https://haarness.ai", "c"),
+    workspace("https://pengby.com", "d"),
+  ];
+  const theirs = workspace("https://haarness.ai/", "e", "acct-2");
+  const elsewhere = otherClouds.map((address) => workspace(address, "f"));
+  // The key a window signed in at the present address has saved already.
+  const key = "cloud:https://pengby.com/:acct-1";
+  const pengbyCloud = (id: string) => ({ id, label: "Pengby Cloud", cloud: true });
+  for (const item of mine) assert.equal(serverKey(item), key, item.cloudApiUrl);
+  assert.deepEqual(cloudServers(mine), [pengbyCloud(key)]);
+  const recent = [local, ...mine, theirs, ...elsewhere];
+  assert.deepEqual(serverProjects(recent, key), mine);
+  assert.deepEqual(cloudServers(recent), [
+    pengbyCloud(key),
+    pengbyCloud("cloud:https://pengby.com/:acct-2"),
+    // Any other Cloud's key is its address as saved.
+    ...otherClouds.map((address) => pengbyCloud(`cloud:${address}:acct-1`)),
+  ]);
+  assert.equal(serverKey(workspace(undefined, "g", "account")), "cloud::account");
+});
+
+test("a window last on Pengby Cloud before production moved comes back to it, and to its project there", () => {
+  const former = "cloud:https://haarness.ai/:acct-1";
+  const present = "cloud:https://pengby.com/:acct-1";
+  const kept = {
+    "active-project": "cloud:https://haarness.ai/:acct-1:a",
+    "server-project:local": "local:/code/app",
+    "server-project:host:h1": "host:h1/workspaces/app",
+    "server-project:remote:https://haarness.ai": "remote:https://haarness.ai",
+    "server-project:cloud:https://staging.haarness.ai/:acct-1": "staging",
+    "server-project:cloud:http://127.0.0.1:18080/:acct-1": "development",
+  };
+  assert.deepEqual(
+    migrateServerValues({ ...kept, "active-server": former, ["server-project:" + former]: "a" }),
+    { ...kept, "active-server": present, ["server-project:" + present]: "a" },
+  );
+  // Remembered at both addresses, the present one's is the later choice.
+  for (const values of [
+    { ["server-project:" + former]: "a", ["server-project:" + present]: "b" },
+    { ["server-project:" + present]: "b", ["server-project:" + former]: "a" },
+  ])
+    assert.deepEqual(migrateServerValues(values), { ["server-project:" + present]: "b" });
+  // Nothing to move: nothing to write back.
+  for (const active of ["local", "host:h1", "cloud::account", "cloud:https://cloud.example/:acct-1", present, null]) {
+    const values = { ...kept, "active-server": active };
+    assert.equal(migrateServerValues(values), values);
+  }
 });
 
 test("a window leaving a removed project stays on its server while it is listed, else goes to this computer", () => {

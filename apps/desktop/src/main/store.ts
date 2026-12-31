@@ -18,7 +18,7 @@ import {
   type SavedServer,
 } from "../shared";
 import { migrateCloudSessions, migrateProjectlessLocations } from "../projects";
-import { migrateServers } from "../servers";
+import { migrateServers, migrateServerValues } from "../servers";
 import { themeIds } from "../themes";
 import { defaultGlobalShortcut, globalShortcutError, globalShortcutTargets } from "../global-shortcut";
 interface Data {
@@ -61,6 +61,7 @@ export async function load() {
   }
   const recent = migrateCloudSessions(migrateProjectlessLocations(state.recent));
   const servers = migrateServers(recent, state.servers);
+  const values = migrateServerValues(state.values);
   const shortcuts = migrateTabKeys(
     saved,
     state.agentKeysMigrated
@@ -73,10 +74,12 @@ export async function load() {
   if (
     recent !== state.recent ||
     JSON.stringify(servers) !== JSON.stringify(state.servers) ||
+    values !== state.values ||
     shortcuts !== state.preferences.shortcuts
   ) {
     state.servers = servers;
     state.recent = recent;
+    state.values = values;
     state.preferences = { ...state.preferences, shortcuts };
     await persist();
   }
