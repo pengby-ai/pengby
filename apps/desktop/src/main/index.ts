@@ -1908,7 +1908,9 @@ function installHandlers() {
     }
   });
   handle("save", async (win, name: string, content: string) => {
-    bounded(content);
+    // As large as an archive can be brought back in (`openArchive`).
+    if (typeof content !== "string" || Buffer.byteLength(content) > 64 * 1024 * 1024)
+      throw new Error("Request exceeds the desktop message limit");
     const result = await dialog.showSaveDialog(win, {
       defaultPath: basename(name),
     });

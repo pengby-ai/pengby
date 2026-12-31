@@ -262,6 +262,8 @@ interface State extends Live {
   commandNotes: Record<string, CommandNote | undefined>;
   /** The workflow window: on a run, on a workflow to start, or on its list. */
   workflows: { run?: string; start?: string } | null;
+  /** The chat being exported. */
+  exporting: { id: string; title: string } | null;
   connectionStatus: string;
   drafts: Record<string, string>;
   catalogVersion: number;
@@ -344,6 +346,7 @@ function createApp(saved?: Preferences) {
     noticeTone: "done",
     commandNotes: {},
     workflows: null,
+    exporting: null,
     connectionStatus: "",
     drafts: {},
     catalogVersion: 0,
@@ -2547,6 +2550,7 @@ function createApp(saved?: Preferences) {
       set("memoryOpen", false);
       set("remoteProjectRequest", null);
       set("workflows", null);
+      set("exporting", null);
     });
   }
   /** What a new chat's draft in a saved location is kept under. */

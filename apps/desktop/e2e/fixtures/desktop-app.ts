@@ -1,4 +1,4 @@
-import { expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, _electron as electron, type CDPSession, type ElectronApplication, type Page } from "@playwright/test";
 import { Pengby } from "@haarness/sdk";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -32,8 +32,18 @@ export interface DesktopApp {
   stop(): Promise<void>;
 }
 
-/** HAARNESS_SHOTS=<folder> keeps the specs' pictures there. */
+/** HAARNESS_SHOTS=<folder> keeps the specs' pictures there, at twice the size of the page. */
 const shots = process.env.HAARNESS_SHOTS;
+
+const sessions = new WeakMap<Page, CDPSession>();
+/** Draws the page at two pixels a point, whatever screen this runs on. */
+async function sharp(page: Page) {
+  const session = sessions.get(page) ?? (await page.context().newCDPSession(page));
+  sessions.set(page, session);
+  if ((await page.evaluate(() => devicePixelRatio)) !== 2)
+    await session.send("Emulation.setDeviceMetricsOverride", { ...page.viewportSize()!, deviceScaleFactor: 2, mobile: false });
+  return session;
+}
 
 export async function startDesktopApp(
   name: string,
@@ -82,6 +92,8 @@ export async function startDesktopApp(
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1280, height: 900 });
+  // From the start: a page that changes its scale closes its menus.
+  if (shots) await sharp(page);
   await app.evaluate(({ dialog }, directory) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
   }, workspace);
@@ -125,8 +137,10 @@ export async function startDesktopApp(
     async shot(file) {
       if (!shots) return;
       await mkdir(shots, { recursive: true });
+      const session = await sharp(page);
       await still();
-      await page.screenshot({ path: join(shots, file) });
+      const { data } = await session.send("Page.captureScreenshot", { format: "png" });
+      await writeFile(join(shots, file), Buffer.from(data, "base64"));
     },
     async look(theme) {
       await page.evaluate((value) => window.haarness.preferences({ theme: value }), theme);

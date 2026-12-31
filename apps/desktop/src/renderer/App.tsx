@@ -133,6 +133,7 @@ const TerminalPanel = lazy(() =>
   import("./Terminal").then((module) => ({ default: module.TerminalPanel })),
 );
 const WorkflowRuns = lazy(() => import("./WorkflowRuns").then((module) => ({default: module.WorkflowRuns})));
+const ExportChat = lazy(() => import("./ExportChat").then((module) => ({default: module.ExportChat})));
 const MemoryDialog = lazy(() => import("./MemoryDialog").then((module) => ({default: module.MemoryDialog})));
 const Settings = lazy(() =>
   import("./Settings").then((module) => ({ default: module.Settings })),
@@ -919,6 +920,9 @@ export function App() {
       ...(state.connection?.info?.capabilities.includes("workflows") ? [
         {key:"conversation:workflows",group:"Chat actions",name:t("Workflow runs…"),detail:t("Start, watch, pause and stop workflows"),keywords:"/workflow graph steps agents log pause resume cancel",icon:"workflow",disabled:!connected,action:()=>set("workflows",{})},
         {key:"workflow-start",group:"Chat actions",name:t("Run workflow…"),keywords:"/workflow start script agents",icon:"start",disabled:!connected,action:()=>set("workflows",{start:""})},
+      ] satisfies SearchEntry[] : []),
+      ...(current && state.connection?.info?.capabilities.includes("session-archive.v1") ? [
+        {key:"conversation:export",group:"Chat actions",name:t("Export chat…"),detail:t("As Markdown, or as an archive to open again"),keywords:"save download markdown json archive share backup",icon:"download",disabled:!connected,action:()=>set("exporting",{id:current.id,title:current.title ?? ""})},
       ] satisfies SearchEntry[] : []),
       {key:"memory",group:"Chat actions",name:t("Manage memory"),keywords:"project memory index",icon:"layers",disabled:!connected,action:()=>set("memoryOpen",true)},
       // One entry for each mode the chat is not in: Yolo only where the
@@ -1992,6 +1996,9 @@ export function App() {
       </Show>
       <Show when={state.connection && state.workflows}>
         {(asked) => <WorkflowRuns run={asked().run} start={asked().start} close={() => set("workflows", null)} />}
+      </Show>
+      <Show when={state.connection && state.exporting} keyed>
+        {(chat) => <ExportChat chat={chat} close={() => set("exporting", null)} />}
       </Show>
       <Show when={state.connection && state.connect}>
         {(options) => (
