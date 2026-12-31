@@ -11,6 +11,14 @@ class CloudApi(Transport):
         """GET /.well-known/assetlinks.json."""
         return cast("list[T.AndroidAssetLinkStatement]", self.request('GET', f'/.well-known/assetlinks.json', binary_body=False, binary_response=False, options=options))
 
+    def related_origins(self, *, options: RequestOptions | None = None) -> T.RelatedOrigins:
+        """GET /.well-known/webauthn."""
+        return cast("T.RelatedOrigins", self.request('GET', f'/.well-known/webauthn', binary_body=False, binary_response=False, options=options))
+
+    def admin_mcp(self, *, options: RequestOptions | None = None) -> T.JsonValue:
+        """POST /admin/mcp."""
+        return cast("T.JsonValue", self.request('POST', f'/admin/mcp', binary_body=False, binary_response=False, options=options))
+
     def native_router_session(self, body: T.NativeRouterSessionRequest, *, options: RequestOptions | None = None) -> T.NativeRouterSessionResponse:
         """POST /api/v1/account/router-session."""
         return cast("T.NativeRouterSessionResponse", self.request('POST', f'/api/v1/account/router-session', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
@@ -66,6 +74,382 @@ class CloudApi(Transport):
     def account_seats(self, id: str, *, options: RequestOptions | None = None) -> T.SeatsDto:
         """GET /api/v1/accounts/{id}/seats."""
         return cast("T.SeatsDto", self.request('GET', f'/api/v1/accounts/{self.segment(id)}/seats', binary_body=False, binary_response=False, options=options))
+
+    def admin_affiliates(self, query: T.AdminAffiliatesQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminAffiliatesResponse:
+        """GET /api/v1/admin/affiliates."""
+        return cast("T.AdminAffiliatesResponse", self.request('GET', f'/api/v1/admin/affiliates', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_create_payout_batch(self, body: T.CreatePayoutBatchRequest, *, options: RequestOptions | None = None) -> T.PayoutBatchResponse:
+        """POST /api/v1/admin/affiliates/payout-batches."""
+        return cast("T.PayoutBatchResponse", self.request('POST', f'/api/v1/admin/affiliates/payout-batches', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_payout_batch_csv(self, id: str, *, options: RequestOptions | None = None) -> T.JsonValue:
+        """GET /api/v1/admin/affiliates/payout-batches/{id}/paypal-csv."""
+        return cast("T.JsonValue", self.request('GET', f'/api/v1/admin/affiliates/payout-batches/{self.segment(id)}/paypal-csv', binary_body=False, binary_response=False, options=options))
+
+    def admin_payout_preview(self, *, options: RequestOptions | None = None) -> T.PayoutPreviewResponse:
+        """GET /api/v1/admin/affiliates/payout-preview."""
+        return cast("T.PayoutPreviewResponse", self.request('GET', f'/api/v1/admin/affiliates/payout-preview', binary_body=False, binary_response=False, options=options))
+
+    def admin_payouts(self, query: T.AdminPayoutsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminPayoutsResponse:
+        """GET /api/v1/admin/affiliates/payouts."""
+        return cast("T.AdminPayoutsResponse", self.request('GET', f'/api/v1/admin/affiliates/payouts', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_mark_payout_failed(self, id: str, body: T.MarkPayoutFailedRequest, *, options: RequestOptions | None = None) -> T.AdminPayoutDto:
+        """POST /api/v1/admin/affiliates/payouts/{id}/mark-failed."""
+        return cast("T.AdminPayoutDto", self.request('POST', f'/api/v1/admin/affiliates/payouts/{self.segment(id)}/mark-failed', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_mark_payout_paid(self, id: str, body: T.MarkPayoutPaidRequest, *, options: RequestOptions | None = None) -> T.AdminPayoutDto:
+        """POST /api/v1/admin/affiliates/payouts/{id}/mark-paid."""
+        return cast("T.AdminPayoutDto", self.request('POST', f'/api/v1/admin/affiliates/payouts/{self.segment(id)}/mark-paid', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_pay_with_stripe(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> T.AdminPayoutDto:
+        """POST /api/v1/admin/affiliates/payouts/{id}/pay-stripe."""
+        return cast("T.AdminPayoutDto", self.request('POST', f'/api/v1/admin/affiliates/payouts/{self.segment(id)}/pay-stripe', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_resolve_referral(self, id: str, body: T.ResolveReferralRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/affiliates/referrals/{id}/resolve."""
+        return cast("None", self.request('POST', f'/api/v1/admin/affiliates/referrals/{self.segment(id)}/resolve', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_update_affiliate(self, id: str, body: T.UpdateAffiliateRequest, *, options: RequestOptions | None = None) -> T.AdminPartnerDto:
+        """PATCH /api/v1/admin/affiliates/{id}."""
+        return cast("T.AdminPartnerDto", self.request('PATCH', f'/api/v1/admin/affiliates/{self.segment(id)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_adjust_affiliate(self, id: str, body: T.AffiliateAdjustmentRequest, *, options: RequestOptions | None = None) -> T.AdminPartnerDto:
+        """POST /api/v1/admin/affiliates/{id}/adjustments."""
+        return cast("T.AdminPartnerDto", self.request('POST', f'/api/v1/admin/affiliates/{self.segment(id)}/adjustments', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_analytics(self, query: T.AdminAnalyticsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminAnalyticsResponse:
+        """GET /api/v1/admin/analytics."""
+        return cast("T.AdminAnalyticsResponse", self.request('GET', f'/api/v1/admin/analytics', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_journey(self, query: T.AdminJourneyQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminJourneyResponse:
+        """GET /api/v1/admin/analytics/journey."""
+        return cast("T.AdminJourneyResponse", self.request('GET', f'/api/v1/admin/analytics/journey', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_api_traffic(self, query: T.AdminApiTrafficQuery | None = None, *, options: RequestOptions | None = None) -> T.ApiTrafficResponse:
+        """GET /api/v1/admin/api-traffic."""
+        return cast("T.ApiTrafficResponse", self.request('GET', f'/api/v1/admin/api-traffic', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_audit(self, query: T.AdminAuditQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminAuditResponse:
+        """GET /api/v1/admin/audit."""
+        return cast("T.AdminAuditResponse", self.request('GET', f'/api/v1/admin/audit', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_email_journey(self, *, options: RequestOptions | None = None) -> T.AdminEmailJourneyResponse:
+        """GET /api/v1/admin/email-journey."""
+        return cast("T.AdminEmailJourneyResponse", self.request('GET', f'/api/v1/admin/email-journey', binary_body=False, binary_response=False, options=options))
+
+    def federation_activity(self, query: T.FederationActivityQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationActivity:
+        """GET /api/v1/admin/federation/activity."""
+        return cast("T.FederationActivity", self.request('GET', f'/api/v1/admin/federation/activity', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_affiliates(self, query: T.FederationAffiliatesQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationAffiliates:
+        """GET /api/v1/admin/federation/affiliates."""
+        return cast("T.FederationAffiliates", self.request('GET', f'/api/v1/admin/federation/affiliates', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_affiliate_action(self, id: str, body: T.FederationAffiliateActionRequest, *, options: RequestOptions | None = None) -> T.FederationAffiliateActionResponse:
+        """POST /api/v1/admin/federation/affiliates/{id}/action."""
+        return cast("T.FederationAffiliateActionResponse", self.request('POST', f'/api/v1/admin/federation/affiliates/{self.segment(id)}/action', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_analytics(self, query: T.FederationAnalyticsQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationAnalytics:
+        """GET /api/v1/admin/federation/analytics."""
+        return cast("T.FederationAnalytics", self.request('GET', f'/api/v1/admin/federation/analytics', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_api_traffic(self, query: T.FederationApiTrafficQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationTraffic:
+        """GET /api/v1/admin/federation/api-traffic."""
+        return cast("T.FederationTraffic", self.request('GET', f'/api/v1/admin/federation/api-traffic', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_email_journey(self, query: T.FederationEmailJourneyQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationEmailJourney:
+        """GET /api/v1/admin/federation/email-journey."""
+        return cast("T.FederationEmailJourney", self.request('GET', f'/api/v1/admin/federation/email-journey', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_health(self, *, options: RequestOptions | None = None) -> T.FederationHealth:
+        """GET /api/v1/admin/federation/health."""
+        return cast("T.FederationHealth", self.request('GET', f'/api/v1/admin/federation/health', binary_body=False, binary_response=False, options=options))
+
+    def federation_overview(self, query: T.FederationOverviewQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationOverview:
+        """GET /api/v1/admin/federation/overview."""
+        return cast("T.FederationOverview", self.request('GET', f'/api/v1/admin/federation/overview', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_refund_payment(self, payment_id: str, body: T.FederationRefundRequest, *, options: RequestOptions | None = None) -> T.FederationRefundResponse:
+        """POST /api/v1/admin/federation/payments/{payment_id}/refund."""
+        return cast("T.FederationRefundResponse", self.request('POST', f'/api/v1/admin/federation/payments/{self.segment(payment_id)}/refund', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_payouts(self, query: T.FederationPayoutsQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationPayouts:
+        """GET /api/v1/admin/federation/payouts."""
+        return cast("T.FederationPayouts", self.request('GET', f'/api/v1/admin/federation/payouts', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_payout_action(self, body: T.FederationPayoutActionRequest, *, options: RequestOptions | None = None) -> T.FederationPayoutActionResponse:
+        """POST /api/v1/admin/federation/payouts/action."""
+        return cast("T.FederationPayoutActionResponse", self.request('POST', f'/api/v1/admin/federation/payouts/action', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_rate_limits(self, *, options: RequestOptions | None = None) -> T.FederationRateLimits:
+        """GET /api/v1/admin/federation/rate-limits."""
+        return cast("T.FederationRateLimits", self.request('GET', f'/api/v1/admin/federation/rate-limits', binary_body=False, binary_response=False, options=options))
+
+    def federation_create_rate_limit_override(self, body: T.FederationRateLimitOverrideRequest, *, options: RequestOptions | None = None) -> T.FederationRateLimitOverrideResponse:
+        """POST /api/v1/admin/federation/rate-limits/overrides."""
+        return cast("T.FederationRateLimitOverrideResponse", self.request('POST', f'/api/v1/admin/federation/rate-limits/overrides', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_delete_rate_limit_override(self, id: str, body: T.FederationReasonRequest, *, options: RequestOptions | None = None) -> T.FederationDeleted:
+        """POST /api/v1/admin/federation/rate-limits/overrides/{id}/delete."""
+        return cast("T.FederationDeleted", self.request('POST', f'/api/v1/admin/federation/rate-limits/overrides/{self.segment(id)}/delete', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_update_rate_limit(self, bucket: str, body: T.FederationRateLimitPolicyRequest, *, options: RequestOptions | None = None) -> T.FederationRateLimitPolicyResponse:
+        """POST /api/v1/admin/federation/rate-limits/policies/{bucket}."""
+        return cast("T.FederationRateLimitPolicyResponse", self.request('POST', f'/api/v1/admin/federation/rate-limits/policies/{self.segment(bucket)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_security_events(self, query: T.FederationSecurityEventsQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationSecurityEvents:
+        """GET /api/v1/admin/federation/security/events."""
+        return cast("T.FederationSecurityEvents", self.request('GET', f'/api/v1/admin/federation/security/events', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_security_rules(self, query: T.FederationSecurityRulesQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationSecurityRules:
+        """GET /api/v1/admin/federation/security/rules."""
+        return cast("T.FederationSecurityRules", self.request('GET', f'/api/v1/admin/federation/security/rules', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_create_security_rule(self, body: T.FederationCreateSecurityRuleRequest, *, options: RequestOptions | None = None) -> T.FederationSecurityRuleResponse:
+        """POST /api/v1/admin/federation/security/rules."""
+        return cast("T.FederationSecurityRuleResponse", self.request('POST', f'/api/v1/admin/federation/security/rules', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_update_security_rule(self, id: str, body: T.FederationUpdateSecurityRuleRequest, *, options: RequestOptions | None = None) -> T.FederationSecurityRuleResponse:
+        """POST /api/v1/admin/federation/security/rules/{id}."""
+        return cast("T.FederationSecurityRuleResponse", self.request('POST', f'/api/v1/admin/federation/security/rules/{self.segment(id)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_delete_security_rule(self, id: str, body: T.FederationReasonRequest, *, options: RequestOptions | None = None) -> T.FederationDeleted:
+        """POST /api/v1/admin/federation/security/rules/{id}/delete."""
+        return cast("T.FederationDeleted", self.request('POST', f'/api/v1/admin/federation/security/rules/{self.segment(id)}/delete', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_subscriptions(self, query: T.FederationSubscriptionsQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationSubscriptions:
+        """GET /api/v1/admin/federation/subscriptions."""
+        return cast("T.FederationSubscriptions", self.request('GET', f'/api/v1/admin/federation/subscriptions', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_cancel_subscription(self, subscription_id: str, body: T.FederationCancelSubscriptionRequest, *, options: RequestOptions | None = None) -> T.FederationCancelSubscriptionResponse:
+        """POST /api/v1/admin/federation/subscriptions/{subscription_id}/cancel."""
+        return cast("T.FederationCancelSubscriptionResponse", self.request('POST', f'/api/v1/admin/federation/subscriptions/{self.segment(subscription_id)}/cancel', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_support_threads(self, query: T.FederationSupportThreadsQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationSupportThreads:
+        """GET /api/v1/admin/federation/support/threads."""
+        return cast("T.FederationSupportThreads", self.request('GET', f'/api/v1/admin/federation/support/threads', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_send_support_email(self, body: T.FederationSupportEmailRequest, *, options: RequestOptions | None = None) -> T.FederationSupportMessageResponse:
+        """POST /api/v1/admin/federation/support/threads."""
+        return cast("T.FederationSupportMessageResponse", self.request('POST', f'/api/v1/admin/federation/support/threads', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_support_thread(self, id: str, *, options: RequestOptions | None = None) -> T.FederationSupportConversation:
+        """GET /api/v1/admin/federation/support/threads/{id}."""
+        return cast("T.FederationSupportConversation", self.request('GET', f'/api/v1/admin/federation/support/threads/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    def federation_note_support_thread(self, id: str, body: T.FederationSupportNoteRequest, *, options: RequestOptions | None = None) -> T.FederationSupportMessageResponse:
+        """POST /api/v1/admin/federation/support/threads/{id}/note."""
+        return cast("T.FederationSupportMessageResponse", self.request('POST', f'/api/v1/admin/federation/support/threads/{self.segment(id)}/note', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_reply_support_thread(self, id: str, body: T.FederationSupportReplyRequest, *, options: RequestOptions | None = None) -> T.FederationSupportMessageResponse:
+        """POST /api/v1/admin/federation/support/threads/{id}/reply."""
+        return cast("T.FederationSupportMessageResponse", self.request('POST', f'/api/v1/admin/federation/support/threads/{self.segment(id)}/reply', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_support_thread_status(self, id: str, body: T.FederationSupportStatusRequest, *, options: RequestOptions | None = None) -> T.FederationSupportThreadResponse:
+        """POST /api/v1/admin/federation/support/threads/{id}/status."""
+        return cast("T.FederationSupportThreadResponse", self.request('POST', f'/api/v1/admin/federation/support/threads/{self.segment(id)}/status', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def federation_users(self, query: T.FederationUsersQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationUsers:
+        """GET /api/v1/admin/federation/users."""
+        return cast("T.FederationUsers", self.request('GET', f'/api/v1/admin/federation/users', query=query, binary_body=False, binary_response=False, options=options))
+
+    def federation_user(self, id: str, *, options: RequestOptions | None = None) -> T.FederationUserDetail:
+        """GET /api/v1/admin/federation/users/{id}."""
+        return cast("T.FederationUserDetail", self.request('GET', f'/api/v1/admin/federation/users/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    def admin_mcp_overview(self, *, options: RequestOptions | None = None) -> T.AdminMcpResponse:
+        """GET /api/v1/admin/mcp."""
+        return cast("T.AdminMcpResponse", self.request('GET', f'/api/v1/admin/mcp', binary_body=False, binary_response=False, options=options))
+
+    def admin_mcp_update(self, body: T.UpdateAdminMcpRequest, *, options: RequestOptions | None = None) -> T.AdminMcpResponse:
+        """PATCH /api/v1/admin/mcp."""
+        return cast("T.AdminMcpResponse", self.request('PATCH', f'/api/v1/admin/mcp', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_mcp_create_token(self, body: T.CreateAdminMcpTokenRequest, *, options: RequestOptions | None = None) -> T.CreateAdminMcpTokenResponse:
+        """POST /api/v1/admin/mcp/tokens."""
+        return cast("T.CreateAdminMcpTokenResponse", self.request('POST', f'/api/v1/admin/mcp/tokens', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_mcp_revoke_token(self, id: str, *, options: RequestOptions | None = None) -> None:
+        """DELETE /api/v1/admin/mcp/tokens/{id}."""
+        return cast("None", self.request('DELETE', f'/api/v1/admin/mcp/tokens/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    def admin_me(self, *, options: RequestOptions | None = None) -> T.AdminMeResponse:
+        """GET /api/v1/admin/me."""
+        return cast("T.AdminMeResponse", self.request('GET', f'/api/v1/admin/me', binary_body=False, binary_response=False, options=options))
+
+    def admin_ops(self, query: T.AdminOpsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminOpsResponse:
+        """GET /api/v1/admin/ops."""
+        return cast("T.AdminOpsResponse", self.request('GET', f'/api/v1/admin/ops', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_jobs(self, query: T.AdminJobsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminJobsResponse:
+        """GET /api/v1/admin/ops/jobs."""
+        return cast("T.AdminJobsResponse", self.request('GET', f'/api/v1/admin/ops/jobs', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_retry_job(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/ops/jobs/{id}/retry."""
+        return cast("None", self.request('POST', f'/api/v1/admin/ops/jobs/{self.segment(id)}/retry', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_resolve_report(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/ops/reports/{id}/resolve."""
+        return cast("None", self.request('POST', f'/api/v1/admin/ops/reports/{self.segment(id)}/resolve', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_review_version(self, id: str, body: T.AdminReviewRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/ops/versions/{id}/review."""
+        return cast("None", self.request('POST', f'/api/v1/admin/ops/versions/{self.segment(id)}/review', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_overview(self, query: T.AdminOverviewQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminOverviewResponse:
+        """GET /api/v1/admin/overview."""
+        return cast("T.AdminOverviewResponse", self.request('GET', f'/api/v1/admin/overview', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_refund_payment(self, id: str, body: T.RefundPaymentRequest, *, options: RequestOptions | None = None) -> T.RefundPaymentResponse:
+        """POST /api/v1/admin/payments/{id}/refund."""
+        return cast("T.RefundPaymentResponse", self.request('POST', f'/api/v1/admin/payments/{self.segment(id)}/refund', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_rate_limits(self, *, options: RequestOptions | None = None) -> T.RateLimitsResponse:
+        """GET /api/v1/admin/rate-limits."""
+        return cast("T.RateLimitsResponse", self.request('GET', f'/api/v1/admin/rate-limits', binary_body=False, binary_response=False, options=options))
+
+    def admin_create_rate_limit_override(self, body: T.CreateRateLimitOverrideRequest, *, options: RequestOptions | None = None) -> T.RateLimitOverrideDto:
+        """POST /api/v1/admin/rate-limits/overrides."""
+        return cast("T.RateLimitOverrideDto", self.request('POST', f'/api/v1/admin/rate-limits/overrides', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_delete_rate_limit_override(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/rate-limits/overrides/{id}/delete."""
+        return cast("None", self.request('POST', f'/api/v1/admin/rate-limits/overrides/{self.segment(id)}/delete', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_update_rate_limit(self, bucket: str, body: T.UpdateRateLimitPolicyRequest, *, options: RequestOptions | None = None) -> T.RateLimitPolicyDto:
+        """POST /api/v1/admin/rate-limits/policies/{bucket}."""
+        return cast("T.RateLimitPolicyDto", self.request('POST', f'/api/v1/admin/rate-limits/policies/{self.segment(bucket)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_security(self, *, options: RequestOptions | None = None) -> T.AdminSecurityResponse:
+        """GET /api/v1/admin/security."""
+        return cast("T.AdminSecurityResponse", self.request('GET', f'/api/v1/admin/security', binary_body=False, binary_response=False, options=options))
+
+    def admin_security_events(self, query: T.AdminSecurityEventsQuery | None = None, *, options: RequestOptions | None = None) -> T.SecurityEventsResponse:
+        """GET /api/v1/admin/security/events."""
+        return cast("T.SecurityEventsResponse", self.request('GET', f'/api/v1/admin/security/events', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_block_visitor(self, id: str, body: T.BlockVisitorRequest, *, options: RequestOptions | None = None) -> T.SecurityRuleDto:
+        """POST /api/v1/admin/security/events/{id}/block."""
+        return cast("T.SecurityRuleDto", self.request('POST', f'/api/v1/admin/security/events/{self.segment(id)}/block', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_security_rules(self, query: T.AdminSecurityRulesQuery | None = None, *, options: RequestOptions | None = None) -> T.SecurityRulesResponse:
+        """GET /api/v1/admin/security/rules."""
+        return cast("T.SecurityRulesResponse", self.request('GET', f'/api/v1/admin/security/rules', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_create_security_rule(self, body: T.CreateSecurityRuleRequest, *, options: RequestOptions | None = None) -> T.SecurityRuleDto:
+        """POST /api/v1/admin/security/rules."""
+        return cast("T.SecurityRuleDto", self.request('POST', f'/api/v1/admin/security/rules', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_update_security_rule(self, id: str, body: T.UpdateSecurityRuleRequest, *, options: RequestOptions | None = None) -> T.SecurityRuleDto:
+        """POST /api/v1/admin/security/rules/{id}."""
+        return cast("T.SecurityRuleDto", self.request('POST', f'/api/v1/admin/security/rules/{self.segment(id)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_delete_security_rule(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/security/rules/{id}/delete."""
+        return cast("None", self.request('POST', f'/api/v1/admin/security/rules/{self.segment(id)}/delete', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_cancel_subscription(self, id: str, body: T.CancelSubscriptionRequest, *, options: RequestOptions | None = None) -> T.CancelSubscriptionResponse:
+        """POST /api/v1/admin/subscriptions/{id}/cancel."""
+        return cast("T.CancelSubscriptionResponse", self.request('POST', f'/api/v1/admin/subscriptions/{self.segment(id)}/cancel', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_support_threads(self, query: T.AdminSupportThreadsQuery | None = None, *, options: RequestOptions | None = None) -> T.SupportThreadsResponse:
+        """GET /api/v1/admin/support/threads."""
+        return cast("T.SupportThreadsResponse", self.request('GET', f'/api/v1/admin/support/threads', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_send_support_email(self, body: T.SendSupportEmailRequest, *, options: RequestOptions | None = None) -> T.SupportMessageResponse:
+        """POST /api/v1/admin/support/threads."""
+        return cast("T.SupportMessageResponse", self.request('POST', f'/api/v1/admin/support/threads', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_support_thread(self, id: str, query: T.AdminSupportThreadQuery | None = None, *, options: RequestOptions | None = None) -> T.SupportConversationResponse:
+        """GET /api/v1/admin/support/threads/{id}."""
+        return cast("T.SupportConversationResponse", self.request('GET', f'/api/v1/admin/support/threads/{self.segment(id)}', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_update_support_thread(self, id: str, body: T.UpdateSupportThreadRequest, *, options: RequestOptions | None = None) -> T.SupportThreadResponse:
+        """PATCH /api/v1/admin/support/threads/{id}."""
+        return cast("T.SupportThreadResponse", self.request('PATCH', f'/api/v1/admin/support/threads/{self.segment(id)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_note_support_thread(self, id: str, body: T.SupportNoteRequest, *, options: RequestOptions | None = None) -> T.SupportMessageResponse:
+        """POST /api/v1/admin/support/threads/{id}/note."""
+        return cast("T.SupportMessageResponse", self.request('POST', f'/api/v1/admin/support/threads/{self.segment(id)}/note', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_reply_support_thread(self, id: str, body: T.SupportReplyRequest, *, options: RequestOptions | None = None) -> T.SupportMessageResponse:
+        """POST /api/v1/admin/support/threads/{id}/reply."""
+        return cast("T.SupportMessageResponse", self.request('POST', f'/api/v1/admin/support/threads/{self.segment(id)}/reply', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_fleet(self, query: T.AdminFleetQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminFleetResponse:
+        """GET /api/v1/admin/telemetry."""
+        return cast("T.AdminFleetResponse", self.request('GET', f'/api/v1/admin/telemetry', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_users(self, query: T.AdminUsersQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminUsersResponse:
+        """GET /api/v1/admin/users."""
+        return cast("T.AdminUsersResponse", self.request('GET', f'/api/v1/admin/users', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_user(self, id: str, *, options: RequestOptions | None = None) -> T.AdminUserDetailResponse:
+        """GET /api/v1/admin/users/{id}."""
+        return cast("T.AdminUserDetailResponse", self.request('GET', f'/api/v1/admin/users/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    def admin_grant_credits(self, id: str, body: T.GrantCreditsRequest, *, options: RequestOptions | None = None) -> T.GrantCreditsResponse:
+        """POST /api/v1/admin/users/{id}/credits."""
+        return cast("T.GrantCreditsResponse", self.request('POST', f'/api/v1/admin/users/{self.segment(id)}/credits', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_reset_mfa(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/users/{id}/mfa-reset."""
+        return cast("None", self.request('POST', f'/api/v1/admin/users/{self.segment(id)}/mfa-reset', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def admin_workspaces(self, query: T.AdminWorkspacesQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminWorkspacesResponse:
+        """GET /api/v1/admin/workspaces."""
+        return cast("T.AdminWorkspacesResponse", self.request('GET', f'/api/v1/admin/workspaces', query=query, binary_body=False, binary_response=False, options=options))
+
+    def admin_workspace(self, id: str, *, options: RequestOptions | None = None) -> T.AdminWorkspaceDetailResponse:
+        """GET /api/v1/admin/workspaces/{id}."""
+        return cast("T.AdminWorkspaceDetailResponse", self.request('GET', f'/api/v1/admin/workspaces/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    def admin_move_workspace(self, id: str, body: T.AdminMoveWorkspaceRequest, *, options: RequestOptions | None = None) -> T.AdminWorkspaceMoveDto:
+        """POST /api/v1/admin/workspaces/{id}/move."""
+        return cast("T.AdminWorkspaceMoveDto", self.request('POST', f'/api/v1/admin/workspaces/{self.segment(id)}/move', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def affiliate_click(self, body: T.AffiliateClickRequest, *, options: RequestOptions | None = None) -> T.AffiliateClickResponse:
+        """POST /api/v1/affiliates/click."""
+        return cast("T.AffiliateClickResponse", self.request('POST', f'/api/v1/affiliates/click', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def affiliate_me(self, *, options: RequestOptions | None = None) -> T.AffiliateMeResponse:
+        """GET /api/v1/affiliates/me."""
+        return cast("T.AffiliateMeResponse", self.request('GET', f'/api/v1/affiliates/me', binary_body=False, binary_response=False, options=options))
+
+    def affiliate_join(self, body: T.AffiliateCodeRequest, *, options: RequestOptions | None = None) -> T.AffiliateMeResponse:
+        """POST /api/v1/affiliates/me."""
+        return cast("T.AffiliateMeResponse", self.request('POST', f'/api/v1/affiliates/me', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def affiliate_update(self, body: T.AffiliateCodeRequest, *, options: RequestOptions | None = None) -> T.AffiliateMeResponse:
+        """PATCH /api/v1/affiliates/me."""
+        return cast("T.AffiliateMeResponse", self.request('PATCH', f'/api/v1/affiliates/me', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def affiliate_commissions(self, query: T.AffiliateCommissionsQuery | None = None, *, options: RequestOptions | None = None) -> T.AffiliateCommissionsResponse:
+        """GET /api/v1/affiliates/me/commissions."""
+        return cast("T.AffiliateCommissionsResponse", self.request('GET', f'/api/v1/affiliates/me/commissions', query=query, binary_body=False, binary_response=False, options=options))
+
+    def affiliate_payout_method(self, body: T.AffiliatePayoutMethodRequest, *, options: RequestOptions | None = None) -> T.AffiliateMeResponse:
+        """POST /api/v1/affiliates/me/payout-method."""
+        return cast("T.AffiliateMeResponse", self.request('POST', f'/api/v1/affiliates/me/payout-method', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def affiliate_payouts(self, query: T.AffiliatePayoutsQuery | None = None, *, options: RequestOptions | None = None) -> T.AffiliatePayoutsResponse:
+        """GET /api/v1/affiliates/me/payouts."""
+        return cast("T.AffiliatePayoutsResponse", self.request('GET', f'/api/v1/affiliates/me/payouts', query=query, binary_body=False, binary_response=False, options=options))
+
+    def affiliate_paypal_confirm(self, body: T.AffiliatePaypalConfirmRequest, *, options: RequestOptions | None = None) -> T.AffiliateMeResponse:
+        """POST /api/v1/affiliates/me/paypal/confirm."""
+        return cast("T.AffiliateMeResponse", self.request('POST', f'/api/v1/affiliates/me/paypal/confirm', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def affiliate_stripe_onboard(self, *, options: RequestOptions | None = None) -> T.StripeConnectOnboardResponse:
+        """POST /api/v1/affiliates/me/stripe-connect/onboard."""
+        return cast("T.StripeConnectOnboardResponse", self.request('POST', f'/api/v1/affiliates/me/stripe-connect/onboard', binary_body=False, binary_response=False, options=options))
+
+    def affiliate_stripe_refresh(self, *, options: RequestOptions | None = None) -> T.StripeConnectStatusResponse:
+        """POST /api/v1/affiliates/me/stripe-connect/refresh."""
+        return cast("T.StripeConnectStatusResponse", self.request('POST', f'/api/v1/affiliates/me/stripe-connect/refresh', binary_body=False, binary_response=False, options=options))
 
     def list_account_api_keys(self, query: T.ListAccountApiKeysQuery | None = None, *, options: RequestOptions | None = None) -> T.Items_AccountApiKeyDto:
         """GET /api/v1/api-keys."""
@@ -203,6 +587,14 @@ class CloudApi(Transport):
         """DELETE /api/v1/devices/{id}."""
         return cast("None", self.request('DELETE', f'/api/v1/devices/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
 
+    def unsubscribe_page(self, query: T.UnsubscribePageQuery, *, options: RequestOptions | None = None) -> str:
+        """GET /api/v1/email/unsubscribe."""
+        return cast("str", self.request('GET', f'/api/v1/email/unsubscribe', query=query, text_response=True, binary_body=False, binary_response=False, options=options))
+
+    def unsubscribe(self, body: T.UnsubscribeBody, query: T.UnsubscribeQuery | None = None, *, options: RequestOptions | None = None) -> str:
+        """POST /api/v1/email/unsubscribe."""
+        return cast("str", self.request('POST', f'/api/v1/email/unsubscribe', body=body, query=query, content_type='application/x-www-form-urlencoded', text_response=True, binary_body=False, binary_response=False, options=options))
+
     def install_link(self, body: T.InstallLinkRequest, *, options: RequestOptions | None = None) -> T.InstallLinkResponse:
         """POST /api/v1/install-link."""
         return cast("T.InstallLinkResponse", self.request('POST', f'/api/v1/install-link', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
@@ -214,6 +606,22 @@ class CloudApi(Transport):
     def api_key_context(self, *, options: RequestOptions | None = None) -> T.ApiKeyContextDto:
         """GET /api/v1/key."""
         return cast("T.ApiKeyContextDto", self.request('GET', f'/api/v1/key', binary_body=False, binary_response=False, options=options))
+
+    def list_local_models(self, query: T.ListLocalModelsQuery | None = None, *, options: RequestOptions | None = None) -> T.LocalModelsListResponse:
+        """GET /api/v1/local-models."""
+        return cast("T.LocalModelsListResponse", self.request('GET', f'/api/v1/local-models', query=query, binary_body=False, binary_response=False, options=options))
+
+    def get_local_model(self, slug: str, *, options: RequestOptions | None = None) -> T.LocalModelDetailDto:
+        """GET /api/v1/local-models/{slug}."""
+        return cast("T.LocalModelDetailDto", self.request('GET', f'/api/v1/local-models/{self.segment(slug)}', binary_body=False, binary_response=False, options=options))
+
+    def local_model_blob(self, slug: str, sha256: str, *, options: RequestOptions | None = None) -> bytes:
+        """GET /api/v1/local-models/{slug}/blobs/{sha256}."""
+        return cast("bytes", self.request('GET', f'/api/v1/local-models/{self.segment(slug)}/blobs/{self.segment(sha256)}', redirect_response=True, binary_body=False, binary_response=True, options=options))
+
+    def local_model_manifest(self, slug: str, tag: str, query: T.LocalModelManifestQuery | None = None, *, options: RequestOptions | None = None) -> T.LocalModelManifestDto:
+        """GET /api/v1/local-models/{slug}/manifests/{tag}."""
+        return cast("T.LocalModelManifestDto", self.request('GET', f'/api/v1/local-models/{self.segment(slug)}/manifests/{self.segment(tag)}', query=query, binary_body=False, binary_response=False, options=options))
 
     def upload_artifact(self, body: bytes, query: T.UploadArtifactQuery | None = None, *, options: RequestOptions | None = None) -> T.UploadArtifactResponse:
         """POST /api/v1/marketplace/artifacts."""
@@ -575,6 +983,14 @@ class CloudApi(Transport):
         """GET /api/v1/schedules/{id}/runs."""
         return cast("T.Page_CloudScheduleRunDto", self.request('GET', f'/api/v1/schedules/{self.segment(id)}/runs', query=query, binary_body=False, binary_response=False, options=options))
 
+    def support_contact(self, body: T.SupportContactRequest, *, options: RequestOptions | None = None) -> T.SupportContactResponse:
+        """POST /api/v1/support/contact."""
+        return cast("T.SupportContactResponse", self.request('POST', f'/api/v1/support/contact', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    def web_events(self, body: T.WebEventsRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/telemetry/events."""
+        return cast("None", self.request('POST', f'/api/v1/telemetry/events', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
     def usage_summary(self, query: T.UsageSummaryQuery | None = None, *, options: RequestOptions | None = None) -> T.UsageSummaryResponse:
         """GET /api/v1/telemetry/usage."""
         return cast("T.UsageSummaryResponse", self.request('GET', f'/api/v1/telemetry/usage', query=query, binary_body=False, binary_response=False, options=options))
@@ -747,6 +1163,10 @@ class CloudApi(Transport):
         """GET /device."""
         return cast("str", self.request('GET', f'/device', query=query, text_response=True, binary_body=False, binary_response=False, options=options))
 
+    def affiliate_go(self, code: str, *, options: RequestOptions | None = None) -> T.HttpRedirect:
+        """GET /go/{code}."""
+        return cast("T.HttpRedirect", self.request('GET', f'/go/{self.segment(code)}', redirect_response=True, binary_body=False, binary_response=False, options=options))
+
     def healthz(self, *, options: RequestOptions | None = None) -> T.HealthResponse:
         """GET /healthz."""
         return cast("T.HealthResponse", self.request('GET', f'/healthz', binary_body=False, binary_response=False, options=options))
@@ -759,6 +1179,14 @@ class CloudApi(Transport):
         """GET /install-router.sh."""
         return cast("str", self.request('GET', f'/install-router.sh', text_response=True, binary_body=False, binary_response=False, options=options))
 
+    def release_install_runner_ps1(self, *, options: RequestOptions | None = None) -> str:
+        """GET /install-runner.ps1."""
+        return cast("str", self.request('GET', f'/install-runner.ps1', text_response=True, binary_body=False, binary_response=False, options=options))
+
+    def release_install_runner_sh(self, *, options: RequestOptions | None = None) -> str:
+        """GET /install-runner.sh."""
+        return cast("str", self.request('GET', f'/install-runner.sh', text_response=True, binary_body=False, binary_response=False, options=options))
+
     def release_install_ps1(self, *, options: RequestOptions | None = None) -> str:
         """GET /install.ps1."""
         return cast("str", self.request('GET', f'/install.ps1', text_response=True, binary_body=False, binary_response=False, options=options))
@@ -766,6 +1194,10 @@ class CloudApi(Transport):
     def release_install_sh(self, *, options: RequestOptions | None = None) -> str:
         """GET /install.sh."""
         return cast("str", self.request('GET', f'/install.sh', text_response=True, binary_body=False, binary_response=False, options=options))
+
+    def sync_local_model(self, slug: str, body: T.SyncLocalModelRequest, *, options: RequestOptions | None = None) -> T.SyncLocalModelResponse:
+        """POST /internal/local-models/{slug}/sync."""
+        return cast("T.SyncLocalModelResponse", self.request('POST', f'/internal/local-models/{self.segment(slug)}/sync', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
 
     def internal_dead_jobs(self, *, options: RequestOptions | None = None) -> T.Items_DeadJobDto:
         """GET /internal/ops/jobs/dead."""
@@ -867,6 +1299,10 @@ class CloudApi(Transport):
         """GET /readyz."""
         return cast("T.ReadyResponse", self.request('GET', f'/readyz', binary_body=False, binary_response=False, options=options))
 
+    def sendgrid_inbound(self, body: T.SendgridInboundBody, query: T.SendgridInboundQuery | None = None, *, options: RequestOptions | None = None) -> T.InboundEmailResponse:
+        """POST /webhooks/sendgrid/inbound."""
+        return cast("T.InboundEmailResponse", self.request('POST', f'/webhooks/sendgrid/inbound', body=body, query=query, content_type='multipart/form-data', binary_body=False, binary_response=False, options=options))
+
     def stripe_webhook(self, body: T.StripeWebhookBody, *, options: RequestOptions | None = None) -> T.StripeWebhookAck:
         """POST /webhooks/stripe."""
         return cast("T.StripeWebhookAck", self.request('POST', f'/webhooks/stripe', body=body, content_type='text/plain', binary_body=False, binary_response=False, options=options))
@@ -879,6 +1315,14 @@ class AsyncCloudApi(AsyncTransport):
     async def android_asset_links(self, *, options: RequestOptions | None = None) -> list[T.AndroidAssetLinkStatement]:
         """GET /.well-known/assetlinks.json."""
         return cast("list[T.AndroidAssetLinkStatement]", await self.request('GET', f'/.well-known/assetlinks.json', binary_body=False, binary_response=False, options=options))
+
+    async def related_origins(self, *, options: RequestOptions | None = None) -> T.RelatedOrigins:
+        """GET /.well-known/webauthn."""
+        return cast("T.RelatedOrigins", await self.request('GET', f'/.well-known/webauthn', binary_body=False, binary_response=False, options=options))
+
+    async def admin_mcp(self, *, options: RequestOptions | None = None) -> T.JsonValue:
+        """POST /admin/mcp."""
+        return cast("T.JsonValue", await self.request('POST', f'/admin/mcp', binary_body=False, binary_response=False, options=options))
 
     async def native_router_session(self, body: T.NativeRouterSessionRequest, *, options: RequestOptions | None = None) -> T.NativeRouterSessionResponse:
         """POST /api/v1/account/router-session."""
@@ -935,6 +1379,382 @@ class AsyncCloudApi(AsyncTransport):
     async def account_seats(self, id: str, *, options: RequestOptions | None = None) -> T.SeatsDto:
         """GET /api/v1/accounts/{id}/seats."""
         return cast("T.SeatsDto", await self.request('GET', f'/api/v1/accounts/{self.segment(id)}/seats', binary_body=False, binary_response=False, options=options))
+
+    async def admin_affiliates(self, query: T.AdminAffiliatesQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminAffiliatesResponse:
+        """GET /api/v1/admin/affiliates."""
+        return cast("T.AdminAffiliatesResponse", await self.request('GET', f'/api/v1/admin/affiliates', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_create_payout_batch(self, body: T.CreatePayoutBatchRequest, *, options: RequestOptions | None = None) -> T.PayoutBatchResponse:
+        """POST /api/v1/admin/affiliates/payout-batches."""
+        return cast("T.PayoutBatchResponse", await self.request('POST', f'/api/v1/admin/affiliates/payout-batches', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_payout_batch_csv(self, id: str, *, options: RequestOptions | None = None) -> T.JsonValue:
+        """GET /api/v1/admin/affiliates/payout-batches/{id}/paypal-csv."""
+        return cast("T.JsonValue", await self.request('GET', f'/api/v1/admin/affiliates/payout-batches/{self.segment(id)}/paypal-csv', binary_body=False, binary_response=False, options=options))
+
+    async def admin_payout_preview(self, *, options: RequestOptions | None = None) -> T.PayoutPreviewResponse:
+        """GET /api/v1/admin/affiliates/payout-preview."""
+        return cast("T.PayoutPreviewResponse", await self.request('GET', f'/api/v1/admin/affiliates/payout-preview', binary_body=False, binary_response=False, options=options))
+
+    async def admin_payouts(self, query: T.AdminPayoutsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminPayoutsResponse:
+        """GET /api/v1/admin/affiliates/payouts."""
+        return cast("T.AdminPayoutsResponse", await self.request('GET', f'/api/v1/admin/affiliates/payouts', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_mark_payout_failed(self, id: str, body: T.MarkPayoutFailedRequest, *, options: RequestOptions | None = None) -> T.AdminPayoutDto:
+        """POST /api/v1/admin/affiliates/payouts/{id}/mark-failed."""
+        return cast("T.AdminPayoutDto", await self.request('POST', f'/api/v1/admin/affiliates/payouts/{self.segment(id)}/mark-failed', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_mark_payout_paid(self, id: str, body: T.MarkPayoutPaidRequest, *, options: RequestOptions | None = None) -> T.AdminPayoutDto:
+        """POST /api/v1/admin/affiliates/payouts/{id}/mark-paid."""
+        return cast("T.AdminPayoutDto", await self.request('POST', f'/api/v1/admin/affiliates/payouts/{self.segment(id)}/mark-paid', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_pay_with_stripe(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> T.AdminPayoutDto:
+        """POST /api/v1/admin/affiliates/payouts/{id}/pay-stripe."""
+        return cast("T.AdminPayoutDto", await self.request('POST', f'/api/v1/admin/affiliates/payouts/{self.segment(id)}/pay-stripe', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_resolve_referral(self, id: str, body: T.ResolveReferralRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/affiliates/referrals/{id}/resolve."""
+        return cast("None", await self.request('POST', f'/api/v1/admin/affiliates/referrals/{self.segment(id)}/resolve', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_update_affiliate(self, id: str, body: T.UpdateAffiliateRequest, *, options: RequestOptions | None = None) -> T.AdminPartnerDto:
+        """PATCH /api/v1/admin/affiliates/{id}."""
+        return cast("T.AdminPartnerDto", await self.request('PATCH', f'/api/v1/admin/affiliates/{self.segment(id)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_adjust_affiliate(self, id: str, body: T.AffiliateAdjustmentRequest, *, options: RequestOptions | None = None) -> T.AdminPartnerDto:
+        """POST /api/v1/admin/affiliates/{id}/adjustments."""
+        return cast("T.AdminPartnerDto", await self.request('POST', f'/api/v1/admin/affiliates/{self.segment(id)}/adjustments', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_analytics(self, query: T.AdminAnalyticsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminAnalyticsResponse:
+        """GET /api/v1/admin/analytics."""
+        return cast("T.AdminAnalyticsResponse", await self.request('GET', f'/api/v1/admin/analytics', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_journey(self, query: T.AdminJourneyQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminJourneyResponse:
+        """GET /api/v1/admin/analytics/journey."""
+        return cast("T.AdminJourneyResponse", await self.request('GET', f'/api/v1/admin/analytics/journey', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_api_traffic(self, query: T.AdminApiTrafficQuery | None = None, *, options: RequestOptions | None = None) -> T.ApiTrafficResponse:
+        """GET /api/v1/admin/api-traffic."""
+        return cast("T.ApiTrafficResponse", await self.request('GET', f'/api/v1/admin/api-traffic', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_audit(self, query: T.AdminAuditQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminAuditResponse:
+        """GET /api/v1/admin/audit."""
+        return cast("T.AdminAuditResponse", await self.request('GET', f'/api/v1/admin/audit', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_email_journey(self, *, options: RequestOptions | None = None) -> T.AdminEmailJourneyResponse:
+        """GET /api/v1/admin/email-journey."""
+        return cast("T.AdminEmailJourneyResponse", await self.request('GET', f'/api/v1/admin/email-journey', binary_body=False, binary_response=False, options=options))
+
+    async def federation_activity(self, query: T.FederationActivityQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationActivity:
+        """GET /api/v1/admin/federation/activity."""
+        return cast("T.FederationActivity", await self.request('GET', f'/api/v1/admin/federation/activity', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_affiliates(self, query: T.FederationAffiliatesQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationAffiliates:
+        """GET /api/v1/admin/federation/affiliates."""
+        return cast("T.FederationAffiliates", await self.request('GET', f'/api/v1/admin/federation/affiliates', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_affiliate_action(self, id: str, body: T.FederationAffiliateActionRequest, *, options: RequestOptions | None = None) -> T.FederationAffiliateActionResponse:
+        """POST /api/v1/admin/federation/affiliates/{id}/action."""
+        return cast("T.FederationAffiliateActionResponse", await self.request('POST', f'/api/v1/admin/federation/affiliates/{self.segment(id)}/action', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_analytics(self, query: T.FederationAnalyticsQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationAnalytics:
+        """GET /api/v1/admin/federation/analytics."""
+        return cast("T.FederationAnalytics", await self.request('GET', f'/api/v1/admin/federation/analytics', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_api_traffic(self, query: T.FederationApiTrafficQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationTraffic:
+        """GET /api/v1/admin/federation/api-traffic."""
+        return cast("T.FederationTraffic", await self.request('GET', f'/api/v1/admin/federation/api-traffic', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_email_journey(self, query: T.FederationEmailJourneyQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationEmailJourney:
+        """GET /api/v1/admin/federation/email-journey."""
+        return cast("T.FederationEmailJourney", await self.request('GET', f'/api/v1/admin/federation/email-journey', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_health(self, *, options: RequestOptions | None = None) -> T.FederationHealth:
+        """GET /api/v1/admin/federation/health."""
+        return cast("T.FederationHealth", await self.request('GET', f'/api/v1/admin/federation/health', binary_body=False, binary_response=False, options=options))
+
+    async def federation_overview(self, query: T.FederationOverviewQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationOverview:
+        """GET /api/v1/admin/federation/overview."""
+        return cast("T.FederationOverview", await self.request('GET', f'/api/v1/admin/federation/overview', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_refund_payment(self, payment_id: str, body: T.FederationRefundRequest, *, options: RequestOptions | None = None) -> T.FederationRefundResponse:
+        """POST /api/v1/admin/federation/payments/{payment_id}/refund."""
+        return cast("T.FederationRefundResponse", await self.request('POST', f'/api/v1/admin/federation/payments/{self.segment(payment_id)}/refund', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_payouts(self, query: T.FederationPayoutsQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationPayouts:
+        """GET /api/v1/admin/federation/payouts."""
+        return cast("T.FederationPayouts", await self.request('GET', f'/api/v1/admin/federation/payouts', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_payout_action(self, body: T.FederationPayoutActionRequest, *, options: RequestOptions | None = None) -> T.FederationPayoutActionResponse:
+        """POST /api/v1/admin/federation/payouts/action."""
+        return cast("T.FederationPayoutActionResponse", await self.request('POST', f'/api/v1/admin/federation/payouts/action', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_rate_limits(self, *, options: RequestOptions | None = None) -> T.FederationRateLimits:
+        """GET /api/v1/admin/federation/rate-limits."""
+        return cast("T.FederationRateLimits", await self.request('GET', f'/api/v1/admin/federation/rate-limits', binary_body=False, binary_response=False, options=options))
+
+    async def federation_create_rate_limit_override(self, body: T.FederationRateLimitOverrideRequest, *, options: RequestOptions | None = None) -> T.FederationRateLimitOverrideResponse:
+        """POST /api/v1/admin/federation/rate-limits/overrides."""
+        return cast("T.FederationRateLimitOverrideResponse", await self.request('POST', f'/api/v1/admin/federation/rate-limits/overrides', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_delete_rate_limit_override(self, id: str, body: T.FederationReasonRequest, *, options: RequestOptions | None = None) -> T.FederationDeleted:
+        """POST /api/v1/admin/federation/rate-limits/overrides/{id}/delete."""
+        return cast("T.FederationDeleted", await self.request('POST', f'/api/v1/admin/federation/rate-limits/overrides/{self.segment(id)}/delete', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_update_rate_limit(self, bucket: str, body: T.FederationRateLimitPolicyRequest, *, options: RequestOptions | None = None) -> T.FederationRateLimitPolicyResponse:
+        """POST /api/v1/admin/federation/rate-limits/policies/{bucket}."""
+        return cast("T.FederationRateLimitPolicyResponse", await self.request('POST', f'/api/v1/admin/federation/rate-limits/policies/{self.segment(bucket)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_security_events(self, query: T.FederationSecurityEventsQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationSecurityEvents:
+        """GET /api/v1/admin/federation/security/events."""
+        return cast("T.FederationSecurityEvents", await self.request('GET', f'/api/v1/admin/federation/security/events', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_security_rules(self, query: T.FederationSecurityRulesQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationSecurityRules:
+        """GET /api/v1/admin/federation/security/rules."""
+        return cast("T.FederationSecurityRules", await self.request('GET', f'/api/v1/admin/federation/security/rules', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_create_security_rule(self, body: T.FederationCreateSecurityRuleRequest, *, options: RequestOptions | None = None) -> T.FederationSecurityRuleResponse:
+        """POST /api/v1/admin/federation/security/rules."""
+        return cast("T.FederationSecurityRuleResponse", await self.request('POST', f'/api/v1/admin/federation/security/rules', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_update_security_rule(self, id: str, body: T.FederationUpdateSecurityRuleRequest, *, options: RequestOptions | None = None) -> T.FederationSecurityRuleResponse:
+        """POST /api/v1/admin/federation/security/rules/{id}."""
+        return cast("T.FederationSecurityRuleResponse", await self.request('POST', f'/api/v1/admin/federation/security/rules/{self.segment(id)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_delete_security_rule(self, id: str, body: T.FederationReasonRequest, *, options: RequestOptions | None = None) -> T.FederationDeleted:
+        """POST /api/v1/admin/federation/security/rules/{id}/delete."""
+        return cast("T.FederationDeleted", await self.request('POST', f'/api/v1/admin/federation/security/rules/{self.segment(id)}/delete', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_subscriptions(self, query: T.FederationSubscriptionsQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationSubscriptions:
+        """GET /api/v1/admin/federation/subscriptions."""
+        return cast("T.FederationSubscriptions", await self.request('GET', f'/api/v1/admin/federation/subscriptions', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_cancel_subscription(self, subscription_id: str, body: T.FederationCancelSubscriptionRequest, *, options: RequestOptions | None = None) -> T.FederationCancelSubscriptionResponse:
+        """POST /api/v1/admin/federation/subscriptions/{subscription_id}/cancel."""
+        return cast("T.FederationCancelSubscriptionResponse", await self.request('POST', f'/api/v1/admin/federation/subscriptions/{self.segment(subscription_id)}/cancel', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_support_threads(self, query: T.FederationSupportThreadsQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationSupportThreads:
+        """GET /api/v1/admin/federation/support/threads."""
+        return cast("T.FederationSupportThreads", await self.request('GET', f'/api/v1/admin/federation/support/threads', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_send_support_email(self, body: T.FederationSupportEmailRequest, *, options: RequestOptions | None = None) -> T.FederationSupportMessageResponse:
+        """POST /api/v1/admin/federation/support/threads."""
+        return cast("T.FederationSupportMessageResponse", await self.request('POST', f'/api/v1/admin/federation/support/threads', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_support_thread(self, id: str, *, options: RequestOptions | None = None) -> T.FederationSupportConversation:
+        """GET /api/v1/admin/federation/support/threads/{id}."""
+        return cast("T.FederationSupportConversation", await self.request('GET', f'/api/v1/admin/federation/support/threads/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    async def federation_note_support_thread(self, id: str, body: T.FederationSupportNoteRequest, *, options: RequestOptions | None = None) -> T.FederationSupportMessageResponse:
+        """POST /api/v1/admin/federation/support/threads/{id}/note."""
+        return cast("T.FederationSupportMessageResponse", await self.request('POST', f'/api/v1/admin/federation/support/threads/{self.segment(id)}/note', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_reply_support_thread(self, id: str, body: T.FederationSupportReplyRequest, *, options: RequestOptions | None = None) -> T.FederationSupportMessageResponse:
+        """POST /api/v1/admin/federation/support/threads/{id}/reply."""
+        return cast("T.FederationSupportMessageResponse", await self.request('POST', f'/api/v1/admin/federation/support/threads/{self.segment(id)}/reply', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_support_thread_status(self, id: str, body: T.FederationSupportStatusRequest, *, options: RequestOptions | None = None) -> T.FederationSupportThreadResponse:
+        """POST /api/v1/admin/federation/support/threads/{id}/status."""
+        return cast("T.FederationSupportThreadResponse", await self.request('POST', f'/api/v1/admin/federation/support/threads/{self.segment(id)}/status', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def federation_users(self, query: T.FederationUsersQuery | None = None, *, options: RequestOptions | None = None) -> T.FederationUsers:
+        """GET /api/v1/admin/federation/users."""
+        return cast("T.FederationUsers", await self.request('GET', f'/api/v1/admin/federation/users', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def federation_user(self, id: str, *, options: RequestOptions | None = None) -> T.FederationUserDetail:
+        """GET /api/v1/admin/federation/users/{id}."""
+        return cast("T.FederationUserDetail", await self.request('GET', f'/api/v1/admin/federation/users/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    async def admin_mcp_overview(self, *, options: RequestOptions | None = None) -> T.AdminMcpResponse:
+        """GET /api/v1/admin/mcp."""
+        return cast("T.AdminMcpResponse", await self.request('GET', f'/api/v1/admin/mcp', binary_body=False, binary_response=False, options=options))
+
+    async def admin_mcp_update(self, body: T.UpdateAdminMcpRequest, *, options: RequestOptions | None = None) -> T.AdminMcpResponse:
+        """PATCH /api/v1/admin/mcp."""
+        return cast("T.AdminMcpResponse", await self.request('PATCH', f'/api/v1/admin/mcp', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_mcp_create_token(self, body: T.CreateAdminMcpTokenRequest, *, options: RequestOptions | None = None) -> T.CreateAdminMcpTokenResponse:
+        """POST /api/v1/admin/mcp/tokens."""
+        return cast("T.CreateAdminMcpTokenResponse", await self.request('POST', f'/api/v1/admin/mcp/tokens', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_mcp_revoke_token(self, id: str, *, options: RequestOptions | None = None) -> None:
+        """DELETE /api/v1/admin/mcp/tokens/{id}."""
+        return cast("None", await self.request('DELETE', f'/api/v1/admin/mcp/tokens/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    async def admin_me(self, *, options: RequestOptions | None = None) -> T.AdminMeResponse:
+        """GET /api/v1/admin/me."""
+        return cast("T.AdminMeResponse", await self.request('GET', f'/api/v1/admin/me', binary_body=False, binary_response=False, options=options))
+
+    async def admin_ops(self, query: T.AdminOpsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminOpsResponse:
+        """GET /api/v1/admin/ops."""
+        return cast("T.AdminOpsResponse", await self.request('GET', f'/api/v1/admin/ops', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_jobs(self, query: T.AdminJobsQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminJobsResponse:
+        """GET /api/v1/admin/ops/jobs."""
+        return cast("T.AdminJobsResponse", await self.request('GET', f'/api/v1/admin/ops/jobs', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_retry_job(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/ops/jobs/{id}/retry."""
+        return cast("None", await self.request('POST', f'/api/v1/admin/ops/jobs/{self.segment(id)}/retry', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_resolve_report(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/ops/reports/{id}/resolve."""
+        return cast("None", await self.request('POST', f'/api/v1/admin/ops/reports/{self.segment(id)}/resolve', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_review_version(self, id: str, body: T.AdminReviewRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/ops/versions/{id}/review."""
+        return cast("None", await self.request('POST', f'/api/v1/admin/ops/versions/{self.segment(id)}/review', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_overview(self, query: T.AdminOverviewQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminOverviewResponse:
+        """GET /api/v1/admin/overview."""
+        return cast("T.AdminOverviewResponse", await self.request('GET', f'/api/v1/admin/overview', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_refund_payment(self, id: str, body: T.RefundPaymentRequest, *, options: RequestOptions | None = None) -> T.RefundPaymentResponse:
+        """POST /api/v1/admin/payments/{id}/refund."""
+        return cast("T.RefundPaymentResponse", await self.request('POST', f'/api/v1/admin/payments/{self.segment(id)}/refund', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_rate_limits(self, *, options: RequestOptions | None = None) -> T.RateLimitsResponse:
+        """GET /api/v1/admin/rate-limits."""
+        return cast("T.RateLimitsResponse", await self.request('GET', f'/api/v1/admin/rate-limits', binary_body=False, binary_response=False, options=options))
+
+    async def admin_create_rate_limit_override(self, body: T.CreateRateLimitOverrideRequest, *, options: RequestOptions | None = None) -> T.RateLimitOverrideDto:
+        """POST /api/v1/admin/rate-limits/overrides."""
+        return cast("T.RateLimitOverrideDto", await self.request('POST', f'/api/v1/admin/rate-limits/overrides', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_delete_rate_limit_override(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/rate-limits/overrides/{id}/delete."""
+        return cast("None", await self.request('POST', f'/api/v1/admin/rate-limits/overrides/{self.segment(id)}/delete', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_update_rate_limit(self, bucket: str, body: T.UpdateRateLimitPolicyRequest, *, options: RequestOptions | None = None) -> T.RateLimitPolicyDto:
+        """POST /api/v1/admin/rate-limits/policies/{bucket}."""
+        return cast("T.RateLimitPolicyDto", await self.request('POST', f'/api/v1/admin/rate-limits/policies/{self.segment(bucket)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_security(self, *, options: RequestOptions | None = None) -> T.AdminSecurityResponse:
+        """GET /api/v1/admin/security."""
+        return cast("T.AdminSecurityResponse", await self.request('GET', f'/api/v1/admin/security', binary_body=False, binary_response=False, options=options))
+
+    async def admin_security_events(self, query: T.AdminSecurityEventsQuery | None = None, *, options: RequestOptions | None = None) -> T.SecurityEventsResponse:
+        """GET /api/v1/admin/security/events."""
+        return cast("T.SecurityEventsResponse", await self.request('GET', f'/api/v1/admin/security/events', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_block_visitor(self, id: str, body: T.BlockVisitorRequest, *, options: RequestOptions | None = None) -> T.SecurityRuleDto:
+        """POST /api/v1/admin/security/events/{id}/block."""
+        return cast("T.SecurityRuleDto", await self.request('POST', f'/api/v1/admin/security/events/{self.segment(id)}/block', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_security_rules(self, query: T.AdminSecurityRulesQuery | None = None, *, options: RequestOptions | None = None) -> T.SecurityRulesResponse:
+        """GET /api/v1/admin/security/rules."""
+        return cast("T.SecurityRulesResponse", await self.request('GET', f'/api/v1/admin/security/rules', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_create_security_rule(self, body: T.CreateSecurityRuleRequest, *, options: RequestOptions | None = None) -> T.SecurityRuleDto:
+        """POST /api/v1/admin/security/rules."""
+        return cast("T.SecurityRuleDto", await self.request('POST', f'/api/v1/admin/security/rules', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_update_security_rule(self, id: str, body: T.UpdateSecurityRuleRequest, *, options: RequestOptions | None = None) -> T.SecurityRuleDto:
+        """POST /api/v1/admin/security/rules/{id}."""
+        return cast("T.SecurityRuleDto", await self.request('POST', f'/api/v1/admin/security/rules/{self.segment(id)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_delete_security_rule(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/security/rules/{id}/delete."""
+        return cast("None", await self.request('POST', f'/api/v1/admin/security/rules/{self.segment(id)}/delete', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_cancel_subscription(self, id: str, body: T.CancelSubscriptionRequest, *, options: RequestOptions | None = None) -> T.CancelSubscriptionResponse:
+        """POST /api/v1/admin/subscriptions/{id}/cancel."""
+        return cast("T.CancelSubscriptionResponse", await self.request('POST', f'/api/v1/admin/subscriptions/{self.segment(id)}/cancel', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_support_threads(self, query: T.AdminSupportThreadsQuery | None = None, *, options: RequestOptions | None = None) -> T.SupportThreadsResponse:
+        """GET /api/v1/admin/support/threads."""
+        return cast("T.SupportThreadsResponse", await self.request('GET', f'/api/v1/admin/support/threads', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_send_support_email(self, body: T.SendSupportEmailRequest, *, options: RequestOptions | None = None) -> T.SupportMessageResponse:
+        """POST /api/v1/admin/support/threads."""
+        return cast("T.SupportMessageResponse", await self.request('POST', f'/api/v1/admin/support/threads', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_support_thread(self, id: str, query: T.AdminSupportThreadQuery | None = None, *, options: RequestOptions | None = None) -> T.SupportConversationResponse:
+        """GET /api/v1/admin/support/threads/{id}."""
+        return cast("T.SupportConversationResponse", await self.request('GET', f'/api/v1/admin/support/threads/{self.segment(id)}', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_update_support_thread(self, id: str, body: T.UpdateSupportThreadRequest, *, options: RequestOptions | None = None) -> T.SupportThreadResponse:
+        """PATCH /api/v1/admin/support/threads/{id}."""
+        return cast("T.SupportThreadResponse", await self.request('PATCH', f'/api/v1/admin/support/threads/{self.segment(id)}', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_note_support_thread(self, id: str, body: T.SupportNoteRequest, *, options: RequestOptions | None = None) -> T.SupportMessageResponse:
+        """POST /api/v1/admin/support/threads/{id}/note."""
+        return cast("T.SupportMessageResponse", await self.request('POST', f'/api/v1/admin/support/threads/{self.segment(id)}/note', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_reply_support_thread(self, id: str, body: T.SupportReplyRequest, *, options: RequestOptions | None = None) -> T.SupportMessageResponse:
+        """POST /api/v1/admin/support/threads/{id}/reply."""
+        return cast("T.SupportMessageResponse", await self.request('POST', f'/api/v1/admin/support/threads/{self.segment(id)}/reply', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_fleet(self, query: T.AdminFleetQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminFleetResponse:
+        """GET /api/v1/admin/telemetry."""
+        return cast("T.AdminFleetResponse", await self.request('GET', f'/api/v1/admin/telemetry', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_users(self, query: T.AdminUsersQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminUsersResponse:
+        """GET /api/v1/admin/users."""
+        return cast("T.AdminUsersResponse", await self.request('GET', f'/api/v1/admin/users', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_user(self, id: str, *, options: RequestOptions | None = None) -> T.AdminUserDetailResponse:
+        """GET /api/v1/admin/users/{id}."""
+        return cast("T.AdminUserDetailResponse", await self.request('GET', f'/api/v1/admin/users/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    async def admin_grant_credits(self, id: str, body: T.GrantCreditsRequest, *, options: RequestOptions | None = None) -> T.GrantCreditsResponse:
+        """POST /api/v1/admin/users/{id}/credits."""
+        return cast("T.GrantCreditsResponse", await self.request('POST', f'/api/v1/admin/users/{self.segment(id)}/credits', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_reset_mfa(self, id: str, body: T.ReasonRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/admin/users/{id}/mfa-reset."""
+        return cast("None", await self.request('POST', f'/api/v1/admin/users/{self.segment(id)}/mfa-reset', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def admin_workspaces(self, query: T.AdminWorkspacesQuery | None = None, *, options: RequestOptions | None = None) -> T.AdminWorkspacesResponse:
+        """GET /api/v1/admin/workspaces."""
+        return cast("T.AdminWorkspacesResponse", await self.request('GET', f'/api/v1/admin/workspaces', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def admin_workspace(self, id: str, *, options: RequestOptions | None = None) -> T.AdminWorkspaceDetailResponse:
+        """GET /api/v1/admin/workspaces/{id}."""
+        return cast("T.AdminWorkspaceDetailResponse", await self.request('GET', f'/api/v1/admin/workspaces/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    async def admin_move_workspace(self, id: str, body: T.AdminMoveWorkspaceRequest, *, options: RequestOptions | None = None) -> T.AdminWorkspaceMoveDto:
+        """POST /api/v1/admin/workspaces/{id}/move."""
+        return cast("T.AdminWorkspaceMoveDto", await self.request('POST', f'/api/v1/admin/workspaces/{self.segment(id)}/move', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def affiliate_click(self, body: T.AffiliateClickRequest, *, options: RequestOptions | None = None) -> T.AffiliateClickResponse:
+        """POST /api/v1/affiliates/click."""
+        return cast("T.AffiliateClickResponse", await self.request('POST', f'/api/v1/affiliates/click', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def affiliate_me(self, *, options: RequestOptions | None = None) -> T.AffiliateMeResponse:
+        """GET /api/v1/affiliates/me."""
+        return cast("T.AffiliateMeResponse", await self.request('GET', f'/api/v1/affiliates/me', binary_body=False, binary_response=False, options=options))
+
+    async def affiliate_join(self, body: T.AffiliateCodeRequest, *, options: RequestOptions | None = None) -> T.AffiliateMeResponse:
+        """POST /api/v1/affiliates/me."""
+        return cast("T.AffiliateMeResponse", await self.request('POST', f'/api/v1/affiliates/me', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def affiliate_update(self, body: T.AffiliateCodeRequest, *, options: RequestOptions | None = None) -> T.AffiliateMeResponse:
+        """PATCH /api/v1/affiliates/me."""
+        return cast("T.AffiliateMeResponse", await self.request('PATCH', f'/api/v1/affiliates/me', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def affiliate_commissions(self, query: T.AffiliateCommissionsQuery | None = None, *, options: RequestOptions | None = None) -> T.AffiliateCommissionsResponse:
+        """GET /api/v1/affiliates/me/commissions."""
+        return cast("T.AffiliateCommissionsResponse", await self.request('GET', f'/api/v1/affiliates/me/commissions', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def affiliate_payout_method(self, body: T.AffiliatePayoutMethodRequest, *, options: RequestOptions | None = None) -> T.AffiliateMeResponse:
+        """POST /api/v1/affiliates/me/payout-method."""
+        return cast("T.AffiliateMeResponse", await self.request('POST', f'/api/v1/affiliates/me/payout-method', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def affiliate_payouts(self, query: T.AffiliatePayoutsQuery | None = None, *, options: RequestOptions | None = None) -> T.AffiliatePayoutsResponse:
+        """GET /api/v1/affiliates/me/payouts."""
+        return cast("T.AffiliatePayoutsResponse", await self.request('GET', f'/api/v1/affiliates/me/payouts', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def affiliate_paypal_confirm(self, body: T.AffiliatePaypalConfirmRequest, *, options: RequestOptions | None = None) -> T.AffiliateMeResponse:
+        """POST /api/v1/affiliates/me/paypal/confirm."""
+        return cast("T.AffiliateMeResponse", await self.request('POST', f'/api/v1/affiliates/me/paypal/confirm', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def affiliate_stripe_onboard(self, *, options: RequestOptions | None = None) -> T.StripeConnectOnboardResponse:
+        """POST /api/v1/affiliates/me/stripe-connect/onboard."""
+        return cast("T.StripeConnectOnboardResponse", await self.request('POST', f'/api/v1/affiliates/me/stripe-connect/onboard', binary_body=False, binary_response=False, options=options))
+
+    async def affiliate_stripe_refresh(self, *, options: RequestOptions | None = None) -> T.StripeConnectStatusResponse:
+        """POST /api/v1/affiliates/me/stripe-connect/refresh."""
+        return cast("T.StripeConnectStatusResponse", await self.request('POST', f'/api/v1/affiliates/me/stripe-connect/refresh', binary_body=False, binary_response=False, options=options))
 
     async def list_account_api_keys(self, query: T.ListAccountApiKeysQuery | None = None, *, options: RequestOptions | None = None) -> T.Items_AccountApiKeyDto:
         """GET /api/v1/api-keys."""
@@ -1072,6 +1892,14 @@ class AsyncCloudApi(AsyncTransport):
         """DELETE /api/v1/devices/{id}."""
         return cast("None", await self.request('DELETE', f'/api/v1/devices/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
 
+    async def unsubscribe_page(self, query: T.UnsubscribePageQuery, *, options: RequestOptions | None = None) -> str:
+        """GET /api/v1/email/unsubscribe."""
+        return cast("str", await self.request('GET', f'/api/v1/email/unsubscribe', query=query, text_response=True, binary_body=False, binary_response=False, options=options))
+
+    async def unsubscribe(self, body: T.UnsubscribeBody, query: T.UnsubscribeQuery | None = None, *, options: RequestOptions | None = None) -> str:
+        """POST /api/v1/email/unsubscribe."""
+        return cast("str", await self.request('POST', f'/api/v1/email/unsubscribe', body=body, query=query, content_type='application/x-www-form-urlencoded', text_response=True, binary_body=False, binary_response=False, options=options))
+
     async def install_link(self, body: T.InstallLinkRequest, *, options: RequestOptions | None = None) -> T.InstallLinkResponse:
         """POST /api/v1/install-link."""
         return cast("T.InstallLinkResponse", await self.request('POST', f'/api/v1/install-link', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
@@ -1083,6 +1911,22 @@ class AsyncCloudApi(AsyncTransport):
     async def api_key_context(self, *, options: RequestOptions | None = None) -> T.ApiKeyContextDto:
         """GET /api/v1/key."""
         return cast("T.ApiKeyContextDto", await self.request('GET', f'/api/v1/key', binary_body=False, binary_response=False, options=options))
+
+    async def list_local_models(self, query: T.ListLocalModelsQuery | None = None, *, options: RequestOptions | None = None) -> T.LocalModelsListResponse:
+        """GET /api/v1/local-models."""
+        return cast("T.LocalModelsListResponse", await self.request('GET', f'/api/v1/local-models', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def get_local_model(self, slug: str, *, options: RequestOptions | None = None) -> T.LocalModelDetailDto:
+        """GET /api/v1/local-models/{slug}."""
+        return cast("T.LocalModelDetailDto", await self.request('GET', f'/api/v1/local-models/{self.segment(slug)}', binary_body=False, binary_response=False, options=options))
+
+    async def local_model_blob(self, slug: str, sha256: str, *, options: RequestOptions | None = None) -> bytes:
+        """GET /api/v1/local-models/{slug}/blobs/{sha256}."""
+        return cast("bytes", await self.request('GET', f'/api/v1/local-models/{self.segment(slug)}/blobs/{self.segment(sha256)}', redirect_response=True, binary_body=False, binary_response=True, options=options))
+
+    async def local_model_manifest(self, slug: str, tag: str, query: T.LocalModelManifestQuery | None = None, *, options: RequestOptions | None = None) -> T.LocalModelManifestDto:
+        """GET /api/v1/local-models/{slug}/manifests/{tag}."""
+        return cast("T.LocalModelManifestDto", await self.request('GET', f'/api/v1/local-models/{self.segment(slug)}/manifests/{self.segment(tag)}', query=query, binary_body=False, binary_response=False, options=options))
 
     async def upload_artifact(self, body: bytes, query: T.UploadArtifactQuery | None = None, *, options: RequestOptions | None = None) -> T.UploadArtifactResponse:
         """POST /api/v1/marketplace/artifacts."""
@@ -1444,6 +2288,14 @@ class AsyncCloudApi(AsyncTransport):
         """GET /api/v1/schedules/{id}/runs."""
         return cast("T.Page_CloudScheduleRunDto", await self.request('GET', f'/api/v1/schedules/{self.segment(id)}/runs', query=query, binary_body=False, binary_response=False, options=options))
 
+    async def support_contact(self, body: T.SupportContactRequest, *, options: RequestOptions | None = None) -> T.SupportContactResponse:
+        """POST /api/v1/support/contact."""
+        return cast("T.SupportContactResponse", await self.request('POST', f'/api/v1/support/contact', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
+    async def web_events(self, body: T.WebEventsRequest, *, options: RequestOptions | None = None) -> None:
+        """POST /api/v1/telemetry/events."""
+        return cast("None", await self.request('POST', f'/api/v1/telemetry/events', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
+
     async def usage_summary(self, query: T.UsageSummaryQuery | None = None, *, options: RequestOptions | None = None) -> T.UsageSummaryResponse:
         """GET /api/v1/telemetry/usage."""
         return cast("T.UsageSummaryResponse", await self.request('GET', f'/api/v1/telemetry/usage', query=query, binary_body=False, binary_response=False, options=options))
@@ -1616,6 +2468,10 @@ class AsyncCloudApi(AsyncTransport):
         """GET /device."""
         return cast("str", await self.request('GET', f'/device', query=query, text_response=True, binary_body=False, binary_response=False, options=options))
 
+    async def affiliate_go(self, code: str, *, options: RequestOptions | None = None) -> T.HttpRedirect:
+        """GET /go/{code}."""
+        return cast("T.HttpRedirect", await self.request('GET', f'/go/{self.segment(code)}', redirect_response=True, binary_body=False, binary_response=False, options=options))
+
     async def healthz(self, *, options: RequestOptions | None = None) -> T.HealthResponse:
         """GET /healthz."""
         return cast("T.HealthResponse", await self.request('GET', f'/healthz', binary_body=False, binary_response=False, options=options))
@@ -1628,6 +2484,14 @@ class AsyncCloudApi(AsyncTransport):
         """GET /install-router.sh."""
         return cast("str", await self.request('GET', f'/install-router.sh', text_response=True, binary_body=False, binary_response=False, options=options))
 
+    async def release_install_runner_ps1(self, *, options: RequestOptions | None = None) -> str:
+        """GET /install-runner.ps1."""
+        return cast("str", await self.request('GET', f'/install-runner.ps1', text_response=True, binary_body=False, binary_response=False, options=options))
+
+    async def release_install_runner_sh(self, *, options: RequestOptions | None = None) -> str:
+        """GET /install-runner.sh."""
+        return cast("str", await self.request('GET', f'/install-runner.sh', text_response=True, binary_body=False, binary_response=False, options=options))
+
     async def release_install_ps1(self, *, options: RequestOptions | None = None) -> str:
         """GET /install.ps1."""
         return cast("str", await self.request('GET', f'/install.ps1', text_response=True, binary_body=False, binary_response=False, options=options))
@@ -1635,6 +2499,10 @@ class AsyncCloudApi(AsyncTransport):
     async def release_install_sh(self, *, options: RequestOptions | None = None) -> str:
         """GET /install.sh."""
         return cast("str", await self.request('GET', f'/install.sh', text_response=True, binary_body=False, binary_response=False, options=options))
+
+    async def sync_local_model(self, slug: str, body: T.SyncLocalModelRequest, *, options: RequestOptions | None = None) -> T.SyncLocalModelResponse:
+        """POST /internal/local-models/{slug}/sync."""
+        return cast("T.SyncLocalModelResponse", await self.request('POST', f'/internal/local-models/{self.segment(slug)}/sync', body=body, content_type='application/json', binary_body=False, binary_response=False, options=options))
 
     async def internal_dead_jobs(self, *, options: RequestOptions | None = None) -> T.Items_DeadJobDto:
         """GET /internal/ops/jobs/dead."""
@@ -1735,6 +2603,10 @@ class AsyncCloudApi(AsyncTransport):
     async def readyz(self, *, options: RequestOptions | None = None) -> T.ReadyResponse:
         """GET /readyz."""
         return cast("T.ReadyResponse", await self.request('GET', f'/readyz', binary_body=False, binary_response=False, options=options))
+
+    async def sendgrid_inbound(self, body: T.SendgridInboundBody, query: T.SendgridInboundQuery | None = None, *, options: RequestOptions | None = None) -> T.InboundEmailResponse:
+        """POST /webhooks/sendgrid/inbound."""
+        return cast("T.InboundEmailResponse", await self.request('POST', f'/webhooks/sendgrid/inbound', body=body, query=query, content_type='multipart/form-data', binary_body=False, binary_response=False, options=options))
 
     async def stripe_webhook(self, body: T.StripeWebhookBody, *, options: RequestOptions | None = None) -> T.StripeWebhookAck:
         """POST /webhooks/stripe."""

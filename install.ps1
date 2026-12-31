@@ -42,16 +42,24 @@ New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $InstallDir = (Get-Item -LiteralPath $InstallDir).FullName
 $Temporary = Join-Path $InstallDir ('.pengby-install-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $Temporary | Out-Null
-# Moves a program out of the way: a running Windows executable cannot be overwritten, but it can be renamed.
+# Where this run moved each program, by name: what Move-Back restores.
+$MovedBackups = @{}
+# Moves a program out of the way: a running Windows executable cannot be overwritten or deleted, but it can be renamed.
+# The copy an earlier upgrade moved may still be running too, and then keeps its name: this one gets a name of its own.
 function Move-Aside([string]$Name) {
     $Target = Join-Path $InstallDir "$Name.exe"
+    if (-not (Test-Path -LiteralPath $Target)) { return }
     $Backup = Join-Path $InstallDir "$Name.previous.exe"
     Remove-Item -LiteralPath $Backup -Force -ErrorAction SilentlyContinue
-    if (Test-Path -LiteralPath $Target) { Move-Item -Force -LiteralPath $Target -Destination $Backup }
+    if (Test-Path -LiteralPath $Backup) {
+        $Backup = Join-Path $InstallDir "$Name.previous.$([guid]::NewGuid().ToString('N').Substring(0, 8)).exe"
+    }
+    Move-Item -Force -LiteralPath $Target -Destination $Backup
+    $MovedBackups[$Name] = $Backup
 }
 function Move-Back([string]$Name) {
-    $Backup = Join-Path $InstallDir "$Name.previous.exe"
-    if (Test-Path -LiteralPath $Backup) { Move-Item -Force -LiteralPath $Backup -Destination (Join-Path $InstallDir "$Name.exe") }
+    $Backup = $MovedBackups[$Name]
+    if ($Backup -and (Test-Path -LiteralPath $Backup)) { Move-Item -Force -LiteralPath $Backup -Destination (Join-Path $InstallDir "$Name.exe") }
 }
 function Install-PengbyProduct([string]$Item) {
     # The CLI, the router and the runner are programs ($Command.exe); Desktop is its setup wizard. $Title is what
@@ -117,7 +125,12 @@ function Install-PengbyProduct([string]$Item) {
         try {
             foreach ($Name in $Names) { Move-Aside $Name }
             Move-Item -LiteralPath $Binary -Destination $Target
-        } catch { foreach ($Name in $Names) { Move-Back $Name }; throw }
+        } catch {
+            # One program that cannot be put back keeps neither the others from it nor the reason from being told.
+            $Failure = $_
+            foreach ($Name in $Names) { try { Move-Back $Name } catch {} }
+            throw $Failure
+        }
         # The former command is the same file under a second name, or a copy where the disk has no hard links.
         if ($Former -and $Command -ne $Former) {
             $Alias = Join-Path $InstallDir "$Former.exe"
@@ -125,9 +138,12 @@ function Install-PengbyProduct([string]$Item) {
                 try { Copy-Item -LiteralPath $Target -Destination $Alias } catch { Write-Warning "Could not make $Alias run $Target." }
             }
         }
-        # Gone unless an older copy is still running from it.
+        # This upgrade's backups and earlier ones: gone unless an older copy is still running from one, which a later
+        # upgrade then removes.
         foreach ($Name in $Names) {
-            Remove-Item -LiteralPath (Join-Path $InstallDir "$Name.previous.exe") -Force -ErrorAction SilentlyContinue
+            foreach ($Stale in Get-ChildItem -LiteralPath $InstallDir -Filter "$Name.previous*.exe" -ErrorAction SilentlyContinue) {
+                Remove-Item -LiteralPath $Stale.FullName -Force -ErrorAction SilentlyContinue
+            }
         }
         Write-Host "Installed $(if ($Item -in 'router', 'runner') { $Title } else { 'Pengby' }) $Released at $Target"
         $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')

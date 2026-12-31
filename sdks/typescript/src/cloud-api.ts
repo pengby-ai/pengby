@@ -10,6 +10,14 @@ export class CloudApi extends Transport {
   androidAssetLinks(options: RequestOptions = {}): Promise<Array<T.AndroidAssetLinkStatement>> {
     return this.request("GET", `/.well-known/assetlinks.json`, { binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /.well-known/webauthn */
+  relatedOrigins(options: RequestOptions = {}): Promise<T.RelatedOrigins> {
+    return this.request("GET", `/.well-known/webauthn`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /admin/mcp */
+  adminMcp(options: RequestOptions = {}): Promise<T.JsonValue> {
+    return this.request("POST", `/admin/mcp`, { binaryBody: false, binaryResponse: false, ...options });
+  }
   /** POST /api/v1/account/router-session */
   nativeRouterSession(body: T.NativeRouterSessionRequest, options: RequestOptions = {}): Promise<T.NativeRouterSessionResponse> {
     return this.request("POST", `/api/v1/account/router-session`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
@@ -65,6 +73,382 @@ export class CloudApi extends Transport {
   /** GET /api/v1/accounts/{id}/seats */
   accountSeats(id: string, options: RequestOptions = {}): Promise<T.SeatsDto> {
     return this.request("GET", `/api/v1/accounts/${this.segment(id)}/seats`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/affiliates */
+  adminAffiliates(query: T.AdminAffiliatesQuery = {}, options: RequestOptions = {}): Promise<T.AdminAffiliatesResponse> {
+    return this.request("GET", `/api/v1/admin/affiliates`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/affiliates/payout-batches */
+  adminCreatePayoutBatch(body: T.CreatePayoutBatchRequest, options: RequestOptions = {}): Promise<T.PayoutBatchResponse> {
+    return this.request("POST", `/api/v1/admin/affiliates/payout-batches`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/affiliates/payout-batches/{id}/paypal-csv */
+  adminPayoutBatchCsv(id: string, options: RequestOptions = {}): Promise<T.JsonValue> {
+    return this.request("GET", `/api/v1/admin/affiliates/payout-batches/${this.segment(id)}/paypal-csv`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/affiliates/payout-preview */
+  adminPayoutPreview(options: RequestOptions = {}): Promise<T.PayoutPreviewResponse> {
+    return this.request("GET", `/api/v1/admin/affiliates/payout-preview`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/affiliates/payouts */
+  adminPayouts(query: T.AdminPayoutsQuery = {}, options: RequestOptions = {}): Promise<T.AdminPayoutsResponse> {
+    return this.request("GET", `/api/v1/admin/affiliates/payouts`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/affiliates/payouts/{id}/mark-failed */
+  adminMarkPayoutFailed(id: string, body: T.MarkPayoutFailedRequest, options: RequestOptions = {}): Promise<T.AdminPayoutDto> {
+    return this.request("POST", `/api/v1/admin/affiliates/payouts/${this.segment(id)}/mark-failed`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/affiliates/payouts/{id}/mark-paid */
+  adminMarkPayoutPaid(id: string, body: T.MarkPayoutPaidRequest, options: RequestOptions = {}): Promise<T.AdminPayoutDto> {
+    return this.request("POST", `/api/v1/admin/affiliates/payouts/${this.segment(id)}/mark-paid`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/affiliates/payouts/{id}/pay-stripe */
+  adminPayWithStripe(id: string, body: T.ReasonRequest, options: RequestOptions = {}): Promise<T.AdminPayoutDto> {
+    return this.request("POST", `/api/v1/admin/affiliates/payouts/${this.segment(id)}/pay-stripe`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/affiliates/referrals/{id}/resolve */
+  adminResolveReferral(id: string, body: T.ResolveReferralRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/api/v1/admin/affiliates/referrals/${this.segment(id)}/resolve`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** PATCH /api/v1/admin/affiliates/{id} */
+  adminUpdateAffiliate(id: string, body: T.UpdateAffiliateRequest, options: RequestOptions = {}): Promise<T.AdminPartnerDto> {
+    return this.request("PATCH", `/api/v1/admin/affiliates/${this.segment(id)}`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/affiliates/{id}/adjustments */
+  adminAdjustAffiliate(id: string, body: T.AffiliateAdjustmentRequest, options: RequestOptions = {}): Promise<T.AdminPartnerDto> {
+    return this.request("POST", `/api/v1/admin/affiliates/${this.segment(id)}/adjustments`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/analytics */
+  adminAnalytics(query: T.AdminAnalyticsQuery = {}, options: RequestOptions = {}): Promise<T.AdminAnalyticsResponse> {
+    return this.request("GET", `/api/v1/admin/analytics`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/analytics/journey */
+  adminJourney(query: T.AdminJourneyQuery = {}, options: RequestOptions = {}): Promise<T.AdminJourneyResponse> {
+    return this.request("GET", `/api/v1/admin/analytics/journey`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/api-traffic */
+  adminApiTraffic(query: T.AdminApiTrafficQuery = {}, options: RequestOptions = {}): Promise<T.ApiTrafficResponse> {
+    return this.request("GET", `/api/v1/admin/api-traffic`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/audit */
+  adminAudit(query: T.AdminAuditQuery = {}, options: RequestOptions = {}): Promise<T.AdminAuditResponse> {
+    return this.request("GET", `/api/v1/admin/audit`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/email-journey */
+  adminEmailJourney(options: RequestOptions = {}): Promise<T.AdminEmailJourneyResponse> {
+    return this.request("GET", `/api/v1/admin/email-journey`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/activity */
+  federationActivity(query: T.FederationActivityQuery = {}, options: RequestOptions = {}): Promise<T.FederationActivity> {
+    return this.request("GET", `/api/v1/admin/federation/activity`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/affiliates */
+  federationAffiliates(query: T.FederationAffiliatesQuery = {}, options: RequestOptions = {}): Promise<T.FederationAffiliates> {
+    return this.request("GET", `/api/v1/admin/federation/affiliates`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/affiliates/{id}/action */
+  federationAffiliateAction(id: string, body: T.FederationAffiliateActionRequest, options: RequestOptions = {}): Promise<T.FederationAffiliateActionResponse> {
+    return this.request("POST", `/api/v1/admin/federation/affiliates/${this.segment(id)}/action`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/analytics */
+  federationAnalytics(query: T.FederationAnalyticsQuery = {}, options: RequestOptions = {}): Promise<T.FederationAnalytics> {
+    return this.request("GET", `/api/v1/admin/federation/analytics`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/api-traffic */
+  federationApiTraffic(query: T.FederationApiTrafficQuery = {}, options: RequestOptions = {}): Promise<T.FederationTraffic> {
+    return this.request("GET", `/api/v1/admin/federation/api-traffic`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/email-journey */
+  federationEmailJourney(query: T.FederationEmailJourneyQuery = {}, options: RequestOptions = {}): Promise<T.FederationEmailJourney> {
+    return this.request("GET", `/api/v1/admin/federation/email-journey`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/health */
+  federationHealth(options: RequestOptions = {}): Promise<T.FederationHealth> {
+    return this.request("GET", `/api/v1/admin/federation/health`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/overview */
+  federationOverview(query: T.FederationOverviewQuery = {}, options: RequestOptions = {}): Promise<T.FederationOverview> {
+    return this.request("GET", `/api/v1/admin/federation/overview`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/payments/{payment_id}/refund */
+  federationRefundPayment(paymentId: string, body: T.FederationRefundRequest, options: RequestOptions = {}): Promise<T.FederationRefundResponse> {
+    return this.request("POST", `/api/v1/admin/federation/payments/${this.segment(paymentId)}/refund`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/payouts */
+  federationPayouts(query: T.FederationPayoutsQuery = {}, options: RequestOptions = {}): Promise<T.FederationPayouts> {
+    return this.request("GET", `/api/v1/admin/federation/payouts`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/payouts/action */
+  federationPayoutAction(body: T.FederationPayoutActionRequest, options: RequestOptions = {}): Promise<T.FederationPayoutActionResponse> {
+    return this.request("POST", `/api/v1/admin/federation/payouts/action`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/rate-limits */
+  federationRateLimits(options: RequestOptions = {}): Promise<T.FederationRateLimits> {
+    return this.request("GET", `/api/v1/admin/federation/rate-limits`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/rate-limits/overrides */
+  federationCreateRateLimitOverride(body: T.FederationRateLimitOverrideRequest, options: RequestOptions = {}): Promise<T.FederationRateLimitOverrideResponse> {
+    return this.request("POST", `/api/v1/admin/federation/rate-limits/overrides`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/rate-limits/overrides/{id}/delete */
+  federationDeleteRateLimitOverride(id: string, body: T.FederationReasonRequest, options: RequestOptions = {}): Promise<T.FederationDeleted> {
+    return this.request("POST", `/api/v1/admin/federation/rate-limits/overrides/${this.segment(id)}/delete`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/rate-limits/policies/{bucket} */
+  federationUpdateRateLimit(bucket: string, body: T.FederationRateLimitPolicyRequest, options: RequestOptions = {}): Promise<T.FederationRateLimitPolicyResponse> {
+    return this.request("POST", `/api/v1/admin/federation/rate-limits/policies/${this.segment(bucket)}`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/security/events */
+  federationSecurityEvents(query: T.FederationSecurityEventsQuery = {}, options: RequestOptions = {}): Promise<T.FederationSecurityEvents> {
+    return this.request("GET", `/api/v1/admin/federation/security/events`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/security/rules */
+  federationSecurityRules(query: T.FederationSecurityRulesQuery = {}, options: RequestOptions = {}): Promise<T.FederationSecurityRules> {
+    return this.request("GET", `/api/v1/admin/federation/security/rules`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/security/rules */
+  federationCreateSecurityRule(body: T.FederationCreateSecurityRuleRequest, options: RequestOptions = {}): Promise<T.FederationSecurityRuleResponse> {
+    return this.request("POST", `/api/v1/admin/federation/security/rules`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/security/rules/{id} */
+  federationUpdateSecurityRule(id: string, body: T.FederationUpdateSecurityRuleRequest, options: RequestOptions = {}): Promise<T.FederationSecurityRuleResponse> {
+    return this.request("POST", `/api/v1/admin/federation/security/rules/${this.segment(id)}`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/security/rules/{id}/delete */
+  federationDeleteSecurityRule(id: string, body: T.FederationReasonRequest, options: RequestOptions = {}): Promise<T.FederationDeleted> {
+    return this.request("POST", `/api/v1/admin/federation/security/rules/${this.segment(id)}/delete`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/subscriptions */
+  federationSubscriptions(query: T.FederationSubscriptionsQuery = {}, options: RequestOptions = {}): Promise<T.FederationSubscriptions> {
+    return this.request("GET", `/api/v1/admin/federation/subscriptions`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/subscriptions/{subscription_id}/cancel */
+  federationCancelSubscription(subscriptionId: string, body: T.FederationCancelSubscriptionRequest, options: RequestOptions = {}): Promise<T.FederationCancelSubscriptionResponse> {
+    return this.request("POST", `/api/v1/admin/federation/subscriptions/${this.segment(subscriptionId)}/cancel`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/support/threads */
+  federationSupportThreads(query: T.FederationSupportThreadsQuery = {}, options: RequestOptions = {}): Promise<T.FederationSupportThreads> {
+    return this.request("GET", `/api/v1/admin/federation/support/threads`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/support/threads */
+  federationSendSupportEmail(body: T.FederationSupportEmailRequest, options: RequestOptions = {}): Promise<T.FederationSupportMessageResponse> {
+    return this.request("POST", `/api/v1/admin/federation/support/threads`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/support/threads/{id} */
+  federationSupportThread(id: string, options: RequestOptions = {}): Promise<T.FederationSupportConversation> {
+    return this.request("GET", `/api/v1/admin/federation/support/threads/${this.segment(id)}`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/support/threads/{id}/note */
+  federationNoteSupportThread(id: string, body: T.FederationSupportNoteRequest, options: RequestOptions = {}): Promise<T.FederationSupportMessageResponse> {
+    return this.request("POST", `/api/v1/admin/federation/support/threads/${this.segment(id)}/note`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/support/threads/{id}/reply */
+  federationReplySupportThread(id: string, body: T.FederationSupportReplyRequest, options: RequestOptions = {}): Promise<T.FederationSupportMessageResponse> {
+    return this.request("POST", `/api/v1/admin/federation/support/threads/${this.segment(id)}/reply`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/federation/support/threads/{id}/status */
+  federationSupportThreadStatus(id: string, body: T.FederationSupportStatusRequest, options: RequestOptions = {}): Promise<T.FederationSupportThreadResponse> {
+    return this.request("POST", `/api/v1/admin/federation/support/threads/${this.segment(id)}/status`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/users */
+  federationUsers(query: T.FederationUsersQuery = {}, options: RequestOptions = {}): Promise<T.FederationUsers> {
+    return this.request("GET", `/api/v1/admin/federation/users`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/federation/users/{id} */
+  federationUser(id: string, options: RequestOptions = {}): Promise<T.FederationUserDetail> {
+    return this.request("GET", `/api/v1/admin/federation/users/${this.segment(id)}`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/mcp */
+  adminMcpOverview(options: RequestOptions = {}): Promise<T.AdminMcpResponse> {
+    return this.request("GET", `/api/v1/admin/mcp`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** PATCH /api/v1/admin/mcp */
+  adminMcpUpdate(body: T.UpdateAdminMcpRequest, options: RequestOptions = {}): Promise<T.AdminMcpResponse> {
+    return this.request("PATCH", `/api/v1/admin/mcp`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/mcp/tokens */
+  adminMcpCreateToken(body: T.CreateAdminMcpTokenRequest, options: RequestOptions = {}): Promise<T.CreateAdminMcpTokenResponse> {
+    return this.request("POST", `/api/v1/admin/mcp/tokens`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** DELETE /api/v1/admin/mcp/tokens/{id} */
+  adminMcpRevokeToken(id: string, options: RequestOptions = {}): Promise<void> {
+    return this.request("DELETE", `/api/v1/admin/mcp/tokens/${this.segment(id)}`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/me */
+  adminMe(options: RequestOptions = {}): Promise<T.AdminMeResponse> {
+    return this.request("GET", `/api/v1/admin/me`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/ops */
+  adminOps(query: T.AdminOpsQuery = {}, options: RequestOptions = {}): Promise<T.AdminOpsResponse> {
+    return this.request("GET", `/api/v1/admin/ops`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/ops/jobs */
+  adminJobs(query: T.AdminJobsQuery = {}, options: RequestOptions = {}): Promise<T.AdminJobsResponse> {
+    return this.request("GET", `/api/v1/admin/ops/jobs`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/ops/jobs/{id}/retry */
+  adminRetryJob(id: string, body: T.ReasonRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/api/v1/admin/ops/jobs/${this.segment(id)}/retry`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/ops/reports/{id}/resolve */
+  adminResolveReport(id: string, body: T.ReasonRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/api/v1/admin/ops/reports/${this.segment(id)}/resolve`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/ops/versions/{id}/review */
+  adminReviewVersion(id: string, body: T.AdminReviewRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/api/v1/admin/ops/versions/${this.segment(id)}/review`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/overview */
+  adminOverview(query: T.AdminOverviewQuery = {}, options: RequestOptions = {}): Promise<T.AdminOverviewResponse> {
+    return this.request("GET", `/api/v1/admin/overview`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/payments/{id}/refund */
+  adminRefundPayment(id: string, body: T.RefundPaymentRequest, options: RequestOptions = {}): Promise<T.RefundPaymentResponse> {
+    return this.request("POST", `/api/v1/admin/payments/${this.segment(id)}/refund`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/rate-limits */
+  adminRateLimits(options: RequestOptions = {}): Promise<T.RateLimitsResponse> {
+    return this.request("GET", `/api/v1/admin/rate-limits`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/rate-limits/overrides */
+  adminCreateRateLimitOverride(body: T.CreateRateLimitOverrideRequest, options: RequestOptions = {}): Promise<T.RateLimitOverrideDto> {
+    return this.request("POST", `/api/v1/admin/rate-limits/overrides`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/rate-limits/overrides/{id}/delete */
+  adminDeleteRateLimitOverride(id: string, body: T.ReasonRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/api/v1/admin/rate-limits/overrides/${this.segment(id)}/delete`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/rate-limits/policies/{bucket} */
+  adminUpdateRateLimit(bucket: string, body: T.UpdateRateLimitPolicyRequest, options: RequestOptions = {}): Promise<T.RateLimitPolicyDto> {
+    return this.request("POST", `/api/v1/admin/rate-limits/policies/${this.segment(bucket)}`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/security */
+  adminSecurity(options: RequestOptions = {}): Promise<T.AdminSecurityResponse> {
+    return this.request("GET", `/api/v1/admin/security`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/security/events */
+  adminSecurityEvents(query: T.AdminSecurityEventsQuery = {}, options: RequestOptions = {}): Promise<T.SecurityEventsResponse> {
+    return this.request("GET", `/api/v1/admin/security/events`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/security/events/{id}/block */
+  adminBlockVisitor(id: string, body: T.BlockVisitorRequest, options: RequestOptions = {}): Promise<T.SecurityRuleDto> {
+    return this.request("POST", `/api/v1/admin/security/events/${this.segment(id)}/block`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/security/rules */
+  adminSecurityRules(query: T.AdminSecurityRulesQuery = {}, options: RequestOptions = {}): Promise<T.SecurityRulesResponse> {
+    return this.request("GET", `/api/v1/admin/security/rules`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/security/rules */
+  adminCreateSecurityRule(body: T.CreateSecurityRuleRequest, options: RequestOptions = {}): Promise<T.SecurityRuleDto> {
+    return this.request("POST", `/api/v1/admin/security/rules`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/security/rules/{id} */
+  adminUpdateSecurityRule(id: string, body: T.UpdateSecurityRuleRequest, options: RequestOptions = {}): Promise<T.SecurityRuleDto> {
+    return this.request("POST", `/api/v1/admin/security/rules/${this.segment(id)}`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/security/rules/{id}/delete */
+  adminDeleteSecurityRule(id: string, body: T.ReasonRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/api/v1/admin/security/rules/${this.segment(id)}/delete`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/subscriptions/{id}/cancel */
+  adminCancelSubscription(id: string, body: T.CancelSubscriptionRequest, options: RequestOptions = {}): Promise<T.CancelSubscriptionResponse> {
+    return this.request("POST", `/api/v1/admin/subscriptions/${this.segment(id)}/cancel`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/support/threads */
+  adminSupportThreads(query: T.AdminSupportThreadsQuery = {}, options: RequestOptions = {}): Promise<T.SupportThreadsResponse> {
+    return this.request("GET", `/api/v1/admin/support/threads`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/support/threads */
+  adminSendSupportEmail(body: T.SendSupportEmailRequest, options: RequestOptions = {}): Promise<T.SupportMessageResponse> {
+    return this.request("POST", `/api/v1/admin/support/threads`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/support/threads/{id} */
+  adminSupportThread(id: string, query: T.AdminSupportThreadQuery = {}, options: RequestOptions = {}): Promise<T.SupportConversationResponse> {
+    return this.request("GET", `/api/v1/admin/support/threads/${this.segment(id)}`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** PATCH /api/v1/admin/support/threads/{id} */
+  adminUpdateSupportThread(id: string, body: T.UpdateSupportThreadRequest, options: RequestOptions = {}): Promise<T.SupportThreadResponse> {
+    return this.request("PATCH", `/api/v1/admin/support/threads/${this.segment(id)}`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/support/threads/{id}/note */
+  adminNoteSupportThread(id: string, body: T.SupportNoteRequest, options: RequestOptions = {}): Promise<T.SupportMessageResponse> {
+    return this.request("POST", `/api/v1/admin/support/threads/${this.segment(id)}/note`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/support/threads/{id}/reply */
+  adminReplySupportThread(id: string, body: T.SupportReplyRequest, options: RequestOptions = {}): Promise<T.SupportMessageResponse> {
+    return this.request("POST", `/api/v1/admin/support/threads/${this.segment(id)}/reply`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/telemetry */
+  adminFleet(query: T.AdminFleetQuery = {}, options: RequestOptions = {}): Promise<T.AdminFleetResponse> {
+    return this.request("GET", `/api/v1/admin/telemetry`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/users */
+  adminUsers(query: T.AdminUsersQuery = {}, options: RequestOptions = {}): Promise<T.AdminUsersResponse> {
+    return this.request("GET", `/api/v1/admin/users`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/users/{id} */
+  adminUser(id: string, options: RequestOptions = {}): Promise<T.AdminUserDetailResponse> {
+    return this.request("GET", `/api/v1/admin/users/${this.segment(id)}`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/users/{id}/credits */
+  adminGrantCredits(id: string, body: T.GrantCreditsRequest, options: RequestOptions = {}): Promise<T.GrantCreditsResponse> {
+    return this.request("POST", `/api/v1/admin/users/${this.segment(id)}/credits`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/users/{id}/mfa-reset */
+  adminResetMfa(id: string, body: T.ReasonRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/api/v1/admin/users/${this.segment(id)}/mfa-reset`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/workspaces */
+  adminWorkspaces(query: T.AdminWorkspacesQuery = {}, options: RequestOptions = {}): Promise<T.AdminWorkspacesResponse> {
+    return this.request("GET", `/api/v1/admin/workspaces`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/admin/workspaces/{id} */
+  adminWorkspace(id: string, options: RequestOptions = {}): Promise<T.AdminWorkspaceDetailResponse> {
+    return this.request("GET", `/api/v1/admin/workspaces/${this.segment(id)}`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/admin/workspaces/{id}/move */
+  adminMoveWorkspace(id: string, body: T.AdminMoveWorkspaceRequest, options: RequestOptions = {}): Promise<T.AdminWorkspaceMoveDto> {
+    return this.request("POST", `/api/v1/admin/workspaces/${this.segment(id)}/move`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/affiliates/click */
+  affiliateClick(body: T.AffiliateClickRequest, options: RequestOptions = {}): Promise<T.AffiliateClickResponse> {
+    return this.request("POST", `/api/v1/affiliates/click`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/affiliates/me */
+  affiliateMe(options: RequestOptions = {}): Promise<T.AffiliateMeResponse> {
+    return this.request("GET", `/api/v1/affiliates/me`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/affiliates/me */
+  affiliateJoin(body: T.AffiliateCodeRequest, options: RequestOptions = {}): Promise<T.AffiliateMeResponse> {
+    return this.request("POST", `/api/v1/affiliates/me`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** PATCH /api/v1/affiliates/me */
+  affiliateUpdate(body: T.AffiliateCodeRequest, options: RequestOptions = {}): Promise<T.AffiliateMeResponse> {
+    return this.request("PATCH", `/api/v1/affiliates/me`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/affiliates/me/commissions */
+  affiliateCommissions(query: T.AffiliateCommissionsQuery = {}, options: RequestOptions = {}): Promise<T.AffiliateCommissionsResponse> {
+    return this.request("GET", `/api/v1/affiliates/me/commissions`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/affiliates/me/payout-method */
+  affiliatePayoutMethod(body: T.AffiliatePayoutMethodRequest, options: RequestOptions = {}): Promise<T.AffiliateMeResponse> {
+    return this.request("POST", `/api/v1/affiliates/me/payout-method`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/affiliates/me/payouts */
+  affiliatePayouts(query: T.AffiliatePayoutsQuery = {}, options: RequestOptions = {}): Promise<T.AffiliatePayoutsResponse> {
+    return this.request("GET", `/api/v1/affiliates/me/payouts`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/affiliates/me/paypal/confirm */
+  affiliatePaypalConfirm(body: T.AffiliatePaypalConfirmRequest, options: RequestOptions = {}): Promise<T.AffiliateMeResponse> {
+    return this.request("POST", `/api/v1/affiliates/me/paypal/confirm`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/affiliates/me/stripe-connect/onboard */
+  affiliateStripeOnboard(options: RequestOptions = {}): Promise<T.StripeConnectOnboardResponse> {
+    return this.request("POST", `/api/v1/affiliates/me/stripe-connect/onboard`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/affiliates/me/stripe-connect/refresh */
+  affiliateStripeRefresh(options: RequestOptions = {}): Promise<T.StripeConnectStatusResponse> {
+    return this.request("POST", `/api/v1/affiliates/me/stripe-connect/refresh`, { binaryBody: false, binaryResponse: false, ...options });
   }
   /** GET /api/v1/api-keys */
   listAccountApiKeys(query: T.ListAccountApiKeysQuery = {}, options: RequestOptions = {}): Promise<T.Items_AccountApiKeyDto> {
@@ -208,6 +592,14 @@ export class CloudApi extends Transport {
   revokeDevice(id: string, options: RequestOptions = {}): Promise<void> {
     return this.request("DELETE", `/api/v1/devices/${this.segment(id)}`, { binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /api/v1/email/unsubscribe */
+  unsubscribePage(query: T.UnsubscribePageQuery, options: RequestOptions = {}): Promise<string> {
+    return this.request("GET", `/api/v1/email/unsubscribe`, { query, textResponse: true, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/email/unsubscribe */
+  unsubscribe(body: T.UnsubscribeBody, query: T.UnsubscribeQuery = {}, options: RequestOptions = {}): Promise<string> {
+    return this.request("POST", `/api/v1/email/unsubscribe`, { body, query, contentType: "application/x-www-form-urlencoded", textResponse: true, binaryBody: false, binaryResponse: false, ...options });
+  }
   /** POST /api/v1/install-link */
   installLink(body: T.InstallLinkRequest, options: RequestOptions = {}): Promise<T.InstallLinkResponse> {
     return this.request("POST", `/api/v1/install-link`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
@@ -219,6 +611,22 @@ export class CloudApi extends Transport {
   /** GET /api/v1/key */
   apiKeyContext(options: RequestOptions = {}): Promise<T.ApiKeyContextDto> {
     return this.request("GET", `/api/v1/key`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/local-models */
+  listLocalModels(query: T.ListLocalModelsQuery = {}, options: RequestOptions = {}): Promise<T.LocalModelsListResponse> {
+    return this.request("GET", `/api/v1/local-models`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/local-models/{slug} */
+  getLocalModel(slug: string, options: RequestOptions = {}): Promise<T.LocalModelDetailDto> {
+    return this.request("GET", `/api/v1/local-models/${this.segment(slug)}`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /api/v1/local-models/{slug}/blobs/{sha256} */
+  localModelBlob(slug: string, sha256: string, options: RequestOptions = {}): Promise<Uint8Array> {
+    return this.request("GET", `/api/v1/local-models/${this.segment(slug)}/blobs/${this.segment(sha256)}`, { redirectResponse: true, binaryBody: false, binaryResponse: true, ...options });
+  }
+  /** GET /api/v1/local-models/{slug}/manifests/{tag} */
+  localModelManifest(slug: string, tag: string, query: T.LocalModelManifestQuery = {}, options: RequestOptions = {}): Promise<T.LocalModelManifestDto> {
+    return this.request("GET", `/api/v1/local-models/${this.segment(slug)}/manifests/${this.segment(tag)}`, { query, binaryBody: false, binaryResponse: false, ...options });
   }
   /** POST /api/v1/marketplace/artifacts */
   uploadArtifact(body: Uint8Array, query: T.UploadArtifactQuery = {}, options: RequestOptions = {}): Promise<T.UploadArtifactResponse> {
@@ -580,6 +988,14 @@ export class CloudApi extends Transport {
   cloudScheduleRuns(id: string, query: T.CloudScheduleRunsQuery = {}, options: RequestOptions = {}): Promise<T.Page_CloudScheduleRunDto> {
     return this.request("GET", `/api/v1/schedules/${this.segment(id)}/runs`, { query, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** POST /api/v1/support/contact */
+  supportContact(body: T.SupportContactRequest, options: RequestOptions = {}): Promise<T.SupportContactResponse> {
+    return this.request("POST", `/api/v1/support/contact`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /api/v1/telemetry/events */
+  webEvents(body: T.WebEventsRequest, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/api/v1/telemetry/events`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
+  }
   /** GET /api/v1/telemetry/usage */
   usageSummary(query: T.UsageSummaryQuery = {}, options: RequestOptions = {}): Promise<T.UsageSummaryResponse> {
     return this.request("GET", `/api/v1/telemetry/usage`, { query, binaryBody: false, binaryResponse: false, ...options });
@@ -752,6 +1168,10 @@ export class CloudApi extends Transport {
   devicePage(query: T.DevicePageQuery = {}, options: RequestOptions = {}): Promise<string> {
     return this.request("GET", `/device`, { query, textResponse: true, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /go/{code} */
+  affiliateGo(code: string, options: RequestOptions = {}): Promise<T.HttpRedirect> {
+    return this.request("GET", `/go/${this.segment(code)}`, { redirectResponse: true, binaryBody: false, binaryResponse: false, ...options });
+  }
   /** GET /healthz */
   healthz(options: RequestOptions = {}): Promise<T.HealthResponse> {
     return this.request("GET", `/healthz`, { binaryBody: false, binaryResponse: false, ...options });
@@ -764,6 +1184,14 @@ export class CloudApi extends Transport {
   releaseInstallRouterSh(options: RequestOptions = {}): Promise<string> {
     return this.request("GET", `/install-router.sh`, { textResponse: true, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /install-runner.ps1 */
+  releaseInstallRunnerPs1(options: RequestOptions = {}): Promise<string> {
+    return this.request("GET", `/install-runner.ps1`, { textResponse: true, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /install-runner.sh */
+  releaseInstallRunnerSh(options: RequestOptions = {}): Promise<string> {
+    return this.request("GET", `/install-runner.sh`, { textResponse: true, binaryBody: false, binaryResponse: false, ...options });
+  }
   /** GET /install.ps1 */
   releaseInstallPs1(options: RequestOptions = {}): Promise<string> {
     return this.request("GET", `/install.ps1`, { textResponse: true, binaryBody: false, binaryResponse: false, ...options });
@@ -771,6 +1199,10 @@ export class CloudApi extends Transport {
   /** GET /install.sh */
   releaseInstallSh(options: RequestOptions = {}): Promise<string> {
     return this.request("GET", `/install.sh`, { textResponse: true, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /internal/local-models/{slug}/sync */
+  syncLocalModel(slug: string, body: T.SyncLocalModelRequest, options: RequestOptions = {}): Promise<T.SyncLocalModelResponse> {
+    return this.request("POST", `/internal/local-models/${this.segment(slug)}/sync`, { body, contentType: "application/json", binaryBody: false, binaryResponse: false, ...options });
   }
   /** GET /internal/ops/jobs/dead */
   internalDeadJobs(options: RequestOptions = {}): Promise<T.Items_DeadJobDto> {
@@ -871,6 +1303,10 @@ export class CloudApi extends Transport {
   /** GET /readyz */
   readyz(options: RequestOptions = {}): Promise<T.ReadyResponse> {
     return this.request("GET", `/readyz`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /webhooks/sendgrid/inbound */
+  sendgridInbound(body: T.SendgridInboundBody, query: T.SendgridInboundQuery = {}, options: RequestOptions = {}): Promise<T.InboundEmailResponse> {
+    return this.request("POST", `/webhooks/sendgrid/inbound`, { body, query, contentType: "multipart/form-data", binaryBody: false, binaryResponse: false, ...options });
   }
   /** POST /webhooks/stripe */
   stripeWebhook(body: T.StripeWebhookBody, options: RequestOptions = {}): Promise<T.StripeWebhookAck> {

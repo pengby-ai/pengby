@@ -618,6 +618,7 @@ mod tests {
                     project_trusted: true,
                     language: None,
                     engines: None,
+                    runner: None,
                 },
             )
             .await
