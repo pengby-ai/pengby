@@ -423,8 +423,9 @@ test("Settings › Remote access and the title bar show and change one state", a
   await desktop.look("dark");
   await language("ar");
   await desktop.shot("remote-settings-ar.png");
-  // Right to left, on is the switch's left end, and the knob stays inside it.
-  expect(await pane.getByRole("switch").evaluate((item) => getComputedStyle(item, "::after").translate)).toBe("-14px");
+  // Right to left, on is the switch's left end, and the knob stays inside it
+  // once it has slid there.
+  await expect.poll(() => pane.getByRole("switch").evaluate((item) => getComputedStyle(item, "::after").translate)).toBe("-14px");
   await language("en");
   await page.keyboard.press("Escape");
   // The same state in the title bar, and its dot clear of the glyph.
