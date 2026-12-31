@@ -1,6 +1,7 @@
 import { isPengbyServer } from "./daemon-record";
 import { ApiError, Pengby, type ServerAuth, type WorkspaceListResponse } from "@haarness/sdk";
 import type { Connection } from "../shared";
+import { PRODUCTION } from "../image-policy";
 import { failureMessage } from "../renderer/error-text";
 
 /** What the account bridge hands main: the current Cloud sign-in and the
@@ -105,11 +106,13 @@ export function createRelay(signIn: (rejected?: string) => Promise<RelaySignIn>)
 }
 export type Relay = ReturnType<typeof createRelay>;
 
-/** Cloud's answer while the computer's connector is away. */
+/** Cloud's answer while the computer's connector is away. Cloud's own errors
+ * carry their message at the top; a Pengby server's have it under `error`. */
 async function away(response: Response) {
   if (response.status !== 409) return false;
-  const body = await response.clone().json().catch(() => null) as { error?: { message?: string } } | null;
-  return /offline|connection changed/i.test(body?.error?.message ?? "");
+  const body = await response.clone().json().catch(() => null) as { message?: unknown; error?: { message?: unknown } } | null;
+  const message = body?.error?.message ?? body?.message;
+  return typeof message === "string" && /offline|connection changed/i.test(message);
 }
 
 /** Cloud's address, without a trailing slash. HTTPS, or HTTP on this computer
@@ -127,6 +130,11 @@ export function cloudOrigin(value: string) {
     throw new Error("Pengby Cloud must use HTTPS.");
   return url.href.replace(/\/+$/, "");
 }
+
+/** Whether two of `cloudOrigin`'s addresses are one Cloud: production answers
+ * at both of its own, and projects saved before it moved name the former. */
+const sameCloud = (one: string, other: string) =>
+  one === other || (PRODUCTION.includes(one) && PRODUCTION.includes(other));
 
 /** The host gateway of one computer, as Cloud relays it. */
 export const hostRuntime = (apiUrl: string, host: string) =>
@@ -204,7 +212,7 @@ export async function connectHost(
   const { apiUrl } = await relay.credential().catch((error) => {
     throw hostError(error, say);
   });
-  if (input.apiUrl && cloudOrigin(input.apiUrl) !== apiUrl)
+  if (input.apiUrl && !sameCloud(cloudOrigin(input.apiUrl), apiUrl))
     throw new Error(say("Sign in to the Pengby Cloud this computer was opened from to open it again."));
   const runtime = hostRuntime(apiUrl, input.host);
   let workspace = input.workspace;

@@ -11,7 +11,8 @@ export const IMAGE_POLICY = "img-src 'self' data: blob: https://pengby.com https
 
 type Env = Record<string, string | undefined>;
 
-const PRODUCTION = ["https://pengby.com", "https://haarness.ai"];
+/** Production's addresses: one Cloud answers at both. */
+export const PRODUCTION = ["https://pengby.com", "https://haarness.ai"];
 
 /** Pengby Cloud's https origins: production first, then any the environment names. */
 export function cloudImageOrigins(env: Env) {

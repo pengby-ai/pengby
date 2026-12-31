@@ -122,6 +122,14 @@ test("relayed requests carry the sign-in and are sent again with a fresh one whe
   );
 });
 
+/** Cloud's answer for a computer whose connector is away, as Cloud writes its errors. */
+const offline = {
+  code: "conflict",
+  message: "Remote host is offline or its connection changed. Reconnect and check the current state before retrying.",
+  requestId: "r1",
+  retryable: false,
+};
+
 test("a read waits out the moment the computer's connector is away; anything else is sent once", async () => {
   let away = 2;
   const seen: string[] = [];
@@ -130,7 +138,8 @@ test("a read waits out the moment the computer's connector is away; anything els
       seen.push(request.method!);
       if (away > 0 || request.method === "POST") {
         away--;
-        return json(response, 409, { error: { code: "conflict", message: "Remote host is offline or its connection changed. Reconnect and check the current state before retrying.", retryable: false } });
+        // The second time in the shape a Pengby server's own errors have.
+        return json(response, 409, away === 0 ? { error: offline } : offline);
       }
       json(response, 200, { ok: true });
     },
@@ -162,7 +171,7 @@ test("a computer's projects, folders and one of its projects open through Cloud'
       if (url.pathname === runtime + "/v1/host/workspaces/w1/v1/info")
         return json(response, 200, { name: "haarness", schemaVersion: "1", workspace: "/Users/me/app", capabilities: [] });
       if (url.pathname === `/api/v1/remote-hosts/offline/runtime/v1/host/projects`)
-        return json(response, 409, { error: { code: "conflict", message: "Remote host is offline or its connection changed. Reconnect and check the current state before retrying.", retryable: false } });
+        return json(response, 409, offline);
       json(response, 404, { error: { code: "not_found", message: "remote host" } });
     },
     async (url) => {
@@ -203,6 +212,38 @@ test("a computer's projects, folders and one of its projects open through Cloud'
       );
     },
   );
+});
+
+test("a computer opened from production before it moved opens again, and one of another Cloud does not", async () => {
+  const asked: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    asked.push(String(input instanceof Request ? input.url : input));
+    return new Response(JSON.stringify({ name: "haarness", schemaVersion: "1", workspace: "/Users/me/app", capabilities: [] }), {
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  try {
+    const saved = { host, workspace: "w1", project: { id: "p", name: "App", root: "/Users/me/app", git: true } };
+    for (const [now, before] of [
+      ["https://pengby.com/", "https://haarness.ai"],
+      ["https://haarness.ai/", "https://pengby.com"],
+      ["https://cloud.example/", "https://cloud.example"],
+    ]) {
+      const relay = createRelay(async () => ({ token: "t", apiUrl: now }));
+      const opened = await connectHost(relay, { ...saved, apiUrl: before }, say);
+      opened.client.close();
+      // Reached, and saved again, at the address in use now.
+      assert.equal(opened.view.cloudApiUrl + "/", now);
+      assert.ok(asked.pop()!.startsWith(now));
+    }
+    const relay = createRelay(async () => ({ token: "t", apiUrl: "https://pengby.com/" }));
+    for (const other of ["https://cloud.example", "https://pengby.com.example", "https://haarness.ai:8443", "https://staging.haarness.ai"])
+      await assert.rejects(connectHost(relay, { ...saved, apiUrl: other }, say), /this computer was opened from/, other);
+    assert.deepEqual(asked, []);
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 test("Cloud's refusals read as plain next steps; anything else keeps its own words", () => {
