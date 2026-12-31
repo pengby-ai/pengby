@@ -9,6 +9,7 @@ import { sameCloud } from "../cloud-address";
 import { cloudOrigin } from "./remote-hosts";
 import { loginEvent } from "./login-output";
 import { signInSlot } from "./sign-in-slot";
+import { surfaceFetch } from "./surface";
 
 let billingProcess: ChildProcess | undefined;
 let billingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -189,6 +190,7 @@ export async function connectCloud(
   const client = new Pengby({
     baseUrl: url.href,
     resolveAuth,
+    fetch: surfaceFetch(),
     timeoutMs: 30_000,
   });
   const info = await client.info();

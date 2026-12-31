@@ -27,6 +27,7 @@ pub mod request_origin;
 pub mod runner;
 pub mod sharing;
 pub mod skills;
+mod surface;
 pub mod tools;
 pub mod vcs;
 mod webfetch;

@@ -3,12 +3,13 @@
 use anyhow::{Context as _, Result};
 use futures::{SinkExt, StreamExt};
 use haarness_protocol::{
-    AgentProfile, BtwEvent, BtwRequest, BtwResponse, BtwTurn, CommandExecutionResponse,
-    CompactRequest, CreateThreadRequest, EventEnvelope, ExecuteCommandRequest, FileDiff, Item,
-    LazyToolSettingsUpdate, McpServerInfo, PermissionReply, PtyCreateRequest, PtyId, PtyInfo,
-    PtyStatus, PtyUpdateRequest, QuestionReply, ReviewFile, SessionArchive,
-    SessionArchiveImportRequest, SessionArchiveImportResult, SkillInfo, StartTurnRequest, Thread,
-    ToolCatalogResponse, ToolSettingsUpdate, Turn, TurnId, UpdateThreadRequest,
+    AgentProfile, BtwEvent, BtwRequest, BtwResponse, BtwTurn, ClientSurface,
+    CommandExecutionResponse, CompactRequest, CreateThreadRequest, EventEnvelope,
+    ExecuteCommandRequest, FileDiff, Item, LazyToolSettingsUpdate, McpServerInfo, PermissionReply,
+    PtyCreateRequest, PtyId, PtyInfo, PtyStatus, PtyUpdateRequest, QuestionReply, ReviewFile,
+    SessionArchive, SessionArchiveImportRequest, SessionArchiveImportResult, SkillInfo,
+    StartTurnRequest, Thread, ToolCatalogResponse, ToolSettingsUpdate, Turn, TurnId,
+    UpdateThreadRequest,
 };
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use std::time::Duration;
@@ -265,6 +266,8 @@ pub struct ApiClient {
     /// This client shows the chat's background work and follows it up (see
     /// [`ApiClient::follows_background`]).
     follows_background: bool,
+    /// The part of Pengby this client is (see [`ApiClient::with_surface`]).
+    surface: ClientSurface,
     pty_events: tokio::sync::broadcast::Sender<PtyClientEvent>,
     pty_connections: Arc<Mutex<HashMap<PtyId, PtyClientConnection>>>,
     /// Silence after which a connection counts as lost (see [`STREAM_IDLE`]).
@@ -417,6 +420,7 @@ impl ApiClient {
             auto_approve: false,
             attended: false,
             follows_background: false,
+            surface: ClientSurface::Tui,
             pty_events,
             pty_connections: Arc::new(Mutex::new(HashMap::new())),
             stream_idle: STREAM_IDLE,
@@ -493,6 +497,15 @@ impl ApiClient {
     #[must_use]
     pub fn follows_background(mut self) -> Self {
         self.follows_background = true;
+        self
+    }
+
+    /// The part of Pengby this client is, which its requests name so the
+    /// turns they start count under it (docs/USAGE-STATISTICS.md): the
+    /// terminal UI unless told otherwise.
+    #[must_use]
+    pub fn with_surface(mut self, surface: ClientSurface) -> Self {
+        self.surface = surface;
         self
     }
 
@@ -573,6 +586,7 @@ impl ApiClient {
         endpoint
             .client
             .request(method, format!("{}{path}", endpoint.base))
+            .header(ClientSurface::HEADER, self.surface.as_str())
             .headers(trace_headers())
     }
 
@@ -3322,6 +3336,69 @@ mod tests {
             requests.push(String::from_utf8(request).unwrap());
         }
         requests
+    }
+
+    /// Every request names the part of Pengby it comes from, also after the
+    /// client moved to the server that took the first one's place.
+    #[tokio::test]
+    async fn requests_name_the_surface_they_come_from() {
+        let accepted = || response("application/json", "[]");
+        let mut addresses = Vec::new();
+        let mut servers = Vec::new();
+        for _ in 0..2 {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            addresses.push(format!("http://{}", listener.local_addr().unwrap()));
+            servers.push(tokio::spawn(serve_responses(
+                listener,
+                vec![accepted(), accepted()],
+            )));
+        }
+        let terminal = ApiClient::new(&addresses[0], "token").unwrap();
+        let editor = terminal
+            .clone()
+            .with_surface(haarness_protocol::ClientSurface::Editor);
+        let _ = terminal
+            .start_turn(
+                haarness_protocol::ThreadId::new(),
+                haarness_protocol::StartTurnRequest::default(),
+            )
+            .await;
+        let _ = editor
+            .queue_input(
+                haarness_protocol::ThreadId::new(),
+                haarness_protocol::QueueInputRequest::default(),
+            )
+            .await;
+        editor.replace_endpoint(
+            ApiEndpoint::new(&addresses[1], ServerAuth::bearer("next-token")).unwrap(),
+        );
+        let _ = editor
+            .execute_command(
+                haarness_protocol::ThreadId::new(),
+                haarness_protocol::ExecuteCommandRequest::default(),
+            )
+            .await;
+        let _ = editor.threads().await;
+        let mut requests = Vec::new();
+        for server in servers {
+            requests.extend(
+                tokio::time::timeout(Duration::from_secs(10), server)
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        let named = requests
+            .iter()
+            .map(|request| {
+                request
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("x-pengby-surface: "))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(named, [["tui"], ["editor"], ["editor"], ["editor"]]);
+        assert!(requests[2].contains("Bearer next-token"), "{}", requests[2]);
     }
 
     #[test]

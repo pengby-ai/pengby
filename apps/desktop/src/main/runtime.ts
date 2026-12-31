@@ -14,6 +14,7 @@ import { giveInput } from "./child-input";
 import { isChatHome } from "./chat-home";
 import { toolEnvironment } from "./tool-path";
 import { stopCommand } from "./stop-command";
+import { surfaceFetch } from "./surface";
 export { stopCommand };
 export interface ProjectConnection {
   view: Connection;
@@ -32,11 +33,10 @@ export const connectionAuth = (item: ProjectConnection) =>
   item.resolveAuth ? item.resolveAuth() : Promise.resolve(item.auth);
 /** A new client of this connection's server, for a stream of its own. */
 export function connectionClient(item: ProjectConnection, wrap?: (response: Response) => Response) {
-  const send = item.fetch ?? fetch;
   return new Pengby({
     baseUrl: item.url,
     ...(item.resolveAuth ? { resolveAuth: item.resolveAuth } : { auth: item.auth }),
-    ...(wrap || item.fetch ? { fetch: (input: RequestInfo | URL, init?: RequestInit) => send(input, init).then(wrap ?? ((response) => response)) } : {}),
+    fetch: surfaceFetch(wrap ? (input, init) => (item.fetch ?? fetch)(input, init).then(wrap) : item.fetch),
   });
 }
 export const commands = new Map<string, ChildProcess>();
@@ -268,6 +268,7 @@ export async function establish(
   const client = new Pengby({
     baseUrl: endpoint,
     auth,
+    fetch: surfaceFetch(),
     timeoutMs: 30000,
   });
   const info = await client.info();

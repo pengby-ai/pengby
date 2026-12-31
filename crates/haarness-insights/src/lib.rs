@@ -5,7 +5,7 @@ pub use render::{render_html, render_text, write_report};
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 pub use haarness_core::FailureKind;
-use haarness_protocol::UsageBillingKind;
+use haarness_protocol::{ClientSurface, UsageBillingKind};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -223,6 +223,8 @@ struct RecordedTurn {
     error: Option<String>,
     /// The Pengby version that ran the turn, when the history recorded it.
     version: Option<String>,
+    /// The part of Pengby that started the turn.
+    surface: ClientSurface,
     created: DateTime<Utc>,
     /// When the turn last changed: when it ended, for one that did.
     updated: DateTime<Utc>,
@@ -393,6 +395,9 @@ pub struct DailyUsage {
     pub tool_errors: Vec<ToolError>,
     /// The day's turns by the Pengby version that ran them.
     pub versions: Vec<VersionUsage>,
+    /// The turns people started that day, by the part of Pengby they were
+    /// started from, the most turns first.
+    pub surfaces: Vec<SurfaceUsage>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -416,6 +421,8 @@ pub struct FailedTurn {
     /// The Pengby version that ran it; `None` for turns recorded before
     /// versions were.
     pub version: Option<String>,
+    /// The part of Pengby that started it, as [`SurfaceUsage`] names it.
+    pub surface: Option<String>,
     /// The words the turn stored, as the transcript shows them.
     pub error: String,
     /// From the turn's start to its failure.
@@ -454,6 +461,23 @@ pub struct VersionUsage {
     pub interrupted: u64,
 }
 
+/// The turns started from one part of Pengby on a day. A subagent's turn is
+/// part of the turn that started it and not counted here.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceUsage {
+    /// A [`ClientSurface`] word; `unknown` for turns recorded before
+    /// surfaces were.
+    pub surface: String,
+    /// Chats with such a turn that day. A chat used from two places counts
+    /// under each.
+    pub chats: u64,
+    pub turns: u64,
+    pub completed_turns: u64,
+    pub failed_turns: u64,
+    pub interrupted_turns: u64,
+}
+
 /// The most of a tool's error output read back for usage statistics, which
 /// keep less still.
 pub const TOOL_ERROR_READ: usize = 2_000;
@@ -472,8 +496,11 @@ pub fn daily_usage(data: &Path, days: u32, now: DateTime<Utc>) -> Result<Vec<Dai
         .and_utc();
     let scan = scan(data, &registry, None, Some(start), now, true)?;
     let mut by_day = BTreeMap::<String, (DailyUsage, BTreeSet<String>)>::new();
+    let mut surface_chats = BTreeSet::<(String, ClientSurface, String)>::new();
     for turn in scan.turns {
         let day = turn.created.format("%Y-%m-%d").to_string();
+        let new_on_surface =
+            !turn.subagent && surface_chats.insert((day.clone(), turn.surface, turn.chat.clone()));
         let (usage, sessions) = by_day.entry(day.clone()).or_insert_with(|| {
             (
                 DailyUsage {
@@ -498,6 +525,7 @@ pub fn daily_usage(data: &Path, days: u32, now: DateTime<Utc>) -> Result<Vec<Dai
                 provider: turn.provider.clone(),
                 model: turn.model_name.clone(),
                 version: turn.version.clone(),
+                surface: Some(turn.surface.as_str().to_owned()),
                 error: turn.error.clone().unwrap_or_default(),
                 duration_ms: u64::try_from((turn.updated - turn.created).num_milliseconds())
                     .unwrap_or_default(),
@@ -536,6 +564,26 @@ pub fn daily_usage(data: &Path, days: u32, now: DateTime<Utc>) -> Result<Vec<Dai
         version.completed += turn.metrics.completed;
         version.failed += turn.metrics.failed;
         version.interrupted += turn.metrics.interrupted;
+        if !turn.subagent {
+            let name = turn.surface.as_str();
+            let index = usage
+                .surfaces
+                .iter()
+                .position(|row| row.surface == name)
+                .unwrap_or_else(|| {
+                    usage.surfaces.push(SurfaceUsage {
+                        surface: name.to_owned(),
+                        ..SurfaceUsage::default()
+                    });
+                    usage.surfaces.len() - 1
+                });
+            let surface = &mut usage.surfaces[index];
+            surface.chats += u64::from(new_on_surface);
+            surface.turns += turn.metrics.turns;
+            surface.completed_turns += turn.metrics.completed;
+            surface.failed_turns += turn.metrics.failed;
+            surface.interrupted_turns += turn.metrics.interrupted;
+        }
         match usage
             .models
             .iter_mut()
@@ -567,6 +615,11 @@ pub fn daily_usage(data: &Path, days: u32, now: DateTime<Utc>) -> Result<Vec<Dai
                 .failures
                 .sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
             usage.tool_errors.sort_by(|a, b| a.at.cmp(&b.at));
+            usage.surfaces.sort_by(|a, b| {
+                b.turns
+                    .cmp(&a.turns)
+                    .then_with(|| a.surface.cmp(&b.surface))
+            });
             usage
         })
         .collect())
@@ -730,6 +783,11 @@ fn read_source(
     } else {
         "NULL"
     };
+    let surface = if has("turns", "client_surface")? {
+        "t.client_surface"
+    } else {
+        "NULL"
+    };
     let subagent = if has_column("is_subagent")? {
         "h.is_subagent"
     } else {
@@ -766,7 +824,7 @@ fn read_source(
         }
         chat.to_owned()
     };
-    let mut statement = tx.prepare(&format!("SELECT t.id,t.thread_id,h.title,t.provider,t.model,t.status,t.created_at,{subagent},{scheduled},t.error,t.updated_at,{version} FROM turns t JOIN threads h ON h.id=t.thread_id ORDER BY t.created_at,t.id"))?;
+    let mut statement = tx.prepare(&format!("SELECT t.id,t.thread_id,h.title,t.provider,t.model,t.status,t.created_at,{subagent},{scheduled},t.error,t.updated_at,{version},{surface} FROM turns t JOIN threads h ON h.id=t.thread_id ORDER BY t.created_at,t.id"))?;
     let rows = statement.query_map([], |r| {
         Ok((
             (
@@ -783,6 +841,7 @@ fn read_source(
             r.get::<_, Option<String>>(9)?,
             r.get::<_, String>(10)?,
             r.get::<_, Option<String>>(11)?,
+            r.get::<_, Option<String>>(12)?,
         ))
     })?;
     let mut turns = BTreeMap::new();
@@ -794,6 +853,7 @@ fn read_source(
             error,
             updated,
             version,
+            surface,
         ) = row?;
         let created = DateTime::parse_from_rfc3339(&date)?.with_timezone(&Utc);
         let updated = DateTime::parse_from_rfc3339(&updated)
@@ -843,6 +903,13 @@ fn read_source(
                     None
                 },
                 version: version.filter(|version| !version.is_empty()),
+                surface: surface.as_deref().and_then(ClientSurface::parse).unwrap_or(
+                    if scheduled {
+                        ClientSurface::Schedule
+                    } else {
+                        ClientSurface::Unknown
+                    },
+                ),
                 created,
                 updated,
                 last_tool: None,

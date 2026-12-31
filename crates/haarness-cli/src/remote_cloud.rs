@@ -1407,7 +1407,14 @@ async fn dispatch(
             .request(method.parse()?, url)
             .bearer_auth(&target.token);
         for (name, value) in headers {
-            if matches!(name.as_str(), "content-type" | "accept" | "last-event-id") {
+            if matches!(
+                name.as_str(),
+                "content-type"
+                    | "accept"
+                    | "last-event-id"
+                    | haarness_protocol::ClientSurface::HEADER
+                    | haarness_protocol::ClientSurface::LEGACY_HEADER
+            ) {
                 request = request.header(name, value);
             }
         }

@@ -712,6 +712,142 @@ async fn turns_from_before_versions_were_recorded_count_under_none() {
     assert_eq!(days[0].versions[0].turns, 1);
 }
 
+/// Each turn a person started counts under the part of Pengby it was started
+/// from; a subagent's is part of the turn that started it.
+#[tokio::test]
+async fn turns_count_under_the_surface_they_were_started_from() {
+    use haarness_insights::SurfaceUsage;
+    use haarness_protocol::{ClientSurface, StartTurnRequest, ThreadId};
+    async fn run(
+        store: &SqliteStore,
+        thread: ThreadId,
+        surface: Option<ClientSurface>,
+        status: TurnStatus,
+    ) {
+        let request = StartTurnRequest {
+            request_id: RequestId::new(),
+            text: "work".into(),
+            surface,
+            ..Default::default()
+        };
+        let (turn, _, _) = store.start_turn(thread, request).await.unwrap();
+        store.set_turn_status(turn.id, status, None).await.unwrap();
+    }
+    fn row(surface: &str, chats: u64, outcomes: [u64; 3]) -> SurfaceUsage {
+        SurfaceUsage {
+            surface: surface.into(),
+            chats,
+            turns: outcomes.iter().sum(),
+            completed_turns: outcomes[0],
+            failed_turns: outcomes[1],
+            interrupted_turns: outcomes[2],
+        }
+    }
+    let fixture = Fixture::new();
+    let store = fixture.store("w1");
+    let chat = |parent: Option<ThreadId>, scheduled: bool| CreateThreadRequest {
+        parent_id: parent,
+        provider: Some("test".into()),
+        model: Some("model-a".into()),
+        schedule: scheduled.then(|| haarness_protocol::ScheduleOrigin {
+            id: uuid::Uuid::now_v7(),
+            name: "Private schedule".into(),
+        }),
+        ..Default::default()
+    };
+    let first = store.create_thread(chat(None, false)).await.unwrap().id;
+    let second = store.create_thread(chat(None, false)).await.unwrap().id;
+    let scheduled = store.create_thread(chat(None, true)).await.unwrap().id;
+    let older = store.create_thread(chat(None, false)).await.unwrap().id;
+    let desktop = Some(ClientSurface::Desktop);
+    run(&store, first, desktop, TurnStatus::Completed).await;
+    run(&store, first, desktop, TurnStatus::Failed).await;
+    run(&store, second, desktop, TurnStatus::Interrupted).await;
+    // The same chat, gone on with in the terminal: a chat of each surface.
+    run(
+        &store,
+        first,
+        Some(ClientSurface::Tui),
+        TurnStatus::Completed,
+    )
+    .await;
+    run(&store, scheduled, None, TurnStatus::Completed).await;
+    run(&store, older, None, TurnStatus::Failed).await;
+    // Its subagent failed, and is no turn of any surface.
+    let child = store
+        .create_thread(chat(Some(first), false))
+        .await
+        .unwrap()
+        .id;
+    run(&store, child, desktop, TurnStatus::Failed).await;
+
+    let expected = [
+        row("desktop", 2, [1, 1, 1]),
+        row("schedule", 1, [1, 0, 0]),
+        row("tui", 1, [1, 0, 0]),
+        row("unknown", 1, [0, 1, 0]),
+    ];
+    let days = haarness_insights::daily_usage(&fixture.0, 7, Utc::now()).unwrap();
+    let today = &days[0];
+    assert_eq!(
+        today.surfaces, expected,
+        "the most turns first, then by name"
+    );
+    assert_eq!(
+        today.surfaces.iter().map(|row| row.turns).sum::<u64>(),
+        today.total.turns - today.subagent_turns
+    );
+    assert_eq!(
+        today.surfaces.iter().fold((0, 0, 0), |sum, row| (
+            sum.0 + row.completed_turns,
+            sum.1 + row.failed_turns,
+            sum.2 + row.interrupted_turns
+        )),
+        (
+            today.total.completed,
+            today.total.failed,
+            today.total.interrupted
+        )
+    );
+    let failed: Vec<_> = today
+        .failures
+        .iter()
+        .map(|row| row.surface.as_deref())
+        .collect();
+    assert_eq!(failed, [Some("desktop"), Some("unknown")]);
+
+    // A word this version does not know is not repeated.
+    drop(store);
+    let path = fixture.0.join("workspaces/w1/haarness.db");
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
+        .execute(
+            "UPDATE turns SET client_surface='SECRET' WHERE client_surface='tui'",
+            [],
+        )
+        .unwrap();
+    let days = haarness_insights::daily_usage(&fixture.0, 7, Utc::now()).unwrap();
+    assert_eq!(
+        days[0].surfaces,
+        [
+            row("desktop", 2, [1, 1, 1]),
+            row("unknown", 2, [1, 1, 0]),
+            row("schedule", 1, [1, 0, 0]),
+        ]
+    );
+
+    // A history from before surfaces: only a schedule's chat says its own.
+    connection
+        .execute_batch("ALTER TABLE turns DROP COLUMN client_surface;")
+        .unwrap();
+    drop(connection);
+    let days = haarness_insights::daily_usage(&fixture.0, 7, Utc::now()).unwrap();
+    assert_eq!(
+        days[0].surfaces,
+        [row("unknown", 3, [2, 2, 1]), row("schedule", 1, [1, 0, 0]),]
+    );
+}
+
 #[tokio::test]
 async fn the_chat_home_s_usage_counts_under_chats_without_a_project() {
     let fixture = Fixture::new();

@@ -4970,6 +4970,7 @@ impl AgentRuntime {
                                     .map(|preview| HashMap::from([("preview".into(), preview)])),
                                 attended: request.attended,
                                 follows_background: request.follows_background,
+                                surface: request.surface,
                                 ..Default::default()
                             },
                             Vec::new(),
@@ -5117,6 +5118,7 @@ impl AgentRuntime {
                             attachments: request.attachments,
                             attended: request.attended,
                             follows_background: request.follows_background,
+                            surface: request.surface,
                         },
                     )
                     .await?;
@@ -5138,6 +5140,7 @@ impl AgentRuntime {
                         attachments: request.attachments,
                         attended: request.attended,
                         follows_background: request.follows_background,
+                        surface: request.surface,
                     },
                 )
                 .await?;
@@ -5208,6 +5211,7 @@ impl AgentRuntime {
                         attended: input.attended,
                         follows_background: input.follows_background,
                         instructions: None,
+                        surface: input.surface,
                     },
                     Vec::new(),
                     None,
@@ -5427,6 +5431,7 @@ impl AgentRuntime {
                         attended: request.attended,
                         follows_background: request.follows_background,
                         instructions: None,
+                        surface: request.surface,
                     },
                     Vec::new(),
                     None,
@@ -18167,6 +18172,7 @@ impl RunnerTask {
             follows_background: false,
             // The client's instructions are for the chat it talks to.
             instructions: None,
+            surface: self.request.surface,
         };
         let (turn, user, _) = self
             .repository

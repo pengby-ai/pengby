@@ -36,10 +36,10 @@ use agent_client_protocol::schema::{
 use agent_client_protocol::{Agent, Client, ConnectionTo, Stdio};
 use anyhow::{Context as _, Result};
 use haarness_protocol::{
-    ApprovalMode, ApprovalModeSetting, CreateThreadRequest, Item, ItemData, McpConfigureRequest,
-    McpOwner, PermissionReply, PermissionReplyDecision, ProviderInfo, RequestId,
-    SetApprovalModeRequest, StartTurnRequest, Thread, ThreadId, Turn, TurnId, TurnStatus,
-    UpdateThreadRequest,
+    ApprovalMode, ApprovalModeSetting, ClientSurface, CreateThreadRequest, Item, ItemData,
+    McpConfigureRequest, McpOwner, PermissionReply, PermissionReplyDecision, ProviderInfo,
+    RequestId, SetApprovalModeRequest, StartTurnRequest, Thread, ThreadId, Turn, TurnId,
+    TurnStatus, UpdateThreadRequest,
 };
 use haarness_tui::api::{ApiClient, SubscriptionEvent};
 use serde_json::{Value, json};
@@ -199,7 +199,7 @@ impl Service {
     fn new(config: Config) -> Self {
         Self {
             // The person in the editor can cancel what a prompt starts.
-            client: config.client.attended(),
+            client: config.client.attended().with_surface(ClientSurface::Editor),
             workspace: config.workspace,
             provider: config.provider,
             model: config.model,
@@ -2940,10 +2940,13 @@ mod tests {
         let seen = bodies.clone();
         let app = axum::Router::new().route(
             "/v1/threads/{id}/turns",
-            axum::routing::post(move |axum::Json(body): axum::Json<Value>| {
-                seen.lock().unwrap().push(body);
-                async { (axum::http::StatusCode::BAD_REQUEST, "fixture") }
-            }),
+            axum::routing::post(
+                move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| {
+                    assert_eq!(headers["x-pengby-surface"], "editor");
+                    seen.lock().unwrap().push(body);
+                    async { (axum::http::StatusCode::BAD_REQUEST, "fixture") }
+                },
+            ),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());

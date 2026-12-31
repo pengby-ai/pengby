@@ -46,10 +46,10 @@ use haarness_core::{
 };
 use haarness_mcp::{NativeMcpRegistry, StartEnd};
 use haarness_protocol::{
-    ConfigError, CreateThreadRequest, GoalActionRequest, GoalState, GoalStatus, ItemData,
-    McpConfigureRequest, PTY_CAPABILITY, PermissionReply, PermissionReplyDecision, QuestionReply,
-    RequestId, SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo, SessionArchive,
-    StartTurnRequest, Thread, ThreadId, TurnId, TurnStatus, UpdateThreadRequest,
+    ClientSurface, ConfigError, CreateThreadRequest, GoalActionRequest, GoalState, GoalStatus,
+    ItemData, McpConfigureRequest, PTY_CAPABILITY, PermissionReply, PermissionReplyDecision,
+    QuestionReply, RequestId, SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo,
+    SessionArchive, StartTurnRequest, Thread, ThreadId, TurnId, TurnStatus, UpdateThreadRequest,
     WORKSPACE_HISTORY_CAPABILITY, WorkflowId, WorkflowRun, WorkflowStartRequest,
     WorkspaceCreateRequest, WorkspaceRemoveRequest, WorkspaceResetRequest, brand,
 };
@@ -3798,6 +3798,14 @@ async fn btw_command(
     Ok(())
 }
 
+/// The client of a command that starts turns, which count under `surface`.
+fn command_client(
+    discovery: &RuntimeDiscovery,
+    surface: ClientSurface,
+) -> Result<haarness_tui::api::ApiClient> {
+    Ok(haarness_tui::api::ApiClient::new(&discovery.url, &discovery.token)?.with_surface(surface))
+}
+
 async fn session_command(
     paths: &Paths,
     workspace: &Path,
@@ -3823,7 +3831,7 @@ async fn session_command(
         }
     }
     let discovery = ensure_workspace_server(paths, workspace, trust).await?;
-    let client = haarness_tui::api::ApiClient::new(&discovery.url, &discovery.token)?;
+    let client = command_client(&discovery, ClientSurface::Cli)?;
     match command {
         SessionCommand::List { all, json } => {
             let sessions = if all {
@@ -4240,7 +4248,7 @@ async fn workflow_command(
     // `workflow run --detach` must not be a task spawned inside a process that
     // exits immediately afterwards.
     let discovery = ensure_workspace_server(paths, workspace, trust).await?;
-    let client = haarness_tui::api::ApiClient::new(&discovery.url, &discovery.token)?;
+    let client = command_client(&discovery, ClientSurface::Cli)?;
 
     match command {
         WorkflowCommand::List | WorkflowCommand::Source { .. } => {
@@ -4733,7 +4741,7 @@ async fn execute_schedule(
             schedule.trust_project && trust && !registered.chat_home,
         )
         .await?;
-        let client = haarness_tui::api::ApiClient::new(&discovery.url, &discovery.token)?;
+        let client = command_client(&discovery, ClientSurface::Schedule)?;
         let (provider, model) = schedule
             .model
             .as_deref()
@@ -7063,10 +7071,12 @@ async fn run_command(
                 args.authentication.clone(),
             )
             .await?;
-            haarness_tui::api::ApiClient::with_auth(&server, token)?.with_attachment_uploads()
+            haarness_tui::api::ApiClient::with_auth(&server, token)?
+                .with_attachment_uploads()
+                .with_surface(ClientSurface::Cli)
         } else {
             let discovery = ensure_workspace_server(paths, &workspace, trust).await?;
-            haarness_tui::api::ApiClient::new(&discovery.url, &discovery.token)?
+            command_client(&discovery, ClientSurface::Cli)?
         };
         // Checked before a chat exists, so a refusal leaves no empty chat
         // behind.

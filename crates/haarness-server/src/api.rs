@@ -1895,6 +1895,7 @@ async fn start_turn(
             haarness_core::AUTO_APPROVE_REFUSAL,
         )?;
     }
+    request.surface = Some(crate::surface::of(&headers));
     let names = (request.agent.as_deref(), request.command.as_deref());
     guard_engine_chat(&state, id, names, &headers, &connection).await?;
     // Levels are an open set: a provider can list one this release has never
@@ -1956,6 +1957,7 @@ async fn execute_command(
     connection: crate::request_origin::Connection,
     Json(mut request): Json<ExecuteCommandRequest>,
 ) -> ApiResult<(StatusCode, Json<CommandExecutionResponse>)> {
+    request.surface = Some(crate::surface::of(&headers));
     let names = (request.agent.as_deref(), Some(request.name.as_str()));
     guard_engine_chat(&state, id, names, &headers, &connection).await?;
     let resources = std::mem::take(&mut request.resources);
@@ -3415,6 +3417,7 @@ async fn queue_input(
     connection: crate::request_origin::Connection,
     Json(mut request): Json<QueueInputRequest>,
 ) -> ApiResult<(StatusCode, Json<QueueInputResponse>)> {
+    request.surface = Some(crate::surface::of(&headers));
     guard_engine_chat(&state, id, (None, None), &headers, &connection).await?;
     let resources = std::mem::take(&mut request.resources);
     // Steered, it joins the running turn; queued (or steered as that turn

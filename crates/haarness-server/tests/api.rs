@@ -16127,6 +16127,9 @@ mod unattended;
 #[path = "cases/turn_panic.rs"]
 mod turn_panic;
 
+#[path = "cases/client_surface.rs"]
+mod client_surface;
+
 #[path = "cases/session_start.rs"]
 mod session_start;
 

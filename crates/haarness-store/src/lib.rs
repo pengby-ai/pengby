@@ -806,6 +806,25 @@ impl SqliteStore {
                 .execute_batch("ALTER TABLE turns ADD COLUMN app_version TEXT;")
                 .map_err(storage)?;
         }
+        // The part of Pengby that started a turn, and that a waiting message
+        // came from (`ClientSurface`). Checked in the same way: an older
+        // server ignores them.
+        for table in ["turns", "pending_inputs"] {
+            let has_surface: bool = connection
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name='client_surface')",
+                    [table],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            if !has_surface {
+                connection
+                    .execute_batch(&format!(
+                        "ALTER TABLE {table} ADD COLUMN client_surface TEXT;"
+                    ))
+                    .map_err(storage)?;
+            }
+        }
         connection
             .execute_batch(
                 "CREATE INDEX IF NOT EXISTS idx_threads_directory ON threads(directory) WHERE directory IS NOT NULL;",
@@ -928,6 +947,7 @@ impl SqliteStore {
         if let Some(input) = input::consume(&tx, id, request.request_id)? {
             request.text = input.text;
             request.attachments = input.attachments;
+            request.surface = input.surface.or(request.surface);
         }
         let thread_raw = tx.query_row(
             "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json FROM threads WHERE id=?1",
@@ -936,6 +956,15 @@ impl SqliteStore {
         let thread = decode_thread(thread_raw)?;
         let ultracode =
             thread.ultracode || request.reasoning_effort.as_deref() == Some("ultracode");
+        let surface = match request.surface {
+            Some(surface) => Some(surface.as_str().to_owned()),
+            None if thread.schedule.is_some() => Some(
+                haarness_protocol::ClientSurface::Schedule
+                    .as_str()
+                    .to_owned(),
+            ),
+            None => Self::surface_before(&tx, id)?,
+        };
         // A genuinely new request confirms a pending revert atomically with
         // turn creation. The duplicate-request branch above returns before
         // this point, so an idempotent retry can never consume redo state.
@@ -974,12 +1003,12 @@ impl SqliteStore {
             engine: thread.engine,
         };
         tx.execute(
-            "INSERT INTO turns(id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,app_version,engine_json,billing_kind)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,NULL,?8,?9,?10,?11,?12,?13)",
+            "INSERT INTO turns(id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,app_version,engine_json,billing_kind,client_surface)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,NULL,?8,?9,?10,?11,?12,?13,?14)",
             params![turn.id.to_string(), id.to_string(), turn.request_id.to_string(), status(turn.status),
                 turn.agent, turn.provider, turn.model, time(now), time(now), turn.ultracode,
                 env!("CARGO_PKG_VERSION"), external_sessions::encode_engine(turn.engine.as_deref())?,
-                turn.billing_kind.map(external_sessions::billing_text)],
+                turn.billing_kind.map(external_sessions::billing_text), surface],
         ).map_err(storage)?;
         let item = Item {
             id: ItemId::new(),
@@ -1013,6 +1042,29 @@ impl SqliteStore {
         .map_err(storage)?;
         tx.commit().map_err(storage)?;
         Ok((turn, item, true))
+    }
+
+    /// The surface of the latest turn of chat `thread` that has one, or for a
+    /// subagent's thread without any, of the chat that started it: whose work
+    /// a turn goes on with that no client asked for (a background result, a
+    /// loop, a subagent).
+    fn surface_before(connection: &Connection, thread: ThreadId) -> CoreResult<Option<String>> {
+        connection
+            .query_row(
+                // Bounded: a damaged history must not loop.
+                "WITH RECURSIVE line(id,parent,depth) AS (
+                   SELECT id,CASE WHEN is_subagent<>0 THEN parent_id END,0 FROM threads WHERE id=?1
+                   UNION ALL
+                   SELECT h.id,CASE WHEN h.is_subagent<>0 THEN h.parent_id END,line.depth+1
+                   FROM threads h JOIN line ON h.id=line.parent WHERE line.depth<64)
+                 SELECT t.client_surface FROM line JOIN turns t ON t.thread_id=line.id
+                 WHERE t.client_surface IS NOT NULL
+                 ORDER BY line.depth,t.created_at DESC,t.id DESC LIMIT 1",
+                [thread.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)
     }
 
     /// What became of request `request` of chat `thread`, which a person
@@ -4606,6 +4658,170 @@ mod tests {
                 .is_empty(),
             "rules are workspace-scoped"
         );
+    }
+
+    /// What the surface column of `turn` holds.
+    fn stored_surface(store: &SqliteStore, turn: TurnId) -> Option<String> {
+        store
+            .connection
+            .lock()
+            .query_row(
+                "SELECT client_surface FROM turns WHERE id=?1",
+                [turn.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn asked_from(surface: Option<haarness_protocol::ClientSurface>) -> StartTurnRequest {
+        StartTurnRequest {
+            request_id: RequestId::new(),
+            text: "hello".into(),
+            surface,
+            ..Default::default()
+        }
+    }
+
+    async fn turn_from(
+        store: &SqliteStore,
+        thread: ThreadId,
+        surface: Option<haarness_protocol::ClientSurface>,
+    ) -> TurnId {
+        let (turn, _, _) = store.start_turn(thread, asked_from(surface)).await.unwrap();
+        store
+            .set_turn_status(turn.id, TurnStatus::Completed, None)
+            .await
+            .unwrap();
+        turn.id
+    }
+
+    #[tokio::test]
+    async fn a_database_from_before_surfaces_gains_them_and_keeps_its_turns() {
+        use haarness_protocol::ClientSurface;
+        let directory = std::env::temp_dir().join(format!("haarness-surface-{}", Uuid::now_v7()));
+        let path = directory.join("sessions.db");
+        let store = SqliteStore::open(&path).unwrap();
+        let chat = store
+            .create_thread(CreateThreadRequest::default())
+            .await
+            .unwrap();
+        let before = turn_from(&store, chat.id, None).await;
+        store
+            .connection
+            .lock()
+            .execute_batch(
+                "ALTER TABLE turns DROP COLUMN client_surface;
+                 ALTER TABLE pending_inputs DROP COLUMN client_surface;",
+            )
+            .unwrap();
+        drop(store);
+
+        let store = SqliteStore::open(&path).unwrap();
+        assert_eq!(stored_surface(&store, before), None);
+        assert_eq!(
+            store.get_turn(before).await.unwrap().status,
+            TurnStatus::Completed
+        );
+        let after = turn_from(&store, chat.id, Some(ClientSurface::Desktop)).await;
+        drop(store);
+        // Opening it again changes nothing, and no numbered migration was
+        // spent: an older Pengby still opens this database.
+        let store = SqliteStore::open(&path).unwrap();
+        assert_eq!(stored_surface(&store, after).as_deref(), Some("desktop"));
+        let version: i64 = store
+            .connection
+            .lock()
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(version, 14);
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_turn_keeps_the_surface_that_asked_for_it_or_the_chat_s_latest() {
+        use haarness_protocol::ClientSurface;
+        let store = SqliteStore::in_memory().unwrap();
+        let chat = store
+            .create_thread(CreateThreadRequest::default())
+            .await
+            .unwrap();
+        // Nothing to go by.
+        let unknown = turn_from(&store, chat.id, None).await;
+        assert_eq!(stored_surface(&store, unknown), None);
+        for surface in [
+            ClientSurface::Desktop,
+            ClientSurface::Editor,
+            ClientSurface::Api,
+            ClientSurface::Tui,
+        ] {
+            let turn = turn_from(&store, chat.id, Some(surface)).await;
+            assert_eq!(
+                stored_surface(&store, turn).as_deref(),
+                Some(surface.as_str())
+            );
+        }
+        // A turn no client asked for goes on with the latest one's work.
+        let follow_up = turn_from(&store, chat.id, None).await;
+        assert_eq!(stored_surface(&store, follow_up).as_deref(), Some("tui"));
+
+        // A subagent, and a subagent's own, work for the chat's.
+        let child = store
+            .create_thread(CreateThreadRequest {
+                parent_id: Some(chat.id),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let grandchild = store
+            .create_thread(CreateThreadRequest {
+                parent_id: Some(child.id),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        for thread in [grandchild.id, child.id] {
+            let turn = turn_from(&store, thread, None).await;
+            assert_eq!(stored_surface(&store, turn).as_deref(), Some("tui"));
+        }
+        // A fork is a chat of its own.
+        let fork = store.fork_thread(chat.id, None, None).await.unwrap();
+        let turn = turn_from(&store, fork.id, None).await;
+        assert_eq!(stored_surface(&store, turn), None);
+        // A retry of a request already taken changes nothing.
+        let request = asked_from(Some(ClientSurface::Cli));
+        let (turn, _, created) = store.start_turn(fork.id, request.clone()).await.unwrap();
+        assert!(created);
+        let retry = StartTurnRequest {
+            surface: Some(ClientSurface::Remote),
+            ..request
+        };
+        let (again, _, created) = store.start_turn(fork.id, retry).await.unwrap();
+        assert_eq!((again.id, created), (turn.id, false));
+        assert_eq!(stored_surface(&store, turn.id).as_deref(), Some("cli"));
+    }
+
+    #[tokio::test]
+    async fn a_scheduled_chat_s_turns_are_the_schedule_s_unless_someone_asked() {
+        use haarness_protocol::ClientSurface;
+        let store = SqliteStore::in_memory().unwrap();
+        let run = store
+            .create_thread(CreateThreadRequest {
+                schedule: Some(haarness_protocol::ScheduleOrigin {
+                    id: Uuid::now_v7(),
+                    name: "Daily check".into(),
+                }),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let ran = turn_from(&store, run.id, None).await;
+        assert_eq!(stored_surface(&store, ran).as_deref(), Some("schedule"));
+        // The person opened the run's chat in Desktop and went on there.
+        let asked = turn_from(&store, run.id, Some(ClientSurface::Desktop)).await;
+        assert_eq!(stored_surface(&store, asked).as_deref(), Some("desktop"));
     }
 
     #[tokio::test]

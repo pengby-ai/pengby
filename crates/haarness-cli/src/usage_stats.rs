@@ -9,6 +9,7 @@
 use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, Duration, Utc};
 use clap::{Args, Subcommand};
+use haarness_protocol::ClientSurface;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -37,11 +38,12 @@ const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 const AFTER_SIGN_IN: std::time::Duration = std::time::Duration::from_secs(5);
 /// `State::sent_as` for a report sent signed out.
 const SIGNED_OUT: &str = "signed-out";
-/// The most failed turns a day reports (its latest), the most tool error rows
-/// and versions, and how many characters of words each keeps.
+/// The most failed turns a day reports (its latest), the most tool error
+/// rows, versions and surfaces, and how many characters of words each keeps.
 const MAX_FAILURES_PER_DAY: usize = 50;
 const MAX_TOOL_ERRORS_PER_DAY: usize = 40;
 const MAX_VERSIONS_PER_DAY: usize = 10;
+const MAX_SURFACES_PER_DAY: usize = 16;
 const FAILURE_WORDS: usize = 500;
 const TOOL_ERROR_WORDS: usize = 300;
 
@@ -583,7 +585,7 @@ fn reported_failures(rows: &[haarness_insights::FailedTurn]) -> Vec<Value> {
                 )
             };
             let (provider, model) = reported;
-            json!({
+            let mut failure = json!({
                 "turnId": row.id,
                 "at": row.at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                 "kind": row.kind.as_str(),
@@ -597,7 +599,11 @@ fn reported_failures(rows: &[haarness_insights::FailedTurn]) -> Vec<Value> {
                 "inputTokens": row.input_tokens,
                 "outputTokens": row.output_tokens,
                 "lastTool": row.last_tool.as_deref().map(reported_tool),
-            })
+            });
+            if let Some(surface) = &row.surface {
+                failure["surface"] = json!(reported_surface(surface));
+            }
+            failure
         })
         .collect()
 }
@@ -1066,29 +1072,78 @@ fn reported_versions(rows: &[haarness_insights::VersionUsage]) -> Vec<Value> {
         .collect()
 }
 
+/// A surface as Cloud takes it: one of its own words, or `unknown`.
+fn reported_surface(surface: &str) -> &'static str {
+    ClientSurface::parse(surface)
+        .unwrap_or(ClientSurface::Unknown)
+        .as_str()
+}
+
+/// The turns people started that day, by the part of Pengby they were
+/// started from, as insights orders them: each under a word of its own.
+fn reported_surfaces(rows: &[haarness_insights::SurfaceUsage]) -> Vec<Value> {
+    rows.iter()
+        .take(MAX_SURFACES_PER_DAY)
+        .map(|row| {
+            json!({
+                "surface": reported_surface(&row.surface),
+                "chats": row.chats,
+                "turns": row.turns,
+                "completedTurns": row.completed_turns,
+                "failedTurns": row.failed_turns,
+                "interruptedTurns": row.interrupted_turns,
+            })
+        })
+        .collect()
+}
+
 /// A day's fields that a Pengby Cloud older than them refuses: it knows
 /// every field it takes and refuses the rest.
 const DETAIL_FIELDS: [&str; 3] = ["failures", "toolErrorMessages", "versions"];
+/// As [`DETAIL_FIELDS`], and newer than them: a Cloud may take those and not
+/// this.
+const SURFACES_FIELD: &str = "surfaces";
+
+/// Whether Pengby Cloud refused a report for naming `field`.
+fn refuses_field(status: reqwest::StatusCode, refusal: &str, field: &str) -> bool {
+    status == reqwest::StatusCode::BAD_REQUEST
+        && refusal.contains(&format!("unknown field `{field}`"))
+}
 
 /// Whether Pengby Cloud refused a report for its failure details, as one
 /// older than them does: by a field's name, or by its size.
 fn refuses_details(status: reqwest::StatusCode, refusal: &str) -> bool {
     status == reqwest::StatusCode::PAYLOAD_TOO_LARGE
-        || (status == reqwest::StatusCode::BAD_REQUEST
-            && DETAIL_FIELDS
-                .iter()
-                .any(|field| refusal.contains(&format!("unknown field `{field}`"))))
+        || DETAIL_FIELDS
+            .iter()
+            .any(|field| refuses_field(status, refusal, field))
 }
 
-/// `report` without failure details, for a Pengby Cloud that doesn't take
-/// them yet: everything else still counts.
-fn without_details(report: &Value) -> Value {
+/// What to send a Pengby Cloud that refused `report`, being older than some
+/// of its fields: the report without its surfaces when only those are too
+/// new, without them and the failure details when those are, so everything
+/// else still counts. `None` when it refused something else, or there is
+/// nothing left to leave out.
+fn for_older_cloud(status: reqwest::StatusCode, refusal: &str, report: &Value) -> Option<Value> {
+    let with_details = [&DETAIL_FIELDS[..], &[SURFACES_FIELD]].concat();
+    let fields = if refuses_details(status, refusal) {
+        &with_details[..]
+    } else if refuses_field(status, refusal, SURFACES_FIELD) {
+        &[SURFACES_FIELD]
+    } else {
+        return None;
+    };
+    has_any(report, fields).then(|| without(report, fields))
+}
+
+/// `report` without `fields` in any of its days.
+fn without(report: &Value, fields: &[&str]) -> Value {
     let mut report = report.clone();
     if let Some(days) = report["days"].as_array_mut() {
         for day in days {
             if let Some(day) = day.as_object_mut() {
-                for field in DETAIL_FIELDS {
-                    day.remove(field);
+                for field in fields {
+                    day.remove(*field);
                 }
             }
         }
@@ -1096,10 +1151,10 @@ fn without_details(report: &Value) -> Value {
     report
 }
 
-fn has_details(report: &Value) -> bool {
+fn has_any(report: &Value, fields: &[&str]) -> bool {
     report["days"].as_array().is_some_and(|days| {
         days.iter()
-            .any(|day| DETAIL_FIELDS.iter().any(|field| day.get(field).is_some()))
+            .any(|day| fields.iter().any(|field| day.get(field).is_some()))
     })
 }
 
@@ -1146,6 +1201,7 @@ pub(crate) fn report(data: &Path, now: DateTime<Utc>) -> Result<Value> {
             let failures = reported_failures(&day.failures);
             let tool_errors = reported_tool_errors(&day.tool_errors);
             let versions = reported_versions(&day.versions);
+            let surfaces = reported_surfaces(&day.surfaces);
             let mut day = json!({
                 "day": day.day,
                 "chats": total.sessions,
@@ -1184,6 +1240,7 @@ pub(crate) fn report(data: &Path, now: DateTime<Utc>) -> Result<Value> {
                 ("failures", failures),
                 ("toolErrorMessages", tool_errors),
                 ("versions", versions),
+                (SURFACES_FIELD, surfaces),
             ] {
                 if !rows.is_empty() {
                     day[field] = Value::Array(rows);
@@ -1324,29 +1381,35 @@ async fn send(data: &Path, now: DateTime<Utc>) -> Result<Option<(usize, bool)>> 
         .build()?;
     let url = endpoint()?;
     let token = bearer().await;
-    let post = |report: &Value| {
-        let mut request = client.post(url.clone()).json(report);
-        if let Some(token) = &token {
+    let body = deliver(&client, &url, token.as_deref(), report).await?;
+    Ok(Some((days, body["linked"].as_bool().unwrap_or(false))))
+}
+
+/// Posts `report` and gives Cloud's answer. A Cloud older than some of its
+/// fields is sent it again without them (see [`for_older_cloud`]).
+async fn deliver(
+    client: &reqwest::Client,
+    url: &reqwest::Url,
+    token: Option<&str>,
+    mut report: Value,
+) -> Result<Value> {
+    // Each round leaves fields out, so this ends.
+    loop {
+        let mut request = client.post(url.clone()).json(&report);
+        if let Some(token) = token {
             request = request.bearer_auth(token);
         }
-        request.send()
-    };
-    let mut response = post(&report).await.context("send usage statistics")?;
-    let status = response.status();
-    if !status.is_success() && has_details(&report) {
-        if !refuses_details(status, &response.text().await.unwrap_or_default()) {
-            bail!("Pengby Cloud answered {status}");
+        let response = request.send().await.context("send usage statistics")?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response.json().await.unwrap_or(Value::Null));
         }
-        response = post(&without_details(&report))
-            .await
-            .context("send usage statistics")?;
+        let refusal = response.text().await.unwrap_or_default();
+        match for_older_cloud(status, &refusal, &report) {
+            Some(older) => report = older,
+            None => bail!("Pengby Cloud answered {status}"),
+        }
     }
-    let status = response.status();
-    if !status.is_success() {
-        bail!("Pengby Cloud answered {status}");
-    }
-    let body: Value = response.json().await.unwrap_or(Value::Null);
-    Ok(Some((days, body["linked"].as_bool().unwrap_or(false))))
 }
 
 /// Right after signing in to Pengby Cloud (`pengby login`, which the
@@ -1613,6 +1676,7 @@ mod tests {
             provider: provider.into(),
             model: model.into(),
             version: Some("0.1.22".into()),
+            surface: Some("desktop".into()),
             error: error.into(),
             duration_ms: 4_200,
             tool_calls: 3,
@@ -1648,6 +1712,7 @@ mod tests {
                 "inputTokens": 12_000,
                 "outputTokens": 300,
                 "lastTool": "mcp",
+                "surface": "desktop",
             })]
         );
     }
@@ -2132,38 +2197,190 @@ mod tests {
         );
     }
 
-    /// A Pengby Cloud older than failure details refuses them by name (or
-    /// by the size they add); the report then goes again without them,
-    /// whatever else it refused.
     #[test]
-    fn an_older_cloud_gets_the_report_without_failure_details() {
-        let report = json!({"schemaVersion": 1, "days": [
-            {"day": "2026-11-10", "turns": 3, "failures": [{"kind": "quota"}], "toolErrorMessages": [], "versions": []},
+    fn turns_count_by_the_surface_they_were_started_from() {
+        let row = |surface: &str, turns, failed| haarness_insights::SurfaceUsage {
+            surface: surface.into(),
+            chats: 1,
+            turns,
+            completed_turns: turns - failed,
+            failed_turns: failed,
+            interrupted_turns: 0,
+        };
+        assert_eq!(
+            reported_surfaces(&[row("desktop", 5, 2), row("my-script", 1, 0)]),
+            [
+                json!({"surface": "desktop", "chats": 1, "turns": 5, "completedTurns": 3, "failedTurns": 2, "interruptedTurns": 0}),
+                json!({"surface": "unknown", "chats": 1, "turns": 1, "completedTurns": 1, "failedTurns": 0, "interruptedTurns": 0}),
+            ]
+        );
+        assert_eq!(
+            reported_surfaces(&vec![row("cli", 1, 0); MAX_SURFACES_PER_DAY + 3]).len(),
+            MAX_SURFACES_PER_DAY
+        );
+        let mut older = failed(
+            haarness_insights::FailureKind::Timeout,
+            "openai",
+            "gpt-5",
+            "timed out",
+        );
+        older.surface = None;
+        assert_eq!(reported_failures(&[older])[0].get("surface"), None);
+    }
+
+    /// A day with everything a report can hold beside its counts.
+    fn detailed() -> Value {
+        json!({"schemaVersion": 1, "days": [
+            {"day": "2026-11-10", "turns": 3, "failures": [{"kind": "quota", "surface": "tui"}],
+             "toolErrorMessages": [], "versions": [], "surfaces": [{"surface": "tui", "turns": 3}]},
             {"day": "2026-11-11", "turns": 1}
-        ]});
-        assert!(has_details(&report));
-        let older = without_details(&report);
-        assert!(!has_details(&older));
-        assert_eq!(older["days"][0], json!({"day": "2026-11-10", "turns": 3}));
-        assert_eq!(older["days"][1], report["days"][1]);
+        ]})
+    }
+
+    fn unknown_field(field: &str) -> String {
+        format!(
+            r#"{{"code":"invalid_request","message":"Failed to deserialize the JSON body into the target type: days[0]: unknown field `{field}`, expected one of `day`, `chats`, `turns` at line 1 column 412"}}"#
+        )
+    }
+
+    /// A Pengby Cloud older than surfaces, or than failure details too,
+    /// refuses them by name (or by the size they add); the report then goes
+    /// again without what it is older than, whatever else it refused.
+    #[test]
+    fn an_older_cloud_gets_the_report_without_what_it_does_not_know() {
+        let report = detailed();
         let bad = reqwest::StatusCode::BAD_REQUEST;
-        for field in DETAIL_FIELDS {
-            assert!(refuses_details(
-                bad,
-                &format!(
-                    r#"{{"code":"invalid_request","message":"Failed to deserialize the JSON body into the target type: days[0]: unknown field `{field}`, expected one of `day`, `chats`, `turns` at line 1 column 412"}}"#
-                )
-            ));
+        let large = reqwest::StatusCode::PAYLOAD_TOO_LARGE;
+        let mut no_surfaces = report.clone();
+        no_surfaces["days"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("surfaces");
+        let bare = json!({"schemaVersion": 1, "days": [
+            {"day": "2026-11-10", "turns": 3}, {"day": "2026-11-11", "turns": 1}
+        ]});
+
+        assert_eq!(
+            for_older_cloud(bad, &unknown_field("surfaces"), &report),
+            Some(no_surfaces.clone())
+        );
+        for sent in [&report, &no_surfaces] {
+            for field in DETAIL_FIELDS {
+                assert_eq!(
+                    for_older_cloud(bad, &unknown_field(field), sent),
+                    Some(bare.clone()),
+                    "{field}"
+                );
+            }
+            assert_eq!(for_older_cloud(large, "", sent), Some(bare.clone()));
         }
-        assert!(refuses_details(reqwest::StatusCode::PAYLOAD_TOO_LARGE, ""));
-        assert!(!refuses_details(
-            bad,
-            r#"{"code":"invalid_request","message":"days[0].failures[0].model: must be 1 to 100 characters"}"#
-        ));
-        assert!(!refuses_details(
-            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
-            ""
-        ));
+        // Nothing is left to leave out.
+        assert_eq!(
+            for_older_cloud(bad, &unknown_field("surfaces"), &no_surfaces),
+            None
+        );
+        assert_eq!(for_older_cloud(large, "", &bare), None);
+        assert_eq!(
+            for_older_cloud(bad, &unknown_field("failures"), &bare),
+            None
+        );
+        // Another refusal is no reason to leave anything out.
+        for (status, refusal) in [
+            (
+                bad,
+                r#"{"code":"invalid_request","message":"days[0].failures[0].model: must be 1 to 100 characters"}"#,
+            ),
+            (
+                bad,
+                r#"{"code":"invalid_request","message":"days[0].surfaces: at most 16 entries"}"#,
+            ),
+            (reqwest::StatusCode::INTERNAL_SERVER_ERROR, ""),
+        ] {
+            assert_eq!(for_older_cloud(status, refusal, &report), None, "{refusal}");
+        }
+    }
+
+    /// Against a Cloud that knows only `known` of the newer fields and
+    /// refuses the first other one: what it was sent, and how that ended.
+    async fn delivered(known: &'static [&'static str]) -> (Vec<Value>, Result<Value>) {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let log = seen.clone();
+        let app = axum::Router::new().route(
+            "/usage",
+            axum::routing::post(
+                move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| {
+                    assert_eq!(headers["authorization"], "Bearer sign-in");
+                    let refused = body["days"][0]
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .find(|field| {
+                            !["day", "turns"].contains(&field.as_str())
+                                && !known.contains(&field.as_str())
+                        })
+                        .cloned();
+                    log.lock().unwrap().push(body);
+                    async move {
+                        match refused {
+                            Some(field) => {
+                                (axum::http::StatusCode::BAD_REQUEST, unknown_field(&field))
+                            }
+                            None => (
+                                axum::http::StatusCode::ACCEPTED,
+                                json!({"linked": true}).to_string(),
+                            ),
+                        }
+                    }
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/usage", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let result = deliver(&client, &url.parse().unwrap(), Some("sign-in"), detailed()).await;
+        server.abort();
+        let seen = seen.lock().unwrap().clone();
+        (seen, result)
+    }
+
+    #[tokio::test]
+    async fn a_report_reaches_a_cloud_of_any_age_with_all_it_takes() {
+        let fields = |report: &Value| {
+            [&DETAIL_FIELDS[..], &[SURFACES_FIELD]]
+                .concat()
+                .into_iter()
+                .filter(|field| report["days"][0].get(field).is_some())
+                .collect::<Vec<_>>()
+        };
+        let all = ["failures", "toolErrorMessages", "versions", "surfaces"];
+        let (sent, answer) =
+            delivered(&["failures", "toolErrorMessages", "versions", "surfaces"]).await;
+        assert_eq!(answer.unwrap(), json!({"linked": true}));
+        assert_eq!(sent, [detailed()], "a current Cloud takes it whole");
+
+        let (sent, answer) = delivered(&["failures", "toolErrorMessages", "versions"]).await;
+        assert_eq!(answer.unwrap(), json!({"linked": true}));
+        assert_eq!(sent.len(), 2);
+        assert_eq!(fields(&sent[0]), all);
+        assert_eq!(
+            fields(&sent[1]),
+            DETAIL_FIELDS,
+            "only surfaces were left out"
+        );
+        assert_eq!(sent[1]["days"][0]["failures"][0]["surface"], "tui");
+
+        let (sent, answer) = delivered(&[]).await;
+        assert_eq!(answer.unwrap(), json!({"linked": true}));
+        assert_eq!(sent.len(), 2);
+        assert!(fields(&sent[1]).is_empty(), "{}", sent[1]);
+        assert_eq!(sent[1]["days"][0]["turns"], 3, "the counts still go");
+
+        // One that refuses the surfaces first, then the details.
+        let (sent, answer) = delivered(&["failures"]).await;
+        assert_eq!(answer.unwrap(), json!({"linked": true}));
+        assert!((2..=3).contains(&sent.len()), "{sent:?}");
+        assert!(fields(sent.last().unwrap()).is_empty());
     }
 
     #[test]

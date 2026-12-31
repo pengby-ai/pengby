@@ -9,7 +9,7 @@ use axum::{
     routing::{any, get, post},
 };
 use futures::{SinkExt, StreamExt};
-use haarness_protocol::{ApprovalMode, WorkspaceInfo, WorkspaceListResponse};
+use haarness_protocol::{ApprovalMode, ClientSurface, WorkspaceInfo, WorkspaceListResponse};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio_tungstenite::tungstenite::{Message as UpstreamMessage, client::IntoClientRequest};
@@ -390,6 +390,14 @@ async fn forward(
                 upstream = upstream.header(name, value);
             }
         }
+        // What the project's server counts a turn under: what the client
+        // says it is, or else that it came through here.
+        upstream = upstream.header(
+            ClientSurface::HEADER,
+            crate::surface::named(&parts.headers)
+                .unwrap_or(ClientSurface::Remote)
+                .as_str(),
+        );
         // Under both names: the project's server may be of another version.
         if let Some(chat) = chat {
             for name in crate::remote_scope::HEADERS {
@@ -899,6 +907,59 @@ mod tests {
             .get(name)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned)
+    }
+
+    /// A project's server hears which part of Pengby a request that came
+    /// through here is from: what its client says, or else that it is remote.
+    #[tokio::test]
+    async fn a_forwarded_request_names_its_surface_or_says_it_is_remote() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let live = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new().route(
+            "/v1/threads",
+            any(|headers: axum::http::HeaderMap| async move {
+                let named: Vec<_> = [ClientSurface::HEADER, ClientSurface::LEGACY_HEADER]
+                    .into_iter()
+                    .flat_map(|name| headers.get_all(name))
+                    .map(|value| value.to_str().unwrap().to_owned())
+                    .collect();
+                Json(serde_json::json!(named))
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let host = Arc::new(Moved {
+            addresses: std::sync::Mutex::new(vec![live]),
+            resolved: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let router = routes(host, tokio_util::sync::CancellationToken::new());
+        for (header, expected) in [
+            (None, "remote"),
+            (Some(("x-pengby-surface", "desktop")), "desktop"),
+            (Some(("x-haarness-surface", "desktop")), "desktop"),
+            (Some(("x-pengby-surface", "unknown")), "remote"),
+            (Some(("x-pengby-surface", "a-watch")), "remote"),
+        ] {
+            let mut request = axum::http::Request::builder()
+                .method("POST")
+                .uri("/v1/host/workspaces/w/v1/threads")
+                .header("content-type", "application/json");
+            if let Some((name, value)) = header {
+                request = request.header(name, value);
+            }
+            let response = router
+                .clone()
+                .oneshot(request.body(Body::from("{}")).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{header:?}");
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Vec<String>>(&body).unwrap(),
+                [expected],
+                "{header:?}"
+            );
+        }
+        server.abort();
     }
 
     #[tokio::test]

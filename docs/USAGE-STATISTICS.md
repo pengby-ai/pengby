@@ -18,6 +18,7 @@ One snapshot per UTC day for the last seven days, computed from the history alre
   - why it failed, as a kind from the fixed list below, read on your computer from the error the turn stored;
   - the provider and model, named as in the per-model counts;
   - the Pengby version that ran it (`unknown` for turns recorded before versions were);
+  - where it was started, as in the per-surface counts;
   - the error message the transcript shows, scrubbed and cut to 500 characters (see below); a hook's refusal is sent without its words, which are your own script's;
   - how long it ran, how many tool calls and tool errors it had, its input and output tokens, and the last tool it called (named as in the per-tool counts).
 
@@ -55,11 +56,25 @@ One snapshot per UTC day for the last seven days, computed from the history alre
 
   A command's output (`bash`), a page, a screen, a memory and the words of an MCP server or an extension are never sent: their errors only count, per tool.
 - **Per version:** the day's turns by the Pengby version that ran them (completed, failed, stopped), so a version's failures are counted against its own turns.
+- **Per surface:** the chats and turns (completed, failed, stopped) by the part of Pengby each turn was started from. A subagent's turn belongs to the turn that started it and is not counted here, and a chat used from two places that day counts under both.
+
+  | Surface | Started from |
+  | --- | --- |
+  | `desktop` | Pengby Desktop |
+  | `tui` | the terminal UI |
+  | `cli` | `pengby run` and the other commands |
+  | `editor` | an editor, over ACP (`pengby acp`) |
+  | `schedule` | a schedule |
+  | `remote` | a phone, a browser or another computer, through the relay |
+  | `api` | a program that calls the server itself, such as one using an SDK |
+  | `unknown` | not recorded, as for turns older than these counts |
+
+  Pengby's own clients name theirs in the `X-Pengby-Surface` request header, which changes nothing else about the turn. A turn nobody asked for, such as the answer to a background task's result, counts under the chat's latest surface.
 - **About the app:** the Pengby version, operating system, CPU architecture, release or development build, and a random installation id stored in `<data>/telemetry/state.json`.
 
 Error messages are scrubbed on your computer before anything is sent. Out go credentials (as Pengby's logs lose them: keys, tokens, passwords, signed addresses), email addresses, paths and file names, web addresses and host names other than the public services Pengby talks to (their address stays, without its query), IP addresses other than this computer's, numbers of nine digits or more (account and project numbers), and the names of providers and models you configured yourself. What is left is Pengby's wording and the provider's, which is what tells one failure from another. `pengby telemetry preview` shows the messages exactly as they would be sent.
 
-A Pengby Cloud older than failure details refuses them; the report then goes again without them, so no day's counts are lost.
+A Pengby Cloud older than a part of the report refuses it, and the report goes again without that part: without the per-surface counts alone when only those are too new, and without the failed turns, tool error messages and per-version counts as well when those are. No day's other counts are lost.
 
 **Never sent:** prompts, model answers, tool arguments, a command's or MCP tool's output, code, file names, paths, project or chat titles, custom provider, model or tool names, environment variables or credentials.
 

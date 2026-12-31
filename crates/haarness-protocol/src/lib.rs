@@ -21,6 +21,7 @@ pub mod process;
 mod pty;
 mod runner;
 mod shell_commands;
+mod surface;
 pub mod tokens;
 mod tools;
 mod workflow;
@@ -48,6 +49,7 @@ pub use model_names::{
 pub use pty::*;
 pub use runner::*;
 pub use shell_commands::*;
+pub use surface::ClientSurface;
 pub use tools::*;
 pub use workflow::*;
 pub use workspace::*;
@@ -964,6 +966,10 @@ pub struct StartTurnRequest {
     /// and a client sends the same text each turn to keep the prompt cached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
+    /// The part of Pengby this came from, which the server reads from the
+    /// request's header ([`ClientSurface::HEADER`]) and no body carries.
+    #[serde(skip)]
+    pub surface: Option<ClientSurface>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1386,6 +1392,10 @@ pub struct ExecuteCommandRequest {
     /// command starts.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follows_background: bool,
+    /// The part of Pengby this came from, which the server reads from the
+    /// request's header ([`ClientSurface::HEADER`]) and no body carries.
+    #[serde(skip)]
+    pub surface: Option<ClientSurface>,
 }
 
 /// Tagged result of the shared command dispatcher. Prompt commands create a
@@ -1875,6 +1885,10 @@ pub struct QueueInputRequest {
     /// until it runs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follows_background: bool,
+    /// The part of Pengby this came from, which the server reads from the
+    /// request's header ([`ClientSurface::HEADER`]) and no body carries.
+    #[serde(skip)]
+    pub surface: Option<ClientSurface>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

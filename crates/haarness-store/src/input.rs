@@ -2,7 +2,7 @@ use super::{
     Connection, CoreError, CoreResult, Item, ItemData, ItemId, OptionalExtension, RequestId,
     SqliteStore, ThreadId, TurnId, Utc, params, storage, time,
 };
-use haarness_protocol::{InputQueue, InputQueueAction, PendingInput};
+use haarness_protocol::{ClientSurface, InputQueue, InputQueueAction, PendingInput};
 use rusqlite::{Transaction, TransactionBehavior};
 use std::collections::HashSet;
 
@@ -115,12 +115,13 @@ pub(super) fn enqueue(
         )
         .map_err(storage)?;
     tx.execute(
-        "INSERT INTO pending_inputs(id,thread_id,payload,position) VALUES(?1,?2,?3,?4)",
+        "INSERT INTO pending_inputs(id,thread_id,payload,position,client_surface) VALUES(?1,?2,?3,?4,?5)",
         params![
             input.id.to_string(),
             thread.to_string(),
             serde_json::to_string(&input).map_err(storage)?,
-            position
+            position,
+            input.surface.map(ClientSurface::as_str)
         ],
     )
     .map_err(storage)?;
@@ -263,16 +264,17 @@ pub(super) fn consume(
     thread: ThreadId,
     id: RequestId,
 ) -> CoreResult<Option<PendingInput>> {
-    let row: Option<(String, String, String)> = tx
+    let row: Option<(String, String, String, Option<String>)> = tx
         .query_row(
-            "SELECT thread_id,state,payload FROM pending_inputs WHERE id=?1",
+            "SELECT thread_id,state,payload,client_surface FROM pending_inputs WHERE id=?1",
             [id.to_string()],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()
         .map_err(storage)?;
     // A steer's record only answers a retry; it is no queued input.
-    let Some((owner, state, payload)) = row.filter(|(_, state, _)| state != "steered") else {
+    let Some((owner, state, payload, surface)) = row.filter(|(_, state, ..)| state != "steered")
+    else {
         return Ok(None);
     };
     if owner != thread.to_string() || state != "pending" {
@@ -286,7 +288,9 @@ pub(super) fn consume(
     )
     .map_err(storage)?;
     bump(tx, thread)?;
-    Ok(Some(serde_json::from_str(&payload).map_err(storage)?))
+    let mut input: PendingInput = serde_json::from_str(&payload).map_err(storage)?;
+    input.surface = surface.as_deref().and_then(ClientSurface::parse);
+    Ok(Some(input))
 }
 
 pub(super) fn promote(
@@ -437,6 +441,77 @@ mod tests {
         );
         drop(store);
         let _ = std::fs::remove_file(path);
+    }
+    /// A message that waits runs later, perhaps after a restart and with
+    /// another client open: its turn is still the surface's it was sent from.
+    #[tokio::test]
+    async fn deferred_input_storage_keeps_the_surface_a_message_came_from() {
+        let scratch = Scratch::new("input-surface");
+        let path = scratch.database();
+        let store = SqliteStore::open(&path).unwrap();
+        let thread = store
+            .create_thread(CreateThreadRequest::default())
+            .await
+            .unwrap();
+        let mut from_editor = message("first");
+        from_editor.surface = Some(ClientSurface::Editor);
+        let unnamed = message("second");
+        store
+            .enqueue_input(thread.id, from_editor.clone())
+            .await
+            .unwrap();
+        let queue = store
+            .enqueue_input(thread.id, unnamed.clone())
+            .await
+            .unwrap();
+        store
+            .change_input_queue(
+                thread.id,
+                InputQueueAction::Edit {
+                    revision: queue.revision,
+                    id: from_editor.id,
+                    text: "first, edited".into(),
+                    attachments: None,
+                },
+            )
+            .await
+            .unwrap();
+        drop(store);
+        let store = SqliteStore::open(&path).unwrap();
+        for (input, text, expected) in [
+            (&from_editor, "first, edited", "editor"),
+            // One without a surface goes by the request that runs it.
+            (&unnamed, "second", "desktop"),
+        ] {
+            let revision = store.input_queue(thread.id).await.unwrap().revision;
+            let (turn, item, _) = store
+                .start_queued_turn(
+                    thread.id,
+                    StartTurnRequest {
+                        request_id: input.id,
+                        surface: Some(ClientSurface::Desktop),
+                        ..Default::default()
+                    },
+                    revision,
+                )
+                .await
+                .unwrap();
+            assert!(matches!(&item.data, ItemData::UserMessage { text: sent, .. } if sent == text));
+            let stored: Option<String> = store
+                .connection
+                .lock()
+                .query_row(
+                    "SELECT client_surface FROM turns WHERE id=?1",
+                    [turn.id.to_string()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(stored.as_deref(), Some(expected), "{text}");
+            store
+                .set_turn_status(turn.id, TurnStatus::Completed, None)
+                .await
+                .unwrap();
+        }
     }
     #[tokio::test]
     async fn deferred_input_storage_rejects_stale_edits_and_invalid_reorders() {

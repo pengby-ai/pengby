@@ -52,13 +52,15 @@ async fn ingest(
     )
 }
 
-/// A Pengby Cloud that may predate failure kinds, and a provider that
-/// refuses every key, on one address.
+/// A Pengby Cloud that may predate surfaces, or failure details too, and a
+/// provider that refuses every key, on one address.
 #[derive(Clone, Default)]
 struct OlderCloud {
     reports: Arc<Mutex<Vec<Value>>>,
     /// Refuses `failures` as an unknown field, as a Cloud older than them does.
     older: Arc<AtomicBool>,
+    /// Refuses `surfaces` in the same way.
+    no_surfaces: Arc<AtomicBool>,
     refused: Arc<AtomicUsize>,
 }
 
@@ -66,16 +68,24 @@ async fn ingest_maybe_older(
     State(cloud): State<OlderCloud>,
     Json(report): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
-    let carries_failures = report["days"]
-        .as_array()
-        .is_some_and(|days| days.iter().any(|day| day.get("failures").is_some()));
-    if cloud.older.load(Ordering::SeqCst) && carries_failures {
+    let refuses = |set: &AtomicBool, field: &str| {
+        set.load(Ordering::SeqCst)
+            && report["days"]
+                .as_array()
+                .is_some_and(|days| days.iter().any(|day| day.get(field).is_some()))
+    };
+    let unknown = if refuses(&cloud.older, "failures") {
+        Some("failures")
+    } else {
+        refuses(&cloud.no_surfaces, "surfaces").then_some("surfaces")
+    };
+    if let Some(field) = unknown {
         cloud.refused.fetch_add(1, Ordering::SeqCst);
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({
                 "code": "invalid_request",
-                "message": "Failed to deserialize the JSON body into the target type: days[0]: unknown field `failures`, expected one of `day`, `chats`, `turns` at line 1 column 400",
+                "message": format!("Failed to deserialize the JSON body into the target type: days[0]: unknown field `{field}`, expected one of `day`, `chats`, `turns` at line 1 column 400"),
             })),
         );
     }
@@ -251,6 +261,13 @@ async fn usage_statistics_are_sent_from_real_history_and_never_when_off() {
     assert!(day["inputTokens"].as_u64().unwrap() > 0);
     assert_eq!(day["toolCalls"], 2);
     assert_eq!(day["toolErrors"], 1);
+    // `pengby run` is the command line's.
+    assert_eq!(
+        day["surfaces"],
+        json!([{"surface": "cli", "chats": 1, "turns": 1, "completedTurns": 1,
+                "failedTurns": 0, "interruptedTurns": 0}]),
+        "{day}"
+    );
     // The echo test provider is not one Pengby ships: no names leave.
     assert_eq!(day["models"][0]["provider"], "custom");
     assert_eq!(day["models"][0]["model"], "custom");
@@ -386,11 +403,30 @@ async fn a_failed_turn_is_sent_with_its_scrubbed_words_and_an_older_cloud_gets_t
     );
     let older = cloud.reports.lock().unwrap()[0].clone();
     assert_eq!(older["days"][0]["failedTurns"], 1, "{older}");
-    assert!(older["days"][0].get("failures").is_none(), "{older}");
+    for field in ["failures", "versions", "surfaces"] {
+        assert!(older["days"][0].get(field).is_none(), "{field}: {older}");
+    }
 
+    // One older than surfaces alone gets everything else.
     cloud.older.store(false, Ordering::SeqCst);
+    cloud.no_surfaces.store(true, Ordering::SeqCst);
     send().await;
-    let report = cloud.reports.lock().unwrap()[1].clone();
+    assert_eq!(cloud.refused.load(Ordering::SeqCst), 2);
+    let older = cloud.reports.lock().unwrap()[1].clone();
+    assert!(older["days"][0].get("surfaces").is_none(), "{older}");
+    assert_eq!(older["days"][0]["failures"][0]["kind"], "auth", "{older}");
+    assert!(older["days"][0]["versions"].is_array(), "{older}");
+
+    cloud.no_surfaces.store(false, Ordering::SeqCst);
+    send().await;
+    assert_eq!(cloud.refused.load(Ordering::SeqCst), 2);
+    let report = cloud.reports.lock().unwrap()[2].clone();
+    assert_eq!(
+        report["days"][0]["surfaces"],
+        json!([{"surface": "cli", "chats": 1, "turns": 1, "completedTurns": 0,
+                "failedTurns": 1, "interruptedTurns": 0}]),
+        "{report}"
+    );
     let failures = report["days"][0]["failures"]
         .as_array()
         .expect("failures sent");
@@ -411,6 +447,7 @@ async fn a_failed_turn_is_sent_with_its_scrubbed_words_and_an_older_cloud_gets_t
         ),
         "{report}"
     );
+    assert_eq!(failure["surface"], "cli", "{report}");
     let message = failure["message"].as_str().expect("words sent");
     assert!(message.contains("rejected the API key"), "{message}");
     assert!(failure["turnId"].as_str().is_some_and(|id| id.len() == 36));

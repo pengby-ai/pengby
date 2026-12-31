@@ -13,6 +13,9 @@ use tokio::{
 };
 use uuid::Uuid;
 
+#[path = "support/surfaces.rs"]
+mod surfaces;
+
 struct TestDirectory(PathBuf);
 
 impl TestDirectory {
@@ -381,6 +384,11 @@ async fn serves_editor_session_tools_permissions_and_durable_reload_over_acp() {
         .expect("wait for Pengby ACP agent");
     assert!(status.success(), "Pengby ACP process failed");
     daemon.stop().await;
+    assert_eq!(
+        surfaces::stored(&data),
+        ["editor"; 3],
+        "each prompt was an editor's"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

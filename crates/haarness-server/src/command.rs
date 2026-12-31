@@ -266,6 +266,7 @@ async fn execute_goal_manager(
                 follows_background: request.follows_background,
                 // A command keeps the chat's instructions.
                 instructions: None,
+                surface: request.surface,
             },
         )
         .await?;
@@ -352,6 +353,7 @@ async fn execute_prompt_command(
                 follows_background: request.follows_background,
                 // A command keeps the chat's instructions.
                 instructions: None,
+                surface: request.surface,
             },
         )
         .await?;

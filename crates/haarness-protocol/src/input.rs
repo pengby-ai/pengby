@@ -1,5 +1,5 @@
 //! Durable follow-ups waiting for the current work to finish.
-use crate::RequestId;
+use crate::{ClientSurface, RequestId};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -37,6 +37,10 @@ pub struct PendingInput {
     /// `StartTurnRequest::follows_background`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follows_background: bool,
+    /// The part of Pengby it was sent from, for the turn it starts. The
+    /// store keeps it beside the message; clients never see it.
+    #[serde(skip)]
+    pub surface: Option<ClientSurface>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]

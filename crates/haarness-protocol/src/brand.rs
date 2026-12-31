@@ -265,6 +265,9 @@ pub mod headers {
     pub const UNKNOWN_SENDER: [&str; 2] = ["x-pengby-unknown-sender", "x-haarness-unknown-sender"];
     /// The workspace a marketplace request is for.
     pub const WORKSPACE: [&str; 2] = ["x-pengby-workspace", "x-haarness-workspace"];
+    /// The part of Pengby a request comes from (see
+    /// [`crate::ClientSurface`]).
+    pub const SURFACE: [&str; 2] = ["x-pengby-surface", "x-haarness-surface"];
     /// The relay features a connector understands.
     pub const RELAY_FEATURES: [&str; 2] = ["x-pengby-relay-features", "x-haarness-relay-features"];
 }

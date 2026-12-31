@@ -3,6 +3,7 @@ import { ApiError, Pengby, type ServerAuth, type WorkspaceListResponse } from "@
 import type { Connection } from "../shared";
 import { sameCloud } from "../cloud-address";
 import { failureMessage } from "../renderer/error-text";
+import { surfaceFetch } from "./surface";
 
 /** What the account bridge hands main: the current Cloud sign-in and the
  * Cloud it belongs to. It never reaches the renderer or saved projects. */
@@ -166,7 +167,7 @@ async function hostGateway<T>(
   const { apiUrl } = await relay.credential().catch((error) => {
     throw hostError(error, say);
   });
-  const client = new Pengby({ baseUrl: hostRuntime(apiUrl, host), fetch: relay.fetch, timeoutMs: 45_000 });
+  const client = new Pengby({ baseUrl: hostRuntime(apiUrl, host), fetch: surfaceFetch(relay.fetch), timeoutMs: 45_000 });
   try {
     return await call(client);
   } catch (error) {
@@ -228,7 +229,7 @@ export async function connectHost(
   }
   if (!workspace) throw new Error(say("Choose a project on that computer."));
   const url = `${runtime}/v1/host/workspaces/${encodeURIComponent(workspace)}`;
-  const client = new Pengby({ baseUrl: url, resolveAuth: relay.auth, fetch: relay.fetch, timeoutMs: 30_000 });
+  const client = new Pengby({ baseUrl: url, resolveAuth: relay.auth, fetch: surfaceFetch(relay.fetch), timeoutMs: 30_000 });
   let info;
   try {
     info = await client.info();

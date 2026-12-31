@@ -15,6 +15,9 @@ use std::{
 };
 use uuid::Uuid;
 
+#[path = "support/surfaces.rs"]
+mod surfaces;
+
 /// What the command line says when it refuses a flag.
 const CLI_REFUSAL: &str = "Only you can let agents do more without asking";
 
@@ -417,6 +420,17 @@ fn only_a_person_raises_approvals_and_a_scheduled_run_still_approves_its_own() {
         "success",
         "{record} {}",
         String::from_utf8_lossy(&ran.stderr)
+    );
+    // Its turn counts as a schedule's; those `pengby run` started, as the command line's.
+    let surfaces = surfaces::stored(&fixture.root.join("data"));
+    assert_eq!(
+        surfaces.last().map(String::as_str),
+        Some("schedule"),
+        "{surfaces:?}"
+    );
+    assert!(
+        surfaces.iter().any(|surface| surface == "cli"),
+        "{surfaces:?}"
     );
 }
 
