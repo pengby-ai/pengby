@@ -16,6 +16,10 @@
 //! included in the binary for `pengby browser setup`. A folder that cannot
 //! be embedded fails the build. Without the variable nothing is embedded and
 //! nothing about the extension makes a build run again.
+//!
+//! `PENGBY_EMBED_VSCODE_EXTENSION` does the same with the packaged extension
+//! for VS Code, Cursor and Windsurf (`sdks/vscode/pengby-vscode.vsix`), for
+//! `pengby ide install`.
 
 #[path = "build/browser_extension.rs"]
 mod browser_extension;
@@ -30,6 +34,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build/browser_extension.rs");
     embed_browser_extension();
+    embed_vscode_extension();
     let Some(manifest) = env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from) else {
         return;
     };
@@ -72,8 +77,37 @@ fn embed_browser_extension() {
         }
         None => browser_extension::empty(),
     };
-    if fs::read_to_string(&out).ok().as_deref() != Some(source.as_str()) {
-        fs::write(&out, source).expect("cannot write the embedded extension table");
+    write_if_new(&out, &source);
+}
+
+/// Writes `$OUT_DIR/vscode_extension.rs` for `src/ide.rs`.
+fn embed_vscode_extension() {
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"))
+        .join("vscode_extension.rs");
+    let value = match setting("EMBED_VSCODE_EXTENSION").map(PathBuf::from) {
+        Some(file) => {
+            println!("cargo:rerun-if-changed={}", file.display());
+            let packaged = file.is_absolute()
+                && fs::read(&file).is_ok_and(|bytes| bytes.starts_with(b"PK\x03\x04"));
+            assert!(
+                packaged,
+                "cannot embed the VS Code extension: {} must be the absolute path of a .vsix \
+                 (npm run package in sdks/vscode)",
+                file.display()
+            );
+            format!("Some(include_bytes!({:?}))", file.display().to_string())
+        }
+        None => "None".into(),
+    };
+    write_if_new(
+        &out,
+        &format!("pub(super) static VSIX: Option<&[u8]> = {value};\n"),
+    );
+}
+
+fn write_if_new(out: &Path, source: &str) {
+    if fs::read_to_string(out).ok().as_deref() != Some(source) {
+        fs::write(out, source).expect("cannot write the source of an embedded extension");
     }
 }
 

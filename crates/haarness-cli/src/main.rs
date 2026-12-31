@@ -12,6 +12,7 @@ mod desktop_hooks;
 mod engine_settings;
 mod engines_cli;
 mod extensions;
+mod ide;
 mod input_settings;
 mod insights;
 mod jsonconfig;
@@ -437,6 +438,7 @@ fn workspace_need(command: Option<&Command>) -> WorkspaceNeed {
             | Command::Telemetry(_)
             | Command::Logs { .. }
             | Command::Browser(_)
+            | Command::Ide(_)
             | Command::Mac(_),
         ) => WorkspaceNeed::None,
         None
@@ -536,6 +538,8 @@ enum Command {
     Desktop,
     /// Use your own Chrome with Pengby: set up, check or remove Pengby for Chrome.
     Browser(browser::BrowserArgs),
+    /// Pengby inside VS Code, Cursor and Windsurf: install, check or remove its extension.
+    Ide(ide::IdeArgs),
     /// Computer use: hand agents this Mac's screen, mouse and keyboard (macOS).
     Mac(computer_cli::MacArgs),
     /// Manage trusted TypeScript/JavaScript runtime extensions.
@@ -1953,6 +1957,7 @@ async fn cli_main() -> Result<()> {
             )
             .await;
         }
+        Some(Command::Ide(args)) => return ide::run(args).await,
         Some(Command::Mac(args)) => {
             return computer_cli::run(&computer_use(&base_paths), args).await;
         }
@@ -2129,7 +2134,7 @@ async fn cli_main() -> Result<()> {
             .await
         }
         Some(Command::Login(_) | Command::Logout | Command::Account(_) | Command::Cloud(_)) => unreachable!("account command handled before project setup"),
-        Some(Command::Stats(_) | Command::Insights(_) | Command::Profile(_) | Command::Telemetry(_) | Command::Browser(_) | Command::Mac(_)) => unreachable!("standalone commands dispatched before runtime setup"),
+        Some(Command::Stats(_) | Command::Insights(_) | Command::Profile(_) | Command::Telemetry(_) | Command::Browser(_) | Command::Ide(_) | Command::Mac(_)) => unreachable!("standalone commands dispatched before runtime setup"),
         None => {
             interactive(
                 &paths,
@@ -2374,6 +2379,7 @@ impl Command {
         match self {
             Self::Desktop => "desktop",
             Self::Browser(_) => "browser",
+            Self::Ide(_) => "ide",
             Self::Mac(_) => "mac",
             Self::Login(_) => "login",
             Self::Logout => "logout",

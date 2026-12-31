@@ -32,6 +32,7 @@ How the Pengby code is put together: the crates and apps in this repository, the
 | `apps/browser-extension` | Pengby for Chrome, see [CHROME-EXTENSION.md](CHROME-EXTENSION.md) |
 | `packages/browser-driver` | The page driver Desktop's browser and the Chrome extension share |
 | `sdks/` | The generated TypeScript and Python SDKs, see [sdks/README.md](../sdks/README.md) |
+| `sdks/vscode` | The extension for VS Code, Cursor and Windsurf, built on the TypeScript SDK, see [IDE.md](IDE.md) |
 | `locales/` | Interface strings for the TUI, Desktop and the Chrome extension, see [locales/README.md](../locales/README.md) |
 | `vendor/` | The pinned OpenTUI native source and its built archives, and the checksummed ripgrep binaries |
 | `xtask` | The architecture check below |
