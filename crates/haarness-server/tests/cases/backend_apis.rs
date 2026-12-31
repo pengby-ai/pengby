@@ -150,6 +150,7 @@ impl Server {
                 project_trusted: trusted,
                 language: None,
                 engines: None,
+                runner: None,
             },
         )
         .await
