@@ -182,6 +182,9 @@ user input. Import is transactional and idempotently merges existing matching
 IDs while rejecting ownership or sequence conflicts. `sanitize=true` replaces
 titles, transcript content, attachments, tool arguments/results, goal text,
 and loop prompts with redaction markers before the archive leaves the server.
+Without it an attachment that was a file on this computer keeps its name and
+loses its folders (`/Users/me/shots/login.png` leaves as `login.png`); what
+people and tools wrote in the chat leaves as it is, paths included.
 
 Compaction accepts an optional caller `summary`; omitting it asks the server to
 generate a real summary with the thread model. Once started, that summary is the
@@ -1052,6 +1055,12 @@ refused with `400` and the reason; a PNG whose chunk checksums are wrong, which
 browsers still show, is corrected instead. The `read` tool and saved browser
 screenshots apply the same rules; a `read` of a damaged image fails the call
 with the reason.
+
+The model is told which file an attached image is, in a short line with the
+message (`[Attached image: shots/login.png]`): the path in the project folder
+when it lies there, the whole path otherwise, so it can name the file or open it
+with a tool. An image a client sent by name alone is named with a note that it came
+without a path, and one with neither has no such line.
 
 An attachment or tool image whose file is deleted later is named in the message
 ("no longer available") instead of failing every later request.

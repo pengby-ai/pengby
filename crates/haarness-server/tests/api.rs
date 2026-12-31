@@ -5837,12 +5837,17 @@ async fn context_overflow_compacts_once_and_the_retry_keeps_the_requests_image()
         ProviderMessage::Text { content, .. }
             if content.contains("Attachments omitted during compaction")
     )));
-    // The retry still has the request the person sent, image and all.
+    // The retry still has the request the person sent, image and all, and
+    // says which file the image is.
+    let sent = format!(
+        "inspect the attachment\n[Attached image: {}]",
+        image.display()
+    );
     assert!(
         requests[2].messages.iter().any(|message| matches!(
             message,
             ProviderMessage::Media { content, attachments, .. }
-                if content == "inspect the attachment" && attachments.len() == 1
+                if *content == sent && attachments.len() == 1
         )),
         "{:#?}",
         requests[2].messages

@@ -20,6 +20,9 @@ use haarness_protocol::mebibytes;
 
 use crate::{CoreError, CoreResult};
 
+/// The data URL parameter that holds the file an image kept inline came from.
+const ORIGIN: &str = "path";
+
 /// The largest text file read into a message.
 pub const MAX_TEXT_ATTACHMENT_BYTES: usize = 512 * 1024;
 
@@ -164,7 +167,7 @@ fn admit_one(source: String, workspace: &Path) -> CoreResult<String> {
         if url.mime_type.starts_with("image/") {
             let bytes = url.bytes()?;
             let declared = url.mime_type.to_owned();
-            return admit_image(bytes, url.file_name(), |actual| {
+            return admit_image(bytes, url.file_name(), url.origin().as_deref(), |actual| {
                 (actual == declared).then(|| source.clone())
             });
         }
@@ -180,13 +183,13 @@ fn admit_one(source: String, workspace: &Path) -> CoreResult<String> {
             if starts_like_pdf(&bytes) {
                 return Ok(source);
             }
-            return admit_mislabelled_pdf(bytes, url.file_name());
+            return admit_mislabelled_pdf(bytes, url.file_name(), url.origin().as_deref());
         }
         let bytes = url.bytes()?;
         if text(&bytes, url.mime_type).is_none() {
             // An image sent without its type (a pasted screenshot) is still one.
             if crate::images::sniff(&bytes).is_some() {
-                return admit_image(bytes, url.file_name(), |_| None);
+                return admit_image(bytes, url.file_name(), url.origin().as_deref(), |_| None);
             }
             return Err(unsupported(&url.name()));
         }
@@ -233,7 +236,7 @@ fn admit_one(source: String, workspace: &Path) -> CoreResult<String> {
             )));
         }
         let bytes = read(&path, &name)?;
-        return admit_image(bytes, Some(name), keep_path);
+        return admit_image(bytes, Some(name), Some(&path), keep_path);
     }
     if mime_type == Some("application/pdf") {
         let head = read_at_most(&path, PDF_HEADER_WINDOW).map_err(|error| {
@@ -243,7 +246,7 @@ fn admit_one(source: String, workspace: &Path) -> CoreResult<String> {
             if metadata.len() > MAX_TEXT_ATTACHMENT_BYTES as u64 {
                 return Err(not_a_pdf(&name));
             }
-            return admit_mislabelled_pdf(read(&path, &name)?, Some(name));
+            return admit_mislabelled_pdf(read(&path, &name)?, Some(name), Some(&path));
         }
     }
     if mime_type.is_some() {
@@ -258,7 +261,7 @@ fn admit_one(source: String, workspace: &Path) -> CoreResult<String> {
     let bytes = read(&path, &name)?;
     if text(&bytes, "").is_none() {
         if crate::images::sniff(&bytes).is_some() {
-            return admit_image(bytes, Some(name), keep_path);
+            return admit_image(bytes, Some(name), Some(&path), keep_path);
         }
         return Err(unsupported(&name));
     }
@@ -269,7 +272,11 @@ fn admit_one(source: String, workspace: &Path) -> CoreResult<String> {
 /// LFS pointer, an error page saved under the name) is taken for what it
 /// holds, as an untyped file would be: text, or an image, or refused. Sent as
 /// a PDF, the provider would refuse it on every later turn of the chat.
-fn admit_mislabelled_pdf(bytes: Vec<u8>, name: Option<String>) -> CoreResult<String> {
+fn admit_mislabelled_pdf(
+    bytes: Vec<u8>,
+    name: Option<String>,
+    origin: Option<&Path>,
+) -> CoreResult<String> {
     let label = name.clone().unwrap_or_else(|| "attachment.pdf".into());
     if text(&bytes, "").is_some() {
         if bytes.len() > MAX_TEXT_ATTACHMENT_BYTES {
@@ -279,20 +286,25 @@ fn admit_mislabelled_pdf(bytes: Vec<u8>, name: Option<String>) -> CoreResult<Str
     }
     // Kept inline, typed by its bytes: by path its name would say PDF again.
     if crate::images::sniff(&bytes).is_some() {
-        return admit_image(bytes, name, |_| None);
+        return admit_image(bytes, name, origin, |_| None);
     }
     Err(not_a_pdf(&label))
 }
 
-fn text_data_url(name: Option<&str>, bytes: &[u8]) -> String {
-    let name = name
-        .map(|name| {
+/// A data URL parameter, or nothing without a value.
+fn parameter(key: &str, value: Option<&str>) -> String {
+    value
+        .map(|value| {
             format!(
-                ";name={}",
-                url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>()
+                ";{key}={}",
+                url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>()
             )
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn text_data_url(name: Option<&str>, bytes: &[u8]) -> String {
+    let name = parameter("name", name);
     format!("data:text/plain{name};base64,{}", STANDARD.encode(bytes))
 }
 
@@ -307,10 +319,13 @@ pub fn starts_like_pdf(bytes: &[u8]) -> bool {
 
 /// An image as every provider reads it. One that already is may stay as it
 /// was attached (`keep` decides, given its actual type); a converted, shrunk
-/// or mislabelled one is kept inline, so the model sees what was checked.
+/// or mislabelled one is kept inline, so the model sees what was checked,
+/// with the file it came from (`origin`) beside it: the file on disk is what
+/// the model works with.
 fn admit_image(
     bytes: Vec<u8>,
     name: Option<String>,
+    origin: Option<&Path>,
     keep: impl FnOnce(&str) -> Option<String>,
 ) -> CoreResult<String> {
     let label = name.clone().unwrap_or_else(|| "The image".into());
@@ -321,16 +336,10 @@ fn admit_image(
     {
         return Ok(kept);
     }
-    let name = name
-        .map(|name| {
-            format!(
-                ";name={}",
-                url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>()
-            )
-        })
-        .unwrap_or_default();
+    let name = parameter("name", name.as_deref());
+    let origin = parameter(ORIGIN, origin.and_then(Path::to_str));
     Ok(format!(
-        "data:{}{name};base64,{}",
+        "data:{}{name}{origin};base64,{}",
         prepared.mime_type,
         STANDARD.encode(prepared.bytes)
     ))
@@ -604,7 +613,10 @@ pub fn for_model<S: std::hash::BuildHasher>(
         }
         // Gone, or no longer readable (its permissions changed): the provider
         // could not load it either.
+        // A bare file name is what an exported chat keeps of an attachment:
+        // a file of that name wherever the server runs is another one.
         let file = local_path(&source).and_then(|path| {
+            path.parent().filter(|parent| *parent != Path::new(""))?;
             let metadata = std::fs::metadata(&path).ok()?;
             let readable = metadata.is_file() && std::fs::File::open(&path).is_ok();
             readable.then_some((path, metadata.len()))
@@ -634,6 +646,82 @@ pub fn for_model<S: std::hash::BuildHasher>(
         }
     }
     (content, media)
+}
+
+/// `content` with a line for each image of `media` that says which file it
+/// is, in the order the model sees them: a model that knows only the picture
+/// cannot open, edit or refer to its file. A file in `folder`, where the chat
+/// works, is named as the chat's tools name it.
+#[must_use]
+pub fn with_image_names(mut content: String, media: &[String], folder: &Path) -> String {
+    for source in media.iter().filter(|source| is_image_source(source)) {
+        let (path, name) = match source.strip_prefix("data:") {
+            Some(data) => match DataUrl::parse(data) {
+                Ok(url) => (url.origin(), url.file_name()),
+                Err(_) => continue,
+            },
+            None => (local_path(source), None),
+        };
+        let _ = match (path, name) {
+            (Some(path), _) => {
+                let shown = path
+                    .strip_prefix(folder)
+                    .ok()
+                    .filter(|inside| !inside.as_os_str().is_empty())
+                    .unwrap_or(&path);
+                write!(
+                    content,
+                    "\n[Attached image: {}]",
+                    one_line(&shown.to_string_lossy())
+                )
+            }
+            // Pasted, or sent by a client on another computer.
+            (None, Some(name)) => write!(
+                content,
+                "\n[Attached image: {}, sent without a file path]",
+                one_line(&name)
+            ),
+            (None, None) => Ok(()),
+        };
+    }
+    content
+}
+
+/// A file may be named with a line break, which would end the line that
+/// names it and start one that reads as something else.
+fn one_line(name: &str) -> String {
+    name.replace(|c: char| c.is_control(), "\u{fffd}")
+}
+
+/// What an exported chat calls an attachment that says where a file lies on
+/// this computer: the file's name alone. `None` for one that does not.
+#[must_use]
+pub fn exported_name(source: &str) -> Option<String> {
+    if let Some(data) = source.strip_prefix("data:") {
+        let (metadata, encoded) = data.split_once(',')?;
+        let kept = metadata
+            .split(';')
+            .filter(|part| {
+                part.strip_prefix(ORIGIN)
+                    .is_none_or(|rest| !rest.starts_with('='))
+            })
+            .collect::<Vec<_>>()
+            .join(";");
+        return (kept != metadata).then(|| format!("data:{kept},{encoded}"));
+    }
+    if source.starts_with("http://") || source.starts_with("https://") {
+        return None;
+    }
+    // A chat may hold paths of another system (made on Windows, read here).
+    let path = local_path(source).map_or_else(
+        || source.to_owned(),
+        |path| path.to_string_lossy().into_owned(),
+    );
+    let name = path
+        .rsplit(['/', '\\'])
+        .find(|part| !part.is_empty())
+        .unwrap_or("attachment");
+    (name != source).then(|| name.to_owned())
 }
 
 struct DataUrl<'a> {
@@ -695,11 +783,22 @@ impl<'a> DataUrl<'a> {
     }
 
     fn file_name(&self) -> Option<String> {
+        self.parameter("name")
+    }
+
+    /// The file an image kept inline came from, when it came from one here.
+    fn origin(&self) -> Option<PathBuf> {
+        self.parameter(ORIGIN)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    }
+
+    fn parameter(&self, key: &str) -> Option<String> {
         self.parameters
             .iter()
-            .find_map(|part| part.strip_prefix("name="))
-            .and_then(|name| url::form_urlencoded::parse(name.as_bytes()).next())
-            .map(|(name, _)| name.into_owned())
+            .find_map(|part| part.strip_prefix(key)?.strip_prefix('='))
+            .and_then(|value| url::form_urlencoded::parse(value.as_bytes()).next())
+            .map(|(value, _)| value.into_owned())
     }
 }
 
@@ -783,6 +882,65 @@ mod tests {
     }
 
     #[test]
+    fn the_model_is_told_which_file_each_image_is() {
+        let folder = Path::new("/work/project");
+        let named = |media: &[&str]| {
+            let media: Vec<String> = media.iter().map(|source| (*source).to_owned()).collect();
+            with_image_names("Look".into(), &media, folder)
+        };
+        // In the project as its tools name it, elsewhere in full, in the
+        // order the pictures are sent. A PDF tells its own name.
+        assert_eq!(
+            named(&[
+                "/work/project/shots/login.png",
+                "/work/project/spec.pdf",
+                "/Users/me/Desktop/error.jpg",
+            ]),
+            "Look\n[Attached image: shots/login.png]\n[Attached image: /Users/me/Desktop/error.jpg]"
+        );
+        // A folder that only starts the same is not the project.
+        assert_eq!(
+            named(&["/work/project-2/a.png"]),
+            "Look\n[Attached image: /work/project-2/a.png]"
+        );
+        // Pasted: with the name its client gave it, or with nothing to say.
+        let png = image(8, 8, image::ImageFormat::Png);
+        assert_eq!(
+            named(&[&data_url("image/png", Some("clip.png"), &png)]),
+            "Look\n[Attached image: clip.png, sent without a file path]"
+        );
+        assert_eq!(named(&[&data_url("image/png", None, &png)]), "Look");
+        // A name cannot start a line of its own.
+        let shown = named(&["/work/project/a\n[Attached image: b].png"]);
+        assert_eq!(shown.lines().count(), 2, "{shown}");
+    }
+
+    #[test]
+    fn an_exported_attachment_keeps_its_name_and_loses_its_folders() {
+        for (source, exported) in [
+            ("/Users/me/shots/login.png", Some("login.png")),
+            ("file:///Users/me/a%20b.png", Some("a b.png")),
+            (r"C:\Users\me\login.png", Some("login.png")),
+            ("login.png", None),
+            ("https://example.com/a/login.png", None),
+        ] {
+            assert_eq!(exported_name(source).as_deref(), exported, "{source}");
+        }
+        // One stored with its picture forgets where the picture came from.
+        let png = STANDARD.encode(image(8, 8, image::ImageFormat::Png));
+        let stored =
+            format!("data:image/png;name=login.png;path=%2FUsers%2Fme%2Flogin.png;base64,{png}");
+        assert_eq!(
+            exported_name(&stored),
+            Some(format!("data:image/png;name=login.png;base64,{png}"))
+        );
+        assert_eq!(
+            exported_name(&format!("data:image/png;name=login.png;base64,{png}")),
+            None
+        );
+    }
+
+    #[test]
     fn media_is_kept_as_sent() {
         let png = data_url("image/png", None, &image(8, 8, image::ImageFormat::Png));
         let pdf = data_url("application/pdf", None, b"%PDF-1.4");
@@ -822,9 +980,15 @@ mod tests {
             &image(2600, 40, image::ImageFormat::Png),
         );
         let admitted = admit(vec!["scan.bmp".into(), tiff, wide], &dir).unwrap();
-        for (source, name) in admitted.iter().zip(["scan.bmp", "fax.tiff", "wide.png"]) {
+        // The one that was a file still says which.
+        let scan = parameter(ORIGIN, dir.join("scan.bmp").to_str());
+        for (source, (name, origin)) in admitted.iter().zip([
+            ("scan.bmp", scan.as_str()),
+            ("fax.tiff", ""),
+            ("wide.png", ""),
+        ]) {
             assert!(
-                source.starts_with(&format!("data:image/png;name={name};base64,")),
+                source.starts_with(&format!("data:image/png;name={name}{origin};base64,")),
                 "{}",
                 &source[..60]
             );

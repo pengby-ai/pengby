@@ -28,6 +28,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+from urllib.parse import unquote_plus
 import urllib.request
 import uuid
 import zlib
@@ -271,6 +272,13 @@ def turn(thread, text, attachments=()):
     return state, REQUESTS[offset:]
 
 
+def kept_inline(source):
+    """The type of an image kept in the chat, its name, and the file it came from."""
+    kind, *parameters = source.split(',', 1)[0].removesuffix(';base64').split(';')
+    values = dict(part.split('=', 1) for part in parameters)
+    return kind, unquote_plus(values.get('name', '')), unquote_plus(values.get('path', ''))
+
+
 try:
     connection = connect()
 
@@ -287,7 +295,7 @@ try:
     assert image_blocks(sent[1]) == [], 'the retry still carried the image'
     items = api(f'/threads/{thread}/items')
     stored = next(item['data']['attachments'][0] for item in items if item['data']['type'] == 'user_message')
-    assert stored.startswith('data:image/jpeg;name=retina.png;base64,'), stored[:60]
+    assert kept_inline(stored) == ('data:image/jpeg', 'retina.png', str(big)), stored[:200]
     encoded = base64.b64decode(stored.split(',', 1)[1])
     assert len(encoded) <= 3_750_000 and big.stat().st_size > 3_750_000, (len(encoded), big.stat().st_size)
     assert max(jpeg_size(encoded)) <= 2000, jpeg_size(encoded)
@@ -333,7 +341,8 @@ try:
         assert [kind for _, kind in image_blocks(sent[0])] == ['image/jpeg', 'image/jpeg'], image_blocks(sent[0])
         stored = next(item['data']['attachments'] for item in api(f'/threads/{other}/items') if item['data']['type'] == 'user_message')
         assert stored[0] == str(workspace / 'photo-really-jpeg.png'), stored[0]
-        assert stored[1].startswith('data:image/jpeg;name=IMG_0001.HEIC;base64,'), stored[1][:60]
+        heic = workspace / 'IMG_0001.HEIC'
+        assert kept_inline(stored[1]) == ('data:image/jpeg', heic.name, str(heic)), stored[1][:200]
         results.append({'check': 'JPEG named .png sent as image/jpeg; HEIC converted to JPEG with sips'})
         print('PASS types: misnamed JPEG and HEIC reach the provider as JPEG', flush=True)
 

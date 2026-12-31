@@ -5999,7 +5999,13 @@ impl AgentRuntime {
             &[],
             None,
         );
-        let (messages, mut origins) = provider_messages_with_origins(items);
+        // The folder the chat's turns work in, so what a prepared turn sent is
+        // sent again byte for byte.
+        let folder = thread
+            .directory
+            .as_ref()
+            .map_or_else(|| self.workspace.clone(), PathBuf::from);
+        let (messages, mut origins) = provider_messages_in(items, &folder);
         let messages = crate::side_question::settled(messages);
         origins.truncate(messages.len());
         let catalog = components.tools.list_for(thread_id);
@@ -6154,7 +6160,7 @@ impl AgentRuntime {
         // the previous question's request plus its answer and the new
         // question, so it reads back what the previous one wrote.
         let limits = provider.image_limits(&prepared.model);
-        crate::side_question::append(&mut prepared.messages, request, limits);
+        crate::side_question::append(&mut prepared.messages, request, limits, &folder);
         let mut input_tokens = 0_u64;
         let mut output_tokens = 0_u64;
         // Some models call a schema even after being told it is read-only.
@@ -13713,7 +13719,7 @@ impl RunnerTask {
                 // its folder attaches it again.
                 *self.instructions_in_context.lock() =
                     crate::instructions::attached(provider_visible_items(&items));
-                let (mut messages, origins) = provider_messages_with_origins(items);
+                let (mut messages, origins) = provider_messages_in(items, &self.workspace);
                 let source_messages = messages.clone();
                 let image_limits = provider.image_limits(&model);
                 if let Some(cut) = crate::image_budget::bound(&mut messages, &origins, image_limits)
@@ -19655,10 +19661,19 @@ fn provider_messages(items: Vec<Item>) -> Vec<ProviderMessage> {
     provider_messages_with_origins(items).0
 }
 
-/// The chat's messages for a provider request, with where each message came
-/// from, for the image budget and the summary request.
+/// [`provider_messages_in`] for a reader that is in no folder, such as a
+/// summary's: attached images are named by their whole paths.
 fn provider_messages_with_origins(
     items: Vec<Item>,
+) -> (Vec<ProviderMessage>, Vec<crate::image_budget::Origin>) {
+    provider_messages_in(items, Path::new(""))
+}
+
+/// The messages of a chat that works in `folder` for a provider request, with
+/// where each message came from, for the image budget and the summary request.
+fn provider_messages_in(
+    items: Vec<Item>,
+    folder: &Path,
 ) -> (Vec<ProviderMessage>, Vec<crate::image_budget::Origin>) {
     let unanswered = unanswered_hook_messages(&items);
     let items: Vec<Item> = items
@@ -19786,6 +19801,7 @@ fn provider_messages_with_origins(
                 let (content, attachments) =
                     crate::attachments::for_model(content, attachments, &omitted);
                 let (content, attachments) = without_omitted(content, attachments, &omitted);
+                let content = crate::attachments::with_image_names(content, &attachments, folder);
                 let message = if attachments.is_empty() {
                     ProviderMessage::Text {
                         role: "user".into(),
@@ -28298,12 +28314,11 @@ mod tests {
         )]);
         std::fs::remove_dir_all(&dir).unwrap();
 
+        let named = format!("Describe this\n[Attached image: {}]", image.display());
         assert!(matches!(
             &messages[0],
             ProviderMessage::Media { role, content, attachments }
-                if role == "user"
-                    && content == "Describe this"
-                    && attachments.len() == 2
+                if role == "user" && *content == named && attachments.len() == 2
         ));
     }
 
@@ -28970,7 +28985,7 @@ mod tests {
         assert!(
             matches!(&after[0], ProviderMessage::Media { content, attachments, .. }
             if attachments == &[screen]
-                && content.ends_with("[Image shot.png omitted: the provider refused it earlier in this conversation]"))
+                && content.ends_with("[Image shot.png omitted: the provider refused it earlier in this conversation]\n[Attached image: screen.png, sent without a file path]"))
         );
         assert!(
             matches!(&after[2], ProviderMessage::ToolResult { output, attachments, .. }
