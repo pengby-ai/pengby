@@ -1142,6 +1142,7 @@ impl App {
                         model: Some(model.into()),
                         ultracode: None,
                         engine: Some(Box::new(engine_ref(&engine))),
+                        pinned: None,
                     },
                 )
                 .await?;

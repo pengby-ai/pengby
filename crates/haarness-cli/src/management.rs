@@ -1,8 +1,9 @@
 use super::{
-    Paths, adopt_system_mcp_entry, asset_layers, loaded_mcp_entry, mcp_config_for_display,
-    mcp_config_target, mcp_entry_target, open_browser, read_mcp_entry, receive_oauth_callback,
-    release_base_mcp_copy, system_mcp_entry, validate_asset_name, validate_mcp_name,
-    validate_qualified_model, write_mcp_changes, write_mcp_entry,
+    Paths, adopt_system_mcp_entry, asset_layers, load_config, loaded_mcp_entry,
+    mcp_config_for_display, mcp_config_target, mcp_entry_target, open_browser, read_mcp_entry,
+    receive_oauth_callback, release_base_mcp_copy, system_mcp_entry, validate_asset_name,
+    validate_mcp_name, validate_qualified_model, write_mcp_changes, write_mcp_entry,
+    write_section_fields,
 };
 use crate::jsonconfig::SaveScope;
 use crate::mcp_settings::blank;
@@ -32,6 +33,8 @@ use std::{
 use tokio::net::TcpListener;
 
 mod capabilities;
+mod history;
+mod session_create;
 mod session_search;
 mod ui;
 
@@ -310,7 +313,7 @@ impl ManagementService {
             runtime.agent_rules(agent)
         });
         runtime.replace_custom_agents(agents);
-        runtime.set_memory_context(self.memory_index().unwrap_or_default());
+        runtime.set_memory_context(self.memory_index());
     }
 
     async fn skill(&self, input: &Value) -> Result<Value> {
@@ -907,6 +910,8 @@ impl ManagementService {
                             "config":mcp_config_for_display(&entry, false)?,
                             "runtimeStatus":status.map(|item| item.status.as_str()),
                             "runtimeDetail":status.and_then(|item| item.detail.as_deref()),
+                            "process":status.and_then(|item| item.process.as_deref()),
+                            "keepAlive":status.and_then(|item| item.keep_alive),
                             "managed":true,"pluginManaged":false
                         }));
                     }
@@ -932,6 +937,8 @@ impl ManagementService {
                                 "config":mcp_config_for_display(&entry, false)?,
                                 "runtimeStatus":status.map(|item| item.status.as_str()),
                                 "runtimeDetail":status.and_then(|item| item.detail.as_deref()),
+                                "process":status.and_then(|item| item.process.as_deref()),
+                                "keepAlive":status.and_then(|item| item.keep_alive),
                                 "managed":false,"pluginManaged":false,"readOnly":true
                             }));
                         }
@@ -962,6 +969,7 @@ impl ManagementService {
                             let editable = editable(&name);
                             values.push(json!({
                                 "name":name,"runtimeStatus":status.status,"runtimeDetail":status.detail,
+                                "process":status.process,"keepAlive":status.keep_alive,
                                 "managed":editable,"pluginManaged":!editable,"readOnly":!editable
                             }));
                         }
@@ -1052,6 +1060,50 @@ impl ManagementService {
                 Ok(
                     json!({"action":"auth","resource":"mcp","name":name,"authenticated":true,"runtimeStatus":live.status}),
                 )
+            }
+            // How local servers run that do not say so themselves: read, or
+            // changed for the person (never for one project).
+            "settings" => {
+                let configured = load_config(&self.paths, &self.workspace, self.trust_project)?
+                    .local_mcp
+                    .unwrap_or_default();
+                let (mut keep_alive, mut idle) =
+                    (configured.keep_alive, configured.idle_timeout_secs);
+                apply_local_settings(input, &mut keep_alive, &mut idle)?;
+                let target = mcp_config_target(&self.paths, &self.workspace, false);
+                let mut fields = Vec::new();
+                if input.get("keepAlive").is_some() {
+                    fields.push(("keep_alive", keep_alive.map(Value::from)));
+                }
+                if input.get("idleTimeoutSecs").is_some() {
+                    fields.push(("idle_timeout_secs", idle.map(Value::from)));
+                }
+                let changed = !fields.is_empty();
+                if changed {
+                    write_section_fields(
+                        &target,
+                        &SaveScope::of(false, &self.workspace),
+                        "local_mcp",
+                        fields,
+                    )?;
+                }
+                let settings = crate::LocalMcpSection {
+                    keep_alive,
+                    idle_timeout_secs: idle,
+                }
+                .settings();
+                let mut result = json!({
+                    "action": "settings", "resource": "mcp",
+                    "keepAlive": settings.keep_alive,
+                    "idleTimeoutSecs": settings.idle_timeout.as_secs(),
+                    "file": target,
+                });
+                if changed {
+                    result["runtimeStatus"] = json!("reload_queued");
+                    result["restartRequired"] = json!(false);
+                    result["usableFrom"] = json!("after_active_work_is_idle");
+                }
+                Ok(result)
             }
             _ => bail!("unsupported mcp_manage action '{action}'"),
         }
@@ -1153,7 +1205,8 @@ impl ManagementService {
     }
 
     fn desktop_memory(&self, input: &Value) -> Result<Value> {
-        let root = self.memory_root();
+        let scope = MemoryScope::of(input)?;
+        let root = self.memory_root(scope);
         let action = required_string(input, "action")?;
         let settings_path = root.join("settings.json");
         let revision = |path: &Path| -> Result<String> {
@@ -1186,8 +1239,9 @@ impl ManagementService {
                 let read = super::memory_settings::read(&root);
                 Ok(
                     json!({"config": read.settings, "settingsUnreadable": read.unreadable,
-                    "directory": root, "revision": revision(&settings_path)?,
-                    "memories": self.memory_entries(&json!({}))?}),
+                    "scope": scope.name(), "directory": root,
+                    "revision": revision(&settings_path)?,
+                    "memories": self.memory_entries(scope)?}),
                 )
             }
             "read" | "create" | "save" | "delete" => {
@@ -1218,8 +1272,9 @@ impl ManagementService {
     }
 
     fn memory_unlocked(&self, action: &str, input: &Value) -> Result<Value> {
-        let root = self.memory_root();
-        let result = match action {
+        let scope = MemoryScope::of(input)?;
+        let root = self.memory_root(scope);
+        let mut result = match action {
             "save" => {
                 let name = required_string(input, "name")?;
                 validate_memory_name(name)?;
@@ -1228,7 +1283,7 @@ impl ManagementService {
                 if content.len() > 40 * 1024 {
                     bail!("memory content exceeds the 40 KiB limit");
                 }
-                let kind = optional_string(input, "type").unwrap_or("project");
+                let kind = optional_string(input, "type").unwrap_or(scope.name());
                 if !matches!(kind, "user" | "feedback" | "project" | "reference") {
                     bail!("memory type must be user, feedback, project, or reference");
                 }
@@ -1271,7 +1326,7 @@ impl ManagementService {
                 memory_detail(&root.join(format!("{name}.md")))?
             }
             "list" => Value::Array(
-                self.memory_entries(input)?
+                self.memory_entries(scope)?
                     .into_iter()
                     .take(limit(input))
                     .collect(),
@@ -1291,6 +1346,13 @@ impl ManagementService {
             }
             _ => bail!("unsupported memory action '{action}'"),
         };
+        // Whose memory each result is, so one can be passed back as it came.
+        for entry in match &mut result {
+            Value::Array(entries) => entries.as_mut_slice(),
+            entry => std::slice::from_mut(entry),
+        } {
+            entry["scope"] = json!(scope.name());
+        }
         Ok(result)
     }
 
@@ -1407,6 +1469,7 @@ impl ManagementService {
                     model: None,
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await
@@ -1631,6 +1694,7 @@ impl ManagementService {
                     model: model.clone(),
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await
@@ -1737,26 +1801,47 @@ impl ManagementService {
         )
     }
 
-    pub(super) fn memory_root(&self) -> PathBuf {
-        memory_root_for(&self.paths, &self.workspace)
+    pub(super) fn memory_root(&self, scope: MemoryScope) -> PathBuf {
+        match scope {
+            MemoryScope::Project => memory_root_for(&self.paths, &self.workspace),
+            MemoryScope::User => user_memory_root(&self.paths),
+        }
     }
 
-    fn memory_entries(&self, _input: &Value) -> Result<Vec<Value>> {
+    fn memory_entries(&self, scope: MemoryScope) -> Result<Vec<Value>> {
         let mut entries = Vec::new();
-        for path in markdown_files(&self.memory_root()) {
-            entries.push(memory_summary(&path)?);
+        for path in markdown_files(&self.memory_root(scope)) {
+            let mut entry = memory_summary(&path)?;
+            entry["scope"] = json!(scope.name());
+            entries.push(entry);
         }
         Ok(entries)
     }
 
-    pub(super) fn memory_index(&self) -> Result<String> {
-        let settings = super::memory_settings::load(&self.memory_root());
+    /// The indexes turns are told of. One scope's files cannot be read: the
+    /// other's index is still there, and the person's own memory, which every
+    /// project shares, never keeps a project from starting.
+    pub(super) fn memory_index(&self) -> haarness_core::MemoryIndexes {
+        let index = |scope: MemoryScope| {
+            self.scope_index(scope).unwrap_or_else(|error| {
+                tracing::warn!(scope = scope.name(), %error, "the memory index could not be read");
+                String::new()
+            })
+        };
+        haarness_core::MemoryIndexes {
+            project: index(MemoryScope::Project),
+            user: index(MemoryScope::User),
+        }
+    }
+
+    fn scope_index(&self, scope: MemoryScope) -> Result<String> {
+        let settings = super::memory_settings::load(&self.memory_root(scope));
         if !settings.enabled {
             return Ok(String::new());
         }
         let mut index = String::new();
         for entry in self
-            .memory_entries(&json!({}))?
+            .memory_entries(scope)?
             .into_iter()
             .take(settings.index_limit)
         {
@@ -1941,15 +2026,60 @@ fn same_command(
     })
 }
 
+/// Whose durable memory: the open project's, or the person's own, which every
+/// project on this computer shares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MemoryScope {
+    Project,
+    User,
+}
+
+impl MemoryScope {
+    pub(super) const ALL: [Self; 2] = [Self::Project, Self::User];
+
+    /// The scope a request names; the project's when it names none.
+    fn of(input: &Value) -> Result<Self> {
+        match input.get("scope").and_then(Value::as_str) {
+            None | Some("" | "project") => Ok(Self::Project),
+            Some("user") => Ok(Self::User),
+            Some(other) => bail!("memory scope must be project or user, got '{other}'"),
+        }
+    }
+
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::User => "user",
+        }
+    }
+
+    /// Its name at the start of a line.
+    pub(super) const fn title(self) -> &'static str {
+        match self {
+            Self::Project => "Project",
+            Self::User => "User",
+        }
+    }
+}
+
 pub(super) fn memory_root_for(paths: &Paths, workspace: &Path) -> PathBuf {
     let canonical = dunce::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let digest = Sha256::digest(canonical.to_string_lossy().as_bytes());
+    memory_directory(paths).join(format!("{digest:x}"))
+}
+
+/// The person's own memory. No project's folder there is named so: those are
+/// named by a digest.
+pub(super) fn user_memory_root(paths: &Paths) -> PathBuf {
+    memory_directory(paths).join("user")
+}
+
+fn memory_directory(paths: &Paths) -> PathBuf {
     // Layout migration intentionally aliases the application data directory.
     // Resolve that trusted root, while still rejecting links below it.
     dunce::canonicalize(&paths.data)
         .unwrap_or_else(|_| paths.data.clone())
         .join("memory")
-        .join(format!("{digest:x}"))
 }
 
 #[async_trait]
@@ -1967,11 +2097,19 @@ impl ManagementRegistry for ManagementService {
         mut arguments: Value,
         thread: ThreadId,
     ) -> CoreResult<Value> {
-        if resource == "agent_switch" {
-            arguments["__agentSwitch"] = self
-                .switch_details(&arguments, thread)
-                .await
-                .map_err(|error| CoreError::Tool(error.to_string()))?;
+        let details = match resource {
+            "agent_switch" => Some((
+                "__agentSwitch",
+                self.switch_details(&arguments, thread).await,
+            )),
+            "session_create" => Some((
+                session_create::PREPARED,
+                self.new_session_details(&arguments, thread).await,
+            )),
+            _ => None,
+        };
+        if let Some((key, details)) = details {
+            arguments[key] = details.map_err(|error| CoreError::Tool(error.to_string()))?;
         }
         Ok(arguments)
     }
@@ -2021,10 +2159,23 @@ impl ManagementRegistry for ManagementService {
         if context.cancel.is_cancelled() {
             return Err(CoreError::Cancelled);
         }
-        if resource.starts_with("memory_")
-            && !super::memory_settings::load(&self.memory_root()).enabled
-        {
-            return Err(CoreError::Tool("Project memory is disabled".into()));
+        if resource.starts_with("memory_") {
+            let scope = MemoryScope::of(&arguments)
+                .map_err(|error| CoreError::Invalid(error.to_string()))?;
+            if !super::memory_settings::load(&self.memory_root(scope)).enabled {
+                return Err(CoreError::Tool(format!(
+                    "{} memory is disabled",
+                    scope.title()
+                )));
+            }
+        }
+        if resource == "history_read" {
+            let runtime = self
+                .runtime()
+                .map_err(|error| CoreError::Tool(error.to_string()))?;
+            return history::read(&runtime, &arguments, &context)
+                .await
+                .map_err(|error| CoreError::Tool(error.to_string()));
         }
         let mut result = match resource {
             "marketplace" => {
@@ -2049,6 +2200,11 @@ impl ManagementRegistry for ManagementService {
             "session_rename" => self.session_rename(&arguments, &context).await,
             "session_message" => self.session_message(&arguments, &context).await,
             "session_wait" => self.session_wait(&arguments, &context).await,
+            "session_create" => self.session_create(&arguments, &context).await,
+            "history_search" => match self.runtime() {
+                Ok(runtime) => history::search(&runtime, &arguments, &context).await,
+                Err(error) => Err(error),
+            },
             "agent_switch" => self.agent_switch(&arguments, &context).await,
             "cloud_agent_manage" | "cloud_workspace" | "cloud_chat" | "cloud_schedule" => {
                 let client =
@@ -2082,7 +2238,8 @@ impl ManagementRegistry for ManagementService {
             "skill" | "agent" | "plugin" | "command" | "memory_save" | "memory_delete"
         ) && !matches!(action, "get" | "list" | "read" | "search"))
             || resource == "mcp"
-                && matches!(action, "add" | "edit" | "remove" | "enable" | "disable");
+                && (matches!(action, "add" | "edit" | "remove" | "enable" | "disable")
+                    || action == "settings" && changes_local_settings(&arguments));
         if assets_changed {
             let runtime = self
                 .runtime()
@@ -2831,7 +2988,48 @@ fn apply_mcp_start_settings(entry: &mut McpConfigureRequest, input: &Value) -> R
             }
         }
     }
+    apply_local_settings(input, &mut entry.keep_alive, &mut entry.idle_timeout_secs)?;
+    if input.get("keepAlive").is_some() {
+        // The same choice under its other name, which this one replaces.
+        entry.lazy = None;
+    }
     Ok(())
+}
+
+/// `keepAlive` and `idleTimeoutSecs` of `input` onto a server's settings, or
+/// onto the general ones: a key that is not there leaves its setting as it
+/// was, and a null takes it away. An idle time of 0 is one: never.
+fn apply_local_settings(
+    input: &Value,
+    keep_alive: &mut Option<bool>,
+    idle_timeout_secs: &mut Option<u64>,
+) -> Result<()> {
+    match input.get("keepAlive") {
+        None => {}
+        Some(Value::Null) => *keep_alive = None,
+        Some(value) => {
+            *keep_alive = Some(value.as_bool().context("keepAlive must be true or false")?);
+        }
+    }
+    match input.get("idleTimeoutSecs") {
+        None => {}
+        Some(Value::Null) => *idle_timeout_secs = None,
+        Some(value) => {
+            *idle_timeout_secs = Some(
+                value
+                    .as_u64()
+                    .context("idleTimeoutSecs must be a whole number of seconds")?,
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Whether an `mcp` `settings` request changes any, rather than reading them.
+fn changes_local_settings(input: &Value) -> bool {
+    ["keepAlive", "idleTimeoutSecs"]
+        .iter()
+        .any(|key| input.get(*key).is_some())
 }
 
 fn apply_mcp_edit(entry: &mut McpConfigureRequest, input: &Value) -> Result<()> {
@@ -3255,7 +3453,9 @@ mod tests {
             )
             .unwrap();
         let read = request(json!({"action":"read","name":"architecture"})).unwrap();
-        let target = service.memory_root().join("architecture.md");
+        let target = service
+            .memory_root(MemoryScope::Project)
+            .join("architecture.md");
         fs::write(
             &target,
             fs::read_to_string(&target)
@@ -3298,22 +3498,26 @@ mod tests {
                     .len(),
                 2
             );
-            std::os::unix::fs::symlink(&target, service.memory_root().join("linked.md")).unwrap();
+            std::os::unix::fs::symlink(
+                &target,
+                service.memory_root(MemoryScope::Project).join("linked.md"),
+            )
+            .unwrap();
             assert!(
                 service
                     .desktop_memory(&json!({"action":"read","name":"linked"}))
                     .is_err()
             );
-            fs::remove_file(service.memory_root().join("linked.md")).unwrap();
+            fs::remove_file(service.memory_root(MemoryScope::Project).join("linked.md")).unwrap();
         }
 
         assert!(request(json!({"action":"configure","revision":status["revision"],"config":{"enabled":true,"indexLimit":0}})).is_err());
         let status=request(json!({"action":"configure","revision":status["revision"],"config":{"enabled":true,"indexLimit":1}})).unwrap();
-        assert!(!service.memory_index().unwrap().contains("Second summary"));
+        assert!(!service.memory_index().project.contains("Second summary"));
         let config = json!({"action":"configure","revision":status["revision"],"config":{"enabled":false,"indexLimit":1}});
         request(config.clone()).unwrap();
         assert!(request(config).is_err());
-        assert!(service.memory_index().unwrap().is_empty());
+        assert!(service.memory_index().is_empty());
         assert_eq!(
             request(json!({"action":"status"})).unwrap()["memories"]
                 .as_array()
@@ -3322,11 +3526,27 @@ mod tests {
             2
         );
         let mut runtime = haarness_core::RuntimeConfig::default();
-        super::super::memory_settings::load(&service.memory_root()).apply(&mut runtime);
+        // The tools stay while the person's own memory is on.
+        let settings = |scope| super::super::memory_settings::load(&service.memory_root(scope));
+        let user = settings(MemoryScope::User);
+        super::super::memory_settings::apply(&settings(MemoryScope::Project), &user, &mut runtime);
+        assert_eq!(runtime.tool_availability.get("memory_save"), None);
+        let status = request(json!({"action":"status","scope":"user"})).unwrap();
+        request(json!({"action":"configure","scope":"user","revision":status["revision"],"config":{"enabled":false,"indexLimit":200}})).unwrap();
+        super::super::memory_settings::apply(
+            &settings(MemoryScope::Project),
+            &settings(MemoryScope::User),
+            &mut runtime,
+        );
         assert_eq!(runtime.tool_availability.get("memory_save"), Some(&false));
         let other = root.join("other");
         fs::create_dir_all(&other).unwrap();
-        assert!(make(other).memory_entries(&json!({})).unwrap().is_empty());
+        assert!(
+            make(other)
+                .memory_entries(MemoryScope::Project)
+                .unwrap()
+                .is_empty()
+        );
         assert!(
             request(
                 json!({"action":"create","name":"../escape","description":"No","content":"No"})
@@ -3337,6 +3557,93 @@ mod tests {
         request(json!({"action":"delete","name":"architecture","revision":read["revision"]}))
             .unwrap();
         assert!(!target.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// What a person keeps for themselves is there in every project; what one
+    /// project keeps is not, even under the same name.
+    #[test]
+    fn user_memory_is_shared_by_projects_and_kept_apart_from_theirs() {
+        let root =
+            std::env::temp_dir().join(format!("haarness-memory-scope-{}", uuid::Uuid::now_v7()));
+        let paths = Paths::new(Some(&root.join("home"))).unwrap();
+        let open = |name: &str| {
+            let workspace = root.join(name);
+            fs::create_dir_all(&workspace).unwrap();
+            ManagementService::new(
+                paths.clone(),
+                workspace,
+                true,
+                Arc::new(FilesystemSkillRegistry::new(vec![])),
+                Arc::new(NativeMcpRegistry::default()),
+            )
+        };
+        let (first, second) = (open("first"), open("second"));
+        let saved = first
+            .memory(
+                "save",
+                &json!({"scope":"user","name":"tone","description":"Answers","content":"Be brief."}),
+            )
+            .unwrap();
+        assert_eq!(saved["scope"], "user");
+        assert_eq!(
+            Path::new(saved["path"].as_str().unwrap()),
+            user_memory_root(&paths).join("tone.md")
+        );
+        first
+            .memory(
+                "save",
+                &json!({"name":"tone","description":"Commits","content":"Use tabs."}),
+            )
+            .unwrap();
+        // Named in its own scope, and in no other: project is the default.
+        let read = |service: &ManagementService, input: Value| service.memory("read", &input);
+        let shared = read(&second, json!({"name":"tone","scope":"user"})).unwrap();
+        assert_eq!(
+            (&shared["content"], &shared["type"]),
+            (&json!("Be brief."), &json!("user"))
+        );
+        assert!(read(&second, json!({"name":"tone"})).is_err());
+        let own = read(&first, json!({"name":"tone"})).unwrap();
+        assert_eq!(
+            (&own["content"], &own["scope"]),
+            (&json!("Use tabs."), &json!("project"))
+        );
+        for (input, found) in [
+            (json!({"query":"brief"}), 0),
+            (json!({"query":"brief","scope":"user"}), 1),
+        ] {
+            let matches = first.memory("search", &input).unwrap();
+            assert_eq!(matches.as_array().unwrap().len(), found, "{input}");
+        }
+        assert!(
+            first
+                .memory("list", &json!({"scope":"team"}))
+                .unwrap_err()
+                .to_string()
+                .contains("project or user")
+        );
+        // Both are told, apart.
+        let told = first.memory_index();
+        assert_eq!(told.project, "- tone [project]: Commits\n");
+        assert_eq!(told.user, "- tone [user]: Answers\n");
+        assert_eq!(second.memory_index().project, "");
+        assert_eq!(second.memory_index().user, told.user);
+        // Turning one off leaves the other on.
+        let status = first
+            .desktop_memory(&json!({"action":"status","scope":"user"}))
+            .unwrap();
+        assert_eq!(status["memories"][0]["name"], "tone");
+        first
+            .desktop_memory(&json!({"action":"configure","scope":"user","revision":status["revision"],"config":{"enabled":false,"indexLimit":200}}))
+            .unwrap();
+        let told = second.memory_index();
+        assert!(told.is_empty(), "{told:?}");
+        assert_eq!(first.memory_index().project, "- tone [project]: Commits\n");
+        first
+            .memory("delete", &json!({"name":"tone","scope":"user"}))
+            .unwrap();
+        assert!(read(&first, json!({"name":"tone"})).is_ok());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -4512,6 +4819,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn local_servers_rest_or_stay_as_the_person_sets_it_and_each_as_it_says() {
+        let (root, workspace, paths, service) = isolated_service("mcp-rest");
+        let file = workspace.join("haarness.json");
+        fs::write(&file, r#"{"mcp": {"files": {"command": "files-mcp"}}}"#).unwrap();
+        let shown = service.mcp(&json!({"action": "settings"})).await.unwrap();
+        assert_eq!(
+            (&shown["keepAlive"], &shown["idleTimeoutSecs"]),
+            (&json!(false), &json!(300))
+        );
+        assert!(shown.get("runtimeStatus").is_none(), "only read: {shown}");
+
+        let changed = service
+            .mcp(&json!({"action": "settings", "keepAlive": true, "idleTimeoutSecs": 90}))
+            .await
+            .unwrap();
+        assert_eq!(changed["runtimeStatus"], "reload_queued");
+        // For the person, never for the project the change was made in.
+        let read = load_config(&paths, &workspace, false).unwrap().local_mcp;
+        assert_eq!(
+            read,
+            Some(crate::LocalMcpSection {
+                keep_alive: Some(true),
+                idle_timeout_secs: Some(90),
+            })
+        );
+        assert!(!fs::read_to_string(&file).unwrap().contains("local_mcp"));
+
+        // One setting changed leaves the other.
+        let changed = service
+            .mcp(&json!({"action": "settings", "keepAlive": false}))
+            .await
+            .unwrap();
+        assert_eq!(
+            (&changed["keepAlive"], &changed["idleTimeoutSecs"]),
+            (&json!(false), &json!(90))
+        );
+        for wrong in [
+            json!({"action": "settings", "keepAlive": "yes"}),
+            json!({"action": "settings", "idleTimeoutSecs": -1}),
+        ] {
+            assert!(service.mcp(&wrong).await.is_err(), "{wrong}");
+        }
+
+        service
+            .mcp(&json!({"action": "edit", "name": "files", "keepAlive": true}))
+            .await
+            .unwrap();
+        assert_eq!(
+            read_mcp_entry(&file, "files").unwrap().keep_alive,
+            Some(true)
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn interactive_apps_turn_off_as_a_setting_and_back_on_as_none() {
         let (root, workspace, _, service) = isolated_service("mcp-apps-switch");
         let file = workspace.join("haarness.json");
@@ -4948,7 +5310,7 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
-    struct ClaudeCatalog;
+    pub(super) struct ClaudeCatalog;
     #[async_trait]
     impl haarness_core::ModelProvider for ClaudeCatalog {
         fn id(&self) -> &str {

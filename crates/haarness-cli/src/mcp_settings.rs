@@ -9,7 +9,7 @@ use anyhow::Result;
 use haarness_protocol::McpConfigureRequest;
 use serde_json::Value;
 
-use crate::jsonconfig::{McpWait, opencode_mcp};
+use crate::jsonconfig::{MCP_IDLE_TIMEOUT, MCP_KEEP_ALIVE, McpWait, opencode_mcp};
 
 /// One MCP server's settings as command options.
 #[derive(Debug, Default, Clone, clap::Args)]
@@ -65,6 +65,14 @@ pub(super) struct McpSettings {
     /// --startup-timeout-ms is not set. 0 goes back to the usual one.
     #[arg(long, value_name = "MS")]
     pub timeout_ms: Option<u64>,
+    /// Whether a local server starts with Pengby and stays running. `false`
+    /// starts it on first use and stops it once it goes unused.
+    #[arg(long, value_name = "true|false", num_args = 0..=1, default_missing_value = "true")]
+    pub keep_alive: Option<bool>,
+    /// How many seconds a local server may go unused before it is stopped.
+    /// 0 never stops it.
+    #[arg(long, value_name = "SECONDS")]
+    pub idle_timeout_secs: Option<u64>,
 }
 
 /// What `pengby mcp edit` can take away, besides the settings an empty value
@@ -84,7 +92,11 @@ pub(super) struct McpRemovals {
 
 impl McpSettings {
     fn has_local(&self) -> bool {
-        !self.args.is_empty() || !self.env.is_empty()
+        !self.args.is_empty() || !self.env.is_empty() || self.has_lifetime()
+    }
+
+    fn has_lifetime(&self) -> bool {
+        self.keep_alive.is_some() || self.idle_timeout_secs.is_some()
     }
 
     fn has_remote(&self) -> bool {
@@ -197,7 +209,7 @@ impl McpSettings {
         if remote {
             anyhow::ensure!(
                 !self.has_local(),
-                "--arg and --env are only valid with --command"
+                "--arg, --env, --keep-alive and --idle-timeout-secs are only valid with --command"
             );
         } else {
             anyhow::ensure!(
@@ -251,6 +263,12 @@ impl McpSettings {
                 *setting = given;
             }
         }
+        if self.keep_alive.is_some() {
+            entry.keep_alive = self.keep_alive;
+        }
+        if self.idle_timeout_secs.is_some() {
+            entry.idle_timeout_secs = self.idle_timeout_secs;
+        }
         Ok(entry.normalized())
     }
 }
@@ -275,6 +293,9 @@ pub(super) fn blank(remote: bool) -> McpConfigureRequest {
         enabled: true,
         apps: None,
         owner: None,
+        keep_alive: None,
+        lazy: None,
+        idle_timeout_secs: None,
     }
 }
 
@@ -330,6 +351,36 @@ pub(super) fn wait_changes(
     fields
 }
 
+/// The keys to write (`None` removes one) for the settings an edit changed
+/// that say when a local server runs, each under the spelling `raw` has.
+/// `lazy` goes with an edit of `keepAlive`, which would win over it.
+pub(super) fn lifetime_changes(
+    raw: &Value,
+    before: &McpConfigureRequest,
+    after: &McpConfigureRequest,
+) -> Vec<(String, Option<Value>)> {
+    let written = |keys: [&'static str; 2]| {
+        keys.into_iter()
+            .find(|key| raw.get(*key).is_some())
+            .unwrap_or(keys[0])
+            .to_owned()
+    };
+    let mut fields = Vec::new();
+    if before.keep_alive != after.keep_alive {
+        fields.push((written(MCP_KEEP_ALIVE), after.keep_alive.map(Value::Bool)));
+    }
+    if before.lazy != after.lazy {
+        fields.push(("lazy".to_owned(), after.lazy.map(Value::Bool)));
+    }
+    if before.idle_timeout_secs != after.idle_timeout_secs {
+        fields.push((
+            written(MCP_IDLE_TIMEOUT),
+            after.idle_timeout_secs.map(Value::from),
+        ));
+    }
+    fields
+}
+
 /// An edit that makes a program an address or an address a program.
 pub(super) struct KindChange {
     /// The keys to write (`None` removes one) for the change of kind alone.
@@ -369,7 +420,17 @@ pub(super) fn kind_change(
         fields.push(("transport".to_owned(), Some(transport)));
     }
     let gone: &[&str] = if remote {
-        &["command", "args", "env", "environment"]
+        &[
+            "command",
+            "args",
+            "env",
+            "environment",
+            "keepAlive",
+            "keep_alive",
+            "lazy",
+            "idleTimeoutSecs",
+            "idle_timeout_secs",
+        ]
     } else {
         &[
             "url",
@@ -572,6 +633,40 @@ mod tests {
             json!({"url": "https://example.test/mcp", "startupTimeoutMs": 45_000,
                 "enabled": false, "x-note": "keep", "oauth": false})
         );
+    }
+
+    #[test]
+    fn when_a_local_server_runs_is_written_in_the_entrys_own_spelling() {
+        let raw = json!({"command": "server"});
+        assert_eq!(
+            edited(&raw, &["--keep-alive"]).unwrap(),
+            json!({"command": "server", "keepAlive": true})
+        );
+        assert_eq!(
+            edited(
+                &raw,
+                &["--keep-alive", "false", "--idle-timeout-secs", "60"]
+            )
+            .unwrap(),
+            json!({"command": "server", "keepAlive": false, "idleTimeoutSecs": 60})
+        );
+        let snake = json!({"command": "server", "keep_alive": true, "idle_timeout_secs": 5});
+        assert_eq!(
+            edited(
+                &snake,
+                &["--keep-alive", "false", "--idle-timeout-secs", "0"]
+            )
+            .unwrap(),
+            json!({"command": "server", "keep_alive": false, "idle_timeout_secs": 0})
+        );
+        // An edit of something else leaves both as they are.
+        assert_eq!(
+            edited(&snake, &["--env", "A=1"]).unwrap(),
+            json!({"command": "server", "keep_alive": true, "idle_timeout_secs": 5,
+                "env": {"A": "1"}})
+        );
+        let remote = json!({"type": "http", "url": "https://example.test/mcp"});
+        assert!(edited(&remote, &["--keep-alive"]).is_err());
     }
 
     #[test]

@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "目前还没有任何模型。从下方的列表中下载一个。",
   "Download {model}": "下载 {model}",
   "Downloading {model}": "正在下载 {model}",
-  "Delete {model}": "删除 {model}"
+  "Delete {model}": "删除 {model}",
+  "pinned": "已置顶",
+  "ctrl+f pin": "ctrl+f 置顶",
+  "Keep this session above the others": "将此会话保持在其他会话之上",
+  "Sort this session by its last activity again": "重新按最近活动时间排列此会话"
 }

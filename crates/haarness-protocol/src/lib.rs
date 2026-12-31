@@ -10,6 +10,7 @@ mod control_text;
 mod dictation;
 mod elicitation;
 mod engine;
+mod enhance;
 pub mod files;
 mod goal;
 mod home;
@@ -24,6 +25,7 @@ mod shell_commands;
 mod surface;
 pub mod tokens;
 mod tools;
+mod vcs;
 mod workflow;
 mod workspace;
 pub use approval::*;
@@ -35,6 +37,7 @@ pub use control_text::{clean_chat_title, readable_chat_title, without_escapes};
 pub use dictation::*;
 pub use elicitation::*;
 pub use engine::*;
+pub use enhance::*;
 pub use goal::*;
 pub use home::{
     SYSTEM_CONFIG_DIR_ENV, home_dir, system_config_dir, system_config_dir_from,
@@ -51,6 +54,7 @@ pub use runner::*;
 pub use shell_commands::*;
 pub use surface::ClientSurface;
 pub use tools::*;
+pub use vcs::*;
 pub use workflow::*;
 pub use workspace::*;
 
@@ -85,6 +89,13 @@ pub const THREAD_DIRECTORY_CAPABILITY: &str = "thread-directory.v1";
 /// Server capability for `POST /v1/threads/{id}/work/stop`
 /// ([`StopTurnWorkRequest`]), which a scheduled run needs to end its own work.
 pub const TURN_WORK_STOP_CAPABILITY: &str = "turn-work-stop.v1";
+/// Chats can be pinned: `pinned` on [`Thread`] and [`UpdateThreadRequest`],
+/// and `GET /v1/threads` filters by it and can list pinned chats first.
+/// Older servers ignore the field.
+pub const PINNED_CHATS_CAPABILITY: &str = "pinned-chats.v1";
+/// Local MCP servers may rest while unused: `process` on [`McpServerInfo`]
+/// says whether one runs, and `keepAlive` keeps it running.
+pub const MCP_IDLE_CAPABILITY: &str = "mcp.idle.v1";
 /// The most media (images, PDFs, audio, video) one message sends a provider
 /// inline, all its attachments together. Providers refuse a request past it,
 /// and a chat sends its stored attachments with every later request, so the
@@ -212,6 +223,7 @@ pub fn hook_feedback(text: &str) -> &str {
         .trim()
 }
 
+#[allow(clippy::struct_excessive_bools)] // independent facts about one chat
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
@@ -255,6 +267,10 @@ pub struct Thread {
     /// where everything Pengby's own agent does applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<Box<ThreadCapabilities>>,
+    /// Kept at the top of chat lists by the person. Always `false` from
+    /// servers without `pinned-chats.v1`.
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -883,7 +899,7 @@ pub struct CreateThreadRequest {
     pub engine: Option<Box<EngineRef>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateThreadRequest {
     pub title: Option<String>,
@@ -897,6 +913,10 @@ pub struct UpdateThreadRequest {
     /// through `POST /v1/threads/{id}/handoff`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<Box<EngineRef>>,
+    /// Pins or unpins the chat. On its own it leaves `updatedAt` as it is, so
+    /// an unpinned chat returns to its old place in a list by recency.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
@@ -1475,6 +1495,17 @@ pub struct McpServerInfo {
     /// older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turned_off: Option<bool>,
+    /// Whether the process of a connected local server runs: `running`, or
+    /// `idle` when nothing uses the server. An idle server offers all it
+    /// did, and starts again once something is asked of it. Absent for a
+    /// remote server, one that is not connected, and from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
+    /// Whether a local server is kept running while nothing uses it, by its
+    /// own setting or the general one. Absent for a remote server and from
+    /// older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_alive: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1535,6 +1566,24 @@ pub struct McpConfigureRequest {
     /// carry no page and its `ui://` pages are not served. On when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub apps: Option<bool>,
+    /// Keep a local (stdio) server running while nothing uses it, from when
+    /// Pengby starts. Otherwise the first request starts it, and it stops
+    /// once unused for `idleTimeoutSecs`. The general setting when absent.
+    #[serde(default, alias = "keep_alive", skip_serializing_if = "Option::is_none")]
+    pub keep_alive: Option<bool>,
+    /// The same choice the other way around, for configurations that name
+    /// it so: `false` keeps the server running. `keepAlive` wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lazy: Option<bool>,
+    /// How many seconds a local server that is not kept running may go
+    /// unused before it is stopped; `0` never stops it. 300 when absent here
+    /// and in the general setting.
+    #[serde(
+        default,
+        alias = "idle_timeout_secs",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub idle_timeout_secs: Option<u64>,
     /// The process that uses a server configured through the API (an
     /// editor's `pengby acp`). Each configure adds its owner and a
     /// configure with `enabled: false` from it releases it; the server goes
@@ -2070,6 +2119,10 @@ pub enum RefusalReason {
         WorkspaceRefInfo,
         WorkspaceRefsResponse,
         WorkspaceBranchResponse,
+        VcsBranch,
+        VcsBranchesResponse,
+        VcsCheckoutRequest,
+        VcsCheckoutResponse,
         WorkspaceResolveRefRequest,
         WorkspaceResolveRefResponse,
         WorkspaceCreateRequest,
@@ -2088,6 +2141,8 @@ pub enum RefusalReason {
         BtwEvent,
         DictationPolishRequest,
         DictationPolishResponse,
+        PromptEnhanceRequest,
+        PromptEnhanceResponse,
         PtyId,
         PtyStatus,
         PtyInfo,

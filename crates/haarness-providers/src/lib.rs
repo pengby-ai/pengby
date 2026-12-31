@@ -13,6 +13,7 @@ mod compatibility_tests;
 pub mod connect;
 pub mod endpoint;
 mod gemini;
+mod gemini_calls;
 mod haarness_cloud;
 mod key_check;
 mod live_models;

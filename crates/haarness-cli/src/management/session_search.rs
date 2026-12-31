@@ -345,7 +345,7 @@ fn item_match(item: &Item, needle: &str, own: bool) -> Option<Value> {
 
 /// About [`EXCERPT_CHARS`] characters of `text` from [`EXCERPT_LEAD`]
 /// before byte `at`, with `…` where it was cut.
-fn excerpt(text: &str, at: usize) -> String {
+pub(super) fn excerpt(text: &str, at: usize) -> String {
     let start = text[..at]
         .char_indices()
         .rev()
@@ -370,7 +370,7 @@ fn excerpt(text: &str, at: usize) -> String {
 /// none with a space in it (a call's name and arguments are stored apart),
 /// nor a double quote, a backslash or a control character (JSON writes those
 /// in text as escapes). Empty, which narrows nothing, when there is none.
-fn stored_fragment(query: &str) -> &str {
+pub(super) fn stored_fragment(query: &str) -> &str {
     query
         .split(|character: char| {
             character.is_whitespace() || character.is_control() || matches!(character, '"' | '\\')

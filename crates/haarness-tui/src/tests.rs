@@ -118,6 +118,7 @@ fn fixture_thread() -> Thread {
         directory: None,
         engine: None,
         capabilities: None,
+        pinned: false,
     }
 }
 
@@ -14024,6 +14025,8 @@ fn sidebar_renders_on_wide_terminals_and_collapses_on_narrow() {
         apps: None,
         app_tools: None,
         turned_off: None,
+        process: None,
+        keep_alive: None,
     }];
     app.children.insert(
         "call-1".into(),
@@ -16400,6 +16403,97 @@ async fn ctrl_z_goes_to_an_embedded_terminal() {
     assert!(app.terminal.is_some());
 }
 
+/// Three chats, "Newest" the one that is open, and their titles as listed.
+fn three_chats() -> [Thread; 3] {
+    [("Newest", 1), ("Middle", 2), ("Oldest", 3)].map(|(title, hours)| {
+        let mut thread = fixture_thread();
+        thread.id = ThreadId(uuid::Uuid::now_v7());
+        thread.title = title.into();
+        thread.updated_at = chrono::Utc::now() - chrono::Duration::hours(hours);
+        thread
+    })
+}
+
+fn listed(app: &App) -> Vec<&str> {
+    app.filtered_threads()
+        .iter()
+        .map(|thread| thread.title.as_str())
+        .collect()
+}
+
+#[tokio::test]
+async fn ctrl_f_pins_the_session_under_the_cursor_and_the_cursor_follows_it() {
+    let chats = three_chats();
+    let client = pinning_server(chats.to_vec(), true).await;
+    let mut app = App::new(chats[0].clone(), chats.to_vec(), vec![], vec![], vec![]);
+    app.open_overlay(crate::state::Overlay::Threads);
+    app.selection = 2;
+    let key = KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL);
+    crate::input::handle_key(&mut app, key, &client)
+        .await
+        .unwrap();
+
+    assert_eq!(listed(&app), ["Oldest", "Newest", "Middle"]);
+    assert_eq!(app.selection, 0, "the cursor stays on the chat");
+    assert_eq!(app.notice, "Session pinned");
+    let list = frame_text(&app, (140, 30));
+    assert!(list.contains("▴ Oldest"), "{list}");
+    assert!(list.contains("pinned · "), "{list}");
+    assert!(list.contains("ctrl+f pin"), "{list}");
+    assert!(!list.contains("▴ Newest"), "{list}");
+
+    // A chat that waits for the person still leads, pinned ones after it.
+    let approval = crate::state::Waiting::Approval;
+    app.hydrate_waiting(approval, [("one".to_owned(), chats[1].id, None)]);
+    assert_eq!(listed(&app), ["Middle", "Oldest", "Newest"]);
+    app.hydrate_waiting(approval, []);
+
+    crate::input::handle_key(&mut app, key, &client)
+        .await
+        .unwrap();
+    assert_eq!(listed(&app), ["Newest", "Middle", "Oldest"]);
+    assert_eq!(
+        (app.selection, app.notice.as_str()),
+        (2, "Session unpinned")
+    );
+    assert!(!frame_text(&app, (140, 30)).contains('▴'));
+}
+
+#[tokio::test]
+async fn a_sessions_actions_pin_it_too_and_an_older_server_is_not_believed() {
+    let chats = three_chats();
+    let client = pinning_server(chats.to_vec(), true).await;
+    let mut app = App::new(chats[0].clone(), chats.to_vec(), vec![], vec![], vec![]);
+    app.open_overlay(crate::state::Overlay::Threads);
+    app.selection = 1;
+    app.open_selected_session_actions();
+    let crate::state::Overlay::Options { entries, .. } = &app.overlay else {
+        panic!("the actions are open");
+    };
+    app.selection = entries
+        .iter()
+        .position(|entry| entry.label == "Pin")
+        .unwrap();
+    let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+    crate::input::handle_key(&mut app, enter, &client)
+        .await
+        .unwrap();
+    // Back in the list, on the chat, so the change can be seen.
+    assert!(matches!(app.overlay, crate::state::Overlay::Threads));
+    assert_eq!(listed(&app), ["Middle", "Newest", "Oldest"]);
+    assert_eq!(app.selection, 0);
+
+    let client = pinning_server(chats.to_vec(), false).await;
+    let mut app = App::new(chats[0].clone(), chats.to_vec(), vec![], vec![], vec![]);
+    app.open_overlay(crate::state::Overlay::Threads);
+    let key = KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL);
+    crate::input::handle_key(&mut app, key, &client)
+        .await
+        .unwrap();
+    assert!(app.notice.contains("cannot pin"), "{}", app.notice);
+    assert_eq!(listed(&app), ["Newest", "Middle", "Oldest"]);
+}
+
 /// Whether Ctrl+Z, pressed now, suspends the TUI.
 async fn suspends(app: &mut App, client: &crate::api::ApiClient) -> bool {
     let key = KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL);
@@ -18182,6 +18276,7 @@ async fn session_catalog_is_recent_first_truthful_and_exposes_safe_actions() {
         vec![
             "Resume",
             "Fork and resume",
+            "Pin",
             "Rename",
             "Archive",
             "Copy session ID"
@@ -18505,19 +18600,15 @@ fn a_title_with_escape_sequences_draws_as_its_words() {
     }
 }
 
-/// A server that answers each `PATCH /v1/threads/{id}` with that chat
-/// renamed as asked, and records which chat each rename went to.
-async fn renaming_server(
+/// A server that answers each `PATCH /v1/threads/{id}` with what `change`
+/// makes of that chat and the request.
+async fn changing_server(
     threads: Vec<Thread>,
-) -> (
-    crate::api::ApiClient,
-    std::sync::Arc<std::sync::Mutex<Vec<(ThreadId, String)>>>,
-) {
+    mut change: impl FnMut(&mut Thread, &serde_json::Value) + Send + 'static,
+) -> crate::api::ApiClient {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let renames = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let log = renames.clone();
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
             let mut request = Vec::new();
@@ -18551,17 +18642,9 @@ async fn renaming_server(
                 .map_or_else(
                     || "[]".to_owned(),
                     |thread| {
-                        let title =
-                            serde_json::from_str::<serde_json::Value>(body).unwrap()["title"]
-                                .as_str()
-                                .unwrap()
-                                .to_owned();
-                        log.lock().unwrap().push((thread.id, title.clone()));
-                        serde_json::to_string(&Thread {
-                            title,
-                            ..thread.clone()
-                        })
-                        .unwrap()
+                        let mut thread = thread.clone();
+                        change(&mut thread, &serde_json::from_str(body).unwrap());
+                        serde_json::to_string(&thread).unwrap()
                     },
                 );
             let reply = format!(
@@ -18571,8 +18654,41 @@ async fn renaming_server(
             let _ = socket.write_all(reply.as_bytes()).await;
         }
     });
-    let client = crate::api::ApiClient::new(&format!("http://{address}"), "test-token").unwrap();
+    crate::api::ApiClient::new(&format!("http://{address}"), "test-token").unwrap()
+}
+
+/// A server that renames chats as asked, and records which chat each rename
+/// went to.
+async fn renaming_server(
+    threads: Vec<Thread>,
+) -> (
+    crate::api::ApiClient,
+    std::sync::Arc<std::sync::Mutex<Vec<(ThreadId, String)>>>,
+) {
+    let renames = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = renames.clone();
+    let client = changing_server(threads, move |thread, change| {
+        change["title"]
+            .as_str()
+            .unwrap()
+            .clone_into(&mut thread.title);
+        log.lock().unwrap().push((thread.id, thread.title.clone()));
+    })
+    .await;
     (client, renames)
+}
+
+/// A server that pins chats as asked, or one from before pins, which ignores
+/// the field.
+async fn pinning_server(threads: Vec<Thread>, knows_pins: bool) -> crate::api::ApiClient {
+    changing_server(threads, move |thread, change| {
+        let pinned = change["pinned"].as_bool().unwrap();
+        assert!(change["title"].is_null() && change["archived"].is_null());
+        if knows_pins {
+            thread.pinned = pinned;
+        }
+    })
+    .await
 }
 
 #[tokio::test]

@@ -307,6 +307,7 @@ async fn slow_title_never_delays_turns_or_overwrites_manual_renames() {
                 model: None,
                 ultracode: None,
                 engine: None,
+                pinned: None,
             },
         )
         .await
@@ -335,6 +336,7 @@ async fn renames_are_trimmed_and_a_blank_title_is_refused() {
         model: None,
         ultracode: None,
         engine: None,
+        pinned: None,
     };
     let renamed = runtime
         .update_thread(thread.id, rename("  Release notes \n"))

@@ -257,7 +257,10 @@ def specification():
         "WorkflowRunsQuery": obj({"threadId": S, "tree": S, "limit": N}),
         "WorkflowRunQuery": obj({"afterSequence": N}),
         "WorkflowWaitQuery": obj({"timeoutMs": N}),
-        "ThreadQuery": obj({"archived": B}),
+        "ThreadQuery": obj(
+            {"archived": B, "pinned": B, "sort": {"enum": ["recent", "pinned"]}}
+        ),
+        "VcsBranchesQuery": obj({"fetch": B}),
         "SessionArchiveQuery": obj({"sanitize": B}),
         "ItemsQuery": obj({"after": N}),
         "DiffReviewQuery": obj({"summary": B, "path": S}),

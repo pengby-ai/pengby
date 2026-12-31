@@ -798,6 +798,7 @@ mod tests {
             directory: None,
             engine: None,
             capabilities: None,
+            pinned: false,
         };
         App::new(thread.clone(), vec![thread], vec![], vec![], vec![])
     }

@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "ยังไม่มีโมเดล ดาวน์โหลดได้จากรายการด้านล่าง",
   "Download {model}": "ดาวน์โหลด {model}",
   "Downloading {model}": "กำลังดาวน์โหลด {model}",
-  "Delete {model}": "ลบ {model}"
+  "Delete {model}": "ลบ {model}",
+  "pinned": "ปักหมุดแล้ว",
+  "ctrl+f pin": "ctrl+f ปักหมุด",
+  "Keep this session above the others": "ให้เซสชันนี้อยู่เหนือเซสชันอื่น",
+  "Sort this session by its last activity again": "เรียงเซสชันนี้ตามกิจกรรมล่าสุดอีกครั้ง"
 }

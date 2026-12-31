@@ -161,6 +161,10 @@ fn classify(name: &str) -> Classification {
         ("cloud", "Cloud agents", false)
     } else if name.starts_with("session_") {
         ("sessions", "Sessions", false)
+    } else if matches!(name, "history_search" | "history_read") {
+        // Of use once a compaction has taken something out of sight, which
+        // most chats never come to.
+        ("history", "Chat history", false)
     } else if matches!(name, "workflow" | "schedule") {
         ("automation", "Automation", false)
     } else if name == "webfetch" || name.starts_with("web_") {

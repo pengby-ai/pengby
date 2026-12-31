@@ -3497,12 +3497,14 @@ impl App {
                     || thread.id.to_string().contains(&query)
             })
             .collect();
-        // Chats that wait for a person lead; each part stays newest first.
+        // Chats that wait for a person lead, then the pinned ones; each part
+        // stays newest first.
         let waiting = self.waiting_chats();
         threads.sort_by(|left, right| {
             waiting
                 .contains_key(&right.id)
                 .cmp(&waiting.contains_key(&left.id))
+                .then_with(|| right.pinned.cmp(&left.pinned))
                 .then_with(|| right.updated_at.cmp(&left.updated_at))
         });
         threads
@@ -3631,6 +3633,9 @@ impl App {
         } else if in_background && waiting.is_none() {
             detail.push(language.text("running in background").to_owned());
         }
+        if thread.pinned {
+            detail.push(language.text("pinned").to_owned());
+        }
         if thread.archived {
             detail.push(language.text("archived").to_owned());
         }
@@ -3687,6 +3692,19 @@ impl App {
                 label: text("Fork and resume"),
                 description: text("Create a new session from this history"),
                 value: format!("fork:{id}"),
+            },
+            OptionEntry {
+                label: if thread.pinned {
+                    text("Unpin")
+                } else {
+                    text("Pin")
+                },
+                description: if thread.pinned {
+                    text("Sort this session by its last activity again")
+                } else {
+                    text("Keep this session above the others")
+                },
+                value: format!("pin:{id}"),
             },
             OptionEntry {
                 label: text("Rename"),

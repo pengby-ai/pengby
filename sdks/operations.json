@@ -1304,6 +1304,18 @@
     }
   },
   {
+    "name": "enhance_prompt",
+    "method": "POST",
+    "path": "/v1/prompt/enhance",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/PromptEnhanceResponse"
+    },
+    "body": {
+      "$ref": "#/components/schemas/PromptEnhanceRequest"
+    }
+  },
+  {
     "name": "import_session_archive",
     "method": "POST",
     "path": "/v1/session-archives/import",
@@ -1793,6 +1805,30 @@
       "type": "string"
     },
     "textResponse": true
+  },
+  {
+    "name": "vcs_branches",
+    "method": "GET",
+    "path": "/v1/vcs/branches",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/VcsBranchesResponse"
+    },
+    "query": {
+      "$ref": "#/components/schemas/VcsBranchesQuery"
+    }
+  },
+  {
+    "name": "vcs_checkout",
+    "method": "POST",
+    "path": "/v1/vcs/checkout",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/VcsCheckoutResponse"
+    },
+    "body": {
+      "$ref": "#/components/schemas/VcsCheckoutRequest"
+    }
   },
   {
     "name": "list_engines",

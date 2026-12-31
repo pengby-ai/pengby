@@ -5,6 +5,8 @@
 //! atomically. Destructive Git operations additionally require the target
 //! workspace's activity lease to be free.
 
+pub mod branches;
+
 use std::{
     collections::{HashMap, HashSet},
     fmt::Write as _,

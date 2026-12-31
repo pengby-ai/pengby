@@ -2029,6 +2029,11 @@ impl McpWait {
     }
 }
 
+/// The spellings of an MCP entry's `keepAlive` and `idleTimeoutSecs`, the
+/// usual one first.
+pub(super) const MCP_KEEP_ALIVE: [&str; 2] = ["keepAlive", "keep_alive"];
+pub(super) const MCP_IDLE_TIMEOUT: [&str; 2] = ["idleTimeoutSecs", "idle_timeout_secs"];
+
 /// Whether an MCP entry is written the way `opencode.json` writes them.
 pub(super) fn opencode_mcp(entry: &Value) -> bool {
     matches!(
@@ -2076,6 +2081,7 @@ fn mcp_entry_with_root(entry: &Value, plugin_root: Option<&Path>) -> Option<McpC
     let expand = |value: &str| plugin_placeholders(value, plugin_root);
     let [timeout_ms, startup_timeout_ms, execution_timeout_ms] =
         McpWait::ALL.map(|wait| wait.read(entry));
+    let either = |keys: [&str; 2]| keys.into_iter().find_map(|key| entry.get(key));
     if let Some(url) = entry.get("url").and_then(Value::as_str) {
         let kind = entry
             .get("transport")
@@ -2134,6 +2140,9 @@ fn mcp_entry_with_root(entry: &Value, plugin_root: Option<&Path>) -> Option<McpC
             enabled,
             apps: entry.get("apps").and_then(Value::as_bool),
             owner: None,
+            keep_alive: None,
+            lazy: None,
+            idle_timeout_secs: None,
         });
     }
     let command = entry.get("command")?;
@@ -2193,6 +2202,9 @@ fn mcp_entry_with_root(entry: &Value, plugin_root: Option<&Path>) -> Option<McpC
         enabled,
         apps: entry.get("apps").and_then(Value::as_bool),
         owner: None,
+        keep_alive: either(MCP_KEEP_ALIVE).and_then(Value::as_bool),
+        lazy: entry.get("lazy").and_then(Value::as_bool),
+        idle_timeout_secs: either(MCP_IDLE_TIMEOUT).and_then(Value::as_u64),
     })
 }
 
@@ -7869,6 +7881,46 @@ webfetch = "deny"
 
     /// The start and the calls of a server each have a wait of their own,
     /// under every spelling, in the unit of the entry's `timeout`.
+    #[test]
+    fn an_mcp_entry_says_when_its_server_runs() {
+        for (entry, keep_alive, lazy, idle) in [
+            (
+                serde_json::json!({"command": "server", "keepAlive": true, "idleTimeoutSecs": 60}),
+                Some(true),
+                None,
+                Some(60),
+            ),
+            (
+                serde_json::json!({"command": "server", "keep_alive": false, "idle_timeout_secs": 0}),
+                Some(false),
+                None,
+                Some(0),
+            ),
+            (
+                serde_json::json!({"command": "server", "lazy": false}),
+                None,
+                Some(false),
+                None,
+            ),
+            (serde_json::json!({"command": "server"}), None, None, None),
+        ] {
+            let read = mcp_entry(&entry).unwrap();
+            assert_eq!(
+                (read.keep_alive, read.lazy, read.idle_timeout_secs),
+                (keep_alive, lazy, idle),
+                "{entry}"
+            );
+        }
+        let config: crate::FileConfig = toml::from_str(
+            "[local_mcp]\nkeep_alive = true\nidle_timeout_secs = 20\n[mcp.a]\ntransport = \"stdio\"\ncommand = \"server\"\nkeepAlive = false\n",
+        )
+        .unwrap();
+        let settings = config.local_mcp.unwrap().settings();
+        assert!(settings.keep_alive);
+        assert_eq!(settings.idle_timeout, std::time::Duration::from_secs(20));
+        assert_eq!(config.mcp["a"].keep_alive, Some(false));
+    }
+
     #[test]
     fn an_mcp_entry_sets_its_start_and_call_waits_apart() {
         for (entry, startup, execution) in [

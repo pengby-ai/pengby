@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "Du har ikke nogen modeller endnu. Hent en fra oversigten nedenfor.",
   "Download {model}": "Hent {model}",
   "Downloading {model}": "Henter {model}",
-  "Delete {model}": "Slet {model}"
+  "Delete {model}": "Slet {model}",
+  "pinned": "fastgjort",
+  "ctrl+f pin": "ctrl+f fastgør",
+  "Keep this session above the others": "Hold denne session over de andre",
+  "Sort this session by its last activity again": "Sortér igen denne session efter seneste aktivitet"
 }

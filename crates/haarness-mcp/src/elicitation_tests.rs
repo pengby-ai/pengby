@@ -147,7 +147,7 @@ impl Drop for Fixture {
     }
 }
 
-async fn until(what: &str, mut met: impl FnMut() -> bool) {
+pub(super) async fn until(what: &str, mut met: impl FnMut() -> bool) {
     let started = std::time::Instant::now();
     while !met() {
         assert!(

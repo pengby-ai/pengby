@@ -25,9 +25,14 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+mod memory;
+pub use memory::{ExtensionMemory, MemoryConfig};
+
 pub const TYPES: &str = include_str!("api.ts");
 const RUNNER: &str = include_str!("runner.ts");
 
+#[cfg(test)]
+mod memory_tests;
 #[cfg(test)]
 mod tests;
 
@@ -103,6 +108,10 @@ pub struct Config {
     pub hook_timeout_ms: Option<u64>,
     pub tool_timeout_ms: Option<u64>,
     pub payload_max_bytes: usize,
+    /// The extensions chats are told what they remember of; read from the
+    /// global file alone.
+    #[serde(skip_serializing_if = "MemoryConfig::is_default")]
+    pub memory: MemoryConfig,
     pub entries: Vec<Entry>,
 }
 impl Default for Config {
@@ -115,6 +124,7 @@ impl Default for Config {
             hook_timeout_ms: None,
             tool_timeout_ms: None,
             payload_max_bytes: 2 * 1024 * 1024,
+            memory: MemoryConfig::default(),
             entries: Vec::new(),
         }
     }
@@ -307,6 +317,8 @@ struct Host {
     tool_timeout_ms: u64,
     name: String,
     hooks: Vec<String>,
+    /// It exports `memory`, so it can be chosen for it.
+    remembers: bool,
 }
 impl Host {
     async fn call(&self, request: Value, cancel: &CancellationToken) -> CoreResult<Value> {
@@ -431,6 +443,9 @@ impl Extensions {
                 tool_timeout_ms: config.tool_timeout_ms.unwrap_or(config.timeout_ms),
                 name: name.clone(),
                 hooks: serde_json::from_value(manifest["hooks"].clone())?,
+                remembers: manifest["memory"]
+                    .as_array()
+                    .is_some_and(|answers| !answers.is_empty()),
             });
             let definitions: Vec<ToolDefinition> =
                 serde_json::from_value(manifest["tools"].clone())?;
@@ -461,6 +476,15 @@ impl Extensions {
     #[must_use]
     pub fn names(&self) -> Vec<String> {
         self.hosts.iter().map(|host| host.name.clone()).collect()
+    }
+    /// The extensions that can be chosen for memory (see [`ExtensionMemory`]).
+    #[must_use]
+    pub fn with_memory(&self) -> Vec<String> {
+        self.hosts
+            .iter()
+            .filter(|host| host.remembers)
+            .map(|host| host.name.clone())
+            .collect()
     }
     /// Combine extension tools with the native registry and apply
     /// `tool.definition` rewrites to every tool known at composition time.

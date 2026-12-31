@@ -28,6 +28,7 @@ pub enum PromptName {
     Goal,
     AutoReview,
     ComputerUse,
+    PromptEnhance,
 }
 
 /// How Pengby sends a prompt: the whole system prompt of a request (a
@@ -41,7 +42,7 @@ pub enum PromptKind {
 }
 
 impl PromptName {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::System,
         Self::Plan,
         Self::Review,
@@ -54,6 +55,7 @@ impl PromptName {
         Self::Goal,
         Self::AutoReview,
         Self::ComputerUse,
+        Self::PromptEnhance,
     ];
 
     /// The name of its prompt file, without `.md`.
@@ -72,6 +74,7 @@ impl PromptName {
             Self::Goal => "goal",
             Self::AutoReview => "auto-review",
             Self::ComputerUse => "computer-use",
+            Self::PromptEnhance => "enhance",
         }
     }
 
@@ -98,6 +101,7 @@ impl PromptName {
             Self::Goal => "Guidance added to every goal turn",
             Self::AutoReview => "Instructions for Auto's reviewer model",
             Self::ComputerUse => "Guidance sent with the computer use tools",
+            Self::PromptEnhance => "Instructions for rewriting a draft message",
         }
     }
 
@@ -110,7 +114,8 @@ impl PromptName {
             | Self::Explore
             | Self::Compaction
             | Self::Title
-            | Self::AutoReview => PromptKind::System,
+            | Self::AutoReview
+            | Self::PromptEnhance => PromptKind::System,
             Self::Preview | Self::Ultracode | Self::ComputerUse => PromptKind::Section,
             Self::MaxSteps | Self::Goal => PromptKind::Message,
         }
@@ -146,6 +151,7 @@ impl PromptName {
             Self::Goal => crate::goal::GOAL_DOCTRINE.to_owned(),
             Self::AutoReview => crate::auto_review::POLICY.trim().to_owned(),
             Self::ComputerUse => COMPUTER_USE.trim().to_owned(),
+            Self::PromptEnhance => crate::runtime::ENHANCE_PROMPT.to_owned(),
         }
     }
 }

@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "Još nemate nijedan model. Preuzmite neki iz ponude ispod.",
   "Download {model}": "Preuzmi {model}",
   "Downloading {model}": "Preuzimanje: {model}",
-  "Delete {model}": "Izbriši {model}"
+  "Delete {model}": "Izbriši {model}",
+  "pinned": "prikvačena",
+  "ctrl+f pin": "ctrl+f prikvači",
+  "Keep this session above the others": "Zadrži ovu sesiju iznad ostalih",
+  "Sort this session by its last activity again": "Ponovo poredaj ovu sesiju po posljednjoj aktivnosti"
 }

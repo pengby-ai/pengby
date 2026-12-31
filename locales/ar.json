@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "ليس لديك أي نموذج بعد. نزّل واحدًا من القائمة أدناه.",
   "Download {model}": "تنزيل {model}",
   "Downloading {model}": "جارٍ تنزيل {model}",
-  "Delete {model}": "حذف {model}"
+  "Delete {model}": "حذف {model}",
+  "pinned": "مثبّتة",
+  "ctrl+f pin": "ctrl+f تثبيت",
+  "Keep this session above the others": "أبقِ هذه الجلسة فوق الجلسات الأخرى",
+  "Sort this session by its last activity again": "رتّب هذه الجلسة حسب آخر نشاط لها من جديد"
 }

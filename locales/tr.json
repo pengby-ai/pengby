@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "Henüz yüklü bir model yok. Aşağıdaki listeden bir tane indirin.",
   "Download {model}": "{model} indir",
   "Downloading {model}": "{model} indiriliyor",
-  "Delete {model}": "{model} sil"
+  "Delete {model}": "{model} sil",
+  "pinned": "sabitlenmiş",
+  "ctrl+f pin": "ctrl+f sabitle",
+  "Keep this session above the others": "Bu oturumu diğerlerinin üstünde tut",
+  "Sort this session by its last activity again": "Bu oturumu yeniden son etkinliğine göre sırala"
 }

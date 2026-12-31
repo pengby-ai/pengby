@@ -521,6 +521,7 @@ impl Service {
                             model: Some(model.to_owned()),
                             ultracode: None,
                             engine: None,
+                            pinned: None,
                         },
                     )
                     .await
@@ -2320,6 +2321,9 @@ fn mcp_config(server: McpServer, cwd: &Path) -> AcpResult<(String, McpConfigureR
             enabled: true,
             apps: None,
             owner: None,
+            keep_alive: None,
+            lazy: None,
+            idle_timeout_secs: None,
         },
     ))
 }

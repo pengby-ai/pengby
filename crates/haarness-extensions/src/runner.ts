@@ -30,6 +30,7 @@ const CONTRACTS: Record<string, Record<string, Kind>> = {
   stop: {},
   event: {},
 };
+const MEMORY = ["prompt", "recall"];
 const isRecord = (value: unknown) => typeof value === "object" && value !== null && !Array.isArray(value);
 function check(name: string, key: string, value: unknown) {
   const kind = CONTRACTS[name]?.[key];
@@ -68,10 +69,17 @@ for await (const line of lines) {
           throw new Error(`Unsupported hook: ${name}`);
         }
       }
+      const memory = extension.memory ?? {};
+      for (const [name, answer] of Object.entries(memory)) {
+        if (!MEMORY.includes(name) || typeof answer !== "function") {
+          throw new Error(`Unsupported memory function: ${name}`);
+        }
+      }
       result = {
         apiVersion: 1,
         name: extension.name,
         hooks: Object.keys(hooks),
+        memory: Object.keys(memory),
         tools: Object.entries(extension.tools ?? {}).map(([name, value]: [string, any]) => {
           if (typeof value.execute !== "function") throw new Error(`Tool ${name} needs execute`);
           return { name, description: value.description, input_schema: value.parameters };
@@ -96,6 +104,10 @@ for await (const line of lines) {
       result = await extension.hooks?.[request.name]?.(request.input, context) ?? {};
       if (typeof result !== "object" || Array.isArray(result)) throw new Error("Hooks must return an object or nothing");
       for (const [key, value] of Object.entries(result as object)) check(request.name, key, value);
+    } else if (request.method === "memory") {
+      if (!MEMORY.includes(request.name)) throw new Error(`Unknown memory function: ${request.name}`);
+      result = await extension.memory?.[request.name]?.(request.input, context) ?? "";
+      if (typeof result !== "string") throw new Error(`memory.${request.name} must return text or nothing`);
     } else {
       throw new Error("Unknown host method");
     }

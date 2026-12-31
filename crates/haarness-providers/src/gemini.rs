@@ -13,6 +13,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 use crate::auth::CredentialStore;
+use crate::gemini_calls::{self, CallAssembler, FunctionCall};
 use crate::sse::json_stream;
 
 const API_KEY_ENV_VARS: [&str; 3] = [
@@ -280,11 +281,16 @@ impl ModelProvider for GeminiProvider {
         // A request without tools (compacting a chat) leaves the field out:
         // Vertex refuses an empty declaration list ("tool_type must have one
         // initialized field").
+        let mut streams_arguments = !declarations.is_empty()
+            && gemini_calls::streams_arguments(&self.base_url, &request.model);
         if !declarations.is_empty() {
             body["tools"] = json!([{"functionDeclarations": declarations}]);
         }
         if structured_output.is_some() {
             body["toolConfig"] = json!({"functionCallingConfig":{"mode":"ANY"}});
+        }
+        if streams_arguments {
+            gemini_calls::set_streamed_arguments(&mut body, true);
         }
         if let Some(thinking) = request.reasoning_effort.as_deref().and_then(|effort| {
             thinking_config(&request.model, effort, request.parameters.max_output_tokens)
@@ -312,50 +318,85 @@ impl ModelProvider for GeminiProvider {
                 HeaderValue::from_str(&key).map_err(provider_error)?,
             );
         }
-        let response =
-            crate::sse::send(self.client.post(url).headers(headers).json(&body), limits).await?;
+        let send = |body: &Value| {
+            crate::sse::send(
+                self.client.post(&url).headers(headers.clone()).json(body),
+                limits,
+            )
+        };
+        let mut response = send(&body).await?;
+        // An endpoint that does not know streamed arguments refuses the whole
+        // request. Sent without them it is answered; if it is refused again
+        // the reason was another one, which that second answer gives. A
+        // refusal that names another reason itself is the answer.
+        if streams_arguments && response.status() == reqwest::StatusCode::BAD_REQUEST {
+            let trace = crate::RequestTrace::of(&response);
+            let (status, headers) = (response.status(), response.headers().clone());
+            let answered = response.url().clone();
+            let idle = limits.idle(crate::sse::is_loopback(&answered));
+            let text = crate::sse::within(idle, response.text())
+                .await?
+                .unwrap_or_default();
+            if gemini_calls::names_another_reason(&text) {
+                trace.refused(status);
+                let refusal =
+                    crate::sse::status_error(status, &headers, &answered, trace.route, &text);
+                // The stream's first item, as one the stream reads itself.
+                return Ok(Box::pin(futures::stream::once(async move { Err(refusal) })));
+            }
+            streams_arguments = false;
+            gemini_calls::set_streamed_arguments(&mut body, false);
+            response = send(&body).await?;
+            if response.status().is_success() {
+                tracing::info!(provider = %self.id, model = %request.model, "the endpoint does not stream function call arguments; asking for whole calls from now on");
+                gemini_calls::ask_for_whole_calls(&self.base_url, &request.model);
+            }
+        }
         let trace = crate::RequestTrace::of(&response);
         let provider_id = self.id.clone();
-        let writes_uncounted = writes_cache_uncounted(&request.model);
+        let base_url = self.base_url.clone();
+        let model = request.model;
+        let writes_uncounted = writes_cache_uncounted(&model);
         let mut events = json_stream(response, &trace, cancel, limits);
         Ok(Box::pin(try_stream! {
+            let mut calls = CallAssembler::default();
             let mut call_index = 0_u64;
+            let mut response_id = String::from("response");
+            let forced = structured_output.is_some();
             while let Some(event)=events.next().await {
                 let event=event?;
+                if let Some(id) = event.get("responseId").and_then(Value::as_str) { id.clone_into(&mut response_id); }
                 if let Some(parts)=event.pointer("/candidates/0/content/parts").and_then(Value::as_array) {
                     for part in parts {
                         if let Some(text)=part.get("text").and_then(Value::as_str).filter(|text| !text.is_empty()) {
+                            if let Some(call) = calls.moved_on() { yield call_event(call, forced, &response_id, &mut call_index); }
                             if part.get("thought").and_then(Value::as_bool).unwrap_or(false) {
                                 yield ProviderEvent::ReasoningDelta(text.into());
                             } else {
                                 yield ProviderEvent::TextDelta(text.into());
                             }
                         }
-                        if let Some(call)=part.get("functionCall") {
-                            call_index += 1;
-                            let response_id = event.get("responseId").and_then(Value::as_str).unwrap_or("response");
-                            let mut provider_metadata = json!({});
-                            if let Some(signature) = part.get("thoughtSignature") { provider_metadata["thoughtSignature"] = signature.clone(); }
-                            if let Some(id) = call.get("id") { provider_metadata["functionCallId"] = id.clone(); }
-                            if provider_metadata.as_object().is_some_and(serde_json::Map::is_empty) { provider_metadata = Value::Null; }
-                            let name = call.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
-                            let arguments = call.get("args").cloned().unwrap_or(Value::Null);
-                            if structured_output.is_some() && name == STRUCTURED_OUTPUT_TOOL_NAME {
-                                yield ProviderEvent::StructuredOutput(arguments);
-                            } else {
-                                yield ProviderEvent::ToolCall {
-                                    call_id: call.get("id").and_then(Value::as_str).map_or_else(|| format!("gemini-{response_id}-{call_index}"), str::to_owned),
-                                    name,
-                                    arguments,
-                                    provider_metadata,
-                                };
-                            }
+                        if let Some(chunk)=part.get("functionCall") {
+                            let progress = match calls.chunk(chunk, part.get("thoughtSignature")) {
+                                Ok(progress) => progress,
+                                // The reply is asked for again, with whole calls.
+                                Err(problem) => {
+                                    if streams_arguments {
+                                        tracing::warn!(provider = %provider_id, model = %model, %problem, "a streamed function call could not be read; asking for whole calls from now on");
+                                        gemini_calls::ask_for_whole_calls(&base_url, &model);
+                                    }
+                                    Err(CoreError::ProviderIncomplete(problem))?
+                                }
+                            };
+                            for call in progress.finished { yield call_event(call, forced, &response_id, &mut call_index); }
+                            if progress.started { yield ProviderEvent::ContentStarted; }
                         }
                     }
                 }
                 if let Some(usage)=event.get("usageMetadata") { yield gemini_usage(usage, writes_uncounted); }
                 if event.pointer("/candidates/0/finishReason").is_some() {
                     let reason = event.pointer("/candidates/0/finishReason").and_then(Value::as_str).unwrap_or("completed");
+                    if let Some(call) = calls.reply_ended(matches!(reason, "STOP" | "completed")) { yield call_event(call, forced, &response_id, &mut call_index); }
                     trace.mark_finished();
                     crate::log_blocked_finish(&provider_id, reason, trace.id(), event["responseId"].as_str());
                     yield ProviderEvent::Finished { reason: reason.into() };
@@ -367,7 +408,42 @@ impl ModelProvider for GeminiProvider {
                     yield ProviderEvent::Finished { reason: reason.into() };
                 }
             }
+            if let Some(call) = calls.reply_ended(false) { yield call_event(call, forced, &response_id, &mut call_index); }
         }))
+    }
+}
+
+/// A finished function call as the runtime takes it. Gemini names no id for a
+/// call before version 3, so one is made from the response's and the call's
+/// place in it.
+fn call_event(
+    call: FunctionCall,
+    structured_output: bool,
+    response_id: &str,
+    call_index: &mut u64,
+) -> ProviderEvent {
+    *call_index += 1;
+    if structured_output && call.name == STRUCTURED_OUTPUT_TOOL_NAME {
+        return ProviderEvent::StructuredOutput(call.arguments);
+    }
+    let mut provider_metadata = serde_json::Map::new();
+    if let Some(signature) = call.signature {
+        provider_metadata.insert("thoughtSignature".into(), signature);
+    }
+    if let Some(id) = &call.id {
+        provider_metadata.insert("functionCallId".into(), json!(id));
+    }
+    ProviderEvent::ToolCall {
+        call_id: call
+            .id
+            .unwrap_or_else(|| format!("gemini-{response_id}-{call_index}")),
+        name: call.name,
+        arguments: call.arguments,
+        provider_metadata: if provider_metadata.is_empty() {
+            Value::Null
+        } else {
+            Value::Object(provider_metadata)
+        },
     }
 }
 /// Forced function calling (`ANY`) compiles every declaration into a decoding
@@ -1583,6 +1659,248 @@ data: {"responseId":"response-1","candidates":[{"content":{"role":"model"},"fini
             state.0.lock()[0]["generationConfig"]["thinkingConfig"],
             json!({"thinkingLevel": "low", "includeThoughts": true})
         );
+    }
+
+    /// A server that answers each request in turn: 400 with an error, or 200
+    /// with a stream of these events.
+    async fn scripted(
+        model: &str,
+        answers: Vec<Result<Vec<Value>, &'static str>>,
+    ) -> (GeminiProvider, FixtureState) {
+        let state = FixtureState::default();
+        let requests = state.clone();
+        let answers = Arc::new(Mutex::new(answers.into_iter()));
+        let router = Router::new().route(
+            &format!("/models/{model}:streamGenerateContent"),
+            post(move |Json(request): Json<Value>| {
+                requests.0.lock().push(request);
+                let answer = answers.lock().next().expect("one request too many");
+                async move {
+                    match answer {
+                        Ok(events) => (
+                            axum::http::StatusCode::OK,
+                            [(CONTENT_TYPE, "text/event-stream")],
+                            events
+                                .iter()
+                                .map(|event| format!("data: {event}\n\n"))
+                                .collect::<Vec<_>>()
+                                .concat(),
+                        ),
+                        Err(message) => (
+                            axum::http::StatusCode::BAD_REQUEST,
+                            [(CONTENT_TYPE, "application/json")],
+                            if message.starts_with('{') {
+                                message.to_owned()
+                            } else {
+                                json!({"error":{"code":400,"status":"INVALID_ARGUMENT","message":message}})
+                                    .to_string()
+                            },
+                        ),
+                    }
+                }
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        (GeminiProvider::for_test(format!("http://{address}")), state)
+    }
+
+    fn write_request(model: &str) -> ProviderRequest {
+        ProviderRequest {
+            model: model.into(),
+            system: "test".into(),
+            messages: vec![ProviderMessage::Text {
+                role: "user".into(),
+                content: "write the file".into(),
+            }],
+            tools: vec![haarness_core::ToolDefinition {
+                name: "write".into(),
+                description: "Write a file".into(),
+                input_schema: json!({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}}}),
+            }],
+            reasoning_effort: None,
+            parameters: haarness_core::RequestParameters::default(),
+            output_schema: None,
+        }
+    }
+
+    async fn answer(
+        provider: &GeminiProvider,
+        request: ProviderRequest,
+    ) -> Vec<haarness_core::CoreResult<ProviderEvent>> {
+        provider
+            .stream(request, CancellationToken::new())
+            .await
+            .unwrap()
+            .collect()
+            .await
+    }
+
+    fn parts(parts: Value) -> Value {
+        json!({"responseId":"r1","candidates":[{"content":{"role":"model","parts":parts}}]})
+    }
+
+    fn stop() -> Value {
+        json!({"responseId":"r1","candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3}})
+    }
+
+    const STREAMED: &str = "/toolConfig/functionCallingConfig/streamFunctionCallArguments";
+
+    #[tokio::test]
+    async fn arguments_streamed_over_several_events_make_one_call_each() {
+        let text = |path: &str, text: &str| json!({"functionCall":{"partialArgs":[{"jsonPath":path,"stringValue":text,"willContinue":true}],"willContinue":true}});
+        let (provider, state) = scripted(
+            "gemini-3.8-flash",
+            vec![Ok(vec![
+                parts(json!([{"text":"Writing it."}])),
+                parts(json!([{"functionCall":{"name":"write","id":"c1","willContinue":true},"thoughtSignature":"sig"}])),
+                parts(json!([text("$.path", "a.txt")])),
+                parts(json!([text("$.content", "one "), text("$.content", "two")])),
+                parts(json!([{"functionCall":{}}])),
+                parts(json!([{"functionCall":{"name":"write","willContinue":true}}])),
+                parts(json!([text("$.path", "b.txt")])),
+                // The reply ends right after the last text.
+                stop(),
+            ])],
+        )
+        .await;
+        let events = answer(&provider, write_request("gemini-3.8-flash"))
+            .await
+            .into_iter()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>();
+        assert_eq!(state.0.lock()[0].pointer(STREAMED), Some(&json!(true)));
+        assert!(matches!(&events[0], ProviderEvent::TextDelta(text) if text == "Writing it."));
+        assert!(matches!(&events[1], ProviderEvent::ContentStarted));
+        let ProviderEvent::ToolCall {
+            call_id,
+            name,
+            arguments,
+            provider_metadata,
+        } = &events[2]
+        else {
+            panic!("{events:?}");
+        };
+        assert_eq!((call_id.as_str(), name.as_str()), ("c1", "write"));
+        assert_eq!(arguments, &json!({"path":"a.txt","content":"one two"}));
+        assert_eq!(
+            provider_metadata,
+            &json!({"thoughtSignature":"sig","functionCallId":"c1"})
+        );
+        assert!(matches!(&events[3], ProviderEvent::ContentStarted));
+        assert!(
+            matches!(
+                &events[4..],
+                [ProviderEvent::Usage { .. }, ProviderEvent::ToolCall { call_id, arguments, .. }, ProviderEvent::Finished { reason }]
+                    if call_id == "gemini-r1-2" && arguments == &json!({"path":"b.txt"}) && reason == "STOP"
+            ),
+            "{events:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_endpoint_that_refuses_streamed_arguments_is_asked_once_more_without_them() {
+        let whole = || {
+            Ok(vec![
+                parts(json!([{"functionCall":{"name":"write","args":{"path":"a.txt"}}}])),
+                stop(),
+            ])
+        };
+        let refusal = "Invalid JSON payload received. Unknown name \"streamFunctionCallArguments\"";
+        let (provider, state) =
+            scripted("gemini-3.8-flash", vec![Err(refusal), whole(), whole()]).await;
+        for _ in 0..2 {
+            let events = answer(&provider, write_request("gemini-3.8-flash")).await;
+            assert!(
+                matches!(
+                    &events[0],
+                    Ok(ProviderEvent::ToolCall { arguments, .. }) if arguments == &json!({"path":"a.txt"})
+                ),
+                "{events:?}"
+            );
+        }
+        // Refused once, then answered, and not asked again after that.
+        let requests = state.0.lock();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[0].pointer(STREAMED), Some(&json!(true)));
+        assert!(requests[1].get("toolConfig").is_none());
+        assert!(requests[2].get("toolConfig").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_request_refused_for_another_reason_says_so_and_keeps_streaming_on() {
+        let (provider, state) = scripted(
+            "gemini-3.8-flash",
+            vec![
+                Err("first"),
+                Err("The input is too long."),
+                Ok(vec![stop()]),
+            ],
+        )
+        .await;
+        let events = answer(&provider, write_request("gemini-3.8-flash")).await;
+        assert!(
+            matches!(&events[..], [Err(error)] if error.to_string().contains("The input is too long.")),
+            "{events:?}"
+        );
+        answer(&provider, write_request("gemini-3.8-flash")).await;
+        assert_eq!(state.0.lock()[2].pointer(STREAMED), Some(&json!(true)));
+    }
+
+    /// A region or a key is refused once, not once with streamed arguments
+    /// and once without.
+    #[tokio::test]
+    async fn a_refusal_that_names_its_own_reason_is_not_asked_about_again() {
+        let region = r#"{"error":{"code":400,"status":"FAILED_PRECONDITION","message":"User location is not supported for the API use."}}"#;
+        let (provider, state) =
+            scripted("gemini-3.8-flash", vec![Err(region), Ok(vec![stop()])]).await;
+        let events = answer(&provider, write_request("gemini-3.8-flash")).await;
+        assert!(
+            matches!(&events[..], [Err(error)] if error.to_string().contains("User location is not supported")),
+            "{events:?}"
+        );
+        assert_eq!(state.0.lock().len(), 1);
+        answer(&provider, write_request("gemini-3.8-flash")).await;
+        assert_eq!(state.0.lock()[1].pointer(STREAMED), Some(&json!(true)));
+    }
+
+    #[tokio::test]
+    async fn a_call_that_cannot_be_read_never_runs_and_is_asked_for_whole_next() {
+        let (provider, state) = scripted(
+            "gemini-4-argon",
+            vec![
+                Ok(vec![
+                    parts(json!([{"functionCall":{"name":"write","willContinue":true}}])),
+                    parts(json!([{"functionCall":{"partialArgs":[{"jsonPath":"$.lines[4]","stringValue":"x"}],"willContinue":true}}])),
+                    stop(),
+                ]),
+                Ok(vec![stop()]),
+            ],
+        )
+        .await;
+        let events = answer(&provider, write_request("gemini-4-argon")).await;
+        assert!(
+            matches!(
+                &events[..],
+                [
+                    Ok(ProviderEvent::ContentStarted),
+                    Err(haarness_core::CoreError::ProviderIncomplete(_))
+                ]
+            ),
+            "{events:?}"
+        );
+        answer(&provider, write_request("gemini-4-argon")).await;
+        assert!(state.0.lock()[1].get("toolConfig").is_none());
+    }
+
+    #[tokio::test]
+    async fn models_before_gemini_3_are_not_asked_to_stream_arguments() {
+        for model in ["gemini-2.5-flash", "gemini-3.1-flash-lite"] {
+            let (provider, state) = scripted(model, vec![Ok(vec![stop()])]).await;
+            answer(&provider, write_request(model)).await;
+            assert!(state.0.lock()[0].get("toolConfig").is_none(), "{model}");
+        }
     }
 
     #[test]

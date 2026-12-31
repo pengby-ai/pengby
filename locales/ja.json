@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "まだモデルがありません。下の一覧からダウンロードしてください。",
   "Download {model}": "{model} をダウンロード",
   "Downloading {model}": "{model} をダウンロード中",
-  "Delete {model}": "{model} を削除"
+  "Delete {model}": "{model} を削除",
+  "pinned": "ピン留め済み",
+  "ctrl+f pin": "ctrl+f ピン留め",
+  "Keep this session above the others": "このセッションをほかのセッションより上に表示します",
+  "Sort this session by its last activity again": "このセッションを再び最終アクティビティ順に並べます"
 }

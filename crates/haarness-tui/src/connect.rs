@@ -885,6 +885,7 @@ impl App {
                     model: Some(chosen_model),
                     ultracode: None,
                     engine: None,
+                    pinned: None,
                 },
             )
             .await

@@ -26,17 +26,18 @@ use haarness_protocol::{
     ExecuteCommandRequest, FileDiff, ForkThreadRequest, GoalActionRequest, GoalActionResponse,
     LazyToolSettingsUpdate, McpConfigureRequest, McpServerInfo, PTY_CAPABILITY,
     PendingElicitationInfo, PendingPermissionInfo, PendingQuestionInfo, PermissionReply,
-    PluginActionRequest, PluginInfo, ProviderInfo, PtyCreateRequest, PtyId, PtyInfo,
-    PtyUpdateRequest, QuestionReply, QueueInputRequest, QueueInputResponse, ReviewFile,
-    SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo, SessionArchive,
-    SessionArchiveImportRequest, SessionArchiveImportResult, ShellCommandInfo, ShellCommandOutput,
-    SkillInfo, StartTurnRequest, StopTurnWorkRequest, StopTurnWorkResult, Thread, ThreadActivity,
-    ThreadId, ToolCatalogResponse, ToolSettingsUpdate, Turn, TurnId, UpdateThreadRequest,
-    WORKSPACE_BRANCH_CAPABILITY, WORKSPACE_CLEANUP_CAPABILITY, WORKSPACE_HISTORY_CAPABILITY,
-    WorkflowId, WorkflowRun, WorkflowRunStatus, WorkflowStartRequest, WorkspaceBranchResponse,
-    WorkspaceCleanupRequest, WorkspaceCreateRequest, WorkspaceInfo, WorkspaceListResponse,
-    WorkspaceOperationResponse, WorkspaceRefsResponse, WorkspaceRemoveRequest,
-    WorkspaceResetRequest, WorkspaceResolveRefRequest, WorkspaceResolveRefResponse,
+    PluginActionRequest, PluginInfo, PromptEnhanceRequest, PromptEnhanceResponse, ProviderInfo,
+    PtyCreateRequest, PtyId, PtyInfo, PtyUpdateRequest, QuestionReply, QueueInputRequest,
+    QueueInputResponse, ReviewFile, SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo,
+    SessionArchive, SessionArchiveImportRequest, SessionArchiveImportResult, ShellCommandInfo,
+    ShellCommandOutput, SkillInfo, StartTurnRequest, StopTurnWorkRequest, StopTurnWorkResult,
+    Thread, ThreadActivity, ThreadId, ToolCatalogResponse, ToolSettingsUpdate, Turn, TurnId,
+    UpdateThreadRequest, WORKSPACE_BRANCH_CAPABILITY, WORKSPACE_CLEANUP_CAPABILITY,
+    WORKSPACE_HISTORY_CAPABILITY, WorkflowId, WorkflowRun, WorkflowRunStatus, WorkflowStartRequest,
+    WorkspaceBranchResponse, WorkspaceCleanupRequest, WorkspaceCreateRequest, WorkspaceInfo,
+    WorkspaceListResponse, WorkspaceOperationResponse, WorkspaceRefsResponse,
+    WorkspaceRemoveRequest, WorkspaceResetRequest, WorkspaceResolveRefRequest,
+    WorkspaceResolveRefResponse,
 };
 use haarness_pty::{PtyManager, PtySubscription};
 use haarness_workflow_catalog::{CatalogError, WorkflowCatalog};
@@ -364,6 +365,7 @@ pub async fn serve_with_access(
         .route("/threads/{id}/diff", get(last_turn_diff))
         .route("/threads/{id}/diff/review", get(last_turn_review))
         .route("/vcs/diff", get(vcs_diff))
+        .merge(crate::branches::routes())
         .route("/files/search", get(search_files))
         .merge(crate::files::routes())
         .merge(crate::browser::routes())
@@ -371,6 +373,7 @@ pub async fn serve_with_access(
         .merge(crate::engines::handoff_routes())
         .merge(crate::runner::routes())
         .route("/dictation/polish", post(polish_dictation))
+        .route("/prompt/enhance", post(enhance_prompt))
         .route("/session-archives/import", post(import_session_archive))
         .route("/turns/active", get(active_turns))
         .route("/commands/active", get(active_shell_commands))
@@ -895,6 +898,10 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             BTW_STREAM_CAPABILITY.into(),
             haarness_protocol::BTW_IMAGES_CAPABILITY.into(),
             haarness_protocol::DICTATION_POLISH_CAPABILITY.into(),
+            haarness_protocol::PROMPT_ENHANCE_CAPABILITY.into(),
+            haarness_protocol::VCS_BRANCHES_CAPABILITY.into(),
+            haarness_protocol::PINNED_CHATS_CAPABILITY.into(),
+            haarness_protocol::MCP_IDLE_CAPABILITY.into(),
             "projects.v1".into(),
             "workspaces.v1".into(),
             WORKSPACE_CLEANUP_CAPABILITY.into(),
@@ -960,6 +967,9 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
                 "language-settings.v1".into(),
                 "browser-settings.v1".into(),
                 "usage-statistics.v1".into(),
+                // The `memory` resource takes a `scope`: this project's
+                // memory, or the person's own in every project.
+                "memory-scopes.v1".into(),
                 // The `computer-use` resource; whether this Mac can use it is
                 // in its status (`supported`).
                 "computer-use.v1".into(),
@@ -1184,7 +1194,7 @@ async fn cleanup_workspace(
     Ok(Json(response))
 }
 
-fn workspace_api_error(error: WorkspaceError) -> CoreError {
+pub(crate) fn workspace_api_error(error: WorkspaceError) -> CoreError {
     match error {
         WorkspaceError::NotFound(message) => CoreError::NotFound(message),
         WorkspaceError::Conflict(message) => CoreError::Conflict(message),
@@ -1646,12 +1656,33 @@ async fn get_mcp_prompt(
 struct ThreadQuery {
     #[serde(default)]
     archived: bool,
+    /// Only pinned chats, or only the others.
+    pinned: Option<bool>,
+    #[serde(default)]
+    sort: ThreadSort,
+}
+/// The order chats are listed in. Both list the latest activity first.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ThreadSort {
+    #[default]
+    Recent,
+    /// Pinned chats, then the others.
+    Pinned,
 }
 async fn list_threads(
     State(state): State<ServerState>,
     Query(query): Query<ThreadQuery>,
 ) -> ApiResult<Json<Vec<Thread>>> {
-    Ok(Json(state.runtime.list_threads(query.archived).await?))
+    let mut threads = state.runtime.list_threads(query.archived).await?;
+    if let Some(pinned) = query.pinned {
+        threads.retain(|thread| thread.pinned == pinned);
+    }
+    if matches!(query.sort, ThreadSort::Pinned) {
+        // Stable, so each part keeps its order.
+        threads.sort_by_key(|thread| !thread.pinned);
+    }
+    Ok(Json(threads))
 }
 /// What an agent is told that starts work on another engine by itself: it
 /// has `delegate_harness`, which holds to what the person asked for.
@@ -1787,6 +1818,14 @@ async fn polish_dictation(
     Json(request): Json<DictationPolishRequest>,
 ) -> ApiResult<Json<DictationPolishResponse>> {
     Ok(Json(state.runtime.polish_dictation(request).await?))
+}
+/// A draft message written out more clearly, for the person to look over and
+/// send. A client that goes away ends the provider request.
+async fn enhance_prompt(
+    State(state): State<ServerState>,
+    Json(request): Json<PromptEnhanceRequest>,
+) -> ApiResult<Json<PromptEnhanceResponse>> {
+    Ok(Json(state.runtime.enhance_prompt(request).await?))
 }
 /// A side question whose answer streams as it is written (see [`BtwEvent`]).
 /// A missing chat or a bad request fails before the stream starts; a client

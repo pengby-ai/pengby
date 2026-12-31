@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "No models yet. Download one from the hub below.",
   "Download {model}": "Download {model}",
   "Downloading {model}": "Downloading {model}",
-  "Delete {model}": "Delete {model}"
+  "Delete {model}": "Delete {model}",
+  "pinned": "pinned",
+  "ctrl+f pin": "ctrl+f pin",
+  "Keep this session above the others": "Keep this session above the others",
+  "Sort this session by its last activity again": "Sort this session by its last activity again"
 }

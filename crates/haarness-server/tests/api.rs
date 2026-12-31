@@ -3379,6 +3379,8 @@ async fn creating_a_chat_with_a_chosen_id_twice_returns_the_first_chat() {
     handle.shutdown().await.unwrap();
 }
 
+#[path = "cases/backend_apis.rs"]
+mod backend_apis;
 #[path = "cases/create_race.rs"]
 mod create_race;
 
@@ -5919,12 +5921,17 @@ async fn context_overflow_compacts_once_and_the_retry_keeps_the_requests_image()
         ProviderMessage::Text { content, .. }
             if content.contains("Attachments omitted during compaction")
     )));
-    // The retry still has the request the person sent, image and all.
+    // The retry still has the request the person sent, image and all, and
+    // says which file the image is.
+    let sent = format!(
+        "inspect the attachment\n[Attached image: {}]",
+        image.display()
+    );
     assert!(
         requests[2].messages.iter().any(|message| matches!(
             message,
             ProviderMessage::Media { content, attachments, .. }
-                if content == "inspect the attachment" && attachments.len() == 1
+                if *content == sent && attachments.len() == 1
         )),
         "{:#?}",
         requests[2].messages
@@ -9894,7 +9901,10 @@ async fn a_published_chats_stream_joins_its_deltas_across_other_chats_events() {
     let turn = haarness_protocol::TurnId::new();
     let events = runtime.events();
     let before = events.cursor();
+    // Whose the other chat is gets looked up at its first event, and what
+    // waits may go out meanwhile. From then on it is known.
     for (thread, word) in [
+        (other, "not yours either"),
         (shared, "Hel"),
         (other, "not yours"),
         (shared, "lo"),
@@ -10404,6 +10414,7 @@ async fn a_refused_background_result_is_not_kept_in_an_archived_chat() {
                 model: None,
                 ultracode: None,
                 engine: None,
+                pinned: None,
             },
         )
         .await

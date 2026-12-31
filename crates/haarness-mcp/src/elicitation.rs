@@ -261,6 +261,11 @@ impl Calls {
         }
     }
 
+    /// Whether a call runs at the server now, waited for or not.
+    pub fn running(&self) -> bool {
+        !self.live.lock().is_empty()
+    }
+
     fn numbered(&self, id: &RequestId) -> Option<Arc<Call>> {
         self.live
             .lock()

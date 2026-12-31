@@ -185,7 +185,7 @@ pub(super) fn promote_child(
         .query_row(
             "UPDATE threads SET parent_id=NULL,is_subagent=0,engine_json=?2,title=COALESCE(?3,title),updated_at=?4
              WHERE id=?1 AND is_subagent=1
-             RETURNING id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json",
+             RETURNING id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json,pinned",
             params![id.to_string(), engine, title, time(Utc::now())],
             raw_thread,
         )

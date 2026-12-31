@@ -1,5 +1,5 @@
 //! Read-only reuse of requests already prepared by the main turn.
-use std::{collections::VecDeque, sync::Arc};
+use std::{collections::VecDeque, path::Path, sync::Arc};
 
 use haarness_protocol::{BtwRequest, ThreadId, TurnId};
 
@@ -133,6 +133,7 @@ pub(crate) fn append(
     messages: &mut Vec<ProviderMessage>,
     request: BtwRequest,
     limits: ImageLimits,
+    folder: &Path,
 ) {
     let mut origins = vec![crate::image_budget::Origin::default(); messages.len()];
     let mut images = false;
@@ -143,6 +144,7 @@ pub(crate) fn append(
             attachments,
             &std::collections::HashSet::<String>::new(),
         );
+        let content = crate::attachments::with_image_names(content, &attachments, folder);
         images |= !attachments.is_empty();
         messages.push(if attachments.is_empty() {
             ProviderMessage::Text {
@@ -348,6 +350,7 @@ mod tests {
                 ..BtwRequest::default()
             },
             ImageLimits::default(),
+            Path::new(""),
         );
         assert_eq!(messages.len(), 6);
         assert_eq!(messages[0], text("Main"));
@@ -367,7 +370,7 @@ mod tests {
         );
         assert!(
             matches!(&messages[5], ProviderMessage::Media { content, attachments, .. }
-            if content == "<btw-side-question>\nAnd this?\n</btw-side-question>"
+            if content == "<btw-side-question>\nAnd this?\n</btw-side-question>\n[Attached image: second.png, sent without a file path]"
                 && *attachments == [png("second", 4)])
         );
     }
@@ -391,13 +394,14 @@ mod tests {
         };
         // Two fit, and the chat's own picture is left as it was.
         let mut two = messages.clone();
-        append(&mut two, question(Vec::new()), limits);
+        append(&mut two, question(Vec::new()), limits, Path::new(""));
         assert_eq!(two[0], messages[0]);
         // A third does not: the oldest are named instead, the one asked about stays.
         append(
             &mut messages,
             question(vec![turn("Before?", vec![png("before", 4)], "Yes.")]),
             limits,
+            Path::new(""),
         );
         assert!(matches!(&messages[0], ProviderMessage::Text { content, .. }
             if content.contains("main.png omitted")));

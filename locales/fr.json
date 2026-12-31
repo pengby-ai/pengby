@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "Aucun modèle n’est encore installé. Téléchargez-en un depuis le catalogue ci-dessous.",
   "Download {model}": "Télécharger {model}",
   "Downloading {model}": "Téléchargement de {model}",
-  "Delete {model}": "Supprimer {model}"
+  "Delete {model}": "Supprimer {model}",
+  "pinned": "épinglée",
+  "ctrl+f pin": "ctrl+f épingler",
+  "Keep this session above the others": "Garder cette session au-dessus des autres",
+  "Sort this session by its last activity again": "Classer à nouveau cette session selon sa dernière activité"
 }

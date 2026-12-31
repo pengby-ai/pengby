@@ -14,6 +14,7 @@ export HAARNESS_TELEMETRY="${HAARNESS_TELEMETRY:-0}"
 python3 vendor/ripgrep/verify.py
 HAARNESS_BIN=./target/release/pengby python3 ./scripts/test-ripgrep.py
 HAARNESS_BIN=./target/release/pengby python3 ./scripts/test-extensions.py
+HAARNESS_BIN=./target/release/pengby python3 ./scripts/test-core-reliability.py
 HAARNESS_BIN=./target/release/pengby ./scripts/test-ecosystem-smoke.sh
 HAARNESS_BIN=./target/release/pengby ./scripts/test-attach.sh
 HAARNESS_BIN=./target/release/pengby ./scripts/test-session-archive.sh
@@ -23,6 +24,7 @@ HAARNESS_BIN=./target/release/pengby ./scripts/test-pty-tmux.sh
 HAARNESS_BIN=./target/release/pengby ./scripts/test-tui-connect.sh
 
 HAARNESS_BIN=./target/release/pengby python3 ./scripts/test-tui-parity.py
+HAARNESS_BIN=./target/release/pengby python3 ./scripts/test-pins-memory-tmux.py
 HAARNESS_BIN=./target/release/pengby python3 ./scripts/test-tui-connections-security.py
 
 HAARNESS_BIN=./target/release/pengby python3 ./scripts/test-input-queue-api.py

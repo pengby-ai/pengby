@@ -387,6 +387,54 @@ pub async fn diff_selected(
         .collect())
 }
 
+/// What of a working tree is not committed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Uncommitted {
+    /// Tracked files that are changed, staged or in a conflict.
+    pub changed: u64,
+    /// New files Git does not track, a wholly new folder counted once.
+    pub untracked: u64,
+}
+
+/// Counts what is not committed in the repository `workspace` is in, under
+/// the same rules as a review: a project that is not trusted has none of its
+/// programs run. A submodule counts when another commit of it is checked
+/// out, not for edits inside it.
+pub async fn uncommitted(workspace: &Path, trusted: bool) -> Result<Uncommitted> {
+    let guard = if trusted {
+        Guard::default()
+    } else {
+        Guard::untrusted(workspace).await?
+    };
+    let output = run_git_with(
+        workspace,
+        &os_args(&[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--no-renames",
+            "--untracked-files=normal",
+            "--ignore-submodules=dirty",
+        ]),
+        MAX_METADATA_BYTES,
+        &guard,
+    )
+    .await?;
+    // A list cut at the limit still says there is something.
+    if !output.success() && !output.stdout.truncated {
+        return Err(git_error("read the working tree's state", &output));
+    }
+    let mut counts = Uncommitted::default();
+    for entry in output.stdout.bytes.split(|byte| *byte == 0) {
+        match entry {
+            [] => {}
+            [b'?', b'?', ..] => counts.untracked += 1,
+            _ => counts.changed += 1,
+        }
+    }
+    Ok(counts)
+}
+
 async fn ensure_worktree(workspace: &Path) -> Result<()> {
     if !workspace.is_dir() {
         bail!("workspace is not a directory: {}", workspace.display());
@@ -1968,6 +2016,63 @@ mod tests {
         let trusted = by_file(working_tree_diff(&repo.path).await.expect("trusted review"));
         assert_eq!(sorted_names(&trusted), ["a.txt", "b.dat"]);
         assert_eq!(marks.left(), ["clean", "empty"]);
+    }
+
+    #[tokio::test]
+    async fn uncommitted_work_is_counted_by_what_it_is() {
+        let repo = TestRepo::new();
+        repo.write("a.txt", "one\n");
+        repo.write("b.txt", "one\n");
+        repo.write("c.txt", "one\n");
+        repo.commit_all("baseline");
+        assert_eq!(
+            uncommitted(&repo.path, true).await.unwrap(),
+            Uncommitted::default()
+        );
+
+        repo.write("a.txt", "two\n");
+        repo.write("b.txt", "two\n");
+        run(&repo.path, &["add", "b.txt"]);
+        // A rename is the file that went and the one that came.
+        run(&repo.path, &["mv", "c.txt", "d.txt"]);
+        fs::create_dir_all(repo.path.join("new")).unwrap();
+        repo.write("new/x.txt", "x\n");
+        repo.write("new/y.txt", "y\n");
+        for trusted in [true, false] {
+            assert_eq!(
+                uncommitted(&repo.path, trusted).await.unwrap(),
+                Uncommitted {
+                    changed: 4,
+                    untracked: 1
+                }
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn counting_uncommitted_work_runs_no_program_of_an_untrusted_project() {
+        let marks = Marks::new();
+        let repo = TestRepo::new();
+        repo.write(".gitattributes", "*.txt filter=evil\n");
+        repo.write("a.txt", "one\n");
+        repo.commit_all("baseline");
+        run(
+            &repo.path,
+            &[
+                "config",
+                "filter.evil.clean",
+                &marks.command("clean", "cat"),
+            ],
+        );
+        // The same size, so Git has to read the file to tell.
+        repo.write("a.txt", "two\n");
+        touch_later(&repo.path, "a.txt");
+
+        assert_eq!(uncommitted(&repo.path, false).await.unwrap().changed, 1);
+        assert!(marks.left().is_empty(), "{:?}", marks.left());
+        assert_eq!(uncommitted(&repo.path, true).await.unwrap().changed, 1);
+        assert_eq!(marks.left(), ["clean"]);
     }
 
     #[cfg(unix)]

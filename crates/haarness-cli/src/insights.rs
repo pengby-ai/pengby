@@ -58,8 +58,20 @@ pub struct InsightsArgs {
     #[arg(long)]
     json: bool,
 }
+/// Says on standard error what a report leaves out, so `--json` output stays
+/// one document.
+fn note_damage(report: &haarness_insights::Report) {
+    let skipped = report.damaged_records_skipped;
+    if skipped > 0 {
+        eprintln!(
+            "Left out {skipped} damaged history {}. Run `pengby db check` in a project to look at its history.",
+            if skipped == 1 { "record" } else { "records" }
+        );
+    }
+}
 pub fn stats(data: &Path, workspace: &Path, args: &StatsArgs) -> Result<()> {
     let report = collect(data, workspace, args.filters.options())?;
+    note_damage(&report);
     if args.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
@@ -69,6 +81,7 @@ pub fn stats(data: &Path, workspace: &Path, args: &StatsArgs) -> Result<()> {
 }
 pub fn insights(data: &Path, workspace: &Path, args: &InsightsArgs) -> Result<()> {
     let report = collect(data, workspace, args.filters.options())?;
+    note_damage(&report);
     let directory = args
         .output_dir
         .clone()

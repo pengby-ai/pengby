@@ -576,6 +576,7 @@ mod tests {
             directory: None,
             engine: None,
             capabilities: None,
+            pinned: false,
         };
         let id = thread.id;
         let mut app = App::new(thread.clone(), vec![thread], vec![], vec![], vec![]);

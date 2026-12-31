@@ -693,6 +693,8 @@ impl PermissionEngine {
             // and permissions for future turns, so require an explicit user
             // approval even though ordinary tools auto-run.
             rule("agent_switch:*", PermissionDecision::Ask),
+            // Another chat works on by itself, maybe in another project.
+            rule("session_create:*", PermissionDecision::Ask),
             // Generated media is an external, billable side effect and also
             // writes a workspace artifact. Keep it opt-in even under the
             // otherwise permissive default profile.

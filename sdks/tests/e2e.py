@@ -59,14 +59,24 @@ class Runner:
         threading.Thread(target=stdout, daemon=True).start()
         threading.Thread(target=stderr, daemon=True).start()
 
-    def call(self, name, *args, error=None, **kwargs):
+    def ask(self, name, args, kwargs):
         self.process.stdin.write(
             json.dumps({"name": name, "args": args, "kwargs": kwargs}) + "\n"
         )
         self.process.stdin.flush()
         line = self.responses.get(timeout=60)
         assert line is not None, "".join(self.errors)[-3000:]
-        result = json.loads(line)
+        return json.loads(line)
+
+    def call(self, name, *args, error=None, **kwargs):
+        result = self.ask(name, args, kwargs)
+        # On a busy computer the server cannot always tell which program sent
+        # a request in time; it changed nothing and says to try again.
+        for _ in range(5):
+            if result["ok"] or result.get("code") != "unknown_sender":
+                break
+            time.sleep(0.5)
+            result = self.ask(name, args, kwargs)
         if error is not None:
             assert not result["ok"] and result.get("status") == error, (name, result)
             return result
@@ -505,6 +515,26 @@ def scenario(mode):
             assert summary and all("patch" not in f for f in summary)
             detail = c("vcs_diff", {"path": "fixture.txt", "context": 4})
             assert len(detail) == 1 and "+after" in detail[0]["patch"]
+            # Branches: the uncommitted edit goes along and is counted.
+            listing = c("vcs_branches", {"fetch": False})
+            home = listing["current"]
+            assert listing["repository"] and listing["dirty"] and home, listing
+            made = c("vcs_checkout", {"branch": "sdk/fixture", "create": True})
+            assert made["branch"] == "sdk/fixture" and made["previous"] == home, made
+            assert (fixture.workspace / "fixture.txt").read_text() == "after\n"
+            names = [b["name"] for b in c("vcs_branches")["branches"] if b["current"]]
+            assert names == ["sdk/fixture"], names
+            c("vcs_checkout", {"branch": "nowhere"}, error=404)
+            assert c("vcs_checkout", {"branch": home})["created"] is False
+            # A pinned chat leads the list that asks for it.
+            assert c("update_thread", tid, {"pinned": True})["pinned"] is True
+            assert c("list_threads", {"sort": "pinned"})[0]["id"] == tid
+            assert [t["id"] for t in c("list_threads", {"pinned": True})] == [tid]
+            c("update_thread", tid, {"pinned": False})
+            # A draft is rewritten, and what it points at stays.
+            better = c("enhance_prompt", {"draft": "fix @fixture.txt", "threadId": tid})
+            assert better["text"].startswith("Fix @fixture.txt"), better
+            assert better["provider"] == "echo", better
             assert "fixture.txt" in c("search_files", {"q": "fixture", "limit": 10})
             c("list_todos", tid)
             c("run_shell", tid, {"command": "printf SDK_SHELL_OK"})
@@ -764,6 +794,8 @@ def scenario(mode):
             own = c("workspace_branch", wid)
             assert own["branch"] == created["workspace"]["branch"] and own["unmergedCommits"] == 0, own
             c("open_workspace", wid)
+            on = c("workspace_branch", wid)
+            assert on["branch"] and on["unmergedCommits"] == 0, on
             c("reset_workspace", wid, {"confirm": True})
             c("remove_workspace", wid, {"confirm": True, "deleteBranch": True})
             stale = c(

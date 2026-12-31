@@ -731,6 +731,7 @@ async fn a_chat_runs_no_more_background_commands_than_its_cap_and_archiving_stop
                 model: None,
                 ultracode: None,
                 engine: None,
+                pinned: None,
             },
         )
         .await
@@ -1181,6 +1182,7 @@ async fn archiving_a_chat_while_a_command_stops_tells_nobody() {
                 model: None,
                 ultracode: None,
                 engine: None,
+                pinned: None,
             },
         )
         .await

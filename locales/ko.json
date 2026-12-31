@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "설치된 모델이 아직 없습니다. 아래 목록에서 다운로드하세요.",
   "Download {model}": "{model} 다운로드",
   "Downloading {model}": "{model} 다운로드 중",
-  "Delete {model}": "{model} 삭제"
+  "Delete {model}": "{model} 삭제",
+  "pinned": "고정됨",
+  "ctrl+f pin": "ctrl+f 고정",
+  "Keep this session above the others": "이 세션을 다른 세션보다 위에 둡니다",
+  "Sort this session by its last activity again": "이 세션을 다시 마지막 활동 순으로 정렬합니다"
 }

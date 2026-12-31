@@ -24,20 +24,28 @@ impl MemorySettings {
         );
         Ok(())
     }
-    pub fn apply(&self, config: &mut haarness_core::RuntimeConfig) {
-        if !self.enabled {
-            for tool in [
-                "memory_list",
-                "memory_read",
-                "memory_search",
-                "memory_save",
-                "memory_delete",
-            ] {
-                config.tool_availability.insert(tool.into(), false);
-            }
+}
+
+/// Take the memory tools away once neither the project's memory nor the
+/// person's own is on. With one on they stay, and refuse the other's scope.
+pub fn apply(
+    project: &MemorySettings,
+    user: &MemorySettings,
+    config: &mut haarness_core::RuntimeConfig,
+) {
+    if !project.enabled && !user.enabled {
+        for tool in [
+            "memory_list",
+            "memory_read",
+            "memory_search",
+            "memory_save",
+            "memory_delete",
+        ] {
+            config.tool_availability.insert(tool.into(), false);
         }
     }
 }
+
 /// The memory settings saved in `root`, read leniently, since the runtime
 /// is built from them: a key Pengby does not know (one a newer version
 /// wrote) is skipped and an out-of-range index limit gives the default. A

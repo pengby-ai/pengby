@@ -175,6 +175,9 @@ pengby btw SESSION_ID "Which file did it change last?"  # side question; the cha
 pengby sessions export SESSION_ID --output session.json
 pengby sessions export SESSION_ID --sanitize --output shareable-session.json
 pengby sessions import session.json
+pengby db status                      # size of this project's chat database, how many chats it holds
+pengby db check                       # look for damage; changes nothing, exits 1 when it finds any
+pengby db vacuum                      # give back the space deleted chats left; safe while Pengby runs
 pengby worktree list
 pengby worktree create review-fix --from main
 pengby worktree open review-fix
@@ -377,7 +380,7 @@ found no disk when it was tried.
 
 Inside the TUI, type `/` to browse commands; `/help` lists them with their descriptions whole where the terminal is wide enough, and `/keybinds` lists the shortcuts you can rebind and, above them, the main fixed ones (Esc Esc stops work, Ctrl+C clears the draft, which ↑ or Ctrl+- brings back, and then stops, Alt+Enter queues, Ctrl+G moves the keyboard between the prompt and a waiting approval card, Tab switches agent, Ctrl+Y steps the chat through Review, Auto and Yolo, Ctrl+B shows or hides the sidebar, Ctrl+T cycles the thinking display, Ctrl+Z suspends the TUI to the shell, also while a dialog, an approval card or a question is open, and `fg` brings it back as it was; on Windows it does nothing). The rebindable ones live in `[tui.keybinds]` of `config.toml` and, once `/keybinds` saves them, in `tui-state.toml`, which wins per action. Press **F2** to switch models without submitting your draft (Ctrl+M is Enter in conventional terminals). The catalog includes `/new`, `/sessions` (`/resume`, `/continue`, and `/threads` are aliases), `/worktree`, `/connect`, `/chrome`, `/mac`, `/models`, `/engines`, `/handoff`, `/promote` (these three [run other coding agents](ENGINES.md#in-the-terminal)), `/local-models` ([open models on this computer](LOCAL-MODELS.md#in-the-terminal); `/runner` is an alias), `/providers`, `/agents`, `/marketplace`, `/plugin`, `/workflow`, `/btw`, `/goal`, `/loop`, `/plan`, `/review`, `/build`, `/explore`, `/compact`, `/diff`, `/terminal`, `/undo`, `/redo`, `/timeline`, `/messages`, `/fork`, `/rename`, `/archive`, `/reasoning`, `/ultracode`, `/approvals`, `/queue`, `/input-mode`, `/stash`, `/usage`, `/mcp`, `/skills`, `/tools`, `/schedules`, `/hooks`, `/memory`, `/servers`, `/router`, `/billing`, `/share`, `/remote-control`, `/status`, `/tasks`, `/background`, `/copy`, `/export`, `/editor`, `/logs` (export this computer's logs or turn on detailed logging; see [logs](OBSERVABILITY.md#from-desktop-and-the-tui)), `/cancel`, `/help`, and `/exit`. Use the arrow keys and Enter to select, or Tab to complete a command. Connected providers and their discovered models sort first; selecting a disconnected provider explains how to connect it.
 
-`/sessions` (**Ctrl+L**) lists the chats newest first, with the ones that wait for you on top: `⚠` and *waiting for approval* for a permission request, `?` and *waiting for your answer* for a question (in place of *working*), whether the chat or one of its child agents asked; an approval outranks a question. It follows requests in every chat as they come and go, as Desktop's sidebar does, and the cursor stays on its chat when the order changes under it. → (or Tab) opens a chat's actions (resume, fork, rename, archive, copy its ID); ← or Esc goes back to the list as it was. `/sessions --all` includes archived chats. `/rename <title>` renames the open chat; `/rename <id> <title>` renames another, its first word taken as a chat only when it is that chat's full ID or the short ID shown after `#` (the rename action fills it in), so `/rename db migration` names the open chat "db migration". A short ID that more than one chat ends in is refused with a request for the full ID.
+`/sessions` (**Ctrl+L**) lists the chats newest first, with the ones that wait for you on top: `⚠` and *waiting for approval* for a permission request, `?` and *waiting for your answer* for a question (in place of *working*), whether the chat or one of its child agents asked; an approval outranks a question. It follows requests in every chat as they come and go, as Desktop's sidebar does, and the cursor stays on its chat when the order changes under it. **Ctrl+F** pins the chat under the cursor, or takes its pin off: pinned chats carry a small `▴` and stay above the others, below the ones that wait for you, in the TUI and in every other client of the project. → (or Tab) opens a chat's actions (resume, fork, pin, rename, archive, copy its ID); ← or Esc goes back to the list as it was. `/sessions --all` includes archived chats. `/rename <title>` renames the open chat; `/rename <id> <title>` renames another, its first word taken as a chat only when it is that chat's full ID or the short ID shown after `#` (the rename action fills it in), so `/rename db migration` names the open chat "db migration". A short ID that more than one chat ends in is refused with a request for the full ID.
 
 On an approval card, `y` (Allow once) and `n` (Reject) light their chip at once and answer 300 ms later unless the next key shows a message was begun ("yes but…"); Enter or the same letter answers at once, and Esc, Backspace or Ctrl+C takes it back. Choices that reach past one request (Always `a`, This folder `w`, Repository `r`, Once + Auto) are staged and confirmed with Enter. The numbers `1` to `9` pick the card's choices by their place, as the choice's letter would; a second number never confirms, it starts a message ("11 tests fail"). A call waiting on a person shows ⚠ (a question ?), and the calls queued behind it ○. Answering or cancelling a question the computer has already closed (answered from elsewhere, or its turn ended) drops the card with "Already answered", and an answer you typed for it comes back to the prompt as typed, pastes still folded, as it does when the reply fails; while another question waits, which the prompt would answer, ↑ brings it back instead. See [Permissions and execution](PERMISSIONS-AND-EXECUTION.md#choose-what-an-approval-remembers) and [Automatic approvals](AUTO-APPROVALS.md#tui).
 
@@ -536,6 +539,20 @@ the environment or safety facts.
 
 See [WORKFLOWS.md](WORKFLOWS.md) for workflow roots, source formats, context APIs, lifecycle behavior, and the native-code trust boundary.
 
+### Memory
+
+An agent keeps what later chats should know with `memory_save`, and finds it again with `memory_list`, `memory_search` and `memory_read`; `memory_delete` removes an entry. Each takes a `scope`: `project`, the usual one, is this project's memory, and `user` is yours, the same in every project (how you like to work, say). Project memory is kept in the project's folder below `~/.local/share/pengby/`, yours in `~/.local/share/pengby/memory/user/`. A chat is told the index of both, a line for each entry, at its first message, and again only when one of them changed, so the prompt cache holds. `/memory` lists both, adds and edits entries, and switches either off.
+
+An extension can add a memory of its own, such as a team's knowledge base; see [Memory from an extension](EXTENSIONS.md#memory-from-an-extension).
+
+### A chat's own history
+
+`history_search` looks through the chat's earlier messages and tool results, those a compaction summarized away or that were cut from what the model sees included, and `history_read` reads them in full. Both cover the chat the agent works in and the subagents it started, never another chat, and leave out messages that were undone.
+
+### Chats an agent opens
+
+`session_create` starts a new chat with a first message, in this project or in another one registered with Pengby. A person is always asked first, whatever rules, hooks or Auto's reviewer say (Yolo approves it), and sees the project, the agent and the message. The new chat runs the same agent and approves no more than the chat it came from. A subagent, a chat that runs on another engine and a chat another agent opened cannot open one.
+
 ## Schedules
 
 Schedules are stored as owner-private JSON under the Pengby configuration
@@ -604,6 +621,25 @@ A local (stdio) server answers one JSON message per line, and one message may ho
 Pengby tells every MCP server it connects to that it renders [MCP App](https://modelcontextprotocol.io/extensions/apps) pages (the `io.modelcontextprotocol/ui` extension), unless that server's interactive apps are turned off with `"apps": false` in its entry (Desktop's **Interactive apps** switch writes it; on is the default and is saved as no key). A server with its apps off is a plain MCP server to Pengby: it is not told pages render, its results carry no page, its `ui://` pages are not served, and changing the setting reconnects it once the configuration reloads. Otherwise a server may pair a tool with a `ui://` page (`_meta.ui.resourceUri`, or the older `_meta["ui/resourceUri"]`). The model, workflows and the TUI still get the tool's text; a successful result of such a tool also carries `mcp_app` in its metadata, beside its structured content: the server, the page's URI, the tool as declared and the whole `CallToolResult` for the page (images, audio and binary resources are left out of that copy past 512 KB, and a result still larger is left out with `result_too_large: true`). Pengby Desktop shows the page under the tool's row (see [Desktop](DESKTOP.md#mcp-app-pages)); the TUI says under the row that the tool has an app to open in Desktop. A page cannot yet call tools, change what the model reads, download files or go full screen.
 
 The commercial extension boundary is provider-neutral. Remote MCP authorization uses only public OAuth metadata discovery, authorization code + PKCE, optional dynamic client registration, and owner-only local credential storage. Pengby contains no company-internal identity broker, authentication transport, hostname, marketplace, or service dependency. When the browser comes back from the provider, its page says the authorization was received, or, when the provider refused it (`error=access_denied`) or sent no code, that the sign-in did not finish, with the provider's own description as plain text; it names no particular app, and the one that started the sign-in (`pengby mcp auth`, Desktop, the TUI) reports how the rest of it went.
+
+### Local MCP servers rest while unused
+
+A local (stdio) server is a process on your computer, and most sit unused for most of the day. Pengby starts each one when it loads, lists its tools, resources and prompts, and stops it again once it has gone unused for 5 minutes. The next tool call, resource read or prompt request starts it, and waits for that as a first start does (`startupTimeoutMs`); the call itself then has its whole `executionTimeoutMs`. A server is never stopped while a call, a read, a prompt request or a question to you is open. Its tools stay offered while it rests, and `/v1/mcp` keeps saying `connected`, with `process` as `idle` or `running`; the TUI's sidebar marks a resting one `◌`.
+
+What a server keeps in memory between calls (an open page, a sign-in of its own, a selected project) is gone once it was stopped. Keep such a server running:
+
+```toml
+[local_mcp]                   # "local_mcp" in pengby.json
+keep_alive = false            # true keeps every local server running
+idle_timeout_secs = 300       # 0 never stops one that has started
+
+[mcp.browser-session]
+command = "my-stateful-server"
+keepAlive = true              # this one alone; lazy = false says the same
+# idleTimeoutSecs = 1800      # or a longer rest time of its own
+```
+
+A server's own setting goes before `[local_mcp]`. `pengby mcp add NAME --command … --keep-alive` and `--idle-timeout-secs N` write them, and so do Desktop and the `mcp_manage` tool. Remote servers are not affected.
 
 ### MCP servers that ask you
 
@@ -910,6 +946,7 @@ transport = "stdio"
 command = "my-mcp-server"
 args = ["--root", "."]
 startupTimeoutMs = 300000     # optional; a local server has 2 minutes to start, a remote one 30 s
+keepAlive = true              # optional; a local server is otherwise stopped while unused
 executionTimeoutMs = 600000   # optional; one tool call may run 2 minutes
 enabled = true
 

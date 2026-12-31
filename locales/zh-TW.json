@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "目前還沒有任何模型。從下方的列表中下載一個。",
   "Download {model}": "下載 {model}",
   "Downloading {model}": "正在下載 {model}",
-  "Delete {model}": "刪除 {model}"
+  "Delete {model}": "刪除 {model}",
+  "pinned": "已釘選",
+  "ctrl+f pin": "ctrl+f 釘選",
+  "Keep this session above the others": "讓此工作階段保持在其他工作階段之上",
+  "Sort this session by its last activity again": "重新依最近活動時間排列此工作階段"
 }

@@ -996,3 +996,129 @@ async fn a_subscription_turn_keeps_its_tokens_and_adds_nothing_to_the_known_cost
     assert!((report.total.known_cost_usd - 0.75).abs() < 1e-9);
     assert_eq!(report.total.unpriced_usage_records, 1);
 }
+
+/// Turns past one page and events past several, some of them damaged: every
+/// readable one is counted exactly once and the damaged ones are named by
+/// number.
+#[tokio::test]
+async fn a_long_history_is_read_in_pages_and_its_damaged_records_are_counted() {
+    const TURNS: u64 = 2_500;
+    let fixture = Fixture::new();
+    let store = fixture.store("w1");
+    let thread = turn(&store, "model-a", 100, Some(0.5)).await;
+    drop(store);
+    let mut db = rusqlite::Connection::open(fixture.0.join("workspaces/w1/haarness.db")).unwrap();
+    // A second chat, so pages of events end inside a chat and between two.
+    let other = uuid::Uuid::now_v7().to_string();
+    let tx = db.transaction().unwrap();
+    let columns: Vec<String> = tx
+        .prepare("SELECT name FROM pragma_table_info('threads') WHERE name<>'id'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let columns = columns.join(",");
+    tx.execute(
+        &format!("INSERT INTO threads(id,{columns}) SELECT ?1,{columns} FROM threads WHERE id=?2"),
+        [&other, &thread.id.to_string()],
+    )
+    .unwrap();
+    let now = Utc::now().to_rfc3339();
+    for index in 0..TURNS {
+        let chat = if index % 2 == 0 {
+            thread.id.to_string()
+        } else {
+            other.clone()
+        };
+        let id = format!("turn-{index:05}");
+        tx.execute(
+            "INSERT INTO turns(id,thread_id,request_id,status,agent,provider,model,created_at,updated_at) VALUES(?1,?2,?1,'completed','build','test','model-a',?3,?3)",
+            [&id, &chat, &now],
+        )
+        .unwrap();
+        for (step, data) in [
+            json!({"type":"usage","input_tokens":10,"output_tokens":1,"cost_usd":0.25}),
+            json!({"type":"tool_call","call_id":"c","name":"read","arguments":{}}),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            tx.execute(
+                "INSERT INTO items(id,thread_id,turn_id,sequence,data_json,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
+                rusqlite::params![
+                    format!("{id}-{step}"),
+                    chat,
+                    id,
+                    i64::try_from(1_000 + index * 2 + step as u64).unwrap(),
+                    data.to_string(),
+                    now
+                ],
+            )
+            .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    let read = |damaged: u64| {
+        let report = collect(
+            &fixture.0,
+            std::path::Path::new("/alpha"),
+            Options::default(),
+        )
+        .unwrap();
+        assert_eq!(report.damaged_records_skipped, damaged);
+        report
+    };
+    let whole = read(0);
+    assert_eq!(whole.total.turns, TURNS + 1);
+    assert_eq!(whole.total.input_tokens, 100 + TURNS * 10);
+    assert_eq!(whole.total.tool_calls, 1 + TURNS);
+    assert!(
+        (whole.total.known_cost_usd - (0.5 + f64::from(u32::try_from(TURNS).unwrap()) * 0.25))
+            .abs()
+            < 1e-6
+    );
+
+    // Four turns whose time or model is not one, five events that are no
+    // JSON or not what their kind holds, on the edges of pages too.
+    for (index, time) in [
+        (0, "not a time"),
+        (999, ""),
+        (1_000, "2026-99-99T00:00:00Z"),
+    ] {
+        db.execute(
+            "UPDATE turns SET created_at=?1 WHERE id=?2",
+            [time, &format!("turn-{index:05}")],
+        )
+        .unwrap();
+    }
+    db.execute("UPDATE turns SET model=x'ff00' WHERE id='turn-02499'", [])
+        .unwrap();
+    for (item, data) in [
+        ("turn-00010-0", "{\"type\":\"usage\""),
+        ("turn-00499-1", ""),
+        ("turn-00500-0", "null and void"),
+        (
+            "turn-01500-0",
+            "{\"type\":\"usage\",\"input_tokens\":\"many\"}",
+        ),
+        ("turn-01501-1", "{\"type\":\"tool_call\"}"),
+    ] {
+        db.execute("UPDATE items SET data_json=?1 WHERE id=?2", [data, item])
+            .unwrap();
+    }
+    let report = read(9);
+    assert_eq!(report.total.turns, TURNS + 1 - 4);
+    // Three usage events are gone, and those of the four turns.
+    assert_eq!(report.total.input_tokens, 100 + (TURNS - 4 - 3) * 10);
+    assert_eq!(report.total.tool_calls, 1 + TURNS - 4 - 2);
+    let written = serde_json::to_value(&report).unwrap();
+    assert_eq!(
+        written["damaged_records_skipped"]
+            .as_u64()
+            .or(written["damagedRecordsSkipped"].as_u64()),
+        Some(9)
+    );
+    assert!(haarness_insights::render_text(&report).contains('9'));
+    assert!(render_html(&report).contains("damaged"));
+}

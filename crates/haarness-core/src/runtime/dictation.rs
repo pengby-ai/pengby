@@ -214,7 +214,9 @@ fn light_model(models: &[ModelInfo], chat: Option<&str>) -> Option<String> {
         .map(|model| model.id.clone())
 }
 
-async fn answer(
+/// The text a model answers `request` with, whole. Dropping this ends the
+/// provider's request.
+pub(super) async fn answer(
     provider: &dyn crate::ModelProvider,
     request: ProviderRequest,
 ) -> CoreResult<String> {

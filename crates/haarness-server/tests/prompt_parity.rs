@@ -608,6 +608,95 @@ async fn hook_context_memory_saves_and_a_new_day_keep_earlier_requests_a_prefix(
     assert_eq!(hidden, 3);
 }
 
+/// A memory kept outside Pengby, as an extension answers for it.
+#[derive(Default)]
+struct Notes {
+    asked: std::sync::Mutex<Vec<haarness_core::MemoryQuery>>,
+}
+#[async_trait]
+impl haarness_core::MemoryProvider for Notes {
+    async fn for_turn(&self, query: &haarness_core::MemoryQuery) -> haarness_core::ProvidedMemory {
+        self.asked.lock().unwrap().push(query.clone());
+        haarness_core::ProvidedMemory {
+            index: "- deploys: how releases go out".into(),
+            recalled: format!("Found for: {}", query.text),
+        }
+    }
+}
+
+/// What an extension remembers goes with the message it was asked about, its
+/// list once; the prompt before it stays as it was, which the cache needs.
+#[tokio::test]
+async fn what_an_extension_remembers_reaches_the_model_and_keeps_the_prefix() {
+    let provider = Arc::new(Probe::default());
+    let runtime = AgentRuntime::with_config(
+        Arc::new(SqliteStore::in_memory().unwrap()),
+        Arc::new(StaticProviderRegistry::new(vec![
+            provider.clone() as Arc<dyn ModelProvider>
+        ])),
+        Arc::new(Registry(vec![])),
+        EventBus::new(256),
+        PathBuf::from("."),
+        "Stable project marker".into(),
+        RuntimeConfig::default(),
+    );
+    let notes = Arc::new(Notes::default());
+    runtime.set_memory_provider(Some(notes.clone()));
+    let thread = runtime
+        .create_thread(CreateThreadRequest {
+            title: Some("Extension memory".into()),
+            provider: Some("parity".into()),
+            model: Some("fixture".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    for text in ["Ship it", "Who is on call?"] {
+        let mut request = request();
+        request.text = text.into();
+        let turn = runtime.start_turn(thread.id, request).await.unwrap();
+        done(&runtime, turn.id).await;
+    }
+    {
+        let asked = notes.asked.lock().unwrap();
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[1].text, "Who is on call?");
+        assert_eq!(asked[1].thread_id, thread.id);
+    }
+    let requests = provider.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].system, requests[0].system);
+    assert_eq!(
+        requests[1].messages[..requests[0].messages.len()],
+        requests[0].messages[..]
+    );
+    let text = serde_json::to_string(
+        &requests[1]
+            .messages
+            .iter()
+            .filter_map(|message| match message {
+                ProviderMessage::Text { content, .. } => Some(content),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    for (words, times) in [
+        ("- deploys: how releases go out", 1),
+        ("Found for: Ship it", 1),
+        ("Found for: Who is on call?", 1),
+    ] {
+        assert_eq!(text.matches(words).count(), times, "{words}: {text}");
+    }
+    assert!(!requests[1].system.contains("deploys"));
+
+    // Without one, turns are told nothing more and ask nobody.
+    runtime.set_memory_provider(None);
+    let turn = runtime.start_turn(thread.id, request()).await.unwrap();
+    done(&runtime, turn.id).await;
+    assert_eq!(notes.asked.lock().unwrap().len(), 2);
+}
+
 /// A side question asked before any turn (or after a restart, with no
 /// prepared request to reuse) offers the `task` tool as the chat's turns
 /// do, the custom subagents it names included, so the two share a prefix.

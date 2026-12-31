@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "Пока не установлено ни одной модели. Скачайте модель из каталога ниже.",
   "Download {model}": "Скачать {model}",
   "Downloading {model}": "Скачивается {model}",
-  "Delete {model}": "Удалить {model}"
+  "Delete {model}": "Удалить {model}",
+  "pinned": "закреплено",
+  "ctrl+f pin": "ctrl+f закрепить",
+  "Keep this session above the others": "Держать эту сессию выше остальных",
+  "Sort this session by its last activity again": "Снова сортировать эту сессию по последней активности"
 }

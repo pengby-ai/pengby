@@ -486,6 +486,7 @@ async fn an_agent_of_another_engine_takes_a_chat_over_only_with_a_handoff() {
         model: None,
         ultracode: None,
         engine: None,
+        pinned: None,
     };
     let refused = stage.runtime.update_thread(chat.id, choose("deep")).await;
     assert!(

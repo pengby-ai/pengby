@@ -53,11 +53,24 @@ export interface Hooks {
   /** Receives every lifecycle hook above as `{type, ...input}`, before the specific hook. */
   event?(input: { type: string; [key: string]: unknown }, context: Context): Reply<never>;
 }
+/**
+ * Notes this extension keeps, told to chats once the person chooses it with
+ * `pengby extension memory <name>`. Runs in a process of its own, apart from
+ * the one `tools` and `hooks` run in, so share state between them through a
+ * file. A turn waits a few seconds at most; a late or failed answer is left out.
+ */
+export interface Memory {
+  /** A short index of what there is to know. Asked at each turn, and told to the model when it changes. */
+  prompt?(input: Record<string, never>, context: Context): Reply<string>;
+  /** What matters for the message just sent. Told to the model with that message alone. */
+  recall?(input: { threadId: string; query: string }, context: Context): Reply<string>;
+}
 export interface Extension {
   apiVersion: 1;
   /** Lowercase letters, digits and underscores, at most 24 characters. */
   name: string;
   tools?: Record<string, Tool<any>>;
   hooks?: Hooks;
+  memory?: Memory;
 }
 export type ExtensionFactory = (context: Context) => Extension | Promise<Extension>;

@@ -3542,5 +3542,9 @@
   "No models yet. Download one from the hub below.": "Bisher ist kein Modell installiert. Lade unten eines aus dem Hub herunter.",
   "Download {model}": "{model} herunterladen",
   "Downloading {model}": "{model} wird heruntergeladen",
-  "Delete {model}": "{model} löschen"
+  "Delete {model}": "{model} löschen",
+  "pinned": "angeheftet",
+  "ctrl+f pin": "ctrl+f anheften",
+  "Keep this session above the others": "Diese Sitzung über den anderen halten",
+  "Sort this session by its last activity again": "Diese Sitzung wieder nach letzter Aktivität einordnen"
 }

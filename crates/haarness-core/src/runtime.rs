@@ -31,6 +31,7 @@ use tracing::{Instrument as _, error, info, instrument, warn};
 use crate::agents::custom_system_prompt_with_context;
 use crate::background::{BackgroundHandoff, BackgroundLedger, BackgroundProbe};
 use crate::elicitation::Elicitations;
+use crate::prompt_diagnostics::{CacheUse, ChatSize, CompactionTrigger, PromptDiagnostics};
 use crate::tool_catalog::{
     LOAD_TOOL_NAME, MAX_PROMOTED_TOOLS, already_available, find_deferred_tools, is_essential_tool,
     load_tool_result, select_tools,
@@ -3833,7 +3834,7 @@ pub struct AgentRuntime {
     background_ledger: Arc<BackgroundLedger>,
     /// The agents' shell commands, foreground and background, of every chat.
     shell_commands: Arc<crate::background_commands::ShellCommands>,
-    memory_context: Arc<RwLock<String>>,
+    memory_context: Arc<crate::memory::MemoryContext>,
     live_commands: Arc<RwLock<Vec<haarness_protocol::CommandInfo>>>,
     live_agents: Arc<RwLock<Vec<crate::CustomAgent>>>,
     /// Durable live overrides layered above file configuration.
@@ -3882,6 +3883,8 @@ pub struct AgentRuntime {
     /// Concurrent child agents' first requests for one prompt prefix: the
     /// first goes alone so the others can read the cache it writes.
     prefix_warmup: crate::prefix_warmup::PrefixWarmup,
+    /// What the log says of compactions and of prompt caches missed.
+    prompt_diagnostics: PromptDiagnostics,
     /// Why the server is shutting down, once it has begun to: from then on
     /// no turn starts (see [`AgentRuntime::interrupt_active_turns`]).
     stopping: Arc<Mutex<Option<String>>>,
@@ -4090,7 +4093,7 @@ impl AgentRuntime {
             background_tasks: Arc::new(DashMap::new()),
             background_ledger: Arc::new(BackgroundLedger::default()),
             shell_commands: Arc::default(),
-            memory_context: Arc::new(RwLock::new(String::new())),
+            memory_context: Arc::default(),
             live_commands: Arc::new(RwLock::new(commands)),
             live_agents: Arc::new(RwLock::new(agents)),
             tool_availability: Arc::new(RwLock::new(HashMap::new())),
@@ -4109,6 +4112,7 @@ impl AgentRuntime {
             run_ended: Arc::new(DashMap::new()),
             approval_modes,
             prefix_warmup: crate::prefix_warmup::PrefixWarmup::default(),
+            prompt_diagnostics: PromptDiagnostics::default(),
             stopping: Arc::new(Mutex::new(None)),
             run_stances: Arc::new(RunStances::default()),
         }
@@ -6011,12 +6015,20 @@ impl AgentRuntime {
             &items,
             crate::turn_context::local_date(thread.created_at),
             crate::turn_context::today(),
-            &self.memory_context.read(),
+            &self.memory_context.indexes.read(),
+            // Memory extensions are asked by turns alone.
+            None,
             // No open to-dos: a side question does not go on with them.
             &[],
             None,
         );
-        let (messages, mut origins) = provider_messages_with_origins(items);
+        // The folder the chat's turns work in, so what a prepared turn sent is
+        // sent again byte for byte.
+        let folder = thread
+            .directory
+            .as_ref()
+            .map_or_else(|| self.workspace.clone(), PathBuf::from);
+        let (messages, mut origins) = provider_messages_in(items, &folder);
         let messages = crate::side_question::settled(messages);
         origins.truncate(messages.len());
         let catalog = components.tools.list_for(thread_id);
@@ -6171,7 +6183,7 @@ impl AgentRuntime {
         // the previous question's request plus its answer and the new
         // question, so it reads back what the previous one wrote.
         let limits = provider.image_limits(&prepared.model);
-        crate::side_question::append(&mut prepared.messages, request, limits);
+        crate::side_question::append(&mut prepared.messages, request, limits, &folder);
         let mut input_tokens = 0_u64;
         let mut output_tokens = 0_u64;
         // Some models call a schema even after being told it is read-only.
@@ -7057,6 +7069,7 @@ impl AgentRuntime {
         let request =
             self.complete_compaction_request(&items, request, Some(input_limit), &thread.model)?;
         let item = self.repository.compact(id, request, expected_tail).await?;
+        self.note_compaction(&thread, &items).await;
         drop(admission_guard);
         if let Some(hooks) = &self.components().hooks {
             let call = self.hook_call(&thread, None).await;
@@ -7089,6 +7102,23 @@ impl AgentRuntime {
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => Err(CoreError::Cancelled),
         }
+    }
+
+    /// Logs a compaction someone asked for, of a chat that held `before`.
+    async fn note_compaction(&self, thread: &Thread, before: &[Item]) {
+        // Only for the log: a chat that cannot be read again says so to
+        // whoever reads it next.
+        let Ok(after) = self.repository.list_items(thread.id, None).await else {
+            return;
+        };
+        self.prompt_diagnostics.compacted(
+            thread.id,
+            None,
+            CompactionTrigger::Manual,
+            (&thread.provider, &thread.model),
+            ChatSize::of(before, &thread.model),
+            ChatSize::of(&after, &thread.model),
+        );
     }
 
     /// End the summary being made for `id`'s compaction, if one is.
@@ -7198,6 +7228,7 @@ impl AgentRuntime {
                 summarized_revision.last().copied(),
             )
             .await?;
+        self.note_compaction(&thread, &items).await;
         self.events
             .publish("item.created", Some(id), None, Some(item.id), json!(item));
         self.events.publish(
@@ -9342,9 +9373,16 @@ impl AgentRuntime {
             .cloned()
     }
 
-    /// Refresh project memory exposed to subsequent provider rounds.
-    pub fn set_memory_context(&self, context: String) {
-        *self.memory_context.write() = context;
+    /// Refresh the project's and the person's memory indexes that turns begun
+    /// from now on are told of.
+    pub fn set_memory_context(&self, indexes: crate::MemoryIndexes) {
+        *self.memory_context.indexes.write() = indexes;
+    }
+
+    /// Ask `provider` for memory at the start of each turn from now on; none
+    /// asks nobody.
+    pub fn set_memory_provider(&self, provider: Option<Arc<dyn crate::MemoryProvider>>) {
+        *self.memory_context.provider.write() = provider;
     }
 
     /// What the chat's latest prompt chose, kept so turns no client started
@@ -10103,6 +10141,7 @@ impl AgentRuntime {
             reviews_running: std::sync::atomic::AtomicUsize::new(0),
             summary_stopped: AtomicBool::new(false),
             prefix_warmup: self.prefix_warmup.clone(),
+            prompt_diagnostics: self.prompt_diagnostics.clone(),
             stopping: self.stopping.clone(),
             run_stances: self.run_stances.clone(),
             unattended,
@@ -10615,7 +10654,7 @@ struct RunnerTask {
     /// Deduplicated `turn.status` state machine.
     status: Mutex<StatusState>,
     project_context: Arc<String>,
-    memory_context: Arc<RwLock<String>>,
+    memory_context: Arc<crate::memory::MemoryContext>,
     live_commands: Arc<RwLock<Vec<haarness_protocol::CommandInfo>>>,
     live_agents: Arc<RwLock<Vec<crate::CustomAgent>>>,
     tool_availability: Arc<RwLock<HashMap<String, bool>>>,
@@ -10666,6 +10705,7 @@ struct RunnerTask {
     /// not this turn (see [`RunnerTask::visible_error`]).
     summary_stopped: AtomicBool,
     prefix_warmup: crate::prefix_warmup::PrefixWarmup,
+    prompt_diagnostics: PromptDiagnostics,
     stopping: Arc<Mutex<Option<String>>>,
     run_stances: Arc<RunStances>,
     /// A turn nobody can answer: a schedule's run and the subagents and
@@ -12112,6 +12152,25 @@ struct ChatTurnSettings {
 }
 
 impl RunnerTask {
+    /// What memory extensions say to this turn, asked with the person's own
+    /// words. A subagent's turn asks nobody: its prompt is its parent's.
+    async fn provided_memory(&self) -> CoreResult<Option<crate::ProvidedMemory>> {
+        if self.depth > 0 {
+            return Ok(None);
+        }
+        let words = if self.request.synthetic {
+            ""
+        } else {
+            &self.request.text
+        };
+        let query = crate::MemoryQuery::new(self.thread.id, words);
+        tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => Err(CoreError::Cancelled),
+            provided = self.memory_context.provided(&query) => Ok(Some(provided)),
+        }
+    }
+
     /// Whom this turn's hooks run for: its chat, `agent` when one acts, and
     /// the folder its tools work in when that is not the project folder (the
     /// chat's own, or for a child agent its parent's).
@@ -13184,6 +13243,17 @@ impl RunnerTask {
             Some(item.id),
             json!(item),
         );
+        // Read again only for the log, which a failure to does not hold up.
+        if let Ok(after) = self.repository.list_items(self.thread.id, None).await {
+            self.prompt_diagnostics.compacted(
+                self.thread.id,
+                Some(self.turn.id),
+                CompactionTrigger::Overflow,
+                (provider.id(), model),
+                ChatSize::of(&current_items, model),
+                ChatSize::of(&after, model),
+            );
+        }
         drop(accepting);
         if let Some(hooks) = &self.hooks {
             let call = self.hook_call(None);
@@ -13473,13 +13543,15 @@ impl RunnerTask {
             let deferred = self
                 .deferred_sources(agent, provider_id, &model, &provider_models)
                 .await?;
+            let from_extensions = self.provided_memory().await?;
             let items = self.repository.list_items(self.thread.id, None).await?;
             let tools = crate::turn_context::deferred_tools_reminder(&items, &deferred);
             let reminder = crate::turn_context::reminder(
                 &items,
                 crate::turn_context::local_date(self.thread.created_at),
                 crate::turn_context::today(),
-                &self.memory_context.read(),
+                &self.memory_context.indexes.read(),
+                from_extensions.as_ref(),
                 &latest_todos(&items, None),
                 prompt_context.as_deref(),
             );
@@ -13694,6 +13766,14 @@ impl RunnerTask {
                             );
                             compacted = Some(item);
                             items = self.repository.list_items(self.thread.id, None).await?;
+                            self.prompt_diagnostics.compacted(
+                                self.thread.id,
+                                Some(self.turn.id),
+                                CompactionTrigger::Threshold,
+                                (provider_id, &model),
+                                ChatSize::of(&current_items, &model),
+                                ChatSize::of(&items, &model),
+                            );
                             compacted_at =
                                 Some(tokens::context(&items, Tokenizer::for_model(&model)).tokens);
                         } else {
@@ -13747,7 +13827,7 @@ impl RunnerTask {
                 // its folder attaches it again.
                 *self.instructions_in_context.lock() =
                     crate::instructions::attached(provider_visible_items(&items));
-                let (mut messages, origins) = provider_messages_with_origins(items);
+                let (mut messages, origins) = provider_messages_in(items, &self.workspace);
                 let source_messages = messages.clone();
                 let image_limits = provider.image_limits(&model);
                 if let Some(cut) = crate::image_budget::bound(&mut messages, &origins, image_limits)
@@ -13995,6 +14075,12 @@ impl RunnerTask {
                     provider_request.clone(),
                 );
                 let prompt_usage = prepared_usage(&provider_request);
+                let (prompt_prefix, _) = self.prompt_diagnostics.sending(
+                    self.thread.id,
+                    self.turn.id,
+                    provider_id,
+                    &provider_request,
+                );
                 let provider_span = tracing::info_span!(
                     "provider.request",
                     "otel.kind" = "client",
@@ -14617,6 +14703,20 @@ impl RunnerTask {
                 } else {
                     self.flush_assistant_segment(&mut text, &mut goal_turn_assistant_text)
                         .await?;
+                }
+                // What the provider counted itself: an estimate knows nothing
+                // of its cache.
+                if let Some((input, _, read, written)) = usage.filter(|_| blocked.is_none()) {
+                    self.prompt_diagnostics.answered(
+                        self.thread.id,
+                        self.turn.id,
+                        prompt_prefix,
+                        CacheUse {
+                            input,
+                            read,
+                            written,
+                        },
+                    );
                 }
                 // A reply that broke off is booked as a stopped one is.
                 let usage = if blocked.is_some() {
@@ -15744,7 +15844,7 @@ impl RunnerTask {
                     .as_ref()
                     .and_then(|tools| tools.get(name))
                     .is_none()
-                && !self.memory_context.read().is_empty()
+                && !self.memory_context.indexes.read().is_empty()
             {
                 return true;
             }
@@ -18322,6 +18422,7 @@ impl RunnerTask {
             reviews_running: std::sync::atomic::AtomicUsize::new(0),
             summary_stopped: AtomicBool::new(false),
             prefix_warmup: self.prefix_warmup.clone(),
+            prompt_diagnostics: self.prompt_diagnostics.clone(),
             stopping: self.stopping.clone(),
             run_stances: self.run_stances.clone(),
             unattended: self.unattended,
@@ -18674,6 +18775,7 @@ impl RunnerTask {
             run_ended: self.run_ended.clone(),
             approval_modes: self.approval_modes.clone(),
             prefix_warmup: self.prefix_warmup.clone(),
+            prompt_diagnostics: self.prompt_diagnostics.clone(),
             stopping: self.stopping.clone(),
             run_stances: self.run_stances.clone(),
         }
@@ -18979,6 +19081,7 @@ fn is_intent_gated_tool(name: &str) -> bool {
             | "session_rename"
             | "session_message"
             | "session_wait"
+            | "session_create"
             | "agent_switch"
     )
 }
@@ -19028,9 +19131,8 @@ fn intent_gated_tool_enabled(
             "stop agent",
             "stop subagent",
         ]),
-        "session_manage" | "session_rename" | "session_message" | "session_wait" => {
-            contains_any(&["session", "thread", "chat"])
-        }
+        "session_manage" | "session_rename" | "session_message" | "session_wait"
+        | "session_create" => contains_any(&["session", "thread", "chat"]),
         "agent_switch" => contains_any(&[
             "switch agent",
             "change agent",
@@ -19707,10 +19809,19 @@ fn provider_messages(items: Vec<Item>) -> Vec<ProviderMessage> {
     provider_messages_with_origins(items).0
 }
 
-/// The chat's messages for a provider request, with where each message came
-/// from, for the image budget and the summary request.
+/// [`provider_messages_in`] for a reader that is in no folder, such as a
+/// summary's: attached images are named by their whole paths.
 fn provider_messages_with_origins(
     items: Vec<Item>,
+) -> (Vec<ProviderMessage>, Vec<crate::image_budget::Origin>) {
+    provider_messages_in(items, Path::new(""))
+}
+
+/// The messages of a chat that works in `folder` for a provider request, with
+/// where each message came from, for the image budget and the summary request.
+fn provider_messages_in(
+    items: Vec<Item>,
+    folder: &Path,
 ) -> (Vec<ProviderMessage>, Vec<crate::image_budget::Origin>) {
     let unanswered = unanswered_hook_messages(&items);
     let items: Vec<Item> = items
@@ -19838,6 +19949,7 @@ fn provider_messages_with_origins(
                 let (content, attachments) =
                     crate::attachments::for_model(content, attachments, &omitted);
                 let (content, attachments) = without_omitted(content, attachments, &omitted);
+                let content = crate::attachments::with_image_names(content, &attachments, folder);
                 let message = if attachments.is_empty() {
                     ProviderMessage::Text {
                         role: "user".into(),
@@ -22182,6 +22294,22 @@ fn ask_plans(name: &str, arguments: &serde_json::Value, workspace: &Path) -> Vec
             own_temp: false,
         }];
     }
+    if name == "session_create" {
+        // Asked about by project, which a rule can name to refuse it.
+        let project = arguments["__sessionCreate"]["project"]
+            .as_str()
+            .unwrap_or("unprepared");
+        return vec![AskPlan {
+            permission: name.into(),
+            patterns: vec![project.to_owned()],
+            always: vec![crate::literal_path(project)],
+            external_paths: Vec::new(),
+            resolved: Vec::new(),
+            shell: None,
+            globbed: HashMap::new(),
+            own_temp: false,
+        }];
+    }
     if matches!(
         name,
         "cloud_agent_manage" | "cloud_workspace" | "cloud_chat" | "cloud_schedule"
@@ -23082,6 +23210,7 @@ mod commands;
 mod dictation;
 mod engine_agents;
 mod engine_threads;
+mod enhance;
 mod external;
 mod failure_kinds;
 mod left_out_note;
@@ -23089,6 +23218,7 @@ mod retained;
 mod undo_files;
 
 pub use dictation::DICTATION_PROMPT;
+pub(crate) use enhance::ENHANCE_PROMPT;
 pub use failure_kinds::FailureKind;
 
 #[cfg(test)]
@@ -26512,6 +26642,7 @@ mod tests {
             directory: None,
             engine: None,
             capabilities: None,
+            pinned: false,
         };
         let ids = super::descendant_thread_ids(
             &[
@@ -28351,12 +28482,11 @@ mod tests {
         )]);
         std::fs::remove_dir_all(&dir).unwrap();
 
+        let named = format!("Describe this\n[Attached image: {}]", image.display());
         assert!(matches!(
             &messages[0],
             ProviderMessage::Media { role, content, attachments }
-                if role == "user"
-                    && content == "Describe this"
-                    && attachments.len() == 2
+                if role == "user" && *content == named && attachments.len() == 2
         ));
     }
 
@@ -29023,7 +29153,7 @@ mod tests {
         assert!(
             matches!(&after[0], ProviderMessage::Media { content, attachments, .. }
             if attachments == &[screen]
-                && content.ends_with("[Image shot.png omitted: the provider refused it earlier in this conversation]"))
+                && content.ends_with("[Image shot.png omitted: the provider refused it earlier in this conversation]\n[Attached image: screen.png, sent without a file path]"))
         );
         assert!(
             matches!(&after[2], ProviderMessage::ToolResult { output, attachments, .. }
