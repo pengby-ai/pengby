@@ -80,6 +80,13 @@ export interface Preferences {
   /** Downloads a newer version in the background, ready to install on
    * restart; on by default. Off, Pengby still checks and says so. */
   autoUpdate: boolean;
+  /** Keep this computer from sleeping while a chat on it works. */
+  keepAwake: boolean;
+  /** Count waiting and unread chats on the app's icon in the Dock (macOS). */
+  dockBadge: boolean;
+  /** An icon in the menu bar (the system tray elsewhere) whose panel answers
+   * waiting approvals; off by default. */
+  menuBar: boolean;
 }
 export type ThinkingDisplay = "compact" | "show" | "hide";
 /**
@@ -162,6 +169,9 @@ export const defaults: Preferences = {
   globalShortcut: defaultGlobalShortcut,
   language: "en",
   autoUpdate: true,
+  keepAwake: true,
+  dockBadge: true,
+  menuBar: false,
 };
 /**
  * Tab and Shift+Tab used to switch agents from anywhere in the window, so
@@ -349,6 +359,7 @@ export interface DesktopEvent {
     | "btw"
     | "quick-entry"
     | "reply-comment"
+    | "unread"
     | "window";
   connection?: string;
   id?: string;
@@ -416,6 +427,13 @@ export interface Bridge {
   /** The right-click menu of a file or folder of a project: the same apps,
    * and the file manager. */
   openInMenu(connection: string, path: string): Promise<void>;
+  /** The right-click menu of a chat in the sidebar; answers what was chosen,
+   * or null when it was put away. */
+  chatMenu(unread: boolean): Promise<"unread" | "read" | "rename" | "archive" | null>;
+  /** The chats with something unread, and what this window changes about
+   * them: `show` says which chat it shows now, `mark` and `read` are the
+   * person's own. A change in any window comes as `unread`. */
+  unread(change?: { action: "show" | "mark" | "read"; key: string | null }): Promise<import("./activity").UnreadChat[]>;
   /** The right-click under way is on words of a finished reply, so the menu
    * about to open offers a comment; choosing it comes as `reply-comment`. */
   replySelection(): Promise<void>;

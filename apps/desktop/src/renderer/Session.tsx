@@ -173,6 +173,7 @@ import { Portal } from "solid-js/web";
 import { isWorktree, locationName } from "../projects";
 import { createWorktree } from "./worktrees";
 import { ChangePreview, ToolActivity } from "./ToolActivity";
+import { engineTitles, permissionCategory, permissionTitles } from "./approval-title";
 import { shortenSpelled, spelledOutText } from "./display-text";
 import { Mark } from "./brand";
 import { forgetAfterSettled } from "./send-after-connect";
@@ -4487,36 +4488,6 @@ const localRuntimes: Record<string, string> = {
   lmstudio: "LM Studio",
 };
 
-const permissionTitles: Record<string, string> = {
-  bash: "Run a command",
-  read: "Read a file",
-  edit: "Edit a file",
-  write: "Write a file",
-  external_directory: "Access a folder outside this project",
-  webfetch: "Open a web page",
-  workflow: "Run a workflow",
-  agent_switch: "Switch the active agent",
-  media_generate: "Generate media",
-  mcp_resource_list: "List an MCP server's resources",
-  mcp_resource_read: "Read a resource from an MCP server",
-  browser: "Use the browser",
-  browser_site: "Allow site access",
-  multiple: "Allow browser and file access",
-  doom_loop: "Repeat this action",
-  computer: "Use this Mac",
-  delegate_harness: "Hand work to an external engine",
-};
-/** The same, for what an external engine asks: a whole sentence each, since
- * the engine's name does not sit in the same place in every language. */
-const engineTitles: Record<string, string> = {
-  bash: "{engine} wants to run a command",
-  read: "{engine} wants to read a file",
-  list: "{engine} wants to look through a folder",
-  edit: "{engine} wants to edit a file",
-  external_directory: "{engine} wants to use a folder outside this project",
-  webfetch: "{engine} wants to open a web page",
-};
-
 /**
  * The one request waiting on the reader. It docks above the composer like
  * the plan, so the transcript stays a record and the decision stays where
@@ -4609,8 +4580,7 @@ function Permission(props: {
       }
     });
   };
-  const category = () =>
-    props.permission.permission || props.permission.operation.split(":")[0];
+  const category = () => permissionCategory(props.permission);
   /** The external engine that asks; "" for Pengby's own agents. */
   const engine = () => props.permission.engineName ?? "";
   const title = () => permissionTitles[category()] ?? "Permission needed";

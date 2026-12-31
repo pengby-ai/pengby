@@ -201,6 +201,9 @@ export async function preferences(input: Partial<Preferences>) {
         opens: z.enum(globalShortcutTargets).default(defaultGlobalShortcut.opens),
       }),
       autoUpdate: z.boolean(),
+      keepAwake: z.boolean(),
+      dockBadge: z.boolean(),
+      menuBar: z.boolean(),
     })
     .parse({ ...state.preferences, ...input });
   if (

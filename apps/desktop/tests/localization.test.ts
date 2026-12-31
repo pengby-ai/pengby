@@ -11,6 +11,7 @@ import { themes } from "../src/themes";
 import { settingsControls, settingsSections, settingsTitles, shortcutTitles } from "../src/renderer/settings-catalog";
 import { computerUseKeys } from "../src/renderer/computer-use";
 import { permissionTools } from "../src/renderer/permission-tools";
+import { engineTitles, permissionTitles } from "../src/renderer/approval-title";
 
 test("English is the explicit default and invalid preferences recover to English", () => {
   assert.equal(defaults.language, "en");
@@ -75,7 +76,7 @@ test("translations keep the @ and / a text tells the reader to type", () => {
 // (and the menu's own `t()`), so their literals get the same check.
 test("every main-process dialog and menu key is in the shared catalog", async () => {
   const missing = new Set<string>();
-  for (const name of ["index.ts", "browser-data.ts", "store.ts", "notifications.ts", "context-menu.ts"]) {
+  for (const name of ["index.ts", "browser-data.ts", "store.ts", "notifications.ts", "context-menu.ts", "tray.ts"]) {
     const source = await readFile(new URL(`../src/main/${name}`, import.meta.url), "utf8");
     for (const [, key] of source.matchAll(/\b(?:say|t)\(\s*"((?:[^"\\]|\\.)*)"/g))
       if (!Object.hasOwn(dictionaries.en, key)) missing.add(`${name}: ${key}`);
@@ -279,6 +280,13 @@ test("keys translated through a variable are in the catalog", () => {
     "Question notifications", "Notify when input is needed while the app is in the background.",
     // The tools Settings → Permissions lists, and what each covers.
     ...permissionTools.flatMap((tool) => [tool.title, tool.detail]),
+    // An approval's title, in its chat and in the menu bar's panel.
+    ...Object.values(permissionTitles), ...Object.values(engineTitles),
+    // Plural forms and menu items the main process picks through a variable.
+    "1 agent is still working", "{count} agents are still working",
+    "1 request waits for you", "{count} requests wait for you",
+    "1 agent is working", "{count} agents are working",
+    "Mark as unread", "Mark as read", "Rename…", "Archive",
     // Failures of modules that do not know the reader's language.
     "That app is not on this computer any more.", "The app could not be started.",
     // Custom definition removal, from `assetCopy`.

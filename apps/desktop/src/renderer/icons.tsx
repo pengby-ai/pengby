@@ -45,6 +45,7 @@ import Server from "lucide-solid/icons/server";
 import CircleAlert from "lucide-solid/icons/circle-alert";
 import CircleCheck from "lucide-solid/icons/circle-check";
 import CircleDashed from "lucide-solid/icons/circle-dashed";
+import CircleDot from "lucide-solid/icons/circle-dot";
 import CircleMinus from "lucide-solid/icons/circle-minus";
 import CircleHelp from "lucide-solid/icons/circle-help";
 import ClipboardPaste from "lucide-solid/icons/clipboard-paste";
@@ -160,6 +161,8 @@ const catalog = {
   /** A chat that went on with another engine. */
   handoff: ArrowRightLeft,
   pin: Pin,
+  /** Something not looked at yet. */
+  unread: CircleDot,
   unpin: PinOff,
   section: List,
   archive: Archive,

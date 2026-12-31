@@ -30,6 +30,7 @@ export default defineConfig({
         input: {
           index: resolve("src/preload/index.ts"),
           "quick-entry": resolve("src/preload/quick-entry.ts"),
+          tray: resolve("src/preload/tray.ts"),
         },
         output: { format: "cjs", entryFileNames: "[name].cjs" },
       },
@@ -52,9 +53,10 @@ export default defineConfig({
       },
       {
         name: "cloud-image-policy",
-        // Quick Entry shows no pictures from Cloud, and its page allows none.
+        // Quick Entry and the menu bar's panel show no pictures from Cloud,
+        // and their pages allow none.
         transformIndexHtml: (html, { filename }) =>
-          filename.endsWith("quick-entry.html") ? html : withCloudImages(html, process.env),
+          /(?:quick-entry|tray)\.html$/.test(filename) ? html : withCloudImages(html, process.env),
       },
       {
         name: "desktop-development-policy",
@@ -72,6 +74,7 @@ export default defineConfig({
         input: {
           index: resolve("src/renderer/index.html"),
           "quick-entry": resolve("src/renderer/quick-entry.html"),
+          tray: resolve("src/renderer/tray.html"),
         },
         output: {
           manualChunks(id) {

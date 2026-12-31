@@ -45,7 +45,7 @@ import { clearsTerminal } from "../renderer/terminal-keys";
 import { cancelled, errorText, failureDetail, failureMessage } from "../renderer/error-text";
 /** Native dialogs speak the language chosen in Settings, like the menus do. */
 const say = (key: string) => translate(data().preferences.language, key);
-import { ApiError, authorizationHeaders, type ServerAuth } from "@haarness/sdk";
+import { ApiError, authorizationHeaders, type EventEnvelope, type ServerAuth } from "@haarness/sdk";
 import { onceMoreForUnknownSender } from "./unknown-sender";
 import { alreadyCompacting, cutOnTheWay, DID_NOT_COME_BACK, withDeadline } from "./api-deadlines";
 import { browseRemote, openRemote, remoteLocationId, responseFailure } from "./remote-projects";
@@ -61,6 +61,7 @@ import {
   Menu,
   Notification,
   powerMonitor,
+  powerSaveBlocker,
   nativeTheme,
   nativeImage,
   globalShortcut,
@@ -123,7 +124,14 @@ import { createUiSession } from "./ui-session";
 import { createQuickEntryWindow } from "./quick-entry";
 import { createQuickEntryMail, quickEntryLook, quickEntryProjects } from "../quick-entry";
 import { createNotifications, notificationPlace } from "./notifications";
+import { createActivity } from "./activity";
+import { createUnread } from "./unread";
+import { badgeCount, createKeepAwake, createQuitGuard } from "./work-signals";
+import { createTray } from "./tray";
+import { atWork } from "../tray-panel";
 import { createExternalApps } from "./external-apps";
+import { onceReply } from "../renderer/engine-approval";
+import { sessionKey } from "../projects";
 import { contextMenuItems, systemSpellings, terminalMenuItems } from "./context-menu";
 import { chatHomeFolder, chatHomePath, isChatHome } from "./chat-home";
 import { quietClosedSocketReads } from "./closed-socket-read";
@@ -155,7 +163,12 @@ let initialized = false;
 let quitting = false;
 // Pending startup work can resume while Electron destroys web contents. Creating
 // a renderer after its main loop exits is a native fatal error, not a JS error.
-app.on("before-quit", () => {
+app.on("before-quit", (event) => {
+  // Chats at work: Pengby asks first, and stays until it has an answer.
+  if (quitGuard.holds()) {
+    event.preventDefault();
+    return;
+  }
   quitting = true;
 });
 app.on("will-quit", () => {
@@ -204,6 +217,10 @@ let preload = resolve(here, "../preload/index.cjs");
 let quickEntryFiles = {
   page: resolve(here, "../renderer/quick-entry.html"),
   preload: resolve(here, "../preload/quick-entry.cjs"),
+};
+let trayFiles = {
+  page: resolve(here, "../renderer/tray.html"),
+  preload: resolve(here, "../preload/tray.cjs"),
 };
 let uiSession: Awaited<ReturnType<typeof createUiSession>> | undefined;
 const windows = new Set<BrowserWindow>();
@@ -354,6 +371,95 @@ const quickEntry = createQuickEntryWindow({
 });
 // End-to-end tests press the shortcut and look at the window through this.
 if (setting("PENGBY_DESKTOP_TEST") === "1") Object.assign(globalThis, { haarnessQuickEntry: quickEntry });
+/** What the open projects' chats are doing, for all that shows it outside a
+ * chat (see activity.ts). */
+const activity = createActivity({
+  changed: () => workChanged(),
+  place: (id) => {
+    const view = connections.get(id)?.view;
+    return view ? notificationPlace(projectLabel(view), view, data().servers) : "";
+  },
+});
+/** Made once the saved marks are read. */
+let unread: ReturnType<typeof createUnread> | undefined;
+const keepAwake = createKeepAwake(powerSaveBlocker);
+let badge = 0;
+/** Brings the Dock's number, the menu bar and the hold on sleep up to date. */
+function workChanged() {
+  if (!initialized || quitting) return;
+  const { preferences } = data();
+  keepAwake.update(preferences.keepAwake && activity.working("local").length > 0);
+  const count = badgeCount(preferences, activity.waiting(), unread?.list() ?? []);
+  if (count !== badge) {
+    badge = count;
+    if (process.platform === "darwin") app.dock?.setBadge(count ? String(count) : "");
+  }
+  tray.refresh();
+}
+const tray = createTray({
+  files: () => trayFiles,
+  devServer: process.env.ELECTRON_RENDERER_URL,
+  view: () => ({
+    look: quickEntryLook(data().preferences),
+    platform: process.platform,
+    waiting: activity.waiting(),
+    working: atWork(activity.working(), activity.waiting()),
+  }),
+  scale: () => mainWindow()?.webContents.getZoomFactor() ?? 1,
+  background: windowBackground,
+  t: say,
+  answer: async (id, request, allow) => {
+    const item = activity.waiting().find((waiting) => waiting.connection === id && waiting.id === request);
+    // Answered elsewhere in the meantime: the panel is about to say so.
+    if (!item?.permission) return;
+    try {
+      const reply = onceReply(item.permission, allow);
+      await onceMoreForUnknownSender(() => connection(id).client.replyPermission(request, reply));
+    } catch (error) {
+      const gone = error instanceof ApiError && (error.status === 404 || (error.status === 409 && error.code !== "unknown_sender"));
+      if (!gone) throw error;
+    }
+    activity.settled(id, request);
+  },
+  open: ({ connection, thread }) => openChatInWindow({ connection, thread }),
+  openMain: () => void raiseWindow(),
+  quit: () => app.quit(),
+  quitting: () => quitting,
+  offscreen: setting("PENGBY_DESKTOP_TEST") === "1",
+});
+/** End-to-end tests answer the question themselves; without an answer they
+ * quit unasked, as every run ends by quitting the app. */
+type TestSignals = { ask?: (chats: number) => boolean };
+const testSignals: TestSignals | undefined = setting("PENGBY_DESKTOP_TEST") === "1" ? {} : undefined;
+const quitGuard = createQuitGuard({
+  working: () => (initialized ? activity.working("local").length : 0),
+  ask: async (chats) => {
+    if (testSignals) return testSignals.ask?.(chats) ?? true;
+    const options: Electron.MessageBoxOptions = {
+      type: "question",
+      buttons: [say("Keep running"), say("Quit anyway")],
+      defaultId: 0,
+      cancelId: 0,
+      message: chats === 1 ? say("1 agent is still working") : say("{count} agents are still working").replace("{count}", String(chats)),
+      detail: say("Quit, and it goes on in the background: approvals and results wait until you open Pengby again, and this computer may go to sleep."),
+    };
+    const win = mainWindow();
+    if (process.platform === "darwin") app.focus({ steal: true });
+    const { response } = await (win?.isVisible() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+    return response === 1;
+  },
+  quit: () => app.quit(),
+  // Off macOS the last window may have closed on the way to quitting.
+  kept: () => {
+    if (windows.size) return;
+    createWindow();
+    tray.enable(data().preferences.menuBar);
+  },
+});
+if (testSignals)
+  Object.assign(globalThis, {
+    haarnessWork: { activity, tray, signals: testSignals, badge: () => badge, awake: () => keepAwake.holding },
+  });
 const externalApps = createExternalApps();
 const notificationReady = new Set<number>();
 const notificationPending = new Map<number, NotificationTarget>();
@@ -364,23 +470,40 @@ const notifications = createNotifications({
     [...windows].some((win) => !win.isDestroyed() && win.isFocused()),
   create: (options) => new Notification(options),
   translate: say,
-  open: (target, owner) => {
-    const win =
-      [...windows].find((win) => win.id === owner) ??
-      [...windows][0] ??
-      createWindow();
-    if (!win || quitting) return;
-    if (win.isMinimized()) win.restore();
+  open: (target, owner) => openChatInWindow(target, owner),
+});
+/** Shows a chat in window `owner`, or in the one used last. */
+function openChatInWindow(target: NotificationTarget, owner?: number) {
+  const win =
+    [...windows].find((win) => win.id === owner) ??
+    (owner === undefined ? mainWindow() : [...windows][0]) ??
+    createWindow();
+  if (!win || quitting) return;
+  if (win.isMinimized()) win.restore();
+  // End-to-end tests keep their windows off the person's screen.
+  if (setting("PENGBY_DESKTOP_TEST") !== "1" || process.platform === "linux" || owner !== undefined) {
     win.show();
     // An explicit notification click should activate a background macOS app,
     // not only focus its window within that app.
     if (process.platform === "darwin") app.focus({ steal: true });
     win.focus();
-    notificationPending.set(win.id, target);
-    if (notificationReady.has(win.id))
-      send(win, { kind: "notification-open", data: target });
-  },
-});
+  }
+  notificationPending.set(win.id, target);
+  if (notificationReady.has(win.id))
+    send(win, { kind: "notification-open", data: target });
+}
+/** A root chat's turn that ended leaves something to read; one that began,
+ * nothing (see unread.ts). */
+function noteTurn(id: string, event: EventEnvelope) {
+  if (event.type !== "turn.started" && event.type !== "turn.finished") return;
+  const payload = event.payload as { background?: unknown; status?: unknown } | null;
+  const root = event.rootThreadId ?? event.threadId;
+  if (!event.threadId || root !== event.threadId) return;
+  const key = sessionKey(id, root);
+  if (event.type === "turn.started") unread?.started(key);
+  else if (!(Number(payload?.background) > 0) && (payload?.status === "completed" || payload?.status === "failed"))
+    unread?.finished(key);
+}
 // Independent of renderer/sidebar subscriptions, so collapsing a project or
 // reloading/closing the macOS window does not lose a running task's alert.
 const notificationWatches = new Map<
@@ -431,6 +554,7 @@ function watchNotifications(id: string, owner: number) {
     },
   };
   notificationWatches.set(id, watch);
+  activity.watch(id, client, !item.view.remote);
   let cursor = item.view.info.eventCursor ?? 0;
   let instance = item.view.info.serverInstanceId;
   let retry = 0;
@@ -446,6 +570,7 @@ function watchNotifications(id: string, owner: number) {
         instance = info.serverInstanceId;
         cursor = info.eventCursor ?? 0;
       }
+      activity.refresh(id);
       for await (const event of client.events({
         after: cursor,
         reconnect: true,
@@ -461,6 +586,8 @@ function watchNotifications(id: string, owner: number) {
         }
         cursor = event.eventId;
         retry = 0;
+        activity.event(id, event);
+        noteTurn(id, event);
         const view = connections.get(id)?.view ?? item.view;
         void notifications
           .receive(
@@ -483,9 +610,12 @@ function watchNotifications(id: string, owner: number) {
       ) {
         if (notificationWatches.get(id) === watch) notificationWatches.delete(id);
         watch.stop();
+        activity.forget(id);
         return;
       }
     }
+    // Gone for a few tries, it no longer counts as at work.
+    if (current() && retry > 2) activity.lost(id);
     // The network coming back ends this wait, and a wake starts over (see
     // wakeConnections).
     if (current())
@@ -513,6 +643,7 @@ function forgetNotifications(id: string) {
   notificationWatches.get(id)?.stop();
   notificationWatches.delete(id);
   notifications.forget(id);
+  activity.forget(id);
 }
 /** Projects moving to this build's server right now: their requests wait
  * for the move rather than reach the server that is stopping. */
@@ -969,6 +1100,8 @@ function installHandlers() {
     repaintWindows();
     quickEntry.refresh();
     prepareQuickEntry();
+    tray.enable(value.menuBar);
+    workChanged();
     broadcast({ kind: "menu", data: { action: "preferences", value } });
     updater?.automaticChanged();
     return value;
@@ -1375,6 +1508,7 @@ function installHandlers() {
     for (const item of data().recent)
       if (item.id === id || projectKey(item) === id) {
         forgetNotifications(item.id);
+        unread?.forget((key) => key.startsWith(JSON.stringify([item.id]).slice(0, -1) + ","));
         browserHost.disconnect(item.id);
         void sideChatStorage.drop(item.id + ":").catch(() => {});
         if (!item.remote && !item.chatHome) removedLocal.push(item.workspace);
@@ -1465,6 +1599,9 @@ function installHandlers() {
         return { compactionCut: said } satisfies CompactionCut;
       },
     );
+    // An archived chat has no row to say it is unread.
+    if (input.method === "updateThread" && (input.args[1] as { archived?: unknown } | undefined)?.archived === true)
+      unread?.read(sessionKey(input.connection, String(input.args[0])));
     return input.method === "listThreads"
       ? withThreadKinds(result, (id) => client.listItems(id))
       : result;
@@ -1970,11 +2107,37 @@ function installHandlers() {
     createWindow(id);
   });
   handle("replySelection", (win) => void replySelections.add(win.id));
+  handle("unread", (win, raw: unknown) => {
+    const change = z
+      .object({ action: z.enum(["show", "mark", "read"]), key: z.string().max(4096).nullable() })
+      .strict()
+      .optional()
+      .parse(raw);
+    if (change?.action === "show") unread!.show(win.id, change.key ?? undefined);
+    else if (change?.key) unread![change.action === "mark" ? "mark" : "read"](change.key);
+    return unread!.list();
+  });
   handle("externalApps", () => externalApps.list());
   handle("openIn", async (_, app: unknown, id: string, path: unknown = "") => {
     const target = await localPath(id, z.string().max(8192).parse(path));
     await worded(externalApps.open(z.string().max(100).parse(app), target, (await stat(target)).isFile()));
   });
+  handle("chatMenu", (win, unread: unknown) =>
+    new Promise((resolve) => {
+      const item = (label: string, choice: string) => ({ label: say(label), click: () => resolve(choice) });
+      showContextMenu(
+        win,
+        [
+          unread === true ? item("Mark as read", "read") : item("Mark as unread", "unread"),
+          { type: "separator" },
+          item("Rename…", "rename"),
+          item("Archive", "archive"),
+        ],
+        // A chosen item is heard after its menu closes.
+        { callback: () => setTimeout(() => resolve(null), 100) },
+      );
+    }),
+  );
   // The file tree's right-click: the same choices as a project's Open in….
   handle("openInMenu", async (win, id: string, raw: unknown) => {
     const path = z.string().max(8192).parse(raw);
@@ -2230,7 +2393,11 @@ function createWindow(project?: string) {
     },
   });
   windows.add(win);
-  win.on("focus", () => (lastFocused = win));
+  win.on("focus", () => {
+    lastFocused = win;
+    unread?.focus(win.id, true);
+  });
+  win.on("blur", () => unread?.focus(win.id, false));
   if (project) windowProjects.set(win.id, project);
   // Full screen hides macOS's window buttons; the title bar gives their room back.
   win.on("enter-full-screen", () => send(win, { kind: "window", data: { fullScreen: true } }));
@@ -2294,6 +2461,7 @@ function createWindow(project?: string) {
     if (choice === 1) event.preventDefault();
     else {
       quitting = false;
+      quitGuard.rearm();
       // A restart to update waits for the edits too.
       updater?.quitCancelled();
     }
@@ -2395,9 +2563,14 @@ function createWindow(project?: string) {
     windows.delete(win);
     if (lastFocused === win) lastFocused = undefined;
     quickEntryMail.closed(win.id);
-    // Off macOS the app ends with its last window; Quick Entry's, only
-    // hidden, must not hold it.
-    if (!windows.size && process.platform !== "darwin") quickEntry.dispose();
+    unread?.closed(win.id);
+    replySelections.delete(win.id);
+    // Off macOS the app ends with its last window; Quick Entry's and the
+    // tray panel's, only hidden, must not hold it.
+    if (!windows.size && process.platform !== "darwin") {
+      quickEntry.dispose();
+      tray.dispose();
+    }
     notificationReady.delete(win.id);
     notificationPending.delete(win.id);
     for (const [id, item] of subscriptions)
@@ -2740,6 +2913,8 @@ async function startUpdates() {
  * calls the restart off and leaves every window and connection as it was.
  */
 async function quitToInstall() {
+  // Restarting is what was asked for; the chats go on meanwhile.
+  quitGuard.release();
   for (const win of [...windows]) {
     if (win.isDestroyed()) continue;
     const closed = await new Promise<boolean>((resolve) => {
@@ -2753,6 +2928,7 @@ async function quitToInstall() {
       win.close();
     });
     if (!closed) {
+      quitGuard.rearm();
       updater?.quitCancelled();
       return;
     }
@@ -2792,11 +2968,23 @@ else {
         renderer = uiSession.renderer;
         preload = uiSession.preload;
         quickEntryFiles = uiSession.quickEntry;
+        trayFiles = uiSession.tray;
       }
       await load();
       if (quitting) return;
       // Made before the first window asks for it; checking starts later.
       updaterMade = startUpdates().catch((error) => console.warn("Pengby update: could not start: " + String(error)));
+      unread = createUnread({
+        saved: data().values["unread-chats:v1"],
+        save: (marks) => {
+          data().values["unread-chats:v1"] = marks;
+          void persist();
+        },
+        changed: () => {
+          broadcast({ kind: "unread", data: unread!.list() });
+          workChanged();
+        },
+      });
       installHandlers();
       startBillingWatch(state => broadcast({ kind: "menu", data: { action: "account-billing", state } }));
       menu();
@@ -2804,6 +2992,8 @@ else {
       initialized = true;
       createWindow();
       prepareQuickEntry();
+      tray.enable(data().preferences.menuBar);
+      workChanged();
       void refreshProjects().catch(() => {});
       // Remote access left on stays on across restarts.
       restoreRemoteAccess();
@@ -2811,7 +3001,11 @@ else {
       void updaterMade.then(() => updater?.start());
       if (app.isPackaged) for (const scheme of LINK_SCHEMES) app.setAsDefaultProtocolClient(scheme);
       // A plain quit during a logout or shutdown installs nothing.
-      powerMonitor.on("shutdown", () => updater?.systemShutdown());
+      powerMonitor.on("shutdown", () => {
+        updater?.systemShutdown();
+        // Nor does Pengby hold the system up with a question.
+        quitGuard.release();
+      });
       powerMonitor.on("resume", () => {
         broadcast({ kind: "connection", data: "resume" });
         wakeFromSleep();
@@ -2828,6 +3022,7 @@ else {
       nativeTheme.on("updated", () => {
         repaintWindows();
         quickEntry.refresh();
+        tray.refresh();
         broadcast({ kind: "menu", data: "theme" });
       });
     })
@@ -2850,9 +3045,13 @@ else {
   });
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();
+    tray.dispose();
+    keepAwake.update(false);
     uiSession?.dispose();
   });
-  app.on("before-quit", () => {
+  app.on("before-quit", (event) => {
+    // The person is being asked whether to quit at all.
+    if (event.defaultPrevented) return;
     // A sign-in still waiting for the browser ends with the app.
     cancelAccountLogin();
     stopBillingWatch();

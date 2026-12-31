@@ -87,6 +87,9 @@ export const settingsControls = [
   ["general", "Turn completion notifications", "task finished failed alerts always never unfocused background"],
   ["general", "Permission notifications", "approval needed alerts notify"],
   ["general", "Question notifications", "input answer needed alerts notify"],
+  ["general", "Count on the Dock icon", "badge number unread waiting approvals app icon"],
+  ["general", "Menu bar icon", "tray status bar popover quick approve allow deny background"],
+  ["general", "Stay awake while chats work", "sleep power battery keep awake caffeinate suspend"],
   ["profiles", "Restore configuration", "restore import archive preview rollback"],
   ["servers", "Add remote server", "connect URL authentication password token host"],
   ["servers", "Your computers", "other computers remote hosts machines mac pc laptop cloud relay remote enable"],
@@ -138,6 +141,7 @@ export const macOnlyControls: ReadonlySet<string> = new Set([
   "Apps without a rule",
   "Mark each click on screen",
   "App rules",
+  "Count on the Dock icon",
 ]);
 /** Sections Settings lists on macOS only. */
 export const macOnlySections: ReadonlySet<string> = new Set(["computer"]);

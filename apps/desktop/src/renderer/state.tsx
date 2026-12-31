@@ -89,6 +89,7 @@ import {
 } from "./chat-tabs";
 import { applyAppearance } from "./appearance";
 import type { QuickEntryMessage } from "../quick-entry";
+import type { UnreadChat } from "../activity";
 import { emptyTrail, stepped, visited, type Stop } from "./chat-trail";
 import type { UpdateState } from "../updates";
 import {
@@ -2560,6 +2561,23 @@ function createApp(saved?: Preferences) {
     setTrail(next.trail);
     await chooseProjectSession(next.stop.connection, next.stop.thread);
   }
+  // Chats with something unread, kept by the main process for every window.
+  const [unread, setUnread] = createSignal<ReadonlyMap<string, UnreadChat["by"]>>(new Map());
+  const takeUnread = (marks: UnreadChat[]) => setUnread(new Map(marks.map((mark) => [mark.key, mark.by])));
+  createEffect(() => {
+    // A subagent's chat is read as the chat it works for.
+    const stop = state.panel === "chat" ? shownChat() : undefined;
+    const key = stop ? sessionKey(stop.connection, conversationRoot(state.threads, stop.thread)) : null;
+    void window.haarness.unread({ action: "show", key }).then(takeUnread).catch(() => {});
+  });
+  /** Whether a chat's row says it is unread. The open chat's says so only
+   * when the person marked it. */
+  const unreadChat = (key: string, open: boolean) => {
+    const by = unread().get(key);
+    return !!by && (!open || by === "person");
+  };
+  const markUnread = async (key: string) => takeUnread(await window.haarness.unread({ action: "mark", key }));
+  const markRead = async (key: string) => takeUnread(await window.haarness.unread({ action: "read", key }));
   /** Messages from Quick Entry that the message box has not taken up yet. */
   const [quickEntries, setQuickEntries] = createSignal<QuickEntryMessage[]>([]);
   /** Opens a new chat in a saved location (`""`: without a folder) from
@@ -3016,6 +3034,10 @@ function createApp(saved?: Preferences) {
       setQuickEntries((items) => [...items, event.data as QuickEntryMessage]);
       return;
     }
+    if (event.kind === "unread") {
+      takeUnread(event.data as UnreadChat[]);
+      return;
+    }
     if (event.kind === "projects") {
       applyRecent(event.data as Recent[]);
       return;
@@ -3267,6 +3289,9 @@ function createApp(saved?: Preferences) {
     chooseProjectSession,
     go,
     canGo,
+    unreadChat,
+    markUnread,
+    markRead,
     choose,
     keepTab,
     closeTab,

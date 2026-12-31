@@ -18,7 +18,7 @@ import { createWorktree, resetWorktree, removeWorktree } from "./worktrees";
 import { useApp } from "./state";
 import { createOrdering, createOrderDropTarget } from "./Sortable";
 import { Button, Icon, ask, confirm, type IconName } from "./ui";
-import { SessionActions } from "./SessionActions";
+import { renameSession, SessionActions } from "./SessionActions";
 import { createFileDrop } from "./file-drop";
 import { chatTitle } from "./chat-title";
 import { relativeAge } from "./relative-age";
@@ -778,6 +778,7 @@ export function SessionList(props: {
               conversationRoot(state.threads, state.selected) === row().thread.id,
           );
           const selected = () => open() && state.panel === "chat";
+          const unread = () => app.unreadChat(key, open());
           const picking = () => selecting(scope());
           const picked = () => picking() && !!selection()?.chats.includes(key);
           /** In Select chats, a click picks the row (Shift: the rows since
@@ -823,19 +824,25 @@ export function SessionList(props: {
             <div
               class="session-row"
               {...sort}
+              onContextMenu={(event) => {
+                if (picking()) return;
+                event.preventDefault();
+                void app.run(() => chatMenu(app, row(), unread()));
+              }}
               ref={(element) => {
                 sort.ref(element);
                 fileDrop.ref(element);
                 // The chosen chat's row comes into view, however it was chosen.
                 createEffect(on(open, (now) => now && revealInList(element)));
               }}
-              classList={{ selected: selected(), "file-drop-active": fileDrop.dragging() }}
+              classList={{ selected: selected(), unread: unread(), "file-drop-active": fileDrop.dragging() }}
               data-pick-scope={scope()}
               data-pick-key={key}
             >
               <button
                 aria-description={
                   [
+                    unread() && t("Unread"),
                     row().waiting && t(row().waiting),
                     !row().waiting && !row().running && row().background && t("Working in background"),
                     !props.project && !props.location
@@ -866,6 +873,8 @@ export function SessionList(props: {
                         running: !row().waiting && row().running,
                         waiting: !!row().waiting,
                         background: !row().waiting && !row().running && row().background,
+                        // A command still running shows its ring; the title in bold says unread.
+                        unread: !row().waiting && !row().running && !row().background && unread(),
                       }}
                       aria-hidden="true"
                     />
@@ -1017,6 +1026,17 @@ export function SessionList(props: {
 type Conversation = ReturnType<
   ReturnType<typeof useApp>["conversations"]
 >[number];
+
+/** A chat row's right-click menu, and what was chosen in it. */
+async function chatMenu(app: ReturnType<typeof useApp>, row: Conversation, unread: boolean) {
+  const choice = await window.haarness.chatMenu(unread);
+  if (choice === "unread") return app.markUnread(row.key);
+  if (choice === "read") return app.markRead(row.key);
+  if (choice === "rename") return renameSession(app, row.thread, row.location.id);
+  if (choice !== "archive") return;
+  await window.haarness.api(row.location.id, "updateThread", [row.thread.id, { archived: true }]);
+  if (app.state.connection?.id === row.location.id) await app.refresh();
+}
 
 /**
  * A plain click on a chat row: the chat opens in the preview tab. Clicked

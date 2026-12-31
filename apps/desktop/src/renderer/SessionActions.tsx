@@ -4,6 +4,7 @@ import { useApp } from "./state";
 import { ask, Button } from "./ui";
 import { MenuButton } from "./MenuButton";
 import { chatTitle, editableTitle } from "./chat-title";
+import { sessionKey } from "../projects";
 
 export function SessionActions(props: {
   thread: Thread;
@@ -78,6 +79,12 @@ export function SessionActions(props: {
                   },
                 }))
             : []),
+          {
+            label: t("Mark as unread"),
+            icon: "unread",
+            run: () =>
+              app.markUnread(sessionKey(props.connectionId ?? app.state.connection!.id, props.thread.id)),
+          },
           { label: t("Rename"), icon: "edit", run: () => void action("Rename") },
           { label: t("Fork"), icon: "fork", run: () => void action("Fork") },
           {
@@ -94,6 +101,8 @@ export function SessionActions(props: {
 export async function renameSession(
   app: ReturnType<typeof useApp>,
   thread: Thread,
+  /** Its project, when that need not be the open one. */
+  connection = app.state.connection!.id,
 ) {
   const input = await ask(
     t("Rename chat"),
@@ -112,7 +121,7 @@ export async function renameSession(
       // `required` accepts spaces, which would leave a blank row and header.
       onSubmit: async ({ title }) => {
         if (!title.trim()) throw new Error(t("Enter a title."));
-        await app.api("updateThread", thread.id, { title: title.trim() });
+        await window.haarness.api(connection, "updateThread", [thread.id, { title: title.trim() }]);
       },
     },
   );
