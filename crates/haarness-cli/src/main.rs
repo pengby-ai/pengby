@@ -36,6 +36,7 @@ mod remote_hold;
 mod rendezvous;
 mod router_connection;
 mod runner_cli;
+mod ssh;
 mod upgrade;
 mod usage_stats;
 
@@ -409,6 +410,7 @@ fn workspace_need(command: Option<&Command>) -> WorkspaceNeed {
                 command: WorkflowCommand::List | WorkflowCommand::Source { .. },
             }
             | Command::Attach(_)
+            | Command::Ssh(_)
             | Command::Auth { .. }
             | Command::Providers { .. }
             | Command::Provider { .. }
@@ -565,6 +567,8 @@ enum Command {
     Serve(ServeArgs),
     /// Attach the terminal client to an already-running Pengby server.
     Attach(AttachArgs),
+    /// Work on another computer over SSH: opens the terminal UI on Pengby there.
+    Ssh(ssh::SshArgs),
     /// Open the terminal UI (the same as running pengby with no command).
     Tui(TuiArgs),
     /// Send one prompt without the terminal UI and print the answer.
@@ -1966,6 +1970,11 @@ async fn cli_main() -> Result<()> {
                 "Only you can turn Remote Control on or off or change remote hosts on this computer; this command runs for an agent. Run it yourself."
             );
         }
+        Some(Command::Ssh(args)) if live_agent && args.connects() => {
+            anyhow::bail!(
+                "Only you can open Pengby on another computer; this command runs for an agent. Run it yourself."
+            );
+        }
         Some(Command::Auth { command })
             if live_agent
                 && matches!(
@@ -2008,6 +2017,7 @@ async fn cli_main() -> Result<()> {
         None | Some(
             Command::Tui(_)
                 | Command::Attach(_)
+                | Command::Ssh(_)
                 | Command::Serve(_)
                 | Command::Desktop
                 | Command::Acp(_)
@@ -2016,7 +2026,9 @@ async fn cli_main() -> Result<()> {
     );
     let role = match &cli.command {
         Some(Command::Serve(_)) => otel::ProcessRole::Server,
-        None | Some(Command::Tui(_) | Command::Attach(_)) => otel::ProcessRole::Tui,
+        None | Some(Command::Tui(_) | Command::Attach(_) | Command::Ssh(_)) => {
+            otel::ProcessRole::Tui
+        }
         _ => otel::ProcessRole::Cli,
     };
     let command_name = cli.command.as_ref().map_or("tui", Command::name);
@@ -2033,6 +2045,19 @@ async fn cli_main() -> Result<()> {
         command_name,
         !long_running && io::stderr().is_terminal(),
     )?;
+    // Its --workspace is a folder of the other computer.
+    if let Some(Command::Ssh(args)) = &cli.command {
+        let launch = ssh::Launch {
+            workspace: &cli.workspace,
+            without_project_config: cli.disable_project_config
+                || brand::env_switch("PENGBY_DISABLE_PROJECT_CONFIG"),
+            approvals: cli.approval_launch().mode,
+            thread: cli.thread,
+            continue_last: cli.continue_last,
+        };
+        // Boxed, as below.
+        return Box::pin(ssh::run(args, launch)).await;
+    }
     let workspace = dunce::canonicalize(&cli.workspace).context("canonicalize workspace")?;
     // Before this run registers its project: one first opened now must not
     // count among those that used a key saved before (see key_addresses).
@@ -2134,6 +2159,7 @@ async fn cli_main() -> Result<()> {
             .await
         }
         Some(Command::Login(_) | Command::Logout | Command::Account(_) | Command::Cloud(_)) => unreachable!("account command handled before project setup"),
+        Some(Command::Ssh(_)) => unreachable!("ssh handled before project setup"),
         Some(Command::Stats(_) | Command::Insights(_) | Command::Profile(_) | Command::Telemetry(_) | Command::Browser(_) | Command::Ide(_) | Command::Mac(_)) => unreachable!("standalone commands dispatched before runtime setup"),
         None => {
             interactive(
@@ -2395,6 +2421,7 @@ impl Command {
             Self::Acp(_) => "acp",
             Self::Serve(_) => "serve",
             Self::Attach(_) => "attach",
+            Self::Ssh(_) => "ssh",
             Self::Tui(_) => "tui",
             Self::Run(_) => "run",
             Self::Auth { .. } => "auth",

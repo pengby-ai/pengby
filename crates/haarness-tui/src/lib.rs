@@ -369,6 +369,30 @@ pub async fn run_attached_with_resolver(
     .map(|_| ())
 }
 
+/// Attach to a server that keeps its address while its credentials change, as one reached over
+/// `pengby ssh` does: `resolver` gives those that hold now. The rest is as
+/// [`run_attached_with_auth`] has it.
+pub async fn run_attached_following(
+    server: &str,
+    token: &str,
+    resolver: EndpointResolver,
+    initial_thread: Option<uuid::Uuid>,
+    continue_last: bool,
+    open_in: Option<haarness_protocol::ApprovalMode>,
+) -> Result<()> {
+    Box::pin(run_with_client(
+        ApiClient::new(server, token)?
+            .with_remote_endpoint_resolver(resolver)
+            .with_attachment_uploads(),
+        initial_thread,
+        continue_last,
+        false,
+        open_in,
+    ))
+    .await
+    .map(|_| ())
+}
+
 /// Resume a Cloud workspace's most recent conversation, creating one only for a new workspace.
 pub async fn resume_attached_with_resolver(
     server: &str,
