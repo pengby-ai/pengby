@@ -3505,5 +3505,11 @@
   "This chart loads its data from another address, so its source is shown instead.": "แผนภูมินี้โหลดข้อมูลจากที่อยู่อื่น จึงแสดงซอร์สแทน",
   "Too large to draw, so the source is shown instead.": "ใหญ่เกินกว่าจะวาดได้ จึงแสดงซอร์สแทน",
   "This chart could not be drawn, so its source is shown instead.": "วาดแผนภูมินี้ไม่ได้ จึงแสดงซอร์สแทน",
-  "This diagram could not be drawn, so its source is shown instead.": "วาดแผนผังนี้ไม่ได้ จึงแสดงซอร์สแทน"
+  "This diagram could not be drawn, so its source is shown instead.": "วาดแผนผังนี้ไม่ได้ จึงแสดงซอร์สแทน",
+  "No local network port is free": "ไม่มีพอร์ตเครือข่ายภายในเครื่องที่ว่างอยู่",
+  "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Pengby สื่อสารกับเซิร์ฟเวอร์ของตัวเองผ่านพอร์ตแบบนี้ ปิดแอปที่เปิดการเชื่อมต่อค้างไว้จำนวนมาก หรือรีสตาร์ตคอมพิวเตอร์เครื่องนี้ แล้วลองอีกครั้ง",
+  "This computer can't connect to itself": "คอมพิวเตอร์เครื่องนี้เชื่อมต่อกับตัวเองไม่ได้",
+  "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Pengby ต้องใช้การเชื่อมต่อภายในเครื่องไปยัง 127.0.0.1 ซึ่ง VPN พร็อกซี หรือไฟร์วอลล์อาจบล็อกอยู่ ให้ปิดสิ่งนั้นหรืออนุญาตการเชื่อมต่อเหล่านี้ แล้วลองอีกครั้ง",
+  "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "ไม่มีพอร์ตเครือข่ายภายในเครื่องที่ว่างอยู่ Pengby สื่อสารกับเซิร์ฟเวอร์ของตัวเองผ่านพอร์ตแบบนี้ ปิดแอปที่เปิดการเชื่อมต่อค้างไว้จำนวนมาก หรือรีสตาร์ตคอมพิวเตอร์เครื่องนี้ แล้วลองอีกครั้ง",
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "คอมพิวเตอร์เครื่องนี้เชื่อมต่อกับตัวเองไม่ได้ Pengby ต้องใช้การเชื่อมต่อภายในเครื่องไปยัง 127.0.0.1 ซึ่ง VPN พร็อกซี หรือไฟร์วอลล์อาจบล็อกอยู่ ให้ปิดสิ่งนั้นหรืออนุญาตการเชื่อมต่อเหล่านี้ แล้วลองอีกครั้ง"
 }

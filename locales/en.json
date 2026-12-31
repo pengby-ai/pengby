@@ -3505,5 +3505,11 @@
   "This chart loads its data from another address, so its source is shown instead.": "This chart loads its data from another address, so its source is shown instead.",
   "Too large to draw, so the source is shown instead.": "Too large to draw, so the source is shown instead.",
   "This chart could not be drawn, so its source is shown instead.": "This chart could not be drawn, so its source is shown instead.",
-  "This diagram could not be drawn, so its source is shown instead.": "This diagram could not be drawn, so its source is shown instead."
+  "This diagram could not be drawn, so its source is shown instead.": "This diagram could not be drawn, so its source is shown instead.",
+  "No local network port is free": "No local network port is free",
+  "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.",
+  "This computer can't connect to itself": "This computer can't connect to itself",
+  "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.",
+  "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.",
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again."
 }

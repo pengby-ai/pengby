@@ -3505,5 +3505,11 @@
   "This chart loads its data from another address, so its source is shown instead.": "Ovaj grafikon učitava podatke s druge adrese, pa se umjesto njega prikazuje njegov izvor.",
   "Too large to draw, so the source is shown instead.": "Preveliko za crtanje, pa se umjesto toga prikazuje izvor.",
   "This chart could not be drawn, so its source is shown instead.": "Ovaj grafikon nije bilo moguće nacrtati, pa se umjesto njega prikazuje njegov izvor.",
-  "This diagram could not be drawn, so its source is shown instead.": "Ovaj dijagram nije bilo moguće nacrtati, pa se umjesto njega prikazuje njegov izvor."
+  "This diagram could not be drawn, so its source is shown instead.": "Ovaj dijagram nije bilo moguće nacrtati, pa se umjesto njega prikazuje njegov izvor.",
+  "No local network port is free": "Nijedan lokalni mrežni port nije slobodan",
+  "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Pengby i njegov server komuniciraju preko jednog takvog porta. Zatvorite aplikacije koje drže mnogo otvorenih veza ili ponovo pokrenite ovaj računar, pa pokušajte ponovo.",
+  "This computer can't connect to itself": "Ovaj računar se ne može povezati sam sa sobom",
+  "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Pengby treba lokalne veze prema 127.0.0.1. Možda ih blokira VPN, proxy ili zaštitni zid: isključite ga ili dozvolite te veze, pa pokušajte ponovo.",
+  "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Nijedan lokalni mrežni port nije slobodan. Pengby i njegov server komuniciraju preko jednog takvog porta. Zatvorite aplikacije koje drže mnogo otvorenih veza ili ponovo pokrenite ovaj računar, pa pokušajte ponovo.",
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Ovaj računar se ne može povezati sam sa sobom. Pengby treba lokalne veze prema 127.0.0.1. Možda ih blokira VPN, proxy ili zaštitni zid: isključite ga ili dozvolite te veze, pa pokušajte ponovo."
 }

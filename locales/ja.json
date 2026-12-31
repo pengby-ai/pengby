@@ -3505,5 +3505,11 @@
   "This chart loads its data from another address, so its source is shown instead.": "このグラフは別のアドレスからデータを読み込むため、代わりにソースを表示しています。",
   "Too large to draw, so the source is shown instead.": "大きすぎて描画できないため、代わりにソースを表示しています。",
   "This chart could not be drawn, so its source is shown instead.": "このグラフを描画できなかったため、代わりにソースを表示しています。",
-  "This diagram could not be drawn, so its source is shown instead.": "この図を描画できなかったため、代わりにソースを表示しています。"
+  "This diagram could not be drawn, so its source is shown instead.": "この図を描画できなかったため、代わりにソースを表示しています。",
+  "No local network port is free": "空いているローカルネットワークポートがありません",
+  "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Pengby とそのサーバーは、ローカルポートを使って通信します。多くの接続を開いたままにしているアプリを終了するか、このコンピューターを再起動してから、もう一度お試しください。",
+  "This computer can't connect to itself": "このコンピューターは自分自身に接続できません",
+  "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Pengby には 127.0.0.1 へのローカル接続が必要です。VPN、プロキシ、ファイアウォールがブロックしている可能性があります。オフにするか接続を許可してから、もう一度お試しください。",
+  "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "空いているローカルネットワークポートがありません。Pengby とそのサーバーは、ローカルポートを使って通信します。多くの接続を開いたままにしているアプリを終了するか、このコンピューターを再起動してから、もう一度お試しください。",
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "このコンピューターは自分自身に接続できません。Pengby には 127.0.0.1 へのローカル接続が必要です。VPN、プロキシ、ファイアウォールがブロックしている可能性があります。オフにするか接続を許可してから、もう一度お試しください。"
 }

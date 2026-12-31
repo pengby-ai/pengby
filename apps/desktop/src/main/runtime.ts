@@ -13,6 +13,7 @@ import { localArgs } from "./validation";
 import { giveInput } from "./child-input";
 import { isChatHome } from "./chat-home";
 import { toolEnvironment } from "./tool-path";
+import { loopbackMessage, probeLoopback } from "./loopback";
 export interface ProjectConnection {
   view: Connection;
   client: Pengby;
@@ -205,6 +206,8 @@ export async function connectLocal(workspace: string, trust: boolean) {
   return pending;
 }
 async function openLocal(workspace: string, trust: boolean) {
+  const problem = await probeLoopback();
+  if (problem) throw new Error(loopbackMessage[problem]);
   const result = await invoke(workspace, trust, ["desktop"], {
     action: "connect",
   });

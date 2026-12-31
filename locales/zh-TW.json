@@ -3505,5 +3505,11 @@
   "This chart loads its data from another address, so its source is shown instead.": "此圖表會從其他位址載入資料，因此改為顯示其原始碼。",
   "Too large to draw, so the source is shown instead.": "內容過大，無法繪製，因此改為顯示原始碼。",
   "This chart could not be drawn, so its source is shown instead.": "無法繪製此圖表，因此改為顯示其原始碼。",
-  "This diagram could not be drawn, so its source is shown instead.": "無法繪製此示意圖，因此改為顯示其原始碼。"
+  "This diagram could not be drawn, so its source is shown instead.": "無法繪製此示意圖，因此改為顯示其原始碼。",
+  "No local network port is free": "沒有可用的本機網路連接埠",
+  "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Pengby 與其伺服器透過本機連接埠通訊。請結束占用大量連線的應用程式，或重新啟動這台電腦，然後重試。",
+  "This computer can't connect to itself": "這台電腦無法連線到自己",
+  "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Pengby 需要與 127.0.0.1 建立本機連線。VPN、代理伺服器或防火牆可能封鎖了這些連線：請將其關閉或允許這些連線，然後重試。",
+  "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "沒有可用的本機網路連接埠。Pengby 與其伺服器透過本機連接埠通訊。請結束占用大量連線的應用程式，或重新啟動這台電腦，然後重試。",
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "這台電腦無法連線到自己。Pengby 需要與 127.0.0.1 建立本機連線。VPN、代理伺服器或防火牆可能封鎖了這些連線：請將其關閉或允許這些連線，然後重試。"
 }

@@ -3505,5 +3505,11 @@
   "This chart loads its data from another address, so its source is shown instead.": "يحمّل هذا المخطط بياناته من عنوان آخر، لذا يُعرض مصدره بدلاً منه.",
   "Too large to draw, so the source is shown instead.": "أكبر من أن يُرسم، لذا يُعرض المصدر بدلاً منه.",
   "This chart could not be drawn, so its source is shown instead.": "تعذّر رسم هذا المخطط البياني، لذا يُعرض مصدره بدلاً منه.",
-  "This diagram could not be drawn, so its source is shown instead.": "تعذّر رسم هذا المخطط، لذا يُعرض مصدره بدلاً منه."
+  "This diagram could not be drawn, so its source is shown instead.": "تعذّر رسم هذا المخطط، لذا يُعرض مصدره بدلاً منه.",
+  "No local network port is free": "لا يوجد منفذ شبكة محلي متاح",
+  "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "يتواصل Pengby مع خادمه عبر منفذ كهذا. أغلق التطبيقات التي تُبقي اتصالات كثيرة مفتوحة، أو أعد تشغيل هذا الكمبيوتر، ثم حاول مرة أخرى.",
+  "This computer can't connect to itself": "يتعذّر على هذا الكمبيوتر الاتصال بنفسه",
+  "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "يحتاج Pengby إلى اتصالات محلية بالعنوان 127.0.0.1. قد يحظرها VPN أو خادم وكيل (proxy) أو جدار حماية: أوقفه أو اسمح بهذه الاتصالات، ثم حاول مرة أخرى.",
+  "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "لا يوجد منفذ شبكة محلي متاح. يتواصل Pengby مع خادمه عبر منفذ كهذا. أغلق التطبيقات التي تُبقي اتصالات كثيرة مفتوحة، أو أعد تشغيل هذا الكمبيوتر، ثم حاول مرة أخرى.",
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "يتعذّر على هذا الكمبيوتر الاتصال بنفسه. يحتاج Pengby إلى اتصالات محلية بالعنوان 127.0.0.1. قد يحظرها VPN أو خادم وكيل (proxy) أو جدار حماية: أوقفه أو اسمح بهذه الاتصالات، ثم حاول مرة أخرى."
 }

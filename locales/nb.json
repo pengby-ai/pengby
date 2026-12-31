@@ -3505,5 +3505,11 @@
   "This chart loads its data from another address, so its source is shown instead.": "Denne grafen henter dataene sine fra en annen adresse, så kilden vises i stedet.",
   "Too large to draw, so the source is shown instead.": "For stort til å tegne, så kilden vises i stedet.",
   "This chart could not be drawn, so its source is shown instead.": "Denne grafen kunne ikke tegnes, så kilden vises i stedet.",
-  "This diagram could not be drawn, so its source is shown instead.": "Dette diagrammet kunne ikke tegnes, så kilden vises i stedet."
+  "This diagram could not be drawn, so its source is shown instead.": "Dette diagrammet kunne ikke tegnes, så kilden vises i stedet.",
+  "No local network port is free": "Ingen lokal nettverksport er ledig",
+  "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Pengby og serveren snakker sammen over en slik port. Avslutt apper som holder mange tilkoblinger åpne, eller start denne datamaskinen på nytt, og prøv igjen.",
+  "This computer can't connect to itself": "Denne datamaskinen kan ikke koble til seg selv",
+  "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Pengby trenger lokale tilkoblinger til 127.0.0.1. Et VPN, en proxy eller en brannmur kan blokkere dem: slå av det som blokkerer, eller tillat tilkoblingene, og prøv igjen.",
+  "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Ingen lokal nettverksport er ledig. Pengby og serveren snakker sammen over en slik port. Avslutt apper som holder mange tilkoblinger åpne, eller start denne datamaskinen på nytt, og prøv igjen.",
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Denne datamaskinen kan ikke koble til seg selv. Pengby trenger lokale tilkoblinger til 127.0.0.1. Et VPN, en proxy eller en brannmur kan blokkere dem: slå av det som blokkerer, eller tillat tilkoblingene, og prøv igjen."
 }

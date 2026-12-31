@@ -3505,5 +3505,11 @@
   "This chart loads its data from another address, so its source is shown instead.": "Este gráfico carga sus datos desde otra dirección, así que se muestra su código fuente.",
   "Too large to draw, so the source is shown instead.": "Es demasiado grande para dibujarlo, así que se muestra el código fuente.",
   "This chart could not be drawn, so its source is shown instead.": "No se pudo dibujar este gráfico, así que se muestra su código fuente.",
-  "This diagram could not be drawn, so its source is shown instead.": "No se pudo dibujar este diagrama, así que se muestra su código fuente."
+  "This diagram could not be drawn, so its source is shown instead.": "No se pudo dibujar este diagrama, así que se muestra su código fuente.",
+  "No local network port is free": "No hay ningún puerto de red local libre",
+  "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Pengby y su servidor se comunican a través de uno. Cierra las aplicaciones que mantengan muchas conexiones abiertas o reinicia este equipo, y vuelve a intentarlo.",
+  "This computer can't connect to itself": "Este equipo no puede conectarse a sí mismo",
+  "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Pengby necesita conexiones locales a 127.0.0.1. Puede que una VPN, un proxy o un firewall las esté bloqueando: desactívalo o permite esas conexiones, y vuelve a intentarlo.",
+  "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "No hay ningún puerto de red local libre. Pengby y su servidor se comunican a través de uno. Cierra las aplicaciones que mantengan muchas conexiones abiertas o reinicia este equipo, y vuelve a intentarlo.",
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Este equipo no puede conectarse a sí mismo. Pengby necesita conexiones locales a 127.0.0.1. Puede que una VPN, un proxy o un firewall las esté bloqueando: desactívalo o permite esas conexiones, y vuelve a intentarlo."
 }

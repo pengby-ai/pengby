@@ -3505,5 +3505,11 @@
   "This chart loads its data from another address, so its source is shown instead.": "Dette diagram henter sine data fra en anden adresse, så kilden vises i stedet.",
   "Too large to draw, so the source is shown instead.": "For stort til at tegne, så kilden vises i stedet.",
   "This chart could not be drawn, so its source is shown instead.": "Dette diagram kunne ikke tegnes, så kilden vises i stedet.",
-  "This diagram could not be drawn, so its source is shown instead.": "Denne skitse kunne ikke tegnes, så kilden vises i stedet."
+  "This diagram could not be drawn, so its source is shown instead.": "Denne skitse kunne ikke tegnes, så kilden vises i stedet.",
+  "No local network port is free": "Ingen lokal netværksport er ledig",
+  "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Pengby og dens server taler sammen via sådan en port. Afslut apps, der holder mange forbindelser åbne, eller genstart denne computer, og prøv igen.",
+  "This computer can't connect to itself": "Denne computer kan ikke oprette forbindelse til sig selv",
+  "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Pengby har brug for lokale forbindelser til 127.0.0.1. En VPN, proxy eller firewall blokerer dem måske: slå den fra, eller tillad forbindelserne, og prøv igen.",
+  "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Ingen lokal netværksport er ledig. Pengby og dens server taler sammen via sådan en port. Afslut apps, der holder mange forbindelser åbne, eller genstart denne computer, og prøv igen.",
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Denne computer kan ikke oprette forbindelse til sig selv. Pengby har brug for lokale forbindelser til 127.0.0.1. En VPN, proxy eller firewall blokerer dem måske: slå den fra, eller tillad forbindelserne, og prøv igen."
 }

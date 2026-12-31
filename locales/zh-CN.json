@@ -3505,5 +3505,11 @@
   "This chart loads its data from another address, so its source is shown instead.": "此图表从其他地址加载数据，因此改为显示其源代码。",
   "Too large to draw, so the source is shown instead.": "内容过大，无法绘制，因此改为显示源代码。",
   "This chart could not be drawn, so its source is shown instead.": "无法绘制此图表，因此改为显示其源代码。",
-  "This diagram could not be drawn, so its source is shown instead.": "无法绘制此示意图，因此改为显示其源代码。"
+  "This diagram could not be drawn, so its source is shown instead.": "无法绘制此示意图，因此改为显示其源代码。",
+  "No local network port is free": "没有空闲的本地网络端口",
+  "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Pengby 与其服务器通过本地端口通信。请退出占用大量连接的应用，或重启这台电脑，然后重试。",
+  "This computer can't connect to itself": "这台电脑无法连接到自身",
+  "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Pengby 需要与 127.0.0.1 建立本地连接。VPN、代理或防火墙可能阻止了这些连接：请将其关闭或允许这些连接，然后重试。",
+  "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "没有空闲的本地网络端口。Pengby 与其服务器通过本地端口通信。请退出占用大量连接的应用，或重启这台电脑，然后重试。",
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "这台电脑无法连接到自身。Pengby 需要与 127.0.0.1 建立本地连接。VPN、代理或防火墙可能阻止了这些连接：请将其关闭或允许这些连接，然后重试。"
 }

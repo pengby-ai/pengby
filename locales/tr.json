@@ -3505,5 +3505,11 @@
   "This chart loads its data from another address, so its source is shown instead.": "Bu grafik verilerini başka bir adresten yüklüyor, bu yüzden yerine kaynağı gösteriliyor.",
   "Too large to draw, so the source is shown instead.": "Çizilemeyecek kadar büyük, bu yüzden yerine kaynağı gösteriliyor.",
   "This chart could not be drawn, so its source is shown instead.": "Bu grafik çizilemedi, bu yüzden yerine kaynağı gösteriliyor.",
-  "This diagram could not be drawn, so its source is shown instead.": "Bu diyagram çizilemedi, bu yüzden yerine kaynağı gösteriliyor."
+  "This diagram could not be drawn, so its source is shown instead.": "Bu diyagram çizilemedi, bu yüzden yerine kaynağı gösteriliyor.",
+  "No local network port is free": "Boş yerel ağ bağlantı noktası yok",
+  "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Pengby, sunucusuyla böyle bir bağlantı noktası üzerinden iletişim kurar. Çok sayıda bağlantıyı açık tutan uygulamalardan çıkın veya bu bilgisayarı yeniden başlatın, sonra yeniden deneyin.",
+  "This computer can't connect to itself": "Bu bilgisayar kendisine bağlanamıyor",
+  "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Pengby'nin 127.0.0.1 adresine yerel bağlantılar kurması gerekir. Bir VPN, proxy veya güvenlik duvarı bunları engelliyor olabilir: onu kapatın ya da bu bağlantılara izin verin, sonra yeniden deneyin.",
+  "No local network port is free. Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.": "Boş yerel ağ bağlantı noktası yok. Pengby, sunucusuyla böyle bir bağlantı noktası üzerinden iletişim kurar. Çok sayıda bağlantıyı açık tutan uygulamalardan çıkın veya bu bilgisayarı yeniden başlatın, sonra yeniden deneyin.",
+  "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.": "Bu bilgisayar kendisine bağlanamıyor. Pengby'nin 127.0.0.1 adresine yerel bağlantılar kurması gerekir. Bir VPN, proxy veya güvenlik duvarı bunları engelliyor olabilir: onu kapatın ya da bu bağlantılara izin verin, sonra yeniden deneyin."
 }
