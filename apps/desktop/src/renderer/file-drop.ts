@@ -6,7 +6,7 @@ import { pastedText } from "./prompt-context";
 /**
  * Whether a drag brings files, or may: one whose files are not there yet
  * names no types at all, while text, links and the sidebar's own drags always
- * do.
+ * do. On macOS such a drag enters again once they are (native/file-drags.mm).
  */
 export const mayHoldFiles = (transfer: Pick<DataTransfer, "types" | "files">) =>
   transfer.types.includes("Files") || transfer.files.length > 0 || transfer.types.length === 0;
