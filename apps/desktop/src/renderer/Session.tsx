@@ -144,6 +144,8 @@ import { Button, Icon, ago, stringify } from "./ui";
 import { attachable, attachmentName, relabelAttachments, type Attachment } from "./media";
 import { watchOpenImages } from "./ImageViewer";
 import { barWords, computerApproval, isComputerPermission, pausedChatIn, pausedHere, waitsOnScreen } from "./computer-use";
+import { FOLLOW_UPS, followUpCommand } from "./follow-ups";
+import { addFollowUp, showFollowUps } from "./FollowupsDrawer";
 import "./computer-use.css";
 import { createFileDrop, droppedPath, inlineText, namesFor, pathText } from "./file-drop";
 import { atEmptyItem, listNewline } from "./list-continue";
@@ -764,6 +766,9 @@ export function Session() {
           },
           { name: "language", description: t("select_language"), template: "" },
           { name: "settings", description: t("Open settings"), template: "" },
+          ...(state.connection?.info.capabilities.includes(FOLLOW_UPS)
+            ? [{ name: "followups", description: `${t("What to come back to in this project")} · /followups add …`, template: "", aliases: ["fu"] }]
+            : []),
           { name: "input-mode", description: `${t("Toggle project Steer/Queue")} · /input-mode [steer|queue|toggle|reset]`, template: "" },
           ...btwCommand(),
           {
@@ -775,7 +780,7 @@ export function Session() {
           ...historyCommands.filter((item) => item.name !== "compact" || caps().compact),
           ...state.commands.filter(
             (item) =>
-              item.name !== "language" && item.name !== "memory" && item.name !== "settings" && item.name !== "input-mode" &&
+              item.name !== "language" && item.name !== "memory" && item.name !== "settings" && item.name !== "input-mode" && item.name !== "followups" &&
               item.name !== "remote-control" && item.name !== "btw" &&
               !historyCommands.some((command) => command.name === item.name),
           ),
@@ -2487,6 +2492,15 @@ export function Session() {
         }
       }
       if (owner() === commandOwner && draft() === original) change("");
+      return;
+    }
+    // /followups is this window's own too: a line for later, or the list.
+    const later = state.connection?.info.capabilities.includes(FOLLOW_UPS) ? followUpCommand(draft()) : undefined;
+    if (later) {
+      if (later.kind === "help") throw new Error(t("Use /followups to see the list, or /followups add and a line."));
+      if (later.kind === "add") await addFollowUp(app, later.title);
+      else showFollowUps();
+      change("");
       return;
     }
     if (child() && draft().trim().startsWith("/"))

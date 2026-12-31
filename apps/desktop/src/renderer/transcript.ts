@@ -95,6 +95,7 @@ const namedTools: Record<string, { icon: IconName } & Verbs> = {
   update_goal: { icon: "todo", ...verbs("Updated the goal", "Updating the goal", "Tried to update the goal") },
   propose_goal_criteria: { icon: "todo", ...verbs("Proposed goal criteria", "Proposing goal criteria", "Tried to propose goal criteria") },
   load_tool: { icon: "tools", ...verbs("Loaded tools", "Loading tools", "Tried to load tools") },
+  followup_add: { icon: "todo", ...verbs("Noted a follow-up", "Noting a follow-up", "Tried to note a follow-up") },
   schedule: { icon: "clock", ...verbs("Managed schedules", "Managing schedules", "Tried to manage schedules") },
   workflow: { icon: "layers", ...verbs("Managed workflows", "Managing workflows", "Tried to manage workflows") },
   marketplace_manage: { icon: "plugin", ...verbs("Used the marketplace", "Using the marketplace", "Tried to use the marketplace") },

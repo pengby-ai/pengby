@@ -63,13 +63,15 @@ import { localServer } from "../servers";
 import { exportLogs } from "./Diagnostics";
 import { NowEntry, NowFeed } from "./NowFeed";
 import { BranchPill } from "./BranchMenu";
+import { FollowupsDrawer, followUpsRequested, showFollowUps } from "./FollowupsDrawer";
+import { FOLLOW_UPS } from "./follow-ups";
 import { PrBadge, PrPane } from "./PrPane";
 import { createVcs } from "./vcs";
 import { WorktreesDialog } from "./WorktreesDialog";
 import { HandoffDialog } from "./HandoffDialog";
 import { SideChatPanel, closeFrontSideThread, openSideChat, sideChatEmptied, sideChatFocused, sideChatRequested } from "./SideChat";
 import { CHAT_MIN, DOCK_MIN, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, sidePlace } from "./side-chat";
-type Dock = "files" | "diff" | "pull" | "context" | "browser" | "running";
+type Dock = "files" | "diff" | "pull" | "followups" | "context" | "browser" | "running";
 
 /** Workbench panels and their launcher copy. */
 const panelChoices: {
@@ -98,6 +100,12 @@ const panelChoices: {
     shortcut: "pull",
   },
   {
+    name: "Follow-ups",
+    icon: "todo",
+    detail: "What to come back to in this project",
+    shortcut: "followups",
+  },
+  {
     name: "Terminal",
     icon: "terminal",
     detail: "Run commands in this project",
@@ -121,6 +129,7 @@ const dockNames: Record<Dock, string> = {
   files: "Files",
   diff: "Review",
   pull: "Pull request",
+  followups: "Follow-ups",
   context: "Context",
   running: "Still running",
 };
@@ -129,6 +138,7 @@ const dockIcons: Record<Dock, IconName> = {
   files: "folder",
   diff: "diff",
   pull: "pull",
+  followups: "todo",
   context: "chart",
   running: "running",
 };
@@ -335,6 +345,7 @@ export function App() {
   const [dockTabs, setDockTabs] = createSignal<Dock[]>([]);
   /** The open chat's work in the background: the title bar's count and Still running. */
   const work = backgroundWork();
+  const followUpsOffered = () => !!state.connection?.info.capabilities.includes(FOLLOW_UPS);
   /** The open project's branch and pull request. */
   const vcs = createVcs(app);
   const [sidebarVisible, setSidebarVisible] = createSignal(true);
@@ -595,6 +606,7 @@ export function App() {
     ),
   );
   createEffect(on(sideChatEmptied, hideSide, { defer: true }));
+  createEffect(on(followUpsRequested, () => openDock("followups"), { defer: true }));
   onMount(() => {
     const observer = new ResizeObserver(() => setWorkbenchWidth(workbench.clientWidth));
     observer.observe(workbench);
@@ -628,7 +640,7 @@ export function App() {
       if (typeof raw.serverSwitcher === "boolean") setSwitcherBefore(raw.serverSwitcher);
       if (typeof raw.sideChatFront === "boolean") setSideFront(raw.sideChatFront);
       // Restored as it was: neither comes in front of the other.
-      if (["files", "diff", "pull", "context", "browser", "running"].includes(String(raw.dock)))
+      if (["files", "diff", "pull", "followups", "context", "browser", "running"].includes(String(raw.dock)))
         openDock(raw.dock as Dock, false);
       else if (raw.dock === "tools") setDock("tools");
     }
@@ -1053,6 +1065,15 @@ export function App() {
         icon: "pull",
         disabled: !vcs.offered(),
         action: () => openDock("pull"),
+      },
+      {
+        key: "followups",
+        group: "Commands",
+        name: t("Follow-ups"),
+        keywords: "backlog todo later note come back fu",
+        icon: "todo",
+        disabled: !followUpsOffered(),
+        action: showFollowUps,
       },
       {
         key: "now",
@@ -2021,7 +2042,7 @@ export function App() {
                 >
                   <h2>{t("Your tools, alongside chat")}</h2>
                   <p>{t("Open what you need without leaving the chat.")}</p>
-                  <For each={panelChoices.filter((item) => item.shortcut === "browser" ? browserHere() : item.shortcut === "pull" ? vcs.offered() : item.shortcut !== "sideChat" || sideOffered())}>
+                  <For each={panelChoices.filter((item) => item.shortcut === "browser" ? browserHere() : item.shortcut === "pull" ? vcs.offered() : item.shortcut === "followups" ? followUpsOffered() : item.shortcut !== "sideChat" || sideOffered())}>
                     {(item) => (
                       <button
                         onClick={() =>
@@ -2067,6 +2088,9 @@ export function App() {
               </Show>
               <Show when={state.connection && dock() === "pull"}>
                 <PrPane vcs={vcs} />
+              </Show>
+              <Show when={state.connection && dock() === "followups"}>
+                <FollowupsDrawer />
               </Show>
               <Show when={state.connection && dock() === "context"}>
                 <ConversationContext />
