@@ -9418,6 +9418,443 @@
         ],
         "type": "object"
       },
+      "Team": {
+        "description": "A team, led by the chat `root_thread_id`.",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/TeamId"
+          },
+          "rootThreadId": {
+            "$ref": "#/components/schemas/ThreadId",
+            "description": "The coordinator's chat."
+          },
+          "status": {
+            "$ref": "#/components/schemas/TeamStatus"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "goal",
+          "rootThreadId",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "TeamId": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "TeamMember": {
+        "description": "One chat of a team.",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "engine": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EngineRef",
+                "description": "The other vendor's engine its chat runs on; none for Pengby's own."
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "name": {
+            "description": "What `@name` calls it: lowercase letters, digits and `-`.",
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TeamMemberStatus"
+          },
+          "teamId": {
+            "$ref": "#/components/schemas/TeamId"
+          },
+          "threadId": {
+            "$ref": "#/components/schemas/ThreadId",
+            "description": "Its chat, which opens like any other."
+          },
+          "workspaceMode": {
+            "$ref": "#/components/schemas/TeamWorkspaceMode"
+          },
+          "worktreePath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "teamId",
+          "name",
+          "role",
+          "threadId",
+          "agent",
+          "provider",
+          "model",
+          "workspaceMode",
+          "status",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "TeamMemberStatus": {
+        "enum": [
+          "idle",
+          "working",
+          "waiting",
+          "done",
+          "failed",
+          "stopped"
+        ],
+        "type": "string"
+      },
+      "TeamMemberUpdated": {
+        "description": "Payload of `team.member_updated`.",
+        "properties": {
+          "member": {
+            "$ref": "#/components/schemas/TeamMember"
+          }
+        },
+        "required": [
+          "member"
+        ],
+        "type": "object"
+      },
+      "TeamMessage": {
+        "description": "A message on a team's board.",
+        "properties": {
+          "author": {
+            "description": "A member's name, or `user`.",
+            "type": "string"
+          },
+          "body": {
+            "description": "Markdown.",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "mentions": {
+            "description": "The members `body` names with `@`, each once.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sequence": {
+            "description": "Where it stands on the board, counting up.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "teamId": {
+            "$ref": "#/components/schemas/TeamId"
+          }
+        },
+        "required": [
+          "id",
+          "teamId",
+          "sequence",
+          "author",
+          "body",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "TeamMessagePosted": {
+        "description": "Payload of `team.message_posted`.",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/TeamMessage"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "TeamPostRequest": {
+        "description": "What the person writes on a team's board.",
+        "properties": {
+          "body": {
+            "description": "Markdown. `@name` wakes that member; a message that names nobody goes\nto the coordinator.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "type": "object"
+      },
+      "TeamSnapshot": {
+        "description": "A team as it is now.",
+        "properties": {
+          "earlierMessages": {
+            "description": "Whether the board holds earlier messages than these.",
+            "type": "boolean"
+          },
+          "members": {
+            "description": "The coordinator first, then in the order they joined.",
+            "items": {
+              "$ref": "#/components/schemas/TeamMember"
+            },
+            "type": "array"
+          },
+          "messages": {
+            "description": "The latest messages, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/TeamMessage"
+            },
+            "type": "array"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TeamTask"
+            },
+            "type": "array"
+          },
+          "team": {
+            "$ref": "#/components/schemas/Team"
+          }
+        },
+        "required": [
+          "team",
+          "members",
+          "tasks",
+          "messages"
+        ],
+        "type": "object"
+      },
+      "TeamStatus": {
+        "enum": [
+          "active",
+          "paused",
+          "completed",
+          "stopped"
+        ],
+        "type": "string"
+      },
+      "TeamStopRequest": {
+        "properties": {
+          "cleanWorktrees": {
+            "default": false,
+            "description": "Also remove the stopped members' worktrees that hold nothing to lose:\nno uncommitted file, and no commit only their branch has.",
+            "type": "boolean"
+          },
+          "member": {
+            "default": null,
+            "description": "The member to stop; the whole team when left out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "TeamStopResponse": {
+        "properties": {
+          "team": {
+            "$ref": "#/components/schemas/TeamSnapshot"
+          },
+          "worktrees": {
+            "items": {
+              "$ref": "#/components/schemas/TeamWorktreeOutcome"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "team"
+        ],
+        "type": "object"
+      },
+      "TeamTask": {
+        "description": "An entry of a team's task list.",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dependsOn": {
+            "description": "The tasks that come first, by id.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "description": "Short and unique in its team: `t1`, `t2`, \u2026",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The member that works on it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/TeamTaskStatus"
+          },
+          "teamId": {
+            "$ref": "#/components/schemas/TeamId"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "teamId",
+          "title",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "TeamTaskStatus": {
+        "enum": [
+          "open",
+          "in_progress",
+          "review",
+          "done",
+          "blocked"
+        ],
+        "type": "string"
+      },
+      "TeamTaskUpdated": {
+        "description": "Payload of `team.task_updated`.",
+        "properties": {
+          "task": {
+            "$ref": "#/components/schemas/TeamTask"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "type": "object"
+      },
+      "TeamUpdated": {
+        "description": "Payload of `team.updated`.",
+        "properties": {
+          "team": {
+            "$ref": "#/components/schemas/Team"
+          }
+        },
+        "required": [
+          "team"
+        ],
+        "type": "object"
+      },
+      "TeamWorkspaceMode": {
+        "enum": [
+          "inherit",
+          "worktree"
+        ],
+        "type": "string"
+      },
+      "TeamWorktreeOutcome": {
+        "description": "What became of a stopped member's worktree.",
+        "properties": {
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "member": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it was kept.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "member",
+          "path",
+          "removed"
+        ],
+        "type": "object"
+      },
+      "TeamsQuery": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "threadId": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
       "Thread": {
         "properties": {
           "agent": {
@@ -14814,6 +15251,177 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Report"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/teams": {
+      "get": {
+        "operationId": "list_teams",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "threadId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Team"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/teams/{id}": {
+      "get": {
+        "operationId": "get_team",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamSnapshot"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/teams/{id}/messages": {
+      "post": {
+        "operationId": "post_team_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamPostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMessage"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/teams/{id}/stop": {
+      "post": {
+        "operationId": "stop_team",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamStopRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamStopResponse"
                 }
               }
             },

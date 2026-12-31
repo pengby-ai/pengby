@@ -292,6 +292,7 @@ def specification():
         "EngineRegistryQuery": obj({"refresh": B}),
         "EngineListQuery": obj({"versions": B}),
         "RunnerRemoveQuery": obj({"format": S}),
+        "TeamsQuery": obj({"threadId": S, "limit": N}),
     }
     schemas.update(queries)
     overrides = {
@@ -429,6 +430,7 @@ def specification():
             "fork_thread": "201",
             "create_pty": "201",
             "upload_profile": "201",
+            "post_team_message": "201",
             "start_turn": "202",
             "queue_input": "202",
         }.get(name)

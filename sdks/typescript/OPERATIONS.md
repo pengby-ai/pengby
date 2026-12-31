@@ -150,6 +150,10 @@
 | `read_shared_session` | `readSharedSession` | `GET /s/{token}` |
 | `vcs_branches` | `vcsBranches` | `GET /v1/vcs/branches` |
 | `vcs_checkout` | `vcsCheckout` | `POST /v1/vcs/checkout` |
+| `list_teams` | `listTeams` | `GET /v1/teams` |
+| `get_team` | `getTeam` | `GET /v1/teams/{id}` |
+| `post_team_message` | `postTeamMessage` | `POST /v1/teams/{id}/messages` |
+| `stop_team` | `stopTeam` | `POST /v1/teams/{id}/stop` |
 | `list_engines` | `listEngines` | `GET /v1/engines` |
 | `add_engine` | `addEngine` | `POST /v1/engines` |
 | `engine_registry` | `engineRegistry` | `GET /v1/engines/registry` |

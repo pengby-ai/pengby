@@ -1857,6 +1857,60 @@
     }
   },
   {
+    "name": "list_teams",
+    "method": "GET",
+    "path": "/v1/teams",
+    "pathParams": [],
+    "response": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/Team"
+      }
+    },
+    "query": {
+      "$ref": "#/components/schemas/TeamsQuery"
+    }
+  },
+  {
+    "name": "get_team",
+    "method": "GET",
+    "path": "/v1/teams/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/TeamSnapshot"
+    }
+  },
+  {
+    "name": "post_team_message",
+    "method": "POST",
+    "path": "/v1/teams/{id}/messages",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/TeamMessage"
+    },
+    "body": {
+      "$ref": "#/components/schemas/TeamPostRequest"
+    }
+  },
+  {
+    "name": "stop_team",
+    "method": "POST",
+    "path": "/v1/teams/{id}/stop",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/TeamStopResponse"
+    },
+    "body": {
+      "$ref": "#/components/schemas/TeamStopRequest"
+    }
+  },
+  {
     "name": "list_engines",
     "method": "GET",
     "path": "/v1/engines",

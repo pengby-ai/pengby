@@ -192,7 +192,13 @@ Plans that wait for a decision are in `listPlanReviews`/`list_plan_reviews`
 `{action: "approve"}`, `{action: "approve_clear"}`, `{action: "revise", feedback}`
 or `{action: "dismiss"}`. An approval that changes the chat's agent or clears its
 context ends the turn that planned and starts another: follow the chat, not that
-turn. A
+turn. Teams of agents (`teams.v1`) are in `listTeams`/`list_teams`, newest first,
+or one chat's with `threadId`; `getTeam`/`get_team` answers its members, tasks and
+latest messages. `postTeamMessage`/`post_team_message` writes on its board as the
+person: `@name` in `body` wakes that member, and a message that names nobody goes
+to the coordinator. `stopTeam`/`stop_team` stops one `member`, or everyone without
+one. `team.updated`, `team.member_updated`, `team.task_updated` and
+`team.message_posted` carry each change. A
 permission reply's `decision` is `once`, `always`, `always_workspace`, `always_repository`,
 `reject` (a person's no, which also rejects the other requests waiting in the
 conversation) or `refuse`, which is for unattended runners only: it ends that

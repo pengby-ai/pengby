@@ -571,6 +571,22 @@ class Api(Transport):
         """POST /v1/vcs/checkout."""
         return cast("T.VcsCheckoutResponse", self.request('POST', f'/v1/vcs/checkout', body=body, binary_body=False, binary_response=False, options=options))
 
+    def list_teams(self, query: T.TeamsQuery | None = None, *, options: RequestOptions | None = None) -> list[T.Team]:
+        """GET /v1/teams."""
+        return cast("list[T.Team]", self.request('GET', f'/v1/teams', query=query, binary_body=False, binary_response=False, options=options))
+
+    def get_team(self, id: str, *, options: RequestOptions | None = None) -> T.TeamSnapshot:
+        """GET /v1/teams/{id}."""
+        return cast("T.TeamSnapshot", self.request('GET', f'/v1/teams/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    def post_team_message(self, id: str, body: T.TeamPostRequest, *, options: RequestOptions | None = None) -> T.TeamMessage:
+        """POST /v1/teams/{id}/messages."""
+        return cast("T.TeamMessage", self.request('POST', f'/v1/teams/{self.segment(id)}/messages', body=body, binary_body=False, binary_response=False, options=options))
+
+    def stop_team(self, id: str, body: T.TeamStopRequest, *, options: RequestOptions | None = None) -> T.TeamStopResponse:
+        """POST /v1/teams/{id}/stop."""
+        return cast("T.TeamStopResponse", self.request('POST', f'/v1/teams/{self.segment(id)}/stop', body=body, binary_body=False, binary_response=False, options=options))
+
     def list_engines(self, query: T.EngineListQuery | None = None, *, options: RequestOptions | None = None) -> list[T.EngineInfo]:
         """GET /v1/engines."""
         return cast("list[T.EngineInfo]", self.request('GET', f'/v1/engines', query=query, binary_body=False, binary_response=False, options=options))
@@ -1223,6 +1239,22 @@ class AsyncApi(AsyncTransport):
     async def vcs_checkout(self, body: T.VcsCheckoutRequest, *, options: RequestOptions | None = None) -> T.VcsCheckoutResponse:
         """POST /v1/vcs/checkout."""
         return cast("T.VcsCheckoutResponse", await self.request('POST', f'/v1/vcs/checkout', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def list_teams(self, query: T.TeamsQuery | None = None, *, options: RequestOptions | None = None) -> list[T.Team]:
+        """GET /v1/teams."""
+        return cast("list[T.Team]", await self.request('GET', f'/v1/teams', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def get_team(self, id: str, *, options: RequestOptions | None = None) -> T.TeamSnapshot:
+        """GET /v1/teams/{id}."""
+        return cast("T.TeamSnapshot", await self.request('GET', f'/v1/teams/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
+    async def post_team_message(self, id: str, body: T.TeamPostRequest, *, options: RequestOptions | None = None) -> T.TeamMessage:
+        """POST /v1/teams/{id}/messages."""
+        return cast("T.TeamMessage", await self.request('POST', f'/v1/teams/{self.segment(id)}/messages', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def stop_team(self, id: str, body: T.TeamStopRequest, *, options: RequestOptions | None = None) -> T.TeamStopResponse:
+        """POST /v1/teams/{id}/stop."""
+        return cast("T.TeamStopResponse", await self.request('POST', f'/v1/teams/{self.segment(id)}/stop', body=body, binary_body=False, binary_response=False, options=options))
 
     async def list_engines(self, query: T.EngineListQuery | None = None, *, options: RequestOptions | None = None) -> list[T.EngineInfo]:
         """GET /v1/engines."""

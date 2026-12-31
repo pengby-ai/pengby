@@ -575,6 +575,22 @@ export class Api extends Transport {
   vcsCheckout(body: T.VcsCheckoutRequest, options: RequestOptions = {}): Promise<T.VcsCheckoutResponse> {
     return this.request("POST", `/v1/vcs/checkout`, { body, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /v1/teams */
+  listTeams(query: T.TeamsQuery = {}, options: RequestOptions = {}): Promise<Array<T.Team>> {
+    return this.request("GET", `/v1/teams`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /v1/teams/{id} */
+  getTeam(id: string, options: RequestOptions = {}): Promise<T.TeamSnapshot> {
+    return this.request("GET", `/v1/teams/${this.segment(id)}`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/teams/{id}/messages */
+  postTeamMessage(id: string, body: T.TeamPostRequest, options: RequestOptions = {}): Promise<T.TeamMessage> {
+    return this.request("POST", `/v1/teams/${this.segment(id)}/messages`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/teams/{id}/stop */
+  stopTeam(id: string, body: T.TeamStopRequest, options: RequestOptions = {}): Promise<T.TeamStopResponse> {
+    return this.request("POST", `/v1/teams/${this.segment(id)}/stop`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
   /** GET /v1/engines */
   listEngines(query: T.EngineListQuery = {}, options: RequestOptions = {}): Promise<Array<T.EngineInfo>> {
     return this.request("GET", `/v1/engines`, { query, binaryBody: false, binaryResponse: false, ...options });

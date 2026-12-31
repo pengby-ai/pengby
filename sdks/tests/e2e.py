@@ -112,6 +112,31 @@ class Runner:
         self.process.stderr.close()
 
 
+def teams(c, runner):
+    """A chat makes a team; the person reads its board, writes on it and stops it."""
+    lead = c("create_thread", {"title": "SDK team", "provider": "echo", "model": "echo-1"})["id"]
+    assert c("list_teams", {"threadId": lead}) == []
+    wanted = {"title": "Faster start", "goal": "Pengby opens in a second.", "tasks": [{"title": "Measure it"}]}
+    making = c("start_turn", lead, {"requestId": str(uuid4()), "text": f"!tool team_create {json.dumps(wanted)}"})
+    assert c("wait_turn", making["id"], {"timeout_ms": 10000})["status"] == "completed"
+    [listed] = c("list_teams", {"threadId": lead, "limit": 1})
+    assert (listed["title"], listed["rootThreadId"], listed["status"]) == ("Faster start", lead, "active"), listed
+    team = c("get_team", listed["id"])
+    assert [(row["name"], row["threadId"]) for row in team["members"]] == [("coordinator", lead)], team
+    assert [(row["title"], row["status"]) for row in team["tasks"]] == [("Measure it", "open")], team
+    # A message that names nobody is the coordinator's, and wakes it.
+    c("post_team_message", listed["id"], {"body": "  "}, error=400)
+    said = c("post_team_message", listed["id"], {"body": "Start with the cold start."})
+    assert (said["author"], said["body"]) == ("user", "Start with the cold start."), said
+    runner.until("list_items", lead, predicate=lambda items: "Start with the cold start." in json.dumps(items))
+    runner.until("active_turn", lead, predicate=lambda value: value is None)
+    assert [row["id"] for row in c("get_team", listed["id"])["messages"]] == [said["id"]]
+    stopped = c("stop_team", listed["id"], {})
+    assert stopped["team"]["team"]["status"] == "stopped", stopped
+    c("post_team_message", listed["id"], {"body": "Go on"}, error=409)
+    c("get_team", str(uuid4()), error=404)
+
+
 def engines(c, tid):
     """Another agent on this computer: set up, given work, given a chat."""
     known = {engine["id"]: engine for engine in c("list_engines")}
@@ -245,6 +270,7 @@ def scenario(mode):
                 "list_questions",
                 "list_elicitations",
                 "list_plan_reviews",
+                "list_teams",
             ):
                 c(name)
             c("host_projects")
@@ -784,6 +810,7 @@ def scenario(mode):
             assert c("list_plan_reviews") == []
             runner.until("active_turn", tid, predicate=lambda value: value is None)
             c("disconnect_mcp", "fixture")
+            teams(c, runner)
             engines(c, tid)
             local_models(c, runner.until)
             # Plugin lifecycle operates only on temporary local fixtures.
