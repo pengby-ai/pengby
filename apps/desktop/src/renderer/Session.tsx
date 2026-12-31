@@ -2774,7 +2774,8 @@ export function Session() {
    * already held waits aside and is back once the message has gone. One that
    * cannot go stays in the box, ahead of what was there.
    */
-  async function startQuickEntry({ id, text, project: place }: QuickEntryMessage) {
+  async function startQuickEntry({ id, text, project: place, attachments: files = [], texts = [] }: QuickEntryMessage) {
+    const pastes = texts.map((item) => ({ kind: "paste" as const, id: crypto.randomUUID(), ...item }));
     // A first message still making its chat takes the view there when it is done.
     await Promise.allSettled([...inFlight.values()]);
     const gone = !!place && !state.recent.some((item) => item.id === place);
@@ -2797,6 +2798,8 @@ export function Session() {
       if (!here() && !state.drafts[key] && typeof storedText === "string") set("drafts", key, storedText);
       putBack(text, [from], key, stored);
       persistDraft();
+      for (const item of pastes) await app.addPromptContext(item, key);
+      if (files.length) await app.addAttachments(key, files);
       await window.haarness.quickEntryTaken(id);
       app.notify(t("Your message is in a new chat, not sent yet."));
       return;
@@ -2807,13 +2810,16 @@ export function Session() {
       context: app.promptContext(),
     };
     if (aside.attachments.length) await app.setAttachmentDraft(key, []);
-    if (aside.context.length) await app.setPromptContext(key, []);
+    if (aside.context.length || pastes.length) await app.setPromptContext(key, pastes);
+    if (files.length) await app.addAttachments(key, files);
     change(text);
     persistDraft();
     composer.focus({ preventScroll: true });
     await window.haarness.quickEntryTaken(id);
     try {
-      await send();
+      // Another computer takes less in one message, and a notice has said so:
+      // the words do not go without the files they are about.
+      if (attachments().length === files.length) await send();
     } finally {
       const left = state.drafts[key] ?? "";
       if (aside.text.trim()) {
@@ -2828,7 +2834,8 @@ export function Session() {
       }
       if (aside.attachments.length)
         await app.setAttachmentDraft(key, (items) => [...aside.attachments, ...items]);
-      if (aside.context.length) await app.setPromptContext(key, aside.context);
+      if (aside.context.length)
+        await app.setPromptContext(key, [...aside.context, ...app.promptContext(key)]);
     }
   }
   let quickEntryTurn: Promise<unknown> = Promise.resolve();

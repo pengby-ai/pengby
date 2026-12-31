@@ -77,7 +77,7 @@ test("it offers a chat without a folder, then the sidebar's projects in its orde
   const { projects, current } = quickEntryProjects(recent, servers, values);
   assert.deepEqual(projects, [
     { id: "", label: "" },
-    { id: "remote-1", label: "api", detail: "Build box" },
+    { id: "remote-1", label: "api", detail: "Build box", remote: true },
     { id: "local:/w/app", label: "The app" },
     { id: "local:/w/notes", label: "notes", detail: "/w/notes" },
     { id: "local:/old/notes", label: "notes", detail: "/old/notes" },

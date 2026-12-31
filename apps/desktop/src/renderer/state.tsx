@@ -2184,7 +2184,7 @@ function createApp(saved?: Preferences) {
     {},
   );
   const contextLoads = new Map<string, Promise<void>>();
-  const promptContext = () => contexts()[draftKey()] ?? [];
+  const promptContext = (key = draftKey()) => contexts()[key] ?? [];
   async function loadPromptContext(key = draftKey()) {
     if (contexts()[key] !== undefined) return;
     if (contextLoads.has(key)) return contextLoads.get(key);
