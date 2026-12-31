@@ -439,6 +439,11 @@ pub const COMMANDS: &[CommandSpec] = &[
         &[],
         "Recurring prompt: /loop <interval> <prompt> | /loop stop",
     ),
+    command(
+        "followups",
+        &["followup", "fu"],
+        "What to come back to in this project · /followups add <text>",
+    ),
     command("copy", &[], "Copy the last reply to the clipboard"),
     command(
         "export",
@@ -2268,6 +2273,14 @@ impl App {
                 }
                 Ok(AppAction::Continue)
             }
+            OverlayChoice::Option(OptionsKind::FollowUps, value) => {
+                self.open_follow_up_actions(&value);
+                Ok(AppAction::Continue)
+            }
+            OverlayChoice::Option(OptionsKind::FollowUpActions, value) => {
+                self.follow_up_action(&value, client).await?;
+                Ok(AppAction::Continue)
+            }
             OverlayChoice::Option(OptionsKind::Timeline, value) => {
                 self.undo_to_checkpoint(&value, client).await?;
                 Ok(AppAction::Continue)
@@ -2515,6 +2528,7 @@ impl App {
             "sessions" => {
                 self.open_sessions(arguments, client).await?;
             }
+            "followups" => self.follow_ups_command(arguments, client).await?,
             "worktree" => {
                 let (action, tail) = arguments
                     .split_once(char::is_whitespace)
@@ -3555,6 +3569,8 @@ impl App {
             | OptionsKind::ConnectApiKey
             | OptionsKind::Tasks
             | OptionsKind::Tools
+            | OptionsKind::FollowUps
+            | OptionsKind::FollowUpActions
             | OptionsKind::Timeline
             | OptionsKind::ForkMessages
             | OptionsKind::Messages
@@ -5304,7 +5320,7 @@ impl App {
 
     /// Open a new chat in place of this one (`/new`, `/archive`), on the
     /// same agent and model and in the mode this one hands on.
-    async fn open_chat_in_place(&mut self, client: &ApiClient) -> Result<()> {
+    pub(crate) async fn open_chat_in_place(&mut self, client: &ApiClient) -> Result<()> {
         let engine = self.thread.engine.as_deref().cloned().unwrap_or_default();
         // An engine's chats name the engine as their provider, which goes
         // without saying; the model it picks itself has no name to give.

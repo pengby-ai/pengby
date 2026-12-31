@@ -3,6 +3,10 @@
   flex-direction: column;
   gap: var(--s4);
 }
+/* The panel's gap already spaces its paragraphs. */
+.management-panel > p {
+  margin-block: 0;
+}
 .management-actions {
   display: flex;
   flex-wrap: wrap;
@@ -56,6 +60,10 @@
   max-height: 300px;
   overflow: auto;
 }
+/* With nothing in it the list leaves no gap of its own. */
+.memory-list:not(:has(> *)) {
+  display: none;
+}
 .memory-list .management-card:first-child {
   padding-top: 0;
 }
@@ -100,7 +108,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: var(--s3) var(--s2);
+  /* Its words start on the pane's line; the hover tint reaches past them. */
+  padding: var(--s3) 0;
   border-block-end: 1px solid var(--hairline);
   border-radius: 0;
   cursor: pointer;
@@ -111,6 +120,9 @@
 }
 .management-entry:hover {
   background: var(--hover);
+  box-shadow:
+    calc(var(--s2) * -1) 0 0 var(--hover),
+    var(--s2) 0 0 var(--hover);
 }
 .management-entry:focus-visible {
   outline: 2px solid var(--focus);
@@ -196,4 +208,42 @@
 .management-entries.with-icons .management-entry-label,
 .management-entries.with-icons .management-entry-description {
   grid-column: 2;
+}
+/* A panel's own button or segmented control is as wide as its words, like those in its rows. */
+.management-panel > .segmented,
+.management-panel > button {
+  align-self: flex-start;
+}
+/* Pengby's own memory and that of installed extensions, one row each. */
+.memory-providers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding-block-start: var(--s5);
+  border-top: 1px solid var(--hairline);
+}
+.memory-providers > strong {
+  font-weight: 500;
+}
+.memory-providers ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.memory-providers li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  min-height: var(--control);
+  padding: var(--s1) 0;
+}
+.memory-providers li small {
+  display: block;
+  margin-block-start: 2px;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.memory-providers li > .muted {
+  font-size: var(--ui-sm);
 }

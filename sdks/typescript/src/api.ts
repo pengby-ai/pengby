@@ -575,6 +575,30 @@ export class Api extends Transport {
   vcsCheckout(body: T.VcsCheckoutRequest, options: RequestOptions = {}): Promise<T.VcsCheckoutResponse> {
     return this.request("POST", `/v1/vcs/checkout`, { body, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /v1/vcs/pr */
+  vcsPullRequest(query: T.VcsPullRequestQuery = {}, options: RequestOptions = {}): Promise<T.VcsPullRequestResponse> {
+    return this.request("GET", `/v1/vcs/pr`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /v1/vcs/prs */
+  vcsPullRequests(query: T.VcsPullRequestQuery = {}, options: RequestOptions = {}): Promise<T.VcsPullRequestsResponse> {
+    return this.request("GET", `/v1/vcs/prs`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /v1/followups */
+  listFollowups(query: T.FollowupsQuery = {}, options: RequestOptions = {}): Promise<Array<T.FollowUp>> {
+    return this.request("GET", `/v1/followups`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/followups */
+  createFollowup(body: T.FollowUpCreateRequest, options: RequestOptions = {}): Promise<T.FollowUp> {
+    return this.request("POST", `/v1/followups`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** PATCH /v1/followups/{id} */
+  updateFollowup(id: string, body: T.FollowUpUpdateRequest, options: RequestOptions = {}): Promise<T.FollowUp> {
+    return this.request("PATCH", `/v1/followups/${this.segment(id)}`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** DELETE /v1/followups/{id} */
+  deleteFollowup(id: string, options: RequestOptions = {}): Promise<void> {
+    return this.request("DELETE", `/v1/followups/${this.segment(id)}`, { binaryBody: false, binaryResponse: false, ...options });
+  }
   /** GET /v1/teams */
   listTeams(query: T.TeamsQuery = {}, options: RequestOptions = {}): Promise<Array<T.Team>> {
     return this.request("GET", `/v1/teams`, { query, binaryBody: false, binaryResponse: false, ...options });

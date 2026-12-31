@@ -2,9 +2,10 @@ import { BrowserPanel } from "./BrowserPanel";
 import { AccountMenu } from "./AccountMenu";
 import { UpdateRow } from "./Updates";
 import { Notifications } from "./Notifications";
-import { formatNumber, t } from "./i18n";
+import { t } from "./i18n";
 import { COMPUTER_USE_CAPABILITY, barWords, pausedChatIn } from "./computer-use";
 import { ServerConnect, openServerConnection } from "./ServerConnect";
+import { sshLabel, sshStatus } from "./ssh-state";
 import { RemoteProjectPicker } from "./RemoteProjectPicker";
 import { ConnectProvider } from "./ConnectProvider";
 import { RemoteControlDialog } from "./RemoteControlDialog";
@@ -51,6 +52,7 @@ import { MenuButton, type MenuAction } from "./MenuButton";
 import { UniversalSearch, archivedSearchRequested, type ArchivedScope } from "./UniversalSearch";
 import { Wordmark } from "./brand";
 import { matchesShortcut, shortcutLabel, type SearchEntry } from "./search";
+import { BackgroundPill } from "./BackgroundPill";
 import { chatModes, modeCopy } from "./approval-mode";
 import { registerCyclePanel, stepFocusedPanel, tabButton } from "./tab-cycle";
 import { keyPlace, overlayOpen, stepIndex, stepsChats } from "./keyboard-nav";
@@ -61,11 +63,18 @@ import { createWorktree, resetWorktree, removeWorktree } from "./worktrees";
 import { parseDeepLink } from "../deep-link";
 import { localServer } from "../servers";
 import { exportLogs } from "./Diagnostics";
+import { NowEntry, NowFeed } from "./NowFeed";
+import { BranchPill } from "./BranchMenu";
+import { FollowupsDrawer, followUpsRequested, showFollowUps } from "./FollowupsDrawer";
+import { FOLLOW_UPS } from "./follow-ups";
+import { PrBadge, PrPane } from "./PrPane";
+import { createVcs } from "./vcs";
+import { WorktreesDialog } from "./WorktreesDialog";
 import { HandoffDialog } from "./HandoffDialog";
 import { SideChatPanel, closeFrontSideThread, openSideChat, sideChatEmptied, sideChatFocused, sideChatRequested } from "./SideChat";
 import { CHAT_MIN, DOCK_MIN, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, sidePlace } from "./side-chat";
 import { SwarmBoard, boardRequested } from "./SwarmBoard";
-type Dock = "files" | "diff" | "context" | "browser" | "running" | "swarm";
+type Dock = "files" | "diff" | "pull" | "followups" | "context" | "browser" | "running" | "swarm";
 
 /** Workbench panels and their launcher copy. */
 const panelChoices: {
@@ -86,6 +95,18 @@ const panelChoices: {
     icon: "diff",
     detail: "Inspect changes and compare diffs",
     shortcut: "diff",
+  },
+  {
+    name: "Pull request",
+    icon: "pull",
+    detail: "Checks, reviews and files of this branch’s pull request",
+    shortcut: "pull",
+  },
+  {
+    name: "Follow-ups",
+    icon: "todo",
+    detail: "What to come back to in this project",
+    shortcut: "followups",
   },
   {
     name: "Terminal",
@@ -110,6 +131,8 @@ const dockNames: Record<Dock, string> = {
   browser: "Browser",
   files: "Files",
   diff: "Review",
+  pull: "Pull request",
+  followups: "Follow-ups",
   context: "Context",
   running: "Still running",
   swarm: "Team",
@@ -118,6 +141,8 @@ const dockIcons: Record<Dock, IconName> = {
   browser: "web",
   files: "folder",
   diff: "diff",
+  pull: "pull",
+  followups: "todo",
   context: "chart",
   running: "running",
   swarm: "agents",
@@ -144,8 +169,8 @@ const Settings = lazy(() =>
 );
 /** This computer, a remote server, Pengby Cloud or another of your
  * computers, each with its own picture. */
-const serverIcon = (server: { url?: string; cloud?: boolean; host?: string }): IconName =>
-  server.cloud ? "cloud" : server.url ? "server" : server.host ? "host" : "computer";
+const serverIcon = (server: { url?: string; ssh?: string; cloud?: boolean; host?: string }): IconName =>
+  server.cloud ? "cloud" : server.url || server.ssh ? "server" : server.host ? "host" : "computer";
 export function App() {
   const app = useApp();
   const { state, set } = app;
@@ -201,7 +226,9 @@ export function App() {
       .map((server) => ({
         id: server.id,
         label: t(server.label),
-        detail: server.url ?? t(server.cloud ? "Cloud workspaces" : "Local projects"),
+        detail: server.ssh
+          ? "SSH · " + sshLabel(sshStatus(server.ssh))
+          : (server.url ?? t(server.cloud ? "Cloud workspaces" : "Local projects")),
         icon: serverIcon(server),
         away: false,
         numbered: true,
@@ -325,6 +352,9 @@ export function App() {
   const [dockTabs, setDockTabs] = createSignal<Dock[]>([]);
   /** The open chat's work in the background: the title bar's count and Still running. */
   const work = backgroundWork();
+  const followUpsOffered = () => !!state.connection?.info.capabilities.includes(FOLLOW_UPS);
+  /** The open project's branch and pull request. */
+  const vcs = createVcs(app);
   const [sidebarVisible, setSidebarVisible] = createSignal(true);
   const [sidebarScrolling, setSidebarScrolling] = createSignal(false);
   let sidebarScrollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -597,6 +627,7 @@ export function App() {
     ),
   );
   createEffect(on(sideChatEmptied, hideSide, { defer: true }));
+  createEffect(on(followUpsRequested, () => openDock("followups"), { defer: true }));
   onMount(() => {
     const observer = new ResizeObserver(() => setWorkbenchWidth(workbench.clientWidth));
     observer.observe(workbench);
@@ -630,7 +661,7 @@ export function App() {
       if (typeof raw.serverSwitcher === "boolean") setSwitcherBefore(raw.serverSwitcher);
       if (typeof raw.sideChatFront === "boolean") setSideFront(raw.sideChatFront);
       // Restored as it was: neither comes in front of the other.
-      if (["files", "diff", "context", "browser", "running"].includes(String(raw.dock)))
+      if (["files", "diff", "pull", "followups", "context", "browser", "running"].includes(String(raw.dock)))
         openDock(raw.dock as Dock, false);
       else if (raw.dock === "tools") setDock("tools");
     }
@@ -936,7 +967,7 @@ export function App() {
       },
     ),
   );
-  const remote = openServerConnection;
+  const remote = () => openServerConnection();
   app.registerSearch("application", () => {
     const connected = !!state.connection && !state.openingProject;
     const current = selected();
@@ -1046,6 +1077,32 @@ export function App() {
         hint: hint("diff"),
         disabled: !connected,
         action: () => openDock("diff"),
+      },
+      {
+        key: "pull",
+        group: "Commands",
+        name: t("Pull request"),
+        keywords: "github pr checks ci review",
+        icon: "pull",
+        disabled: !vcs.offered(),
+        action: () => openDock("pull"),
+      },
+      {
+        key: "followups",
+        group: "Commands",
+        name: t("Follow-ups"),
+        keywords: "backlog todo later note come back fu",
+        icon: "todo",
+        disabled: !followUpsOffered(),
+        action: showFollowUps,
+      },
+      {
+        key: "now",
+        group: "Commands",
+        name: t("Now"),
+        keywords: "waiting working finished attention inbox",
+        icon: "inbox",
+        action: () => set("panel", "now"),
       },
       {
         key: "terminal",
@@ -1406,6 +1463,7 @@ export function App() {
           <Button
             icon="sidebar"
             label={sidebarShown() ? t("Hide sidebar") : t("Show sidebar")}
+            tip={{ title: sidebarShown() ? t("Hide sidebar") : t("Show sidebar") }}
             active={sidebarShown()}
             onClick={toggleSidebar}
           />
@@ -1415,14 +1473,14 @@ export function App() {
               <Button
                 icon="back"
                 label={t("Go back")}
-                hint={shortcutLabel(state.preferences.shortcuts.back ?? "", state.platform)}
+                tip={{ title: t("Go back"), keys: shortcutLabel(state.preferences.shortcuts.back ?? "", state.platform) }}
                 disabled={!app.canGo(-1)}
                 onClick={() => void app.run(() => app.go(-1))}
               />
               <Button
                 icon="forward"
                 label={t("Go forward")}
-                hint={shortcutLabel(state.preferences.shortcuts.forward ?? "", state.platform)}
+                tip={{ title: t("Go forward"), keys: shortcutLabel(state.preferences.shortcuts.forward ?? "", state.platform) }}
                 disabled={!app.canGo(1)}
                 onClick={() => void app.run(() => app.go(1))}
               />
@@ -1446,6 +1504,12 @@ export function App() {
                 <span>{t(locationName(app.project()))}</span>
               </span>
             </Show>
+            <BranchPill vcs={vcs} />
+            <PrBadge
+              vcs={vcs}
+              open={dockOnScreen() && dock() === "pull"}
+              toggle={() => (dockOnScreen() && dock() === "pull" ? setDock(null) : openDock("pull"))}
+            />
             <Show when={state.connection?.remote}>
               <Show
                 when={state.connection?.remoteHost}
@@ -1467,19 +1531,13 @@ export function App() {
             {/* The open chat's work in the background, while there is some;
                 it opens Still running. */}
             <Show when={work.running()}>
-              <button
-                type="button"
-                class="background-pill"
-                classList={{ active: dockOnScreen() && dock() === "running" }}
-                aria-pressed={dockOnScreen() && dock() === "running"}
-                title={t("Still running")}
-                onClick={() =>
+              <BackgroundPill
+                count={work.running()}
+                active={dockOnScreen() && dock() === "running"}
+                onPress={() =>
                   dockOnScreen() && dock() === "running" ? setDock(null) : openDock("running")
                 }
-              >
-                <Icon name="running" size="sm" />
-                <span>{t("{count} in background", { count: formatNumber(work.running()) })}</span>
-              </button>
+              />
             </Show>
             {/* This whole computer, reachable from a phone or any browser
                 signed in to the same account; /remote-control shares one
@@ -1490,6 +1548,10 @@ export function App() {
             <Button
               icon="terminal"
               label={t("Toggle terminal")}
+              tip={{
+                title: t("Toggle terminal"),
+                keys: shortcutLabel(state.preferences.shortcuts.terminal ?? "", state.platform),
+              }}
               disabled={!state.connection}
               active={state.terminal}
               onClick={() => set("terminal", (value) => !value)}
@@ -1498,6 +1560,10 @@ export function App() {
             <Button
               icon="panel"
               label={dockOnScreen() ? t("Hide side panel") : t("Show side panel")}
+              tip={{
+                title: dockOnScreen() ? t("Hide side panel") : t("Show side panel"),
+                detail: !dockOnScreen() && browserMoved() ? t("The agent opened another page") : undefined,
+              }}
               disabled={!state.connection}
               active={dockOnScreen()}
               dot={!dockOnScreen() && browserMoved()}
@@ -1588,6 +1654,7 @@ export function App() {
                 )}
               </kbd>
             </button>
+            <NowEntry />
           </div>
           <div
             class="sidebar-lists"
@@ -1862,6 +1929,9 @@ export function App() {
                     }
                   />
                 </Show>
+                <Show when={state.panel === "now"}>
+                  <NowFeed />
+                </Show>
                 <Show when={state.panel === "chat" && !state.connection && !loading()}>
                   <ProjectHome />
                 </Show>
@@ -1996,7 +2066,7 @@ export function App() {
                 >
                   <h2>{t("Your tools, alongside chat")}</h2>
                   <p>{t("Open what you need without leaving the chat.")}</p>
-                  <For each={panelChoices.filter((item) => item.shortcut === "browser" ? browserHere() : item.shortcut !== "sideChat" || sideOffered())}>
+                  <For each={panelChoices.filter((item) => item.shortcut === "browser" ? browserHere() : item.shortcut === "pull" ? vcs.offered() : item.shortcut === "followups" ? followUpsOffered() : item.shortcut !== "sideChat" || sideOffered())}>
                     {(item) => (
                       <button
                         onClick={() =>
@@ -2039,6 +2109,12 @@ export function App() {
               </div>
               <Show when={state.connection && dock() === "diff"}>
                 <Review compact />
+              </Show>
+              <Show when={state.connection && dock() === "pull"}>
+                <PrPane vcs={vcs} />
+              </Show>
+              <Show when={state.connection && dock() === "followups"}>
+                <FollowupsDrawer />
               </Show>
               <Show when={state.connection && dock() === "context"}>
                 <ConversationContext />
@@ -2127,6 +2203,7 @@ export function App() {
       <ImageViewer />
       <FigureViewer />
       <ServerConnect />
+      <WorktreesDialog changed={() => void vcs.readBranches().catch(() => {})} />
       <Show when={palette()}>
         <UniversalSearch archived={paletteArchived()} close={() => setPalette(false)} />
       </Show>

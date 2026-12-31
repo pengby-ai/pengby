@@ -2255,7 +2255,8 @@ test("sidebar controls wait for the pointer, each project's + starts a chat in i
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].emit("enter-full-screen"));
   await expect(page.locator(".application")).toHaveAttribute("data-fullscreen", "");
   if (process.platform === "darwin") {
-    expect(resting).toBe(78);
+    // The buttons end 76px in, and 12px of clear space follows them.
+    expect(resting).toBe(88);
     await expect.poll(inset).toBeLessThan(16);
   }
   await page.screenshot({ path: "test-results/sidebar-full-screen.png", clip: { x: 0, y: 0, width: 420, height: 200 } });

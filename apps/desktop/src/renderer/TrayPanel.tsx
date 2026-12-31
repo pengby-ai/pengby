@@ -1,15 +1,12 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { TrayBridge, TrayView, WaitingRequest } from "../activity";
 import { applyAppearance } from "./appearance";
-import { ApprovalText } from "./ApprovalText";
 import { chatTitle } from "./chat-title";
 import { applyLanguage, errorLine, language, t } from "./i18n";
 import { Icon } from "./icons";
 import { quickApproval } from "./quick-approval";
 import { relativeAge } from "./relative-age";
-import { SpelledOut } from "./SpelledOut";
-import { changeRows } from "./transcript";
-import { turnsDirection } from "./display-text";
+import { RequestBody } from "./RequestBody";
 
 declare global {
   interface Window {
@@ -148,52 +145,7 @@ function Request(props: { item: WaitingRequest; time: number }) {
         <small>{props.item.project}</small>
         <time>{relativeAge(props.item.createdAt, props.time, language(), t("now"))}</time>
       </p>
-      <Show
-        when={approval()}
-        fallback={
-          <>
-            <h2>{t("Needs an answer")}</h2>
-            <p class="tray-words" dir="auto">{props.item.prompt}</p>
-          </>
-        }
-      >
-        {(request) => (
-          <>
-            <h2>{t(request().title, { engine: request().engine })}</h2>
-            <Show when={request().subject}>
-              <pre class="tray-subject">
-                <ApprovalText text={request().subject} cut />
-              </pre>
-            </Show>
-            <Show when={request().whole}>
-              <For each={request().changes}>
-                {(change) => (
-                  <div class="tray-change">
-                    <For each={changeRows(change)}>
-                      {(row) => (
-                        <div class={"diff-line " + row.kind}>
-                          <span class="diff-sign">{row.kind === "add" ? "+" : row.kind === "remove" ? "−" : " "}</span>
-                          <code>
-                            <SpelledOut text={row.text || " "} shows={turnsDirection} />
-                          </code>
-                        </div>
-                      )}
-                    </For>
-                  </div>
-                )}
-              </For>
-            </Show>
-            <Show when={request().reason}>
-              <p class="tray-words">
-                <ApprovalText text={request().reason!} />
-              </p>
-            </Show>
-            <Show when={!request().whole}>
-              <p class="tray-note">{t("There is more to this request. Open the chat to see it before you allow it.")}</p>
-            </Show>
-          </>
-        )}
-      </Show>
+      <RequestBody item={props.item} approval={approval()} />
       <Show when={problem()}>
         <p class="error" role="alert">{problem()}</p>
       </Show>

@@ -97,6 +97,12 @@
 .dialog header h2 {
   font-size: var(--title);
 }
+/* The glyph, not the square around it, ends on the dialog's edge, and sits
+   on the title's own line. */
+.dialog header > .icon-button:last-child {
+  margin-block: calc((var(--title) * var(--lh-tight) - var(--icon-button)) / 2);
+  margin-inline-end: calc(var(--s1) * -1);
+}
 .dialog form > p {
   font-size: var(--ui-lg);
   line-height: 1.6;
@@ -604,8 +610,9 @@
 .palette-field {
   display: flex;
   align-items: center;
-  gap: var(--s2);
-  padding: 0 var(--s4);
+  /* The search icon is 2px larger than a row's, so its gap is 2px less. */
+  gap: var(--s1);
+  padding: 0 var(--s5);
   border-bottom: 1px solid var(--hairline);
   flex: none;
   color: var(--muted);
@@ -627,21 +634,30 @@
   padding: 1px var(--s1);
 }
 .palette-results {
-  /* The row's inline inset, its icon column and the gap after it. Every rule
-     that has to line up with the label column derives from these three, so a
-     change here moves the group headings and the rows together. The icon sits
-     closer to its own label than the row does to the panel edge, so it reads
-     as part of the row instead of as its own column. */
-  --palette-gutter: var(--s3);
+  /* The list's inset and a row's own add up to the field's and the footer's
+     (--s5), so the search icon, the group headings, the rows' icons and the
+     count start on one line, and every label starts under the typed words. */
+  --palette-gutter: var(--s2);
   --palette-icon: 14px;
   --palette-icon-gap: var(--s2);
-  overflow: auto;
-  padding: var(--s1);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* The scrollbar's room is always kept: a selected row stops short of it, as
+     far in as it starts, and rows keep their width as the list changes. */
+  scrollbar-gutter: stable;
+  padding-block: var(--s2);
+  padding-inline: var(--s3) calc(var(--s3) - var(--scrollbar));
+  scroll-padding-block: var(--s2);
   display: flex;
   flex-direction: column;
-  /* A row's own two lines must sit closer together than two rows do, or the
-     detail line reads as a caption for the row below it. */
-  gap: var(--s0);
+  gap: 2px;
+}
+/* Rows keep their height and the list scrolls. In a column that has to fit,
+   flex squashes every row to its minimum, and a row's second line then runs
+   out of it. */
+.palette-results > * {
+  flex: none;
 }
 .palette-group {
   font-size: var(--ui-xs);
@@ -649,15 +665,12 @@
   letter-spacing: var(--track-caps);
   font-weight: 600;
   color: var(--muted);
-  /* Align the caps heading with the row labels, not the icon column:
-     row padding + the sm icon + the row gap. */
-  padding-block: var(--s4) var(--s1);
-  padding-inline:
-    calc(var(--palette-gutter) + var(--palette-icon) + var(--palette-icon-gap))
-    var(--s2);
+  line-height: 16px;
+  padding-block: var(--s4) var(--s0);
+  padding-inline: var(--palette-gutter);
 }
 .palette-results > .palette-group:first-child {
-  padding-block-start: var(--s2);
+  padding-block-start: var(--s0);
 }
 .palette-results > button {
   display: flex;
@@ -667,10 +680,17 @@
   justify-content: flex-start;
   border: 0;
   font-size: var(--ui-lg);
-  min-height: 34px;
+  min-height: 36px;
+  /* A row grows with what it holds: one line or two, the same room above
+     and below. */
+  height: auto;
+  padding-block: var(--s2);
   padding-inline: var(--palette-gutter);
   border-radius: var(--r-md);
   color: var(--text);
+}
+.palette-results > button > kbd {
+  flex: none;
 }
 /* A fixed column for the leading glyph, so a brand mask and a stroked icon
    start their labels at the same place. */
@@ -699,7 +719,7 @@
 .palette-empty {
   color: var(--muted);
   font-size: var(--ui);
-  padding: var(--s4) var(--s2);
+  padding: var(--s4) var(--palette-gutter);
   margin: 0;
 }
 
@@ -876,8 +896,14 @@ dialog .notifications {
 .settings > aside {
   width: 196px;
   flex: none;
-  padding: var(--s5) var(--s2) var(--s3);
-  overflow: auto;
+  padding-block: var(--s5) var(--s3);
+  /* The scrollbar's room is always kept, so sections keep their width. */
+  padding-inline: var(--s2) calc(var(--s3) - var(--scrollbar));
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  /* A section brought into view stops short of the dialog's edge. */
+  scroll-padding-block: var(--s3);
   background: var(--sidebar);
   border-inline-end: 1px solid var(--hairline);
   display: flex;
@@ -890,7 +916,9 @@ dialog .notifications {
   margin-bottom: var(--s4);
 }
 .settings-filter {
-  margin: 0 var(--s1) var(--s3);
+  /* As wide as the sections' own rows, its words on their line. */
+  margin: 0 0 var(--s3);
+  padding-inline: var(--s2);
   min-height: var(--control-sm);
   font-size: var(--ui-sm);
   background: var(--page);
@@ -898,6 +926,11 @@ dialog .notifications {
 }
 .settings > aside.settings-searching {
   overflow: hidden;
+  scrollbar-gutter: auto;
+  padding-inline-end: 0;
+}
+.settings-searching > .settings-filter {
+  width: calc(100% - var(--s3));
 }
 .settings-searching > :is(h2, .settings-filter, .small) {
   flex-shrink: 0;
@@ -909,10 +942,11 @@ dialog .notifications {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: var(--s0);
+  padding-inline-end: calc(var(--s3) - var(--scrollbar));
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .settings-search-results button {
   flex: none;
@@ -943,6 +977,7 @@ dialog .notifications {
   font-size: var(--ui);
 }
 .settings-group {
+  flex: none;
   margin-bottom: var(--s3);
   display: flex;
   flex-direction: column;
@@ -1002,15 +1037,45 @@ dialog .notifications {
 .settings-main > header h1 {
   font-size: var(--title);
 }
+/* The glyph, not the square around it, ends on the content's edge. */
+.settings-main > header > .icon-button {
+  margin-inline-end: calc(var(--s1) * -1);
+}
 /* One consistent gap under the header, whatever a pane opens with: a bare
    button, a row, or a paragraph that carries its own margin. */
 .settings-content {
-  padding: var(--s4) var(--s6) var(--s8);
+  /* The end margin a pane sets; the scrollbar lies in it, so controls end on
+     one line whether a pane scrolls or not. */
+  --settings-inset: var(--s6);
+  padding-block: var(--s5) var(--s8);
+  padding-inline: var(--settings-inset) calc(var(--settings-inset) - var(--scrollbar));
   overflow: auto;
+  scrollbar-gutter: stable;
   flex: 1;
 }
 .settings-content > :first-child:not(dialog) {
   margin-block-start: 0;
+}
+/* A row or block that opens a pane has the header's hairline above it, not
+   another row, so it gives up its own space there. */
+.settings-content > :is(.setting-row, .setting-block):first-child,
+.settings-content > div:first-child > :is(.setting-row, .setting-block):first-child {
+  padding-block-start: 0;
+}
+/* A table's first and last columns end on the pane's own lines. */
+.settings-content > table :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+.settings-content > table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+/* A pane that is a component of its own opens with the same words, in the
+   same size, as one laid out straight in Settings. */
+.settings-content > :first-child > p.muted:first-child {
+  font-size: var(--ui);
+  max-width: 620px;
+  margin-block-start: 0;
+  line-height: 1.6;
 }
 .settings-content > p {
   font-size: var(--ui);
@@ -1050,7 +1115,7 @@ dialog .notifications {
   margin: var(--s0) 0;
   overflow-wrap: anywhere;
 }
-.settings-current-project-path {
+.settings-current-project .settings-current-project-path {
   display: flex;
   width: fit-content;
   margin: 0 0 var(--s1);
@@ -1091,8 +1156,10 @@ dialog .notifications {
 .badge.current-tag {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--s0);
   color: var(--primary);
+  /* It sits by its tick, 2px lower than words would. */
+  vertical-align: -1px;
 }
 /* A path keeps its last folder whole and gives way in the middle. */
 .path-text {
@@ -1129,6 +1196,7 @@ dialog .notifications {
   margin: 2px 0 0;
   line-height: 1.5;
   white-space: pre-line;
+  text-wrap: pretty;
 }
 /* A row that reports a failure says so in the failure colour, not in the
    muted tone its own description uses. */
@@ -1214,6 +1282,45 @@ dialog .notifications {
 }
 /* A plugin's server (or one set elsewhere) shows its state, not a control. */
 .setting-block .mcp-apps-switch.locked {
+  cursor: default;
+  opacity: 0.6;
+}
+/* Whether a local server's program runs now, or rests until it is called. */
+.mcp-process {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.mcp-process::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.mcp-process[data-state="idle"]::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--faint);
+}
+.mcp-rest {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s5);
+  margin-block-start: var(--s4);
+  cursor: pointer;
+}
+.mcp-rest small {
+  display: block;
+  margin-block-start: 2px;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  line-height: 1.5;
+}
+.mcp-rest.locked {
   cursor: default;
   opacity: 0.6;
 }
@@ -1407,8 +1514,7 @@ dialog .notifications {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .settings-content {
-    padding-inline-start: var(--s5);
-    padding-inline-end: var(--s5);
+    --settings-inset: var(--s5);
   }
 }
 @media (max-width: 940px) {
@@ -1466,8 +1572,7 @@ dialog .notifications {
 }
 .select-popover .select-search {
   flex: none;
-  margin: 2px 2px var(--s1);
-  width: calc(100% - 4px);
+  margin: 0 0 var(--s1);
   background: var(--page);
   box-shadow: none;
 }
@@ -1478,7 +1583,19 @@ dialog .notifications {
   outline: none;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+}
+/* A scrollbar takes its room from the popover's own padding, so the
+   highlighted row stands clear of it. */
+.select-options,
+.project-picker-list {
+  margin-inline-end: calc(var(--s0) * -1);
+  padding-inline-end: var(--s0);
+}
+/* A long list scrolls; its rows never give way to fit it. */
+.select-options > *,
+.project-picker-list > * {
+  flex: none;
 }
 .select-option {
   display: flex;
@@ -1671,8 +1788,9 @@ dialog .notifications {
   justify-content: flex-start;
   gap: var(--s3);
   width: 100%;
-  min-height: 40px;
-  padding-block: var(--s1);
+  min-height: 36px;
+  height: auto;
+  padding-block: var(--s2);
   padding-inline: var(--s2);
   border: 0;
   border-radius: var(--r-md);
@@ -1723,14 +1841,11 @@ dialog .notifications {
 }
 
 /* Universal search keeps destination context readable without exposing data. */
-.palette-results > button {
-  padding-block: var(--s1);
-}
 .palette-label {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  line-height: var(--lh-ui);
+  gap: 2px;
+  line-height: 18px;
 }
 .palette-label > span,
 .palette-label > small {
@@ -1741,6 +1856,7 @@ dialog .notifications {
 .palette-label > small {
   color: var(--muted);
   font-size: var(--ui-sm);
+  line-height: 16px;
 }
 .palette-results > button[aria-disabled="true"] {
   opacity: 0.45;
@@ -1751,7 +1867,7 @@ dialog .notifications {
   justify-content: space-between;
   align-items: center;
   gap: var(--s3);
-  padding: var(--s2) var(--s4);
+  padding: var(--s2) var(--s5);
   border-top: 1px solid var(--hairline);
   color: var(--muted);
   font-size: var(--ui-sm);
@@ -1771,9 +1887,9 @@ dialog .notifications {
 .palette-hint kbd {
   border: 1px solid var(--hairline);
   border-radius: var(--r-xs);
-  min-width: 16px;
+  min-width: 18px;
   text-align: center;
-  padding: 0 3px;
+  padding: 0 var(--s0);
 }
 /* The reveal marks the row, block or card Search opened, never a control in
    it, so a primary button keeps its own colours. The tint runs a little past
@@ -1983,6 +2099,12 @@ button.settings-link:hover:not(:disabled) {
   background: transparent;
   color: var(--text);
   text-decoration: underline;
+}
+/* A word before its control on a pane's toolbar. */
+.settings-inline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
 }
 /* A disclosure that opens a list in place: its words, then the shared chevron
    pointing the way it opens (reversed right to left). */
@@ -2205,6 +2327,10 @@ button.settings-link:hover:not(:disabled) {
 .settings-computers > header > div {
   flex: 1;
   min-width: 0;
+}
+.settings-computers > header > .icon-button,
+.settings-current-project > .icon-button {
+  margin-inline-end: calc(var(--s1) * -1);
 }
 .settings-computers > header p,
 .settings-computers-note p,

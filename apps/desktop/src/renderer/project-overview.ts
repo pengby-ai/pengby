@@ -39,6 +39,12 @@ interface Overview {
   error: string;
 }
 
+/** What changes each overview: only this module writes to one. */
+const writers = new WeakMap<object, (thread: string, change: Partial<Thread>) => void>();
+/** Shows a change to a chat ahead of the event that confirms it. */
+export const patchOverviewThread = (overview: object, thread: string, change: Partial<Thread>) =>
+  writers.get(overview)?.(thread, change);
+
 // Expanded inactive projects have a lightweight index stream. Transcripts and
 // tools still belong to the active workspace; collapsing releases this stream.
 export function createProjectOverview(input: {
@@ -65,6 +71,7 @@ export function createProjectOverview(input: {
     loading: false,
     error: "",
   });
+  writers.set(state, (thread, change) => set("threads", (item) => item.id === thread, change));
   // The sidebar is a persistent project index, not a connection screen.
   // Render the last known titles while the background runtime is starting.
   createEffect(

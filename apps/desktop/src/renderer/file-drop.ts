@@ -1,14 +1,21 @@
 import { createSignal, onCleanup } from "solid-js";
+import { t } from "./i18n";
+import { attachable } from "./media";
+import { pastedText } from "./prompt-context";
 
 /**
- * Whether a drag brings files, or may: a stack in the Dock and an app that
- * makes its file only on the drop (a mail attachment) name no types at all
- * until then, while text, links and the sidebar's own drags always do.
+ * Whether a drag brings files, or may: one whose files are not there yet
+ * names no types at all, while text, links and the sidebar's own drags always
+ * do. On macOS such a drag enters again once they are (native/file-drags.mm).
  */
 export const mayHoldFiles = (transfer: Pick<DataTransfer, "types" | "files">) =>
   transfer.types.includes("Files") || transfer.files.length > 0 || transfer.types.length === 0;
 
-/** Capture file drops without interfering with text drops or sidebar sorting. */
+/**
+ * Capture file drops without interfering with text drops or sidebar sorting.
+ * `receive` gets no files from a drag that never said what it held: it says
+ * so (`nothingDropped`), as a drop that does nothing looks broken.
+ */
 export function createFileDrop(
   receive: (files: File[], transfer: DataTransfer) => void,
   enabled: () => boolean = () => true,
@@ -31,7 +38,7 @@ export function createFileDrop(
       } else if (event.type === "drop") {
         reset();
         const files = Array.from(event.dataTransfer.files);
-        if (enabled() && files.length) receive(files, event.dataTransfer);
+        if (enabled()) receive(files, event.dataTransfer);
       }
     };
     const events = ["dragenter", "dragleave", "dragover", "drop"] as const;
@@ -96,6 +103,49 @@ export async function inlineText(file: Pick<File, "size" | "arrayBuffer">): Prom
     return undefined;
   }
 }
+
+/** What becomes of files dropped or pasted into a message. */
+export interface SortedFiles {
+  /** Attached as media. */
+  media: File[];
+  /** On this computer: mentioned, or named by their path. */
+  paths: string[];
+  /** Without a path here: sent along as their text. */
+  texts: { name: string; text: string }[];
+  /** The names of those that cannot be taken. */
+  refused: string[];
+}
+
+/** Sorts files by what a message can hold of each; `pathOf` gives "" for one
+ * the server could not read by its path. */
+export async function sortFiles(files: File[], pathOf: (file: File) => string): Promise<SortedFiles> {
+  const sorted: SortedFiles = { media: [], paths: [], texts: [], refused: [] };
+  for (const file of files) {
+    if (await attachable(file)) {
+      sorted.media.push(file);
+      continue;
+    }
+    const path = pathOf(file);
+    if (path) {
+      sorted.paths.push(path);
+      continue;
+    }
+    const name = file.name || t("Untitled");
+    const text = await inlineText(file);
+    if (text) sorted.texts.push({ name, text: pastedText(text) });
+    else sorted.refused.push(name);
+  }
+  return sorted;
+}
+
+/** The notice for a drop that brought nothing. */
+export const nothingDropped = () => t("Nothing was attached: the drag brought no file.");
+
+/** The notice that names files a message cannot take. */
+export const notAttached = (names: readonly string[]) =>
+  t("Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.", {
+    names: namesFor(names, (count) => "+" + count),
+  });
 
 /** The names of files for a notice: the first few, then how many more. */
 export function namesFor(names: readonly string[], more: (count: number) => string, most = 3) {

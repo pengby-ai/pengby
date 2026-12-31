@@ -104,6 +104,7 @@ const BUILTIN_TOOLS: &[&str] = &[
     "command_manage",
     "edit",
     "execute",
+    "followup_add",
     "get_goal",
     "glob",
     "grep",

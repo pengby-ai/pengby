@@ -539,6 +539,8 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                             app.is_chat_local_model(&entry.value)
                         }
                         crate::state::OptionsKind::LocalModelActions
+                        | crate::state::OptionsKind::FollowUps
+                        | crate::state::OptionsKind::FollowUpActions
                         | crate::state::OptionsKind::CloudRouter
                         | crate::state::OptionsKind::Billing
                         | crate::state::OptionsKind::InputQueue

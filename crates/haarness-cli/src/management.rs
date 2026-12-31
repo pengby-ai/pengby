@@ -33,6 +33,7 @@ use std::{
 use tokio::net::TcpListener;
 
 mod capabilities;
+mod followups;
 mod history;
 mod session_create;
 mod session_search;
@@ -2203,6 +2204,10 @@ impl ManagementRegistry for ManagementService {
             "session_create" => self.session_create(&arguments, &context).await,
             "history_search" => match self.runtime() {
                 Ok(runtime) => history::search(&runtime, &arguments, &context).await,
+                Err(error) => Err(error),
+            },
+            "followup_add" => match self.runtime() {
+                Ok(runtime) => followups::add(&runtime, &arguments, &context).await,
                 Err(error) => Err(error),
             },
             "agent_switch" => self.agent_switch(&arguments, &context).await,

@@ -276,7 +276,7 @@ test("a server's interactive apps turn off from its page, with Undo, and from it
   await openMcpSettings();
   const toggle = block("app").getByRole("switch", { name: "Interactive apps for app", exact: true });
   await expect(toggle).toBeChecked();
-  await expect(block("docs").getByRole("switch")).toHaveCount(0);
+  await expect(block("docs").getByRole("switch", { name: /^Interactive apps/ })).toHaveCount(0);
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await expect.poll(async () => JSON.parse(await readFile(settingsFile(), "utf8")).mcp.app.apps).toBe(false);

@@ -1,13 +1,11 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { WebSocketServer, type WebSocket } from "ws";
 import { stopChatHome } from "./fixtures/chat-home";
 import { isolatedEnv } from "./fixtures/isolated-env";
+import { playCloud } from "./fixtures/play-cloud";
 
 /*
  * Yolo holds back remote sharing: the real window, the real server and the
@@ -18,7 +16,6 @@ import { isolatedEnv } from "./fixtures/isolated-env";
  */
 const binary = resolve(process.env.HAARNESS_BIN ?? "../../target/debug/pengby");
 const shots = process.env.HAARNESS_YOLO_SHOTS;
-const account = "00000000-0000-4000-8000-00000000d001";
 // One window goes through them all, turning access and approvals on and off.
 test.describe.configure({ mode: "serial" });
 let app: ElectronApplication;
@@ -28,73 +25,6 @@ let project: string;
 let env: Record<string, string>;
 let cloud: Awaited<ReturnType<typeof playCloud>>;
 let settingsFile: string;
-
-/** Accounts, registrations and the relay, as far as a connector needs them. */
-async function playCloud() {
-  const links = new Map<string, WebSocket>();
-  const chats = new Map<string, { host: string; title: string }>();
-  let opened = 0;
-  const json = (response: ServerResponse, status: number, body?: unknown) => {
-    response.writeHead(status, { "Content-Type": "application/json" });
-    response.end(body === undefined ? undefined : JSON.stringify(body));
-  };
-  const server = createServer(async (request: IncomingMessage, response: ServerResponse) => {
-    const path = new URL(request.url!, "http://cloud").pathname;
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(Buffer.from(chunk));
-    const body = chunks.length && request.headers["content-type"]?.includes("json") ? JSON.parse(Buffer.concat(chunks).toString()) : {};
-    if (path === "/oauth/token") return json(response, 200, { access_token: "renewed", refresh_token: "again", expires_in: 3600 });
-    if (path === "/api/v1/me")
-      return json(response, 200, {
-        user: { id: "u1", displayName: "Sharing test", email: "sharing@fixture.invalid" },
-        accounts: [{ id: account, name: "Sharing test", role: "owner", kind: "personal" }],
-        defaultAccountId: account,
-      });
-    if (path === "/api/v1/remote-hosts" && request.method === "POST") return json(response, 200, { id: body.id });
-    const publish = /^\/api\/v1\/remote-hosts\/([^/]+)\/sessions$/.exec(path);
-    if (publish) {
-      const known = [...chats].find(([, chat]) => chat.host === publish[1]);
-      const id = known?.[0] ?? randomUUID();
-      chats.set(id, { host: publish[1], title: body.title });
-      return json(response, 200, { id, title: body.title });
-    }
-    const item = /^\/api\/v1\/remote-(hosts|sessions)\/([^/]+)$/.exec(path);
-    if (item && request.method === "DELETE") {
-      if (item[1] === "sessions") chats.delete(item[2]);
-      return json(response, 204);
-    }
-    if (item?.[1] === "hosts") return json(response, 200, { id: item[2], connected: links.has(item[2]) });
-    if (item) {
-      const chat = chats.get(item[2]);
-      return chat ? json(response, 200, { id: item[2], connected: links.has(chat.host) }) : json(response, 404, {});
-    }
-    json(response, 404, { error: { code: "not_found", message: "Not found" } });
-  });
-  const sockets = new WebSocketServer({ noServer: true });
-  server.on("upgrade", (request, socket, head) => {
-    const host = /^\/api\/v1\/remote-hosts\/([^/]+)\/connect$/.exec(request.url ?? "")?.[1];
-    if (!host) return socket.destroy();
-    sockets.handleUpgrade(request, socket, head, (link) => {
-      opened++;
-      links.set(host, link);
-      link.on("close", () => links.get(host) === link && links.delete(host));
-      link.on("error", () => {});
-      link.send(JSON.stringify({ type: "ready", version: 1 }));
-    });
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  return {
-    url: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
-    /** How many connectors hold the relay now, and how many ever did. */
-    links: () => links.size,
-    opened: () => opened,
-    close: () => {
-      for (const link of links.values()) link.terminate();
-      server.closeAllConnections();
-      server.close();
-    },
-  };
-}
 
 const control = () => page.locator(".titlebar").getByRole("button", { name: /^(Remote access|Accès à distance|الوصول عن بُعد)$/ });
 const notice = () => page.locator(".sharing-notice");
@@ -207,7 +137,8 @@ test("remote access turned on in Yolo is held back, says why, and one press lets
   await expect(auto).toBeFocused();
   await expect(control()).toHaveClass(/\bblocked\b/);
   await expect(control()).toHaveAttribute("aria-description", "Sharing is paused while approvals are on Yolo.");
-  await expect(control()).toHaveAttribute("title", /Sharing is paused while approvals are on Yolo\./);
+  // The open notice says it all, so the tooltip stays away.
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   await expect(control()).toHaveAttribute("aria-expanded", "true");
   expect(await red()).toBe(true);
   // The computer never reached Cloud, and every program can read why.

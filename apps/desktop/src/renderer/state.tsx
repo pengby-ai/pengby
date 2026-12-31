@@ -142,7 +142,7 @@ import {
   wasAsked,
 } from "./engines";
 /** Which surface the main column is showing. */
-export type Pane = "chat" | "files" | "diff";
+export type Pane = "chat" | "files" | "diff" | "now";
 
 interface State extends Live {
   shellCommands: Record<string, T.ShellCommandInfo>;
@@ -1741,7 +1741,7 @@ function createApp(saved?: Preferences) {
   async function openProject(newChat = false) {
     stopOpening();
     const server = currentServer();
-    if (server.url || server.host) {
+    if (server.url || server.host || server.ssh) {
       set("remoteProjectRequest", { server, newChat });
       return false;
     }
@@ -2191,7 +2191,7 @@ function createApp(saved?: Preferences) {
     {},
   );
   const contextLoads = new Map<string, Promise<void>>();
-  const promptContext = () => contexts()[draftKey()] ?? [];
+  const promptContext = (key = draftKey()) => contexts()[key] ?? [];
   async function loadPromptContext(key = draftKey()) {
     if (contexts()[key] !== undefined) return;
     if (contextLoads.has(key)) return contextLoads.get(key);
@@ -3353,6 +3353,8 @@ function createApp(saved?: Preferences) {
     project,
     startChat,
     chooseProjectSession,
+    /** Opens a chat of any saved project, on whichever server it is. */
+    openChat: navigateNotification,
     go,
     canGo,
     unreadChat,

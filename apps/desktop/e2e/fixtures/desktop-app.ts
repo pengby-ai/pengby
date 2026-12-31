@@ -29,7 +29,9 @@ export interface DesktopApp {
   settled(): Promise<void>;
   shot(name: string): Promise<void>;
   look(theme: "dark" | "light"): Promise<void>;
-  stop(): Promise<void>;
+  /** `closed` runs once the app is gone, while its folder is still there: the
+   * place to stop other servers, which an open app would start again. */
+  stop(closed?: () => void): Promise<void>;
 }
 
 /** HAARNESS_SHOTS=<folder> keeps the specs' pictures there, at twice the size of the page. */
@@ -146,11 +148,12 @@ export async function startDesktopApp(
       await page.evaluate((value) => window.haarness.preferences({ theme: value }), theme);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     },
-    async stop() {
+    async stop(closed) {
       client.close();
       scripted?.server.closeAllConnections();
       scripted?.server.close();
       await app.close().catch(() => {});
+      closed?.();
       try {
         execFileSync(binary, ["--workspace", workspace, "--trust-project", "serve", "--stop"], {
           env,

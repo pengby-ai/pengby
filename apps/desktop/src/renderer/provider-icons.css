@@ -36,6 +36,10 @@
   min-width: 0;
   vertical-align: middle;
 }
+/* Alone in a table's cell it is the cell's line, level with its neighbours'. */
+td > .provider-label:only-child {
+  display: flex;
+}
 .provider-label > span:last-child {
   min-width: 0;
   overflow-wrap: anywhere;

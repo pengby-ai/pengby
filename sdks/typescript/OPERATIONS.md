@@ -150,6 +150,12 @@
 | `read_shared_session` | `readSharedSession` | `GET /s/{token}` |
 | `vcs_branches` | `vcsBranches` | `GET /v1/vcs/branches` |
 | `vcs_checkout` | `vcsCheckout` | `POST /v1/vcs/checkout` |
+| `vcs_pull_request` | `vcsPullRequest` | `GET /v1/vcs/pr` |
+| `vcs_pull_requests` | `vcsPullRequests` | `GET /v1/vcs/prs` |
+| `list_followups` | `listFollowups` | `GET /v1/followups` |
+| `create_followup` | `createFollowup` | `POST /v1/followups` |
+| `update_followup` | `updateFollowup` | `PATCH /v1/followups/{id}` |
+| `delete_followup` | `deleteFollowup` | `DELETE /v1/followups/{id}` |
 | `list_teams` | `listTeams` | `GET /v1/teams` |
 | `get_team` | `getTeam` | `GET /v1/teams/{id}` |
 | `post_team_message` | `postTeamMessage` | `POST /v1/teams/{id}/messages` |

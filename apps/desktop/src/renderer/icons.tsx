@@ -66,8 +66,10 @@ import FolderOpen from "lucide-solid/icons/folder-open";
 import FolderPlus from "lucide-solid/icons/folder-plus";
 import FilePlus from "lucide-solid/icons/file-plus";
 import GitBranch from "lucide-solid/icons/git-branch";
+import GitPullRequest from "lucide-solid/icons/git-pull-request";
 import GitCompare from "lucide-solid/icons/git-compare";
 import Globe from "lucide-solid/icons/globe";
+import Inbox from "lucide-solid/icons/inbox";
 import KeyRound from "lucide-solid/icons/key-round";
 import Layers from "lucide-solid/icons/layers";
 import Link from "lucide-solid/icons/link-2";
@@ -111,6 +113,7 @@ import Wrench from "lucide-solid/icons/wrench";
 import X from "lucide-solid/icons/x";
 import Zap from "lucide-solid/icons/zap";
 import Sparkles from "lucide-solid/icons/sparkles";
+import WandSparkles from "lucide-solid/icons/wand-sparkles";
 import Undo from "lucide-solid/icons/undo-2";
 import Redo from "lucide-solid/icons/redo-2";
 
@@ -158,6 +161,8 @@ const catalog = {
   "folder-new": FolderPlus,
   "file-new": FilePlus,
   branch: GitBranch,
+  /** A pull request on GitHub. */
+  pull: GitPullRequest,
   fork: Split,
   /** A chat that went on with another engine. */
   handoff: ArrowRightLeft,
@@ -227,6 +232,8 @@ const catalog = {
   /** A site or request a rule holds back. */
   blocked: Shield,
   "approval-auto": Sparkles,
+  /** Improving a draft. */
+  enhance: WandSparkles,
   "approval-yolo": Zap,
   mic: Mic,
   jump: ArrowDown,
@@ -248,6 +255,8 @@ const catalog = {
   computer: Laptop,
   /** Another of your computers, opened through Pengby Cloud. */
   host: Monitor,
+  /** Now: what needs the person, across projects. */
+  inbox: Inbox,
   server: Server,
   remote: MonitorSmartphone,
 } satisfies Record<string, Glyph>;

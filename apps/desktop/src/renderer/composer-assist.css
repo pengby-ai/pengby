@@ -1,0 +1,86 @@
+/* Rewriting the draft and the suggested next prompt (ComposerAssist). */
+.enhance-button.working {
+  color: var(--accent);
+}
+.enhance-button.working svg {
+  animation: enhance-breathe 1.4s ease-in-out infinite;
+}
+@keyframes enhance-breathe {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.88);
+  }
+}
+/* The words being rewritten, under a slow light. The text stays the person's
+   to edit, which stops it. */
+.composer textarea.enhancing {
+  background: linear-gradient(
+      100deg,
+      var(--muted) 40%,
+      var(--text) 50%,
+      var(--muted) 60%
+    )
+    0 0 / 260px 100% repeat-x;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--text);
+  animation: enhance-sweep 1.8s linear infinite;
+}
+@keyframes enhance-sweep {
+  to {
+    background-position-x: 260px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .enhance-button.working svg,
+  .composer textarea.enhancing {
+    animation: none;
+  }
+}
+.enhance-undo {
+  min-height: 0;
+  height: 22px;
+  gap: 3px;
+  padding: 0 var(--s2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--ui-xs);
+}
+/* Beside an open panel there is room for its icon only, as for the chips. */
+@container (max-width: 600px) {
+  .enhance-undo {
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+  }
+  .enhance-undo span {
+    display: none;
+  }
+}
+.enhance-undo:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+/* The suggestion is the box's placeholder, so it takes no room of its own and
+   goes with the first key. */
+.composer textarea.ghosted {
+  padding-inline-end: 52px;
+}
+.composer textarea.ghosted::placeholder {
+  color: var(--faint);
+}
+.ghost-key {
+  position: absolute;
+  inset-block-start: calc(var(--s3) + 9px);
+  inset-inline-end: calc(var(--s4) + var(--s0));
+  padding: 1px var(--s1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-xs);
+  color: var(--faint);
+  font-size: var(--ui-xs);
+  line-height: 14px;
+  pointer-events: none;
+}

@@ -137,15 +137,27 @@ export function createActivity(options: {
         .map((item) => ask(item, { id: item.permissionId, kind: "approval", permission: item })),
       ...questions.map((item) => ask(item, { id: item.questionId, kind: "question", prompt: item.prompt })),
       ...forms.map((item) => ask(item, { id: item.id, kind: "question", prompt: item.message })),
-      ...plans.map((item) => ask(item, { id: item.id, kind: "question", prompt: item.title })),
+      ...plans.map((item) => ask(item, { id: item.id, kind: "plan", prompt: item.title })),
     ]);
     waiting.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 
-    const busy = new Set(await Promise.all(turns.map((turn) => root(turn.threadId))));
+    const busy = new Set<string>();
+    /** The chat's own turn says since when; an agent's only while it alone runs. */
+    const since = new Map<string, string>();
+    await Promise.all(
+      turns.map(async (turn) => {
+        const chat = await root(turn.threadId);
+        busy.add(chat);
+        if (turn.threadId === chat || !since.has(chat)) since.set(chat, turn.createdAt);
+      }),
+    );
     const orphans = runs.filter((run) => run.status === "running" && !run.threadId);
     for (const run of runs) if (run.status === "running" && run.threadId) busy.add(await root(run.threadId));
     const working = await Promise.all(
-      [...busy].sort().map(async (chat) => ({ connection: id, thread: chat, title: await title(chat), project })),
+      [...busy].sort().map(async (chat): Promise<WorkingChat> => {
+        const startedAt = since.get(chat);
+        return { connection: id, thread: chat, title: await title(chat), project, ...(startedAt ? { startedAt } : {}) };
+      }),
     );
     // A workflow started outside any chat works as well.
     working.push(...orphans.map((run) => ({ connection: id, thread: "", title: run.workflowName, project })));

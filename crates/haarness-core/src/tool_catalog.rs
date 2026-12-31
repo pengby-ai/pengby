@@ -156,6 +156,10 @@ fn classify(name: &str) -> Classification {
         "todo" | "todowrite" | "todoread" | "question" | haarness_protocol::PRESENT_TOOL
     ) {
         ("planning", "Planning", true)
+    } else if name == "followup_add" {
+        // A few words' worth of schema; what it is for comes up in the middle
+        // of other work, when nobody goes looking for a tool.
+        ("planning", "Planning", true)
     } else if name.starts_with("memory_") {
         ("memory", "Memory", false)
     } else if matches!(name, "get_goal" | "update_goal" | "propose_goal_criteria") {

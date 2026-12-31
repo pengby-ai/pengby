@@ -1,0 +1,217 @@
+/* Now (NowFeed): a quiet column in the chat's place. */
+.now-entry[aria-current="page"] {
+  background: var(--selected);
+}
+/* Only while a chat waits for the person. */
+.now-count {
+  min-width: 18px;
+  margin-inline-start: auto;
+  padding: 0 var(--s1);
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--ui-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+.now-feed {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s7) var(--s6) var(--s8);
+}
+.now-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s7);
+  max-width: 640px;
+  margin-inline: auto;
+}
+.now-column > header h1 {
+  font-size: var(--title);
+  letter-spacing: var(--track-tight);
+}
+.now-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding-top: 14vh;
+  color: var(--muted);
+  text-align: center;
+}
+.now-empty p {
+  margin: var(--s1) 0 0;
+  color: var(--text);
+  font-size: var(--title-sm);
+  font-weight: 550;
+}
+.now-empty small {
+  max-width: 42ch;
+  font-size: var(--ui);
+  line-height: var(--lh-ui);
+}
+.now-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.now-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--control-sm);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  font-variant-numeric: tabular-nums;
+}
+.now-heading h2 {
+  color: var(--text);
+  font-size: var(--ui);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.now-heading .now-quiet {
+  margin-inline-start: auto;
+}
+.now-feed button.now-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.now-feed button.now-quiet:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.now-card {
+  padding: var(--s4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  font-size: var(--ui);
+}
+.now-card h2 {
+  font-size: var(--ui-lg);
+  letter-spacing: 0;
+}
+.now-card .error {
+  margin: var(--s2) 0 0;
+  font-size: var(--ui-sm);
+}
+.now-card footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.now-card footer button {
+  min-height: 0;
+  height: var(--control-sm);
+  padding: 0 var(--s3);
+  font-size: var(--ui-sm);
+}
+.now-card footer .now-quiet {
+  margin-inline-end: auto;
+  margin-inline-start: calc(var(--s3) * -1);
+}
+.now-where {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  margin: 0 0 var(--s2);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.now-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.now-where button.now-title {
+  display: block;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+}
+.now-where button.now-title:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.now-feed small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.now-empty small {
+  white-space: normal;
+}
+.now-feed time {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: var(--ui-xs);
+  font-variant-numeric: tabular-nums;
+}
+.now-rows {
+  display: flex;
+  flex-direction: column;
+  margin-inline: calc(var(--s2) * -1);
+}
+.now-row-shell {
+  position: relative;
+}
+.now-row {
+  justify-content: flex-start;
+  gap: var(--s3);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--s2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--ui);
+  font-weight: 400;
+}
+.now-row:hover:not(:disabled),
+.now-row-shell:is(:hover, :focus-within) > .now-row {
+  background: var(--hover);
+}
+.now-row small {
+  flex: 0 1 auto;
+  min-width: 48px;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.now-mark {
+  flex: none;
+}
+.now-mark.done {
+  color: var(--green);
+}
+.now-mark.failed {
+  color: var(--danger);
+}
+/* Mark as read lies over the age while the row is pointed at, as a chat
+   row's archive button does. */
+.now-row-shell > .icon-button {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--s1);
+  margin-block: auto;
+  opacity: 0;
+}
+.now-row-shell:is(:hover, :focus-within) > .icon-button {
+  opacity: 1;
+}
+.now-row-shell:is(:hover, :focus-within) time {
+  visibility: hidden;
+}

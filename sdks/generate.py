@@ -261,6 +261,8 @@ def specification():
             {"archived": B, "pinned": B, "sort": {"enum": ["recent", "pinned"]}}
         ),
         "VcsBranchesQuery": obj({"fetch": B}),
+        "VcsPullRequestQuery": obj({"refresh": B}),
+        "FollowupsQuery": obj({"status": {"enum": ["open", "done", "dismissed"]}}),
         "SessionArchiveQuery": obj({"sanitize": B}),
         "ItemsQuery": obj({"after": N}),
         "DiffReviewQuery": obj({"summary": B, "path": S}),

@@ -20,6 +20,9 @@ export interface ProjectLocation {
   /** Another of your computers, opened through Pengby Cloud's relay: its
    * Cloud host id. `remoteWorkspace` names the folder there. */
   remoteHost?: string;
+  /** A computer reached over SSH, as it is named to `ssh`. `remoteWorkspace`
+   * names the folder there, unless it is the one its server was opened for. */
+  ssh?: string;
   project?: { id: string; name: string; root: string; git: boolean };
   /** The chat home: the one folder on this computer that holds the chats
    * started without a project ("This computer"), each in a folder of its
@@ -60,6 +63,8 @@ export interface Preferences {
   /** Draw the agent's cursor over the page while it controls the browser. */
   browserAgentCursor: boolean;
   sound: boolean;
+  /** Offer the next prompt in the empty message box after a turn. */
+  suggestNext: boolean;
   compactTools: boolean;
   /** How the model's reasoning shows in the chat: one row that opens on
    * click (`compact`), in full, or not at all. */
@@ -116,6 +121,7 @@ export const defaults: Preferences = {
   browserAskDownloadLocation: false,
   browserAgentCursor: true,
   sound: false,
+  suggestNext: true,
   compactTools: true,
   thinking: "compact",
   sendKey: "enter",
@@ -145,6 +151,8 @@ export const defaults: Preferences = {
     // TUI (Ctrl+Y is redo here). A for approvals; no menu, editor or text
     // field uses Mod+Shift+A.
     approvalNext: "Mod+Shift+A",
+    // Rewrites the draft. Off macOS see `defaultShortcuts`.
+    enhance: "Mod+Alt+E",
     // Matched wherever the keyboard is: the tabs of the panel that has it.
     tabNext: "Ctrl+Tab",
     tabPrev: "Ctrl+Shift+Tab",
@@ -211,17 +219,19 @@ export function shortcutsClash(shortcuts: Record<string, string>, platform: stri
  * The default keys on `platform`. Off macOS Control is Mod, and
  * Control+Shift+L is the file editor's "Add selection to context", so Focus
  * sidebar takes Alt+Shift+L there. (Control+Alt would be AltGr on many
- * keyboards, where Control+Alt+Shift+L types a letter such as Ł.)
+ * keyboards, where Control+Alt+Shift+L types a letter such as Ł.) For the same
+ * reason Improve message, whose Control+Alt+E would type €, takes Alt+Shift+E.
  */
 export function defaultShortcuts(platform: string): Preferences["shortcuts"] {
   return platform === "darwin"
     ? defaults.shortcuts
-    : { ...defaults.shortcuts, focusSidebar: "Alt+Shift+L" };
+    : { ...defaults.shortcuts, focusSidebar: "Alt+Shift+L", enhance: "Alt+Shift+E" };
 }
 /** Shortcuts that may be left unset: the ones added after people could
  * choose their own keys. */
 export const optionalShortcuts = new Set([
   "approvalNext",
+  "enhance",
   "pick",
   "sideChat",
   "tabNext",
@@ -293,6 +303,10 @@ export interface SavedServer {
   cloud?: boolean;
   /** Another of your computers, opened through Pengby Cloud: its host id. */
   host?: string;
+  /** A computer reached over SSH, as it is named to `ssh`. */
+  ssh?: string;
+  /** The folder its server is opened for; the home folder there without one. */
+  folder?: string;
 }
 /** One of your other computers, as the account lists it (`pengby remote enable`). */
 export interface Computer {
@@ -360,6 +374,8 @@ export interface DesktopEvent {
     | "quick-entry"
     | "reply-comment"
     | "unread"
+    | "now"
+    | "ssh"
     | "window";
   connection?: string;
   id?: string;
@@ -443,7 +459,12 @@ export interface Bridge {
   openInMenu(connection: string, path: string): Promise<void>;
   /** The right-click menu of a chat in the sidebar; answers what was chosen,
    * or null when it was put away. */
-  chatMenu(unread: boolean): Promise<"unread" | "read" | "rename" | "archive" | null>;
+  chatMenu(unread: boolean, pinned: boolean): Promise<"pin" | "unpin" | "unread" | "read" | "rename" | "archive" | null>;
+  /** Every connected project's chats that wait, work or have finished
+   * unseen. A change comes as `now`. */
+  now(): Promise<import("./activity").NowView>;
+  /** Allows once, or denies, an approval listed there. */
+  nowAnswer(connection: string, request: string, allow: boolean): Promise<void>;
   /** The chats with something unread, and what this window changes about
    * them: `show` says which chat it shows now, `mark` and `read` are the
    * person's own. A change in any window comes as `unread`. */
@@ -488,6 +509,10 @@ export interface Bridge {
      * from its catalog or `workspace`, a folder to open there. */
     remoteHost?: string;
     remoteWorkspace?: string;
+    /** A computer reached over SSH, with `workspace`, a folder there, and
+     * `install` to put Pengby on it first when it has none. */
+    ssh?: string;
+    install?: boolean;
     workspace?: string;
     url?: string;
     token?: string;
@@ -515,6 +540,12 @@ export interface Bridge {
     action: "rename" | "remove" | "host" | "shown";
     label?: string;
   }): Promise<SavedServer[]>;
+  /** The computers ~/.ssh/config names. */
+  sshHosts(): Promise<import("./ssh").SshHost[]>;
+  /** How each SSH connection goes; changes arrive as `ssh` events. */
+  sshStates(): Promise<import("./ssh").SshStatus[]>;
+  /** Closes the tunnel of a saved server, or gives up one being opened. */
+  sshDisconnect(target: string): Promise<void>;
   projects(): Promise<Recent[]>;
   api<T = unknown>(
     connection: string,

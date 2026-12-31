@@ -553,6 +553,20 @@ def scenario(mode):
             assert names == ["sdk/fixture"], names
             c("vcs_checkout", {"branch": "nowhere"}, error=404)
             assert c("vcs_checkout", {"branch": home})["created"] is False
+            # Pull requests: a repository without a GitHub remote says so.
+            assert c("vcs_pull_request")["unavailable"] == "not_github"
+            listed = c("vcs_pull_requests", {"refresh": True})
+            assert listed["pullRequests"] == [] and listed["unavailable"] == "not_github", listed
+            # Follow-ups are numbered, found by key, and gone once removed.
+            noted = c("create_followup", {"title": "Sort  the fixture", "notes": "Later", "sourceThreadId": tid})
+            assert noted["key"] == "FU-1" and noted["title"] == "Sort the fixture", noted
+            assert c("update_followup", "fu-1", {"status": "done"})["id"] == noted["id"]
+            assert c("list_followups", {"status": "open"}) == []
+            assert [f["status"] for f in c("list_followups")] == ["done"]
+            c("delete_followup", noted["id"])
+            c("update_followup", "FU-1", {"status": "open"}, error=404)
+            assert c("create_followup", {"title": "Next"})["key"] == "FU-2"
+            c("create_followup", {"title": " "}, error=400)
             # A pinned chat leads the list that asks for it.
             assert c("update_thread", tid, {"pinned": True})["pinned"] is True
             assert c("list_threads", {"sort": "pinned"})[0]["id"] == tid
@@ -833,6 +847,7 @@ def scenario(mode):
             c("get_workspace", wid)
             own = c("workspace_branch", wid)
             assert own["branch"] == created["workspace"]["branch"] and own["unmergedCommits"] == 0, own
+            assert own["uncommittedFiles"] == 0 and not own.get("detached"), own
             c("open_workspace", wid)
             on = c("workspace_branch", wid)
             assert on["branch"] and on["unmergedCommits"] == 0, on

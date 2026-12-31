@@ -6,6 +6,7 @@ mod archive;
 #[cfg(test)]
 mod damaged_tests;
 mod external_sessions;
+mod followups;
 mod input;
 mod maintenance;
 mod snapshots;
@@ -896,7 +897,7 @@ impl SqliteStore {
                  );",
             )
             .map_err(storage)?;
-        Ok(())
+        followups::migrate(&connection)
     }
 
     /// The thread's undo state, and the files each still-undone step of it
@@ -2335,6 +2336,9 @@ impl ThreadRepository for SqliteStore {
                 .map_err(storage)?;
         }
         Ok(())
+    }
+    fn follow_ups(&self) -> Option<&dyn haarness_core::FollowUpRepository> {
+        Some(self)
     }
     async fn recover_interrupted(&self) -> CoreResult<u64> {
         Ok(self.recover_interrupted_tasks(&|_| Vec::new()).await?.0)

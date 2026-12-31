@@ -3383,6 +3383,8 @@ async fn creating_a_chat_with_a_chosen_id_twice_returns_the_first_chat() {
 mod backend_apis;
 #[path = "cases/create_race.rs"]
 mod create_race;
+#[path = "cases/dev_workflows.rs"]
+mod dev_workflows;
 
 #[tokio::test]
 async fn forked_thread_continues_with_parent_history() {

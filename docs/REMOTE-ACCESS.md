@@ -8,6 +8,8 @@ For contributors working on the connector and developers driving remote hosts fr
 
 Use your own machine from Cloud web, Pengby Desktop on another computer, the Cloud API, or the Python and TypeScript SDKs. The machine runs Pengby and makes an outbound authenticated WebSocket connection. No inbound port, SSH server, tunnel or Apple service is needed.
 
+To reach a computer you already sign in to with SSH, without Pengby Cloud or an account, use [`pengby ssh`](REFERENCE.md#another-computer-over-ssh).
+
 With approvals on Yolo, where nothing is asked first, sharing
 [pauses](#approvals-on-yolo-pause-sharing) and comes back by itself on Auto or Review.
 

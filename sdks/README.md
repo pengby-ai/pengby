@@ -401,8 +401,9 @@ with PengbyCloud(api_url, token=account_access_token) as cloud:
 ```
 
 Python async uses `AsyncPengbyCloud`, `async with`, and awaits the same
-operations. `workspace.chats.list()` returns root chats, with native pagination
-options; `get(chatId)` selects one explicitly. Chat handles provide metadata,
+operations. `workspace.chats.list()` returns the workspace's chats, forks included
+and subagents' threads left out, with native pagination options; `get(chatId)`
+selects one explicitly. Chat handles provide metadata,
 rename, archive/restore (of the chat; Cloud workspaces themselves have no archive),
 messages, ask, send, wait and abort. Wait/abort reject
 a turn belonging to a different chat. The connected runtime exposes the entire

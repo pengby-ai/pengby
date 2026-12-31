@@ -881,6 +881,10 @@ pub enum OptionsKind {
     GoalClearConfirmation,
     /// One-shot choices surfaced after the model completes a goal.
     GoalCompletion,
+    /// `/followups`: what the project keeps for later.
+    FollowUps,
+    /// `/followups`: what can be done with one of them.
+    FollowUpActions,
     /// Undoable folder checkpoints, newest first.
     Timeline,
     /// Assistant replies which form inclusive message fork boundaries.
@@ -925,6 +929,7 @@ impl Overlay {
                     | OptionsKind::GoalActions
                     | OptionsKind::GoalClearConfirmation
                     | OptionsKind::GoalCompletion
+                    | OptionsKind::FollowUpActions
             ),
             Self::None
             | Self::Panel { .. }

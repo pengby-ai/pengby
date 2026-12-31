@@ -141,11 +141,14 @@ import type * as T from "@haarness/sdk";
 import { asksGoalCriteria, questionAnswer } from "./question-answer";
 import { useApp } from "./state";
 import { Button, Icon, ago, stringify } from "./ui";
-import { attachable, attachmentName, relabelAttachments, type Attachment } from "./media";
+import { attachmentName, relabelAttachments, type Attachment } from "./media";
 import { watchOpenImages } from "./ImageViewer";
 import { barWords, computerApproval, isComputerPermission, pausedChatIn, pausedHere, waitsOnScreen } from "./computer-use";
+import { FOLLOW_UPS, followUpCommand } from "./follow-ups";
+import { addFollowUp, showFollowUps } from "./FollowupsDrawer";
+import { createComposerAssist, EnhanceControls, GhostHint } from "./ComposerAssist";
 import "./computer-use.css";
-import { createFileDrop, droppedPath, inlineText, namesFor, pathText } from "./file-drop";
+import { createFileDrop, droppedPath, notAttached, nothingDropped, pathText, sortFiles } from "./file-drop";
 import { atEmptyItem, listNewline } from "./list-continue";
 import { fenceNewline, opensFence } from "./fence-complete";
 import type { FileContent } from "../shared";
@@ -397,24 +400,10 @@ export function Session() {
   async function receiveFiles(files: File[], uris = "") {
     const key = app.draftKey();
     const connection = state.connection;
-    const media: File[] = [],
-      paths: string[] = [],
-      texts: { name: string; text: string }[] = [],
-      refused: string[] = [];
-    for (const file of files) {
-      if (await attachable(file)) {
-        media.push(file);
-        continue;
-      }
-      const path = connection?.remote ? "" : droppedPath(file, uris, window.haarness.pathForFile(file));
-      if (path) {
-        paths.push(path);
-        continue;
-      }
-      const text = await inlineText(file);
-      if (text) texts.push({ name: file.name || t("Untitled"), text: pastedText(text) });
-      else refused.push(file.name || t("Untitled"));
-    }
+    if (!files.length) return app.notify(nothingDropped(), "blocked");
+    const { media, paths, texts, refused } = await sortFiles(files, (file) =>
+      connection?.remote ? "" : droppedPath(file, uris, window.haarness.pathForFile(file)),
+    );
     // In This computer a chat's files are those of its own folder (none
     // before its first message).
     const scope = app.fileScope();
@@ -451,13 +440,7 @@ export function Session() {
       );
     for (const { name, text } of texts)
       await app.addPromptContext({ kind: "paste", id: crypto.randomUUID(), name, text }, key);
-    if (refused.length)
-      app.notify(
-        t("Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.", {
-          names: namesFor(refused, (count) => "+" + count),
-        }),
-        "blocked",
-      );
+    if (refused.length) app.notify(notAttached(refused), "blocked");
     if (media.length) await app.attachFiles(key, media);
   }
   /** What a new chat starts with. `engine` is the external engine chosen for
@@ -765,6 +748,9 @@ export function Session() {
           },
           { name: "language", description: t("select_language"), template: "" },
           { name: "settings", description: t("Open settings"), template: "" },
+          ...(state.connection?.info.capabilities.includes(FOLLOW_UPS)
+            ? [{ name: "followups", description: `${t("What to come back to in this project")} · /followups add …`, template: "", aliases: ["fu"] }]
+            : []),
           { name: "input-mode", description: `${t("Toggle project Steer/Queue")} · /input-mode [steer|queue|toggle|reset]`, template: "" },
           ...btwCommand(),
           {
@@ -776,7 +762,7 @@ export function Session() {
           ...historyCommands.filter((item) => item.name !== "compact" || caps().compact),
           ...state.commands.filter(
             (item) =>
-              item.name !== "language" && item.name !== "memory" && item.name !== "settings" && item.name !== "input-mode" &&
+              item.name !== "language" && item.name !== "memory" && item.name !== "settings" && item.name !== "input-mode" && item.name !== "followups" &&
               item.name !== "remote-control" && item.name !== "btw" &&
               !historyCommands.some((command) => command.name === item.name),
           ),
@@ -2312,6 +2298,14 @@ export function Session() {
       composer.scrollTop = composer.scrollHeight;
     });
   }
+  const assist = createComposerAssist({
+    draft,
+    change,
+    composer: () => composer,
+    owner: () => owner(),
+    free: () => !!project() && editable() && !submitting() && !controls.busy() && !pending() && !voice.active() && !queue.editing(),
+    bare: () => !attachments().length && !app.promptContext().length,
+  });
   /** Where the message box's text is kept between launches. */
   function storedDraftKey() {
     return "draft:" + draftScope() + ":" + state.selected;
@@ -2488,6 +2482,15 @@ export function Session() {
         }
       }
       if (owner() === commandOwner && draft() === original) change("");
+      return;
+    }
+    // /followups is this window's own too: a line for later, or the list.
+    const later = state.connection?.info.capabilities.includes(FOLLOW_UPS) ? followUpCommand(draft()) : undefined;
+    if (later) {
+      if (later.kind === "help") throw new Error(t("Use /followups to see the list, or /followups add and a line."));
+      if (later.kind === "add") await addFollowUp(app, later.title);
+      else showFollowUps();
+      change("");
       return;
     }
     if (child() && draft().trim().startsWith("/"))
@@ -2801,7 +2804,8 @@ export function Session() {
    * already held waits aside and is back once the message has gone. One that
    * cannot go stays in the box, ahead of what was there.
    */
-  async function startQuickEntry({ id, text, project: place }: QuickEntryMessage) {
+  async function startQuickEntry({ id, text, project: place, attachments: files = [], texts = [] }: QuickEntryMessage) {
+    const pastes = texts.map((item) => ({ kind: "paste" as const, id: crypto.randomUUID(), ...item }));
     // A first message still making its chat takes the view there when it is done.
     await Promise.allSettled([...inFlight.values()]);
     const gone = !!place && !state.recent.some((item) => item.id === place);
@@ -2824,6 +2828,8 @@ export function Session() {
       if (!here() && !state.drafts[key] && typeof storedText === "string") set("drafts", key, storedText);
       putBack(text, [from], key, stored);
       persistDraft();
+      for (const item of pastes) await app.addPromptContext(item, key);
+      if (files.length) await app.addAttachments(key, files);
       await window.haarness.quickEntryTaken(id);
       app.notify(t("Your message is in a new chat, not sent yet."));
       return;
@@ -2834,13 +2840,16 @@ export function Session() {
       context: app.promptContext(),
     };
     if (aside.attachments.length) await app.setAttachmentDraft(key, []);
-    if (aside.context.length) await app.setPromptContext(key, []);
+    if (aside.context.length || pastes.length) await app.setPromptContext(key, pastes);
+    if (files.length) await app.addAttachments(key, files);
     change(text);
     persistDraft();
     composer.focus({ preventScroll: true });
     await window.haarness.quickEntryTaken(id);
     try {
-      await send();
+      // Another computer takes less in one message, and a notice has said so:
+      // the words do not go without the files they are about.
+      if (attachments().length === files.length) await send();
     } finally {
       const left = state.drafts[key] ?? "";
       if (aside.text.trim()) {
@@ -2855,7 +2864,8 @@ export function Session() {
       }
       if (aside.attachments.length)
         await app.setAttachmentDraft(key, (items) => [...aside.attachments, ...items]);
-      if (aside.context.length) await app.setPromptContext(key, aside.context);
+      if (aside.context.length)
+        await app.setPromptContext(key, [...aside.context, ...app.promptContext(key)]);
     }
   }
   let quickEntryTurn: Promise<unknown> = Promise.resolve();
@@ -3613,8 +3623,11 @@ export function Session() {
                   ((!state.ready || !!state.openingProject || state.switching) &&
                     !app.homeOpening())
                 }
+                classList={{ ghosted: !!assist.ghost(), enhancing: assist.enhancing() }}
                 placeholder={
-                  !project()
+                  assist.ghost()
+                    ? assist.ghost()
+                    : !project()
                     ? t("Choose a project to start a chat")
                     : pickedElements()
                       ? pickedElements() > 1
@@ -3648,7 +3661,7 @@ export function Session() {
                   if (composingText) compositionEnded();
                 }}
                 onKeyDown={(event) => {
-                  if (event.isComposing || event.defaultPrevented) return;
+                  if (event.isComposing || event.defaultPrevented || assist.key(event)) return;
                   if (event.key === "Enter" && event.altKey && !event.shiftKey && state.connection?.info.capabilities.includes("input-queue.v1")) {
                     event.preventDefault();
                     if (!event.repeat) void app.run(() => send("queue"));
@@ -3762,6 +3775,7 @@ export function Session() {
                   }
                 }}
               />
+              <GhostHint assist={assist} />
               <PromptContextControls
                 text={draft()}
                 textarea={() => composer}
@@ -3992,6 +4006,7 @@ export function Session() {
                     </Show>
                   </Show>
 
+                  <EnhanceControls assist={assist} />
                   <Show when={state.platform === "darwin" && !child()}>
                     <Show when={voice.active() || voice.polishing()}>
                       <span

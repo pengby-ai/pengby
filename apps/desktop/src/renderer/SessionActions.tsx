@@ -5,6 +5,7 @@ import { ask, Button } from "./ui";
 import { MenuButton } from "./MenuButton";
 import { chatTitle, editableTitle } from "./chat-title";
 import { sessionKey } from "../projects";
+import { pinChat } from "./chat-pins";
 
 export function SessionActions(props: {
   thread: Thread;
@@ -79,6 +80,14 @@ export function SessionActions(props: {
                   },
                 }))
             : []),
+          {
+            label: props.thread.pinned ? t("Unpin") : t("Pin"),
+            icon: props.thread.pinned ? "unpin" : "pin",
+            run: () =>
+              void app.run(() =>
+                pinChat(app, props.connectionId ?? app.state.connection!.id, props.thread, !props.thread.pinned),
+              ),
+          },
           {
             label: t("Mark as unread"),
             icon: "unread",

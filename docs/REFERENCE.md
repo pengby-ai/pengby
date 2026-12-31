@@ -140,6 +140,8 @@ pengby tui --attach http://127.0.0.1:4096 # no credentials needed by default
 PENGBY_SERVER_PASSWORD="$PASSWORD" pengby serve --host 0.0.0.0 --port 4096
 pengby attach http://server.example:4096 --username pengby --password "$PASSWORD"
 pengby attach http://server.example:4096 --continue --fork --password "$PASSWORD"
+pengby ssh me@build-box --workspace code/app # the terminal UI on another computer, over SSH
+pengby ssh --hosts                   # the computers ~/.ssh/config names
 pengby run --attach http://server.example:4096 --password "$PASSWORD" \
   --provider openai --model gpt-5.6 "Inspect this workspace"
 pengby                               # first run: the connect picker is the welcome screen
@@ -353,6 +355,58 @@ when making it reachable by other users. Each project has a separate session
 database, runtime record and server lease; project routing keeps the host's
 credentials at the gateway and uses private credentials for child daemons.
 
+### Another computer over SSH
+
+`pengby ssh <computer>` works in a folder of another computer with nothing opened to the
+network there: it finds the folder's Pengby server or starts it in the background, leads
+a port of this computer's loopback address to it, and opens the terminal UI. Models,
+tools, files and chats are those of the other computer. Leaving the terminal UI closes
+the tunnel; the server there goes on, as it does after any terminal UI.
+
+```sh
+pengby ssh dev                                 # a Host of ~/.ssh/config; its home folder
+pengby ssh me@build-box:2222 --workspace /srv/app
+pengby ssh dev --workspace code/app --install  # installs Pengby there first if it has none
+pengby ssh --hosts --json                      # [{"alias":"dev","hostname":"10.0.0.5","user":"me","port":22}]
+```
+
+- **The connection** is made by this computer's own `ssh`, with its configuration, keys,
+  agent, jump hosts and known hosts. `PENGBY_SSH` names another program to use. Nothing
+  can be asked on the way: the key has to work without a prompt, and a host key that is
+  new or changed ends the attempt unless your SSH settings accept it. Run `ssh <computer>`
+  once in a terminal to check a new one.
+- **The computer** is a `Host`, a host name or an address, with `user@` before it and
+  `:port` after it where needed; `ssh://user@host:port` works too. The other computer
+  runs macOS or Linux.
+- **The folder** given with `--workspace` is one of the other computer. A path that does
+  not begin with `/` starts at the home folder there, `~/` too, even when the shell here
+  has already filled in this computer's home.
+- **Pengby there** is looked for on the `PATH`, then where the installer, Homebrew and
+  the Mac app put it. `--install` runs the usual installer there without the desktop app,
+  which needs `curl`; without it, the message holds the line to run.
+- **A lost connection** is made again on the same local port, and the terminal UI goes on
+  from there. A server that stopped is started again.
+- **`--hosts`** reads `~/.ssh/config` and the files it includes for names, addresses, users
+  and ports. Patterns are left out, and key files are neither opened nor named.
+
+The server's token travels inside the SSH connection only. It is on no command line, in no
+log and in no error, and it is sent to the local port only once `ssh` says the port is its own.
+An agent cannot open such a connection; it can list the hosts.
+
+With `--json` no terminal UI opens. The command holds the tunnel for another program and
+prints one JSON object a line:
+
+| `state` | Also has | When |
+| --- | --- | --- |
+| `connecting` | `step`: `check`, `install`, `start` or `tunnel` | on the way to the first connection |
+| `connected` | `url`, `token`, `workspace`, `version`, `host` | the server answers at `url`; again after each reconnection, where `token` may be new |
+| `reconnecting` | `attempt`, `message` | the connection was lost and is being made again |
+| `failed` | `code`, `message`, and `install` with `not-installed` | nothing more will be tried; the exit status is not 0 |
+
+`code` is `not-installed`, `unreachable`, `auth`, `host-key`, `no-folder`, `invalid-target`,
+`no-ssh` or `failed`. The `connected` line holds the token, so keep that output private. The
+tunnel ends with the command: when its standard input ends, or on SIGTERM or SIGINT.
+
 ## Worktrees
 
 `pengby worktree list` groups local checkouts and linked worktrees by
@@ -391,7 +445,7 @@ found no disk when it was tried.
 
 ## Terminal UI
 
-Inside the TUI, type `/` to browse commands; `/help` lists them with their descriptions whole where the terminal is wide enough, and `/keybinds` lists the shortcuts you can rebind and, above them, the main fixed ones (Esc Esc stops work, Ctrl+C clears the draft, which ↑ or Ctrl+- brings back, and then stops, Alt+Enter queues, Ctrl+G moves the keyboard between the prompt and a waiting approval card, Tab switches agent, Ctrl+Y steps the chat through Review, Auto and Yolo, Ctrl+B shows or hides the sidebar, Ctrl+T cycles the thinking display, Ctrl+Z suspends the TUI to the shell, also while a dialog, an approval card or a question is open, and `fg` brings it back as it was; on Windows it does nothing). The rebindable ones live in `[tui.keybinds]` of `config.toml` and, once `/keybinds` saves them, in `tui-state.toml`, which wins per action. Press **F2** to switch models without submitting your draft (Ctrl+M is Enter in conventional terminals). The catalog includes `/new`, `/sessions` (`/resume`, `/continue`, and `/threads` are aliases), `/worktree`, `/connect`, `/chrome`, `/mac`, `/models`, `/engines`, `/handoff`, `/promote` (these three [run other coding agents](ENGINES.md#in-the-terminal)), `/local-models` ([open models on this computer](LOCAL-MODELS.md#in-the-terminal); `/runner` is an alias), `/providers`, `/agents`, `/marketplace`, `/plugin`, `/workflow`, `/btw`, `/goal`, `/loop`, `/plan`, `/review`, `/build`, `/explore`, `/compact`, `/diff`, `/terminal`, `/undo`, `/redo`, `/timeline`, `/messages`, `/fork`, `/rename`, `/archive`, `/reasoning`, `/ultracode`, `/approvals`, `/queue`, `/input-mode`, `/stash`, `/usage`, `/mcp`, `/skills`, `/tools`, `/schedules`, `/hooks`, `/memory`, `/servers`, `/router`, `/billing`, `/share`, `/remote-control`, `/status`, `/tasks`, `/background`, `/copy`, `/export`, `/editor`, `/logs` (export this computer's logs or turn on detailed logging; see [logs](OBSERVABILITY.md#from-desktop-and-the-tui)), `/cancel`, `/help`, and `/exit`. Use the arrow keys and Enter to select, or Tab to complete a command. Connected providers and their discovered models sort first; selecting a disconnected provider explains how to connect it.
+Inside the TUI, type `/` to browse commands; `/help` lists them with their descriptions whole where the terminal is wide enough, and `/keybinds` lists the shortcuts you can rebind and, above them, the main fixed ones (Esc Esc stops work, Ctrl+C clears the draft, which ↑ or Ctrl+- brings back, and then stops, Alt+Enter queues, Ctrl+G moves the keyboard between the prompt and a waiting approval card, Tab switches agent, Ctrl+Y steps the chat through Review, Auto and Yolo, Ctrl+B shows or hides the sidebar, Ctrl+T cycles the thinking display, Ctrl+Z suspends the TUI to the shell, also while a dialog, an approval card or a question is open, and `fg` brings it back as it was; on Windows it does nothing). The rebindable ones live in `[tui.keybinds]` of `config.toml` and, once `/keybinds` saves them, in `tui-state.toml`, which wins per action. Press **F2** to switch models without submitting your draft (Ctrl+M is Enter in conventional terminals). The catalog includes `/new`, `/sessions` (`/resume`, `/continue`, and `/threads` are aliases), `/worktree`, `/connect`, `/chrome`, `/mac`, `/models`, `/engines`, `/handoff`, `/promote` (these three [run other coding agents](ENGINES.md#in-the-terminal)), `/local-models` ([open models on this computer](LOCAL-MODELS.md#in-the-terminal); `/runner` is an alias), `/providers`, `/agents`, `/marketplace`, `/plugin`, `/workflow`, `/btw`, `/goal`, `/loop`, `/plan`, `/review`, `/build`, `/explore`, `/compact`, `/diff`, `/terminal`, `/undo`, `/redo`, `/timeline`, `/messages`, `/fork`, `/rename`, `/archive`, `/reasoning`, `/ultracode`, `/approvals`, `/queue`, `/input-mode`, `/stash`, `/usage`, `/mcp`, `/skills`, `/tools`, `/schedules`, `/hooks`, `/memory`, `/followups` (what to come back to in this project; `/fu` is short for it), `/servers`, `/router`, `/billing`, `/share`, `/remote-control`, `/status`, `/tasks`, `/background`, `/copy`, `/export`, `/editor`, `/logs` (export this computer's logs or turn on detailed logging; see [logs](OBSERVABILITY.md#from-desktop-and-the-tui)), `/cancel`, `/help`, and `/exit`. Use the arrow keys and Enter to select, or Tab to complete a command. Connected providers and their discovered models sort first; selecting a disconnected provider explains how to connect it.
 
 `/sessions` (**Ctrl+L**) lists the chats newest first, with the ones that wait for you on top: `⚠` and *waiting for approval* for a permission request, `?` and *waiting for your answer* for a question (in place of *working*), whether the chat or one of its child agents asked; an approval outranks a question. It follows requests in every chat as they come and go, as Desktop's sidebar does, and the cursor stays on its chat when the order changes under it. **Ctrl+F** pins the chat under the cursor, or takes its pin off: pinned chats carry a small `▴` and stay above the others, below the ones that wait for you, in the TUI and in every other client of the project. → (or Tab) opens a chat's actions (resume, fork, pin, rename, archive, copy its ID); ← or Esc goes back to the list as it was. `/sessions --all` includes archived chats. `/rename <title>` renames the open chat; `/rename <id> <title>` renames another, its first word taken as a chat only when it is that chat's full ID or the short ID shown after `#` (the rename action fills it in), so `/rename db migration` names the open chat "db migration". A short ID that more than one chat ends in is refused with a request for the full ID.
 
@@ -588,6 +642,8 @@ the environment or safety facts.
 See [WORKFLOWS.md](WORKFLOWS.md) for workflow roots, source formats, context APIs, lifecycle behavior, and the native-code trust boundary.
 
 ### Memory
+
+**Follow-ups** are for what comes up while something else is being done. `/followups add <text>` notes a line without touching the chat, and `/followups` lists what is open, each with a number such as `FU-3`: start a chat with it in the message box, mark it done or dismiss it. `/followups done FU-3`, `/followups dismiss FU-3` and `/followups start FU-3` do the same without the list. An agent can note one too, with `followup_add`. The list belongs to the project folder, and Desktop shows the same one ([API](API.md#follow-ups)).
 
 An agent keeps what later chats should know with `memory_save`, and finds it again with `memory_list`, `memory_search` and `memory_read`; `memory_delete` removes an entry. Each takes a `scope`: `project`, the usual one, is this project's memory, and `user` is yours, the same in every project (how you like to work, say). Project memory is kept in the project's folder below `~/.local/share/pengby/`, yours in `~/.local/share/pengby/memory/user/`. A chat is told the index of both, a line for each entry, at its first message, and again only when one of them changed, so the prompt cache holds. `/memory` lists both, adds and edits entries, and switches either off.
 

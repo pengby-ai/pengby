@@ -12,6 +12,7 @@ mod elicitation;
 mod engine;
 mod enhance;
 pub mod files;
+mod followup;
 mod goal;
 mod home;
 mod input;
@@ -21,6 +22,7 @@ mod model_names;
 mod present;
 pub mod process;
 mod pty;
+mod pull_request;
 mod runner;
 mod shell_commands;
 mod surface;
@@ -40,6 +42,7 @@ pub use dictation::*;
 pub use elicitation::*;
 pub use engine::*;
 pub use enhance::*;
+pub use followup::*;
 pub use goal::*;
 pub use home::{
     SYSTEM_CONFIG_DIR_ENV, home_dir, system_config_dir, system_config_dir_from,
@@ -53,6 +56,7 @@ pub use model_names::{
 };
 pub use present::*;
 pub use pty::*;
+pub use pull_request::*;
 pub use runner::*;
 pub use shell_commands::*;
 pub use surface::ClientSurface;
@@ -2155,6 +2159,24 @@ pub enum RefusalReason {
         VcsBranchesResponse,
         VcsCheckoutRequest,
         VcsCheckoutResponse,
+        VcsPullRequestResponse,
+        VcsPullRequestsResponse,
+        PullRequest,
+        PullRequestSummary,
+        PullRequestState,
+        PullRequestReviewDecision,
+        PullRequestReviewState,
+        PullRequestReviewer,
+        PullRequestCheck,
+        PullRequestCheckStatus,
+        PullRequestCheckCounts,
+        PullRequestFile,
+        PullRequestFeedback,
+        PullRequestsUnavailable,
+        FollowUp,
+        FollowUpStatus,
+        FollowUpCreateRequest,
+        FollowUpUpdateRequest,
         WorkspaceResolveRefRequest,
         WorkspaceResolveRefResponse,
         WorkspaceCreateRequest,

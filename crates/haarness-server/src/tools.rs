@@ -1132,11 +1132,12 @@ enum ManagementKind {
     SessionCreate,
     HistorySearch,
     HistoryRead,
+    FollowUpAdd,
     AgentSwitch,
 }
 
 impl ManagementKind {
-    const ALL: [Self; 21] = [
+    const ALL: [Self; 22] = [
         Self::Marketplace,
         Self::Capabilities,
         Self::Skill,
@@ -1157,6 +1158,7 @@ impl ManagementKind {
         Self::SessionCreate,
         Self::HistorySearch,
         Self::HistoryRead,
+        Self::FollowUpAdd,
         Self::AgentSwitch,
     ];
 
@@ -1182,6 +1184,7 @@ impl ManagementKind {
             Self::SessionCreate => "session_create",
             Self::HistorySearch => "history_search",
             Self::HistoryRead => "history_read",
+            Self::FollowUpAdd => "followup_add",
             Self::AgentSwitch => "agent_switch",
         }
     }
@@ -1466,6 +1469,15 @@ impl Tool for ManagementTool {
                 }),
                 vec!["read"],
             ),
+            ManagementKind::FollowUpAdd => (
+                "followup_add",
+                "Note one thing for later on this project's follow-up list, which the user looks through when they choose. Use it when the user asks to note something for later, or when you come across worthwhile work that this request does not cover: a bug nearby, missing tests, a cleanup. It starts nothing. Go on with the request afterwards, and never put part of the request itself on the list. One call per item.",
+                json!({
+                    "title": {"type":"string","minLength":1,"maxLength":300,"description":"One line that says what to do, clear to someone who has not read this conversation."},
+                    "notes": {"type":"string","maxLength":8000,"description":"What whoever picks it up needs: files, how it shows, why it matters."}
+                }),
+                vec!["add"],
+            ),
             ManagementKind::AgentSwitch => (
                 "agent_switch",
                 "Switch the current root session to another primary-capable agent only when the user explicitly requests the transition. The target agent continues in a fresh synthetic turn after this turn closes; do not continue substantive work after a successful switch.",
@@ -1503,7 +1515,7 @@ impl Tool for ManagementTool {
             ManagementKind::MemoryRead | ManagementKind::MemoryDelete => json!(["name"]),
             ManagementKind::MemorySearch | ManagementKind::HistorySearch => json!(["query"]),
             ManagementKind::MemorySave => json!(["name", "description", "content"]),
-            ManagementKind::SessionRename => json!(["title"]),
+            ManagementKind::SessionRename | ManagementKind::FollowUpAdd => json!(["title"]),
             ManagementKind::SessionMessage => json!(["threadId", "message"]),
             ManagementKind::SessionWait => json!(["threadId"]),
             ManagementKind::SessionCreate => json!(["message"]),
@@ -1566,6 +1578,7 @@ impl Tool for ManagementTool {
             | ManagementKind::SessionCreate
             | ManagementKind::HistorySearch
             | ManagementKind::HistoryRead
+            | ManagementKind::FollowUpAdd
             | ManagementKind::AgentSwitch => false,
         }
     }
@@ -8683,6 +8696,7 @@ mod tests {
                 vec!["search"],
             ),
             (ManagementKind::HistoryRead, "history_read", vec!["read"]),
+            (ManagementKind::FollowUpAdd, "followup_add", vec!["add"]),
             (ManagementKind::AgentSwitch, "agent_switch", vec!["switch"]),
         ];
         for (kind, name, actions) in expectations {

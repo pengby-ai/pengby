@@ -1,7 +1,9 @@
 import { app, BrowserWindow, ipcMain, screen } from "electron";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
+import { readAttachments } from "../attachments";
 import {
+  QUICK_ENTRY_TEXTS,
   quickEntryBounds,
   quickEntryRoom,
   quickEntryScale,
@@ -27,10 +29,16 @@ const requests = z.discriminatedUnion("action", [
     value: z
       .object({
         id: z.string().uuid(),
-        text: z.string().max(2 * 1024 * 1024).refine((text) => !!text.trim()),
+        text: z.string().max(2 * 1024 * 1024),
         project: z.string().max(4000),
+        attachments: z.unknown().transform(readAttachments).optional(),
+        texts: z
+          .array(z.object({ name: z.string().max(4096), text: z.string().min(1).max(1024 * 1024) }).strict())
+          .max(QUICK_ENTRY_TEXTS)
+          .optional(),
       })
-      .strict(),
+      .strict()
+      .refine((message) => !!message.text.trim() || !!message.attachments?.length || !!message.texts?.length),
   }),
 ]);
 

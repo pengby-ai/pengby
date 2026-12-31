@@ -217,7 +217,8 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
             .iter()
             .any(|asked| asked.id == *id && allowed.contains(&asked.thread_id)),
         // The review of the changes, not the repository around them: a guest
-        // neither lists its branches nor puts the folder on another one.
+        // neither lists its branches or pull requests nor puts the folder on
+        // another one. The project's follow-ups are the owner's own as well.
         ["files", ..] | ["vcs", "diff"] => true,
         // A guest sees the team that works in the chat, and never speaks in
         // it or stops it: a message on its board starts turns in chats of
@@ -289,7 +290,8 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
                         || c.starts_with("engines")
                         || c.starts_with("runner")
                         || c.starts_with("dictation")
-                        || c.starts_with("vcs-branches")
+                        || c.starts_with("vcs-")
+                        || c.starts_with("followups")
                         || c.starts_with("prompt-enhance")
                         || c.starts_with("plan-reviews")
                         || c.starts_with("teams")

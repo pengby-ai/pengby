@@ -18,8 +18,8 @@
     "test:e2e": "playwright test",
     "package": "node scripts/prepare.mjs && electron-builder --publish never",
     "package:dir": "node scripts/prepare.mjs && electron-builder --dir --publish never",
-    "prebuild": "node scripts/build-voice.mjs",
-    "predev": "node scripts/build-voice.mjs"
+    "prebuild": "node scripts/build-voice.mjs && node scripts/build-file-drags.mjs",
+    "predev": "node scripts/build-voice.mjs && node scripts/build-file-drags.mjs"
   },
   "dependencies": {
     "@haarness/sdk": "file:../../sdks/typescript",

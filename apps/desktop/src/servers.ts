@@ -1,5 +1,6 @@
 import { knownCloud } from "./cloud-address";
 import type { Recent, SavedServer } from "./shared";
+import { sshServerId } from "./ssh";
 
 export const localServer: SavedServer = {
   id: "local",
@@ -17,8 +18,11 @@ export function serverKey(location: {
   cloudAccount?: string;
   cloudApiUrl?: string;
   remoteHost?: string;
+  ssh?: string;
 }) {
   if (!location.remote) return localServer.id;
+  // The port its tunnel has on this computer changes; the computer does not.
+  if (location.ssh) return sshServerId(location.ssh);
   // Each of your other computers is a place of its own, whichever Cloud
   // address relays it.
   if (location.remoteHost) return "host:" + location.remoteHost;

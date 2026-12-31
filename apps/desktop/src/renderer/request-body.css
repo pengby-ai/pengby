@@ -1,0 +1,67 @@
+/* What a request asks for, outside its chat: the menu bar's panel and Now. */
+.request-subject,
+.request-change {
+  max-height: 132px;
+  margin: var(--s2) 0 0;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--page);
+  font: var(--ui-sm) / 1.55 var(--mono);
+  font-variant-ligatures: none;
+}
+.request-subject {
+  padding: var(--s1) var(--s2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.request-change {
+  padding: var(--s0) 0;
+}
+.request-change .diff-line {
+  display: flex;
+  min-width: max-content;
+  padding-inline: var(--s2);
+}
+.request-change .diff-line.add {
+  background: var(--diff-add);
+}
+.request-change .diff-line.remove {
+  background: var(--diff-remove);
+}
+.request-change code {
+  white-space: pre;
+}
+.request-change .diff-sign {
+  flex: none;
+  width: 1.5ch;
+  margin-inline-end: var(--s1);
+  color: var(--muted);
+}
+.request-body .spelled-code {
+  border-radius: var(--r-xs);
+  background: var(--word-change);
+  color: var(--muted);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.request-body .approval-cut {
+  display: flex;
+  gap: var(--s2);
+  width: 100%;
+  margin-block: var(--s0);
+  font-family: var(--sans);
+}
+.request-words {
+  display: -webkit-box;
+  margin: var(--s1) 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.request-note {
+  margin: var(--s2) 0 0;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}

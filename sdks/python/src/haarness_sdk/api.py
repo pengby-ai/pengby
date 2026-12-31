@@ -571,6 +571,30 @@ class Api(Transport):
         """POST /v1/vcs/checkout."""
         return cast("T.VcsCheckoutResponse", self.request('POST', f'/v1/vcs/checkout', body=body, binary_body=False, binary_response=False, options=options))
 
+    def vcs_pull_request(self, query: T.VcsPullRequestQuery | None = None, *, options: RequestOptions | None = None) -> T.VcsPullRequestResponse:
+        """GET /v1/vcs/pr."""
+        return cast("T.VcsPullRequestResponse", self.request('GET', f'/v1/vcs/pr', query=query, binary_body=False, binary_response=False, options=options))
+
+    def vcs_pull_requests(self, query: T.VcsPullRequestQuery | None = None, *, options: RequestOptions | None = None) -> T.VcsPullRequestsResponse:
+        """GET /v1/vcs/prs."""
+        return cast("T.VcsPullRequestsResponse", self.request('GET', f'/v1/vcs/prs', query=query, binary_body=False, binary_response=False, options=options))
+
+    def list_followups(self, query: T.FollowupsQuery | None = None, *, options: RequestOptions | None = None) -> list[T.FollowUp]:
+        """GET /v1/followups."""
+        return cast("list[T.FollowUp]", self.request('GET', f'/v1/followups', query=query, binary_body=False, binary_response=False, options=options))
+
+    def create_followup(self, body: T.FollowUpCreateRequest, *, options: RequestOptions | None = None) -> T.FollowUp:
+        """POST /v1/followups."""
+        return cast("T.FollowUp", self.request('POST', f'/v1/followups', body=body, binary_body=False, binary_response=False, options=options))
+
+    def update_followup(self, id: str, body: T.FollowUpUpdateRequest, *, options: RequestOptions | None = None) -> T.FollowUp:
+        """PATCH /v1/followups/{id}."""
+        return cast("T.FollowUp", self.request('PATCH', f'/v1/followups/{self.segment(id)}', body=body, binary_body=False, binary_response=False, options=options))
+
+    def delete_followup(self, id: str, *, options: RequestOptions | None = None) -> None:
+        """DELETE /v1/followups/{id}."""
+        return cast("None", self.request('DELETE', f'/v1/followups/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
+
     def list_teams(self, query: T.TeamsQuery | None = None, *, options: RequestOptions | None = None) -> list[T.Team]:
         """GET /v1/teams."""
         return cast("list[T.Team]", self.request('GET', f'/v1/teams', query=query, binary_body=False, binary_response=False, options=options))
@@ -1239,6 +1263,30 @@ class AsyncApi(AsyncTransport):
     async def vcs_checkout(self, body: T.VcsCheckoutRequest, *, options: RequestOptions | None = None) -> T.VcsCheckoutResponse:
         """POST /v1/vcs/checkout."""
         return cast("T.VcsCheckoutResponse", await self.request('POST', f'/v1/vcs/checkout', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def vcs_pull_request(self, query: T.VcsPullRequestQuery | None = None, *, options: RequestOptions | None = None) -> T.VcsPullRequestResponse:
+        """GET /v1/vcs/pr."""
+        return cast("T.VcsPullRequestResponse", await self.request('GET', f'/v1/vcs/pr', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def vcs_pull_requests(self, query: T.VcsPullRequestQuery | None = None, *, options: RequestOptions | None = None) -> T.VcsPullRequestsResponse:
+        """GET /v1/vcs/prs."""
+        return cast("T.VcsPullRequestsResponse", await self.request('GET', f'/v1/vcs/prs', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def list_followups(self, query: T.FollowupsQuery | None = None, *, options: RequestOptions | None = None) -> list[T.FollowUp]:
+        """GET /v1/followups."""
+        return cast("list[T.FollowUp]", await self.request('GET', f'/v1/followups', query=query, binary_body=False, binary_response=False, options=options))
+
+    async def create_followup(self, body: T.FollowUpCreateRequest, *, options: RequestOptions | None = None) -> T.FollowUp:
+        """POST /v1/followups."""
+        return cast("T.FollowUp", await self.request('POST', f'/v1/followups', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def update_followup(self, id: str, body: T.FollowUpUpdateRequest, *, options: RequestOptions | None = None) -> T.FollowUp:
+        """PATCH /v1/followups/{id}."""
+        return cast("T.FollowUp", await self.request('PATCH', f'/v1/followups/{self.segment(id)}', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def delete_followup(self, id: str, *, options: RequestOptions | None = None) -> None:
+        """DELETE /v1/followups/{id}."""
+        return cast("None", await self.request('DELETE', f'/v1/followups/{self.segment(id)}', binary_body=False, binary_response=False, options=options))
 
     async def list_teams(self, query: T.TeamsQuery | None = None, *, options: RequestOptions | None = None) -> list[T.Team]:
         """GET /v1/teams."""

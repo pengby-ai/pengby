@@ -1,0 +1,151 @@
+/* The title bar's branch (BranchPill) and the list it opens. */
+.branch-pill,
+.pull-badge {
+  min-height: 0;
+  height: 22px;
+  gap: var(--s0);
+  padding: 0 var(--s1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  font-weight: 450;
+  -webkit-app-region: no-drag;
+}
+.branch-pill {
+  min-width: 0;
+  max-width: 240px;
+}
+.branch-pill > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.branch-pill > svg {
+  flex: none;
+}
+.branch-pill > .branch-caret {
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+.branch-pill:is(:hover, :focus-visible, [aria-expanded="true"]) > .branch-caret {
+  opacity: 0.8;
+}
+.branch-pill:is(:hover, [aria-expanded="true"]),
+.pull-badge:is(:hover, [aria-pressed="true"]) {
+  background: var(--hover);
+  color: var(--text);
+}
+.branch-popover {
+  width: min(320px, calc(100vw - 16px));
+}
+.branch-popover .project-picker-search {
+  padding-inline: var(--s2) var(--s0);
+}
+.branch-fetch.fetching svg {
+  animation: spin 900ms linear infinite;
+}
+.branch-list {
+  max-height: min(340px, 50vh);
+  margin-top: var(--s0);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.branch-heading {
+  padding: var(--s2) var(--s2) var(--s0);
+  color: var(--muted);
+  font-size: var(--ui-xs);
+}
+.branch-option {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: 30px;
+  padding-inline: var(--s1) var(--s2);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.branch-option.highlighted {
+  background: var(--hover);
+}
+.branch-option[aria-disabled="true"] {
+  cursor: default;
+}
+.branch-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+}
+.branch-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[dir="rtl"] .branch-name {
+  text-align: right;
+}
+.branch-option small {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--ui-xs);
+  font-variant-numeric: tabular-nums;
+}
+.branch-note {
+  margin: 0;
+  padding: var(--s1) var(--s2);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.branch-problem {
+  max-height: 120px;
+  margin: var(--s1) var(--s1) 0;
+  padding: var(--s2);
+  overflow-y: auto;
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  color: var(--text);
+  font-size: var(--ui-sm);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.branch-dirty {
+  margin-top: var(--s1);
+}
+.branch-actions {
+  margin-inline: 0;
+}
+.branch-actions button {
+  min-height: 30px;
+  gap: var(--s1);
+  padding-inline: var(--s1) var(--s2);
+  color: var(--text);
+}
+.branch-actions button > svg {
+  width: 18px;
+  color: var(--muted);
+}
+.branch-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2);
+}
+.branch-new label {
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.branch-new .branch-note {
+  padding: 0;
+}
+.branch-new-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2);
+}

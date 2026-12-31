@@ -8,6 +8,7 @@ import { UsageStatisticsSetting } from "./UsageStatistics";
 import { UpdateSettings } from "./Updates";
 import { BrowserSettings } from "./BrowserSettings";
 import { ComputerUseSettings } from "./ComputerUseSettings";
+import { RemoteAccessSettings } from "./RemoteAccessSettings";
 import { Notifications } from "./Notifications";
 import { formatNumber, splitAround, t, languages } from "./i18n";
 import { InputSettings } from "./InputSettings";
@@ -15,6 +16,9 @@ import { CompactionSettings } from "./CompactionSettings";
 import { PermissionSettings } from "./PermissionSettings";
 import { LanguageMemory } from "./LanguageMemory";
 import { openServerConnection } from "./ServerConnect";
+import { canRest, keepsRunning, noteResting, restingState, setKeepRunning } from "./mcp-rest";
+import { MemoryPanel } from "./MemoryDialog";
+import { sshLabel, sshProblem, sshStatus } from "./ssh-state";
 import { ManagementPanel } from "./ManagementPanel";
 import { ProviderLabel } from "./ProviderIcon";
 import { modelName } from "../model-names";
@@ -50,7 +54,8 @@ import {
 } from "solid-js";
 import { computers, lastSeen, loadComputers, platformName, watchComputers } from "./computers";
 import type * as T from "@haarness/sdk";
-import type { Preferences } from "../shared";
+import type { Preferences, SavedServer } from "../shared";
+import { localServer } from "../servers";
 import { themes, themeColors } from "../themes";
 import { useApp } from "./state";
 import { dismissOnBackdrop } from "./ui";
@@ -267,6 +272,7 @@ export function Settings() {
             </Show>
             <Show when={app.state.settings === "browser"}><BrowserSettings /></Show>
             <Show when={app.state.settings === "computer"}><ComputerUseSettings /></Show>
+            <Show when={app.state.settings === "remote"}><RemoteAccessSettings /></Show>
             <Show when={app.state.settings === "shortcuts"}>
               <Shortcuts />
             </Show>
@@ -285,6 +291,7 @@ export function Settings() {
                   "general",
                   "browser",
                   "computer",
+                  "remote",
                   "shortcuts",
                   "servers",
                   "projects",
@@ -322,6 +329,7 @@ export function Settings() {
                     [
                       "providers",
                       "mcp",
+                      "memory",
                       "hooks",
                       "schedules",
                       "profiles",
@@ -378,6 +386,12 @@ export function Settings() {
                 </Show>
                 <Show when={app.state.settings === "mcp" && local()}>
                   <Mcp cli={cli} />
+                </Show>
+                <Show when={app.state.settings === "memory" && local()}>
+                  {/* Each project has a memory of its own. */}
+                  <Show when={app.state.connection!.id} keyed>
+                    <MemoryPanel connection={app.state.connection!} />
+                  </Show>
                 </Show>
                 <Show when={app.state.settings === "plugins"}>
                   <Plugins />
@@ -600,6 +614,11 @@ function General() {
               "notifications",
               "Task notifications",
               "Enable desktop notifications. Choose which alerts appear below.",
+            ],
+            [
+              "suggestNext",
+              "Suggest the next message",
+              "After an agent finishes, show what to ask next in the empty message box. Tab takes it.",
             ],
             [
               "compactTools",
@@ -903,6 +922,88 @@ function Shortcuts() {
     </>
   );
 }
+/** Renames a saved server; the name is this computer's alone. */
+async function renameServer(app: ReturnType<typeof useApp>, item: SavedServer) {
+  const input = await ask(t("Rename server"), [
+    { name: "label", label: t("Name"), value: item.label, required: true },
+  ]);
+  if (input)
+    app.set("servers", await window.haarness.server({ id: item.id, action: "rename", label: input.label }));
+}
+async function removeSavedServer(app: ReturnType<typeof useApp>, item: SavedServer) {
+  if (
+    await confirm(
+      t("Remove server {name}?", { name: item.label }),
+      t("This removes the saved connection and its projects from Desktop. Chat history and running tasks on the server are preserved."),
+      { submit: t("Remove server"), danger: true },
+    )
+  )
+    await app.removeServer(item.id);
+}
+/** A computer reached over SSH, with how its connection goes. The row says
+ * what went wrong in place of its address, and one button is the next step. */
+function SshServerRow(props: { server: SavedServer }) {
+  const app = useApp();
+  const target = () => props.server.ssh!;
+  const status = () => sshStatus(target());
+  const current = () => app.state.activeServer === props.server.id;
+  const up = () => status().state === "connected" || status().state === "reconnecting";
+  const problem = () => (status().state === "failed" ? sshProblem(status()) : "");
+  return (
+    <Row
+      title={props.server.label}
+      target={"server:" + props.server.id}
+      tag={
+        <>
+          <Show when={current()}><CurrentTag /></Show>
+          <span class="ssh-state" data-state={status().state} role="status">{sshLabel(status())}</span>
+        </>
+      }
+      detail={
+        <Show
+          when={problem()}
+          fallback={
+            <p>
+              <bdi dir="ltr">{target()}</bdi>
+              <Show when={props.server.folder}>{(folder) => <> · <bdi dir="ltr">{folder()}</bdi></>}</Show>
+            </p>
+          }
+        >
+          <p role="alert" title={status().message}>{problem()}</p>
+        </Show>
+      }
+    >
+      <Show when={!current() || !up()}>
+        <button
+          disabled={status().state === "connecting"}
+          onClick={() => app.run(() => app.switchServer(props.server.id))}
+        >
+          {status().state === "connecting" ? t("Connecting…") : up() ? t("Switch") : t("Connect")}
+        </button>
+      </Show>
+      <MenuButton
+        icon="more"
+        label={t("Options for {name}", { name: props.server.label })}
+        items={[
+          ...(up() || status().state === "connecting"
+            ? [{
+                label: t("Disconnect"),
+                run: () =>
+                  void app.run(async () => {
+                    // What is on screen goes first: a chat of that computer
+                    // would connect again at once.
+                    if (current() && !(await app.switchServer(localServer.id))) return;
+                    await window.haarness.sshDisconnect(target());
+                  }),
+              }]
+            : []),
+          { label: t("Rename"), icon: "edit" as const, run: () => void app.run(() => renameServer(app, props.server)) },
+          { label: t("Remove"), icon: "trash" as const, run: () => void app.run(() => removeSavedServer(app, props.server)) },
+        ]}
+      />
+    </Row>
+  );
+}
 function Servers() {
   const app = useApp();
   return (
@@ -911,7 +1012,7 @@ function Servers() {
         {t("Select a server to see its projects and chats.")}
       </p>
       <For each={app.servers().filter((item) => !item.host)}>
-        {(item) => (
+        {(item) => item.ssh ? <SshServerRow server={item} /> : (
           <Row
             title={item.label}
             target={"server:" + item.id}
@@ -931,45 +1032,10 @@ function Servers() {
               </button>
             </Show>
             <Show when={item.url}>
-              <button
-                onClick={() =>
-                  app.run(async () => {
-                    const input = await ask(t("Rename server"), [
-                      {
-                        name: "label",
-                        label: t("Name"),
-                        value: item.label,
-                        required: true,
-                      },
-                    ]);
-                    if (input)
-                      app.set(
-                        "servers",
-                        await window.haarness.server({
-                          id: item.id,
-                          action: "rename",
-                          label: input.label,
-                        }),
-                      );
-                  })
-                }
-              >
+              <button onClick={() => app.run(() => renameServer(app, item))}>
                 {t("Rename")}
               </button>
-              <button
-                onClick={() =>
-                  app.run(async () => {
-                    if (
-                      await confirm(
-                        t("Remove server {name}?", { name: item.label }),
-                        t("This removes the saved connection and its projects from Desktop. Chat history and running tasks on the server are preserved."),
-                        { submit: t("Remove server"), danger: true },
-                      )
-                    )
-                      await app.removeServer(item.id);
-                  })
-                }
-              >
+              <button onClick={() => app.run(() => removeSavedServer(app, item))}>
                 {t("Remove")}
               </button>
             </Show>
@@ -977,7 +1043,10 @@ function Servers() {
         )}
       </For>
       <div class="settings-after-list" data-setting="Add remote server">
-        <button class="primary" onClick={openServerConnection}>
+        <button class="primary" onClick={() => openServerConnection("ssh")}>
+          {t("Add SSH server")}
+        </button>
+        <button onClick={() => openServerConnection()}>
           {t("Add remote server")}
         </button>
       </div>
@@ -1139,7 +1208,7 @@ function Projects() {
           <Row
             title={item.label}
             target={"project:" + item.id}
-            detail={<PathText class="setting-row-path" path={item.root} local={!app.currentServer().url && !app.currentServer().host && !app.currentServer().cloud} />}
+            detail={<PathText class="setting-row-path" path={item.root} local={!app.currentServer().url && !app.currentServer().ssh && !app.currentServer().host && !app.currentServer().cloud} />}
           >
             <button onClick={() => app.run(() => app.selectProject(item.id))}>
               {t("Open")}
@@ -1877,6 +1946,7 @@ function Mcp(props: { cli: Cli }) {
     const servers = await app.api<T.McpServerInfo[]>("mcpServers");
     setRows(servers);
     noteMcpServers(connection(), servers);
+    noteResting(connection(), servers);
     if (!app.state.connection?.remote)
       await loadReadOnlyServers(
         connection(),
@@ -1934,6 +2004,17 @@ function Mcp(props: { cli: Cli }) {
               <h3 data-setting={"mcp:" + server.name}>{server.name}</h3>
               <Show when={fromSystem(server)}>
                 <SystemTag />
+              </Show>
+              <Show when={restingState(server)}>
+                {(state) => (
+                  <span
+                    class="mcp-process"
+                    data-state={server.process}
+                    title={server.process === "idle" ? t("Starts again with the next call") : undefined}
+                  >
+                    {t(state())}
+                  </span>
+                )}
               </Show>
               <span class="badge">{server.status}</span>
             </header>
@@ -2048,6 +2129,26 @@ function Mcp(props: { cli: Cli }) {
                 </Show>
               </Show>
             </div>
+            <Show when={!app.state.connection?.remote && canRest(server)}>
+              <label class="mcp-rest" classList={{ locked: readOnlyServer(connection(), server.name) }}>
+                <span>
+                  {t("Stay running between calls")}
+                  <small>{t("Normally local servers rest after 5 minutes of inactivity and restart on demand.")}</small>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label={t("Keep {name} running when idle", { name: server.name })}
+                  disabled={readOnlyServer(connection(), server.name)}
+                  title={readOnlyServer(connection(), server.name) ? t("Set outside your settings") : undefined}
+                  checked={keepsRunning(connection(), server)}
+                  onChange={(event) => {
+                    const on = event.currentTarget.checked;
+                    void app.run(() => setKeepRunning(connection(), server.name, on));
+                  }}
+                />
+              </label>
+            </Show>
           </div>
         )}
       </For>
@@ -2354,8 +2455,8 @@ function Extensions(props: { cli: Cli }) {
         />
       </Show>
       <div class="toolbar" data-setting="Extension scope">
-        <label>
-          {t("Scope")}{" "}
+        <label class="settings-inline-label">
+          {t("Scope")}
           <Select
             aria-label={t("Extension scope")}
             value={scope()}

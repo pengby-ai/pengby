@@ -1,0 +1,119 @@
+/* Manage worktrees (WorktreesDialog). */
+.worktrees-dialog {
+  width: min(680px, calc(100vw - 48px));
+}
+/* Nothing here waits to be saved, so the header's button is enough to close. */
+.dialog.worktrees-dialog footer {
+  display: none;
+}
+.worktrees-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(440px, 55vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.worktrees-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 56px;
+  padding: var(--s2) 0;
+}
+.worktrees-row + .worktrees-row {
+  border-top: 1px solid var(--hairline);
+}
+.worktrees-about {
+  flex: 1;
+  min-width: 0;
+}
+.worktrees-about strong {
+  display: block;
+  overflow: hidden;
+  font-size: var(--ui);
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.worktrees-about small {
+  display: flex;
+  gap: var(--s3);
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.worktrees-about small > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.worktrees-about .worktrees-branch {
+  flex: none;
+  max-width: 60%;
+}
+.worktrees-about .worktrees-path {
+  flex: 1;
+}
+.worktrees-branch svg {
+  margin-inline-end: 3px;
+  vertical-align: -1px;
+}
+.worktrees-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s1);
+}
+.worktrees-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: 2px var(--s2);
+  border-radius: var(--r-pill);
+  background: var(--hover);
+  color: var(--muted);
+  font-size: var(--ui-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.worktrees-badge.good {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.worktrees-badge.warn {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.worktrees-remove {
+  flex: none;
+  min-width: 78px;
+}
+.worktrees-remove.risky {
+  color: var(--danger);
+}
+.worktrees-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+.worktrees-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s6) 0 var(--s4);
+  color: var(--muted);
+  text-align: center;
+}
+.worktrees-empty p {
+  margin: var(--s2) 0 0;
+  color: var(--text);
+  font-weight: 550;
+}
+.worktrees-empty small {
+  max-width: 44ch;
+}
