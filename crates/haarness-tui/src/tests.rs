@@ -14025,6 +14025,8 @@ fn sidebar_renders_on_wide_terminals_and_collapses_on_narrow() {
         apps: None,
         app_tools: None,
         turned_off: None,
+        process: None,
+        keep_alive: None,
     }];
     app.children.insert(
         "call-1".into(),

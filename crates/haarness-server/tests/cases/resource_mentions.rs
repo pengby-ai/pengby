@@ -37,6 +37,8 @@ impl McpRegistry for Docs {
                 apps: None,
                 app_tools: None,
                 turned_off: None,
+                process: None,
+                keep_alive: None,
             })
             .collect())
     }

@@ -11350,8 +11350,10 @@ fn compose_mcp(
     config: &FileConfig,
     live: Option<&NativeMcpRegistry>,
 ) -> (Arc<NativeMcpRegistry>, Vec<(String, StartEnd)>) {
-    let mut registry =
-        NativeMcpRegistry::with_auth_dir(paths.data.join("mcp-oauth")).in_folder(workspace);
+    let mut registry = NativeMcpRegistry::with_auth_dir(paths.data.join("mcp-oauth"))
+        .in_folder(workspace)
+        .remembering_in(paths.data.join("mcp-inventory"))
+        .with_local_servers(config.local_mcp.clone().unwrap_or_default().settings());
     if let Some(live) = live {
         // It stops when the live registry does, and announces as it does.
         registry = registry.following(live);
@@ -11648,7 +11650,12 @@ async fn mcp_command(
                     "{}\t{}\t{}\t{}",
                     server.name,
                     server.transport,
-                    server.status,
+                    // A server at rest is there for its next use.
+                    server
+                        .process
+                        .as_deref()
+                        .filter(|process| *process == "idle")
+                        .unwrap_or(&server.status),
                     server.detail.as_deref().unwrap_or("")
                 );
             }
@@ -12661,6 +12668,7 @@ fn mcp_changes(
     let has = |key: &str| raw.get(key).is_some();
     let opencode = jsonconfig::opencode_mcp(raw);
     let mut fields = mcp_settings::wait_changes(raw, before, after);
+    fields.extend(mcp_settings::lifetime_changes(raw, before, after));
     if before.command != after.command || before.args != after.args {
         if raw.get("command").is_some_and(Value::is_array) {
             // `command` names the program and its arguments together.
@@ -12917,6 +12925,17 @@ fn write_mcp_entry(
                 if let Some(apps) = entry.apps {
                     server.insert("apps".into(), toml::Value::Boolean(apps));
                 }
+                for (key, setting) in [("keepAlive", entry.keep_alive), ("lazy", entry.lazy)] {
+                    if let Some(setting) = setting {
+                        server.insert(key.into(), toml::Value::Boolean(setting));
+                    }
+                }
+                if let Some(seconds) = entry.idle_timeout_secs {
+                    server.insert(
+                        "idleTimeoutSecs".into(),
+                        toml::Value::Integer(i64::try_from(seconds).unwrap_or(i64::MAX)),
+                    );
+                }
                 server.insert("enabled".into(), toml::Value::Boolean(entry.enabled));
                 mcp.insert(name.to_owned(), toml::Value::Table(server));
             }
@@ -12928,6 +12947,55 @@ fn write_mcp_entry(
         }
         if mcp.is_empty() {
             table.remove("mcp");
+        }
+        Ok(toml::to_string_pretty(&root)?)
+    })
+}
+
+/// Set `fields` of a configuration section (`None` removes a key) and leave
+/// its others as they are.
+fn write_section_fields(
+    path: &Path,
+    scope: &jsonconfig::SaveScope,
+    section: &str,
+    fields: Vec<(&str, Option<serde_json::Value>)>,
+) -> Result<()> {
+    if path.extension().is_some_and(|value| value != "toml") {
+        let written = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| {
+                jsonc_parser::parse_to_serde_value::<serde_json::Value>(
+                    &text,
+                    &jsonc_parser::ParseOptions::default(),
+                )
+                .ok()
+            })
+            .unwrap_or_default();
+        let fields = fields
+            .into_iter()
+            .filter(|(key, value)| value.is_some() || written[section].get(*key).is_some())
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect::<Vec<_>>();
+        if fields.is_empty() {
+            return Ok(());
+        }
+        return jsonconfig::write_entries(path, scope, section, fields);
+    }
+    jsonconfig::replace_config_file(path, jsonconfig::ConfigMode::Kept, scope, |text| {
+        let mut root: toml::Table = text.map(toml::from_str).transpose()?.unwrap_or_default();
+        let table = root
+            .entry(section)
+            .or_insert_with(|| toml::Value::Table(toml::Table::new()))
+            .as_table_mut()
+            .with_context(|| format!("[{section}] must be a table"))?;
+        for (key, value) in fields {
+            match value {
+                Some(value) => table.insert(key.to_owned(), toml::Value::try_from(value)?),
+                None => table.remove(key),
+            };
+        }
+        if table.is_empty() {
+            root.remove(section);
         }
         Ok(toml::to_string_pretty(&root)?)
     })
@@ -13179,6 +13247,9 @@ struct FileConfig {
     project_providers: std::collections::BTreeSet<String>,
     #[serde(deserialize_with = "jsonconfig::toml_mcp_entries")]
     mcp: BTreeMap<String, McpConfigureRequest>,
+    /// How local MCP servers run that do not say so themselves.
+    #[serde(alias = "localMcp")]
+    local_mcp: Option<LocalMcpSection>,
     /// The servers of `mcp` the system folder defines and no layer above it.
     #[serde(skip)]
     base_mcp: std::collections::BTreeSet<String>,
@@ -13196,6 +13267,37 @@ struct FileConfig {
     /// (`JsonLayers::auto_review`).
     #[serde(alias = "autoReview")]
     auto_review: Option<AutoReviewSection>,
+}
+
+/// `local_mcp` / `[local_mcp]`: whether local (stdio) MCP servers are kept
+/// running, and how many seconds one that is not may go unused before it is
+/// stopped (`0` never stops it).
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+struct LocalMcpSection {
+    #[serde(alias = "keepAlive")]
+    keep_alive: Option<bool>,
+    #[serde(alias = "idleTimeoutSecs")]
+    idle_timeout_secs: Option<u64>,
+}
+impl LocalMcpSection {
+    /// These settings over `below`, those of the layers under them.
+    fn over(self, below: Option<Self>) -> Self {
+        let below = below.unwrap_or_default();
+        Self {
+            keep_alive: self.keep_alive.or(below.keep_alive),
+            idle_timeout_secs: self.idle_timeout_secs.or(below.idle_timeout_secs),
+        }
+    }
+    fn settings(&self) -> haarness_mcp::LocalServers {
+        let usual = haarness_mcp::LocalServers::default();
+        haarness_mcp::LocalServers {
+            keep_alive: self.keep_alive.unwrap_or(usual.keep_alive),
+            idle_timeout: self
+                .idle_timeout_secs
+                .map_or(usual.idle_timeout, std::time::Duration::from_secs),
+        }
+    }
 }
 
 /// `auto_review` / `[auto_review]` of one configuration file.
@@ -13955,6 +14057,9 @@ fn merge_file_config(config: &mut FileConfig, project_config: FileConfig) {
         .extend(project_config.tool_availability);
     if project_config.lazy_tools.is_some() {
         config.lazy_tools = project_config.lazy_tools;
+    }
+    if let Some(local) = project_config.local_mcp {
+        config.local_mcp = Some(local.over(config.local_mcp.take()));
     }
     if let Some(lsp) = project_config.lsp {
         config.lsp = Some(lsp.over(config.lsp.take()));
@@ -18166,6 +18271,9 @@ mod tests {
             enabled: false,
             apps: None,
             owner: None,
+            keep_alive: None,
+            lazy: None,
+            idle_timeout_secs: None,
         };
         write_mcp_entry(
             &path,
@@ -18232,6 +18340,9 @@ mod tests {
             enabled: true,
             apps: None,
             owner: None,
+            keep_alive: None,
+            lazy: None,
+            idle_timeout_secs: None,
         };
         let writers: Vec<_> = (0..8)
             .map(|writer| {
@@ -18299,6 +18410,9 @@ mod tests {
             enabled: true,
             apps: None,
             owner: None,
+            keep_alive: None,
+            lazy: None,
+            idle_timeout_secs: None,
         };
         let shown = mcp_config_for_display(&remote, false).unwrap();
         assert_eq!(

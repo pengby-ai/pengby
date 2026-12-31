@@ -606,6 +606,25 @@ Pengby tells every MCP server it connects to that it renders [MCP App](https://m
 
 The commercial extension boundary is provider-neutral. Remote MCP authorization uses only public OAuth metadata discovery, authorization code + PKCE, optional dynamic client registration, and owner-only local credential storage. Pengby contains no company-internal identity broker, authentication transport, hostname, marketplace, or service dependency. When the browser comes back from the provider, its page says the authorization was received, or, when the provider refused it (`error=access_denied`) or sent no code, that the sign-in did not finish, with the provider's own description as plain text; it names no particular app, and the one that started the sign-in (`pengby mcp auth`, Desktop, the TUI) reports how the rest of it went.
 
+### Local MCP servers rest while unused
+
+A local (stdio) server is a process on your computer, and most sit unused for most of the day. Pengby starts each one when it loads, lists its tools, resources and prompts, and stops it again once it has gone unused for 5 minutes. The next tool call, resource read or prompt request starts it, and waits for that as a first start does (`startupTimeoutMs`); the call itself then has its whole `executionTimeoutMs`. A server is never stopped while a call, a read, a prompt request or a question to you is open. Its tools stay offered while it rests, and `/v1/mcp` keeps saying `connected`, with `process` as `idle` or `running`; the TUI's sidebar marks a resting one `◌`.
+
+What a server keeps in memory between calls (an open page, a sign-in of its own, a selected project) is gone once it was stopped. Keep such a server running:
+
+```toml
+[local_mcp]                   # "local_mcp" in pengby.json
+keep_alive = false            # true keeps every local server running
+idle_timeout_secs = 300       # 0 never stops one that has started
+
+[mcp.browser-session]
+command = "my-stateful-server"
+keepAlive = true              # this one alone; lazy = false says the same
+# idleTimeoutSecs = 1800      # or a longer rest time of its own
+```
+
+A server's own setting goes before `[local_mcp]`. `pengby mcp add NAME --command … --keep-alive` and `--idle-timeout-secs N` write them, and so do Desktop and the `mcp_manage` tool. Remote servers are not affected.
+
 ### MCP servers that ask you
 
 A server's tool can stop to ask you for something: values to fill in, or a page to visit in your browser. Pengby shows it in the chat whose call the server is running, above the message box, headed by the server's name (`github needs your input`). Nothing is sent until you choose:
@@ -911,6 +930,7 @@ transport = "stdio"
 command = "my-mcp-server"
 args = ["--root", "."]
 startupTimeoutMs = 300000     # optional; a local server has 2 minutes to start, a remote one 30 s
+keepAlive = true              # optional; a local server is otherwise stopped while unused
 executionTimeoutMs = 600000   # optional; one tool call may run 2 minutes
 enabled = true
 

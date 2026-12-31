@@ -289,7 +289,10 @@ pub fn sidebar_lines(app: &App, width: usize, height: usize) -> TaggedLines {
                 out.push(line(
                     format!(
                         "  {} {}",
-                        if server.status == "connected" {
+                        // A local server at rest is there, but not running.
+                        if server.process.as_deref() == Some("idle") {
+                            "◌"
+                        } else if server.status == "connected" {
                             "●"
                         } else {
                             "○"

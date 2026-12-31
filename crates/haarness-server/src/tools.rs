@@ -1259,7 +1259,7 @@ impl Tool for ManagementTool {
             ),
             ManagementKind::Mcp => (
                 "mcp_manage",
-                "Manage local and global MCP server configurations. Use this only when the user intends to add, edit, remove, inspect, list, authenticate, log out, enable, or disable MCP configuration; do not call it merely because MCP is discussed. Direct configuration changes update the live registry, so connected additions are available on the next model step. Plugin-owned MCP definitions are read-only here and must be changed through their containing plugin. Use marketplace_manage to browse and install catalog MCP servers.",
+                "Manage local and global MCP server configurations. Use this only when the user intends to add, edit, remove, inspect, list, authenticate, log out, enable, or disable MCP configuration, or to read or change when local servers run (settings); do not call it merely because MCP is discussed. Direct configuration changes update the live registry, so connected additions are available on the next model step. Plugin-owned MCP definitions are read-only here and must be changed through their containing plugin. Use marketplace_manage to browse and install catalog MCP servers.",
                 json!({
                     "name": {"type":"string","description":"MCP server name."},
                     "scope": scope,
@@ -1277,10 +1277,13 @@ impl Tool for ManagementTool {
                     "executionTimeoutMs": {"type":"integer","minimum":0,"description":"Milliseconds one tool call may run before it is cancelled; 0 means the default of 120000."},
                     "enabled": {"type":"boolean","description":"Initial enabled state for add. Defaults to true."},
                     "apps": {"type":"boolean","description":"Interactive apps (MCP App pages) from this server, for add or edit. Defaults to true. false makes it a plain MCP server: it is not told pages render, its results carry no page and its pages are not served."},
+                    "keepAlive": {"type":"boolean","description":"For add or edit: whether a local server starts with Pengby and stays running. When it is false, the server starts on first use and stops once unused. With settings: the same for every local server that does not say."},
+                    "idleTimeoutSecs": {"type":"integer","minimum":0,"description":"Seconds a local server may go unused before it stops, for add, edit or settings; 0 never stops it. Defaults to 300."},
                     "callbackPort": {"type":"integer","minimum":0,"maximum":65535,"description":"Loopback OAuth callback port for auth; 0 selects an ephemeral port."}
                 }),
                 vec![
                     "add", "edit", "remove", "get", "list", "auth", "logout", "enable", "disable",
+                    "settings",
                 ],
             ),
             ManagementKind::Agent => (
@@ -8482,6 +8485,7 @@ mod tests {
                 "mcp_manage",
                 vec![
                     "add", "edit", "remove", "get", "list", "auth", "logout", "enable", "disable",
+                    "settings",
                 ],
             ),
             (

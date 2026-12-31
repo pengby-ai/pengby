@@ -13,12 +13,17 @@ mod process;
 mod process_tests;
 #[cfg(test)]
 mod reliability_tests;
+mod rest;
+#[cfg(all(test, unix))]
+mod rest_tests;
 mod secrets;
 mod session;
 use credentials::FileCredentialStore;
 use elicitation::{Call, Caller, Calls, InFlight, not_repeated};
 use listings::{Kind, Listings};
 use pace::{Losses, Pause, describe_wait};
+pub use rest::LocalServers;
+use rest::{Activity, Inventories, Inventory, Lifetime, Lists, take_lifetime, without_lifetime};
 use secrets::Secrets;
 use session::{Limits, PacedClient, SessionClient};
 
@@ -193,6 +198,12 @@ pub struct NativeMcpRegistry {
     /// for one again after a restart of Pengby ([`McpOwner::rejoin`]) does
     /// not bring it back.
     turned_off: Arc<RwLock<std::collections::HashSet<String>>>,
+    /// How local servers run whose own settings do not say (see
+    /// [`Self::with_local_servers`]).
+    local: Arc<RwLock<LocalServers>>,
+    /// Where the inventories of local servers are kept, if they are (see
+    /// [`Self::remembering_in`]).
+    inventories: Option<PathBuf>,
 }
 /// How often the processes owning servers clients configured are looked
 /// for, to let go of the servers whose owners all ended: one killed (an
@@ -289,6 +300,20 @@ struct Entry {
     /// Set for a server a client configured (an editor's session, an SDK),
     /// which the configuration files do not hold: a reload keeps it.
     added: Option<Added>,
+    /// How its process runs; `None` for a remote server.
+    lifetime: Option<Lifetime>,
+    /// Its process does not run because nothing uses it (see [`rest`]);
+    /// it starts again once something is asked of it. Such a server reads `connected`: it is
+    /// there for whoever wants it. Kept through a start that fails, so the
+    /// request after that tries again.
+    resting: bool,
+    /// What it listed before it rested.
+    lists: Lists,
+    /// What uses its connection.
+    activity: Arc<Activity>,
+    /// The calls its connection has in flight, also those nobody waits for
+    /// any more.
+    calls: Option<Arc<Calls>>,
 }
 /// What a local server could not start without. Once it is there (the
 /// program was installed, the disk with the folder mounted), the server
@@ -373,6 +398,56 @@ impl Entry {
             && self.config.enabled
             && self.start.is_none()
             && (self.losses.trying() || self.pause.left().is_some())
+    }
+    /// The server as clients see it.
+    fn shown(&self) -> McpServerInfo {
+        let mut info = self.info.clone();
+        info.keep_alive = self.lifetime.map(|lifetime| lifetime.keep_alive);
+        info.process = (self.lifetime.is_some() && info.status == "connected")
+            .then(|| if self.resting { "idle" } else { "running" }.to_owned());
+        info
+    }
+    /// Whether asking something of it starts its process first.
+    fn wakes(&self) -> bool {
+        self.resting
+            && self.config.enabled
+            && matches!(self.info.status.as_str(), "connected" | "failed")
+    }
+    /// Whether it went unused for as long as it may, with nothing in flight.
+    fn may_rest(&self) -> bool {
+        self.lifetime
+            .is_some_and(|lifetime| lifetime.over(&self.activity))
+            && self.calls.as_ref().is_none_or(|calls| !calls.running())
+    }
+    /// Let go of the connection, which stops the process, and keep all the
+    /// server offers.
+    fn rest(&mut self, lists: Lists) {
+        self.generation = uuid::Uuid::now_v7();
+        self.worker = None;
+        self.calls = None;
+        self.oversized = None;
+        self.lists = lists;
+        self.resting = true;
+    }
+    /// What it offers, to be kept on disk.
+    fn inventory(&self) -> Inventory {
+        let tools = self
+            .remembered
+            .iter()
+            .filter_map(|tool| {
+                Some(ToolDefinition {
+                    name: self.names.get(&tool.name)?.clone(),
+                    ..tool.clone()
+                })
+            })
+            .collect();
+        Inventory::new(
+            tools,
+            self.info.detail.clone(),
+            self.info.app_tools,
+            self.resources,
+            self.lists.clone(),
+        )
     }
     fn forget_catalog(&mut self) {
         self.tools.clear();
@@ -1030,12 +1105,7 @@ impl McpRegistry for NativeMcpRegistry {
         self.revoke_stale();
         self.let_go_of_ended(false).await;
         self.start_found(None, false);
-        Ok(self
-            .servers
-            .read()
-            .values()
-            .map(|entry| entry.info.clone())
-            .collect())
+        Ok(self.servers.read().values().map(Entry::shown).collect())
     }
     async fn configure(
         &self,
@@ -1066,8 +1136,9 @@ impl McpRegistry for NativeMcpRegistry {
     async fn reconnect(&self, name: &str) -> CoreResult<McpServerInfo> {
         // Asked for by a person, or by a call whose headers ran out: it goes
         // now, whatever the server asked for before.
-        if let Some(entry) = self.servers.read().get(name) {
+        if let Some(entry) = self.servers.write().get_mut(name) {
             entry.pause.end();
+            entry.resting = false;
         }
         let ended = self.launch_with(name, None, false, false, Some(RECONNECT_JOINS_FOR))?;
         self.finished(name, ended).await
@@ -1106,6 +1177,9 @@ impl McpRegistry for NativeMcpRegistry {
         entry.missing = None;
         entry.losses = Losses::default();
         entry.listings = Arc::default();
+        entry.resting = false;
+        entry.lists = Lists::default();
+        entry.calls = None;
         entry.info.status = if entry.config.enabled {
             "disconnected"
         } else {
@@ -1113,7 +1187,7 @@ impl McpRegistry for NativeMcpRegistry {
         }
         .into();
         entry.info.detail = None;
-        Ok(entry.info.clone())
+        Ok(entry.shown())
     }
     async fn tools(&self, name: &str) -> CoreResult<Vec<ToolDefinition>> {
         self.started(name).await;
@@ -1189,9 +1263,10 @@ impl McpRegistry for NativeMcpRegistry {
                 "Interactive apps are turned off for MCP server \"{name}\""
             )));
         }
+        self.woken(name).await?;
         self.bounded(
             name,
-            self.worker_request(name, |reply| WorkerCommand::ReadResource {
+            self.worker_request(name, true, |reply| WorkerCommand::ReadResource {
                 uri: uri.to_owned(),
                 reply,
             }),
@@ -1202,9 +1277,10 @@ impl McpRegistry for NativeMcpRegistry {
         self.listed(name, Kind::Prompts).await
     }
     async fn get_prompt(&self, name: &str, prompt: &str, arguments: Value) -> CoreResult<Value> {
+        self.woken(name).await?;
         self.bounded(
             name,
-            self.worker_request(name, |reply| WorkerCommand::GetPrompt {
+            self.worker_request(name, true, |reply| WorkerCommand::GetPrompt {
                 prompt: prompt.to_owned(),
                 arguments,
                 reply,
@@ -1216,10 +1292,21 @@ impl McpRegistry for NativeMcpRegistry {
 impl NativeMcpRegistry {
     /// What `name` lists as `kind`: what it listed a moment ago (see
     /// [`Listings`]), or its answer now. Several who ask at once share one
-    /// request.
+    /// request. A server that rests is not started for a list it gave
+    /// before; it is asked again once it runs.
     async fn listed(&self, name: &str, kind: Kind) -> CoreResult<Vec<Value>> {
+        let known = self
+            .servers
+            .read()
+            .get(name)
+            .filter(|entry| entry.wakes())
+            .and_then(|entry| entry.lists.get(kind).cloned());
+        if let Some(known) = known {
+            return Ok(known);
+        }
+        self.woken(name).await?;
         let ask = || {
-            self.worker_request(name, move |reply| match kind {
+            self.worker_request(name, false, move |reply| match kind {
                 Kind::Resources => WorkerCommand::Resources { reply },
                 Kind::ResourceTemplates => WorkerCommand::ResourceTemplates { reply },
                 Kind::Prompts => WorkerCommand::Prompts { reply },
@@ -1368,7 +1455,10 @@ impl NativeMcpRegistry {
             apps: config.apps.filter(|on| !on),
             app_tools: None,
             turned_off: None,
+            process: None,
+            keep_alive: None,
         };
+        let lifetime = self.local.read().lifetime(&config);
         let mut servers = self.servers.write();
         if added {
             let mut turned_off = self.turned_off.write();
@@ -1404,7 +1494,7 @@ impl NativeMcpRegistry {
                     .expect("an owned entry");
                 owners.remove(owner);
                 if !owners.is_empty() {
-                    return Ok((live.info.clone(), false));
+                    return Ok((live.shown(), false));
                 }
                 live.stop_start();
                 servers.remove(name);
@@ -1421,7 +1511,9 @@ impl NativeMcpRegistry {
                     .and_then(|added| added.owners.as_mut())
                     .expect("an owned entry")
                     .insert(owner.clone(), *here);
-                return Ok((live.info.clone(), false));
+                take_lifetime(&mut live.config, &config);
+                live.lifetime = lifetime;
+                return Ok((live.shown(), false));
             }
         }
         // Configured again, it still stands in for what it first did.
@@ -1479,9 +1571,14 @@ impl NativeMcpRegistry {
                 resources: false,
                 start: None,
                 added,
+                lifetime,
+                resting: false,
+                lists: Lists::default(),
+                activity: Arc::default(),
+                calls: None,
             },
         );
-        Ok((info, true))
+        Ok((servers.get(name).map_or(info, Entry::shown), true))
     }
     /// Let go of the servers whose owners have all ended (see
     /// [`Added::owners`]). `thorough` also reads each owner's start time (a
@@ -1531,7 +1628,7 @@ impl NativeMcpRegistry {
         &self,
         name: &str,
         expected: Option<uuid::Uuid>,
-        mut first: bool,
+        first: bool,
         queued: bool,
         restart_after: Option<Duration>,
     ) -> CoreResult<StartEnd> {
@@ -1543,6 +1640,18 @@ impl NativeMcpRegistry {
         let entry = servers
             .get_mut(name)
             .ok_or_else(|| CoreError::NotFound(format!("MCP server {name}")))?;
+        self.begin(name, entry, expected, first, queued, restart_after)
+    }
+    /// [`Self::launch_with`] for `entry`, with the registry's lock held.
+    fn begin(
+        &self,
+        name: &str,
+        entry: &mut Entry,
+        expected: Option<uuid::Uuid>,
+        mut first: bool,
+        queued: bool,
+        restart_after: Option<Duration>,
+    ) -> CoreResult<StartEnd> {
         if expected
             .is_some_and(|expected| entry.generation != expected || entry.info.status != "failed")
         {
@@ -1569,6 +1678,7 @@ impl NativeMcpRegistry {
         entry.oversized = None;
         entry.missing = None;
         entry.listings = Arc::default();
+        entry.calls = None;
         entry.tools.clear();
         // Where the start reports: a hot reload that moves the entry into
         // the live registry retargets it (see `replace_from`).
@@ -1598,11 +1708,69 @@ impl NativeMcpRegistry {
             pause: entry.pause.clone(),
             stop,
             queued,
+            local: self.local.clone(),
+            inventories: self.inventories.clone(),
             done,
         };
-        drop(servers);
         tokio::spawn(start.run());
         Ok(ended)
+    }
+    /// Start `name` if it rests, and wait until it runs. A start on its way
+    /// is waited for as [`Self::started`] does, and one that fails is the
+    /// request's answer: the server's own reason, not that it is not there.
+    async fn woken(&self, name: &str) -> CoreResult<()> {
+        self.started(name).await;
+        let ended = {
+            let mut servers = self.servers.write();
+            let Some(entry) = servers.get_mut(name).filter(|entry| entry.wakes()) else {
+                return Ok(());
+            };
+            if self.closed.is_cancelled() {
+                return Err(stopping());
+            }
+            tracing::debug!(server = %name, "starting an MCP server that rested, for a request");
+            self.begin(name, entry, None, false, false, None)?
+        };
+        tokio::select! {
+            biased;
+            end = ended => match end {
+                Some(Err(error)) => Err(error),
+                // Stopped for another start, or for good: the request says
+                // which when it finds the server.
+                Some(Ok(_)) | None => {
+                    self.started(name).await;
+                    Ok(())
+                }
+            },
+            () = self.closed.cancelled() => Err(stopping()),
+        }
+    }
+    /// Take `name`, just registered, as a server that rests when its
+    /// inventory is known: it starts once something uses it.
+    fn rest_from_inventory(&self, name: &str) -> Option<McpServerInfo> {
+        let inventories = self.kept_inventories()?;
+        let mut servers = self.servers.write();
+        let entry = servers.get_mut(name)?;
+        if entry.lifetime?.keep_alive {
+            return None;
+        }
+        let identity = schema_identity(name, &entry.config, self.auth_dir.as_deref())?;
+        let inventory = inventories.load(&identity)?;
+        entry.set_catalog(name, inventory.tools);
+        entry.identity = Some(identity);
+        entry.resources = inventory.resources;
+        entry.info.app_tools = inventory.app_tools;
+        entry.info.status = "connected".into();
+        entry.info.detail = inventory.detail;
+        entry.home = Some(Arc::new(RwLock::new(Arc::downgrade(&self.servers))));
+        entry.rest(inventory.lists);
+        Some(entry.shown())
+    }
+    fn kept_inventories(&self) -> Option<Inventories> {
+        Some(Inventories::new(
+            self.inventories.clone()?,
+            self.folder.clone(),
+        ))
     }
     /// What `ended` came to. A request that gives up on it leaves the start
     /// running; the wait ends when Pengby stops.
@@ -1686,12 +1854,12 @@ impl NativeMcpRegistry {
         if !enabled {
             return Ok((info, None));
         }
+        // One that failed with these settings is really tried again.
+        if first && let Some(info) = self.rest_from_inventory(name) {
+            return Ok((info, None));
+        }
         let ended = self.launch(name, None, first, true)?;
-        let info = self
-            .servers
-            .read()
-            .get(name)
-            .map_or(info, |entry| entry.info.clone());
+        let info = self.servers.read().get(name).map_or(info, Entry::shown);
         Ok((info, Some(ended)))
     }
 
@@ -1737,6 +1905,22 @@ impl NativeMcpRegistry {
         self
     }
 
+    /// How the registry's local servers run when their own settings do not
+    /// say.
+    #[must_use]
+    pub fn with_local_servers(self, local: LocalServers) -> Self {
+        *self.local.write() = local;
+        self
+    }
+
+    /// Keep what each local server offers in `folder`, so the next start of
+    /// Pengby knows it without starting the server.
+    #[must_use]
+    pub fn remembering_in(mut self, folder: impl Into<PathBuf>) -> Self {
+        self.inventories = Some(folder.into());
+        self
+    }
+
     /// Record where `name`'s configuration comes from, for clients to show
     /// (`system` for the system configuration folder).
     pub fn set_scope(&self, name: &str, scope: Option<String>) {
@@ -1764,6 +1948,8 @@ impl NativeMcpRegistry {
         // once its home points here (see `with_home`).
         let staged = candidate.servers.write();
         let mut servers = self.servers.write();
+        let local = *candidate.local.read();
+        *self.local.write() = local;
         let kept: BTreeMap<String, Entry> = servers
             .iter()
             .filter(|(name, live)| {
@@ -1783,6 +1969,7 @@ impl NativeMcpRegistry {
                 kept.info.scope = staged
                     .get(name)
                     .and_then(|configured| configured.info.scope.clone());
+                kept.lifetime = local.lifetime(&kept.config);
                 (name.clone(), kept)
             })
             .collect();
@@ -1801,13 +1988,18 @@ impl NativeMcpRegistry {
                 // The connection the candidate reused may have moved on since
                 // (a recovery, a catalog change, a disconnect). This registry's
                 // entry and its watcher stay authoritative for it; where its
-                // configuration comes from is the candidate's.
-                let scope = entry.info.scope.take();
-                *entry = live.clone();
-                entry.info.scope = scope;
+                // configuration comes from, and how long its process runs, is
+                // the candidate's.
+                let staged = std::mem::replace(entry, live.clone());
+                entry.info.scope = staged.info.scope;
+                take_lifetime(&mut entry.config, &staged.config);
+                entry.lifetime = staged.lifetime;
                 // The configuration's now, should a client have configured
                 // it with these very settings.
                 entry.added = None;
+                continue;
+            }
+            if entry.resting {
                 continue;
             }
             if entry.info.status == "connected" {
@@ -1832,16 +2024,19 @@ impl NativeMcpRegistry {
         }
         // A server the candidate shared while it was starting, whose start
         // stopped since (a Disconnect would have left it disconnected here),
-        // starts again rather than staying connecting.
+        // starts again rather than staying connecting. One that rested and
+        // is to be kept running from now on starts too.
         let stalled: Vec<String> = entries
             .iter()
             .filter(|(_, entry)| {
-                entry.config.enabled
-                    && entry.info.status == "connecting"
+                let stopped = entry.info.status == "connecting"
                     && !entry
                         .start
                         .as_ref()
-                        .is_some_and(|running| running.running())
+                        .is_some_and(|running| running.running());
+                let kept =
+                    entry.wakes() && entry.lifetime.is_some_and(|lifetime| lifetime.keep_alive);
+                entry.config.enabled && (stopped || kept)
             })
             .map(|(name, _)| name.clone())
             .collect();
@@ -1920,16 +2115,18 @@ impl NativeMcpRegistry {
                     .start
                     .as_ref()
                     .is_some_and(|running| running.running());
+            let resting = entry.resting && entry.info.status == "connected";
             config.enabled
-                && (connected || stopped || connecting)
+                && (connected || resting || stopped || connecting)
                 && credential_valid(entry.credential.as_ref())
         });
         let Some(mut entry) = reusable else {
             return self.prepare_start(name, config, first, after);
         };
+        entry.lifetime = self.local.read().lifetime(&config);
         entry.config = config;
         entry.adopted = true;
-        let info = entry.info.clone();
+        let info = entry.shown();
         self.servers.write().insert(name.into(), entry);
         Ok((info, None))
     }
@@ -2056,8 +2253,9 @@ impl NativeMcpRegistry {
                 .unwrap_or(tool)
                 .to_owned()
         });
-        // A server still starting has its own limit for that.
-        self.started(name).await;
+        // A server still starting, or started for this call, has its own
+        // limit for that.
+        self.woken(name).await?;
         let limit = self
             .servers
             .read()
@@ -2069,7 +2267,7 @@ impl NativeMcpRegistry {
         // no longer answers at all, so a turn goes on whatever became of it.
         tokio::select! {
             biased;
-            result = self.worker_request(name, |reply| WorkerCommand::Call {
+            result = self.worker_request(name, true, |reply| WorkerCommand::Call {
                 tool: raw,
                 arguments,
                 call: Arc::clone(call),
@@ -2081,22 +2279,32 @@ impl NativeMcpRegistry {
         }
     }
 
+    /// The answer of `name` to `command`, starting it if it rests. `counts`
+    /// when this is a use that puts the server's rest off (see
+    /// [`Activity::begin`]).
     async fn worker_request<T: Send + 'static>(
         &self,
         name: &str,
+        counts: bool,
         command: impl FnOnce(oneshot::Sender<CoreResult<T>>) -> WorkerCommand,
     ) -> CoreResult<T> {
-        self.started(name).await;
+        self.woken(name).await?;
         self.revoke_stale();
         // The read guard ends with this statement: `stopped` reads the lock
         // again, and a second read while a writer waits would never return.
-        let (worker, signed_out_now) = self
+        let (connection, signed_out_now) = self
             .servers
             .read()
             .get(name)
-            .map(|entry| (entry.worker.clone(), entry.info.status == "needs_auth"))
+            .map(|entry| {
+                let connection = entry
+                    .worker
+                    .clone()
+                    .map(|worker| (worker, entry.activity.begin(counts)));
+                (connection, entry.info.status == "needs_auth")
+            })
             .unwrap_or_default();
-        let Some(worker) = worker else {
+        let Some((worker, _using)) = connection else {
             // A server waiting for a sign-in says so, to a script or a later
             // call too, so the model tells the person what to do.
             if signed_out_now {
@@ -2165,6 +2373,8 @@ impl NativeMcpRegistry {
         let folder = self.folder.clone();
         let closed = self.closed.clone();
         let announce = self.announce.clone();
+        let local = self.local.clone();
+        let inventories = self.inventories.clone();
         let name = name.to_owned();
         tokio::spawn(async move {
             loop {
@@ -2172,7 +2382,7 @@ impl NativeMcpRegistry {
                 let Some(servers) = weak.upgrade() else {
                     return;
                 };
-                {
+                let unused = {
                     let mut entries = servers.write();
                     let Some(entry) = entries.get_mut(&name) else {
                         return;
@@ -2184,44 +2394,96 @@ impl NativeMcpRegistry {
                     if entry.generation != generation || entry.info.status != "connected" {
                         return;
                     }
-                    if entry
-                        .worker
-                        .as_ref()
-                        .is_some_and(|worker| !worker.is_closed())
+                    if let Some(worker) = entry.worker.as_ref().filter(|worker| !worker.is_closed())
                     {
-                        continue;
+                        if !entry.may_rest() {
+                            continue;
+                        }
+                        Some(worker.clone())
+                    } else {
+                        // A server stopped for a message over the limit stays
+                        // stopped: restarting it would only stop it again.
+                        if entry
+                            .oversized
+                            .as_ref()
+                            .is_some_and(|passed| passed.load(Ordering::Acquire))
+                        {
+                            let oversized = entry.oversized.clone();
+                            stop_oversized(&name, entry, oversized);
+                            return;
+                        }
+                        entry.worker = None;
+                        entry.tools.clear();
+                        entry.info.status = "failed".into();
+                        entry.info.detail = Some("Transport closed; reconnecting".into());
+                        None
                     }
-                    // A server stopped for a message over the limit stays
-                    // stopped: restarting it would only stop it again.
-                    if entry
-                        .oversized
-                        .as_ref()
-                        .is_some_and(|passed| passed.load(Ordering::Acquire))
-                    {
-                        let oversized = entry.oversized.clone();
-                        stop_oversized(&name, entry, oversized);
-                        return;
-                    }
-                    entry.worker = None;
-                    entry.tools.clear();
-                    entry.info.status = "failed".into();
-                    entry.info.detail = Some("Transport closed; reconnecting".into());
-                }
-                // Restore the connection for subsequent calls, never replay a
-                // call whose side effects may already have reached the server.
-                Self {
+                };
+                let registry = Self {
                     servers,
-                    auth_dir,
-                    folder,
-                    closed,
-                    announce,
+                    auth_dir: auth_dir.clone(),
+                    folder: folder.clone(),
+                    closed: closed.clone(),
+                    announce: announce.clone(),
                     sweeping: Arc::default(),
                     turned_off: Arc::default(),
+                    local: local.clone(),
+                    inventories: inventories.clone(),
+                };
+                match unused {
+                    Some(worker) => {
+                        if registry.put_to_rest(&name, generation, worker).await {
+                            return;
+                        }
+                    }
+                    // Restore the connection for subsequent calls, never replay
+                    // a call whose side effects may already have reached the
+                    // server.
+                    None => {
+                        registry.recover(&name, generation);
+                        return;
+                    }
                 }
-                .recover(&name, generation);
-                return;
             }
         });
+    }
+
+    /// Stop the process of `name`, which nothing used for a while, keeping
+    /// what it offers. Asked first for what it did not list yet, so nobody
+    /// has to start it for a list; a request that comes meanwhile keeps it
+    /// running. Whether it rests now, or is another connection's by now.
+    async fn put_to_rest(
+        &self,
+        name: &str,
+        generation: uuid::Uuid,
+        worker: mpsc::Sender<WorkerCommand>,
+    ) -> bool {
+        let lists = Lists::ask(&worker).await;
+        drop(worker);
+        let kept = {
+            let mut entries = self.servers.write();
+            let Some(entry) = entries
+                .get_mut(name)
+                .filter(|entry| entry.generation == generation && entry.info.status == "connected")
+            else {
+                return true;
+            };
+            if !entry.may_rest() {
+                return false;
+            }
+            entry.rest(lists);
+            entry.identity.map(|identity| (identity, entry.inventory()))
+        };
+        tracing::info!(server = %name, "stopped an unused MCP server; it starts again when something asks for it");
+        if let (Some(inventories), Some((identity, inventory))) = (self.kept_inventories(), kept) {
+            let _ =
+                tokio::task::spawn_blocking(move || inventories.save(&identity, &inventory)).await;
+        }
+        let announce = self.announce.read().clone();
+        if let Some(announce) = announce {
+            announce(name);
+        }
+        true
     }
 
     /// Get back the connection of `name`, which failed as `generation`: a
@@ -2334,6 +2596,9 @@ struct McpStart {
     stop: CancellationToken,
     /// Waits for a slot among [`START_CONCURRENCY`] first.
     queued: bool,
+    /// The registry's own, for the one that watches the server once it runs.
+    local: Arc<RwLock<LocalServers>>,
+    inventories: Option<PathBuf>,
     /// Where what the start came to goes. Dropped without it (a start
     /// stopped or overtaken), it tells whoever waits that it came to nothing.
     done: oneshot::Sender<CoreResult<McpServerInfo>>,
@@ -2359,6 +2624,8 @@ impl McpStart {
             pause,
             stop,
             queued,
+            local,
+            inventories,
             done,
         } = self;
         let name = name.as_str();
@@ -2496,6 +2763,7 @@ impl McpStart {
                 })
             }
         };
+        let mut learned = None;
         let settled = with_home(&home, |servers, entries| {
             let Some(entry) = entries.get_mut(name) else {
                 return (Err(CoreError::NotFound(format!("MCP server {name}"))), None);
@@ -2519,7 +2787,7 @@ impl McpStart {
                     entry.auth_challenge = challenge;
                     entry.info.status = "needs_auth".into();
                     entry.info.detail = Some(authorization_required(name));
-                    return (Ok(entry.info.clone()), None);
+                    return (Ok(entry.shown()), None);
                 }
                 Err(ActivationError::Core(_))
                     if oversized
@@ -2577,11 +2845,23 @@ impl McpStart {
             entry.info.app_tools = handler.app_tools();
             entry.info.status = "connected".into();
             entry.info.detail = Some(handler.discovered(count));
-            (Ok(entry.info.clone()), Some(servers.clone()))
+            entry.resting = false;
+            entry.lists = Lists::default();
+            entry.calls = Some(handler.calls.clone());
+            entry.activity.touch();
+            learned = entry
+                .lifetime
+                .and(entry.identity)
+                .map(|identity| (identity, entry.inventory()));
+            (Ok(entry.shown()), Some(servers.clone()))
         });
         let Some((result, connected)) = settled else {
             return;
         };
+        if let (Some(kept), Some((identity, inventory))) = (&inventories, learned) {
+            let kept = Inventories::new(kept.clone(), folder.clone());
+            let _ = tokio::task::spawn_blocking(move || kept.save(&identity, &inventory)).await;
+        }
         let state = result
             .as_ref()
             .map_or("failed", |info| info.status.as_str())
@@ -2610,6 +2890,8 @@ impl McpStart {
                 announce: announce.clone(),
                 sweeping: Arc::default(),
                 turned_off: Arc::default(),
+                local,
+                inventories,
             };
             if state == "connected" {
                 registry.watch(name, generation);
@@ -2773,6 +3055,8 @@ fn effective_config(config: &McpConfigureRequest) -> McpConfigureRequest {
     {
         *value = expand_env_reference(value);
     }
+    // When a server runs is no part of what it is.
+    without_lifetime(&mut effective);
     effective
 }
 fn same_effective_config(left: &McpConfigureRequest, right: &McpConfigureRequest) -> bool {
@@ -5441,6 +5725,9 @@ mod tests {
                     enabled: true,
                     apps: None,
                     owner: None,
+                    keep_alive: None,
+                    lazy: None,
+                    idle_timeout_secs: None,
                 },
             )
             .await
@@ -5484,6 +5771,9 @@ mod tests {
                     enabled: true,
                     apps: None,
                     owner: None,
+                    keep_alive: None,
+                    lazy: None,
+                    idle_timeout_secs: None,
                 },
             )
             .await
@@ -5559,6 +5849,9 @@ mod tests {
                 enabled: true,
                 apps: None,
                 owner: None,
+                keep_alive: None,
+                lazy: None,
+                idle_timeout_secs: None,
             };
             registry.configure("secure", config).await.unwrap();
             let error = registry
@@ -5747,6 +6040,9 @@ mod tests {
             enabled: true,
             apps: None,
             owner: None,
+            keep_alive: None,
+            lazy: None,
+            idle_timeout_secs: None,
         };
         let info = registry.configure("secure", config.clone()).await.unwrap();
         assert_eq!(info.status, "needs_auth");
@@ -7075,6 +7371,9 @@ mod tests {
                     enabled: false,
                     apps: None,
                     owner: None,
+                    keep_alive: None,
+                    lazy: None,
+                    idle_timeout_secs: None,
                 },
             )
             .unwrap();
@@ -7103,6 +7402,9 @@ mod tests {
             enabled: false,
             apps: None,
             owner: None,
+            keep_alive: None,
+            lazy: None,
+            idle_timeout_secs: None,
         };
         let live = NativeMcpRegistry::default();
         live.prepare("old", config.clone()).unwrap();
@@ -7344,6 +7646,9 @@ mod tests {
             enabled: true,
             apps: None,
             owner: None,
+            keep_alive: None,
+            lazy: None,
+            idle_timeout_secs: None,
         };
         let headers = resolve_headers("weather", &config, &Secrets::default())
             .await

@@ -1230,6 +1230,7 @@ treats a missing one as an older server.
 | `input-queue.v1` | `delivery: "queue"` and the revisioned `/input/queue` routes |
 | `lsp.v1`, `formatter.v1` | `GET /v1/lsp` and `GET /v1/formatter` |
 | `mcp.elicitation.v1` | `/v1/elicitations` and the `elicitation.requested` and `elicitation.resolved` events; the second carries `id`, `threadId` and `action` alone, so no client learns what another filled in |
+| `mcp.idle.v1` | Local MCP servers rest while unused: `process` (`idle` or `running`) and `keepAlive` on `GET /v1/mcp`, and `keepAlive`, `lazy` and `idleTimeoutSecs` on `POST /v1/mcp/{name}` |
 | `mcp-resource-mentions.v1` | `resources` on `/turns`, `/input` and `/commands` (left out for a published chat) |
 | `projects.v1`, `workspaces.v1`, `workspace-cleanup.v1`, `workspace-branch.v1` | The project and worktree routes, the separate stale-registration `/cleanup`, and a worktree's `/branch` with `forceDeleteBranch` |
 | `pinned-chats.v1` | `pinned` on a chat and in `PATCH /v1/threads/{id}`, and `pinned` and `sort` on `GET /v1/threads` |

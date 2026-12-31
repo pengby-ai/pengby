@@ -1,8 +1,9 @@
 use super::{
-    Paths, adopt_system_mcp_entry, asset_layers, loaded_mcp_entry, mcp_config_for_display,
-    mcp_config_target, mcp_entry_target, open_browser, read_mcp_entry, receive_oauth_callback,
-    release_base_mcp_copy, system_mcp_entry, validate_asset_name, validate_mcp_name,
-    validate_qualified_model, write_mcp_changes, write_mcp_entry,
+    Paths, adopt_system_mcp_entry, asset_layers, load_config, loaded_mcp_entry,
+    mcp_config_for_display, mcp_config_target, mcp_entry_target, open_browser, read_mcp_entry,
+    receive_oauth_callback, release_base_mcp_copy, system_mcp_entry, validate_asset_name,
+    validate_mcp_name, validate_qualified_model, write_mcp_changes, write_mcp_entry,
+    write_section_fields,
 };
 use crate::jsonconfig::SaveScope;
 use crate::mcp_settings::blank;
@@ -907,6 +908,8 @@ impl ManagementService {
                             "config":mcp_config_for_display(&entry, false)?,
                             "runtimeStatus":status.map(|item| item.status.as_str()),
                             "runtimeDetail":status.and_then(|item| item.detail.as_deref()),
+                            "process":status.and_then(|item| item.process.as_deref()),
+                            "keepAlive":status.and_then(|item| item.keep_alive),
                             "managed":true,"pluginManaged":false
                         }));
                     }
@@ -932,6 +935,8 @@ impl ManagementService {
                                 "config":mcp_config_for_display(&entry, false)?,
                                 "runtimeStatus":status.map(|item| item.status.as_str()),
                                 "runtimeDetail":status.and_then(|item| item.detail.as_deref()),
+                                "process":status.and_then(|item| item.process.as_deref()),
+                                "keepAlive":status.and_then(|item| item.keep_alive),
                                 "managed":false,"pluginManaged":false,"readOnly":true
                             }));
                         }
@@ -962,6 +967,7 @@ impl ManagementService {
                             let editable = editable(&name);
                             values.push(json!({
                                 "name":name,"runtimeStatus":status.status,"runtimeDetail":status.detail,
+                                "process":status.process,"keepAlive":status.keep_alive,
                                 "managed":editable,"pluginManaged":!editable,"readOnly":!editable
                             }));
                         }
@@ -1052,6 +1058,50 @@ impl ManagementService {
                 Ok(
                     json!({"action":"auth","resource":"mcp","name":name,"authenticated":true,"runtimeStatus":live.status}),
                 )
+            }
+            // How local servers run that do not say so themselves: read, or
+            // changed for the person (never for one project).
+            "settings" => {
+                let configured = load_config(&self.paths, &self.workspace, self.trust_project)?
+                    .local_mcp
+                    .unwrap_or_default();
+                let (mut keep_alive, mut idle) =
+                    (configured.keep_alive, configured.idle_timeout_secs);
+                apply_local_settings(input, &mut keep_alive, &mut idle)?;
+                let target = mcp_config_target(&self.paths, &self.workspace, false);
+                let mut fields = Vec::new();
+                if input.get("keepAlive").is_some() {
+                    fields.push(("keep_alive", keep_alive.map(Value::from)));
+                }
+                if input.get("idleTimeoutSecs").is_some() {
+                    fields.push(("idle_timeout_secs", idle.map(Value::from)));
+                }
+                let changed = !fields.is_empty();
+                if changed {
+                    write_section_fields(
+                        &target,
+                        &SaveScope::of(false, &self.workspace),
+                        "local_mcp",
+                        fields,
+                    )?;
+                }
+                let settings = crate::LocalMcpSection {
+                    keep_alive,
+                    idle_timeout_secs: idle,
+                }
+                .settings();
+                let mut result = json!({
+                    "action": "settings", "resource": "mcp",
+                    "keepAlive": settings.keep_alive,
+                    "idleTimeoutSecs": settings.idle_timeout.as_secs(),
+                    "file": target,
+                });
+                if changed {
+                    result["runtimeStatus"] = json!("reload_queued");
+                    result["restartRequired"] = json!(false);
+                    result["usableFrom"] = json!("after_active_work_is_idle");
+                }
+                Ok(result)
             }
             _ => bail!("unsupported mcp_manage action '{action}'"),
         }
@@ -2084,7 +2134,8 @@ impl ManagementRegistry for ManagementService {
             "skill" | "agent" | "plugin" | "command" | "memory_save" | "memory_delete"
         ) && !matches!(action, "get" | "list" | "read" | "search"))
             || resource == "mcp"
-                && matches!(action, "add" | "edit" | "remove" | "enable" | "disable");
+                && (matches!(action, "add" | "edit" | "remove" | "enable" | "disable")
+                    || action == "settings" && changes_local_settings(&arguments));
         if assets_changed {
             let runtime = self
                 .runtime()
@@ -2833,7 +2884,48 @@ fn apply_mcp_start_settings(entry: &mut McpConfigureRequest, input: &Value) -> R
             }
         }
     }
+    apply_local_settings(input, &mut entry.keep_alive, &mut entry.idle_timeout_secs)?;
+    if input.get("keepAlive").is_some() {
+        // The same choice under its other name, which this one replaces.
+        entry.lazy = None;
+    }
     Ok(())
+}
+
+/// `keepAlive` and `idleTimeoutSecs` of `input` onto a server's settings, or
+/// onto the general ones: a key that is not there leaves its setting as it
+/// was, and a null takes it away. An idle time of 0 is one: never.
+fn apply_local_settings(
+    input: &Value,
+    keep_alive: &mut Option<bool>,
+    idle_timeout_secs: &mut Option<u64>,
+) -> Result<()> {
+    match input.get("keepAlive") {
+        None => {}
+        Some(Value::Null) => *keep_alive = None,
+        Some(value) => {
+            *keep_alive = Some(value.as_bool().context("keepAlive must be true or false")?);
+        }
+    }
+    match input.get("idleTimeoutSecs") {
+        None => {}
+        Some(Value::Null) => *idle_timeout_secs = None,
+        Some(value) => {
+            *idle_timeout_secs = Some(
+                value
+                    .as_u64()
+                    .context("idleTimeoutSecs must be a whole number of seconds")?,
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Whether an `mcp` `settings` request changes any, rather than reading them.
+fn changes_local_settings(input: &Value) -> bool {
+    ["keepAlive", "idleTimeoutSecs"]
+        .iter()
+        .any(|key| input.get(*key).is_some())
 }
 
 fn apply_mcp_edit(entry: &mut McpConfigureRequest, input: &Value) -> Result<()> {
@@ -4510,6 +4602,61 @@ mod tests {
         assert_eq!(entry("shared")["readOnly"], false);
         assert_eq!(entry("from-plugin")["readOnly"], true);
         assert_eq!(entry("from-plugin")["pluginManaged"], true);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn local_servers_rest_or_stay_as_the_person_sets_it_and_each_as_it_says() {
+        let (root, workspace, paths, service) = isolated_service("mcp-rest");
+        let file = workspace.join("haarness.json");
+        fs::write(&file, r#"{"mcp": {"files": {"command": "files-mcp"}}}"#).unwrap();
+        let shown = service.mcp(&json!({"action": "settings"})).await.unwrap();
+        assert_eq!(
+            (&shown["keepAlive"], &shown["idleTimeoutSecs"]),
+            (&json!(false), &json!(300))
+        );
+        assert!(shown.get("runtimeStatus").is_none(), "only read: {shown}");
+
+        let changed = service
+            .mcp(&json!({"action": "settings", "keepAlive": true, "idleTimeoutSecs": 90}))
+            .await
+            .unwrap();
+        assert_eq!(changed["runtimeStatus"], "reload_queued");
+        // For the person, never for the project the change was made in.
+        let read = load_config(&paths, &workspace, false).unwrap().local_mcp;
+        assert_eq!(
+            read,
+            Some(crate::LocalMcpSection {
+                keep_alive: Some(true),
+                idle_timeout_secs: Some(90),
+            })
+        );
+        assert!(!fs::read_to_string(&file).unwrap().contains("local_mcp"));
+
+        // One setting changed leaves the other.
+        let changed = service
+            .mcp(&json!({"action": "settings", "keepAlive": false}))
+            .await
+            .unwrap();
+        assert_eq!(
+            (&changed["keepAlive"], &changed["idleTimeoutSecs"]),
+            (&json!(false), &json!(90))
+        );
+        for wrong in [
+            json!({"action": "settings", "keepAlive": "yes"}),
+            json!({"action": "settings", "idleTimeoutSecs": -1}),
+        ] {
+            assert!(service.mcp(&wrong).await.is_err(), "{wrong}");
+        }
+
+        service
+            .mcp(&json!({"action": "edit", "name": "files", "keepAlive": true}))
+            .await
+            .unwrap();
+        assert_eq!(
+            read_mcp_entry(&file, "files").unwrap().keep_alive,
+            Some(true)
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

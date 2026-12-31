@@ -83,6 +83,9 @@ pub const TURN_WORK_STOP_CAPABILITY: &str = "turn-work-stop.v1";
 /// and `GET /v1/threads` filters by it and can list pinned chats first.
 /// Older servers ignore the field.
 pub const PINNED_CHATS_CAPABILITY: &str = "pinned-chats.v1";
+/// Local MCP servers may rest while unused: `process` on [`McpServerInfo`]
+/// says whether one runs, and `keepAlive` keeps it running.
+pub const MCP_IDLE_CAPABILITY: &str = "mcp.idle.v1";
 /// The most media (images, PDFs, audio, video) one message sends a provider
 /// inline, all its attachments together. Providers refuse a request past it,
 /// and a chat sends its stored attachments with every later request, so the
@@ -1474,6 +1477,17 @@ pub struct McpServerInfo {
     /// older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turned_off: Option<bool>,
+    /// Whether the process of a connected local server runs: `running`, or
+    /// `idle` when nothing uses the server. An idle server offers all it
+    /// did, and starts again once something is asked of it. Absent for a
+    /// remote server, one that is not connected, and from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
+    /// Whether a local server is kept running while nothing uses it, by its
+    /// own setting or the general one. Absent for a remote server and from
+    /// older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_alive: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1534,6 +1548,24 @@ pub struct McpConfigureRequest {
     /// carry no page and its `ui://` pages are not served. On when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub apps: Option<bool>,
+    /// Keep a local (stdio) server running while nothing uses it, from when
+    /// Pengby starts. Otherwise the first request starts it, and it stops
+    /// once unused for `idleTimeoutSecs`. The general setting when absent.
+    #[serde(default, alias = "keep_alive", skip_serializing_if = "Option::is_none")]
+    pub keep_alive: Option<bool>,
+    /// The same choice the other way around, for configurations that name
+    /// it so: `false` keeps the server running. `keepAlive` wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lazy: Option<bool>,
+    /// How many seconds a local server that is not kept running may go
+    /// unused before it is stopped; `0` never stops it. 300 when absent here
+    /// and in the general setting.
+    #[serde(
+        default,
+        alias = "idle_timeout_secs",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub idle_timeout_secs: Option<u64>,
     /// The process that uses a server configured through the API (an
     /// editor's `pengby acp`). Each configure adds its owner and a
     /// configure with `enabled: false` from it releases it; the server goes

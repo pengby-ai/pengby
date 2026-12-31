@@ -305,7 +305,7 @@ try:
     check('a ${keychain:NAME} reference reaches the starting server as the stored secret, 4 KB with quotes and backslashes included, beside ${VAR} references')
     missing = servers()['missing']
     assert missing['status'] == 'failed', missing
-    assert '${keychain:absent-token} is not in the' in missing['detail'] and 'haarness mcp secret set absent-token' in missing['detail'], missing
+    assert '${keychain:absent-token} is not in the' in missing['detail'] and 'pengby mcp secret set absent-token' in missing['detail'], missing
     check('a missing entry fails only that server, naming the reference and how to store it')
     written = json.loads(settings.read_text())['mcp']
     assert written['keyed']['env']['TOKEN'] == '${keychain:fixture-token}', written

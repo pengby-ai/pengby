@@ -890,6 +890,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             haarness_protocol::BTW_IMAGES_CAPABILITY.into(),
             haarness_protocol::DICTATION_POLISH_CAPABILITY.into(),
             haarness_protocol::PINNED_CHATS_CAPABILITY.into(),
+            haarness_protocol::MCP_IDLE_CAPABILITY.into(),
             "projects.v1".into(),
             "workspaces.v1".into(),
             WORKSPACE_CLEANUP_CAPABILITY.into(),
