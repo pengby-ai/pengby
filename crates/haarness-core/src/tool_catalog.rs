@@ -148,7 +148,10 @@ fn classify(name: &str) -> Classification {
             "Agents",
             matches!(name, "task" | crate::DELEGATE_TOOL),
         )
-    } else if matches!(name, "todo" | "todowrite" | "todoread" | "question") {
+    } else if matches!(
+        name,
+        "todo" | "todowrite" | "todoread" | "question" | haarness_protocol::PRESENT_TOOL
+    ) {
         ("planning", "Planning", true)
     } else if name.starts_with("memory_") {
         ("memory", "Memory", false)

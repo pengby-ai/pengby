@@ -128,6 +128,10 @@ const WEBFETCH_TIMEOUT: Duration = Duration::from_secs(60);
 
 const QUESTION_DESCRIPTION: &str = "Ask the user one blocking question when a material requirement or decision cannot be resolved from the request, repository, or other available context. Keep the prompt concise and provide mutually exclusive choices when useful. Free-form answers are enabled by default, so do not add an Other or catch-all choice. Set multiple=true only when more than one choice may be selected. If recommending an option, put it first and suffix its label with '(Recommended)'. Do not ask for clarification when a safe, scoped assumption or local inspection can resolve it.";
 
+const PRESENT_DESCRIPTION: &str = "Show the user a plan to decide on, or a short report of finished work, as a card of its own. \
+kind=plan: use it when a plan for a substantial change is ready for sign-off, always in place of writing the plan as a reply when you are the plan agent. The call waits until the user approves it, sends it back with changes, or puts it away, and its result says which. Give title, summary and the whole plan in body: approach, files to change, risks, and how it will be verified. Build nothing before it is approved, and do not ask for approval in words or with question as well. \
+kind=report: use it once at the end of substantial work (a feature, a refactor, an audit, a long job), never for a small edit or an answer. The call returns at once. Say what changed for the user in summary, list only checks that really ran, with their true outcome, and end your turn with one short line at most instead of repeating the report.";
+
 const TODO_DESCRIPTION: &str = "Replace the current task list for this coding session. Use a task list for a non-trivial multi-step request, multiple user requirements, or when the user explicitly asks for one; skip it for a single straightforward command or purely conversational answer. Keep items specific and actionable, normally with at most one in_progress item. Update statuses as work advances, mark completed work promptly, and cancel items that are no longer needed.";
 
 const TODO_READ_DESCRIPTION: &str = "Read the current task list. Use this before resuming prior multi-step work, when the user asks about progress, or when you are uncertain which tracked step is next. This tool takes no input.";
@@ -317,6 +321,7 @@ impl NativeToolRegistry {
             Kind::BashStop,
             Kind::WebFetch,
             Kind::Question,
+            Kind::Present,
             Kind::Todo,
             Kind::TodoWrite,
             Kind::TodoRead,
@@ -3558,6 +3563,8 @@ enum Kind {
     BashStop,
     WebFetch,
     Question,
+    /// Shows a plan to decide on, or a report.
+    Present,
     /// Legacy Pengby spelling retained for existing providers/scripts.
     Todo,
     TodoWrite,
@@ -3802,6 +3809,21 @@ impl Tool for BuiltinTool {
                     "custom":{"type":"boolean","default":true,"description":"Allow a free-form answer. Defaults to true; set false only when every valid answer is represented by a choice, so false requires at least one choice."}
                 }),
                 vec!["prompt"],
+            ),
+            Kind::Present => (
+                haarness_protocol::PRESENT_TOOL,
+                PRESENT_DESCRIPTION,
+                json!({
+                    "kind":{"type":"string","enum":["plan","report"],"description":"plan waits for the user's decision; report does not wait."},
+                    "title":{"type":"string","minLength":1,"description":"A few words: what will be built, or what was achieved."},
+                    "summary":{"type":"string","minLength":1,"description":"One to three plain sentences."},
+                    "body":{"type":"string","description":"Markdown. Required for a plan: the whole plan. For a report, optional details, folded away until opened."},
+                    "target_agent":{"type":"string","description":"Plans only: the agent that carries the plan out once approved. Leave it out for build, or for yourself when you can make the changes."},
+                    "checks":{"type":"array","description":"Reports only: what was verified.","items":{"type":"object","properties":{"label":{"type":"string","description":"Short, such as '42 tests' or 'typecheck'."},"status":{"type":"string","enum":["passed","failed","skipped"]},"detail":{"type":"string","description":"Why it failed or was skipped, in a few words."}},"required":["label","status"],"additionalProperties":false}},
+                    "files":{"type":"array","description":"Reports only: the files that matter most, with changed lines when known.","items":{"type":"object","properties":{"path":{"type":"string","description":"Workspace-relative path."},"additions":{"type":"integer","minimum":0},"deletions":{"type":"integer","minimum":0}},"required":["path"],"additionalProperties":false}},
+                    "next_steps":{"type":"array","description":"Reports only: up to three follow-ups, each written as the message the user would send.","items":{"type":"string"}}
+                }),
+                vec!["kind", "title", "summary"],
             ),
             Kind::Todo => (
                 "todo",
@@ -4745,6 +4767,10 @@ impl Tool for BuiltinTool {
             )),
             Kind::Question => Err(CoreError::Tool(
                 "question requires an interactive permission/question reply channel".into(),
+            )),
+            // The runtime shows them, in a turn of the person's chat.
+            Kind::Present => Err(CoreError::Tool(
+                "present shows things in a chat, in its turn".into(),
             )),
             Kind::Skill => {
                 let name = string(&args, "name")?;
@@ -9418,6 +9444,7 @@ export default workflow({
             "bash",
             "webfetch",
             "question",
+            "present",
             "todo",
             "todowrite",
             "todoread",

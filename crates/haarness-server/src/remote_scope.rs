@@ -179,8 +179,8 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
     }
     let permitted = match parts.as_slice() {
         [
-            "threads" | "permissions" | "questions" | "elicitations" | "info" | "events"
-            | "providers" | "agents" | "commands" | "plugins" | "tools",
+            "threads" | "permissions" | "questions" | "elicitations" | "plan-reviews" | "info"
+            | "events" | "providers" | "agents" | "commands" | "plugins" | "tools",
         ]
         | ["turns" | "commands", "active"]
         | ["skills" | "mcp", ..] => get,
@@ -219,6 +219,10 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
         // The review of the changes, not the repository around them: a guest
         // neither lists its branches nor puts the folder on another one.
         ["files", ..] | ["vcs", "diff"] => true,
+        // Deciding on a plan is among the rest. A guest reads one with the
+        // chat, but approving it moves the chat to an agent that changes the
+        // owner's files, so only the owner decides, and that holds for a no
+        // too: it would end what the owner asked for.
         _ => false,
     };
     if !permitted {
@@ -233,6 +237,7 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
                 | "/permissions"
                 | "/questions"
                 | "/elicitations"
+                | "/plan-reviews"
                 | "/turns/active"
                 | "/commands/active"
                 | "/info"
@@ -268,6 +273,7 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
                         || c.starts_with("dictation")
                         || c.starts_with("vcs-branches")
                         || c.starts_with("prompt-enhance")
+                        || c.starts_with("plan-reviews")
                 })
             });
         }

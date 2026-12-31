@@ -25,19 +25,19 @@ use haarness_protocol::{
     DictationPolishRequest, DictationPolishResponse, ElicitationReply, EventEnvelope,
     ExecuteCommandRequest, FileDiff, ForkThreadRequest, GoalActionRequest, GoalActionResponse,
     LazyToolSettingsUpdate, McpConfigureRequest, McpServerInfo, PTY_CAPABILITY,
-    PendingElicitationInfo, PendingPermissionInfo, PendingQuestionInfo, PermissionReply,
-    PluginActionRequest, PluginInfo, PromptEnhanceRequest, PromptEnhanceResponse, ProviderInfo,
-    PtyCreateRequest, PtyId, PtyInfo, PtyUpdateRequest, QuestionReply, QueueInputRequest,
-    QueueInputResponse, ReviewFile, SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo,
-    SessionArchive, SessionArchiveImportRequest, SessionArchiveImportResult, ShellCommandInfo,
-    ShellCommandOutput, SkillInfo, StartTurnRequest, StopTurnWorkRequest, StopTurnWorkResult,
-    Thread, ThreadActivity, ThreadId, ToolCatalogResponse, ToolSettingsUpdate, Turn, TurnId,
-    UpdateThreadRequest, WORKSPACE_BRANCH_CAPABILITY, WORKSPACE_CLEANUP_CAPABILITY,
-    WORKSPACE_HISTORY_CAPABILITY, WorkflowId, WorkflowRun, WorkflowRunStatus, WorkflowStartRequest,
-    WorkspaceBranchResponse, WorkspaceCleanupRequest, WorkspaceCreateRequest, WorkspaceInfo,
-    WorkspaceListResponse, WorkspaceOperationResponse, WorkspaceRefsResponse,
-    WorkspaceRemoveRequest, WorkspaceResetRequest, WorkspaceResolveRefRequest,
-    WorkspaceResolveRefResponse,
+    PendingElicitationInfo, PendingPermissionInfo, PendingPlanReview, PendingQuestionInfo,
+    PermissionReply, PlanReviewReply, PluginActionRequest, PluginInfo, PromptEnhanceRequest,
+    PromptEnhanceResponse, ProviderInfo, PtyCreateRequest, PtyId, PtyInfo, PtyUpdateRequest,
+    QuestionReply, QueueInputRequest, QueueInputResponse, ReviewFile, SCHEMA_VERSION,
+    SESSION_ARCHIVE_CAPABILITY, ServerInfo, SessionArchive, SessionArchiveImportRequest,
+    SessionArchiveImportResult, ShellCommandInfo, ShellCommandOutput, SkillInfo, StartTurnRequest,
+    StopTurnWorkRequest, StopTurnWorkResult, Thread, ThreadActivity, ThreadId, ToolCatalogResponse,
+    ToolSettingsUpdate, Turn, TurnId, UpdateThreadRequest, WORKSPACE_BRANCH_CAPABILITY,
+    WORKSPACE_CLEANUP_CAPABILITY, WORKSPACE_HISTORY_CAPABILITY, WorkflowId, WorkflowRun,
+    WorkflowRunStatus, WorkflowStartRequest, WorkspaceBranchResponse, WorkspaceCleanupRequest,
+    WorkspaceCreateRequest, WorkspaceInfo, WorkspaceListResponse, WorkspaceOperationResponse,
+    WorkspaceRefsResponse, WorkspaceRemoveRequest, WorkspaceResetRequest,
+    WorkspaceResolveRefRequest, WorkspaceResolveRefResponse,
 };
 use haarness_pty::{PtyManager, PtySubscription};
 use haarness_workflow_catalog::{CatalogError, WorkflowCatalog};
@@ -388,6 +388,8 @@ pub async fn serve_with_access(
         .route("/questions/{id}", post(reply_question))
         .route("/elicitations", get(list_elicitations))
         .route("/elicitations/{id}", post(reply_elicitation))
+        .route("/plan-reviews", get(list_plan_reviews))
+        .route("/plan-reviews/{id}", post(reply_plan_review))
         .route("/shutdown", post(shutdown_server))
         .route("/events", get(events))
         .layer(axum::Extension(shutdown.clone()))
@@ -490,6 +492,7 @@ fn polling_route(method: &axum::http::Method, route: Option<&str>) -> bool {
                     | "/v1/turns/{id}"
                     | "/v1/questions"
                     | "/v1/elicitations"
+                    | "/v1/plan-reviews"
                     | "/v1/permissions"
                     | "/v1/runner/downloads"
             )
@@ -924,6 +927,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             haarness_protocol::THREAD_DIRECTORY_CAPABILITY.into(),
             haarness_protocol::RESOURCE_MENTIONS_CAPABILITY.into(),
             haarness_protocol::MCP_ELICITATION_CAPABILITY.into(),
+            haarness_protocol::PLAN_REVIEW_CAPABILITY.into(),
             PTY_CAPABILITY.into(),
             SESSION_ARCHIVE_CAPABILITY.into(),
             haarness_protocol::BACKGROUND_COMMANDS_CAPABILITY.into(),
@@ -3447,6 +3451,13 @@ async fn list_elicitations(
     Ok(Json(state.runtime.pending_elicitations()))
 }
 
+/// Plans that wait for the person's decision, oldest first.
+async fn list_plan_reviews(
+    State(state): State<ServerState>,
+) -> ApiResult<Json<Vec<PendingPlanReview>>> {
+    Ok(Json(state.runtime.pending_plan_reviews()))
+}
+
 /// User input that works mid-turn: with a running turn the message is queued
 /// and steered into it; otherwise a normal turn starts.
 async fn queue_input(
@@ -3698,6 +3709,23 @@ async fn reply_elicitation(
         haarness_core::ELICITATION_ANSWER_REFUSAL,
     )?;
     state.runtime.reply_elicitation(&id, reply)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+/// The person's decision on a plan. A published chat's guests never get here
+/// (see [`crate::remote_scope`]).
+async fn reply_plan_review(
+    State(state): State<ServerState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    connection: crate::request_origin::Connection,
+    Json(reply): Json<PlanReviewReply>,
+) -> ApiResult<StatusCode> {
+    // An agent that approved its own plan would have asked nobody.
+    guard(
+        crate::request_origin::sender(&connection, &headers).await,
+        haarness_core::PLAN_ANSWER_REFUSAL,
+    )?;
+    state.runtime.reply_plan_review(&id, reply)?;
     Ok(StatusCode::NO_CONTENT)
 }
 #[derive(Deserialize)]

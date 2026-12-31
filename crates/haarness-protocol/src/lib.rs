@@ -18,6 +18,7 @@ mod input;
 mod management;
 mod mention;
 mod model_names;
+mod present;
 pub mod process;
 mod pty;
 mod runner;
@@ -49,6 +50,7 @@ pub use mention::*;
 pub use model_names::{
     model_display_id, model_display_name, provider_display_id, provider_storage_id,
 };
+pub use present::*;
 pub use pty::*;
 pub use runner::*;
 pub use shell_commands::*;
@@ -2056,6 +2058,16 @@ pub enum RefusalReason {
         ElicitationReply,
         ElicitationAction,
         ElicitationResolvedEvent,
+        PendingPlanReview,
+        PlanReviewReply,
+        PlanReviewAction,
+        PlanReviewResolvedEvent,
+        Presentation,
+        PresentedPlan,
+        CompletionReport,
+        ReportCheck,
+        ReportCheckStatus,
+        ReportFile,
         BackgroundTaskInfo,
         ThreadActivity,
         StopTurnWorkRequest,

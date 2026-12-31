@@ -16,11 +16,11 @@ use haarness_protocol::{
     CreateThreadRequest, ElicitationReply, ForkThreadRequest, GoalActionRequest,
     GoalActionResponse, GoalCompletion, GoalLogicalTurnEvent, GoalLogicalTurnPhase, GoalState,
     GoalStatus, GoalUpdateRequest, GoalUpdatedEvent, GoalVerdict, Item, ItemData, ItemId,
-    PendingElicitationInfo, PendingPermissionInfo, PendingQuestionInfo, PermissionReply,
-    PermissionReplyDecision, QuestionReply, QueueInputRequest, QueueInputResponse, RequestId,
-    SessionArchive, SessionArchiveImportResult, ShellCommandInfo, ShellCommandOutput,
-    StartTurnRequest, Thread, ThreadActivity, ThreadId, TodoCheckpoint, TodoEntry,
-    ToolCatalogResponse, Turn, TurnId, TurnStatus, UpdateThreadRequest,
+    PendingElicitationInfo, PendingPermissionInfo, PendingPlanReview, PendingQuestionInfo,
+    PermissionReply, PermissionReplyDecision, PlanReviewReply, QuestionReply, QueueInputRequest,
+    QueueInputResponse, RequestId, SessionArchive, SessionArchiveImportResult, ShellCommandInfo,
+    ShellCommandOutput, StartTurnRequest, Thread, ThreadActivity, ThreadId, TodoCheckpoint,
+    TodoEntry, ToolCatalogResponse, Turn, TurnId, TurnStatus, UpdateThreadRequest,
 };
 use parking_lot::{Mutex, RwLock};
 use serde_json::json;
@@ -31,6 +31,7 @@ use tracing::{Instrument as _, error, info, instrument, warn};
 use crate::agents::custom_system_prompt_with_context;
 use crate::background::{BackgroundHandoff, BackgroundLedger, BackgroundProbe};
 use crate::elicitation::Elicitations;
+use crate::plan_review::PlanReviews;
 use crate::prompt_diagnostics::{CacheUse, ChatSize, CompactionTrigger, PromptDiagnostics};
 use crate::tool_catalog::{
     LOAD_TOOL_NAME, MAX_PROMOTED_TOOLS, already_available, find_deferred_tools, is_essential_tool,
@@ -3821,6 +3822,8 @@ pub struct AgentRuntime {
     question_events: Arc<Mutex<()>>,
     /// What MCP servers wait for the person to answer.
     elicitations: Arc<Elicitations>,
+    /// Plans that wait for the person's decision.
+    plan_reviews: Arc<PlanReviews>,
     /// Serializes every whole-state goal read-modify-write for one thread.
     /// Goal state is persisted as one JSON document, so field-level writers
     /// (accounting, lifecycle, criteria, and public actions) must share the
@@ -4061,6 +4064,7 @@ impl AgentRuntime {
             config.approval_mode,
         ));
         let elicitations = Arc::new(Elicitations::new(events.clone()));
+        let plan_reviews = Arc::new(PlanReviews::new(events.clone()));
         Self {
             repository,
             components: Arc::new(RwLock::new(Arc::new(RuntimeComponents {
@@ -4085,6 +4089,7 @@ impl AgentRuntime {
             questions: Arc::new(DashMap::new()),
             question_events: Arc::new(Mutex::new(())),
             elicitations,
+            plan_reviews,
             goal_mutations: Arc::new(DashMap::new()),
             session_rules: Arc::new(Mutex::new(Vec::new())),
             repository_approvals: None,
@@ -4932,6 +4937,18 @@ impl AgentRuntime {
     /// its fields do not take is refused and keeps waiting.
     pub fn reply_elicitation(&self, id: &str, reply: ElicitationReply) -> CoreResult<()> {
         self.elicitations.reply(id, reply)
+    }
+
+    /// Plans that wait for the person's decision, across all threads, oldest
+    /// first.
+    #[must_use]
+    pub fn pending_plan_reviews(&self) -> Vec<PendingPlanReview> {
+        self.plan_reviews.list()
+    }
+
+    /// The person's decision on a plan.
+    pub fn reply_plan_review(&self, id: &str, reply: PlanReviewReply) -> CoreResult<()> {
+        self.plan_reviews.reply(id, reply)
     }
 
     /// Steer joins the active turn at its next provider boundary. Queue stays
@@ -9833,6 +9850,7 @@ impl AgentRuntime {
                 "Unknown agent: {effective_agent}"
             )));
         }
+        let client_tools = request.tools.clone();
         if let Some(custom) = &agent.custom {
             // Delegated work the person made a chat of their own goes on as
             // the agent that did it. Forks keep `parent_id` for lineage but are
@@ -10094,6 +10112,9 @@ impl AgentRuntime {
             questions: self.questions.clone(),
             question_events: self.question_events.clone(),
             elicitations: self.elicitations.clone(),
+            plan_reviews: self.plan_reviews.clone(),
+            plan_outcome: Mutex::default(),
+            client_tools,
             goal_mutations: self.goal_mutations.clone(),
             session_rules: self.session_rules.clone(),
             repository_approvals: self.repository_approvals.clone(),
@@ -10184,6 +10205,14 @@ impl AgentRuntime {
     async fn start_follow_up(&self, task: &RunnerTask, result: &CoreResult<()>, from_queue: bool) {
         let thread_id = task.thread.id;
         let run_ended = self.run_ended.remove(&task.turn.id).is_some();
+        // An approved plan goes ahead of what is queued behind it.
+        let decided = std::mem::take(&mut *task.plan_outcome.lock());
+        if result.is_ok()
+            && let present::Outcome::HandOver(handover) = decided
+        {
+            self.carry_out(task, handover).await;
+            return;
+        }
         if task.answer_steer.load(Ordering::SeqCst) {
             let request = QueueInputRequest {
                 preview: None,
@@ -10623,6 +10652,12 @@ struct RunnerTask {
     questions: Arc<DashMap<String, PendingQuestion>>,
     question_events: Arc<Mutex<()>>,
     elicitations: Arc<Elicitations>,
+    plan_reviews: Arc<PlanReviews>,
+    /// What the person's decision on a plan this turn presented means for it.
+    plan_outcome: Mutex<present::Outcome>,
+    /// The tools the client switched on or off for this turn, before the
+    /// agent's own limits joined them: what a turn of another agent keeps.
+    client_tools: Option<HashMap<String, bool>>,
     goal_mutations: Arc<GoalMutationLocks>,
     session_rules: Arc<Mutex<Vec<PermissionRule>>>,
     repository_approvals: Option<Arc<dyn crate::RepositoryApprovalStore>>,
@@ -10895,6 +10930,12 @@ impl crate::ToolInvoker for TurnToolInvoker {
         if matches!(name, "batch" | "execute") {
             return Err(CoreError::Invalid(format!(
                 "{name} cannot be invoked recursively"
+            )));
+        }
+        // What it shows is drawn at its own call in the chat.
+        if name == haarness_protocol::PRESENT_TOOL {
+            return Err(CoreError::Invalid(format!(
+                "{name} cannot run inside another tool; call it on its own"
             )));
         }
         let sequence = self
@@ -15048,11 +15089,18 @@ impl RunnerTask {
                 // groups; mutations remain ordering barriers. Persist results in
                 // provider call order even when observations finish out of order.
                 let mut task_handles = RoundTasks::default();
+                // Nothing asked for after a plan starts before the person
+                // decided on it.
+                *self.plan_outcome.lock() = present::Outcome::GoesOn;
+                let plan_at = calls
+                    .iter()
+                    .position(|(_, name, arguments)| present::waits(name, arguments))
+                    .unwrap_or(calls.len());
                 if calls.iter().any(|(_, name, _)| delegates(name)) {
                     self.set_status("child_tasks", None);
                 }
                 for (index, (call_id, name, arguments)) in calls.iter().enumerate() {
-                    if delegates(name) {
+                    if delegates(name) && index < plan_at {
                         let this = Arc::clone(&self);
                         let name = name.clone();
                         let call_id = call_id.clone();
@@ -15074,10 +15122,13 @@ impl RunnerTask {
                     }
                 }
                 for (index, (call_id, name, arguments)) in calls.iter().cloned().enumerate() {
+                    let decided_first =
+                        !matches!(*self.plan_outcome.lock(), present::Outcome::GoesOn);
                     // After Stop no group starts: its calls go one by one,
                     // each found not to have begun.
                     if !task_handles.contains_key(index)
                         && !self.cancel.is_cancelled()
+                        && !decided_first
                         && self
                             .tools
                             .get(&name)
@@ -15119,6 +15170,8 @@ impl RunnerTask {
                                 Err(CoreError::Tool(format!("task panicked: {join_error}")))
                             }
                         }
+                    } else if decided_first {
+                        Err(CoreError::Tool(present::DECIDED_FIRST.into()))
                     } else {
                         self.execute_call(agent, &call_id, &name, arguments).await
                     };
@@ -15164,6 +15217,7 @@ impl RunnerTask {
                             // run, by the rule a shutdown follows: one
                             // started apart (a delegation) or in a group too.
                             let metadata = match &error {
+                                _ if decided_first => crate::not_run_metadata(),
                                 CoreError::ReviewBlocked(review) => json!({ "review": review }),
                                 CoreError::Cancelled
                                     if stopped_first || !self.call_began(&call_id) =>
@@ -15196,6 +15250,16 @@ impl RunnerTask {
                     // A command it started (in a batch or a code block too)
                     // may now tell its end.
                     self.release_command_delivery(&call_id);
+                }
+                let handover = match &*self.plan_outcome.lock() {
+                    present::Outcome::HandOver(handover) => Some(handover.clone()),
+                    _ => None,
+                };
+                if let Some(handover) = handover
+                    && !self.cancel.is_cancelled()
+                {
+                    logical_turn.finish()?;
+                    return self.hand_over(&handover).await;
                 }
             }
         })
@@ -15796,6 +15860,9 @@ impl RunnerTask {
         if name.starts_with("mac_")
             && crate::shared_chats::contains(self.thread.id, self.root_thread_id)
         {
+            return false;
+        }
+        if name == haarness_protocol::PRESENT_TOOL && !self.can_present() {
             return false;
         }
         if name == "preview"
@@ -16409,6 +16476,9 @@ impl RunnerTask {
         }
         if name == "question" {
             return self.question_call(agent, call_id, arguments).await;
+        }
+        if name == haarness_protocol::PRESENT_TOOL {
+            return self.present_call(agent, call_id, arguments).await;
         }
         // Work for an agent on another engine is asked about like any other
         // that leaves Pengby, below.
@@ -18371,6 +18441,9 @@ impl RunnerTask {
             questions: self.questions.clone(),
             question_events: self.question_events.clone(),
             elicitations: self.elicitations.clone(),
+            plan_reviews: self.plan_reviews.clone(),
+            plan_outcome: Mutex::default(),
+            client_tools: None,
             goal_mutations: self.goal_mutations.clone(),
             session_rules: self.session_rules.clone(),
             repository_approvals: self.repository_approvals.clone(),
@@ -18748,6 +18821,7 @@ impl RunnerTask {
             questions: self.questions.clone(),
             question_events: self.question_events.clone(),
             elicitations: self.elicitations.clone(),
+            plan_reviews: self.plan_reviews.clone(),
             goal_mutations: self.goal_mutations.clone(),
             session_rules: self.session_rules.clone(),
             repository_approvals: self.repository_approvals.clone(),
@@ -23214,6 +23288,7 @@ mod enhance;
 mod external;
 mod failure_kinds;
 mod left_out_note;
+mod present;
 mod retained;
 mod undo_files;
 

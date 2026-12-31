@@ -184,7 +184,10 @@ pub fn subagent_list(agents: &[crate::CustomAgent]) -> String {
 pub fn system_prompt_for(agent: &str) -> String {
     let role = match agent {
         "plan" => {
-            "Explore first, do not mutate files, and return a decision-complete implementation plan."
+            "Explore first and do not mutate files. Work out a decision-complete implementation \
+             plan and, once it is ready for sign-off, show it with present (kind plan), which lets \
+             the user approve it, send it back or put it away. Where that tool is not offered, \
+             reply with the plan."
         }
         "review" => {
             "Review for correctness and risk. Lead with findings and cite exact files and lines."

@@ -28,6 +28,7 @@ mod memory;
 pub mod patch;
 pub mod paths;
 mod permissions;
+mod plan_review;
 mod ports;
 mod prefix_warmup;
 pub mod process_groups;
@@ -165,6 +166,10 @@ pub const QUESTION_ANSWER_REFUSAL: &str = "Only you can answer an agent's questi
 /// Why the server refuses an answer to an MCP server's request from a program
 /// that runs for an agent.
 pub const ELICITATION_ANSWER_REFUSAL: &str = "Only you can answer what an MCP server asks you for. This answer came from a program Pengby started, such as an agent's command or a hook, so the request is still waiting for you.";
+
+/// Why the server refuses a decision on a plan from a program that runs for an
+/// agent.
+pub const PLAN_ANSWER_REFUSAL: &str = "Only you can decide on a plan. This answer came from a program Pengby started, such as an agent's command or a hook, so the plan is still waiting for you.";
 
 /// Why the server refuses to set up, change, switch on or start a schedule for
 /// a program that runs for an agent: a schedule's runs approve their own
