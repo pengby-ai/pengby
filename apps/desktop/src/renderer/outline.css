@@ -63,7 +63,6 @@
 }
 .outline-panel {
   position: absolute;
-  width: 280px;
   max-width: calc(100cqi - var(--s5));
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -79,6 +78,20 @@
 }
 :root[dir="rtl"] .outline-panel {
   transform-origin: right center;
+}
+/* The panel's far edge, to drag: a line that shows under the pointer. */
+.outline-edge {
+  position: absolute;
+  z-index: 1;
+  width: 12px;
+  margin-inline-start: -6px;
+  padding-block: var(--r-lg);
+  display: flex;
+  justify-content: center;
+  pointer-events: auto;
+}
+.outline-edge > .resize-handle {
+  height: 100%;
 }
 .outline-panel::-webkit-scrollbar {
   display: none;

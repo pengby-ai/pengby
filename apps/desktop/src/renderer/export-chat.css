@@ -1,0 +1,103 @@
+.editor-dialog.export-dialog {
+  width: 500px;
+}
+.export-formats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s2);
+  margin: var(--s2) 0 var(--s3);
+}
+.export-format {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: var(--s3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  cursor: pointer;
+  transition: border-color var(--fast) var(--ease), background var(--fast) var(--ease);
+}
+.export-format:hover {
+  border-color: var(--line);
+}
+.export-format[data-chosen] {
+  border-color: var(--primary-edge);
+  background: var(--selected);
+}
+.editor-dialog .export-format input {
+  appearance: none;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  margin: 1px 0 0;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--muted) 55%, transparent);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.editor-dialog .export-format input:checked {
+  border: 5px solid var(--primary);
+  background: var(--page);
+}
+:root:not([data-pointer-focus]) .export-format:has(input:focus-visible) {
+  outline: 1px solid var(--muted);
+  outline-offset: 2px;
+}
+.export-format strong {
+  display: block;
+  font-size: var(--ui);
+  font-weight: 500;
+}
+.export-format small,
+.export-option small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  line-height: var(--lh-ui);
+}
+.export-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--hairline);
+  font-size: var(--ui);
+}
+.editor-dialog .export-option input {
+  flex: none;
+  width: 34px;
+}
+.export-file {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s4);
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-size: var(--ui-sm);
+  font-variant-numeric: tabular-nums;
+}
+.export-file > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.export-file > span + span {
+  flex: none;
+  color: var(--muted);
+}
+.export-file .export-failed {
+  color: var(--danger);
+  white-space: normal;
+}
+.export-note {
+  margin: var(--s2) 0 0;
+  font-size: var(--ui-sm);
+  line-height: var(--lh-ui);
+}

@@ -46,6 +46,7 @@ import Server from "lucide-solid/icons/server";
 import CircleAlert from "lucide-solid/icons/circle-alert";
 import CircleCheck from "lucide-solid/icons/circle-check";
 import CircleDashed from "lucide-solid/icons/circle-dashed";
+import CircleDot from "lucide-solid/icons/circle-dot";
 import CircleMinus from "lucide-solid/icons/circle-minus";
 import CircleHelp from "lucide-solid/icons/circle-help";
 import ClipboardPaste from "lucide-solid/icons/clipboard-paste";
@@ -76,6 +77,7 @@ import Maximize from "lucide-solid/icons/maximize-2";
 import MessageCircle from "lucide-solid/icons/message-circle";
 import MessageSquare from "lucide-solid/icons/message-square";
 import MonitorSmartphone from "lucide-solid/icons/monitor-smartphone";
+import Minus from "lucide-solid/icons/minus";
 import Monitor from "lucide-solid/icons/monitor";
 import Mic from "lucide-solid/icons/mic";
 import Minimize from "lucide-solid/icons/minimize-2";
@@ -84,12 +86,14 @@ import PanelRight from "lucide-solid/icons/panel-right";
 import Paperclip from "lucide-solid/icons/paperclip";
 import ImageIcon from "lucide-solid/icons/image";
 import Info from "lucide-solid/icons/info";
+import Pause from "lucide-solid/icons/pause";
 import Pencil from "lucide-solid/icons/pencil";
 import Pin from "lucide-solid/icons/pin";
 import PinOff from "lucide-solid/icons/pin-off";
 import Plus from "lucide-solid/icons/plus";
 import Puzzle from "lucide-solid/icons/puzzle";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
+import Repeat from "lucide-solid/icons/repeat";
 import Search from "lucide-solid/icons/search";
 import Settings from "lucide-solid/icons/settings";
 import Shield from "lucide-solid/icons/shield";
@@ -97,10 +101,12 @@ import Split from "lucide-solid/icons/split";
 import Square from "lucide-solid/icons/square";
 import SquarePen from "lucide-solid/icons/square-pen";
 import SquareTerminal from "lucide-solid/icons/square-terminal";
+import Target from "lucide-solid/icons/target";
 import TextWrap from "lucide-solid/icons/text-wrap";
 import Timer from "lucide-solid/icons/timer";
 import Trash from "lucide-solid/icons/trash-2";
 import TriangleAlert from "lucide-solid/icons/triangle-alert";
+import Workflow from "lucide-solid/icons/workflow";
 import Wrench from "lucide-solid/icons/wrench";
 import X from "lucide-solid/icons/x";
 import Zap from "lucide-solid/icons/zap";
@@ -141,6 +147,7 @@ const catalog = {
   "move-down": ChevronDown,
   check: Check,
   plus: Plus,
+  minus: Minus,
 
   // Projects, conversations and history
   compose: SquarePen,
@@ -155,6 +162,8 @@ const catalog = {
   /** A chat that went on with another engine. */
   handoff: ArrowRightLeft,
   pin: Pin,
+  /** Something not looked at yet. */
+  unread: CircleDot,
   unpin: PinOff,
   section: List,
   archive: Archive,
@@ -231,6 +240,10 @@ const catalog = {
   forward: ArrowRight,
   "sign-out": LogOut,
   start: Play,
+  pause: Pause,
+  goal: Target,
+  repeat: Repeat,
+  workflow: Workflow,
   billing: CreditCard,
   computer: Laptop,
   /** Another of your computers, opened through Pengby Cloud. */

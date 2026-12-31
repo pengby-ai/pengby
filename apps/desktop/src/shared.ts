@@ -80,6 +80,13 @@ export interface Preferences {
   /** Downloads a newer version in the background, ready to install on
    * restart; on by default. Off, Pengby still checks and says so. */
   autoUpdate: boolean;
+  /** Keep this computer from sleeping while a chat on it works. */
+  keepAwake: boolean;
+  /** Count waiting and unread chats on the app's icon in the Dock (macOS). */
+  dockBadge: boolean;
+  /** An icon in the menu bar (the system tray elsewhere) whose panel answers
+   * waiting approvals; off by default. */
+  menuBar: boolean;
 }
 export type ThinkingDisplay = "compact" | "show" | "hide";
 /**
@@ -153,12 +160,18 @@ export const defaults: Preferences = {
     promptNext: "Mod+ArrowDown",
     promptFirst: "Mod+Shift+ArrowUp",
     promptLast: "Mod+Shift+ArrowDown",
+    // The chats this window showed before and after this one.
+    back: "Mod+[",
+    forward: "Mod+]",
     // File → Send to background has no key until the person gives it one.
     background: "",
   },
   globalShortcut: defaultGlobalShortcut,
   language: "en",
   autoUpdate: true,
+  keepAwake: true,
+  dockBadge: true,
+  menuBar: false,
 };
 /**
  * Tab and Shift+Tab used to switch agents from anywhere in the window, so
@@ -220,6 +233,8 @@ export const optionalShortcuts = new Set([
   "promptNext",
   "promptFirst",
   "promptLast",
+  "back",
+  "forward",
   "background",
 ]);
 /**
@@ -343,10 +358,32 @@ export interface DesktopEvent {
     | "projects"
     | "btw"
     | "quick-entry"
+    | "reply-comment"
+    | "unread"
     | "window";
   connection?: string;
   id?: string;
   data: unknown;
+}
+/** An editor or terminal on this computer that a path can be opened in. */
+export interface ExternalApp {
+  id: string;
+  name: string;
+  kind: "editor" | "terminal";
+}
+/** A chat Claude Code keeps on this computer. */
+export interface ClaudeChat {
+  id: string;
+  /** The chat it is, or would be, in Pengby. */
+  thread: string;
+  title: string;
+  /** The folder it worked in, and that folder's name. */
+  folder: string;
+  project: string;
+  branch?: string;
+  updatedAt: string;
+  /** Whether that folder is part of the project asked from. */
+  here: boolean;
 }
 export interface DirectoryListing {
   path: string;
@@ -397,6 +434,27 @@ export interface Bridge {
   ): Promise<{
     listing: DirectoryListing;
   }>;
+  /** The editors and terminals installed on this computer. */
+  externalApps(): Promise<ExternalApp[]>;
+  /** Opens a saved project's folder, or `path` in it, in one of them. */
+  openIn(app: string, connection: string, path?: string): Promise<void>;
+  /** The right-click menu of a file or folder of a project: the same apps,
+   * and the file manager. */
+  openInMenu(connection: string, path: string): Promise<void>;
+  /** The right-click menu of a chat in the sidebar; answers what was chosen,
+   * or null when it was put away. */
+  chatMenu(unread: boolean): Promise<"unread" | "read" | "rename" | "archive" | null>;
+  /** The chats with something unread, and what this window changes about
+   * them: `show` says which chat it shows now, `mark` and `read` are the
+   * person's own. A change in any window comes as `unread`. */
+  unread(change?: { action: "show" | "mark" | "read"; key: string | null }): Promise<import("./activity").UnreadChat[]>;
+  /** The right-click under way is on words of a finished reply, so the menu
+   * about to open offers a comment; choosing it comes as `reply-comment`. */
+  replySelection(): Promise<void>;
+  /** The chats Claude Code keeps on this computer, the latest first. */
+  claudeChats(connection: string): Promise<ClaudeChat[]>;
+  /** Brings one of them into the project: made, added to, or there already as it is. */
+  importClaudeChat(connection: string, chat: string): Promise<{ thread: string; change: "new" | "more" | "none" }>;
   windowAction(action: string): Promise<void>;
   /** Opens a new window on the saved project `project`. */
   newWindow(project: string): Promise<void>;
@@ -521,6 +579,8 @@ export interface Bridge {
   /** Reads the screenshots at these places in the window's last listing, in this order. */
   screenshotAttach(listing: string, indexes: number[]): Promise<Attachment[]>;
   save(name: string, content: string): Promise<boolean>;
+  /** Saves a picture the window drew (a PNG file's bytes) where the person chooses; false when they cancel. */
+  saveImage(name: string, data: Uint8Array): Promise<boolean>;
   openArchive(): Promise<unknown | null>;
   pick(kind: "file" | "directory"): Promise<string | null>;
   openExternal(url: string): Promise<void>;

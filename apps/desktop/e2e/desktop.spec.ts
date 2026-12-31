@@ -1880,6 +1880,7 @@ test("the project menu pins, renames, files under a section, reveals, archives c
     };
   });
   await options("Client app").click();
+  await item("Open in…").click();
   await item(/^(Reveal in Finder|Show in Explorer|Show in file manager)$/).click();
   await expect
     .poll(() => app.evaluate(() => (globalThis as { revealed?: string[] }).revealed))
@@ -2323,7 +2324,7 @@ test("file drops attach across the chat area and preserve text drop behavior", a
   // no path) gets a quiet notice, not an error.
   const invalid = await fileTransfer("unsupported.txt", "text/plain");
   await chat.dispatchEvent("drop", { dataTransfer: invalid });
-  await expect(page.getByText("Only images, PDFs, audio and video can be attached.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Not attached: unsupported.txt.", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Dismiss error", exact: true })).toHaveCount(0);
   await expect(page.locator(".composer-attachments > span")).toHaveCount(3);
   await send("Dropped files are sent once");
@@ -5800,7 +5801,6 @@ test("settings: appearance, native shortcuts, catalogs, plugins and extensions",
     .getByRole("switch", { name: "Enable extensions", exact: true })
     .check();
   for (const name of [
-    "Permissions",
     "Compaction",
     "Snapshots",
     "Language servers",
@@ -9698,8 +9698,11 @@ test("delegated agents show one live task row and stay out of the sidebar", asyn
   await expect(
     sidebar.getByRole("button", { name: parent.title, exact: true }),
   ).toBeVisible();
+  // While it works, the subagent takes messages of its own, typed ones only.
+  const steering = page.getByRole("textbox", { name: "Message this subagent", exact: true });
   await expect(composer).toHaveCount(0);
-  await expect(page.locator(".composer, .dictation-button")).toHaveCount(0);
+  await expect(steering).toBeEditable();
+  await expect(page.locator(".dictation-button")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Allow once", exact: true }),
   ).toBeVisible();
@@ -9736,6 +9739,7 @@ test("delegated agents show one live task row and stay out of the sidebar", asyn
     }),
   ).toBeVisible();
   await expect(composer).toHaveCount(0);
+  await expect(steering).toHaveCount(0);
   await page.screenshot({ path: "test-results/subagent-read-only.png" });
   await sidebar
     .getByRole("button", { name: parent.title, exact: true })

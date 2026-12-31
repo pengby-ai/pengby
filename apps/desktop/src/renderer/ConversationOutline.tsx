@@ -1,7 +1,25 @@
 import { t } from "./i18n";
 import { For, Index, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { ResizeHandle } from "./ResizeHandle";
 import { EDGE, PAD, ROW, fits, fold, rowAt, sliceOf, slices, unfold, visible } from "./outline-layout";
 import "./outline.css";
+
+/** The panel's width: as it comes, and how far it can be dragged. */
+export const OUTLINE_WIDTH = { usual: 280, least: 200, most: 600 };
+const WIDTH_KEY = "outline-width:v1";
+/** One width for every chat and window, read once. */
+const [panelWidth, setPanelWidth] = createSignal(OUTLINE_WIDTH.usual);
+let widthRead = false;
+function readWidth() {
+  if (widthRead) return;
+  widthRead = true;
+  void window.haarness
+    .storage(WIDTH_KEY)
+    .then((value) => typeof value === "number" && setPanelWidth(heldWidth(value)))
+    .catch(() => {});
+}
+export const heldWidth = (width: number) =>
+  Math.round(Math.max(OUTLINE_WIDTH.least, Math.min(OUTLINE_WIDTH.most, width)));
 
 /** Width of the hit area over the dashes at rest, from the leading edge. */
 const LANE = 32;
@@ -34,6 +52,17 @@ export function ConversationOutline(props: {
   onWheel: (event: WheelEvent) => void;
 }) {
   let lane: HTMLElement | undefined;
+  readWidth();
+  let saving: ReturnType<typeof setTimeout> | undefined;
+  const resize = (width: number) => {
+    // Never past the room there is, so the edge stays under the pointer.
+    const room = (lane?.parentElement?.clientWidth ?? Infinity) - EDGE - 14;
+    const next = heldWidth(Math.min(width, room));
+    setPanelWidth(next);
+    clearTimeout(saving);
+    saving = setTimeout(() => void window.haarness.storage(WIDTH_KEY, next).catch(() => {}), 300);
+  };
+  const rtl = () => document.documentElement.dir === "rtl";
   const count = () => props.prompts().length;
   const order = createMemo(() => new Map(props.prompts().map((item, i) => [item.id, i] as const)));
   const starts = createMemo(() => slices(count()), [], { equals: sameList });
@@ -156,10 +185,12 @@ export function ConversationOutline(props: {
             if (panel) panel.scrollTop = value().scroll;
           });
           return (
+            <>
             <div
               ref={panel}
               class="outline-panel"
               style={{
+                width: `${panelWidth()}px`,
                 top: `${value().top}px`,
                 // Count the 1px border at each end too, or a list that fits would scroll.
                 height: `${value().size + 2}px`,
@@ -190,7 +221,12 @@ export function ConversationOutline(props: {
                           data-state={hot() === i ? "hot" : undefined}
                           aria-current={current() === i ? "location" : undefined}
                           style={{ top: `${PAD + i * ROW + 2}px`, height: `${ROW - 4}px` }}
-                          onPointerEnter={() => setHot(i)}
+                          onPointerEnter={(event) => {
+                            setHot(i);
+                            // A title cut short is whole in its tooltip.
+                            const title = event.currentTarget.querySelector<HTMLElement>(".outline-title")!;
+                            event.currentTarget.title = title.scrollWidth > title.clientWidth ? prompt().title : "";
+                          }}
                           onClick={() => jump(i)}
                         >
                           <span class="outline-mark" classList={{ reading: current() === i }} aria-hidden="true" />
@@ -204,6 +240,30 @@ export function ConversationOutline(props: {
                 </For>
               </div>
             </div>
+            <div
+              class="outline-edge"
+              style={{
+                top: `${value().top}px`,
+                height: `${value().size + 2}px`,
+                "inset-inline-start": `min(${EDGE - 6 + panelWidth()}px, calc(100cqi - var(--s5) + ${EDGE - 6}px))`,
+              }}
+              onPointerEnter={() => clearTimeout(linger)}
+              onPointerLeave={(event) => !event.buttons && leave()}
+              onPointerUp={leave}
+            >
+              <ResizeHandle
+                label={t("Resize chat outline")}
+                value={panelWidth()}
+                min={OUTLINE_WIDTH.least}
+                max={OUTLINE_WIDTH.most}
+                onDelta={(delta) => {
+                  clearTimeout(linger);
+                  resize(panelWidth() + (rtl() ? -delta : delta));
+                }}
+                onReset={() => resize(OUTLINE_WIDTH.usual)}
+              />
+            </div>
+            </>
           );
         }}
       </Show>

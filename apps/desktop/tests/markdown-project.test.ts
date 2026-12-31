@@ -25,6 +25,9 @@ const examples = [
   "- [x] checked\n- [ ] open\n\nhttps://example.test\n",
   "Replace <path> with the file, then <text>x</text> stays.\n\n[<dev@example.com>](https://example.test) and [[a](/x)](/y)\n",
   "1. <path>\n2. <file>\n\n<title> is required\n\n<file>\nline two\n\n<svg>\n<path d=\"M0\"/>\n</svg>\n\n<math><mi>x</mi></math>\n",
+  "Euler: $e^{i\\pi}+1=0$ and \\(a_b\\).\n\n$$\n\\frac{a}{b}\n= c\n$$\n\nAfter $5 and $6, \\[x^2\\] too.\n",
+  "Sum:\n\\[\nx_1 + *y*\n\\]\n- in a list $n-1$\n\n  $$x = 1$$\n\n| a |\n| - |\n| $x^2$ |\n",
+  "```mermaid\nflowchart LR\n  A --> B\n```\n\n~~~vega-lite\n{}\n~~~\n\n```math\nx^2\n```\n",
   "<plan>\n\n1. Do X\n2. Do Y\n\n</plan>\n\n<example>\nfoo\n\nbar\n</example>\n\nText\n\n</path>\n\nMore\n",
 ];
 

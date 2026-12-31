@@ -59,11 +59,18 @@ export function pasteLabel(text: string) {
   const size = pasteSize(text, language());
   return size ? `${label} · ${size}` : label;
 }
+/** A dropped file's chip: its name, and its size once that matters. */
+function fileLabel(name: string, text: string) {
+  const size = pasteSize(text, language());
+  return size ? `${name} · ${size}` : name;
+}
 /** A chip's words. A resource another server also has, under the same name,
  * says which server it is read from. */
 const chipLabel = (item: PromptContext, items: PromptContext[] = []) =>
   item.kind === "paste"
-    ? pasteLabel(item.text)
+    ? item.name
+      ? fileLabel(item.name, item.text)
+      : pasteLabel(item.text)
     : item.kind === "resource" &&
         items.some((other) => other !== item && other.kind === "resource" && other.name === item.name)
       ? `${contextLabel(item)} · ${item.server}`

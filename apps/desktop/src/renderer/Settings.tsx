@@ -11,6 +11,8 @@ import { ComputerUseSettings } from "./ComputerUseSettings";
 import { Notifications } from "./Notifications";
 import { formatNumber, splitAround, t, languages } from "./i18n";
 import { InputSettings } from "./InputSettings";
+import { CompactionSettings } from "./CompactionSettings";
+import { PermissionSettings } from "./PermissionSettings";
 import { LanguageMemory } from "./LanguageMemory";
 import { openServerConnection } from "./ServerConnect";
 import { ManagementPanel } from "./ManagementPanel";
@@ -360,6 +362,14 @@ export function Settings() {
                 >
                   <Assets kind={app.state.settings!} cli={cli} />
                 </Show>
+                <Show when={app.state.settings === "permissions"}>
+                  <Show
+                    when={local()}
+                    fallback={<Empty title={t("Kept on the other computer")} detail={t("This project's rules are in pengby.json where its server runs. Change them there.")} />}
+                  >
+                    <PermissionSettings />
+                  </Show>
+                </Show>
                 <Show when={app.state.settings === "tools"}>
                   <Tools />
                 </Show>
@@ -436,6 +446,9 @@ function General() {
         />
       </Row>
       <InputSettings />
+      <Show when={app.state.connection && !app.state.connection.remote}>
+        <CompactionSettings />
+      </Show>
       <Row
         title="Appearance"
         description="Choose light, dark, or follow your system automatically."
@@ -644,6 +657,44 @@ function General() {
       <For each={[["permissionNotifications", "Permission notifications", "Notify when approval is needed while the app is in the background."], ["questionNotifications", "Question notifications", "Notify when input is needed while the app is in the background."]] as const}>
         {([key, title, description]) => <Row title={title} description={description}><input type="checkbox" role="switch" aria-label={t(title)} checked={app.state.preferences[key]} onChange={(event) => app.run(() => app.settings({ [key]: event.currentTarget.checked }))} /></Row>}
       </For>
+      <Show when={app.state.platform === "darwin"}>
+        <Row
+          title="Count on the Dock icon"
+          description="Shows how many chats wait for you or have something new. It counts only what the settings above notify you about."
+        >
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label={t("Count on the Dock icon")}
+            checked={app.state.preferences.dockBadge}
+            onChange={(event) => app.run(() => app.settings({ dockBadge: event.currentTarget.checked }))}
+          />
+        </Row>
+      </Show>
+      <Row
+        title="Menu bar icon"
+        description="See what waits for you and answer it from the menu bar or system tray, without opening the window."
+      >
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label={t("Menu bar icon")}
+          checked={app.state.preferences.menuBar}
+          onChange={(event) => app.run(() => app.settings({ menuBar: event.currentTarget.checked }))}
+        />
+      </Row>
+      <Row
+        title="Stay awake while chats work"
+        description="This computer does not go to sleep until every chat on it is done. The screen can still turn off."
+      >
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label={t("Stay awake while chats work")}
+          checked={app.state.preferences.keepAwake}
+          onChange={(event) => app.run(() => app.settings({ keepAwake: event.currentTarget.checked }))}
+        />
+      </Row>
       <Row title="Send message with">
         <Select
           aria-label={t("Send message with")}

@@ -32,6 +32,7 @@ import {
 } from "../projects";
 import { Button, Icon, Forms, type IconName } from "./ui";
 import { ImageViewer } from "./ImageViewer";
+import { FigureViewer } from "./FigureViewer";
 import { Session } from "./Session";
 import { ProjectHome } from "./ProjectHome";
 import { holdsServerKeys, serverShortcut, serverShortcutIndex, steadyOrder } from "./server-shortcuts";
@@ -131,6 +132,9 @@ import { composing } from "./text-entry";
 const TerminalPanel = lazy(() =>
   import("./Terminal").then((module) => ({ default: module.TerminalPanel })),
 );
+const WorkflowRuns = lazy(() => import("./WorkflowRuns").then((module) => ({default: module.WorkflowRuns})));
+const ClaudeImport = lazy(() => import("./ClaudeImport").then((module) => ({default: module.ClaudeImport})));
+const ExportChat = lazy(() => import("./ExportChat").then((module) => ({default: module.ExportChat})));
 const MemoryDialog = lazy(() => import("./MemoryDialog").then((module) => ({default: module.MemoryDialog})));
 const Settings = lazy(() =>
   import("./Settings").then((module) => ({ default: module.Settings })),
@@ -831,7 +835,15 @@ export function App() {
     const keys = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       if (walkRows(event) || archiveRow(event)) return void event.preventDefault();
-      const { chatPrev, chatNext, focusSidebar: focus } = state.preferences.shortcuts;
+      const { chatPrev, chatNext, focusSidebar: focus, back, forward } = state.preferences.shortcuts;
+      const step = ([[back, -1], [forward, 1]] as const).find(
+        ([key]) => key && matchesShortcut(event, key, state.platform),
+      )?.[1];
+      if (step && app.canGo(step) && stepsChats(keyPlace(document.activeElement, "", overlayOpen(document)), true)) {
+        event.preventDefault();
+        void app.run(() => app.go(step));
+        return;
+      }
       const offset =
         chatNext && matchesShortcut(event, chatNext, state.platform)
           ? 1
@@ -853,7 +865,18 @@ export function App() {
     // After the page's own handlers: a sidebar row that has the keyboard
     // moves itself with Alt and an arrow and stops the key there.
     window.addEventListener("keydown", keys);
-    onCleanup(() => window.removeEventListener("keydown", keys));
+    // The back and forward buttons on the side of a mouse.
+    const side = (event: MouseEvent) => {
+      const step = event.button === 3 ? -1 : event.button === 4 ? 1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      if (app.canGo(step) && !overlayOpen(document)) void app.run(() => app.go(step));
+    };
+    window.addEventListener("mouseup", side);
+    onCleanup(() => {
+      window.removeEventListener("keydown", keys);
+      window.removeEventListener("mouseup", side);
+    });
   });
   const selected = () => state.threads.find((t) => t.id === state.selected);
   /** A chat tab's name, read where it is shown so a generated title or a
@@ -913,6 +936,13 @@ export function App() {
       ...(sideOffered() ? [
         {key:"conversation:side-chat",group:"Project panels",name:t("Open side chat"),keywords:"btw side question aside ask thread",icon:"side-chat",hint:hint("sideChat", "Mod+Shift+J"),disabled:!connected||!state.selected,action:()=>openSide()},
         {key:"side-chat-new",group:"Project panels",name:t("New side chat"),keywords:"btw side question aside ask thread another",icon:"side-chat",disabled:!connected||!state.selected,action:()=>openSide(true)},
+      ] satisfies SearchEntry[] : []),
+      ...(state.connection?.info?.capabilities.includes("workflows") ? [
+        {key:"conversation:workflows",group:"Chat actions",name:t("Workflow runs…"),detail:t("Start, watch, pause and stop workflows"),keywords:"/workflow graph steps agents log pause resume cancel",icon:"workflow",disabled:!connected,action:()=>set("workflows",{})},
+        {key:"workflow-start",group:"Chat actions",name:t("Run workflow…"),keywords:"/workflow start script agents",icon:"start",disabled:!connected,action:()=>set("workflows",{start:""})},
+      ] satisfies SearchEntry[] : []),
+      ...(current && state.connection?.info?.capabilities.includes("session-archive.v1") ? [
+        {key:"conversation:export",group:"Chat actions",name:t("Export chat…"),detail:t("As Markdown, or as an archive to open again"),keywords:"save download markdown json archive share backup",icon:"download",disabled:!connected,action:()=>set("exporting",{id:current.id,title:current.title ?? ""})},
       ] satisfies SearchEntry[] : []),
       {key:"memory",group:"Chat actions",name:t("Manage memory"),keywords:"project memory index",icon:"layers",disabled:!connected,action:()=>set("memoryOpen",true)},
       // One entry for each mode the chat is not in: Yolo only where the
@@ -1035,6 +1065,16 @@ export function App() {
         hint: hint("chatPrev"),
         action: () => stepChat(-1, null),
       },
+      ...([[-1, "back", "Go back"], [1, "forward", "Go forward"]] as const).map(([step, key, name]) => ({
+        key: "trail-" + key,
+        group: "Commands",
+        name: t(name),
+        keywords: "history previous chat conversation session return",
+        icon: key,
+        hint: hint(key),
+        disabled: !app.canGo(step),
+        action: () => app.go(step),
+      })),
       {
         key: "chat-next",
         group: "Commands",
@@ -1094,14 +1134,17 @@ export function App() {
         keywords: "restore history",
         icon: "download",
         disabled: !connected,
-        action: async () => {
-          const archive = await window.haarness.openArchive();
-          if (archive) {
-            await app.api("importSessionArchive", { archive });
-            await app.refresh();
-            app.notify(t("Chat archive imported"));
-          }
-        },
+        action: importArchive,
+      },
+      {
+        key: "import-claude",
+        group: "Commands",
+        name: t("Import from Claude Code…"),
+        detail: t("Go on with one of its chats here"),
+        keywords: "claude code transcript history resume continue migrate session",
+        icon: "download",
+        disabled: !connected,
+        action: () => set("importing", true),
       },
       // A support tool: listed after the everyday commands.
       {key:"export-logs",group:"Commands",name:t("Export logs…"),keywords:"logs diagnostics zip support bug report share",icon:"download",action:()=>void app.run(exportLogs)},
@@ -1222,6 +1265,13 @@ export function App() {
       );
     return actions;
   });
+  async function importArchive() {
+    const archive = await window.haarness.openArchive();
+    if (!archive) return;
+    await app.api("importSessionArchive", { archive });
+    await app.refresh();
+    app.notify(t("Chat archive imported"));
+  }
   function dispatch(value: unknown) {
     if (typeof value === "object" && value) {
       const input = value as { action: string; url: string };
@@ -1232,6 +1282,9 @@ export function App() {
         );
         return;
       }
+      // What was picked in a native menu did not work.
+      if (input.action === "failed")
+        return app.notify((value as { message: string }).message, "blocked");
       if (input.action === "deep-link")
         void app.run(async () => {
           const link = parseDeepLink(input.url);
@@ -1339,6 +1392,25 @@ export function App() {
             active={sidebarShown()}
             onClick={toggleSidebar}
           />
+          {/* Back and Forward come once there is somewhere to go. */}
+          <Show when={app.canGo(-1) || app.canGo(1)}>
+            <div class="titlebar-trail" role="group" aria-label={t("Chats shown before")}>
+              <Button
+                icon="back"
+                label={t("Go back")}
+                hint={shortcutLabel(state.preferences.shortcuts.back ?? "", state.platform)}
+                disabled={!app.canGo(-1)}
+                onClick={() => void app.run(() => app.go(-1))}
+              />
+              <Button
+                icon="forward"
+                label={t("Go forward")}
+                hint={shortcutLabel(state.preferences.shortcuts.forward ?? "", state.platform)}
+                disabled={!app.canGo(1)}
+                onClick={() => void app.run(() => app.go(1))}
+              />
+            </div>
+          </Show>
         </div>
         <div class="titlebar-session">
           {/* Nothing before a project opens: the sidebar's wordmark already
@@ -1542,6 +1614,18 @@ export function App() {
                         label: t("In one list"),
                         checked: sidebarLayout() === "flat",
                         run: () => setSidebarLayout("flat"),
+                      },
+                      {
+                        divider: true,
+                        heading: t("Import"),
+                        label: t("Claude Code chat…"),
+                        disabled: !state.connection,
+                        run: () => set("importing", true),
+                      },
+                      {
+                        label: t("Chat archive…"),
+                        disabled: !state.connection,
+                        run: () => void app.run(importArchive),
                       },
                     ]}
                   />
@@ -1984,6 +2068,15 @@ export function App() {
       <Show when={state.memoryOpen && state.connection}>
         <MemoryDialog close={()=>set("memoryOpen",false)} />
       </Show>
+      <Show when={state.connection && state.workflows}>
+        {(asked) => <WorkflowRuns run={asked().run} start={asked().start} close={() => set("workflows", null)} />}
+      </Show>
+      <Show when={state.connection && state.exporting} keyed>
+        {(chat) => <ExportChat chat={chat} close={() => set("exporting", null)} />}
+      </Show>
+      <Show when={state.connection && state.importing}>
+        <ClaudeImport close={() => set("importing", false)} />
+      </Show>
       <Show when={state.connection && state.connect}>
         {(options) => (
           <ConnectProvider
@@ -2012,6 +2105,7 @@ export function App() {
       </Show>
       <Forms />
       <ImageViewer />
+      <FigureViewer />
       <ServerConnect />
       <Show when={palette()}>
         <UniversalSearch archived={paletteArchived()} close={() => setPalette(false)} />

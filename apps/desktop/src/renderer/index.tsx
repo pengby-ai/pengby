@@ -6,6 +6,7 @@ import { AppProvider } from "./state";
 import "./base.css";
 import "./shell.css";
 import "./chat.css";
+import "./figure.css";
 import "./panels.css";
 import "./overlay.css";
 // The saved settings are read before the first render, so the window opens

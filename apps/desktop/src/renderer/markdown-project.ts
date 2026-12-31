@@ -1,4 +1,6 @@
 import { marked, type Token, type Tokens, type TokensList } from "marked";
+import { figureLanguage, OPEN_FENCE } from "./figures";
+import { closedFence, mathExtensions, mathFence } from "./markdown-math";
 
 export type MarkdownBlock = { raw: string; html: string };
 export type MarkdownProjection = {
@@ -101,7 +103,7 @@ function literalBlock(token: Tokens.HTML, breaks: boolean, type: "paragraph" | "
   if (!tag || !name || SHOWN.has(name)) return;
   if (WRAPPERS.has(name) && (tag[1] || /<[A-Za-z]/.test(token.text.slice(tag[0].length)))) return;
   const text = token.text.replace(/\n+$/, "");
-  const tokens = marked.Lexer.lexInline(text, { gfm: true, breaks });
+  const tokens = marked.Lexer.lexInline(text, { gfm: true, breaks, extensions: mathExtensions });
   literalTags(tokens);
   // A closing tag that starts its own block (`</plan>` after the blocks its
   // opening one began) is a word as that one is; read as markup it left an
@@ -131,6 +133,12 @@ const linkless = (tokens: Token[]): Token[] =>
  * link to the label's address and a visible one to the inner address.
  */
 const replyToken = (breaks: boolean) => (token: Token) => {
+  if (token.type === "code") {
+    // A diagram or chart is drawn once its fence is closed (figure-view.ts).
+    const language = /^\S+/.exec(token.lang ?? "")?.[0];
+    if (figureLanguage(language) && !closedFence(token.raw)) token.lang = language + OPEN_FENCE;
+    return mathFence(token);
+  }
   if (token.type === "html" && token.block) return literalBlock(token as Tokens.HTML, breaks);
   // Seen before what it holds: a tight item's text is not a paragraph.
   if (token.type === "list_item" && !token.loose)
@@ -153,6 +161,7 @@ const replyTokens = { reply: replyToken(true), file: replyToken(false) };
 export const markdownOptions = (breaks: boolean) => ({
   gfm: true,
   breaks,
+  extensions: mathExtensions,
   walkTokens: breaks ? replyTokens.reply : replyTokens.file,
 });
 

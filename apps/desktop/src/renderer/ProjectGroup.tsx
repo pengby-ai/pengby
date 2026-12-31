@@ -18,7 +18,7 @@ import { createWorktree, resetWorktree, removeWorktree } from "./worktrees";
 import { useApp } from "./state";
 import { createOrdering, createOrderDropTarget } from "./Sortable";
 import { Button, Icon, ask, confirm, type IconName } from "./ui";
-import { SessionActions } from "./SessionActions";
+import { renameSession, SessionActions } from "./SessionActions";
 import { createFileDrop } from "./file-drop";
 import { chatTitle } from "./chat-title";
 import { relativeAge } from "./relative-age";
@@ -27,6 +27,7 @@ import { revealInList } from "./reveal";
 import { searchArchived } from "./UniversalSearch";
 import { focusComposerWhenShown } from "./composer-focus";
 import { revealLabel as folderRevealLabel } from "./FolderPicker";
+import { openInItem, readExternalApps } from "./external-apps";
 import {
   drawnChats,
   emptySelection,
@@ -244,6 +245,7 @@ function ProjectGroup(props: {
         <MenuButton
           label={t("Project options for {name}", { name: props.project.label })}
           icon="more"
+          onOpen={props.project.remote ? undefined : readExternalApps}
           items={[
             {
               label: pinned() ? t("Unpin") : t("Pin"),
@@ -269,12 +271,14 @@ function ProjectGroup(props: {
             ...(props.project.remote
               ? []
               : [
-                  {
-                    label: revealLabel(),
-                    icon: "folder-open" as const,
-                    run: () =>
-                      void app.run(() => app.revealProject(props.project.id)),
-                  },
+                  openInItem({
+                    connection: primaryLocation(props.project).id,
+                    run: (task) => void app.run(task),
+                    reveal: {
+                      label: revealLabel(),
+                      run: () => void app.run(() => app.revealProject(props.project.id)),
+                    },
+                  }),
                 ]),
             {
               label: t("Open in a new window"),
@@ -289,6 +293,14 @@ function ProjectGroup(props: {
                 void app.run(() =>
                   app.startChat(primaryLocation(props.project).id),
                 ),
+            },
+            {
+              label: t("Import from Claude Code…"),
+              icon: "download",
+              run: () =>
+                void app.run(async () => {
+                  if (await app.activateProject(primaryLocation(props.project).id)) app.set("importing", true);
+                }),
             },
             ...(props.project.git && !props.project.remote
               ? [
@@ -584,6 +596,7 @@ function LocationGroup(props: { project: DesktopProject; location: Recent }) {
         <MenuButton
           label={t("Checkout options for {name}", { name: name() })}
           icon="more"
+          onOpen={readExternalApps}
           items={[
             {
               label: t("Open checkout"),
@@ -597,6 +610,15 @@ function LocationGroup(props: { project: DesktopProject; location: Recent }) {
                   }
                 }),
             },
+            openInItem({
+              connection: props.location.id,
+              disabled: missing(),
+              run: (task) => void app.run(task),
+              reveal: {
+                label: folderRevealLabel(app.state.platform),
+                run: () => void app.run(() => window.haarness.reveal(props.location.id)),
+              },
+            }),
             ...(props.location.checkout?.managed
               ? [
                   {
@@ -764,6 +786,7 @@ export function SessionList(props: {
               conversationRoot(state.threads, state.selected) === row().thread.id,
           );
           const selected = () => open() && state.panel === "chat";
+          const unread = () => app.unreadChat(key, open());
           const picking = () => selecting(scope());
           const picked = () => picking() && !!selection()?.chats.includes(key);
           /** In Select chats, a click picks the row (Shift: the rows since
@@ -809,19 +832,25 @@ export function SessionList(props: {
             <div
               class="session-row"
               {...sort}
+              onContextMenu={(event) => {
+                if (picking()) return;
+                event.preventDefault();
+                void app.run(() => chatMenu(app, row(), unread()));
+              }}
               ref={(element) => {
                 sort.ref(element);
                 fileDrop.ref(element);
                 // The chosen chat's row comes into view, however it was chosen.
                 createEffect(on(open, (now) => now && revealInList(element)));
               }}
-              classList={{ selected: selected(), "file-drop-active": fileDrop.dragging() }}
+              classList={{ selected: selected(), unread: unread(), "file-drop-active": fileDrop.dragging() }}
               data-pick-scope={scope()}
               data-pick-key={key}
             >
               <button
                 aria-description={
                   [
+                    unread() && t("Unread"),
                     row().waiting && t(row().waiting),
                     !row().waiting && !row().running && row().background && t("Working in background"),
                     !props.project && !props.location
@@ -852,6 +881,8 @@ export function SessionList(props: {
                         running: !row().waiting && row().running,
                         waiting: !!row().waiting,
                         background: !row().waiting && !row().running && row().background,
+                        // A command still running shows its ring; the title in bold says unread.
+                        unread: !row().waiting && !row().running && !row().background && unread(),
                       }}
                       aria-hidden="true"
                     />
@@ -1003,6 +1034,17 @@ export function SessionList(props: {
 type Conversation = ReturnType<
   ReturnType<typeof useApp>["conversations"]
 >[number];
+
+/** A chat row's right-click menu, and what was chosen in it. */
+async function chatMenu(app: ReturnType<typeof useApp>, row: Conversation, unread: boolean) {
+  const choice = await window.haarness.chatMenu(unread);
+  if (choice === "unread") return app.markUnread(row.key);
+  if (choice === "read") return app.markRead(row.key);
+  if (choice === "rename") return renameSession(app, row.thread, row.location.id);
+  if (choice !== "archive") return;
+  await window.haarness.api(row.location.id, "updateThread", [row.thread.id, { archived: true }]);
+  if (app.state.connection?.id === row.location.id) await app.refresh();
+}
 
 /**
  * A plain click on a chat row: the chat opens in the preview tab. Clicked

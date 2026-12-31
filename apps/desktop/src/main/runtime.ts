@@ -15,6 +15,7 @@ import { isChatHome } from "./chat-home";
 import { toolEnvironment } from "./tool-path";
 import { stopCommand } from "./stop-command";
 import { surfaceFetch } from "./surface";
+import { loopbackMessage, probeLoopback } from "./loopback";
 export { stopCommand };
 export interface ProjectConnection {
   view: Connection;
@@ -197,6 +198,8 @@ export async function connectLocal(workspace: string, trust: boolean) {
   return pending;
 }
 async function openLocal(workspace: string, trust: boolean) {
+  const problem = await probeLoopback();
+  if (problem) throw new Error(loopbackMessage[problem]);
   const result = await invoke(workspace, trust, ["desktop"], {
     action: "connect",
   });

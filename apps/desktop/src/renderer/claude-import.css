@@ -1,0 +1,135 @@
+/* The chats of Claude Code to bring over: a search, two places to look, one row a chat. */
+.dialog.claude-import {
+  width: min(640px, calc(100vw - 48px));
+  height: min(620px, calc(100vh - 80px));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+.dialog.claude-import[open] {
+  display: flex;
+  flex-direction: column;
+}
+.dialog.claude-import > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s4);
+  margin: 0;
+  padding: var(--s5) var(--s5) var(--s4);
+}
+.claude-import > header p {
+  margin: var(--s1) 0 0;
+  font-size: var(--ui);
+  line-height: var(--lh-ui);
+}
+.claude-import-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 0 var(--s5) var(--s3);
+  border-bottom: 1px solid var(--hairline);
+}
+.claude-import-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--muted);
+}
+.claude-import-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--ui);
+}
+.claude-import-search input:focus {
+  box-shadow: none;
+}
+.claude-import-failure {
+  margin: 0;
+  padding: var(--s3) var(--s5);
+  border-bottom: 1px solid var(--hairline);
+  color: var(--danger);
+  font-size: var(--ui);
+}
+.claude-import-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s2);
+}
+.claude-import-none {
+  margin: 0;
+  padding: var(--s7) var(--s4);
+  text-align: center;
+  font-size: var(--ui);
+}
+button.claude-import-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  justify-content: stretch;
+  column-gap: var(--s4);
+  row-gap: 2px;
+  width: 100%;
+  min-height: 0;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  text-align: start;
+}
+button.claude-import-row:hover:not(:disabled),
+button.claude-import-row[aria-busy="true"] {
+  background: var(--hover);
+}
+.claude-import-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui);
+}
+.claude-import-row time,
+.claude-import-row small {
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+/* Read last, seen first: beside the title. */
+.claude-import-row time {
+  grid-area: 1 / 2;
+  white-space: nowrap;
+}
+.claude-import-row small {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-width: 0;
+}
+.claude-import-row small > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.claude-import-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.claude-import-row small > .claude-import-done {
+  flex: none;
+  color: var(--green);
+}
+button.claude-import-more {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--ui);
+}

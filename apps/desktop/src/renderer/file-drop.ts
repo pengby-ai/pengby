@@ -1,5 +1,13 @@
 import { createSignal, onCleanup } from "solid-js";
 
+/**
+ * Whether a drag brings files, or may: a stack in the Dock and an app that
+ * makes its file only on the drop (a mail attachment) name no types at all
+ * until then, while text, links and the sidebar's own drags always do.
+ */
+export const mayHoldFiles = (transfer: Pick<DataTransfer, "types" | "files">) =>
+  transfer.types.includes("Files") || transfer.files.length > 0 || transfer.types.length === 0;
+
 /** Capture file drops without interfering with text drops or sidebar sorting. */
 export function createFileDrop(
   receive: (files: File[], transfer: DataTransfer) => void,
@@ -10,7 +18,7 @@ export function createFileDrop(
   const reset = () => { depth = 0; setDragging(false); };
   const ref = (element: HTMLElement) => {
     const handle = (event: DragEvent) => {
-      if (!event.dataTransfer?.types.includes("Files")) return;
+      if (!event.dataTransfer || !mayHoldFiles(event.dataTransfer)) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.type === "dragenter") {
@@ -67,4 +75,30 @@ export function pathText(paths: string[], workspace: string, before: string, aft
     .map((path) => (/\s/.test(path) ? JSON.stringify(path) : path))
     .join(" ");
   return (before && !/\s$/.test(before) ? " " : "") + text + (after && !/^\s/.test(after) ? " " : "");
+}
+
+/** The largest text file taken without a path of its own. */
+export const INLINE_BYTES = 1024 * 1024;
+
+/**
+ * The text of a file that has no path here (dragged out of a mail, or into a
+ * chat of another computer), to go with the message as a paste does.
+ * Undefined for a folder, one that is too large, or one that is not UTF-8
+ * text.
+ */
+export async function inlineText(file: Pick<File, "size" | "arrayBuffer">): Promise<string | undefined> {
+  if (!file.size || file.size > INLINE_BYTES) return undefined;
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+    // Control characters no text file holds: a binary that happens to decode.
+    return /[\u0000-\u0008\u000e-\u001a\u001c-\u001f]/.test(text) ? undefined : text;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The names of files for a notice: the first few, then how many more. */
+export function namesFor(names: readonly string[], more: (count: number) => string, most = 3) {
+  const shown = names.slice(0, most).map((name) => (name.length > 48 ? name.slice(0, 30) + "…" + name.slice(-14) : name));
+  return [...shown, ...(names.length > most ? [more(names.length - most)] : [])].join(", ");
 }

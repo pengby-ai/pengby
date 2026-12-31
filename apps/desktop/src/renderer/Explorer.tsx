@@ -14,6 +14,9 @@ import { InlineComment } from "./InlineComment";
 import { sourceBlocks, type SourceRange } from "./markdown-source";
 import { previewLines } from "./preview-selection";
 import { registerCyclePanel } from "./tab-cycle";
+import { MenuButton } from "./MenuButton";
+import { openInItem, readExternalApps } from "./external-apps";
+import { revealLabel } from "./FolderPicker";
 /** `changed` is the file on disk when it moved on under unsaved edits. */
 /** What a comment on Preview lines is about, taken when its box opens. */
 type CommentTarget = { path: string; from: number; to: number; content: string; unsaved: boolean };
@@ -45,6 +48,16 @@ export function Explorer() {
   const unfoldered = app.unfoldered;
   /** What every file request carries: the chat its folder belongs to. */
   const scope = app.fileScope;
+  /** A path as the project's folder has it: from the chat's own folder in
+   * This computer. */
+  const onDisk = (path: string) => (app.chatFolder() ? app.chatFolder() + "/" + path : path);
+  /** A file or folder of this computer opens in another app from its
+   * right-click menu. */
+  const openMenu = (event: MouseEvent, path: string) => {
+    if (app.state.connection?.remote) return;
+    event.preventDefault();
+    void app.run(() => window.haarness.openInMenu(app.state.connection!.id, onDisk(path)));
+  };
   /** A path as the server names it for previews: from the chat home. */
   const forPreview = (path: string) => {
     const folder = app.chatDirectory();
@@ -759,13 +772,14 @@ export function Explorer() {
                 download={(path) => app.run(() => download(path))}
                 expanded={(path) => expanded().has(path)}
                 toggle={toggle}
+                menu={openMenu}
               />
               </Show>
             }
           >
             <For each={results()}>
               {(path) => (
-                <div class="file-row">
+                <div class="file-row" onContextMenu={(event) => openMenu(event, path)}>
                   <button
                     class="file-entry"
                     title={path}
@@ -859,19 +873,23 @@ export function Explorer() {
                     onClick={() => app.run(remove)}
                   />
                   <Show when={!app.state.connection?.remote}>
-                    <Button
-                      icon="folder-open"
-                      label={t("Reveal in file manager")}
-                      onClick={() =>
-                        app.run(() =>
-                          window.haarness.reveal(
-                            app.state.connection!.id,
-                            // From the chat's own folder in This computer.
-                            app.chatFolder()
-                              ? app.chatFolder() + "/" + file()!.path
-                              : file()!.path,
-                          ),
-                        )
+                    <MenuButton
+                      icon="external"
+                      label={t("Open in…")}
+                      onOpen={readExternalApps}
+                      items={
+                        openInItem({
+                          connection: app.state.connection!.id,
+                          path: onDisk(file()!.path),
+                          run: (task) => void app.run(task),
+                          reveal: {
+                            label: revealLabel(app.state.platform),
+                            run: () =>
+                              void app.run(() =>
+                                window.haarness.reveal(app.state.connection!.id, onDisk(file()!.path)),
+                              ),
+                          },
+                        }).submenu!
                       }
                     />
                   </Show>
@@ -1020,6 +1038,7 @@ function Tree(props: {
   download: (path: string) => void;
   expanded: (path: string) => boolean;
   toggle: (path: string) => void;
+  menu: (event: MouseEvent, path: string) => void;
 }) {
   const app = useApp();
   const [entries, setEntries] = createStore<FileEntry[]>([]),
@@ -1084,6 +1103,7 @@ function Entry(props: {
   download: (path: string) => void;
   expanded: (path: string) => boolean;
   toggle: (path: string) => void;
+  menu: (event: MouseEvent, path: string) => void;
 }) {
   const expanded = () => props.expanded(props.entry.path);
   return (
@@ -1091,7 +1111,7 @@ function Entry(props: {
       role="treeitem"
       aria-expanded={props.entry.directory ? expanded() : undefined}
     >
-      <div class="file-row">
+      <div class="file-row" onContextMenu={(event) => props.menu(event, props.entry.path)}>
         <button
           class="file-entry"
           classList={{ selected: props.selected === props.entry.path }}
@@ -1130,6 +1150,7 @@ function Entry(props: {
             download={props.download}
             expanded={props.expanded}
             toggle={props.toggle}
+            menu={props.menu}
           />
         </div>
       </Show>

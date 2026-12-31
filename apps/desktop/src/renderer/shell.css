@@ -63,6 +63,21 @@
 :root[dir="rtl"] .application[data-platform="darwin"][data-fullscreen] .titlebar {
   padding-left: 0;
 }
+.titlebar-trail {
+  display: flex;
+  flex: none;
+  margin-inline-start: var(--s0);
+}
+.titlebar-trail .icon-button {
+  color: var(--muted);
+}
+:root[dir="rtl"] .titlebar-trail .icon {
+  transform: scaleX(-1);
+}
+/* With the sidebar hidden the toolbar is as wide as what is in it. */
+.window-toolbar:has(.titlebar-trail) {
+  min-width: max-content;
+}
 .titlebar-session {
   min-width: 0;
   flex: 1;
@@ -1595,6 +1610,14 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
 }
 /* Done, with work left in the background (a dev server, a watcher): a steady
    ring, where a reply at work blinks a dot. */
+/* Something in it the person has not looked at yet. */
+.session-status.unread {
+  background: var(--accent);
+}
+.session-row.unread .session-title {
+  color: var(--text);
+  font-weight: 600;
+}
 .session-status.background {
   box-sizing: border-box;
   border: 1.5px solid var(--primary);

@@ -1,0 +1,286 @@
+/* The workflow window: runs on the left, one of them (or the form that
+   starts another) on the right. Each side scrolls by itself. */
+.dialog.workflow-dialog {
+  width: min(980px, calc(100vw - 48px));
+  height: min(720px, calc(100vh - 80px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+.dialog.workflow-dialog[open] {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+}
+.workflow-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--s4) var(--s2) var(--s2);
+  background: var(--surface);
+  border-inline-end: 1px solid var(--hairline);
+}
+.dialog .workflow-list > header {
+  margin: 0 var(--s2) var(--s3);
+}
+.dialog .workflow-list h2 {
+  font-size: var(--title-sm);
+}
+.workflow-list nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-top: var(--s2);
+  padding-top: var(--s2);
+  border-top: 1px solid var(--hairline);
+}
+.workflow-new,
+.workflow-row {
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 var(--s2);
+  gap: var(--s2);
+  justify-content: flex-start;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  font-size: var(--ui);
+}
+.workflow-new:hover,
+.workflow-row:hover {
+  background: var(--hover);
+}
+.workflow-new.selected,
+.workflow-row.selected {
+  background: var(--selected);
+}
+.workflow-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+.workflow-row small {
+  flex: none;
+  color: var(--faint);
+  font-size: var(--ui-xs);
+}
+.workflow-none {
+  margin: var(--s2);
+  font-size: var(--ui-sm);
+}
+.workflow-mark {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  justify-content: center;
+  color: var(--muted);
+}
+.workflow-mark[data-status="completed"] {
+  color: var(--green);
+}
+.workflow-mark[data-status="failed"] {
+  color: var(--danger);
+}
+.workflow-mark[data-status="paused"] {
+  color: var(--accent);
+}
+.workflow-mark .spinner {
+  border-top-color: var(--accent);
+}
+
+.workflow-detail,
+.workflow-start {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+.workflow-close {
+  position: absolute;
+  inset-block-start: var(--s3);
+  inset-inline-end: var(--s3);
+  z-index: 1;
+}
+.dialog .workflow-head {
+  display: block;
+  margin: 0;
+  padding: var(--s4) var(--s8) var(--s2) var(--s5);
+}
+.dialog .workflow-head h2 {
+  font-size: var(--title);
+  overflow-wrap: anywhere;
+}
+.workflow-head p {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: var(--s1) 0 0;
+  font-size: var(--ui);
+  line-height: var(--lh-ui);
+  font-variant-numeric: tabular-nums;
+}
+.workflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  padding: var(--s1) var(--s5) var(--s3);
+}
+.workflow-actions button {
+  gap: var(--s1);
+  font-size: var(--ui);
+}
+.workflow-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--s2) var(--s5) var(--s5);
+}
+.workflow-body h3 {
+  margin: var(--s5) 0 var(--s1);
+  font-size: var(--ui);
+  font-weight: 500;
+  color: var(--muted);
+}
+.workflow-error,
+.workflow-agent-error {
+  margin: 0 0 var(--s3);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  font-size: var(--ui);
+  line-height: var(--lh-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workflow-graph {
+  display: flex;
+  justify-content: safe center;
+  width: 100%;
+  padding: var(--s4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  overflow-x: auto;
+  cursor: zoom-in;
+}
+.workflow-graph:hover {
+  border-color: var(--line);
+}
+.workflow-graph > svg {
+  flex: 0 1 auto;
+  max-width: 100%;
+  max-height: 300px;
+  height: auto;
+}
+.workflow-graph .node rect,
+.workflow-graph .cluster rect {
+  rx: 6px;
+  ry: 6px;
+}
+.workflow-agents,
+.workflow-log,
+.workflow-phases {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.workflow-agents li {
+  display: grid;
+  grid-template-columns: 14px auto minmax(0, 1fr) var(--icon-button);
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--control);
+  font-size: var(--ui);
+  border-bottom: 1px solid var(--hairline);
+}
+.workflow-agents li:last-child {
+  border-bottom: 0;
+}
+.workflow-agent-name {
+  overflow-wrap: anywhere;
+}
+.workflow-agents small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-sm);
+}
+.workflow-agent-error {
+  grid-column: 2 / -1;
+}
+.workflow-log li {
+  display: flex;
+  gap: var(--s3);
+  padding: 2px 0;
+  font-size: var(--ui-sm);
+  line-height: var(--lh-ui);
+}
+.workflow-log time {
+  flex: none;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.workflow-log span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workflow-log li[data-source="platform"] span {
+  color: var(--muted);
+}
+.workflow-result {
+  margin: 0;
+  padding: var(--s3);
+  max-height: 260px;
+  overflow: auto;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-size: var(--ui-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workflow-start .field {
+  margin: 0 0 var(--s4);
+}
+.workflow-start .field input:not([type="checkbox"]),
+.workflow-start .field textarea {
+  width: 100%;
+}
+.workflow-about {
+  margin: calc(-1 * var(--s2)) 0 var(--s3);
+  font-size: var(--ui);
+  line-height: var(--lh-ui);
+}
+/* The steps it will go through, as a trail. */
+.workflow-phases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  margin-bottom: var(--s4);
+  font-size: var(--ui-sm);
+  color: var(--muted);
+}
+.workflow-phases li + li::before {
+  content: "→";
+  margin-inline-end: var(--s1);
+  color: var(--faint);
+}
+[dir="rtl"] .workflow-phases li + li::before {
+  content: "←";
+}
+@media (max-width: 720px) {
+  .dialog.workflow-dialog[open] {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(120px, 30%) minmax(0, 1fr);
+  }
+  .workflow-list {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+}

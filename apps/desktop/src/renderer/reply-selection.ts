@@ -50,12 +50,13 @@ export function restorePlan(saved: ReplySelection, pieces: readonly string[]) {
 
 /** The reply's text, piece by piece in reading order, without the app's own
  * controls drawn into it (a code block's Copy button, an image's Load
- * button), which only one of the two replies has. */
+ * button) or a drawing of a block's code, which only one of the two replies
+ * has. */
 function textNodes(root: Node) {
   const nodes: Text[] = [];
   const walker = root.ownerDocument!.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
-      node.parentElement?.closest("button") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+      node.parentElement?.closest("button, .figure, .figure-note") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
   for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
   return nodes;

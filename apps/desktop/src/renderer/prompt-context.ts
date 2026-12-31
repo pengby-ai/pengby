@@ -20,8 +20,9 @@ export type PromptContext =
     }
   | { kind: "agent"; name: string }
   | ElementContext
-  /** A long paste kept as one chip instead of flooding the message box. */
-  | { kind: "paste"; id: string; text: string }
+  /** A long paste kept as one chip instead of flooding the message box, or
+   * the text of a dropped file that has no path here, under its `name`. */
+  | { kind: "paste"; id: string; text: string; name?: string }
   | ResourceContext;
 /** An MCP resource picked from the `@` list. Only its address travels with
  * the message; the server reads it from `server` when the message is sent.
@@ -164,7 +165,8 @@ export function readContext(value: unknown): PromptContext[] {
         typeof item.id === "string" &&
         !!item.id &&
         typeof item.text === "string" &&
-        !!item.text
+        !!item.text &&
+        (item.name === undefined || typeof item.name === "string")
       );
     return (
       item.kind === "file" &&
@@ -311,7 +313,9 @@ export function promptWithContext(text: string, items: PromptContext[]) {
     // block lets every client fold it under its summary.
     if (item.kind === "paste") {
       const marks = fence(item.text);
-      return `<details>\n<summary>${pasteSummary(item.text)}</summary>\n\n${marks}\n${item.text}\n${marks}\n\n</details>`;
+      const block = `<details>\n<summary>${pasteSummary(item.text)}</summary>\n\n${marks}\n${item.text}\n${marks}\n\n</details>`;
+      // A file's name goes before its text, on a line every client shows.
+      return item.name ? `${item.name.replace(/[\r\n]+/g, " ")}:\n\n${block}` : block;
     }
     const marks = fence(item.content);
     return `<details>\n<summary>File context: ${escapeHtml(contextLabel(item))}${item.unsaved ? " (unsaved editor snapshot)" : " (snapshot)"}</summary>\n\n${marks}\n${item.content}\n${marks}\n\n</details>`;

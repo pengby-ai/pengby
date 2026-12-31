@@ -36,9 +36,19 @@ const copy = {
   // Cloud has no connection to that computer now.
   unreachable: ["Your computer isn't reachable", "Open Pengby on it, then try again."],
   unavailable: ["Pengby isn't answering", "Try again in a moment."],
+  // Main tries this computer's own network before it starts a server.
+  noPorts: [
+    "No local network port is free",
+    "Pengby and its server talk over one. Quit apps that keep many connections open, or restart this computer, then try again.",
+  ],
+  noLoopback: [
+    "This computer can't connect to itself",
+    "Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.",
+  ],
 } as const;
 /** Failures one sentence says. */
 const sentences = {
+  configSyntax: "This configuration file has a syntax error. Fix it before changing settings here.",
   timeout: "This took too long. Check your connection, then try again.",
   server: "Something went wrong on our side. Try again in a moment.",
   slow: "This took too long. Try again in a moment.",

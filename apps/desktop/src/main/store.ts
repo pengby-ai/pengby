@@ -194,6 +194,8 @@ export async function preferences(input: Partial<Preferences>) {
         promptNext: z.string(),
         promptFirst: z.string(),
         promptLast: z.string(),
+        back: z.string(),
+        forward: z.string(),
         background: z.string(),
       }),
       globalShortcut: z.object({
@@ -202,6 +204,9 @@ export async function preferences(input: Partial<Preferences>) {
         opens: z.enum(globalShortcutTargets).default(defaultGlobalShortcut.opens),
       }),
       autoUpdate: z.boolean(),
+      keepAwake: z.boolean(),
+      dockBadge: z.boolean(),
+      menuBar: z.boolean(),
     })
     .parse({ ...state.preferences, ...input });
   if (

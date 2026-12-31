@@ -3,7 +3,7 @@ export const settingsSections = [
   ["Intelligence", ["providers", "local-models", "engines", "models", "agents", "commands", "skills"]],
   [
     "Capabilities",
-    ["marketplace", "tools", "mcp", "plugins", "extensions", "hooks", "schedules"],
+    ["marketplace", "permissions", "tools", "mcp", "plugins", "extensions", "hooks", "schedules"],
   ],
   ["Support", ["about"]],
 ] as const;
@@ -21,6 +21,7 @@ export const settingsTitles: Record<string, string> = {
   agents: "Agents",
   commands: "Commands",
   skills: "Skills",
+  permissions: "Permissions",
   tools: "Tools",
   mcp: "MCP servers",
   plugins: "Plugins",
@@ -49,6 +50,7 @@ export const settingsKeywords: Record<string, string> = {
   agents: "agent profile instructions prompt permissions enable disable",
   commands: "slash custom prompt template command",
   skills: "skill instructions knowledge enable disable",
+  permissions: "permission rules allow ask deny approval bash command pattern path glob edit files folders web mcp",
   tools: "tool loading lazy schemas enable disable permission language server lsp memory limit",
   mcp: "model context protocol integrations servers oauth authentication interactive apps pages keychain secrets",
   plugins: "marketplace marketplaces install uninstall extensions bundles git repository update automatically",
@@ -91,6 +93,9 @@ export const settingsControls = [
   ["general", "Turn completion notifications", "task finished failed alerts always never unfocused background"],
   ["general", "Permission notifications", "approval needed alerts notify"],
   ["general", "Question notifications", "input answer needed alerts notify"],
+  ["general", "Count on the Dock icon", "badge number unread waiting approvals app icon"],
+  ["general", "Menu bar icon", "tray status bar popover quick approve allow deny background"],
+  ["general", "Stay awake while chats work", "sleep power battery keep awake caffeinate suspend"],
   ["profiles", "Restore configuration", "restore import archive preview rollback"],
   ["servers", "Add remote server", "connect URL authentication password token host"],
   ["servers", "Your computers", "other computers remote hosts machines mac pc laptop cloud relay remote enable"],
@@ -114,10 +119,16 @@ export const settingsControls = [
   ["general", "Thinking display", "thinking thought reasoning visibility compact show hide"],
   ["general", "Wrap editor lines", "word wrap long code lines"],
   ["general", "Messages sent while working", "steer queue input delivery project global inherited"],
+  ["general", "Automatic compaction", "compact summarize context window threshold percent tokens limit"],
   ["general", "Send message with", "enter return command control send key"],
   ["general", "Share usage statistics", "telemetry analytics privacy tokens tracking data collection"],
   ["general", "Diagnostics", "logs export zip share support bug report problem troubleshoot"],
   ["general", "Detailed logging", "logs debug verbose trace diagnostics log level"],
+  ["permissions", "Run commands", "bash shell command allow ask deny pattern"],
+  ["permissions", "Change files", "edit write delete files allow ask deny path"],
+  ["permissions", "View files", "secret env files allow ask deny path"],
+  ["permissions", "Folders outside the project", "external directory path allow ask deny"],
+  ["permissions", "Open web pages", "webfetch url site allow ask deny"],
   ["tools", "Tool loading", "lazy schema context auto optional tools"],
   ["tools", "Language server memory", "lsp language servers memory limit budget ram gb diagnostics"],
   ["extensions", "Enable extensions", "javascript hooks scripts"],
@@ -136,6 +147,7 @@ export const macOnlyControls: ReadonlySet<string> = new Set([
   "Apps without a rule",
   "Mark each click on screen",
   "App rules",
+  "Count on the Dock icon",
 ]);
 /** Sections Settings lists on macOS only. */
 export const macOnlySections: ReadonlySet<string> = new Set(["computer"]);
@@ -168,6 +180,8 @@ export const shortcutTitles: Record<string, string> = {
   promptNext: "Next prompt",
   promptFirst: "First prompt",
   promptLast: "Jump to latest",
+  back: "Go back",
+  forward: "Go forward",
   background: "Send to background",
 };
 /** Composer keys work only in the message box; Tab elsewhere moves focus. */
@@ -185,4 +199,6 @@ export const shortcutDescriptions: Record<string, string> = {
   promptNext: "In the open chat; in the message box only while it is empty",
   promptFirst: "In the open chat; in the message box only while it is empty",
   promptLast: "In the open chat; in the message box only while it is empty",
+  back: "To the chat shown before, from anywhere but the file editor or a terminal",
+  forward: "To the chat you came back from, from anywhere but the file editor or a terminal",
 };

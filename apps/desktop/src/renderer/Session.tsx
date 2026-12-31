@@ -49,6 +49,8 @@ import {
   remoteCommand,
 } from "./remote-control";
 import { btwQuestion, openSideChat } from "./SideChat";
+import { WorkStrip, askForGoal, askForLoop } from "./WorkStrip";
+import { goalOpen, loopCommand } from "./work-state";
 import { MAX_IMAGES } from "./side-chat";
 import { agentColor } from "./agent-colors";
 import { selectConversationAgent } from "./agent-selection";
@@ -136,14 +138,16 @@ import {
 } from "solid-js";
 import { createVirtualizer } from "@tanstack/solid-virtual";
 import type * as T from "@haarness/sdk";
+import { asksGoalCriteria, questionAnswer } from "./question-answer";
 import { useApp } from "./state";
 import { Button, Icon, ago, stringify } from "./ui";
 import { attachable, attachmentName, relabelAttachments, type Attachment } from "./media";
 import { watchOpenImages } from "./ImageViewer";
 import { barWords, computerApproval, isComputerPermission, pausedChatIn, pausedHere, waitsOnScreen } from "./computer-use";
 import "./computer-use.css";
-import { createFileDrop, droppedPath, pathText } from "./file-drop";
+import { createFileDrop, droppedPath, inlineText, namesFor, pathText } from "./file-drop";
 import { atEmptyItem, listNewline } from "./list-continue";
+import { fenceNewline, opensFence } from "./fence-complete";
 import type { FileContent } from "../shared";
 import { composing, isTextEntry } from "./text-entry";
 import { cardKeyboard } from "./card-keyboard";
@@ -169,6 +173,7 @@ import { Portal } from "solid-js/web";
 import { isWorktree, locationName } from "../projects";
 import { createWorktree } from "./worktrees";
 import { ChangePreview, ToolActivity } from "./ToolActivity";
+import { engineTitles, permissionCategory, permissionTitles } from "./approval-title";
 import { shortenSpelled, spelledOutText } from "./display-text";
 import { Mark } from "./brand";
 import { forgetAfterSettled } from "./send-after-connect";
@@ -345,9 +350,14 @@ export function Session() {
     state.threads.find((t) => t.id === thread()?.parentId);
   const forkSourceTitle = () =>
     chatTitle(forkSource()?.title || thread()?.forkOrigin?.title);
+  /** The chat shown is a subagent's. It takes messages of its own while it
+   * works; once it is done, its work goes on from its parent chat. A message
+   * begun meanwhile stays in the box, so it is not lost. */
+  const child = () => !!thread()?.isSubagent;
   // A missing snapshot must not briefly expose a composer for a child.
   const editable = () =>
-    !state.selected || (!!thread() && !thread()!.isSubagent);
+    !state.selected ||
+    (!!thread() && (!child() || !!active() || !!draft().trim()));
   const project = app.project;
   const group = app.currentProject;
   const draftProject = app.newDraftScope;
@@ -374,24 +384,31 @@ export function Session() {
    * Dropped or pasted files: media attaches to the draft. Any other file of
    * this computer inside the project is mentioned, as `@` would (a chip that
    * carries its text); one outside it, a folder or a file that is not text is
-   * referred to by its path, written at the message box's caret. A remote
-   * project's server cannot read this computer's files, so there they are
-   * not taken, and a quiet notice says what can be attached.
+   * referred to by its path, written at the message box's caret. A file with
+   * no path the server could read (a remote project's, or one dragged out of
+   * a mail) goes along as its text, up to 1 MB of it; what is not text is
+   * not taken, and a quiet notice names it and says what can be attached.
    */
   async function receiveFiles(files: File[], uris = "") {
     const key = app.draftKey();
     const connection = state.connection;
     const media: File[] = [],
-      paths: string[] = [];
-    let refused = 0;
+      paths: string[] = [],
+      texts: { name: string; text: string }[] = [],
+      refused: string[] = [];
     for (const file of files) {
       if (await attachable(file)) {
         media.push(file);
         continue;
       }
       const path = connection?.remote ? "" : droppedPath(file, uris, window.haarness.pathForFile(file));
-      if (path) paths.push(path);
-      else refused++;
+      if (path) {
+        paths.push(path);
+        continue;
+      }
+      const text = await inlineText(file);
+      if (text) texts.push({ name: file.name || t("Untitled"), text: pastedText(text) });
+      else refused.push(file.name || t("Untitled"));
     }
     // In This computer a chat's files are those of its own folder (none
     // before its first message).
@@ -427,8 +444,15 @@ export function Session() {
           composer.value.slice(composer.selectionEnd),
         ),
       );
-    if (refused)
-      app.notify(t("Only images, PDFs, audio and video can be attached. Mention a project file with @."), "blocked");
+    for (const { name, text } of texts)
+      await app.addPromptContext({ kind: "paste", id: crypto.randomUUID(), name, text }, key);
+    if (refused.length)
+      app.notify(
+        t("Not attached: {names}. Text up to 1 MB, images, PDFs, audio and video can be.", {
+          names: namesFor(refused, (count) => "+" + count),
+        }),
+        "blocked",
+      );
     if (media.length) await app.attachFiles(key, media);
   }
   /** What a new chat starts with. `engine` is the external engine chosen for
@@ -722,9 +746,13 @@ export function Session() {
   const draftKey = app.draftKey;
   const submitting = () => submissions().includes(owner());
   const [slashDismissed, setSlashDismissed] = createSignal(false);
-  const slashCommands = createMemo(() =>
+  const btwCommand = (): { name: string; description: string; template: string; aliases?: string[] }[] =>
+    caps().btw
+      ? [{ name: "btw", description: t("Ask a read-only side question without changing this transcript"), template: "" }]
+      : [];
+  const slashCommands = createMemo((): { name: string; description: string; template?: string; aliases?: readonly string[] }[] =>
     draft().startsWith("/") && !/\s/.test(draft()) && !slashDismissed()
-      ? [
+      ? (child() ? btwCommand() : [
           {
             name: "memory",
             description: t("Manage project memory"),
@@ -733,9 +761,7 @@ export function Session() {
           { name: "language", description: t("select_language"), template: "" },
           { name: "settings", description: t("Open settings"), template: "" },
           { name: "input-mode", description: `${t("Toggle project Steer/Queue")} · /input-mode [steer|queue|toggle|reset]`, template: "" },
-          ...(caps().btw
-            ? [{ name: "btw", description: t("Ask a read-only side question without changing this transcript"), template: "" }]
-            : []),
+          ...btwCommand(),
           {
             name: "remote-control",
             description: `${t("Continue this chat from your phone or any browser")} · /rc`,
@@ -749,14 +775,14 @@ export function Session() {
               item.name !== "remote-control" && item.name !== "btw" &&
               !historyCommands.some((command) => command.name === item.name),
           ),
-        ]
-          .filter((item) => {
+        ])
+          .filter((item: { name: string; aliases?: readonly string[] }) => {
             const query = draft().slice(1).toLowerCase();
             return (
               item.name.toLowerCase().startsWith(query) ||
               // The short form /rc once both letters are typed, so "/r"
               // still lists only the commands that start with it.
-              ("aliases" in item && query.length >= 2 && item.aliases!.some((alias) => alias.startsWith(query)))
+              (query.length >= 2 && item.aliases?.some((alias) => alias.startsWith(query)))
             );
           })
           .slice(0, 12)
@@ -874,7 +900,7 @@ export function Session() {
   const voice = createDictation({
     owner,
     visible: () =>
-      !!project() && state.panel === "chat" && !state.settings && editable(),
+      !!project() && state.panel === "chat" && !state.settings && editable() && !child(),
     supported: () => state.platform === "darwin",
     textarea: () => composer,
     read: draft,
@@ -1199,6 +1225,10 @@ export function Session() {
     persistDraft();
   });
   const active = () => state.turns.find((t) => t.threadId === state.selected);
+  /** The chat whose goal, repeat and workflows the strip above the box shows. */
+  const chatWithWork = createMemo(() => (thread() && !thread()!.isSubagent ? thread() : undefined), undefined, {
+    equals: (before, after) => before?.id === after?.id,
+  });
   /** Page elements picked into this draft: the box then asks what to do with them. */
   const pickedElements = () =>
     app.promptContext().filter((item) => item.kind === "element").length;
@@ -1544,6 +1574,32 @@ export function Session() {
             },
           ]
         : []),
+      ...(chatWithWork()
+        ? [
+            ...(state.connection?.info.capabilities.includes("goals") && !engineHere()
+              ? [
+                  {
+                    key: "goal",
+                    group: "Chat actions",
+                    name: goalOpen(app.work.goal(state.connection.id, state.selected)) ? t("Edit goal…") : t("Set a goal…"),
+                    detail: t("Work goes on, turn after turn, until it is met"),
+                    keywords: "/goal objective criteria autonomous",
+                    icon: "goal" as const,
+                    action: askForGoal,
+                  },
+                ]
+              : []),
+            {
+              key: "loop",
+              group: "Chat actions",
+              name: t("Repeat a message…"),
+              detail: t("Send the same message again and again"),
+              keywords: "/loop recurring interval schedule poll",
+              icon: "repeat" as const,
+              action: askForLoop,
+            },
+          ]
+        : []),
       ...(active()
         ? [
             {
@@ -1622,7 +1678,7 @@ export function Session() {
   const movableSubagents = () =>
     [...tasks().values()].some((task) => agentTaskStatus(task, state.tasks?.[task.key]) === "running");
   const canSendToBackground = () =>
-    commandsOn() && !!active() && editable() && (movableCommands() || movableSubagents());
+    commandsOn() && !!active() && editable() && !child() && (movableCommands() || movableSubagents());
   const [sending, setSending] = createSignal(false);
   async function sendToBackground() {
     const thread = state.selected;
@@ -2338,6 +2394,27 @@ export function Session() {
       if (pictures.length) void setAttachments((items) => items.filter((item) => !pictures.includes(item)));
       return;
     }
+    // /loop is this window's own: it starts, says or stops the chat's repeat.
+    const repeat = loopCommand(draft());
+    if (repeat) {
+      const connection = state.connection?.id;
+      if (!connection) return;
+      if (repeat.kind === "help") throw new Error(t("Use /loop 5m and a message, or /loop stop."));
+      const chat = state.selected;
+      if (!chat || thread()?.isSubagent)
+        throw new Error(t("Send a first message, then repeat one with /loop."));
+      if (repeat.kind === "stop") {
+        await app.work.stopLoop(connection, chat);
+        change("");
+        return;
+      }
+      await app.work.startLoop(connection, chat, { prompt: repeat.prompt, intervalSeconds: repeat.seconds });
+      if (state.selected !== chat) return;
+      change("");
+      // The first one goes now; the server sends the next ones.
+      if (!active()) await app.send(repeat.prompt, [], undefined, {}, undefined, [], "steer", true);
+      return;
+    }
     const localCommand = /^\/(settings|input-mode|language)(?:\s+([\s\S]*))?$/.exec(draft().trim());
     if (localCommand) {
       const connection = state.connection?.id;
@@ -2366,6 +2443,8 @@ export function Session() {
       if (owner() === commandOwner && draft() === original) change("");
       return;
     }
+    if (child() && draft().trim().startsWith("/"))
+      throw new Error(t("Only /btw works in a subagent’s chat. Use other commands in its parent chat."));
     if (draft().trim().startsWith("/")) delivery = "steer";
     if (/^\/memory\s*$/i.test(draft())) {
       if (!state.connection) return;
@@ -2432,7 +2511,7 @@ export function Session() {
       if (owner() !== pressed || state.connection?.id !== connection) return;
       return send(delivery);
     }
-    if (!selectedModel()) {
+    if (!selectedModel() && !child()) {
       // Nothing can answer yet: the welcome connects a provider, and this
       // message goes once it has, without a second press.
       app.openConnect({ onboarding: true });
@@ -2466,10 +2545,10 @@ export function Session() {
     let connection = project()?.id;
     let createdOwner = "";
     // Its agent brings the model a new chat has there, unless one was picked.
-    const engineChoice = starts && place ? draftEngineModel() : selectedModel()!.model;
-    const options = starts && place && !choice().agent
+    const engineChoice = starts && place ? draftEngineModel() : selectedModel()?.model;
+    const options = child() || (starts && place && !choice().agent)
       ? // A default agent nobody chose: the server, which knows whose it is,
-        // says whether a chat may start with it.
+        // says whether a chat may start with it. A subagent goes on as it is.
         {}
       : engineHere()
       ? {
@@ -3324,6 +3403,18 @@ export function Session() {
                   : t("Pengby is working")
               : ""}
           </span>
+          <Show when={chatWithWork()} keyed>
+            {(chat) => (
+              <WorkStrip
+                chat={chat}
+                turn={active()}
+                items={state.items}
+                submit={(text) =>
+                  app.send(text, [], undefined, {}, undefined, [], active() ? "queue" : "steer", true)
+                }
+              />
+            )}
+          </Show>
           {/* One dock at a time: a waiting decision takes the plan's place and
               the plan returns once the queue is empty. */}
           <Show when={todos().length && !pending()}>
@@ -3444,7 +3535,7 @@ export function Session() {
                 // quotes into curly ones; spelling, dictation and input
                 // methods are untouched.
                 autocorrect="off"
-                aria-label={t("Message")}
+                aria-label={child() ? t("Message this subagent") : t("Message")}
                 aria-autocomplete="list"
                 aria-controls={slashOpen() ? "slash-commands" : undefined}
                 aria-activedescendant={
@@ -3470,6 +3561,8 @@ export function Session() {
                         ? // A question waits above: what is typed here is a
                           // message of its own, not the answer.
                           t("Answer the question above, or send a message…")
+                        : child()
+                        ? t("Message this subagent…")
                         : active()
                         ? caps().steer
                           ? t("Send a follow-up message…")
@@ -3559,6 +3652,18 @@ export function Session() {
                   ) {
                     if (recall(event.key === "ArrowUp" ? "up" : "down"))
                       event.preventDefault();
+                    return;
+                  }
+                  // Enter after ``` (and a language) opens a code block, also
+                  // where Enter sends: an open fence is never the message.
+                  if (
+                    event.key === "Enter" &&
+                    !event.isComposing &&
+                    !event.metaKey && !event.ctrlKey && !event.altKey &&
+                    opensFence(composer.value, composer.selectionStart, composer.selectionEnd)
+                  ) {
+                    event.preventDefault();
+                    fenceNewline(composer);
                     return;
                   }
                   // In a Markdown list a new line starts the next item. Enter
@@ -3677,7 +3782,7 @@ export function Session() {
                       },
                     ]}
                   />
-                  <Show when={app.composerShown()}>
+                  <Show when={app.composerShown() && !child()}>
                     <FolderPicker />
                   </Show>
                   <Show when={empty() && group()?.git && !group()?.remote}>
@@ -3713,7 +3818,7 @@ export function Session() {
                       </Portal>
                     )}
                   </Show>
-                  <Show when={app.composerShown()}>
+                  <Show when={app.composerShown() && !child()}>
                     {/* The name carries the mode it shows, so a voice user
                         can say what they see (WCAG 2.5.3); a name that changes
                         with its state cannot also be a pressed toggle. */}
@@ -3760,7 +3865,8 @@ export function Session() {
                   </Show>
                 </div>
                 <div class="composer-trailing">
-                  <Show when={app.composerShown()}>
+                  {/* A subagent keeps the agent, model and approvals it was started with. */}
+                  <Show when={app.composerShown() && !child()}>
                     <Show when={!engineHere() || agentChoices().length}>
                       <Select
                         class="pill-select agent-select"
@@ -3821,7 +3927,7 @@ export function Session() {
                     </Show>
                   </Show>
 
-                  <Show when={state.platform === "darwin"}>
+                  <Show when={state.platform === "darwin" && !child()}>
                     <Show when={voice.active() || voice.polishing()}>
                       <span
                         class="dictation-status"
@@ -4402,36 +4508,6 @@ const localRuntimes: Record<string, string> = {
   lmstudio: "LM Studio",
 };
 
-const permissionTitles: Record<string, string> = {
-  bash: "Run a command",
-  read: "Read a file",
-  edit: "Edit a file",
-  write: "Write a file",
-  external_directory: "Access a folder outside this project",
-  webfetch: "Open a web page",
-  workflow: "Run a workflow",
-  agent_switch: "Switch the active agent",
-  media_generate: "Generate media",
-  mcp_resource_list: "List an MCP server's resources",
-  mcp_resource_read: "Read a resource from an MCP server",
-  browser: "Use the browser",
-  browser_site: "Allow site access",
-  multiple: "Allow browser and file access",
-  doom_loop: "Repeat this action",
-  computer: "Use this Mac",
-  delegate_harness: "Hand work to an external engine",
-};
-/** The same, for what an external engine asks: a whole sentence each, since
- * the engine's name does not sit in the same place in every language. */
-const engineTitles: Record<string, string> = {
-  bash: "{engine} wants to run a command",
-  read: "{engine} wants to read a file",
-  list: "{engine} wants to look through a folder",
-  edit: "{engine} wants to edit a file",
-  external_directory: "{engine} wants to use a folder outside this project",
-  webfetch: "{engine} wants to open a web page",
-};
-
 /**
  * The one request waiting on the reader. It docks above the composer like
  * the plan, so the transcript stays a record and the decision stays where
@@ -4524,8 +4600,7 @@ function Permission(props: {
       }
     });
   };
-  const category = () =>
-    props.permission.permission || props.permission.operation.split(":")[0];
+  const category = () => permissionCategory(props.permission);
   /** The external engine that asks; "" for Pengby's own agents. */
   const engine = () => props.permission.engineName ?? "";
   const title = () => permissionTitles[category()] ?? "Permission needed";
@@ -5216,13 +5291,8 @@ function Question(props: { question: T.PendingQuestionInfo }) {
     [choices, setChoices] = createSignal<string[]>([]),
     [answered, setAnswered] = createSignal(false);
   let dock!: HTMLElement, input: HTMLInputElement | undefined;
-  // A question that takes several answers sends the marked choices and then
-  // what was typed; one that takes a single answer sends the one shown,
-  // typed or chosen (typing unmarks a choice, and choosing clears the text).
   const reply = () =>
-    props.question.multiple
-      ? [...choices(), answer().trim()].filter(Boolean).join(", ")
-      : answer().trim() || choices()[0] || "";
+    questionAnswer(props.question, choices(), answer(), asksGoalCriteria(props.question, app.state.items));
   const submit = () => {
     const value = reply();
     if (!value || answered()) return;

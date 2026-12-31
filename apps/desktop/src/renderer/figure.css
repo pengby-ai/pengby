@@ -1,0 +1,283 @@
+/* ------------------------------------------- diagrams, charts and formulas */
+/*
+ * A diagram or chart stands in the frame of the code block it was written in
+ * (figure-view.ts), which holds both and shows one of them. While its fence is
+ * open the code stays short, its newest lines in view, so a long diagram
+ * neither races down the page nor leaves a hole when its drawing takes its place.
+ */
+.markdown pre[data-figure="writing"],
+.markdown pre[data-figure="drawing"] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 190px;
+  overflow: hidden;
+}
+.markdown pre[data-figure="writing"] > code,
+.markdown pre[data-figure="drawing"] > code {
+  color: var(--muted);
+}
+/* The newest lines stay at the foot; older ones pass under the language's name. */
+.markdown pre[data-figure="writing"]::after,
+.markdown pre[data-figure="drawing"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 56px;
+  background: linear-gradient(var(--surface) 50%, transparent);
+  pointer-events: none;
+}
+.markdown pre[data-figure="writing"]::before,
+.markdown pre[data-figure="drawing"]::before {
+  z-index: 1;
+}
+.markdown pre[data-figure="shown"] {
+  padding: var(--s4);
+  white-space: normal;
+  font-family: var(--sans);
+}
+.markdown pre[data-figure="shown"]::before,
+.markdown pre[data-figure="shown"] > code,
+.markdown pre[data-figure="shown"] .code-wrap,
+.markdown pre:not([data-figure="shown"]) > .figure {
+  display: none;
+}
+.figure {
+  user-select: none;
+}
+.figure-canvas {
+  display: flex;
+  flex-direction: column;
+  align-items: safe center;
+}
+.figure[data-kind="diagram"] .figure-canvas {
+  cursor: zoom-in;
+}
+.figure .mermaid .node rect,
+.figure-viewer .mermaid .node rect,
+.figure .mermaid .cluster rect,
+.figure-viewer .mermaid .cluster rect {
+  rx: 6px;
+  ry: 6px;
+}
+.figure-new {
+  animation: fade-in var(--slow) var(--ease);
+}
+.figure-stage {
+  position: relative;
+  max-width: 100%;
+}
+.figure-stage[hidden] {
+  display: none;
+}
+.figure-stage svg {
+  display: block;
+  max-width: 100%;
+}
+.markdown pre > .figure-note {
+  display: block;
+  margin-top: var(--s3);
+  padding-top: var(--s2);
+  border-top: 1px solid var(--hairline);
+  font-family: var(--sans);
+  font-size: var(--ui-sm);
+  line-height: var(--lh-ui);
+  color: var(--muted);
+  white-space: normal;
+  user-select: none;
+}
+.figure-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-sm);
+  min-height: var(--control-sm);
+  padding: 0;
+  color: var(--muted);
+  background: var(--raised);
+  border-color: var(--hairline);
+  border-radius: var(--r-sm);
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+.figure-tool[hidden] {
+  display: none;
+}
+.markdown pre:hover .figure-tool,
+.figure-tool:focus-visible {
+  opacity: 1;
+}
+.figure-tool:hover {
+  color: var(--text);
+}
+.figure-tool[aria-pressed="true"] {
+  color: var(--accent);
+}
+@media (hover: none) {
+  .figure-tool {
+    opacity: 1;
+  }
+}
+
+/* A chart's own controls (a slider, a menu) under it, and the values under the pointer. */
+.figure-stage .vega-bindings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s5);
+  margin-top: var(--s3);
+  font-size: var(--ui-sm);
+  color: var(--muted);
+}
+.figure-stage .vega-bind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.figure-stage .vega-bind label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.figure-stage .vega-bind input[type="range"] {
+  accent-color: var(--accent);
+}
+.chart-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 95;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 2px var(--s3);
+  max-width: 320px;
+  padding: var(--s2) var(--s3);
+  font: var(--ui-sm) / var(--lh-ui) var(--sans);
+  color: var(--muted);
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-1);
+  pointer-events: none;
+}
+.chart-tooltip b {
+  font-weight: 550;
+  color: var(--text);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.chart-tooltip b:only-child {
+  text-align: start;
+}
+
+/* --------------------------------------------------------------- formulas */
+.math .katex {
+  font-size: 1.08em;
+}
+.math-display {
+  display: block;
+  margin: var(--s2) 0;
+  padding: var(--s1) 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.math-display .katex-display {
+  margin: 0;
+}
+/* The same formula for assistive technology: it is read, not copied. */
+.math .katex-mathml {
+  user-select: none;
+}
+
+/* ----------------------------------------------------------------- viewer */
+.figure-viewer[open] {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  overflow: hidden;
+}
+.figure-viewer::backdrop {
+  background: color-mix(in srgb, var(--scrim) 78%, transparent);
+  backdrop-filter: blur(6px);
+}
+.figure-viewer-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  /* A drawing is laid out left to right whatever the interface. */
+  direction: ltr;
+}
+.figure-viewer-stage.moving {
+  cursor: grabbing;
+}
+.figure-viewer-paper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  user-select: none;
+  animation: fade-in var(--fast) var(--ease);
+}
+/* Its own sheet, a little larger than the drawing whatever the zoom. */
+.figure-viewer-paper::before {
+  content: "";
+  position: absolute;
+  inset: -28px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+}
+.figure-viewer-paper svg {
+  position: relative;
+  display: block;
+}
+.figure-viewer-bar {
+  position: absolute;
+  bottom: var(--s5);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: var(--s0);
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+}
+.figure-viewer-bar button:not(.icon-button) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--icon-button);
+  padding: 0 var(--s2);
+  font-size: var(--ui-sm);
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.figure-viewer-bar button:not(.icon-button):hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.figure-viewer-bar .figure-viewer-scale {
+  min-width: 48px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.figure-viewer-bar i {
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--s1);
+  background: var(--hairline);
+}

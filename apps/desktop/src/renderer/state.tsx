@@ -8,6 +8,7 @@ import {
 } from "./reconnect-wait";
 import { shareOrder, type RemoteAction, type RemoteShare } from "./remote-control";
 import { createAttachmentDrafts } from "./attachment-drafts";
+import { createChatWork } from "./chat-work";
 import { wakeClock } from "./clock";
 import { applyLanguage, t, errorLine } from "./i18n";
 import { reloadFailure } from "./config-errors";
@@ -89,6 +90,8 @@ import {
 } from "./chat-tabs";
 import { applyAppearance } from "./appearance";
 import type { QuickEntryMessage } from "../quick-entry";
+import type { UnreadChat } from "../activity";
+import { emptyTrail, stepped, visited, type Stop } from "./chat-trail";
 import type { UpdateState } from "../updates";
 import {
   cleanProjectMeta,
@@ -263,6 +266,12 @@ interface State extends Live {
   /** The latest answer of a text or workflow command, and the goal's latest
    * message, by session key, until the chat sends again or it is dismissed. */
   commandNotes: Record<string, CommandNote | undefined>;
+  /** The workflow window: on a run, on a workflow to start, or on its list. */
+  workflows: { run?: string; start?: string } | null;
+  /** The chat being exported. */
+  exporting: { id: string; title: string } | null;
+  /** The chats of Claude Code are listed, to bring one over. */
+  importing: boolean;
   connectionStatus: string;
   drafts: Record<string, string>;
   catalogVersion: number;
@@ -345,6 +354,9 @@ function createApp(saved?: Preferences) {
     notice: "",
     noticeTone: "done",
     commandNotes: {},
+    workflows: null,
+    exporting: null,
+    importing: false,
     connectionStatus: "",
     drafts: {},
     catalogVersion: 0,
@@ -413,6 +425,13 @@ function createApp(saved?: Preferences) {
   };
   const native = <V,>(input: Record<string, unknown>) =>
     window.haarness.native<V>(state.connection!.id, input);
+  const work = createChatWork({
+    connection: () => state.connection?.info && { id: state.connection.id, capabilities: state.connection.info.capabilities },
+    connected: () => state.connectionStatus === "Connected",
+    selected: () => state.selected,
+    call: (connection, method, args) => window.haarness.api(connection, method, args),
+    storage: (key, value) => window.haarness.storage(key, value),
+  });
   function notify(text: string, tone: State["noticeTone"] = "done") {
     batch(() => {
       set("notice", text);
@@ -2547,6 +2566,51 @@ function createApp(saved?: Preferences) {
     navigation++;
     set("openingChat", 0);
   }
+  // The chats this window has shown, for Back and Forward. One is on screen
+  // once nothing is opening: a project opening first shows the chat it had.
+  const [trail, setTrail] = createSignal(emptyTrail);
+  const shownChat = (): Stop | undefined =>
+    state.ready && state.connection && state.selected && !state.openingChat && !state.openingProject
+      ? { connection: state.connection.id, thread: state.selected }
+      : undefined;
+  createEffect(() => {
+    const stop = shownChat();
+    if (stop) setTrail((value) => visited(value, stop));
+  });
+  /** A saved project's chat, as far as this window knows of it. */
+  const stillThere = (stop: Stop) => {
+    if (stop.connection === state.connection?.id) return state.threads.some((thread) => thread.id === stop.thread);
+    if (stop.connection !== state.chatHomeAt.id && !state.recent.some((item) => item.id === stop.connection)) return false;
+    const known = indexes()[stop.connection];
+    return !known?.loaded || known.threads.some((thread) => thread.id === stop.thread);
+  };
+  const trailStep = (step: -1 | 1) => stepped(trail(), step, shownChat(), stillThere);
+  const canGo = (step: -1 | 1) => !!trailStep(step);
+  /** Back (-1) or forward (1) among the chats this window has shown. */
+  async function go(step: -1 | 1) {
+    const next = trailStep(step);
+    if (!next || !(await leaveSettings())) return;
+    leaveForChat();
+    setTrail(next.trail);
+    await chooseProjectSession(next.stop.connection, next.stop.thread);
+  }
+  // Chats with something unread, kept by the main process for every window.
+  const [unread, setUnread] = createSignal<ReadonlyMap<string, UnreadChat["by"]>>(new Map());
+  const takeUnread = (marks: UnreadChat[]) => setUnread(new Map(marks.map((mark) => [mark.key, mark.by])));
+  createEffect(() => {
+    // A subagent's chat is read as the chat it works for.
+    const stop = state.panel === "chat" ? shownChat() : undefined;
+    const key = stop ? sessionKey(stop.connection, conversationRoot(state.threads, stop.thread)) : null;
+    void window.haarness.unread({ action: "show", key }).then(takeUnread).catch(() => {});
+  });
+  /** Whether a chat's row says it is unread. The open chat's says so only
+   * when the person marked it. */
+  const unreadChat = (key: string, open: boolean) => {
+    const by = unread().get(key);
+    return !!by && (!open || by === "person");
+  };
+  const markUnread = async (key: string) => takeUnread(await window.haarness.unread({ action: "mark", key }));
+  const markRead = async (key: string) => takeUnread(await window.haarness.unread({ action: "read", key }));
   /** Messages from Quick Entry that the message box has not taken up yet. */
   const [quickEntries, setQuickEntries] = createSignal<QuickEntryMessage[]>([]);
   /** Opens a new chat in a saved location (`""`: without a folder) from
@@ -2565,6 +2629,9 @@ function createApp(saved?: Preferences) {
       set("searchOpen", false);
       set("memoryOpen", false);
       set("remoteProjectRequest", null);
+      set("workflows", null);
+      set("exporting", null);
+      set("importing", false);
     });
   }
   /** What a new chat's draft in a saved location is kept under. */
@@ -2758,8 +2825,10 @@ function createApp(saved?: Preferences) {
           onCreated,
         );
     if (!thread) throw new Error("Chat is unavailable");
-    if (thread.isSubagent)
-      throw new Error("Continue this task from its parent chat.");
+    // While it works, a message joins what a subagent is doing. Done, it has
+    // answered its parent, which would never hear of more.
+    if (thread.isSubagent && !turns.some((turn) => turn.threadId === thread.id))
+      throw new Error(t("This subagent is done. Continue from its parent chat."));
     // Keep existing conversations aligned with the connected model displayed
     // by the composer, including a fallback after credentials are removed.
     if (
@@ -3001,6 +3070,10 @@ function createApp(saved?: Preferences) {
       setQuickEntries((items) => [...items, event.data as QuickEntryMessage]);
       return;
     }
+    if (event.kind === "unread") {
+      takeUnread(event.data as UnreadChat[]);
+      return;
+    }
     if (event.kind === "projects") {
       applyRecent(event.data as Recent[]);
       return;
@@ -3080,13 +3153,16 @@ function createApp(saved?: Preferences) {
     reduceEvent(state, set, item as T.EventEnvelope);
     // Nothing is left for a Stop still on its way to stop.
     if (envelope.type === "turn.finished" && envelope.threadId) stops.ended(stopKey(envelope.threadId));
-    // Goals pause, block and finish on their own; the TUI shows the message
-    // in its status line, and Desktop beside the goal's chat composer.
+    work.event(state.connection!.id, envelope);
+    // Goals pause, block and finish on their own. One still open says so in
+    // the strip above the composer; the last word of one that is over has
+    // no other place than a note beside the composer.
     if (envelope.type === "goal.updated" && envelope.threadId) {
       const key = sessionKey(state.connection!.id, envelope.threadId);
-      const message = (envelope.payload as Partial<T.GoalUpdatedEvent>).message?.trim();
+      const { message: said, state: goal } = envelope.payload as Partial<T.GoalUpdatedEvent>;
+      const message = said?.trim();
       // A /goal command already showing this message keeps its own title.
-      if (message && state.commandNotes[key]?.text !== message)
+      if (message && goal?.status === "complete" && state.commandNotes[key]?.text !== message)
         set("commandNotes", key, { title: "/goal", text: message });
     }
     // A workflow command's answer follows its run to the end.
@@ -3247,6 +3323,11 @@ function createApp(saved?: Preferences) {
     project,
     startChat,
     chooseProjectSession,
+    go,
+    canGo,
+    unreadChat,
+    markUnread,
+    markRead,
     choose,
     keepTab,
     closeTab,
@@ -3290,6 +3371,7 @@ function createApp(saved?: Preferences) {
     ordered,
     reorder,
     registerSearch,
+    work,
     searchCommands: () =>
       Object.values(registrations()).flatMap((entries) => entries()),
     /** Open the `/remote-control` dialog for the selected chat. */

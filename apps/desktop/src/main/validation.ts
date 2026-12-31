@@ -8,6 +8,13 @@ export function bounded(value: unknown, limit = 16 * 1024 * 1024) {
   if (JSON.stringify(value)?.length > limit)
     throw new Error("Request exceeds the desktop message limit");
 }
+/** A picture the window drew, as the bytes of a PNG file. */
+export function pngBytes(value: unknown, limit = 64 * 1024 * 1024) {
+  if (!(value instanceof Uint8Array) || value.byteLength > limit) throw new Error("This picture cannot be saved.");
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (signature.some((byte, index) => value[index] !== byte)) throw new Error("This picture cannot be saved.");
+  return value;
+}
 export function external(value: string) {
   const url = new URL(value);
   if (!["https:", "http:", "mailto:"].includes(url.protocol))

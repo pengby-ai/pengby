@@ -3,7 +3,7 @@
  * engine's own answers, sorted into the card's places, and the files its
  * change touches. Labels are the engine's; what they do is their `kind`.
  */
-import type { FileDiff, PermissionOptionInfo, PermissionReply } from "@haarness/sdk";
+import type { FileDiff, PendingPermissionInfo, PermissionOptionInfo, PermissionReply } from "@haarness/sdk";
 import { approvalParts } from "./approval-text";
 import type { Change } from "./transcript";
 
@@ -28,6 +28,12 @@ export const optionReply = (option: PermissionOptionInfo): PermissionReply => ({
   decision: option.kind === "allow_always" ? "always" : rejects(option) ? "reject" : "once",
   optionId: option.id,
 });
+/** The reply that lets a request through this once, or turns it down. */
+export function onceReply(permission: Pick<PendingPermissionInfo, "engineName" | "options">, allow: boolean): PermissionReply {
+  const own = permission.engineName && permission.options?.length ? approvalAnswers(permission.options) : undefined;
+  const option = allow ? own?.allow : own?.decline;
+  return option ? optionReply(option) : { decision: allow ? "once" : "reject" };
+}
 /** An engine's label as plain text, with nothing in it unseen. */
 export const plainLabel = (text: string) =>
   approvalParts(text)

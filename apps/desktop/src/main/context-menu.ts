@@ -15,6 +15,8 @@ export interface ContextMenuActions {
   /** Stops marking a word as misspelled. */
   learn(word: string): void;
   copy(text: string): void;
+  /** Opens a comment on the selected words of a reply; absent anywhere else. */
+  comment?: () => void;
 }
 
 /** A misspelled word offers at most this many spellings. */
@@ -24,7 +26,8 @@ const MAX_SUGGESTIONS = 5;
  * The window's right-click menu, built from what Electron says about the place
  * clicked: spellings and Add to dictionary on a misspelled word, the edit
  * commands a text field allows right now, Copy on selected text, Copy link on
- * a web link and Copy email address on a mail link. Anywhere else it is empty,
+ * a web link and Copy email address on a mail link. Words selected in a
+ * finished reply can be commented on as well. Anywhere else it is empty,
  * and no menu opens. (The terminal keeps the page's right-click to itself and
  * asks for `terminalMenuItems`.) The edit commands keep Electron's roles, so
  * they act as the Edit menu's do, and they are named in the interface
@@ -58,7 +61,10 @@ export function contextMenuItems(
     if (flags.canSelectAll) edits.push({ label: t("Select all"), role: "selectAll" });
     if (edits.length) groups.push(edits);
   } else if (flags.canCopy && place.selectionText.trim())
-    groups.push([{ label: t("Copy"), role: "copy" }]);
+    groups.push([
+      { label: t("Copy"), role: "copy" },
+      ...(actions.comment ? [{ label: t("Add comment"), click: actions.comment }] : []),
+    ]);
   return groups.flatMap((group, index) =>
     index ? [{ type: "separator" as const }, ...group] : group,
   );
