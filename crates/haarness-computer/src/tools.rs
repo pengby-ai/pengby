@@ -27,11 +27,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use haarness_core::{CoreError, CoreResult, Tool, ToolContext, ToolDefinition, ToolOutput};
 use haarness_protocol::ThreadId;
 use serde_json::{Map, Value, json};
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
-};
+use std::{path::Path, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 /// Where preparation stores the resolved target for the approval card and the action. Models cannot supply it:
@@ -1115,67 +1111,12 @@ fn types_text(keys: &str) -> bool {
     !shortcut && (key.chars().count() == 1 || key.eq_ignore_ascii_case("space"))
 }
 
-/// Saves a screenshot next to the chat's other attachments and returns its path.
+/// Saves the helper's picture next to the chat's other attachments and returns its path.
 async fn save_screenshot(workspace: &Path, encoded: &str) -> CoreResult<String> {
     let bytes = STANDARD
         .decode(encoded)
         .map_err(|error| tool_error(format!("The screenshot could not be read: {error}.")))?;
-    let root = workspace.join(".haarness-chat-attachments");
-    tokio::fs::create_dir_all(&root)
-        .await
-        .map_err(|error| tool_error(error.to_string()))?;
-    let ignore = root.join(".gitignore");
-    if tokio::fs::metadata(&ignore).await.is_err() {
-        let _ = tokio::fs::write(&ignore, "*\n").await;
-    }
-    let directory = root.join(format!("mac-{}", uuid::Uuid::now_v7()));
-    tokio::fs::create_dir_all(&directory)
-        .await
-        .map_err(|error| tool_error(error.to_string()))?;
-    let path = directory.join("screen.jpg");
-    let mut options = tokio::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let mut file = options
-        .open(&path)
-        .await
-        .map_err(|error| tool_error(error.to_string()))?;
-    tokio::io::AsyncWriteExt::write_all(&mut file, &bytes)
-        .await
-        .map_err(|error| tool_error(error.to_string()))?;
-    tokio::task::spawn_blocking(move || prune_screenshots(&root, KEPT_SCREENSHOTS, KEPT_FOR));
-    Ok(path.to_string_lossy().into_owned())
-}
-
-/// How many screenshots a project keeps, newest first, and for how long. Every action looks again, so they add up;
-/// a transcript row whose picture went shows none, and the model hears that it was left out.
-const KEPT_SCREENSHOTS: usize = 200;
-const KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-
-/// Removes the screenshots (`mac-<id>` folders) beyond the newest `keep`, and those older than `age`.
-fn prune_screenshots(root: &Path, keep: usize, age: Duration) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    let mut shots: Vec<(std::time::SystemTime, PathBuf)> = entries
-        .flatten()
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with("mac-"))
-        .filter_map(|entry| {
-            let modified = entry.metadata().ok()?.modified().ok()?;
-            Some((modified, entry.path()))
-        })
-        .collect();
-    shots.sort_by(|a, b| b.0.cmp(&a.0));
-    let now = std::time::SystemTime::now();
-    for (index, (modified, path)) in shots.iter().enumerate() {
-        let old = now
-            .duration_since(*modified)
-            .is_ok_and(|elapsed| elapsed > age);
-        if index >= keep || old {
-            let _ = std::fs::remove_dir_all(path);
-        }
-    }
+    haarness_core::screenshots::save(workspace, "mac", "jpg", &bytes).await
 }
 
 struct Look {
@@ -1806,30 +1747,6 @@ impl Tool for MacTool {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn old_and_surplus_screenshots_are_removed() {
-        let root = tempfile::tempdir().unwrap();
-        for index in 0..5 {
-            let folder = root.path().join(format!("mac-{index}"));
-            std::fs::create_dir(&folder).unwrap();
-            std::fs::write(folder.join("screen.jpg"), b"x").unwrap();
-            std::thread::sleep(Duration::from_millis(15));
-        }
-        std::fs::create_dir(root.path().join("photo-1")).unwrap();
-        super::prune_screenshots(root.path(), 3, Duration::from_secs(3600));
-        let mut left: Vec<String> = std::fs::read_dir(root.path())
-            .unwrap()
-            .flatten()
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect();
-        left.sort();
-        // The three newest screenshots stay, and other attachments are never touched.
-        assert_eq!(left, ["mac-2", "mac-3", "mac-4", "photo-1"]);
-        super::prune_screenshots(root.path(), 3, Duration::ZERO);
-        assert!(!root.path().join("mac-4").exists());
-        assert!(root.path().join("photo-1").exists());
-    }
-
     use super::*;
 
     #[test]
