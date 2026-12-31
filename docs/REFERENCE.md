@@ -499,6 +499,22 @@ The `plan` agent ends its planning this way. Any agent may, for work worth agree
 
 Subagents, workflow agents, schedules, `pengby run` and editors over ACP do not have the tool, since nobody is there to look. A guest of a published chat can read a plan and not decide on it. Switch it off with the other tools, in `/tools` or **Settings → Tools**.
 
+### Teams of agents
+
+`/swarm <goal>` puts a team on a goal. The chat you type it in becomes the team's coordinator: it splits the goal into tasks, starts members for them, checks what they report and closes the team when the merged result is verified. Asking for "a team of agents" in your own words does the same. A chat has one team at a time.
+
+- **Members** are chats of their own under the coordinator's, up to eight in a team, so each has a transcript to open, a model and a Stop. Only the coordinator starts them; a member can start neither members nor teams. They work under the coordinator's approval mode and permission ceiling and never beyond them, and what they ask for is answered in the coordinator's chat.
+- **Starting a member asks first**, as `team_spawn`, with its name, role and brief on the card. The pattern is `worktree` or `inherit`, so an Always covers members of one kind. Making the team, posting and changing tasks ask nothing.
+- **A worktree each.** A member that changes files gets a Git [worktree](#worktrees) and a branch `swarm/<team>/<member>`; one that reads, reviews or tests works in the coordinator's folder. Merging is the coordinator's work, and nothing is pushed.
+- **The board** is where they talk. `@name` in a message wakes that member: one that rests starts a turn, one that works reads it between two steps. A member whose turn ends without a word to the coordinator, or goes on working after one, has its last reply posted for it, so the coordinator always hears how it ended. Nobody waits in a loop. After 60 turns started by members' messages without a word from you, the team pauses until you write.
+- **Tasks** have an owner, a state (open, in progress, review, done, blocked) and the tasks they wait for.
+
+You can write on the board as well, and what you say goes before the coordinator's word. A message that names nobody is for the coordinator. Stopping one member leaves the others at work; stopping the team stops them all and is final. Worktrees stay when a team ends, unless the coordinator or you ask to remove them, and one with uncommitted changes or unmerged commits stays even then.
+
+In **Desktop** a strip above the message box shows the team while the chat has one, and opens the board beside the chat. In the **TUI** the last line counts who works and which tasks are done, and `/swarm` alone opens the pane: Up and Down pick a member, Enter opens its chat (Enter there comes back, and typing there begins a message to that member), Tab mentions it, and Ctrl+X twice stops it, or on the coordinator the whole team. `pengby run "/swarm …"` ends when the coordinator's first turn does and says how many members go on on the server; with `--wait-background` it waits until the last of them has reported.
+
+Teams, their boards and tasks are kept in the project's database. After a restart of the server the members that were at work rest, the board says so, and the team waits for a word from you. Subagents and workflow agents do not lead teams. A guest of a published chat can read its team and neither writes to it nor stops it. Switch the `team_*` tools off with the others, in `/tools` or **Settings → Tools**.
+
 ### Commands in the background
 
 An agent can keep a shell command running while it works on: `bash` with
