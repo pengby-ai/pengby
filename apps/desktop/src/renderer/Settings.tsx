@@ -16,6 +16,7 @@ import { PermissionSettings } from "./PermissionSettings";
 import { LanguageMemory } from "./LanguageMemory";
 import { openServerConnection } from "./ServerConnect";
 import { canRest, keepsRunning, noteResting, restingState, setKeepRunning } from "./mcp-rest";
+import { MemoryPanel } from "./MemoryDialog";
 import { sshLabel, sshProblem, sshStatus } from "./ssh-state";
 import { ManagementPanel } from "./ManagementPanel";
 import { ProviderLabel } from "./ProviderIcon";
@@ -325,6 +326,7 @@ export function Settings() {
                     [
                       "providers",
                       "mcp",
+                      "memory",
                       "hooks",
                       "schedules",
                       "profiles",
@@ -381,6 +383,12 @@ export function Settings() {
                 </Show>
                 <Show when={app.state.settings === "mcp" && local()}>
                   <Mcp cli={cli} />
+                </Show>
+                <Show when={app.state.settings === "memory" && local()}>
+                  {/* Each project has a memory of its own. */}
+                  <Show when={app.state.connection!.id} keyed>
+                    <MemoryPanel connection={app.state.connection!} />
+                  </Show>
                 </Show>
                 <Show when={app.state.settings === "plugins"}>
                   <Plugins />

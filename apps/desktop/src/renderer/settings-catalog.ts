@@ -1,6 +1,6 @@
 export const settingsSections = [
   ["Application", ["general", "browser", "computer", "shortcuts", "servers", "projects", "profiles"]],
-  ["Intelligence", ["providers", "local-models", "engines", "models", "agents", "commands", "skills"]],
+  ["Intelligence", ["providers", "local-models", "engines", "models", "agents", "commands", "skills", "memory"]],
   [
     "Capabilities",
     ["marketplace", "permissions", "tools", "mcp", "plugins", "extensions", "hooks", "schedules"],
@@ -21,6 +21,7 @@ export const settingsTitles: Record<string, string> = {
   agents: "Agents",
   commands: "Commands",
   skills: "Skills",
+  memory: "Memory",
   permissions: "Permissions",
   tools: "Tools",
   mcp: "MCP servers",
@@ -50,6 +51,7 @@ export const settingsKeywords: Record<string, string> = {
   agents: "agent profile instructions prompt permissions enable disable",
   commands: "slash custom prompt template command",
   skills: "skill instructions knowledge enable disable",
+  memory: "remember recall memories notes project user personal provider extension index",
   permissions: "permission rules allow ask deny approval bash command pattern path glob edit files folders web mcp",
   tools: "tool loading lazy schemas enable disable permission language server lsp memory limit",
   mcp: "model context protocol integrations servers oauth authentication interactive apps pages keychain secrets",
@@ -133,6 +135,7 @@ export const settingsControls = [
   ["permissions", "Open web pages", "webfetch url site allow ask deny"],
   ["tools", "Tool loading", "lazy schema context auto optional tools"],
   ["tools", "Language server memory", "lsp language servers memory limit budget ram gb diagnostics"],
+  ["memory", "Memory provider", "extension recall built in knowledge base team notes"],
   ["extensions", "Enable extensions", "javascript hooks scripts"],
   ["profiles", "Save a profile", "export snapshot configuration"],
   ["profiles", "Profile catalog", "manage catalog registry"],

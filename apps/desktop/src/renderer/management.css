@@ -197,3 +197,40 @@
 .management-entries.with-icons .management-entry-description {
   grid-column: 2;
 }
+.management-panel > .segmented,
+.management-panel > button {
+  align-self: flex-start;
+}
+/* Pengby's own memory and that of installed extensions, one row each. */
+.memory-providers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding-block-start: var(--s5);
+  border-top: 1px solid var(--hairline);
+}
+.memory-providers > strong {
+  font-weight: 500;
+}
+.memory-providers ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.memory-providers li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  min-height: var(--control);
+  padding: var(--s1) 0;
+}
+.memory-providers li small {
+  display: block;
+  margin-block-start: 2px;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.memory-providers li > .muted {
+  font-size: var(--ui-sm);
+}

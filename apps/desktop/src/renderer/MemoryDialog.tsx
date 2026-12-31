@@ -1,10 +1,13 @@
 import { t, errorLine } from "./i18n";
 import { ManagementPanel } from "./ManagementPanel";
-import { For, Show, createSignal, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import { createStore } from "solid-js/store";
 import { FormDialog } from "./FormDialog";
 import { Select } from "./Select";
+import { Segmented } from "./Segmented";
+import { memoryProviders, type ExtensionList } from "./memory-providers";
+import type { Connection } from "../shared";
 import { useApp } from "./state";
 import { confirm } from "./ui";
 import { cancelled } from "./error-text";
@@ -24,14 +27,32 @@ interface Status {
   revision: string;
   memories: Memory[];
 }
+type Scope = "project" | "user";
 export function MemoryDialog(props: { close: () => void }) {
   const app = useApp();
-  const connection = app.state.connection!;
+  const [busy, setBusy] = createSignal(false);
+  return (
+    <FormDialog
+      title={t("Memory")}
+      pending={busy()}
+      description={t("What agents remember between chats. Kept outside the repository.")}
+      close={props.close}
+      save={async () => {}}
+    >
+      {() => <MemoryPanel connection={app.state.connection!} pending={setBusy} />}
+    </FormDialog>
+  );
+}
+/** The memory of the project and the person's own, one at a time, and the
+ * extensions that add one. In the dialog and in Settings. */
+export function MemoryPanel(props: { connection: Connection; pending?: (busy: boolean) => void }) {
+  const connection = props.connection;
+  const [scope, setScope] = createSignal<Scope>("project");
   const request = <T,>(input: Record<string, unknown>) =>
     window.haarness.native<T>(connection.id, {
       action: "asset",
       kind: "memory",
-      input,
+      input: { ...input, scope: scope() },
     });
   const [state, setState] = createSignal<Status>();
   const [enabled, setEnabled] = createSignal(true),
@@ -39,6 +60,8 @@ export function MemoryDialog(props: { close: () => void }) {
   const [error, setError] = createSignal(""),
     [busy, setBusy] = createSignal(false),
     [notice, setNotice] = createSignal("");
+  createEffect(() => props.pending?.(busy()));
+  const mine = () => scope() === "user";
   const [editor, setEditor] = createSignal<{ item?: Memory }>();
   function accept(value: Status) {
     setState(value);
@@ -63,17 +86,13 @@ export function MemoryDialog(props: { close: () => void }) {
   onMount(() => {
     if (!connection.remote) void run(load);
   });
+  const choose = (next: Scope) => {
+    if (busy() || next === scope()) return;
+    setScope(next);
+    setState(undefined);
+    void run(load);
+  };
   return (
-    <FormDialog
-      title={t("Memory")}
-      pending={busy()}
-      description={t("Memory for {project}. Stored outside the repository.", {
-        project: connection.label,
-      })}
-      close={props.close}
-      save={async () => {}}
-    >
-      {() => (
         <div class="management-panel">
           <Show
             when={!connection.remote}
@@ -81,6 +100,15 @@ export function MemoryDialog(props: { close: () => void }) {
               <ManagementPanel resource="memory" pending={setBusy} />
             }
           >
+            <Segmented
+              label={t("Whose memory")}
+              value={scope()}
+              options={[
+                { value: "project", label: t("This project") },
+                { value: "user", label: t("Your memory (all projects)") },
+              ]}
+              onChange={choose}
+            />
             <Show when={error()}>
               <p class="form-error" role="alert">
                 {error()}
@@ -110,17 +138,17 @@ export function MemoryDialog(props: { close: () => void }) {
               </Show>
               <label class="memory-setting">
                 <span>
-                  <strong>{t("Enable project memory")}</strong>
+                  <strong>{mine() ? t("Enable your memory") : t("Enable project memory")}</strong>
                   <small class="muted management-source">
-                    {t(
-                      "Include the memory index in prompts and make memory tools available.",
-                    )}
+                    {mine()
+                      ? t("Agents remember how you like to work, in every project.")
+                      : t("Include the memory index in prompts and make memory tools available.")}
                   </small>
                 </span>
                 <input
                   type="checkbox"
                   role="switch"
-                  aria-label={t("Enable project memory")}
+                  aria-label={mine() ? t("Enable your memory") : t("Enable project memory")}
                   checked={enabled()}
                   disabled={busy()}
                   onChange={(e) => setEnabled(e.currentTarget.checked)}
@@ -238,11 +266,13 @@ export function MemoryDialog(props: { close: () => void }) {
             >
               {t("Refresh memory")}
             </button>
+            <MemoryProviders connection={connection} />
             <Show when={editor()} keyed>
               {(value) => (
                 <Portal>
                   <MemoryEditor
                     item={value.item}
+                    kind={scope()}
                     close={() => setEditor(undefined)}
                     save={async (input) => {
                       await request(input);
@@ -263,12 +293,89 @@ export function MemoryDialog(props: { close: () => void }) {
             </Show>
           </Show>
         </div>
-      )}
-    </FormDialog>
+  );
+}
+/** Whose memory agents are told of: Pengby's own, always, and that of each
+ * installed extension the person switches on, in every project. */
+function MemoryProviders(props: { connection: Connection }) {
+  const app = useApp();
+  const id = props.connection.id;
+  const [list, setList] = createSignal<ExtensionList>();
+  const [able, setAble] = createSignal<string[]>([]);
+  const [reading, setReading] = createSignal(true);
+  const [changing, setChanging] = createSignal("");
+  const command = (args: string[]) => window.haarness.command(id, ["extension", ...args], crypto.randomUUID());
+  const read = async () => setList(await window.haarness.native<ExtensionList>(id, { action: "extensions", project: false }));
+  onMount(() => {
+    void (async () => {
+      try {
+        await read();
+        // Which ones have a memory only they can say, once they have loaded.
+        if (list()?.entries?.some((item) => item.enabled))
+          setAble(((await command(["check"])).value as { memory?: string[] } | null)?.memory ?? []);
+      } catch {
+        // An extension that does not load is named on the Extensions page.
+      } finally {
+        setReading(false);
+      }
+    })();
+  });
+  const providers = createMemo(() => memoryProviders(list(), able()));
+  return (
+    <section class="memory-providers" aria-label={t("Memory provider")} data-setting="Memory provider">
+      <strong>{t("Memory provider")}</strong>
+      <ul>
+        <li>
+          <span>
+            Pengby
+            <small>{t("Built in")}</small>
+          </span>
+          <span class="muted">{t("Always on")}</span>
+        </li>
+        <For each={reading() ? [] : providers()}>
+          {(item) => (
+            <li>
+              <span>
+                <bdi>{item.name}</bdi>
+                <small>{item.missing ? t("Its extension is off or has no memory now") : t("Extension")}</small>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label={t("Use what {name} remembers", { name: item.name })}
+                checked={item.on}
+                disabled={!!changing()}
+                onChange={(event) => {
+                  const field = event.currentTarget;
+                  const on = field.checked;
+                  setChanging(item.name);
+                  void app
+                    .run(async () => {
+                      try {
+                        await command(["memory", item.name, ...(on ? [] : ["--off"])]);
+                        await read();
+                      } catch (error) {
+                        field.checked = !on;
+                        throw error;
+                      }
+                    })
+                    .finally(() => setChanging(""));
+                }}
+              />
+            </li>
+          )}
+        </For>
+      </ul>
+      <Show when={!reading() && !providers().length}>
+        <small class="muted">{t("An installed extension can add a memory of its own, such as a team’s notes.")}</small>
+      </Show>
+    </section>
   );
 }
 function MemoryEditor(props: {
   item?: Memory;
+  /** What a new one is about, unless the person says otherwise. */
+  kind: Scope;
   close: () => void;
   save: (input: Record<string, unknown>) => Promise<void>;
   remove: () => Promise<void>;
@@ -276,7 +383,7 @@ function MemoryEditor(props: {
   const [form, setForm] = createStore({
     name: props.item?.name ?? "",
     description: props.item?.description ?? "",
-    type: props.item?.type ?? "project",
+    type: props.item?.type ?? props.kind,
     content: props.item?.content ?? "",
   });
   let dismissed = false;
