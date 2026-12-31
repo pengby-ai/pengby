@@ -49,7 +49,8 @@ version 1.
     "mcp__github__delete_repository": false}`): `false` takes the tool away from the session's turns,
     from the model's list and as a hard refusal of a call. `question` and `preview` are always off,
     since an editor shows neither. Nor does it show what an MCP server asks the person for: such a
-    request is cancelled at once, so the server's tool ends rather than waiting for an answer.
+    request is cancelled at once, so the server's tool ends rather than waiting for an answer. The
+    `present` tool, whose plans wait for a decision, is not offered there either.
 
   A `_meta` of another shape is refused with `-32602`.
 - **Options.** `session/new`, `session/load` and `session/set_config_option` answer with

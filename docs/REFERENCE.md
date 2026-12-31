@@ -22,6 +22,10 @@ publishing, platform validation and rollback.
   work with `@codex`, or give an agent file an `engine:`. The first three are on as soon as they are
   installed and signed in.
 
+- [Plans you approve, reports you can scan](#plans-and-reports): a plan stops at a card until you
+  approve it, ask for changes or put it away, and finished work ends in a short report with its
+  checks, its files and what to do next.
+
 - [MCP servers that ask you](#mcp-servers-that-ask-you): a server's tool can put a form or a link in
   the chat and go on with your answer. `pengby mcp edit` changes one setting of a server, and each
   server has separate limits for starting and for one tool call.
@@ -466,6 +470,25 @@ Commands the agent runs carry `AGENT=1`, `PENGBY=1`, `AI_AGENT=pengby` and
 `PENGBY_SESSION_ID` (the chat they run in), so scripts can tell an agent's
 command from a person's; a person's own `!` commands and terminals get none of
 them. See [Permissions and execution](PERMISSIONS-AND-EXECUTION.md).
+
+### Plans and reports
+
+With the `present` tool an agent shows you something on purpose instead of writing it into its reply.
+
+**A plan** stops the turn and waits for you, in Review, Auto and Yolo alike: no approval mode, rule or hook approves one, and an agent that tries to is refused. Its card sits above the message box with a title, a summary of one to three sentences and the plan itself, which scrolls inside the card. You answer it in one of four ways:
+
+- **Approve & build**: the agent the plan names carries it out, `build` unless it says otherwise. When that is another agent than the one that planned, the chat moves to it and the work starts in a new turn; what was said while planning stays in its context.
+- **Approve & clear context** (**Approve & clear** in the TUI): the same, from a fresh context that holds the approved plan and nothing else. Useful after long research. Nothing leaves the chat: the conversation stays there to read, with a line where the model started over.
+- **Request changes**: say what you want different. The agent reworks the plan and presents it again; nothing is built meanwhile.
+- **Dismiss**: nothing is built, the chat's agent stays, and the agent waits for you.
+
+In Desktop, with the keyboard in the card, Cmd+Enter (Ctrl+Enter elsewhere) approves and Esc dismisses; while you write what to change, Enter sends it, Shift+Enter starts a line and Esc goes back to the answers. In the TUI, `a`, `c`, `r` and `d` pick the four answers, the arrows and Page Up/Down scroll the plan, and Ctrl+G moves the keyboard between the card and the prompt; `a`, `c` and `d` answer after 300 ms, so a message you begin with one of those letters goes to the prompt instead. A plan that waits is still there after a reload, in every window of the project. Once decided it folds to one line that says what became of it and opens to the plan. Stopping the turn takes the plan away.
+
+The `plan` agent ends its planning this way. Any agent may, for work worth agreeing on first. A plan cannot name an agent that only plans, one that works only as a subagent, or one on another engine.
+
+**A report** waits for nobody. It is a small card in the conversation: a headline, a short summary, what was checked (passed, failed or left out), the files touched, and up to three next steps. The longer account opens under **Details**. In Desktop a file opens in the Files panel, and a next step goes into the message box for you to change or send; it is never sent by itself.
+
+Subagents, workflow agents, schedules, `pengby run` and editors over ACP do not have the tool, since nobody is there to look. A guest of a published chat can read a plan and not decide on it. Switch it off with the other tools, in `/tools` or **Settings → Tools**.
 
 ### Commands in the background
 
