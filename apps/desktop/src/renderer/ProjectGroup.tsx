@@ -20,7 +20,7 @@ import { useApp } from "./state";
 import { createOrdering, createOrderDropTarget } from "./Sortable";
 import { Button, Icon, ask, confirm, type IconName } from "./ui";
 import { renameSession, SessionActions } from "./SessionActions";
-import { createFileDrop } from "./file-drop";
+import { createFileDrop, nothingDropped } from "./file-drop";
 import { chatTitle } from "./chat-title";
 import { relativeAge } from "./relative-age";
 import { pinChat } from "./chat-pins";
@@ -782,6 +782,7 @@ export function SessionList(props: {
         {(key) => {
           const row = () => rows().find((item) => item.key === key)!;
           const fileDrop = createFileDrop((files) => {
+            if (!files.length) return app.notify(nothingDropped(), "blocked");
             const { location, thread } = row();
             void app.run(() => Promise.all([
               app.chooseProjectSession(location.id, thread.id),
@@ -1181,6 +1182,7 @@ function ScheduledSessions(props: { rows: Conversation[] }) {
                           const row = () =>
                             group().runs.find((row) => row.key === key)!;
                           const fileDrop = createFileDrop((files) => {
+                            if (!files.length) return app.notify(nothingDropped(), "blocked");
                             const { location, thread } = row();
                             void app.run(() => Promise.all([
                               app.chooseProjectSession(location.id, thread.id),

@@ -1,4 +1,4 @@
-import { attachmentMimeTypes, checkAttachments, imageType, type Attachment } from "../attachments";
+import { attachmentMimeTypes, attachmentType, checkAttachments, imageType, type Attachment } from "../attachments";
 import { isolatedValues } from "./error-text";
 import { formatNumber, t } from "./i18n";
 export { attachmentBytes, checkAttachments, type Attachment } from "../attachments";
@@ -35,7 +35,7 @@ export function relayRefusal(total: number) {
  */
 export async function attachable(file: File) {
   if (file.type.startsWith("image/")) return true;
-  if (attachmentMimeTypes.has(file.type)) return true;
+  if (attachmentMimeTypes.has(attachmentType(file.type))) return true;
   if (file.type) return false;
   // No type: an image by its bytes. A folder cannot be read.
   try {
@@ -59,7 +59,7 @@ export async function fileAttachments(files: File[]) {
       : undefined;
     if (!image && file.type.startsWith("image/"))
       throw new Error(t("{name} is not an image Pengby can read.", { name: file.name }));
-    const type = image ?? file.type;
+    const type = image ?? attachmentType(file.type);
     if (!attachmentMimeTypes.has(type))
       throw new Error(
         t("Attach an image, PDF, audio, or video file. To reference source code, use its workspace path."),

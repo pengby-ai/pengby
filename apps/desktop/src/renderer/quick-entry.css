@@ -47,6 +47,50 @@
   font: calc(16 * var(--unit)) / 1.5 var(--sans);
   letter-spacing: var(--track-tight);
 }
+.quick-entry.dropping {
+  border-color: var(--primary);
+}
+.quick-entry-files {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: calc(6 * var(--unit));
+  max-height: calc(96 * var(--unit));
+  overflow-y: auto;
+  padding: calc(14 * var(--unit)) calc(18 * var(--unit)) 0;
+}
+.quick-entry-file {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6 * var(--unit));
+  min-width: 0;
+  max-width: calc(220 * var(--unit));
+  padding: calc(3 * var(--unit)) calc(4 * var(--unit)) calc(3 * var(--unit)) calc(6 * var(--unit));
+  border: 1px solid var(--hairline);
+  border-radius: calc(8 * var(--unit));
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.quick-entry-file img {
+  width: calc(20 * var(--unit));
+  height: calc(20 * var(--unit));
+  object-fit: cover;
+  border-radius: calc(4 * var(--unit));
+}
+.quick-entry .quick-entry-file button {
+  flex: none;
+  justify-content: center;
+  width: calc(20 * var(--unit));
+  height: calc(20 * var(--unit));
+  padding: 0;
+}
+.quick-entry-notice {
+  flex: none;
+  margin: 0;
+  padding: 0 calc(20 * var(--unit)) calc(9 * var(--unit));
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
 .quick-entry textarea::placeholder {
   color: var(--muted);
   opacity: 0.85;
@@ -56,7 +100,8 @@
   flex: none;
   align-items: center;
   gap: calc(6 * var(--unit));
-  padding: 0 calc(10 * var(--unit)) calc(10 * var(--unit)) calc(12 * var(--unit));
+  padding-block: 0 calc(10 * var(--unit));
+  padding-inline: calc(12 * var(--unit)) calc(10 * var(--unit));
 }
 .quick-entry button {
   min-height: 0;

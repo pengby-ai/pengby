@@ -241,8 +241,20 @@ test("a chat that was deleted leaves an empty page", async () => {
   await one.chat.open(false);
   assert.equal(one.chat.id, undefined);
   assert.equal(one.remembered.chat, undefined);
-  one.server.routes.set("GET /v1/threads", [{ id: "a", title: "A" }, { id: "b", parentId: "a" }, { id: "c", archived: true }]);
+  one.server.routes.set("GET /v1/threads", [{ id: "a", title: "A" }, { id: "b", parentId: "a", isSubagent: true }, { id: "c", archived: true }]);
   assert.deepEqual((await one.chat.chats()).map((thread) => thread.id), ["a"]);
+});
+
+test("a forked chat is listed beside the one it came from, and a subagent's thread is not", async () => {
+  await using one = await lab();
+  one.server.routes.set("GET /v1/threads", [
+    { id: "root", isSubagent: false },
+    { id: "fork", parentId: "root", isSubagent: false },
+    { id: "older-fork", parentId: "root" },
+    { id: "subagent", parentId: "root", isSubagent: true },
+    { id: "archived-fork", parentId: "root", isSubagent: false, archived: true },
+  ]);
+  assert.deepEqual((await one.chat.chats()).map((thread) => thread.id), ["root", "fork", "older-fork"]);
 });
 
 test("calls that come together start one server", async () => {

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { QuickEntryBridge, QuickEntryEvent } from "../quick-entry";
 // Quick Entry's page reaches the app through these few requests alone.
 const ask = (action: string, value?: unknown) =>
@@ -10,6 +10,14 @@ const bridge: QuickEntryBridge = {
   submit: (message) => ask("submit", message),
   dismiss: () => ask("dismiss"),
   openMain: () => ask("openMain"),
+  // Never throws: a file the page made itself has no path.
+  pathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return "";
+    }
+  },
   onEvent: (callback) => {
     const listener = (_: unknown, event: QuickEntryEvent) => callback(event);
     ipcRenderer.on("haarness:quick-entry-event", listener);

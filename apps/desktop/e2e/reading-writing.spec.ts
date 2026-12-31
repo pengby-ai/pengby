@@ -102,7 +102,7 @@ test("a dropped file without a path comes in as text, and one that is not text i
         data.items.add(new File([new Uint8Array(bytes)], name));
         for (const type of ["dragenter", "dragover", "drop"]) {
           const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data });
-          // A stack in the Dock says nothing of what it carries.
+          // A drag whose files are not there yet names no types.
           if (bare) Object.defineProperty(event, "dataTransfer", { value: { types: [], files: data.files, items: [], dropEffect: "none", getData: () => "" } });
           element.dispatchEvent(event);
         }

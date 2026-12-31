@@ -2,7 +2,7 @@ import { BrowserPanel } from "./BrowserPanel";
 import { AccountMenu } from "./AccountMenu";
 import { UpdateRow } from "./Updates";
 import { Notifications } from "./Notifications";
-import { formatNumber, t } from "./i18n";
+import { t } from "./i18n";
 import { COMPUTER_USE_CAPABILITY, barWords, pausedChatIn } from "./computer-use";
 import { ServerConnect, openServerConnection } from "./ServerConnect";
 import { sshLabel, sshStatus } from "./ssh-state";
@@ -52,6 +52,7 @@ import { MenuButton, type MenuAction } from "./MenuButton";
 import { UniversalSearch, archivedSearchRequested, type ArchivedScope } from "./UniversalSearch";
 import { Wordmark } from "./brand";
 import { matchesShortcut, shortcutLabel, type SearchEntry } from "./search";
+import { BackgroundPill } from "./BackgroundPill";
 import { chatModes, modeCopy } from "./approval-mode";
 import { registerCyclePanel, stepFocusedPanel, tabButton } from "./tab-cycle";
 import { keyPlace, overlayOpen, stepIndex, stepsChats } from "./keyboard-nav";
@@ -1445,6 +1446,7 @@ export function App() {
           <Button
             icon="sidebar"
             label={sidebarShown() ? t("Hide sidebar") : t("Show sidebar")}
+            tip={{ title: sidebarShown() ? t("Hide sidebar") : t("Show sidebar") }}
             active={sidebarShown()}
             onClick={toggleSidebar}
           />
@@ -1454,14 +1456,14 @@ export function App() {
               <Button
                 icon="back"
                 label={t("Go back")}
-                hint={shortcutLabel(state.preferences.shortcuts.back ?? "", state.platform)}
+                tip={{ title: t("Go back"), keys: shortcutLabel(state.preferences.shortcuts.back ?? "", state.platform) }}
                 disabled={!app.canGo(-1)}
                 onClick={() => void app.run(() => app.go(-1))}
               />
               <Button
                 icon="forward"
                 label={t("Go forward")}
-                hint={shortcutLabel(state.preferences.shortcuts.forward ?? "", state.platform)}
+                tip={{ title: t("Go forward"), keys: shortcutLabel(state.preferences.shortcuts.forward ?? "", state.platform) }}
                 disabled={!app.canGo(1)}
                 onClick={() => void app.run(() => app.go(1))}
               />
@@ -1512,19 +1514,13 @@ export function App() {
             {/* The open chat's work in the background, while there is some;
                 it opens Still running. */}
             <Show when={work.running()}>
-              <button
-                type="button"
-                class="background-pill"
-                classList={{ active: dockOnScreen() && dock() === "running" }}
-                aria-pressed={dockOnScreen() && dock() === "running"}
-                title={t("Still running")}
-                onClick={() =>
+              <BackgroundPill
+                count={work.running()}
+                active={dockOnScreen() && dock() === "running"}
+                onPress={() =>
                   dockOnScreen() && dock() === "running" ? setDock(null) : openDock("running")
                 }
-              >
-                <Icon name="running" size="sm" />
-                <span>{t("{count} in background", { count: formatNumber(work.running()) })}</span>
-              </button>
+              />
             </Show>
             {/* This whole computer, reachable from a phone or any browser
                 signed in to the same account; /remote-control shares one
@@ -1535,6 +1531,10 @@ export function App() {
             <Button
               icon="terminal"
               label={t("Toggle terminal")}
+              tip={{
+                title: t("Toggle terminal"),
+                keys: shortcutLabel(state.preferences.shortcuts.terminal ?? "", state.platform),
+              }}
               disabled={!state.connection}
               active={state.terminal}
               onClick={() => set("terminal", (value) => !value)}
@@ -1543,6 +1543,10 @@ export function App() {
             <Button
               icon="panel"
               label={dockOnScreen() ? t("Hide side panel") : t("Show side panel")}
+              tip={{
+                title: dockOnScreen() ? t("Hide side panel") : t("Show side panel"),
+                detail: !dockOnScreen() && browserMoved() ? t("The agent opened another page") : undefined,
+              }}
               disabled={!state.connection}
               active={dockOnScreen()}
               dot={!dockOnScreen() && browserMoved()}

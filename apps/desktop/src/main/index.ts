@@ -131,10 +131,12 @@ import { createNotifications, notificationPlace } from "./notifications";
 import { createActivity } from "./activity";
 import { nowView } from "../now";
 import { createUnread } from "./unread";
+import { windowButtons } from "./window-buttons";
 import { badgeCount, createKeepAwake, createQuitGuard } from "./work-signals";
 import { createTray } from "./tray";
 import { atWork } from "../tray-panel";
 import { createExternalApps } from "./external-apps";
+import { takeLateFiles } from "./file-drags";
 import { createClaudeImport } from "./claude-import";
 import { onceReply } from "../renderer/engine-approval";
 import { sessionKey } from "../projects";
@@ -307,6 +309,11 @@ const voice = createVoiceInput((locale) =>
   ),
 );
 const spellings = systemSpellings(process.platform === "darwin" ? nativeHelper : undefined);
+takeLateFiles(
+  app.isPackaged
+    ? join(process.resourcesPath, "bin/pengby-file-drags.node")
+    : resolve(here, "../../resources/pengby-file-drags.node"),
+);
 // Windows and Linux start the app with a clicked pengby:// link as an
 // argument (macOS sends open-url instead); hold it until a window can open it.
 let pendingLink: string | undefined =
@@ -2577,7 +2584,7 @@ function createWindow(project?: string) {
     title: "Pengby",
     backgroundColor: windowBackground(),
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
-    trafficLightPosition: { x: 18, y: 17 },
+    trafficLightPosition: windowButtons(),
     webPreferences: {
       preload,
       contextIsolation: true,

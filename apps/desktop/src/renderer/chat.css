@@ -45,8 +45,17 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  padding: var(--s5) max(var(--s5), calc((100% - var(--measure)) / 2)) 0;
+  padding-block: var(--s5) 0;
+  /* The scrollbar's room comes out of the end margin, so the column is centred
+     in the pane and ends where the message box below it does. */
+  padding-inline: var(--column-inset) calc(var(--column-inset) - var(--scrollbar));
   scrollbar-gutter: stable;
+}
+/* The margin beside the reading column, which the transcript and the message
+   box share. */
+.transcript,
+.composer-area {
+  --column-inset: max(var(--s5), calc((100% - var(--measure)) / 2));
 }
 /* The scroll region is focusable for PageUp/PageDown, not a framed input. */
 .transcript:focus-visible {
@@ -1629,7 +1638,7 @@ html[dir="rtl"] .tool-target {
   min-width: 0;
   width: 100%;
   flex-shrink: 0;
-  padding: 0 max(var(--s5), calc((100% - var(--measure)) / 2)) var(--s3);
+  padding: 0 var(--column-inset) var(--s3);
   display: flex;
   flex-direction: column;
   gap: var(--s2);
@@ -2511,8 +2520,10 @@ html[dir="rtl"] .tool-target {
   min-height: var(--control-sm);
   background: var(--page);
 }
+/* In line with the card's heading, like the words in the other cards. */
 .question-prompt {
   margin: 0;
+  padding-inline: var(--s1);
   font-size: var(--ui-lg);
   color: var(--text);
 }
@@ -2548,7 +2559,7 @@ html[dir="rtl"] .tool-target {
   padding: var(--s1);
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 .slash-suggestions-header {
   display: flex;
@@ -2580,11 +2591,11 @@ html[dir="rtl"] .tool-target {
   min-width: 0;
   max-width: 100%;
   min-height: 0;
-  padding: var(--s1) var(--s2);
+  padding: var(--s2);
   text-align: start;
   white-space: normal;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
 }
 .slash-suggestions > button[aria-selected="true"] {
   background: var(--selected);
@@ -2595,6 +2606,12 @@ html[dir="rtl"] .tool-target {
   overflow-wrap: anywhere;
   font-family: var(--mono);
   font-variant-ligatures: none;
+  /* A command is typed "/name" in every language; in Arabic it keeps that
+     order, on the right. */
+  unicode-bidi: plaintext;
+}
+html[dir="rtl"] .slash-suggestions strong {
+  text-align: right;
 }
 .slash-suggestions > button span {
   overflow: hidden;
@@ -2608,8 +2625,7 @@ html[dir="rtl"] .tool-target {
 @media (max-width: 1100px) {
   .transcript,
   .composer-area {
-    padding-inline-start: var(--s4);
-    padding-inline-end: var(--s4);
+    --column-inset: var(--s4);
   }
 }
 @media (max-width: 940px) {

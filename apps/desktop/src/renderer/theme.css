@@ -65,6 +65,12 @@
      while still leaving code, tables and diffs room to breathe. */
   --measure: 700px;
   --titlebar: 46px;
+  /* macOS's window buttons, and the clear space after them. They start on the
+     sidebar's rail and end 76px in (src/main/window-buttons.ts). */
+  --window-buttons: 88px;
+  /* How wide a scrollbar is (base.css), for what lines up with the content
+     beside one. */
+  --scrollbar: 11px;
 
   /* First-paint palette (Pengby, dark). */
   --page: #0b0e14;

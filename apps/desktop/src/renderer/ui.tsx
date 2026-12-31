@@ -5,11 +5,14 @@ import { Icon, type IconName, type IconSize } from "./icons";
 import { cancelled, errorText, isolatedValues } from "./error-text";
 import { relativeTime } from "./relative-time";
 import { now } from "./clock";
+import { createTooltip, type Tip } from "./tooltip";
 export { Icon, type IconName } from "./icons";
 /**
  * The one icon-only control. It owns the hit area (`--icon-button`), the
  * accessible name and the tooltip, so no screen ever ships a bare `<svg>` in a
- * button. `size` picks a smaller *glyph*, never a smaller target.
+ * button. `size` picks a smaller *glyph*, never a smaller target. With `tip`
+ * (the title bar's buttons) it shows Pengby's own tooltip at once instead of
+ * the system's after a wait.
  */
 export const Button = (props: {
   label: string;
@@ -29,28 +32,49 @@ export const Button = (props: {
   description?: string;
   /** It opens a small dialog of its own rather than being on or off. */
   popup?: { open: boolean; id: string };
-}) => (
-  <button
-    type="button"
-    class={"icon-button " + (props.class ?? "")}
-    classList={{ active: props.active }}
-    title={[props.label, props.hint, props.description].filter(Boolean).join(" — ")}
-    aria-label={props.label}
-    aria-description={props.description}
-    aria-pressed={props.active === undefined || props.popup ? undefined : props.active}
-    aria-haspopup={props.popup ? "dialog" : undefined}
-    aria-expanded={props.popup?.open}
-    aria-controls={props.popup?.open ? props.popup.id : undefined}
-    onClick={props.onClick}
-    onMouseDown={props.keepSelection ? (event) => event.preventDefault() : undefined}
-    disabled={props.disabled}
-  >
-    <Icon name={props.icon} size={props.size} />
-    <Show when={props.dot}>
-      <span class="icon-button-dot" aria-hidden="true" />
-    </Show>
-  </button>
-);
+  /** Its tooltip, with more than its name to say or a shortcut of its own. */
+  tip?: Tip;
+}) => {
+  let button!: HTMLButtonElement;
+  // An open dialog of its own says it all: no tooltip over it.
+  const tooltip = props.tip && createTooltip(() => button, () => (props.popup?.open ? undefined : props.tip));
+  const control = (
+    <button
+      ref={button}
+      type="button"
+      class={"icon-button " + (props.class ?? "")}
+      classList={{ active: props.active }}
+      title={tooltip ? undefined : [props.label, props.hint, props.description].filter(Boolean).join(" — ")}
+      aria-label={props.label}
+      aria-description={props.description}
+      aria-describedby={tooltip?.describedBy()}
+      aria-pressed={props.active === undefined || props.popup ? undefined : props.active}
+      aria-haspopup={props.popup ? "dialog" : undefined}
+      aria-expanded={props.popup?.open}
+      aria-controls={props.popup?.open ? props.popup.id : undefined}
+      {...tooltip?.handlers}
+      onClick={() => {
+        tooltip?.close();
+        props.onClick();
+      }}
+      onMouseDown={props.keepSelection ? (event) => event.preventDefault() : undefined}
+      disabled={props.disabled}
+    >
+      <Icon name={props.icon} size={props.size} />
+      <Show when={props.dot}>
+        <span class="icon-button-dot" aria-hidden="true" />
+      </Show>
+    </button>
+  );
+  return tooltip ? (
+    <>
+      {control}
+      {tooltip.view()}
+    </>
+  ) : (
+    control
+  );
+};
 export interface Field {
   name: string;
   label: string;

@@ -8,6 +8,7 @@ import { UsageStatisticsSetting } from "./UsageStatistics";
 import { UpdateSettings } from "./Updates";
 import { BrowserSettings } from "./BrowserSettings";
 import { ComputerUseSettings } from "./ComputerUseSettings";
+import { RemoteAccessSettings } from "./RemoteAccessSettings";
 import { Notifications } from "./Notifications";
 import { formatNumber, splitAround, t, languages } from "./i18n";
 import { InputSettings } from "./InputSettings";
@@ -271,6 +272,7 @@ export function Settings() {
             </Show>
             <Show when={app.state.settings === "browser"}><BrowserSettings /></Show>
             <Show when={app.state.settings === "computer"}><ComputerUseSettings /></Show>
+            <Show when={app.state.settings === "remote"}><RemoteAccessSettings /></Show>
             <Show when={app.state.settings === "shortcuts"}>
               <Shortcuts />
             </Show>
@@ -289,6 +291,7 @@ export function Settings() {
                   "general",
                   "browser",
                   "computer",
+                  "remote",
                   "shortcuts",
                   "servers",
                   "projects",
@@ -2452,8 +2455,8 @@ function Extensions(props: { cli: Cli }) {
         />
       </Show>
       <div class="toolbar" data-setting="Extension scope">
-        <label>
-          {t("Scope")}{" "}
+        <label class="settings-inline-label">
+          {t("Scope")}
           <Select
             aria-label={t("Extension scope")}
             value={scope()}
