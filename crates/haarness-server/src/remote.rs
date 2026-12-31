@@ -324,6 +324,16 @@ async fn forward(
                     sender,
                     key.as_deref(),
                 ));
+            // Confined to its chat like any other request: without these the
+            // project's server would take the socket for the whole computer's.
+            if let Some(chat) = chat {
+                for name in crate::remote_scope::HEADERS {
+                    let Ok(value) = chat.to_string().parse() else {
+                        return crate::remote_scope::denied();
+                    };
+                    handshake.headers_mut().insert(name, value);
+                }
+            }
             match tokio_tungstenite::connect_async(handshake).await {
                 Ok((socket, _)) => break socket,
                 Err(tokio_tungstenite::tungstenite::Error::Http(refusal))
@@ -765,6 +775,52 @@ mod tests {
             assert_eq!(response.status(), StatusCode::FORBIDDEN);
         }
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn a_published_chats_socket_stays_confined_to_the_chat() {
+        use axum::extract::ws::rejection::WebSocketUpgradeRejection;
+        // The project's server notes the chat each socket names.
+        let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream = format!("http://{}", listener.local_addr().unwrap());
+        let noted = heard.clone();
+        let app = Router::new().route(
+            "/v1/ptys/{id}/connect",
+            get(
+                move |headers: axum::http::HeaderMap,
+                      ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>| async move {
+                    noted
+                        .lock()
+                        .unwrap()
+                        .push(crate::remote_scope::HEADERS.map(|name| header_text(&headers, name)));
+                    ws.unwrap().on_upgrade(|_| async {})
+                },
+            ),
+        );
+        let project = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let router = routes(
+            Arc::new(ChatHome { upstream }),
+            tokio_util::sync::CancellationToken::new(),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gateway = listener.local_addr().unwrap();
+        let serving = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let chat = uuid::Uuid::now_v7().to_string();
+        for name in crate::remote_scope::HEADERS {
+            let mut request = format!("ws://{gateway}/v1/host/workspaces/home/v1/ptys/p/connect")
+                .into_client_request()
+                .unwrap();
+            request.headers_mut().insert(name, chat.parse().unwrap());
+            tokio_tungstenite::connect_async(request).await.unwrap();
+        }
+        // Under both names whichever the caller used, as the project's server
+        // may be of a version that knows only one.
+        let confined = [Some(chat.clone()), Some(chat)];
+        assert_eq!(*heard.lock().unwrap(), [confined.clone(), confined]);
+        serving.abort();
+        project.abort();
     }
 
     /// A host whose project's server moved: the first address it gives takes
