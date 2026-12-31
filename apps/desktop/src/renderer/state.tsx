@@ -8,6 +8,7 @@ import {
 } from "./reconnect-wait";
 import { shareOrder, type RemoteAction, type RemoteShare } from "./remote-control";
 import { createAttachmentDrafts } from "./attachment-drafts";
+import { createChatWork } from "./chat-work";
 import { wakeClock } from "./clock";
 import { applyLanguage, t, errorLine } from "./i18n";
 import { reloadFailure } from "./config-errors";
@@ -259,6 +260,8 @@ interface State extends Live {
   /** The latest answer of a text or workflow command, and the goal's latest
    * message, by session key, until the chat sends again or it is dismissed. */
   commandNotes: Record<string, CommandNote | undefined>;
+  /** The workflow window: on a run, on a workflow to start, or on its list. */
+  workflows: { run?: string; start?: string } | null;
   connectionStatus: string;
   drafts: Record<string, string>;
   catalogVersion: number;
@@ -340,6 +343,7 @@ function createApp(saved?: Preferences) {
     notice: "",
     noticeTone: "done",
     commandNotes: {},
+    workflows: null,
     connectionStatus: "",
     drafts: {},
     catalogVersion: 0,
@@ -408,6 +412,13 @@ function createApp(saved?: Preferences) {
   };
   const native = <V,>(input: Record<string, unknown>) =>
     window.haarness.native<V>(state.connection!.id, input);
+  const work = createChatWork({
+    connection: () => state.connection?.info && { id: state.connection.id, capabilities: state.connection.info.capabilities },
+    connected: () => state.connectionStatus === "Connected",
+    selected: () => state.selected,
+    call: (connection, method, args) => window.haarness.api(connection, method, args),
+    storage: (key, value) => window.haarness.storage(key, value),
+  });
   function notify(text: string, tone: State["noticeTone"] = "done") {
     batch(() => {
       set("notice", text);
@@ -2535,6 +2546,7 @@ function createApp(saved?: Preferences) {
       set("searchOpen", false);
       set("memoryOpen", false);
       set("remoteProjectRequest", null);
+      set("workflows", null);
     });
   }
   /** What a new chat's draft in a saved location is kept under. */
@@ -3050,13 +3062,16 @@ function createApp(saved?: Preferences) {
     reduceEvent(state, set, item as T.EventEnvelope);
     // Nothing is left for a Stop still on its way to stop.
     if (envelope.type === "turn.finished" && envelope.threadId) stops.ended(stopKey(envelope.threadId));
-    // Goals pause, block and finish on their own; the TUI shows the message
-    // in its status line, and Desktop beside the goal's chat composer.
+    work.event(state.connection!.id, envelope);
+    // Goals pause, block and finish on their own. One still open says so in
+    // the strip above the composer; the last word of one that is over has
+    // no other place than a note beside the composer.
     if (envelope.type === "goal.updated" && envelope.threadId) {
       const key = sessionKey(state.connection!.id, envelope.threadId);
-      const message = (envelope.payload as Partial<T.GoalUpdatedEvent>).message?.trim();
+      const { message: said, state: goal } = envelope.payload as Partial<T.GoalUpdatedEvent>;
+      const message = said?.trim();
       // A /goal command already showing this message keeps its own title.
-      if (message && state.commandNotes[key]?.text !== message)
+      if (message && goal?.status === "complete" && state.commandNotes[key]?.text !== message)
         set("commandNotes", key, { title: "/goal", text: message });
     }
     // A workflow command's answer follows its run to the end.
@@ -3258,6 +3273,7 @@ function createApp(saved?: Preferences) {
     ordered,
     reorder,
     registerSearch,
+    work,
     searchCommands: () =>
       Object.values(registrations()).flatMap((entries) => entries()),
     /** Open the `/remote-control` dialog for the selected chat. */

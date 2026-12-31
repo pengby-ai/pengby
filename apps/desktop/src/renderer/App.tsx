@@ -132,6 +132,7 @@ import { composing } from "./text-entry";
 const TerminalPanel = lazy(() =>
   import("./Terminal").then((module) => ({ default: module.TerminalPanel })),
 );
+const WorkflowRuns = lazy(() => import("./WorkflowRuns").then((module) => ({default: module.WorkflowRuns})));
 const MemoryDialog = lazy(() => import("./MemoryDialog").then((module) => ({default: module.MemoryDialog})));
 const Settings = lazy(() =>
   import("./Settings").then((module) => ({ default: module.Settings })),
@@ -914,6 +915,10 @@ export function App() {
       ...(sideOffered() ? [
         {key:"conversation:side-chat",group:"Project panels",name:t("Open side chat"),keywords:"btw side question aside ask thread",icon:"side-chat",hint:hint("sideChat", "Mod+Shift+J"),disabled:!connected||!state.selected,action:()=>openSide()},
         {key:"side-chat-new",group:"Project panels",name:t("New side chat"),keywords:"btw side question aside ask thread another",icon:"side-chat",disabled:!connected||!state.selected,action:()=>openSide(true)},
+      ] satisfies SearchEntry[] : []),
+      ...(state.connection?.info?.capabilities.includes("workflows") ? [
+        {key:"conversation:workflows",group:"Chat actions",name:t("Workflow runs…"),detail:t("Start, watch, pause and stop workflows"),keywords:"/workflow graph steps agents log pause resume cancel",icon:"workflow",disabled:!connected,action:()=>set("workflows",{})},
+        {key:"workflow-start",group:"Chat actions",name:t("Run workflow…"),keywords:"/workflow start script agents",icon:"start",disabled:!connected,action:()=>set("workflows",{start:""})},
       ] satisfies SearchEntry[] : []),
       {key:"memory",group:"Chat actions",name:t("Manage memory"),keywords:"project memory index",icon:"layers",disabled:!connected,action:()=>set("memoryOpen",true)},
       // One entry for each mode the chat is not in: Yolo only where the
@@ -1984,6 +1989,9 @@ export function App() {
       <HandoffDialog />
       <Show when={state.memoryOpen && state.connection}>
         <MemoryDialog close={()=>set("memoryOpen",false)} />
+      </Show>
+      <Show when={state.connection && state.workflows}>
+        {(asked) => <WorkflowRuns run={asked().run} start={asked().start} close={() => set("workflows", null)} />}
       </Show>
       <Show when={state.connection && state.connect}>
         {(options) => (

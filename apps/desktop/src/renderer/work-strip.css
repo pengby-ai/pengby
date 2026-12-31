@@ -1,0 +1,174 @@
+/* Goals, repeats and workflows of the open chat: one slim row above the
+   message box, each with a card that opens above it. */
+.work-strip {
+  display: flex;
+  gap: var(--s1);
+  margin-inline: var(--s3);
+  min-width: 0;
+}
+.work-pill {
+  min-width: 0;
+  min-height: var(--control-sm);
+  padding: 0 var(--s2);
+  gap: var(--s1);
+  justify-content: flex-start;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  flex: 0 1 auto;
+  animation: fade-up var(--fast) var(--ease);
+}
+.work-pill:hover,
+.work-pill[aria-expanded="true"] {
+  color: var(--text);
+  border-color: var(--line);
+}
+/* A goal says what it is about in the room the others leave. */
+.work-pill[data-work="goal"] {
+  flex: 1 1 0;
+}
+.work-pill > svg {
+  flex: none;
+}
+.work-name {
+  flex: none;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 500;
+}
+.work-facts {
+  flex: none;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.work-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  color: var(--faint);
+}
+.work-more {
+  transform: rotate(180deg);
+  opacity: 0.7;
+}
+.work-pill[data-tone="held"] > svg:first-child,
+.work-pill[data-tone="held"] .work-facts {
+  color: var(--accent);
+}
+.work-ring circle {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2.5;
+}
+.work-ring .work-ring-done {
+  stroke: var(--green);
+  transition: stroke-dasharray var(--slow) var(--ease);
+}
+
+.work-card {
+  position: fixed;
+  z-index: 60;
+  max-width: calc(100vw - 16px);
+  display: flex;
+  flex-direction: column;
+  outline: 0;
+}
+.work-card-body {
+  padding: var(--s4) var(--s4) var(--s3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.work-card p {
+  margin: 0;
+}
+.work-objective {
+  font-size: var(--ui-lg);
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.work-card .work-card-facts {
+  margin-top: var(--s0);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  line-height: var(--lh-ui);
+  font-variant-numeric: tabular-nums;
+}
+.work-card .work-reason {
+  margin-top: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  font-size: var(--ui);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+}
+.work-criteria {
+  list-style: none;
+  margin: var(--s3) 0 0;
+  padding: var(--s2) 0 0;
+  border-top: 1px solid var(--hairline);
+  font-size: var(--ui);
+  line-height: var(--lh-ui);
+}
+.work-criteria li {
+  display: flex;
+  gap: var(--s2);
+  padding: var(--s0) 0;
+}
+.work-criteria li > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--faint);
+}
+.work-criteria li[data-met] > svg {
+  color: var(--green);
+}
+.work-criteria li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.work-criteria small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.work-actions {
+  display: flex;
+  gap: var(--s0);
+  padding: var(--s1);
+  border-top: 1px solid var(--hairline);
+}
+.work-actions button {
+  border-color: transparent;
+  background: none;
+  gap: var(--s1);
+  font-size: var(--ui);
+  color: var(--muted);
+}
+.work-actions button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.work-actions .work-stop {
+  margin-inline-start: auto;
+}
+.work-actions .work-stop:hover:not(:disabled) {
+  color: var(--danger);
+}
+.editor-dialog .work-form-note {
+  margin: 0;
+  font-size: var(--ui-sm);
+}

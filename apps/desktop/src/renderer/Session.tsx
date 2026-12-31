@@ -49,6 +49,8 @@ import {
   remoteCommand,
 } from "./remote-control";
 import { btwQuestion, openSideChat } from "./SideChat";
+import { WorkStrip, askForGoal, askForLoop } from "./WorkStrip";
+import { goalOpen, loopCommand } from "./work-state";
 import { MAX_IMAGES } from "./side-chat";
 import { agentColor } from "./agent-colors";
 import { selectConversationAgent } from "./agent-selection";
@@ -136,6 +138,7 @@ import {
 } from "solid-js";
 import { createVirtualizer } from "@tanstack/solid-virtual";
 import type * as T from "@haarness/sdk";
+import { asksGoalCriteria, questionAnswer } from "./question-answer";
 import { useApp } from "./state";
 import { Button, Icon, ago, stringify } from "./ui";
 import { attachable, attachmentName, relabelAttachments, type Attachment } from "./media";
@@ -1199,6 +1202,10 @@ export function Session() {
     persistDraft();
   });
   const active = () => state.turns.find((t) => t.threadId === state.selected);
+  /** The chat whose goal, repeat and workflows the strip above the box shows. */
+  const chatWithWork = createMemo(() => (thread() && !thread()!.isSubagent ? thread() : undefined), undefined, {
+    equals: (before, after) => before?.id === after?.id,
+  });
   /** Page elements picked into this draft: the box then asks what to do with them. */
   const pickedElements = () =>
     app.promptContext().filter((item) => item.kind === "element").length;
@@ -1541,6 +1548,32 @@ export function Session() {
               keywords: "remote control share phone mobile cloud qr rc dc",
               icon: "remote" as const,
               action: () => app.openRemoteControl(remoteShared() ? "view" : "start"),
+            },
+          ]
+        : []),
+      ...(chatWithWork()
+        ? [
+            ...(state.connection?.info.capabilities.includes("goals") && !engineHere()
+              ? [
+                  {
+                    key: "goal",
+                    group: "Chat actions",
+                    name: goalOpen(app.work.goal(state.connection.id, state.selected)) ? t("Edit goal…") : t("Set a goal…"),
+                    detail: t("Work goes on, turn after turn, until it is met"),
+                    keywords: "/goal objective criteria autonomous",
+                    icon: "goal" as const,
+                    action: askForGoal,
+                  },
+                ]
+              : []),
+            {
+              key: "loop",
+              group: "Chat actions",
+              name: t("Repeat a message…"),
+              detail: t("Send the same message again and again"),
+              keywords: "/loop recurring interval schedule poll",
+              icon: "repeat" as const,
+              action: askForLoop,
             },
           ]
         : []),
@@ -2336,6 +2369,27 @@ export function Session() {
       await openSideChat({ connection: state.connection.id, chat: state.selected, question: side, images: pictures });
       change("");
       if (pictures.length) void setAttachments((items) => items.filter((item) => !pictures.includes(item)));
+      return;
+    }
+    // /loop is this window's own: it starts, says or stops the chat's repeat.
+    const repeat = loopCommand(draft());
+    if (repeat) {
+      const connection = state.connection?.id;
+      if (!connection) return;
+      if (repeat.kind === "help") throw new Error(t("Use /loop 5m and a message, or /loop stop."));
+      const chat = state.selected;
+      if (!chat || thread()?.isSubagent)
+        throw new Error(t("Send a first message, then repeat one with /loop."));
+      if (repeat.kind === "stop") {
+        await app.work.stopLoop(connection, chat);
+        change("");
+        return;
+      }
+      await app.work.startLoop(connection, chat, { prompt: repeat.prompt, intervalSeconds: repeat.seconds });
+      if (state.selected !== chat) return;
+      change("");
+      // The first one goes now; the server sends the next ones.
+      if (!active()) await app.send(repeat.prompt, [], undefined, {}, undefined, [], "steer", true);
       return;
     }
     const localCommand = /^\/(settings|input-mode|language)(?:\s+([\s\S]*))?$/.exec(draft().trim());
@@ -3317,6 +3371,18 @@ export function Session() {
                   : t("Pengby is working")
               : ""}
           </span>
+          <Show when={chatWithWork()} keyed>
+            {(chat) => (
+              <WorkStrip
+                chat={chat}
+                turn={active()}
+                items={state.items}
+                submit={(text) =>
+                  app.send(text, [], undefined, {}, undefined, [], active() ? "queue" : "steer", true)
+                }
+              />
+            )}
+          </Show>
           {/* One dock at a time: a waiting decision takes the plan's place and
               the plan returns once the queue is empty. */}
           <Show when={todos().length && !pending()}>
@@ -5208,13 +5274,8 @@ function Question(props: { question: T.PendingQuestionInfo }) {
     [choices, setChoices] = createSignal<string[]>([]),
     [answered, setAnswered] = createSignal(false);
   let dock!: HTMLElement, input: HTMLInputElement | undefined;
-  // A question that takes several answers sends the marked choices and then
-  // what was typed; one that takes a single answer sends the one shown,
-  // typed or chosen (typing unmarks a choice, and choosing clears the text).
   const reply = () =>
-    props.question.multiple
-      ? [...choices(), answer().trim()].filter(Boolean).join(", ")
-      : answer().trim() || choices()[0] || "";
+    questionAnswer(props.question, choices(), answer(), asksGoalCriteria(props.question, app.state.items));
   const submit = () => {
     const value = reply();
     if (!value || answered()) return;
