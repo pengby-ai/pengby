@@ -969,6 +969,103 @@ impl ApiClient {
         .json()
         .await?)
     }
+    /// `GET /v1/runner/status`: Pengby Model Runner on the server's computer.
+    pub async fn runner_status(&self) -> Result<haarness_protocol::RunnerStatus> {
+        self.get("/v1/runner/status").await
+    }
+    pub async fn runner_models(&self) -> Result<haarness_protocol::RunnerModelsResponse> {
+        self.get("/v1/runner/models").await
+    }
+    pub async fn runner_downloads(&self) -> Result<haarness_protocol::RunnerDownloadsResponse> {
+        self.get("/v1/runner/downloads").await
+    }
+    pub async fn runner_cluster(&self) -> Result<haarness_protocol::RunnerClusterSummary> {
+        self.get("/v1/runner/cluster").await
+    }
+    /// The hub's models, which the runner may have to fetch first.
+    pub async fn runner_catalog(&self) -> Result<haarness_protocol::RunnerCatalogResponse> {
+        self.change_runner(reqwest::Method::GET, "catalog", None)
+            .await
+    }
+    pub async fn start_runner(&self) -> Result<haarness_protocol::RunnerStatus> {
+        self.change_runner(reqwest::Method::POST, "start", None)
+            .await
+    }
+    pub async fn stop_runner(&self) -> Result<haarness_protocol::RunnerStatus> {
+        self.change_runner(reqwest::Method::POST, "stop", None)
+            .await
+    }
+    pub async fn set_runner_engine(
+        &self,
+        engine: haarness_protocol::RunnerEngine,
+    ) -> Result<haarness_protocol::RunnerStatus> {
+        let request = haarness_protocol::RunnerEngineRequest { engine };
+        self.change_runner(
+            reqwest::Method::POST,
+            "engine",
+            Some(serde_json::to_value(request)?),
+        )
+        .await
+    }
+    /// Start downloading `model`; the server starts a stopped runner first.
+    pub async fn pull_runner_model(
+        &self,
+        model: &str,
+    ) -> Result<haarness_protocol::RunnerDownload> {
+        let request = haarness_protocol::RunnerPullRequest {
+            model: model.into(),
+        };
+        self.change_runner(
+            reqwest::Method::POST,
+            "models/pull",
+            Some(serde_json::to_value(request)?),
+        )
+        .await
+    }
+    pub async fn cancel_runner_download(&self, id: &str) -> Result<()> {
+        let path = format!("downloads/{}", encode_url_component(id));
+        self.ask_runner(reqwest::Method::DELETE, &path, None)
+            .await?;
+        Ok(())
+    }
+    pub async fn unload_runner_model(&self, model: &str) -> Result<()> {
+        let path = format!("models/{}/unload", encode_url_component(model));
+        self.ask_runner(reqwest::Method::POST, &path, None).await?;
+        Ok(())
+    }
+    /// Deletes the model's files in `format`, or all of them without one.
+    pub async fn remove_runner_model(&self, model: &str, format: &str) -> Result<()> {
+        let mut path = format!("models/{}", encode_url_component(model));
+        if !format.is_empty() {
+            path = format!("{path}?format={}", encode_url_component(format));
+        }
+        self.ask_runner(reqwest::Method::DELETE, &path, None)
+            .await?;
+        Ok(())
+    }
+    async fn change_runner<T: serde::de::DeserializeOwned>(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<T> {
+        Ok(self.ask_runner(method, path, body).await?.json().await?)
+    }
+    /// The runner starts a program or finishes a reply before it answers.
+    async fn ask_runner(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<reqwest::Response> {
+        let mut request = self
+            .request(method, &format!("/v1/runner/{path}"))
+            .timeout(ENGINE_TIMEOUT);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        checked_response(request.sent().await?).await
+    }
     /// Go on with chat `id` on another engine, in the chat or in a copy.
     pub async fn handoff_thread(
         &self,

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing immutable v-prefixed tag, also on pengby-router (CLI, Desktop and router versions must match)
+        description: Existing immutable v-prefixed tag, also on pengby-router and pengby-runner (CLI, Desktop, router and runner versions must match)
         required: true
       channel:
         type: choice
@@ -125,6 +125,26 @@ jobs:
           fi
           binary="haarness-router/target/${{ matrix.target }}/release/pengby-router${{ runner.os == 'Windows' && '.exe' || '' }}"
           echo "HAARNESS_ROUTER_BIN=${{ github.workspace }}/$binary" >> "$GITHUB_ENV"
+      # Pengby Model Runner ships with every platform's CLI at the same version, built from the runner repository's tag
+      # with this toolchain and its own lock file. macOS includes Metal plus dlopen-loaded MLX; Linux and Windows use portable GGML.
+      - uses: actions/checkout@v4
+        with: { repository: pengby-ai/pengby-runner, ref: '${{ inputs.tag }}', path: pengby-runner }
+      - name: Build Pengby Model Runner
+        shell: bash
+        working-directory: pengby-runner
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+          CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          features="--no-default-features"
+          if [ "$RUNNER_OS" = macOS ]; then features="--no-default-features --features metal,mlx"; fi
+          if [ -n "${{ matrix.glibc }}" ]; then
+            cargo zigbuild --release --locked $features --bin pengby-runner --target "${{ matrix.target }}.${{ matrix.glibc }}"
+          else
+            cargo build --release --locked $features --bin pengby-runner --target "${{ matrix.target }}"
+          fi
+          binary="pengby-runner/target/${{ matrix.target }}/release/pengby-runner${{ runner.os == 'Windows' && '.exe' || '' }}"
+          echo "HAARNESS_RUNNER_BIN=${{ github.workspace }}/$binary" >> "$GITHUB_ENV"
       - run: npm --prefix apps/desktop ci
       - run: npm --prefix apps/desktop test
       - name: Installer verification
@@ -193,7 +213,7 @@ jobs:
         shell: bash
         run: |
           python scripts/test-release-package.py
-          python scripts/release.py collect --binary "$HAARNESS_BIN" --router-binary "$HAARNESS_ROUTER_BIN" --router-source haarness-router
+          python scripts/release.py collect --binary "$HAARNESS_BIN" --router-binary "$HAARNESS_ROUTER_BIN" --router-source haarness-router --runner-binary "$HAARNESS_RUNNER_BIN" --runner-source pengby-runner
       # The glibc floor, the .deb/AppImage contents, and the CLI on the oldest
       # supported distributions (in Docker, which Linux runners provide).
       - name: Linux portability
@@ -237,6 +257,11 @@ jobs:
           GH_TOKEN: ${{ secrets.HAARNESS_ROUTER_RELEASE_TOKEN }}
           CHANNEL: ${{ inputs.channel }}
         run: python scripts/release.py github --index dist/releases/index-*.json --router-repo pengby-ai/pengby-router --only router --channel "$CHANNEL"
+      - name: Pengby Model Runner GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.HAARNESS_RUNNER_RELEASE_TOKEN }}
+          CHANNEL: ${{ inputs.channel }}
+        run: python scripts/release.py github --index dist/releases/index-*.json --runner-repo pengby-ai/pengby-runner --only runner --channel "$CHANNEL"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: release-receipt, path: dist/releases/receipt.json }

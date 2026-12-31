@@ -836,6 +836,10 @@ pub enum OptionsKind {
     HandoffTarget,
     /// `/promote`: which delegated task becomes a chat of its own.
     PromoteTask,
+    /// `/local-models`: Pengby Model Runner's models, and the hub's.
+    LocalModels,
+    /// `/local-models`: what can be done with one of its rows.
+    LocalModelActions,
     /// `/connect`: which provider to connect.
     ConnectProvider,
     /// `/connect`: sign in, or paste a key, for the chosen provider.
@@ -909,6 +913,7 @@ impl Overlay {
                 kind,
                 OptionsKind::ManagementConfirm
                     | OptionsKind::EngineSwitch
+                    | OptionsKind::LocalModelActions
                     | OptionsKind::Billing
                     | OptionsKind::ConnectMethod
                     | OptionsKind::WorkspaceActions
@@ -1062,6 +1067,8 @@ pub struct App {
     pub(crate) remote: crate::remote_control::RemoteControl,
     /// `/chrome`: whether agents can use the person's own Chrome.
     pub(crate) chrome: crate::chrome::Chrome,
+    /// `/local-models`: Pengby Model Runner and its models.
+    pub(crate) local_models: crate::runner::LocalModels,
     /// `/logs`: an export or a change of detailed logging in flight.
     pub(crate) logs: crate::logs::Logs,
     /// `/btw`: each chat's side chat.
@@ -1633,6 +1640,7 @@ impl App {
             connect: crate::connect::ConnectFlow::default(),
             remote: crate::remote_control::RemoteControl::default(),
             chrome: crate::chrome::Chrome::default(),
+            local_models: crate::runner::LocalModels::default(),
             logs: crate::logs::Logs::default(),
             side: crate::side_chat::SideChats::default(),
             pending_server: None,
@@ -2160,6 +2168,18 @@ impl App {
                 ..
             }
         ) {
+            return entries.to_vec();
+        }
+        // While the runner is stopped its page has only what to do about
+        // that, whatever model was searched for.
+        if matches!(
+            self.overlay,
+            Overlay::Options {
+                kind: OptionsKind::LocalModels,
+                ..
+            }
+        ) && !self.local_models.running()
+        {
             return entries.to_vec();
         }
         let normalize = |text: &str| {

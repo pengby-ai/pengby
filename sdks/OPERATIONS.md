@@ -154,3 +154,15 @@
 | `probe_engine` | `probeEngine` | `POST /v1/engines/{id}/probe` |
 | `handoff_thread` | `handoffThread` | `POST /v1/threads/{id}/handoff` |
 | `promote_thread` | `promoteThread` | `POST /v1/threads/{id}/promote` |
+| `runner_status` | `runnerStatus` | `GET /v1/runner/status` |
+| `start_runner` | `startRunner` | `POST /v1/runner/start` |
+| `stop_runner` | `stopRunner` | `POST /v1/runner/stop` |
+| `runner_catalog` | `runnerCatalog` | `GET /v1/runner/catalog` |
+| `runner_models` | `runnerModels` | `GET /v1/runner/models` |
+| `pull_runner_model` | `pullRunnerModel` | `POST /v1/runner/models/pull` |
+| `remove_runner_model` | `removeRunnerModel` | `DELETE /v1/runner/models/{id}` |
+| `unload_runner_model` | `unloadRunnerModel` | `POST /v1/runner/models/{id}/unload` |
+| `runner_downloads` | `runnerDownloads` | `GET /v1/runner/downloads` |
+| `cancel_runner_download` | `cancelRunnerDownload` | `DELETE /v1/runner/downloads/{id}` |
+| `set_runner_engine` | `setRunnerEngine` | `POST /v1/runner/engine` |
+| `runner_cluster` | `runnerCluster` | `GET /v1/runner/cluster` |

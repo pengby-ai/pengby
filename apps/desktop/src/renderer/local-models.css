@@ -1,0 +1,234 @@
+/* Settings → Local models: the runner's card, the models on the computer and
+   the hub. Colour is kept for what runs, what fits and what went wrong. */
+.local-models {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+.setting-block.local-runner {
+  padding-block-end: 0;
+}
+/* The card's own line ends it. */
+.local-runner > .setting-row {
+  border-bottom: 0;
+}
+.local-runner > header {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.local-runner > header button {
+  flex: none;
+  white-space: nowrap;
+}
+.local-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.local-words h3,
+.local-words p {
+  margin: 0;
+}
+.local-words p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s2);
+}
+.local-version {
+  margin-inline-start: var(--s2);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.local-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.local-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.local-state[data-tone="ready"] .local-dot,
+.local-dot[data-tone="ready"] {
+  background: var(--green);
+}
+.local-dot[data-tone="waiting"] {
+  background: var(--accent);
+}
+.local-note {
+  margin: var(--s3) 0 var(--s4);
+}
+.local-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--ui-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.local-install {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding-block: var(--s3) var(--s4);
+}
+.local-install p {
+  margin: 0;
+}
+.local-command {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  max-width: 100%;
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--raised);
+}
+.local-command code {
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.local-cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  font-size: var(--ui-sm);
+}
+.local-cluster ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.local-cluster li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.local-section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.local-section > header input {
+  width: 220px;
+}
+.local-section h3 {
+  margin: 0;
+}
+.local-list {
+  margin: var(--s2) 0 0;
+  padding: 0;
+  border-top: 1px solid var(--hairline);
+  list-style: none;
+}
+.local-none {
+  padding-block: var(--s4);
+}
+.local-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 56px;
+  padding-block: var(--s2);
+  border-bottom: 1px solid var(--hairline);
+}
+.local-name {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  min-width: 0;
+}
+.local-name > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.local-name strong {
+  font-weight: 500;
+}
+.local-name code {
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.local-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+/* Names of formats and engines keep their own capitals. */
+.badge.local-badge {
+  text-transform: none;
+}
+.local-fit[data-tone="good"] {
+  color: var(--green);
+}
+.local-fit[data-tone="poor"] {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.local-size {
+  margin-inline-start: var(--s1);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  font-variant-numeric: tabular-nums;
+}
+.local-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s2);
+}
+.local-download {
+  flex: none;
+  white-space: nowrap;
+}
+.local-progress {
+  display: grid;
+  grid-template-columns: 220px auto;
+  align-items: center;
+  gap: 2px var(--s2);
+  flex: none;
+}
+.local-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--hover);
+}
+.local-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width var(--fast) linear;
+}
+.local-progress .icon-button {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+.local-progress-words {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  font-variant-numeric: tabular-nums;
+}

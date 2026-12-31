@@ -10,6 +10,7 @@ import { contextKinds } from "../src/renderer/context-usage";
 import { themes } from "../src/themes";
 import { settingsControls, settingsSections, settingsTitles, shortcutTitles } from "../src/renderer/settings-catalog";
 import { computerUseKeys } from "../src/renderer/computer-use";
+import { localModelKeys } from "../src/renderer/local-models";
 
 test("English is the explicit default and invalid preferences recover to English", () => {
   assert.equal(defaults.language, "en");
@@ -225,6 +226,8 @@ test("keys translated through a variable are in the catalog", () => {
     // Refusals of a screenshot pick, translated in the main process.
     "The screenshots changed. Open Screenshots again.",
     "Choose up to 20 screenshots from the list.",
+    // The badges on a local model, and the row SettingRow shows its engine in.
+    ...localModelKeys, "Engine", "The software that runs the models.",
     // Browser settings row, handed to SettingRow.
     "Show the agent’s cursor",
     "See where Pengby points, clicks and types while it controls the browser. Turning it off makes browser actions a little faster.",

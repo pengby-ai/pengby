@@ -45,6 +45,12 @@ impl LiveModels {
         }
         *checked = Some(Instant::now());
     }
+    /// The list has changed since it was read, so the next refresh asks for
+    /// it even within the second that repeated ones share an answer. One
+    /// under way is waited for: it may have read the list as it was.
+    pub async fn outdated(&self) {
+        *self.checked.lock().await = None;
+    }
 }
 
 #[cfg(test)]
@@ -109,5 +115,20 @@ mod tests {
             .refresh(false, || async { Some(vec![model("next")]) })
             .await;
         assert_eq!(cache.get(&[])[0].id, "next");
+    }
+    #[tokio::test]
+    async fn a_list_known_to_have_changed_is_read_at_once() {
+        let cache = LiveModels::default();
+        cache
+            .refresh(true, || async { Some(vec![model("before")]) })
+            .await;
+        cache
+            .refresh(true, || async { panic!("asked again within a second") })
+            .await;
+        cache.outdated().await;
+        cache
+            .refresh(true, || async { Some(vec![model("after")]) })
+            .await;
+        assert_eq!(cache.get(&[])[0].id, "after");
     }
 }

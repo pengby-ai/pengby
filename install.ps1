@@ -1,8 +1,8 @@
 # Install checksum-verified Pengby from Pengby Cloud: the CLI, then Desktop. No administrator rights required.
 # Runs in its own scope, so `irm https://pengby.com/install.ps1 | iex` leaves no variables behind.
-# $env:PENGBY_NO_DESKTOP='1' installs only the CLI; PENGBY_PRODUCT='cli', 'desktop' or 'router' installs only that
-# one (`pengby upgrade` installs the CLI this way). `irm https://pengby.com/install-router.ps1 | iex` installs
-# Pengby Router: it is this script with 'router' as the default product, and the Cloud changes only the next line.
+# $env:PENGBY_NO_DESKTOP='1' installs only the CLI; PENGBY_PRODUCT='cli', 'desktop', 'router' or 'runner'
+# installs only that one (`pengby upgrade` installs the CLI this way). install-router.ps1 and install-runner.ps1 install
+# Pengby Router and Pengby Model Runner: they are this script with another $DefaultProduct, the one line the Cloud changes.
 & {
 $DefaultProduct = 'all'
 $ErrorActionPreference = 'Stop'
@@ -26,7 +26,7 @@ $Channel = Get-Setting 'CHANNEL' 'stable'
 $Version = Get-Setting 'VERSION' 'latest'
 $Product = Get-Setting 'PRODUCT' $DefaultProduct
 $NoDesktop = (Get-Setting 'NO_DESKTOP' '0') -notin @('0','false','no')
-if ($Channel -notin @('stable','preview') -or $Version -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._+-]*$' -or $Product -notin @('all','cli','desktop','router')) { throw 'Invalid release selection' }
+if ($Channel -notin @('stable','preview') -or $Version -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._+-]*$' -or $Product -notin @('all','cli','desktop','router','runner')) { throw 'Invalid release selection' }
 # The machine's own architecture: an x64 PowerShell emulated on ARM64 reports AMD64 everywhere else.
 $Native = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name PROCESSOR_ARCHITECTURE -ErrorAction SilentlyContinue).PROCESSOR_ARCHITECTURE
 if (-not $Native) { $Native = $env:PROCESSOR_ARCHITECTURE }
@@ -54,12 +54,12 @@ function Move-Back([string]$Name) {
     if (Test-Path -LiteralPath $Backup) { Move-Item -Force -LiteralPath $Backup -Destination (Join-Path $InstallDir "$Name.exe") }
 }
 function Install-PengbyProduct([string]$Item) {
-    # The CLI and the router are programs ($Command.exe); Desktop is its setup wizard. $Title is what messages call it,
-    # and $Former the name the command had, which goes on running it.
+    # The CLI, the router and the runner are programs ($Command.exe); Desktop is its setup wizard. $Title is what
+    # messages call it, and $Former the name the command had, which goes on running it (the runner never had another).
     $Kind = if ($Item -eq 'desktop') { 'exe' } else { 'binary' }
-    $Command = @{ cli = 'pengby'; router = 'pengby-router' }[$Item]
+    $Command = @{ cli = 'pengby'; router = 'pengby-router'; runner = 'pengby-runner' }[$Item]
     $Former = @{ cli = 'haarness'; router = 'haarness-router' }[$Item]
-    $Title = @{ cli = 'Pengby'; router = 'Pengby Router'; desktop = 'Pengby Desktop' }[$Item]
+    $Title = @{ cli = 'Pengby'; router = 'Pengby Router'; runner = 'Pengby Model Runner'; desktop = 'Pengby Desktop' }[$Item]
     $Url = "$Base/api/v1/releases/$Channel/$Item/download?os=windows&arch=$Arch&kind=$Kind"
     if ($Version -ne 'latest') { $Url += '&version=' + [Uri]::EscapeDataString($Version) }
     $Binary = Join-Path $Temporary $(if ($Command) { "$Command.exe" } else { 'Pengby-Setup.exe' })
@@ -106,20 +106,20 @@ function Install-PengbyProduct([string]$Item) {
         Write-Host "Installed Pengby Desktop $Released. Start it from the Start menu."
     } else {
         try { $Reported = & $Binary --version 2>&1 } catch { $Reported = $_ }
-        if ($LASTEXITCODE -ne 0 -or "$Reported" -notin @("$Command $Released", "$Former $Released")) {
+        $Names = @($Command, $Former | Where-Object { $_ })
+        if ($LASTEXITCODE -ne 0 -or "$Reported" -notin @($Names | ForEach-Object { "$_ $Released" })) {
             throw "The downloaded $Title does not run on this computer; installation left unchanged. $Reported"
         }
-        $Names = $Command, $Former
         # A release from before the new name (one asked for by version) has the former command only, which its own
         # upgrades replace.
-        if ("$Reported" -eq "$Former $Released") { $Command = $Former }
+        if ($Former -and "$Reported" -eq "$Former $Released") { $Command = $Former }
         $Target = Join-Path $InstallDir "$Command.exe"
         try {
             foreach ($Name in $Names) { Move-Aside $Name }
             Move-Item -LiteralPath $Binary -Destination $Target
         } catch { foreach ($Name in $Names) { Move-Back $Name }; throw }
         # The former command is the same file under a second name, or a copy where the disk has no hard links.
-        if ($Command -ne $Former) {
+        if ($Former -and $Command -ne $Former) {
             $Alias = Join-Path $InstallDir "$Former.exe"
             try { New-Item -ItemType HardLink -Path $Alias -Target $Target | Out-Null } catch {
                 try { Copy-Item -LiteralPath $Target -Destination $Alias } catch { Write-Warning "Could not make $Alias run $Target." }
@@ -129,7 +129,7 @@ function Install-PengbyProduct([string]$Item) {
         foreach ($Name in $Names) {
             Remove-Item -LiteralPath (Join-Path $InstallDir "$Name.previous.exe") -Force -ErrorAction SilentlyContinue
         }
-        Write-Host "Installed $(if ($Item -eq 'router') { $Title } else { 'Pengby' }) $Released at $Target"
+        Write-Host "Installed $(if ($Item -in 'router', 'runner') { $Title } else { 'Pengby' }) $Released at $Target"
         $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
         $Listed = @(($UserPath, $env:Path) -join ';' -split ';' | ForEach-Object { $_.TrimEnd('\') }) -contains $InstallDir.TrimEnd('\')
         $Run = $Command
@@ -145,6 +145,9 @@ function Install-PengbyProduct([string]$Item) {
         }
         if ($Item -eq 'router') {
             Write-Host "Run $Run to start it with the provider keys in your environment; its dashboard is at http://127.0.0.1:8080/ui"
+        }
+        if ($Item -eq 'runner') {
+            Write-Host "Download a first model with $Run pull qwen3:4b, or see them all at https://pengby.com/models/local"
         }
     }
 }

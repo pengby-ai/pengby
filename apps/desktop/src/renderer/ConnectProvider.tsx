@@ -12,6 +12,7 @@ import {
   onMount,
 } from "solid-js";
 import { Button, ErrorNotice, Icon, confirm, dismissOnBackdrop } from "./ui";
+import { isModelRunner } from "../provider-brands";
 import { cancelled } from "./error-text";
 import { ProviderIcon } from "./ProviderIcon";
 import { ProviderForm } from "./ProviderForm";
@@ -134,6 +135,12 @@ export function ConnectProvider(props: {
 
   function choose(provider: Provider) {
     setError("");
+    // No key to ask for: its page starts it and downloads its models.
+    if (isModelRunner(provider.id) && app.localModelsOffered()) {
+      close();
+      void app.openSettings("local-models");
+      return;
+    }
     const methods = usableMethods(provider, local());
     if (!methods.length) {
       setError(provider.note ?? t("This provider cannot be connected from here."));

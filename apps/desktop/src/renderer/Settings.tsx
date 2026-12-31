@@ -27,6 +27,7 @@ import { definitionSource, OPEN_GROUP_LIMIT, toolGroupKeys, toolGroups, toolSumm
 import { SourceForm } from "./SourceForm";
 import { ProviderForm } from "./ProviderForm";
 import { EngineSettings } from "./EngineSettings";
+import { LocalModelsSettings } from "./LocalModelsSettings";
 import { EngineMark } from "./EngineMark";
 import { agentPlace, engineNamed, namesPengby, placeLabel, placeRefusal } from "./agent-engines";
 import { RouterConnectionDialog } from "./RouterConnectionDialog";
@@ -329,6 +330,17 @@ export function Settings() {
                 </Show>
                 <Show when={app.state.settings === "marketplace"}>
                   <ManagementPanel resource="marketplace-ui" rootHeading={false} />
+                </Show>
+                <Show when={app.state.settings === "local-models"}>
+                  <Show
+                    when={app.localModelsOffered()}
+                    fallback={<Empty title={t("This server can't run local models")} />}
+                  >
+                    {/* Another project's server has a runner of its own. */}
+                    <Show when={app.state.connection!.id} keyed>
+                      <LocalModelsSettings />
+                    </Show>
+                  </Show>
                 </Show>
                 <Show when={app.state.settings === "engines"}>
                   <Show

@@ -148,6 +148,7 @@ async fn fixture_with(provider: Arc<dyn ModelProvider>) -> Fixture {
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await

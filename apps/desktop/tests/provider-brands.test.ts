@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import {
+  isModelRunner,
   isRouterConnection,
   providerBrand,
   providerBrands,
@@ -41,6 +42,15 @@ test("a connected Pengby Router is told apart from Pengby Cloud and other provid
     "my_router",
   ])
     assert.equal(isRouterConnection(id), false, String(id));
+});
+
+test("Pengby Model Runner has a mark of Pengby's own, not another local runtime's", () => {
+  for (const id of ["pengby-runner", " Pengby-Runner "]) assert.equal(isModelRunner(id), true, id);
+  for (const id of [undefined, null, "", "ollama", "lmstudio", "pengby", "pengby-runner-proxy", "router"])
+    assert.equal(isModelRunner(id), false, String(id));
+  // It is neither a company's logo nor a router.
+  assert.equal(providerBrand("pengby-runner"), undefined);
+  assert.equal(isRouterConnection("pengby-runner"), false);
 });
 
 test("every registered brand ships a passive, locally attributed SVG", () => {

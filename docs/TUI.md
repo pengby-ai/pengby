@@ -64,7 +64,9 @@ shows comes from that server over REST and SSE, and quitting it never stops the 
   draft, and a send that fails, always as prose (a shell command typed meanwhile stays as its own
   `!` line); `!` commands, commands that start a turn and a second `/compact` wait with a note),
   `engines.rs` (`/engines`, `/handoff`, `/promote` and what a chat's engine can do; see
-  [Engines](ENGINES.md#in-the-terminal)), `statusline.rs`, `theme.rs`, `keybindings.rs`.
+  [Engines](ENGINES.md#in-the-terminal)), `runner.rs` (`/local-models`: its requests run on tasks of
+  their own and are taken in on the next tick, so a slow runner never holds up a key; see
+  [Local models](LOCAL-MODELS.md)), `statusline.rs`, `theme.rs`, `keybindings.rs`.
 - `locale.rs`: the 17 interface catalogs in `locales/`, shared with Desktop. Visible text is looked up
   by its English text, so every new string needs a key in each catalog (see
   [Supported languages](../locales/README.md)).

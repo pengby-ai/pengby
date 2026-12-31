@@ -31,6 +31,7 @@ mod pty_view;
 mod remote_control;
 mod reply_files;
 mod resource_mentions;
+mod runner;
 mod servers;
 mod side_chat;
 mod state;
@@ -1429,6 +1430,10 @@ async fn run_with_client(
                 }
                 app.poll_remote_control(&client);
                 app.poll_chrome(&client);
+                app.poll_local_models(&client);
+                if let Err(error) = Box::pin(app.join_local_model(&client)).await {
+                    app.notice = error.to_string();
+                }
                 app.poll_command_output(&client);
                 app.poll_compactions();
                 app.release_held(&client).await;

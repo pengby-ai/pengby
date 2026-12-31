@@ -591,4 +591,52 @@ export class Api extends Transport {
   promoteThread(id: string, body: T.PromoteThreadRequest, options: RequestOptions = {}): Promise<T.PromoteThreadResponse> {
     return this.request("POST", `/v1/threads/${this.segment(id)}/promote`, { body, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /v1/runner/status */
+  runnerStatus(options: RequestOptions = {}): Promise<T.RunnerStatus> {
+    return this.request("GET", `/v1/runner/status`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/runner/start */
+  startRunner(options: RequestOptions = {}): Promise<T.RunnerStatus> {
+    return this.request("POST", `/v1/runner/start`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/runner/stop */
+  stopRunner(options: RequestOptions = {}): Promise<T.RunnerStatus> {
+    return this.request("POST", `/v1/runner/stop`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /v1/runner/catalog */
+  runnerCatalog(options: RequestOptions = {}): Promise<T.RunnerCatalogResponse> {
+    return this.request("GET", `/v1/runner/catalog`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /v1/runner/models */
+  runnerModels(options: RequestOptions = {}): Promise<T.RunnerModelsResponse> {
+    return this.request("GET", `/v1/runner/models`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/runner/models/pull */
+  pullRunnerModel(body: T.RunnerPullRequest, options: RequestOptions = {}): Promise<T.RunnerDownload> {
+    return this.request("POST", `/v1/runner/models/pull`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** DELETE /v1/runner/models/{id} */
+  removeRunnerModel(id: string, query: T.RunnerRemoveQuery = {}, options: RequestOptions = {}): Promise<void> {
+    return this.request("DELETE", `/v1/runner/models/${this.segment(id)}`, { query, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/runner/models/{id}/unload */
+  unloadRunnerModel(id: string, options: RequestOptions = {}): Promise<void> {
+    return this.request("POST", `/v1/runner/models/${this.segment(id)}/unload`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /v1/runner/downloads */
+  runnerDownloads(options: RequestOptions = {}): Promise<T.RunnerDownloadsResponse> {
+    return this.request("GET", `/v1/runner/downloads`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** DELETE /v1/runner/downloads/{id} */
+  cancelRunnerDownload(id: string, options: RequestOptions = {}): Promise<void> {
+    return this.request("DELETE", `/v1/runner/downloads/${this.segment(id)}`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/runner/engine */
+  setRunnerEngine(body: T.RunnerEngineRequest, options: RequestOptions = {}): Promise<T.RunnerStatus> {
+    return this.request("POST", `/v1/runner/engine`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** GET /v1/runner/cluster */
+  runnerCluster(options: RequestOptions = {}): Promise<T.RunnerClusterSummary> {
+    return this.request("GET", `/v1/runner/cluster`, { binaryBody: false, binaryResponse: false, ...options });
+  }
 }

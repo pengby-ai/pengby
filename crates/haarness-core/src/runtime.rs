@@ -823,6 +823,7 @@ fn missing_provider(id: &str) -> CoreError {
     CoreError::ProviderUnavailable(match id {
         "ollama" => "Ollama isn't running. Start it on the computer this chat runs on, then send your message again.".into(),
         "lmstudio" => "LM Studio's server isn't running. Start it on the computer this chat runs on, then send your message again.".into(),
+        haarness_protocol::RUNNER_PROVIDER => "Pengby Model Runner isn't running. Start it with `pengby runner start` on the computer this chat runs on, then send your message again.".into(),
         _ => format!("Provider {id} isn't connected. Connect it, or pick another model."),
     })
 }
@@ -1990,6 +1991,11 @@ fn is_provider_context_overflow(error: &CoreError) -> bool {
         || message
             .split_once("prompt token count of ")
             .is_some_and(|(_, rest)| rest.contains(" exceeds the limit of "))
+        // Pengby Model Runner: "the prompt has 41000 tokens, but the context
+        // holds 40960".
+        || message
+            .split_once("the prompt has ")
+            .is_some_and(|(_, rest)| rest.contains(" tokens, but the context holds "))
 }
 
 /// A provider that refused an image in the request (its type, bytes, size,
@@ -2838,15 +2844,21 @@ fn describe_local_model_failure(
     if unreadable_tool_call(error).is_some() {
         return None;
     }
-    if info.id == "lmstudio" && raw.starts_with(EMPTY_LOCAL_REPLY) {
+    let runner = info.id == haarness_protocol::RUNNER_PROVIDER;
+    if (runner || info.id == "lmstudio") && raw.starts_with(EMPTY_LOCAL_REPLY) {
         let name = haarness_protocol::model_display_name(
             model,
             model_metadata(&info.models, model).map(|listed| listed.display_name.as_str()),
         );
         let happened = format!("{name} sent back an empty reply.");
+        let larger = if runner {
+            "or download one under Local models (`pengby runner catalog`)"
+        } else {
+            "or download one in LM Studio"
+        };
         return Some(if advice {
             format!(
-                "{happened} A small model often can't follow Pengby's instructions and tools: choose a larger model for this chat, or download one in LM Studio."
+                "{happened} A small model often can't follow Pengby's instructions and tools: choose a larger model for this chat, {larger}."
             )
         } else {
             happened
@@ -14658,7 +14670,10 @@ impl RunnerTask {
                         && !answered
                         && self.depth == 0
                         && !stopped_at_output_limit
-                        && matches!(provider.id(), "ollama" | "lmstudio")
+                        && matches!(
+                            provider.id(),
+                            "ollama" | "lmstudio" | haarness_protocol::RUNNER_PROVIDER
+                        )
                     {
                         return Err(CoreError::Provider(format!(
                             "{EMPTY_LOCAL_REPLY}{}",
@@ -28051,6 +28066,7 @@ mod tests {
             // transcript of a failed turn quoted it.
             "HTTP 400 Bad Request: [model_max_prompt_tokens_exceeded] prompt token count of 105923 exceeds the limit of 64000",
             "GitHub Copilot rejected the request: prompt token count of 105923 exceeds the limit of 64000",
+            "HTTP 400 Bad Request: the prompt has 41000 tokens, but the context holds 40960",
         ] {
             assert!(overflow(message), "{message}");
         }

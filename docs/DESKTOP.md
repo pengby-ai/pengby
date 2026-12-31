@@ -41,7 +41,8 @@ each of these.
    answer, the **Welcome to Pengby Agent** dialog opens. On this computer it starts with **Use Pengby Cloud** (Cloud models
    through your Pengby account, with no API keys), then **Popular** providers, **More
    providers**, and under **Something else** a **Custom endpoint** or a self-hosted **Pengby
-   Router**. Type to filter the list; connected providers show a check. If Ollama or LM Studio is
+   Router**. Type to filter the list; connected providers show a check, and **Pengby Model
+   Runner** opens [Settings → Local models](LOCAL-MODELS.md#in-desktop). If that runner, Ollama or LM Studio is
    already running with a model, Desktop picks that model and skips the dialog: a line above the
    first chat names the local model and offers **Connect a provider for larger models**.
 3. **Sign in or paste a key.** A provider with more than one way in asks **How do you want to
@@ -426,7 +427,7 @@ Conversation and execution pickers show visible primary/all-mode agents. Agents 
 
 The message composer's border and agent selector use the selected agent's theme color. The border becomes stronger while focused and keeps that agent color while running; approval waiting retains its separate highlight. Built-in agents have fixed color roles, and custom agents receive a stable color based on their ID. These presentation colors live in `agent-colors.ts` and do not change agent permissions or execution.
 
-Provider logos appear in model pickers, provider settings, the model catalog, search results and delegated task details. Assets are bundled with Desktop and adapt to the active theme; custom providers have a neutral icon.
+Provider logos appear in model pickers, provider settings, the model catalog, search results and delegated task details. Assets are bundled with Desktop and adapt to the active theme; custom providers have a neutral icon. Pengby Router and Pengby Model Runner have icons of Pengby's own.
 
 The model picker also controls reasoning. Open **Model**, select a model, then use the reasoning slider or its arrow keys. Each stop comes from that model's advertised reasoning levels, with **Model default** as a separate choice. Reset returns to the model default, or to the configured level when there is one. When the project's configuration sets `defaults.reasoning_effort`, the composer starts on that level (the nearest one the model lists, or the level as written for a model that lists none), marked *default* and shown on the model pill; **Model default** at the slider's start overrides it for the messages you send, slash commands included, and Reset (**Reset to default**) follows the configured level again. Models without configurable levels have no slider, unless a level is configured: then the slider has two stops, **Model default** and that level. **Done** or Escape closes the picker. The composer, reusable-resource editors and schedules share this component. Changing models resets unsupported effort values, while an existing unavailable saved setting remains visible in editors until changed or reset.
 

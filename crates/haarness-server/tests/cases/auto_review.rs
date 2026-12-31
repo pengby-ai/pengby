@@ -1276,6 +1276,7 @@ async fn the_server_says_auto_asks_a_reviewer_only_while_it_does() {
                 project_trusted: false,
                 language: None,
                 engines: None,
+                runner: None,
             },
         )
         .await
@@ -1347,6 +1348,7 @@ async fn the_server_names_the_mode_a_new_chat_starts_in() {
                 project_trusted: false,
                 language: None,
                 engines: None,
+                runner: None,
             },
         )
         .await

@@ -241,6 +241,15 @@ pub fn guide(provider: &str) -> ConnectGuide {
             note: Some("Local runtime · detected automatically while it is running"),
             popular: None,
         },
+        haarness_protocol::RUNNER_PROVIDER => ConnectGuide {
+            methods: Vec::new(),
+            key_url: None,
+            env: Vec::new(),
+            note: Some(
+                "Open models on your own computer · no account or key. Start it with `pengby runner start`, and download a model with `pengby runner pull`.",
+            ),
+            popular: None,
+        },
         "echo" => ConnectGuide {
             methods: Vec::new(),
             key_url: None,
@@ -350,6 +359,13 @@ mod tests {
     fn local_runtimes_and_unknown_ids_are_sensible() {
         assert!(guide("ollama").methods.is_empty());
         assert!(guide("ollama").note.is_some());
+        let runner = guide("pengby-runner");
+        assert!(runner.methods.is_empty() && runner.env.is_empty());
+        assert!(
+            runner
+                .note
+                .is_some_and(|note| note.contains("pengby runner start"))
+        );
         let custom = guide("my-gateway");
         assert_eq!(custom.methods[0].id, "api");
         assert!(custom.key_url.is_none());

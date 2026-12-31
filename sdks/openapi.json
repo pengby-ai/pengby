@@ -7584,6 +7584,581 @@
         ],
         "type": "string"
       },
+      "RunnerCapabilities": {
+        "properties": {
+          "embeddings": {
+            "default": false,
+            "type": "boolean"
+          },
+          "reasoning": {
+            "default": false,
+            "type": "boolean"
+          },
+          "tools": {
+            "default": false,
+            "type": "boolean"
+          },
+          "vision": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RunnerCatalogEntry": {
+        "description": "A model of the Pengby Model Hub, as it would run on this computer.",
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/RunnerCapabilities"
+          },
+          "contextLength": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "family": {
+            "type": "string"
+          },
+          "fit": {
+            "$ref": "#/components/schemas/RunnerFit"
+          },
+          "fitDetail": {
+            "description": "The runner's reason for `fit`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "description": "The files this computer would download: `mlx` or `gguf`.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "license": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parameters": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "quantization": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "The size of that download.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tier": {
+            "description": "The hub's shelf: `fast`, `balanced`, `strong` or `embedding`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "RunnerCatalogResponse": {
+        "description": "`GET /v1/runner/catalog`.",
+        "properties": {
+          "message": {
+            "description": "Why there are no models, while the runner is not running.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/RunnerCatalogEntry"
+            },
+            "type": "array"
+          },
+          "running": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running",
+          "models"
+        ],
+        "type": "object"
+      },
+      "RunnerClusterSummary": {
+        "description": "`GET /v1/runner/cluster`. A pairing PIN is never passed on: it is for\nwhoever sits at the runner's own dashboard.",
+        "properties": {
+          "enabled": {
+            "description": "Cluster mode is on.",
+            "type": "boolean"
+          },
+          "nearby": {
+            "description": "Runners seen on the network that are not paired.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nodeName": {
+            "type": "string"
+          },
+          "peers": {
+            "items": {
+              "$ref": "#/components/schemas/RunnerPeer"
+            },
+            "type": "array"
+          },
+          "running": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "RunnerDownload": {
+        "description": "A model on its way to the runner's disk.",
+        "properties": {
+          "bytesPerSecond": {
+            "format": "double",
+            "type": "number"
+          },
+          "downloadedBytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunnerDownloadState"
+          },
+          "totalBytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "model",
+          "state"
+        ],
+        "type": "object"
+      },
+      "RunnerDownloadState": {
+        "enum": [
+          "queued",
+          "downloading",
+          "verifying",
+          "completed",
+          "cancelled",
+          "failed",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "RunnerDownloadsResponse": {
+        "description": "`GET /v1/runner/downloads`.",
+        "properties": {
+          "downloads": {
+            "items": {
+              "$ref": "#/components/schemas/RunnerDownload"
+            },
+            "type": "array"
+          },
+          "running": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running",
+          "downloads"
+        ],
+        "type": "object"
+      },
+      "RunnerEngine": {
+        "description": "Which engine runs the models. `auto` leaves it to the runner, which picks\nby the model's files and the computer's hardware.",
+        "enum": [
+          "auto",
+          "mlx",
+          "ggml",
+          "rack"
+        ],
+        "type": "string"
+      },
+      "RunnerEngineInfo": {
+        "description": "Whether one engine can run on this computer.",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "What it runs on, or why it cannot run.",
+            "type": "string"
+          },
+          "engine": {
+            "$ref": "#/components/schemas/RunnerEngine"
+          }
+        },
+        "required": [
+          "engine",
+          "available"
+        ],
+        "type": "object"
+      },
+      "RunnerEngineRequest": {
+        "description": "`POST /v1/runner/engine`.",
+        "properties": {
+          "engine": {
+            "$ref": "#/components/schemas/RunnerEngine"
+          }
+        },
+        "required": [
+          "engine"
+        ],
+        "type": "object"
+      },
+      "RunnerFit": {
+        "description": "How a model would run on this computer.",
+        "enum": [
+          "fits_fast",
+          "fits_tight",
+          "hybrid_offload",
+          "ssd_stream",
+          "cluster_split",
+          "too_large",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "RunnerHardwareSummary": {
+        "description": "The computer the runner is on, in short.",
+        "properties": {
+          "arch": {
+            "default": "",
+            "type": "string"
+          },
+          "availableMemoryBytes": {
+            "default": 0,
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "chip": {
+            "default": "",
+            "description": "The processor's name (`Apple M5 Max`).",
+            "type": "string"
+          },
+          "gpuMemoryBytes": {
+            "default": 0,
+            "description": "What the GPUs may use together.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gpus": {
+            "default": [],
+            "description": "The graphics cards, by name. Empty when there is none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "memoryBytes": {
+            "default": 0,
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "os": {
+            "default": "",
+            "type": "string"
+          },
+          "unifiedMemory": {
+            "default": false,
+            "description": "CPU and GPU share one memory.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RunnerInstalledModel": {
+        "description": "A model on the runner's disk.",
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/RunnerCapabilities"
+          },
+          "contextLength": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "engine": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RunnerEngine",
+                "description": "The engine that runs it, or would."
+              }
+            ]
+          },
+          "format": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "loaded": {
+            "description": "In memory now, so its next answer starts at once.",
+            "type": "boolean"
+          },
+          "memoryBytes": {
+            "description": "The memory it takes while loaded.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantization": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "RunnerModelsResponse": {
+        "description": "`GET /v1/runner/models`.",
+        "properties": {
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/RunnerInstalledModel"
+            },
+            "type": "array"
+          },
+          "running": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running",
+          "models"
+        ],
+        "type": "object"
+      },
+      "RunnerPeer": {
+        "description": "Another computer paired with this one.",
+        "properties": {
+          "activeRequests": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "address": {
+            "type": "string"
+          },
+          "freeMemoryBytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "health": {
+            "$ref": "#/components/schemas/RunnerPeerHealth"
+          },
+          "id": {
+            "type": "string"
+          },
+          "loadedModels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "totalMemoryBytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "health"
+        ],
+        "type": "object"
+      },
+      "RunnerPeerHealth": {
+        "enum": [
+          "online",
+          "degraded",
+          "offline"
+        ],
+        "type": "string"
+      },
+      "RunnerPullRequest": {
+        "description": "`POST /v1/runner/models/pull`.",
+        "properties": {
+          "model": {
+            "description": "A model of the hub (`qwen3:4b`), or one the runner knows how to find.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "type": "object"
+      },
+      "RunnerRemoveQuery": {
+        "properties": {
+          "format": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "RunnerStatus": {
+        "description": "`GET /v1/runner/status`. Everything after `dashboard_url` is known only\nwhile the runner runs.",
+        "properties": {
+          "clusterPeers": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dashboardUrl": {
+            "type": "string"
+          },
+          "engine": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RunnerEngine",
+                "description": "The engine chosen; the runner may still use another for a model it\ncannot run."
+              }
+            ]
+          },
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/RunnerEngineInfo"
+            },
+            "type": "array"
+          },
+          "hardware": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RunnerHardwareSummary"
+              }
+            ]
+          },
+          "installCommand": {
+            "description": "The command that installs the runner, while it is not installed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "installed": {
+            "description": "The runner's program is on the server's computer.",
+            "type": "boolean"
+          },
+          "installedModels": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "loadedModels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "local": {
+            "description": "The runner's address is on the server's computer, so the server can\nstart and stop it.",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "What to tell a person: how to install or start the runner, or what\nkept it from answering.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "installed",
+          "running",
+          "local",
+          "url",
+          "dashboardUrl"
+        ],
+        "type": "object"
+      },
       "ScheduleOrigin": {
         "properties": {
           "id": {
@@ -12913,6 +13488,352 @@
         "responses": {
           "204": {
             "description": "No content"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/catalog": {
+      "get": {
+        "operationId": "runner_catalog",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerCatalogResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/cluster": {
+      "get": {
+        "operationId": "runner_cluster",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerClusterSummary"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/downloads": {
+      "get": {
+        "operationId": "runner_downloads",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerDownloadsResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/downloads/{id}": {
+      "delete": {
+        "operationId": "cancel_runner_download",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/engine": {
+      "post": {
+        "operationId": "set_runner_engine",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerEngineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerStatus"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/models": {
+      "get": {
+        "operationId": "runner_models",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerModelsResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/models/pull": {
+      "post": {
+        "operationId": "pull_runner_model",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerPullRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerDownload"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/models/{id}": {
+      "delete": {
+        "operationId": "remove_runner_model",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/models/{id}/unload": {
+      "post": {
+        "operationId": "unload_runner_model",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/start": {
+      "post": {
+        "operationId": "start_runner",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerStatus"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/status": {
+      "get": {
+        "operationId": "runner_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerStatus"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Bearer authentication required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runner/stop": {
+      "post": {
+        "operationId": "stop_runner",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerStatus"
+                }
+              }
+            },
+            "description": "Success"
           },
           "401": {
             "description": "Bearer authentication required"

@@ -330,14 +330,15 @@ with tempfile.TemporaryDirectory(prefix='pengby-install-both-') as d:
 # Pengby Router: PENGBY_PRODUCT=router installs pengby-router into the CLI's folder, checked as the CLI is, and
 # install-router.sh, which the Cloud serves as this script with only its default product changed, installs it by
 # default. Every refusal leaves a previous pengby-router and the folder as they were.
-def router_variant(text):
+def product_variant(text,product):
     # The Cloud's substitution (haarness-cloud releases.rs): exactly one line changes.
     assert text.count('\ndefault_product=all\n')==1,'install.sh must name its default product on one line'
-    variant=text.replace('\ndefault_product=all\n','\ndefault_product=router\n')
+    variant=text.replace('\ndefault_product=all\n',f'\ndefault_product={product}\n')
     changed=[(a,b) for a,b in zip(text.splitlines(),variant.splitlines()) if a!=b]
-    assert changed==[('default_product=all','default_product=router')],changed
+    assert changed==[('default_product=all',f'default_product={product}')],changed
     return variant
-ROUTER_SCRIPT=router_variant(SCRIPT.read_text())
+ROUTER_SCRIPT=product_variant(SCRIPT.read_text(),'router')
+RUNNER_SCRIPT=product_variant(SCRIPT.read_text(),'runner')
 real_router=os.environ.get('HAARNESS_ROUTER_BIN')
 router={'mode':'ok','queries':[],'payload':b'#!/bin/sh\nprintf "pengby-router 2.0.0\\n"\n','version':'2.0.0'}
 if real_router:
@@ -393,7 +394,7 @@ with tempfile.TemporaryDirectory(prefix='pengby-install-router-') as d:
         assert r.returncode==0 and 'Run pengby-router to start it' in r.stdout and 'Add to your shell profile' not in r.stdout,(r.stdout,r.stderr)
         print('PASS: with the folder on PATH it names the command alone')
         for script,words,absent in ((ROUTER_SCRIPT,['Install Pengby Router','install-router.sh','PENGBY_INSTALL_DIR'],['Desktop','--no-desktop']),
-                                    (SCRIPT.read_text(),['cli, desktop or router','--no-desktop'],['install-router.sh |'])):
+                                    (SCRIPT.read_text(),['cli, desktop, router or runner','--no-desktop'],['install-router.sh |','install-runner.sh |'])):
             root,r=run('help',script,['--help'])
             assert r.returncode==0 and all(w in r.stdout for w in words) and not any(w in r.stdout for w in absent),r.stdout
             assert not router['queries'] and not (root/'bin').exists()
@@ -411,4 +412,23 @@ with tempfile.TemporaryDirectory(prefix='pengby-install-router-') as d:
         _,r=run('invalid',ROUTER_SCRIPT,extra={'PENGBY_PRODUCT':'routers'})
         assert r.returncode!=0 and 'Invalid product' in r.stderr and not router['queries'],(r.stdout,r.stderr)
         print('PASS: an unknown product is refused before any request')
+        # Pengby Model Runner goes the same way through PENGBY_PRODUCT=runner and install-runner.sh. It never had
+        # another name, so nothing is left beside it.
+        router['payload'],router['version']=b'#!/bin/sh\nprintf "pengby-runner 2.0.0\\n"\n','2.0.0'
+        for name,script,extra in (('runner-product',SCRIPT.read_text(),{'PENGBY_PRODUCT':'runner'}),('runner-variant',RUNNER_SCRIPT,None)):
+            root,r=run(name,script,extra=extra)
+            assert r.returncode==0 and not r.stderr,(name,r.stdout,r.stderr)
+            installed=root/'bin'/'pengby-runner'
+            assert subprocess.check_output([str(installed),'--version'],text=True).strip()=='pengby-runner 2.0.0',name
+            assert [p.name for p in (root/'bin').iterdir()]==['pengby-runner'],name
+            assert [q for q,_ in router['queries']]==['/api/v1/releases/preview/runner/download'],(name,router['queries'])
+            assert f'Installed Pengby Model Runner 2.0.0: {installed}\n' in r.stdout,r.stdout
+            assert f'{installed} pull qwen3:4b' in r.stdout,r.stdout
+        router['payload']=b'#!/bin/sh\nprintf "pengby-router 2.0.0\\n"\n'
+        _,r=run('runner-variant',RUNNER_SCRIPT)
+        assert r.returncode!=0 and 'Binary version mismatch: pengby-router 2.0.0' in r.stderr,(r.stdout,r.stderr)
+        assert subprocess.check_output([str(installed),'--version'],text=True).strip()=='pengby-runner 2.0.0'
+        root,r=run('help',RUNNER_SCRIPT,['--help'])
+        assert r.returncode==0 and 'Install Pengby Model Runner' in r.stdout and '--no-desktop' not in r.stdout,r.stdout
+        print('PASS: PENGBY_PRODUCT=runner and install-runner.sh install pengby-runner alone, and refuse another program')
     finally: server.shutdown();server.server_close();thread.join()

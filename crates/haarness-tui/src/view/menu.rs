@@ -537,7 +537,11 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                             .as_ref()
                             .and_then(|catalog| catalog.current_workspace_id.as_deref())
                             .is_some_and(|current| entry.value == format!("workspace:{current}")),
-                        crate::state::OptionsKind::CloudRouter
+                        crate::state::OptionsKind::LocalModels => {
+                            app.is_chat_local_model(&entry.value)
+                        }
+                        crate::state::OptionsKind::LocalModelActions
+                        | crate::state::OptionsKind::CloudRouter
                         | crate::state::OptionsKind::Billing
                         | crate::state::OptionsKind::InputQueue
                         | crate::state::OptionsKind::InputQueueActions
@@ -591,6 +595,17 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                     let shelf = request.and_then(|request| request["shelf"].as_str());
                     if shelf.is_some() && shelf != previous {
                         row.heading = shelf.map(str::to_owned);
+                        row.gap = previous.is_some();
+                    }
+                    previous = shelf;
+                }
+            }
+            if kind == crate::state::OptionsKind::LocalModels {
+                let mut previous = None;
+                for (row, option) in rows.iter_mut().zip(&options) {
+                    let shelf = app.local_model_shelf(&option.value);
+                    if shelf.is_some() && shelf != previous {
+                        row.heading = shelf.map(|shelf| app.language.text(shelf).to_owned());
                         row.gap = previous.is_some();
                     }
                     previous = shelf;
@@ -1125,7 +1140,9 @@ fn selector_footer(app: &App, start: usize, end: usize, total: usize) -> String 
         | OptionsKind::SessionActions
         | OptionsKind::EngineSwitch
         | OptionsKind::HandoffTarget
+        | OptionsKind::LocalModelActions
         | OptionsKind::PromoteTask => range(&["enter choose", "esc back"]),
+        OptionsKind::LocalModels => range(&["enter choose", "\u{2192} actions", "type to filter"]),
         OptionsKind::ConnectProvider => range(&["enter connect", "type to filter"]),
         _ => range(&["\u{2191}\u{2193} navigate", "enter select"]),
     }
@@ -1431,6 +1448,11 @@ fn preface_rows(app: &App, width: usize, cap: usize) -> Vec<Line> {
             kind: crate::state::OptionsKind::EngineSwitch,
             ..
         } => app.switch_preface(),
+        Overlay::Options {
+            kind:
+                crate::state::OptionsKind::LocalModels | crate::state::OptionsKind::LocalModelActions,
+            ..
+        } => app.local_models_preface(),
         _ => Vec::new(),
     };
     if lines.is_empty() || cap == 0 {

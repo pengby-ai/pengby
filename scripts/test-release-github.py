@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the GitHub release mirror against an in-memory GitHub that digests what it receives: the release on this
-repository, and Pengby Router's on the router repository."""
+repository, and Pengby Router's and Pengby Model Runner's on their own repositories."""
 import argparse
 import hashlib
 import importlib.util
@@ -15,11 +15,12 @@ release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 REPO, TAG, COMMIT = 'pengby-ai/pengby', 'v1.0.0', 'a' * 40
 ROUTER_REPO, ROUTER_COMMIT = 'pengby-ai/pengby-router', 'c' * 40
+RUNNER_REPO, RUNNER_COMMIT = 'pengby-ai/pengby-runner', 'f' * 40
 
 
 class FakeGitHub:
     def __init__(self):
-        self.tags = {(REPO, TAG): COMMIT, (ROUTER_REPO, TAG): ROUTER_COMMIT}
+        self.tags = {(REPO, TAG): COMMIT, (ROUTER_REPO, TAG): ROUTER_COMMIT, (RUNNER_REPO, TAG): RUNNER_COMMIT}
         self.releases = []
         self.calls = []
         self.corrupt = set()
@@ -83,8 +84,8 @@ class GitHubReleaseTest(unittest.TestCase):
                  'artifacts': artifacts}
         (root / 'index.json').write_text(json.dumps(index))
         self.root = root
-        self.args = argparse.Namespace(index=[str(root / 'index.json')], repo=REPO, router_repo=ROUTER_REPO, only=None,
-                                       channel='stable', notes_url=None)
+        self.args = argparse.Namespace(index=[str(root / 'index.json')], repo=REPO, router_repo=ROUTER_REPO,
+                                       runner_repo=RUNNER_REPO, only=None, channel='stable', notes_url=None)
         self.github = FakeGitHub()
         stub = patch.object(release, 'gh', self.github)
         stub.start()
@@ -93,18 +94,18 @@ class GitHubReleaseTest(unittest.TestCase):
     def uploads(self, repo=REPO):
         return sorted(Path(c[3]).name for c in self.github.calls if c[:2] == ('release', 'upload') and c[5] == repo)
 
-    def with_router(self, revisions=(ROUTER_COMMIT,)):
+    def with_companion(self, revisions=(ROUTER_COMMIT,), product='router'):
         index = json.loads(Path(self.args.index[0]).read_text())
         for arch, revision in zip(('x64', 'arm64'), revisions):
-            name = f'pengby-router-linux-{arch}'
+            name = f'pengby-{product}-linux-{arch}'
             (self.root / name).write_bytes(name.encode())
-            index['artifacts'].append({'file': name, 'product': 'router', 'kind': 'binary', 'os': 'linux', 'arch': arch,
+            index['artifacts'].append({'file': name, 'product': product, 'kind': 'binary', 'os': 'linux', 'arch': arch,
                                        'size': len(name), 'sha256': hashlib.sha256(name.encode()).hexdigest(),
                                        'sourceRevision': revision})
         Path(self.args.index[0]).write_text(json.dumps(index))
 
     def test_router_goes_to_its_own_repository(self):
-        self.with_router(revisions=(ROUTER_COMMIT, ROUTER_COMMIT))
+        self.with_companion(revisions=(ROUTER_COMMIT, ROUTER_COMMIT))
         release.github(self.args)
         pengby, router = sorted(self.github.releases, key=lambda r: r['repo'])
         self.assertEqual((pengby['repo'], router['repo']), (REPO, ROUTER_REPO))
@@ -114,8 +115,33 @@ class GitHubReleaseTest(unittest.TestCase):
         self.assertIn(ROUTER_COMMIT, router['body'])
         self.assertIn('install-router.sh', router['body'])
 
+    def test_runner_goes_to_its_own_repository(self):
+        self.with_companion()
+        self.with_companion(revisions=(RUNNER_COMMIT, RUNNER_COMMIT), product='runner')
+        release.github(self.args)
+        self.assertEqual(sorted(r['repo'] for r in self.github.releases), [REPO, ROUTER_REPO, RUNNER_REPO])
+        self.assertEqual(self.uploads(), ['Pengby-1.0.0-linux-x64.deb', 'SHA256SUMS', 'pengby-linux-x64'])
+        self.assertEqual(self.uploads(ROUTER_REPO), ['SHA256SUMS', 'pengby-router-linux-x64'])
+        self.assertEqual(self.uploads(RUNNER_REPO), ['SHA256SUMS', 'pengby-runner-linux-arm64', 'pengby-runner-linux-x64'])
+        runner = next(r for r in self.github.releases if r['repo'] == RUNNER_REPO)
+        self.assertEqual((runner['tag_name'], runner['name'], runner['draft']), (TAG, 'Pengby Model Runner 1.0.0', False))
+        self.assertIn(RUNNER_COMMIT, runner['body'])
+        self.assertIn('install-runner.sh', runner['body'])
+
+    def test_only_mirrors_the_runner(self):
+        self.with_companion(revisions=(RUNNER_COMMIT,), product='runner')
+        self.args.only = 'runner'
+        release.github(self.args)
+        self.assertEqual([r['repo'] for r in self.github.releases], [RUNNER_REPO])
+
+    def test_refuses_runner_builds_of_different_commits(self):
+        self.with_companion(revisions=(RUNNER_COMMIT, 'e' * 40), product='runner')
+        with self.assertRaisesRegex(ValueError, 'one runner commit'):
+            release.github(self.args)
+        self.assertEqual(self.github.calls, [])
+
     def test_only_mirrors_one_repository(self):
-        self.with_router()
+        self.with_companion()
         self.args.only = 'router'
         release.github(self.args)
         self.assertEqual([r['repo'] for r in self.github.releases], [ROUTER_REPO])
@@ -124,7 +150,7 @@ class GitHubReleaseTest(unittest.TestCase):
         self.assertEqual(sorted(r['repo'] for r in self.github.releases), [REPO, ROUTER_REPO])
 
     def test_refuses_a_router_tag_on_another_commit(self):
-        self.with_router()
+        self.with_companion()
         self.github.tags[(ROUTER_REPO, TAG)] = 'd' * 40
         self.args.only = 'router'
         with self.assertRaisesRegex(ValueError, f'{ROUTER_REPO} {TAG} is not'):
@@ -132,7 +158,7 @@ class GitHubReleaseTest(unittest.TestCase):
         self.assertEqual(self.github.releases, [])
 
     def test_refuses_router_builds_of_different_commits(self):
-        self.with_router(revisions=(ROUTER_COMMIT, 'e' * 40))
+        self.with_companion(revisions=(ROUTER_COMMIT, 'e' * 40))
         with self.assertRaisesRegex(ValueError, 'one router commit'):
             release.github(self.args)
         self.assertEqual(self.github.calls, [])

@@ -70,6 +70,9 @@ pub struct ServerState {
     /// Other coding agents on this computer; none where Pengby runs only its
     /// own, as in a Pengby Cloud workspace.
     pub engines: Option<Arc<crate::engines::EngineHub>>,
+    /// Pengby Model Runner on this computer; none in a Pengby Cloud
+    /// workspace, which runs no models of its own.
+    pub runner: Option<Arc<crate::runner::RunnerHub>>,
 }
 
 pub struct ServerHandle {
@@ -366,6 +369,7 @@ pub async fn serve_with_access(
         .merge(crate::browser::routes())
         .merge(crate::engines::routes())
         .merge(crate::engines::handoff_routes())
+        .merge(crate::runner::routes())
         .route("/dictation/polish", post(polish_dictation))
         .route("/session-archives/import", post(import_session_archive))
         .route("/turns/active", get(active_turns))
@@ -484,6 +488,7 @@ fn polling_route(method: &axum::http::Method, route: Option<&str>) -> bool {
                     | "/v1/questions"
                     | "/v1/elicitations"
                     | "/v1/permissions"
+                    | "/v1/runner/downloads"
             )
         )
 }
@@ -562,6 +567,7 @@ fn openapi_document() -> Value {
     document.merge(crate::preview::PreviewApi::openapi());
     document.merge(crate::browser::BrowserApi::openapi());
     document.merge(crate::engines::EnginesApi::openapi());
+    document.merge(crate::runner::RunnerApi::openapi());
     document.merge(ManagementApi::openapi());
     document.merge(crate::remote::HostApi::openapi());
     let mut document = serde_json::to_value(document).expect("OpenAPI serializes");
@@ -941,6 +947,12 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
                 .engines
                 .as_ref()
                 .map(|_| haarness_protocol::ENGINES_CAPABILITY.into()),
+        )
+        .chain(
+            state
+                .runner
+                .as_ref()
+                .map(|_| haarness_protocol::RUNNER_CAPABILITY.into()),
         )
         .chain(state.management.as_ref().into_iter().flat_map(|_| {
             [
@@ -3862,6 +3874,10 @@ impl ApiFailure {
             _ => None,
         };
         Self(error, message)
+    }
+    /// `error` for the status and code, said as `message` alone.
+    pub(crate) const fn said(error: CoreError, message: String) -> Self {
+        Self(error, Some(message))
     }
 }
 impl From<CoreError> for ApiFailure {

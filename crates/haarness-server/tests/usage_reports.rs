@@ -238,6 +238,7 @@ async fn start_server(
             project_trusted: false,
             language: None,
             engines: None,
+            runner: None,
         },
     )
     .await

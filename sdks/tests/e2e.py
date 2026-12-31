@@ -168,6 +168,43 @@ def engines(c, tid):
     assert {engine["id"] for engine in c("list_engines")} == set(known)
 
 
+def local_models(c, until):
+    """Pengby Model Runner, whose program is `model_runner.py`: started by the
+    server, its models downloaded, used and removed, and stopped again."""
+    before = c("runner_status")
+    assert before["installed"] and not before["running"], before
+    assert c("runner_catalog")["running"] is False
+    started = c("start_runner")
+    assert started["running"] and started["version"] == "0.4.0", started
+    assert "stand-in-token" not in json.dumps(started), started
+    fits = {model["id"]: model["fit"] for model in c("runner_catalog")["models"]}
+    assert fits["gpt-oss:20b"] == "fits_tight", fits
+    assert c("set_runner_engine", {"engine": "ggml"})["engine"] == "ggml"
+    c("set_runner_engine", {"engine": "rack"}, error=400)
+    download = c("pull_runner_model", {"model": "gemma3:12b"})
+    assert download["model"] == "gemma3:12b", download
+    until("runner_models", predicate=lambda found: any(model["id"] == "gemma3:12b" for model in found["models"]))
+    assert c("runner_downloads")["running"] is True
+    dropped = c("pull_runner_model", {"model": "gpt-oss:20b"})
+    c("cancel_runner_download", dropped["id"])
+    assert all(row["id"] != dropped["id"] for row in c("runner_downloads")["downloads"])
+    # The server finds the runner by itself and offers its models.
+    until("providers", predicate=lambda found: any(
+        provider["id"] == "pengby-runner" and any(model["id"] == "gemma3:12b" for model in provider["models"])
+        for provider in found
+    ))
+    chat = c("create_thread", {"provider": "pengby-runner", "model": "gemma3:12b"})
+    said = c("chat", chat["id"], "Hello runner")
+    assert said["text"] == "Local: Hello runner", said
+    c("unload_runner_model", "gemma3:12b")
+    c("remove_runner_model", "gemma3:12b")
+    c("remove_runner_model", "gemma3:12b", error=404)
+    assert [model["id"] for model in c("runner_models")["models"]] == ["qwen3:4b"]
+    assert [peer["name"] for peer in c("runner_cluster")["peers"]] == ["studio-linux"]
+    assert c("stop_runner")["running"] is False
+    assert c("runner_models")["running"] is False
+
+
 def scenario(mode):
     with Fixture() as fixture:
         runner = Runner(mode, fixture)
@@ -705,6 +742,7 @@ def scenario(mode):
             runner.until("active_turn", tid, predicate=lambda value: value is None)
             c("disconnect_mcp", "fixture")
             engines(c, tid)
+            local_models(c, runner.until)
             # Plugin lifecycle operates only on temporary local fixtures.
             c("plugin_action", {"action": "marketplace", "target": str(fixture.market)})
             c("plugin_action", {"action": "install", "target": str(fixture.plugin)})
@@ -723,6 +761,8 @@ def scenario(mode):
             )
             wid = created["workspace"]["id"]
             c("get_workspace", wid)
+            own = c("workspace_branch", wid)
+            assert own["branch"] == created["workspace"]["branch"] and own["unmergedCommits"] == 0, own
             c("open_workspace", wid)
             c("reset_workspace", wid, {"confirm": True})
             c("remove_workspace", wid, {"confirm": True, "deleteBranch": True})

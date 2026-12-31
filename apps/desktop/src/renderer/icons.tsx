@@ -37,6 +37,7 @@ import ChevronRight from "lucide-solid/icons/chevron-right";
 import ChartColumn from "lucide-solid/icons/chart-column";
 import CircleArrowUp from "lucide-solid/icons/circle-arrow-up";
 import CreditCard from "lucide-solid/icons/credit-card";
+import Cpu from "lucide-solid/icons/cpu";
 import Crosshair from "lucide-solid/icons/crosshair";
 import Laptop from "lucide-solid/icons/laptop";
 import LogOut from "lucide-solid/icons/log-out";
@@ -191,6 +192,8 @@ const catalog = {
   link: Link,
   book: BookOpen,
   cloud: Cloud,
+  /** Pengby Model Runner: models on the person's own computers. */
+  runner: Cpu,
   reasoning: Zap,
   web: Globe,
   // Picking an element in the browser's page, and the chip it becomes.

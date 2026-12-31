@@ -1913,5 +1913,128 @@
     "body": {
       "$ref": "#/components/schemas/PromoteThreadRequest"
     }
+  },
+  {
+    "name": "runner_status",
+    "method": "GET",
+    "path": "/v1/runner/status",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/RunnerStatus"
+    }
+  },
+  {
+    "name": "start_runner",
+    "method": "POST",
+    "path": "/v1/runner/start",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/RunnerStatus"
+    }
+  },
+  {
+    "name": "stop_runner",
+    "method": "POST",
+    "path": "/v1/runner/stop",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/RunnerStatus"
+    }
+  },
+  {
+    "name": "runner_catalog",
+    "method": "GET",
+    "path": "/v1/runner/catalog",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/RunnerCatalogResponse"
+    }
+  },
+  {
+    "name": "runner_models",
+    "method": "GET",
+    "path": "/v1/runner/models",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/RunnerModelsResponse"
+    }
+  },
+  {
+    "name": "pull_runner_model",
+    "method": "POST",
+    "path": "/v1/runner/models/pull",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/RunnerDownload"
+    },
+    "body": {
+      "$ref": "#/components/schemas/RunnerPullRequest"
+    }
+  },
+  {
+    "name": "remove_runner_model",
+    "method": "DELETE",
+    "path": "/v1/runner/models/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    },
+    "query": {
+      "$ref": "#/components/schemas/RunnerRemoveQuery"
+    }
+  },
+  {
+    "name": "unload_runner_model",
+    "method": "POST",
+    "path": "/v1/runner/models/{id}/unload",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    }
+  },
+  {
+    "name": "runner_downloads",
+    "method": "GET",
+    "path": "/v1/runner/downloads",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/RunnerDownloadsResponse"
+    }
+  },
+  {
+    "name": "cancel_runner_download",
+    "method": "DELETE",
+    "path": "/v1/runner/downloads/{id}",
+    "pathParams": [
+      "id"
+    ],
+    "response": {
+      "type": "null"
+    }
+  },
+  {
+    "name": "set_runner_engine",
+    "method": "POST",
+    "path": "/v1/runner/engine",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/RunnerStatus"
+    },
+    "body": {
+      "$ref": "#/components/schemas/RunnerEngineRequest"
+    }
+  },
+  {
+    "name": "runner_cluster",
+    "method": "GET",
+    "path": "/v1/runner/cluster",
+    "pathParams": [],
+    "response": {
+      "$ref": "#/components/schemas/RunnerClusterSummary"
+    }
   }
 ]

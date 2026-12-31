@@ -340,7 +340,7 @@ pub(crate) async fn answered(app: &mut App, client: &ApiClient) {
             .await
             .expect("the file search did not answer");
     let next = app.files_found(&query, files);
-    handle(app, client, next).await;
+    Box::pin(handle(app, client, next)).await;
 }
 
 #[cfg(test)]

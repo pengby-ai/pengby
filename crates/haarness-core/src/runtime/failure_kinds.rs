@@ -793,6 +793,7 @@ mod tests {
                 ),
                 Network,
             ),
+            (super::super::missing_provider("pengby-runner"), Network),
             (
                 CoreError::ProviderUnavailable(
                     "Provider acme isn't connected. Connect it, or pick another model.".into(),

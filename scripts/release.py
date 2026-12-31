@@ -130,18 +130,21 @@ def workspace_version(cargo_toml):
         elif section=='[workspace.package]' and (m:=re.fullmatch(r'version\s*=\s*"([^"]+)"',line)): return m[1]
     raise ValueError(f'{cargo_toml}: no [workspace.package] version')
 
-def router_build(args, version):
-    # Pengby Router ships with every release, at the release's version, built from its own repository: its commit,
-    # whether that checkout was clean, and its version (from the checkout, so a cross build that cannot run is checked
-    # too; one that runs here must also report it).
-    source=Path(args.router_source).resolve()
+# The programs that ship beside the CLI, each from a repository of its own: product and name.
+COMPANIONS={'router':'Pengby Router','runner':'Pengby Model Runner'}
+
+def companion_build(args, product, version):
+    # Pengby Router and Pengby Model Runner ship with every release, at the release's version, each built from its own
+    # repository: its commit, whether that checkout was clean, and its version (from the checkout, so a cross build that
+    # cannot run is checked too; one that runs here must also report it).
+    source=Path(getattr(args,f'{product}_source')).resolve()
     revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=source,text=True).strip()
     dirty=subprocess.check_output(['git','status','--porcelain','--untracked-files=no'],cwd=source,text=True).strip()
-    if dirty and not args.allow_dirty: raise ValueError(f'Commit the router sources in {source} before collecting a publishable release (or --allow-dirty for local proof).')
-    if (found:=workspace_version(source/'Cargo.toml'))!=version: raise ValueError(f'The router in {source} is version {found}, not {version}: bump its workspace version and tag it v{version}')
+    if dirty and not args.allow_dirty: raise ValueError(f'Commit the {product} sources in {source} before collecting a publishable release (or --allow-dirty for local proof).')
+    if (found:=workspace_version(source/'Cargo.toml'))!=version: raise ValueError(f'The {product} in {source} is version {found}, not {version}: bump its workspace version and tag it v{version}')
     if not args.version:
-        reported=reported_version(Path(args.router_binary).resolve())
-        if reported!=version: raise ValueError(f'The router binary reports version {reported}, not {version}')
+        reported=reported_version(Path(getattr(args,f'{product}_binary')).resolve())
+        if reported!=version: raise ValueError(f'The {product} binary reports version {reported}, not {version}')
     return revision,bool(dirty)
 
 def collect(args):
@@ -153,16 +156,21 @@ def collect(args):
     os_name = args.os or {'Darwin':'macos','Linux':'linux','Windows':'windows'}[platform.system()]
     # Windows reports ARM64 in capitals (and AMD64), macOS arm64, Linux aarch64.
     arch = args.arch or {'arm64':'arm64','aarch64':'arm64','amd64':'x64','x86_64':'x64'}[platform.machine().lower()]
-    if args.router_only and not args.router_binary: raise ValueError('--router-only collects the --router-binary')
+    binaries={product:Path(path).resolve() for product in COMPANIONS if (path:=getattr(args,f'{product}_binary'))}
+    alone=[product for product in COMPANIONS if getattr(args,f'{product}_only')]
+    for product in alone:
+        if product not in binaries: raise ValueError(f'--{product}-only collects the --{product}-binary')
+    if alone and (others:=[product for product in binaries if product not in alone]):
+        raise ValueError(f'--{alone[0]}-only leaves out the --{others[0]}-binary: add --{others[0]}-only to collect both')
     binary = Path(args.binary).resolve()
-    if not args.router_only: refuse_alias(binary)
-    version = args.version or reported_version(Path(args.router_binary).resolve() if args.router_only else binary)
-    # A router-only index adds the router to a release already published from the same commit (the service adds a
-    # product to the channel's current release); its CLI and Desktop are that release's.
-    if not args.router_only:
+    if not alone: refuse_alias(binary)
+    version = args.version or reported_version(binaries[alone[0]] if alone else binary)
+    # A router-only or runner-only index adds that product to a release already published from the same commit (the
+    # service adds a product to the channel's current release); its CLI and Desktop are that release's.
+    if not alone:
         desktop = json.loads((ROOT/'apps/desktop/package.json').read_text())
         if desktop['version'] != version: raise ValueError('CLI and Desktop versions differ')
-    router_revision,router_dirty = router_build(args,version) if args.router_binary else (None,False)
+    companions = {product:companion_build(args,product,version) for product in binaries}
     out = Path(args.out).resolve(); out.mkdir(parents=True, exist_ok=True)
     artifacts = []
     # check-windows' record of the Windows files (--authenticode), by SHA-256.
@@ -184,7 +192,7 @@ def collect(args):
             else: print(f'Warning, publish will refuse {name} without --allow-unsigned-windows: no check-windows record of it')
         artifacts.append(artifact)
     exe='.exe' if os_name=='windows' else ''
-    if not args.router_only:
+    if not alone:
         add(binary,'cli','binary',f'pengby-{os_name}-{arch}{exe}')
         extensions = {'macos':{'dmg','zip'},'linux':{'AppImage','deb'},'windows':{'exe'}}[os_name]
         build_os = {'macos':'mac','linux':'linux','windows':'win'}[os_name]
@@ -196,9 +204,10 @@ def collect(args):
             name = f'Pengby-{version}-{build_os}-{arch}.{kind}'
             if path.is_file() and kind in extensions and any(path.name == f'Pengby-{version}-{build_os}-{a}.{kind}' for a in arch_names): add(path,'desktop',kind,name)
         if not any(a['product']=='desktop' for a in artifacts): raise ValueError('No Desktop packages found for this version and architecture')
-    # The router's own commit beside the release's: its GitHub release is on the router repository's tag.
-    if args.router_binary: add(Path(args.router_binary).resolve(),'router','binary',f'pengby-router-{os_name}-{arch}{exe}',sourceRevision=router_revision)
-    index = dict(version=version, sourceRevision=revision, dirty=bool(dirty) or router_dirty, releasedAt=datetime.now(timezone.utc).isoformat(), artifacts=artifacts)
+    # The router's and the runner's own commits beside the release's: their GitHub releases are on their repositories' tags.
+    for product,(companion_revision,_) in companions.items():
+        add(binaries[product],product,'binary',f'pengby-{product}-{os_name}-{arch}{exe}',sourceRevision=companion_revision)
+    index = dict(version=version, sourceRevision=revision, dirty=bool(dirty) or any(changed for _,changed in companions.values()), releasedAt=datetime.now(timezone.utc).isoformat(), artifacts=artifacts)
     path=out/f'index-{os_name}-{arch}.json';path.write_text(json.dumps(index,indent=2)+'\n')
     print(path)
 
@@ -322,15 +331,15 @@ def publish(args):
     if args.allow_unsigned_windows: print('Warning: publishing Windows files without a publicly trusted signature (SmartScreen warns, Smart App Control may block)')
     indexes=[(Path(p),json.loads(Path(p).read_text())) for p in args.index]
     first=indexes[0][1]; ids=[]; seen=set(); uploads=[]
-    # Pengby Router ships with every platform's CLI, all from one router commit.
+    # Pengby Router and Pengby Model Runner ship with every platform's CLI, each from one commit of its repository.
     built=lambda product:{(a['os'],a['arch']) for _,index in indexes for a in index['artifacts'] if a['product']==product}
-    if (missing:=sorted(built('cli')-built('router'))) and not args.without_router:
-        raise ValueError(f'No Pengby Router for {", ".join("-".join(p) for p in missing)}: collect --router-binary on every platform (or --without-router)')
-    if len({a.get('sourceRevision') for _,index in indexes for a in index['artifacts'] if a['product']=='router'}-{None})>1 or \
-            any(a['product']=='router' and not a.get('sourceRevision') for _,index in indexes for a in index['artifacts']):
-        raise ValueError('Every router build must record the one router commit it was built from')
-    # Files without a CLI (Pengby for Chrome or the router, added later) can only join the channel's current release
-    # of the same version and commit; on their own they would make a release that installs no CLI.
+    for product,title in COMPANIONS.items():
+        if (missing:=sorted(built('cli')-built(product))) and not getattr(args,f'without_{product}'):
+            raise ValueError(f'No {title} for {", ".join("-".join(p) for p in missing)}: collect --{product}-binary on every platform (or --without-{product})')
+        revisions={a.get('sourceRevision') for _,index in indexes for a in index['artifacts'] if a['product']==product}
+        if len(revisions)>1 or not all(revisions): raise ValueError(f'Every {product} build must record the one {product} commit it was built from')
+    # Files without a CLI (Pengby for Chrome, the router or the runner, added later) can only join the channel's current
+    # release of the same version and commit; on their own they would make a release that installs no CLI.
     if not built('cli'):
         try: current=request(args.url,'GET','/api/v1/releases?'+urlencode({'channel':args.channel}))['manifest']
         except RuntimeError as e:
@@ -398,33 +407,33 @@ def gh(*args):
 
 def github(args):
     # Mirrors a publication onto GitHub releases, with the bytes the indexes record and a SHA256SUMS file: the CLI,
-    # Desktop and Pengby for Chrome on this repository's tag, Pengby Router on the router repository's tag of the
-    # same version (the commit its builds record). Each release stays a draft until GitHub reports every asset
-    # uploaded with the expected size and SHA-256, so it never shows a partial set; a published release is never
-    # changed, only checked (and a preview made stable).
+    # Desktop and Pengby for Chrome on this repository's tag, Pengby Router and Pengby Model Runner on their own
+    # repositories' tags of the same version (the commits their builds record). Each release stays a draft until GitHub
+    # reports every asset uploaded with the expected size and SHA-256, so it never shows a partial set; a published
+    # release is never changed, only checked (and a preview made stable).
     indexes=[(Path(p),json.loads(Path(p).read_text())) for p in args.index]
-    first=indexes[0][1];groups={'pengby':{},'router':{}};router_revision=None
+    first=indexes[0][1];groups={name:{} for name in ('pengby',*COMPANIONS)};revisions={}
     for path,index in indexes:
         if index.get('dirty'): raise ValueError('Dirty artifacts are not released on GitHub')
         if any(index[k]!=first[k] for k in ('version','sourceRevision')): raise ValueError('All builds must share version and source commit')
         for a in index['artifacts']:
             file=path.parent/a['file']
             if file.parent.resolve()!=path.parent.resolve() or digest(file)!=a['sha256'] or file.stat().st_size!=a['size']: raise ValueError(f'Artifact changed: {file}')
-            files=groups['router' if a['product']=='router' else 'pengby']
+            product=a['product'];files=groups[product if product in COMPANIONS else 'pengby']
             if a['file'] in files or a['file']=='SHA256SUMS': raise ValueError(f'Duplicate asset name: {a["file"]}')
             files[a['file']]=(file,a['size'],a['sha256'])
-            if a['product']=='router':
-                if router_revision not in (None,a.get('sourceRevision')) or not a.get('sourceRevision'): raise ValueError('Every router build must record the one router commit it was built from')
-                router_revision=a['sourceRevision']
+            if product in COMPANIONS:
+                if not a.get('sourceRevision') or revisions.setdefault(product,a['sourceRevision'])!=a['sourceRevision']: raise ValueError(f'Every {product} build must record the one {product} commit it was built from')
     version=first['version']
     releases={
         'pengby':(args.repo,first['sourceRevision'],f'Pengby {version}',
-                    f'Pengby {version}, built from {first["sourceRevision"]}. The same files as https://pengby.com/download; SHA-256 sums in SHA256SUMS.'),
-        'router':(args.router_repo,router_revision,f'Pengby Router {version}',
-                  f'Pengby Router {version}, built from {router_revision}, released with Pengby {version}. Install it with '
-                  '`curl -fsSL https://pengby.com/install-router.sh | sh` (macOS, Linux) or `irm https://pengby.com/install-router.ps1 | iex` '
-                  '(Windows); SHA-256 sums in SHA256SUMS.')}
-    for name in [args.only] if args.only else ['pengby','router']:
+                    f'Pengby {version}, built from {first["sourceRevision"]}. The same files as https://pengby.com/download; SHA-256 sums in SHA256SUMS.')}
+    for product,title in COMPANIONS.items():
+        releases[product]=(getattr(args,f'{product}_repo'),revisions.get(product),f'{title} {version}',
+                  f'{title} {version}, built from {revisions.get(product)}, released with Pengby {version}. Install it with '
+                  f'`curl -fsSL https://pengby.com/install-{product}.sh | sh` (macOS, Linux) or `irm https://pengby.com/install-{product}.ps1 | iex` '
+                  '(Windows); SHA-256 sums in SHA256SUMS.')
+    for name in [args.only] if args.only else groups:
         if not groups[name]:
             if args.only: raise ValueError(f'No {name} files in these indexes')
             continue
@@ -469,9 +478,9 @@ def mirror(repo,tag,revision,title,notes,files,channel):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='command',required=True)
-    c=sub.add_parser('collect');c.add_argument('--binary',default=str(ROOT/'target/release'/('pengby.exe' if os.name=='nt' else 'pengby')));c.add_argument('--out',default=str(ROOT/'dist/releases'));c.add_argument('--allow-dirty',action='store_true');c.add_argument('--os',choices=['macos','linux','windows'],help='target OS of a cross build');c.add_argument('--arch',choices=['x64','arm64'],help='target architecture of a cross build');c.add_argument('--version',help='version of a cross-built binary that cannot run here');c.add_argument('--desktop-dir',default=str(ROOT/'apps/desktop/release'),help='where electron-builder wrote the packages');c.add_argument('--authenticode',help="check-windows' record of the Windows files");c.add_argument('--router-binary',help='the Pengby Router binary built for this platform from --router-source');c.add_argument('--router-source',default=str(ROOT.parent/'haarness-router'),help='the clean haarness-router checkout (at its v<version> tag) the router was built from');c.add_argument('--router-only',action='store_true',help='collect only the router, to add it to a release already published from this commit');c.set_defaults(run=collect)
-    c=sub.add_parser('publish');c.add_argument('--index',nargs='+',required=True);c.add_argument('--url',required=True);c.add_argument('--channel',choices=['preview','stable'],default='preview');c.add_argument('--notes-url');c.add_argument('--receipt',default='release-receipt.json');c.add_argument('--allow-dirty',action='store_true');c.add_argument('--allow-unsigned',action='store_true',help='preview only: publish a Mac Desktop that Gatekeeper rejects');c.add_argument('--allow-unsigned-windows',action='store_true',help='publish Windows files without a publicly trusted Authenticode signature (the owner\'s decision)');c.add_argument('--without-router',action='store_true',help='publish CLI builds that carry no Pengby Router (local proof only)');c.set_defaults(run=publish)
-    c=sub.add_parser('github',help='release the published artifacts on the tag\'s GitHub release');c.add_argument('--index',nargs='+',required=True);c.add_argument('--repo',default=os.environ.get('GITHUB_REPOSITORY','pengby-ai/pengby'));c.add_argument('--router-repo',default='pengby-ai/pengby-router');c.add_argument('--only',type=lambda name:'pengby' if name=='haarness' else name,choices=['pengby','router'],help="mirror only this repository's release");c.add_argument('--channel',choices=['preview','stable'],default='preview');c.add_argument('--notes-url');c.set_defaults(run=github)
+    c=sub.add_parser('collect');c.add_argument('--binary',default=str(ROOT/'target/release'/('pengby.exe' if os.name=='nt' else 'pengby')));c.add_argument('--out',default=str(ROOT/'dist/releases'));c.add_argument('--allow-dirty',action='store_true');c.add_argument('--os',choices=['macos','linux','windows'],help='target OS of a cross build');c.add_argument('--arch',choices=['x64','arm64'],help='target architecture of a cross build');c.add_argument('--version',help='version of a cross-built binary that cannot run here');c.add_argument('--desktop-dir',default=str(ROOT/'apps/desktop/release'),help='where electron-builder wrote the packages');c.add_argument('--authenticode',help="check-windows' record of the Windows files");c.add_argument('--router-binary',help='the Pengby Router binary built for this platform from --router-source');c.add_argument('--router-source',default=str(ROOT.parent/'haarness-router'),help='the clean haarness-router checkout (at its v<version> tag) the router was built from');c.add_argument('--router-only',action='store_true',help='collect only the router, to add it to a release already published from this commit');c.add_argument('--runner-binary',help='the Pengby Model Runner binary built for this platform from --runner-source');c.add_argument('--runner-source',default=str(ROOT.parent/'pengby-runner'),help='the clean pengby-runner checkout (at its v<version> tag) the runner was built from');c.add_argument('--runner-only',action='store_true',help='collect only the runner, to add it to a release already published from this commit');c.set_defaults(run=collect)
+    c=sub.add_parser('publish');c.add_argument('--index',nargs='+',required=True);c.add_argument('--url',required=True);c.add_argument('--channel',choices=['preview','stable'],default='preview');c.add_argument('--notes-url');c.add_argument('--receipt',default='release-receipt.json');c.add_argument('--allow-dirty',action='store_true');c.add_argument('--allow-unsigned',action='store_true',help='preview only: publish a Mac Desktop that Gatekeeper rejects');c.add_argument('--allow-unsigned-windows',action='store_true',help='publish Windows files without a publicly trusted Authenticode signature (the owner\'s decision)');c.add_argument('--without-router',action='store_true',help='publish CLI builds that carry no Pengby Router (local proof only)');c.add_argument('--without-runner',action='store_true',help='publish CLI builds that carry no Pengby Model Runner (local proof, or a release cut before its binaries are built)');c.set_defaults(run=publish)
+    c=sub.add_parser('github',help='release the published artifacts on the tag\'s GitHub release');c.add_argument('--index',nargs='+',required=True);c.add_argument('--repo',default=os.environ.get('GITHUB_REPOSITORY','pengby-ai/pengby'));c.add_argument('--router-repo',default='pengby-ai/pengby-router');c.add_argument('--runner-repo',default='pengby-ai/pengby-runner');c.add_argument('--only',type=lambda name:'pengby' if name=='haarness' else name,choices=['pengby',*COMPANIONS],help="mirror only this repository's release");c.add_argument('--channel',choices=['preview','stable'],default='preview');c.add_argument('--notes-url');c.set_defaults(run=github)
     c=sub.add_parser('collect-extension',help='package Pengby for Chrome as a zip and a signed CRX');c.add_argument('--extension-dir',default=str(ROOT/'apps/browser-extension/dist/chrome'),help='the unpacked extension: the build, or the folder `pengby browser setup` wrote from a released CLI');c.add_argument('--key',default=str(EXTENSION_KEY));c.add_argument('--version',help='refuse an extension of another version');c.add_argument('--revision',help='the commit a released CLI was built from, when packaging its folder');c.add_argument('--out',default=str(ROOT/'dist/releases/chrome-extension'));c.add_argument('--allow-dirty',action='store_true');c.set_defaults(run=collect_extension)
     c=sub.add_parser('check-macos',help='check that Gatekeeper accepts the app in each downloaded .dmg/.zip');c.add_argument('packages',nargs='+');c.set_defaults(run=check_macos)
     c=sub.add_parser('check-windows',help='check the Authenticode signature of every Windows program in each CLI and installer (needs osslsigncode and 7zz)');c.add_argument('files',nargs='+');c.add_argument('--publisher',required=True,help="the signing certificate's subject CN");c.add_argument('--test-ca',help='trust this throwaway root instead of the pinned one');c.add_argument('--record',help='write what was checked here, for collect --authenticode');c.set_defaults(run=check_windows)

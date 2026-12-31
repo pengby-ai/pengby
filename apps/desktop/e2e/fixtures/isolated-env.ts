@@ -1,13 +1,14 @@
-import { NO_ENGINES } from "./no-engines";
+import { NO_ENGINES, NO_RUNNER } from "./no-engines";
 
 /** What every Desktop a spec starts gets, whatever the runner's environment
- * holds: none of the person's engines, no usage statistics, Pengby Cloud on a closed loopback port,
+ * holds: none of the person's engines or local models, no usage statistics, Pengby Cloud on a closed loopback port,
  * schedules written into the test's own folders but never handed to launchd,
  * systemd or Task Scheduler (an isolated data folder does not move those), and
  * the run's own folder for its chats' temp folders (see playwright.config.ts).
  * A spec that talks to a Cloud stand-in sets its own HAARNESS_CLOUD_API_URL. */
 export const ISOLATED: Record<string, string> = {
   ...NO_ENGINES,
+  ...NO_RUNNER,
   HAARNESS_TELEMETRY: "0",
   HAARNESS_CLOUD_API_URL: "http://127.0.0.1:9",
   HAARNESS_SCHEDULE_SKIP_INSTALL: "1",

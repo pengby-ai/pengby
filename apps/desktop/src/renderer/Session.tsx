@@ -2760,6 +2760,13 @@ export function Session() {
       setChoice({ ...key, engine: "", ...(selected ? {} : { agent: agentForEngine(state.agents, selectedAgent(), "") }) });
     await app.rememberModel(key);
   }
+  // Settings → Local models gives this chat one of its models.
+  createEffect(() => {
+    const picked = state.modelPick;
+    if (!picked) return;
+    set("modelPick", "");
+    untrack(() => void app.run(() => model(picked)));
+  });
   /** Picks a model of an external engine: for a new chat, the engine with it;
    * in a chat there, only the model; and in any other chat, a handoff, which
    * its dialog asks about first. */
@@ -4390,6 +4397,7 @@ function HandoffDivider(props: { id: string; data: Extract<T.ItemData, { type: "
 
 /** Model runtimes Pengby finds on this computer without being told. */
 const localRuntimes: Record<string, string> = {
+  "pengby-runner": "Pengby Model Runner",
   ollama: "Ollama",
   lmstudio: "LM Studio",
 };
