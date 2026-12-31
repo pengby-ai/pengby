@@ -16,20 +16,19 @@ export function SessionActions(props: {
   const app = useApp();
   const action = (name: string) =>
     app.run(async () => {
-      const thread = props.thread;
-      if (props.archiveOnly && props.connectionId) {
-        await window.haarness.api(props.connectionId, "updateThread", [
+      // Read once, before anything is waited for: an archived chat's row is
+      // gone by the time the server has answered.
+      const { thread, connectionId } = props;
+      if (props.archiveOnly && connectionId) {
+        await window.haarness.api(connectionId, "updateThread", [
           thread.id,
           { archived: name === "Archive" },
         ]);
-        if (app.state.connection?.id === props.connectionId)
+        if (app.state.connection?.id === connectionId)
           await app.refresh();
         return;
       }
-      if (
-        props.connectionId &&
-        !(await app.activateProject(props.connectionId))
-      )
+      if (connectionId && !(await app.activateProject(connectionId)))
         return;
       if (name === "Rename") {
         await renameSession(app, thread);
@@ -84,15 +83,19 @@ export function SessionActions(props: {
             label: props.thread.pinned ? t("Unpin") : t("Pin"),
             icon: props.thread.pinned ? "unpin" : "pin",
             run: () =>
-              void app.run(() =>
-                pinChat(app, props.connectionId ?? app.state.connection!.id, props.thread, !props.thread.pinned),
-              ),
+              void app.run(async () => {
+                const connection = props.connectionId ?? app.state.connection?.id;
+                if (connection) await pinChat(app, connection, props.thread, !props.thread.pinned);
+              }),
           },
           {
             label: t("Mark as unread"),
             icon: "unread",
             run: () =>
-              app.markUnread(sessionKey(props.connectionId ?? app.state.connection!.id, props.thread.id)),
+              void app.run(async () => {
+                const connection = props.connectionId ?? app.state.connection?.id;
+                if (connection) await app.markUnread(sessionKey(connection, props.thread.id));
+              }),
           },
           { label: t("Rename"), icon: "edit", run: () => void action("Rename") },
           { label: t("Fork"), icon: "fork", run: () => void action("Fork") },
@@ -111,8 +114,9 @@ export async function renameSession(
   app: ReturnType<typeof useApp>,
   thread: Thread,
   /** Its project, when that need not be the open one. */
-  connection = app.state.connection!.id,
+  connection = app.state.connection?.id,
 ) {
+  if (!connection) return;
   const input = await ask(
     t("Rename chat"),
     [
