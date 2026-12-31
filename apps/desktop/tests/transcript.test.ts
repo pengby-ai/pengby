@@ -93,6 +93,32 @@ test("named tools get the verb a reader expects", () => {
   assert.equal(describeTool("todoread", {}).icon, "todo");
 });
 
+test("a phone's tools say what was done to it, and name it by its name", () => {
+  for (const name of ["mobile_devices", "mobile_screenshot", "mobile_logs", "mobile_action"]) {
+    const shape = describeTool(name, {});
+    assert.equal(shape.icon, "phone", name);
+    assert.notEqual(shape.verb, name);
+    assert.ok(toolVerbKeys.includes(shape.verb), name);
+    assert.equal(shape.target, "", name);
+  }
+  const said = (args: Record<string, unknown>) => {
+    const { verb, target } = describeTool("mobile_action", args);
+    assert.ok(toolVerbKeys.includes(verb), verb);
+    return [verb, target];
+  };
+  assert.deepEqual(said({ action: "boot", device: "Pixel 9" }), ["Started a mobile device", "Pixel 9"]);
+  assert.deepEqual(said({ action: "install", device: "Pixel 9", path: "/tmp/build/Harbour.apk" }), ["Installed an app", "Harbour.apk"]);
+  assert.deepEqual(said({ action: "open_url", url: "https://example.com/tides" })[1], "https://example.com/tides");
+  assert.deepEqual(said({ action: "type", text: "low\ntide" })[1], "“low tide”");
+  assert.deepEqual(said({ action: "tap", x: 10, y: 20 }), ["Tapped the screen", ""]);
+  // An action of a newer server, and the names every object has, are still a mobile device's.
+  assert.equal(said({ action: "rotate" })[0], "Used a mobile device");
+  assert.equal(said({ action: "constructor" })[0], "Used a mobile device");
+  // A simulator's identifier says nothing to a reader.
+  assert.equal(describeTool("mobile_screenshot", { device: "8D1B4F0E-6C5B-4C53-9C6B-0D7A6C1E2F3A" }).target, "");
+  assert.equal(describeTool("mobile_logs", { device: "Pixel 9", app: "com.example.harbour" }).target, "com.example.harbour");
+});
+
 test("tool results stay with their thread, turn and undo boundary when call IDs repeat", () => {
   const item = (
     sequence: number,

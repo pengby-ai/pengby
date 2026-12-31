@@ -138,6 +138,12 @@ const namedTools: Record<string, { icon: IconName } & Verbs> = {
   team_task: { icon: "todo", ...verbs("Updated the team's tasks", "Updating the team's tasks", "Tried to update the team's tasks") },
   team_status: { icon: "agents", ...verbs("Checked on the team", "Checking on the team", "Tried to check on the team") },
   team_stop: { icon: "stop", ...verbs("Stopped team work", "Stopping team work", "Tried to stop team work") },
+  // A simulator, an emulator or a phone. What `mobile_action` did is in its
+  // `action`, so its rows are worded by that (mobileVerbs).
+  mobile_devices: { icon: "phone", ...verbs("Listed mobile devices", "Listing mobile devices", "Tried to list mobile devices") },
+  mobile_screenshot: { icon: "phone", ...verbs("Took a screenshot", "Taking a screenshot", "Tried to take a screenshot") },
+  mobile_logs: { icon: "phone", ...verbs("Read a device's logs", "Reading a device's logs", "Tried to read a device's logs") },
+  mobile_action: { icon: "phone", ...verbs("Used a mobile device", "Using a mobile device", "Tried to use a mobile device") },
   structuredoutput: { icon: "check", ...verbs("Returned a result", "Returning a result", "Tried to return a result") },
 };
 /** The tools the family guesses below were written for, whose running
@@ -222,6 +228,7 @@ export function describeTool(name: string, args: unknown, metadata?: unknown): T
   if (name.startsWith("browser_")) return describeBrowser(name.slice(8), object(args));
   if (name.startsWith("mac_")) return describeMac(name.slice(4), object(args), object(metadata));
   const known = namedTools[name];
+  if (known?.icon === "phone") return { ...known, ...describeMobile(name, object(args)) };
   const record = object(args);
   if (
     (name === "grep" || name === "glob") &&
@@ -374,6 +381,37 @@ function describeMac(
     }
   }
 }
+/** What was done to a simulator, an emulator or a phone, by `mobile_action`'s own `action`. */
+const mobileVerbs: Record<string, Verbs> = {
+  boot: verbs("Started a mobile device", "Starting a mobile device", "Tried to start a mobile device"),
+  shutdown: verbs("Shut down a mobile device", "Shutting down a mobile device", "Tried to shut down a mobile device"),
+  install: verbs("Installed an app", "Installing an app", "Tried to install an app"),
+  launch: macVerbs.launch,
+  terminate: macVerbs.quit,
+  open_url: browserVerbs.navigate,
+  tap: verbs("Tapped the screen", "Tapping the screen", "Tried to tap the screen"),
+  swipe: verbs("Swiped the screen", "Swiping the screen", "Tried to swipe the screen"),
+  type: macVerbs.type,
+  key: macVerbs.press,
+};
+/** A device is named by the name it has, never by a simulator's UUID. */
+function describeMobile(name: string, record?: Record<string, unknown>): Partial<Verbs> & { target: string } {
+  const text = (value: unknown) =>
+    typeof value === "string" && value.trim() ? spelledOutText(value).replace(/\s+/g, " ").trim() : "";
+  const device = opaqueId(text(record?.device)) ? "" : text(record?.device);
+  if (name === "mobile_logs") return { target: text(record?.app) || device };
+  if (name !== "mobile_action") return { target: device };
+  const action = typeof record?.action === "string" && Object.hasOwn(mobileVerbs, record.action) ? record.action : "";
+  const targets: Record<string, string> = {
+    install: text(record?.path).split(/[\\/]/).filter(Boolean).at(-1) ?? "",
+    launch: text(record?.app),
+    terminate: text(record?.app),
+    open_url: text(record?.url),
+    type: text(record?.text) ? `“${text(record?.text)}”` : "",
+    key: text(record?.key),
+  };
+  return { ...mobileVerbs[action], target: targets[action] || device };
+}
 const checkVerbs = verbs("Checked", "Checking", "Tried to check");
 /** `bash_output` waiting for its command to end, go quiet or print a line. */
 const waitVerbs = verbs("Waited for a command", "Waiting for a command", "Tried to wait for a command");
@@ -386,6 +424,7 @@ export const toolVerbKeys = [
       ...Object.values(kindShape),
       ...Object.values(browserVerbs),
       ...Object.values(macVerbs),
+      ...Object.values(mobileVerbs),
       checkVerbs,
       uncheckVerbs,
       waitVerbs,
