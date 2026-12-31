@@ -2132,7 +2132,7 @@ function Mcp(props: { cli: Cli }) {
             <Show when={!app.state.connection?.remote && canRest(server)}>
               <label class="mcp-rest" classList={{ locked: readOnlyServer(connection(), server.name) }}>
                 <span>
-                  {t("Keep running when idle")}
+                  {t("Stay running between calls")}
                   <small>{t("Normally local servers rest after 5 minutes of inactivity and restart on demand.")}</small>
                 </span>
                 <input
