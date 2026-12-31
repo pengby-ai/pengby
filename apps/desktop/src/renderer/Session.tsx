@@ -2862,8 +2862,11 @@ export function Session() {
           await window.haarness.storage(stored, value);
         }
       }
+      // With the files of a message that did not go there may be more than one
+      // message takes. All stay for the person to choose from; a failure to
+      // store them has been shown, and the context below still comes back.
       if (aside.attachments.length)
-        await app.setAttachmentDraft(key, (items) => [...aside.attachments, ...items]);
+        await app.setAttachmentDraft(key, (items) => [...aside.attachments, ...items], () => {}).catch(() => {});
       if (aside.context.length)
         await app.setPromptContext(key, [...aside.context, ...app.promptContext(key)]);
     }
@@ -3652,7 +3655,7 @@ export function Session() {
                   if (composingText) compositionEnded();
                 }}
                 onKeyDown={(event) => {
-                  if (event.isComposing || event.defaultPrevented || assist.key(event)) return;
+                  if (event.isComposing || event.defaultPrevented || (!voice.active() && assist.key(event))) return;
                   if (event.key === "Enter" && event.altKey && !event.shiftKey && state.connection?.info.capabilities.includes("input-queue.v1")) {
                     event.preventDefault();
                     if (!event.repeat) void app.run(() => send("queue"));
@@ -3688,6 +3691,13 @@ export function Session() {
                     }
                   }
                   if (agentKey(event)) return;
+                  // Esc while it listens ends dictation, and nothing else.
+                  if (event.key === "Escape" && voice.active()) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    voice.cancel();
+                    return;
+                  }
                   // Leaving a queued-message edit never stops the running work.
                   if (event.key === "Escape" && queue.editing()) {
                     event.preventDefault();

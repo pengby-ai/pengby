@@ -18713,6 +18713,10 @@ async fn a_picked_model_is_shared_with_a_server_that_keeps_it() {
         app.set_model("openai/no-such-model", &client)
             .await
             .unwrap();
+        assert_eq!(app.sharing_model.is_some(), shared == 1);
+        if let Some(sharing) = app.sharing_model.take() {
+            sharing.await.unwrap();
+        }
         let requests = requests.lock().unwrap();
         let kept: Vec<serde_json::Value> = requests
             .iter()
@@ -18735,8 +18739,56 @@ async fn a_pick_the_server_cannot_keep_still_switches_the_model() {
     ]));
     let client = crate::api::ApiClient::new("http://127.0.0.1:1", "test-token").unwrap();
     let notice = app.notice.clone();
-    app.share_model(&client).await;
+    app.share_model(&client);
+    app.sharing_model.take().unwrap().await.unwrap();
     assert_eq!(app.notice, notice);
+}
+
+/// A server that takes its time holds nothing up here, and of two quick picks
+/// the later one is told last.
+#[tokio::test]
+async fn picks_are_shared_in_their_order_without_waiting_for_the_server() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (told, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let mut released = Some(released);
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0; 4096];
+            while !request.ends_with(b"}") {
+                let read = socket.read(&mut chunk).await.unwrap();
+                assert_ne!(read, 0);
+                request.extend_from_slice(&chunk[..read]);
+            }
+            told.send(String::from_utf8(request).unwrap()).unwrap();
+            // The first answer comes only once both picks were made.
+            if let Some(released) = released.take() {
+                released.await.unwrap();
+            }
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+                .await;
+        }
+    });
+    let client = crate::api::ApiClient::new(&format!("http://{address}"), "test-token").unwrap();
+    let mut app = selector_fixture();
+    app.server_info = Some(side_server_info(vec![
+        haarness_protocol::SELECTED_MODEL_CAPABILITY.into(),
+    ]));
+    app.thread.model = "first".into();
+    app.share_model(&client);
+    assert!(heard.recv().await.unwrap().contains("first"));
+    app.thread.model = "second".into();
+    app.share_model(&client);
+    tokio::task::yield_now().await;
+    assert!(heard.try_recv().is_err(), "the second waits its turn");
+    release.send(()).unwrap();
+    assert!(heard.recv().await.unwrap().contains("second"));
+    app.sharing_model.take().unwrap().await.unwrap();
 }
 
 /// A server that renames chats as asked, and records which chat each rename

@@ -497,6 +497,24 @@ print(json.dumps({'type':'ended'}), flush=True)
   await page.keyboard.press("Meta+Shift+KeyM");
   await expect(composer()).toHaveValue("so");
   await expect(question).toHaveValue("and why so");
+  // Escape ends dictation first, in either box, and Settings end it as well.
+  for (const field of [composer(), question]) {
+    await field.focus();
+    await page.keyboard.press("Meta+Shift+KeyM");
+    const stop = page.getByRole("button", { name: "Stop dictation", exact: true });
+    await expect(stop).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(stop).toHaveCount(0);
+    await expect(field).toBeFocused();
+  }
+  await expect(composer()).toHaveValue("so");
+  await expect(question).toHaveValue("and why so");
+  await page.keyboard.press("Meta+Shift+KeyM");
+  await expect(side.getByRole("button", { name: "Stop dictation", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Stop dictation", exact: true, includeHidden: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(side.getByRole("button", { name: "Start dictation", exact: true })).toBeVisible();
 
   // A model picked here is the one the server tells its other clients.
   const connection = "local:" + projects[0];

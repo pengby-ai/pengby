@@ -69,3 +69,27 @@ test("this computer's server is offered the last listed pick once, and keeps one
   await share.offer(server("elsewhere", { remote: true }), providers, recent);
   assert.equal(kept.elsewhere, undefined);
 });
+
+test("a project opened meanwhile gets neither the pick nor the offer of the one before", async () => {
+  const last = key("openai", "gpt-a");
+  for (const act of ["picked", "offer"] as const) {
+    const calls: unknown[][] = [];
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    const share = createModelShare(async (id, method) => {
+      calls.push([id, method]);
+      await slow;
+      return { preference: null };
+    });
+    // The app's store keeps one object for whichever connection is open, and
+    // changes what is in it.
+    const open = server("a");
+    void share.picked(server("busy"), last);
+    const done = act === "picked" ? share.picked(open, last) : share.offer(open, providers, [last]);
+    Object.assign(open, server("b"));
+    answer();
+    await done;
+    assert.deepEqual([...new Set(calls.map(([id]) => id))], ["busy", "a"], act);
+    assert.deepEqual(calls.at(-1), ["a", "setModelPreference"]);
+  }
+});

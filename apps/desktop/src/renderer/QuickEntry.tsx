@@ -28,9 +28,10 @@ const LIST = "quick-entry-projects";
 
 /**
  * The whole page of Quick Entry's window: a message box with its files and
- * microphone, the project its chat starts in, and Send. The keyboard never leaves the message box for the
- * mouse: the project list is worked from there, and anything typed is always
- * part of the message. Put away, it keeps an unsent message.
+ * microphone, the project its chat starts in, and Send. The keyboard never
+ * leaves the message box for the mouse: the project list is worked from there,
+ * and anything typed is always part of the message. Put away, it keeps an
+ * unsent message.
  */
 export function QuickEntry() {
   const bridge = window.quickEntry;
@@ -209,6 +210,8 @@ export function QuickEntry() {
       setAttachments([]);
       setTexts([]);
       setNotice("");
+    } catch (error) {
+      setProblem(errorLine(error));
     } finally {
       setSending(false);
     }

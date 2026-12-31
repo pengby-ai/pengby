@@ -1,10 +1,8 @@
 import { app, BrowserWindow, ipcMain, screen } from "electron";
 import { pathToFileURL } from "node:url";
-import { z } from "zod";
-import { readAttachments, type Attachment } from "../attachments";
+import type { Attachment } from "../attachments";
 import type { VoiceEvent } from "../shared";
 import {
-  QUICK_ENTRY_TEXTS,
   quickEntryBounds,
   quickEntryRoom,
   quickEntryScale,
@@ -12,6 +10,7 @@ import {
   type QuickEntryMessage,
   type QuickEntryView,
 } from "../quick-entry";
+import { quickEntryRequest } from "./quick-entry-request";
 
 /** A page that does not answer is shown as it is after this long. */
 const READY_WITHIN = 400;
@@ -19,45 +18,12 @@ const READY_WITHIN = 400;
  * takes it; only a window that stays without it is put away. */
 const BLUR_GRACE = 80;
 
-const requests = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("loaded") }),
-  z.object({ action: z.literal("ready"), value: z.number().finite().min(0).max(10_000) }),
-  z.object({ action: z.literal("resize"), value: z.number().finite().min(0).max(10_000) }),
-  z.object({ action: z.literal("dismiss") }),
-  z.object({ action: z.literal("openMain") }),
-  z.object({
-    action: z.literal("submit"),
-    value: z
-      .object({
-        id: z.string().uuid(),
-        text: z.string().max(2 * 1024 * 1024),
-        project: z.string().max(4000),
-        attachments: z.unknown().transform(readAttachments).optional(),
-        texts: z
-          .array(z.object({ name: z.string().max(4096), text: z.string().min(1).max(1024 * 1024) }).strict())
-          .max(QUICK_ENTRY_TEXTS)
-          .optional(),
-      })
-      .strict()
-      .refine((message) => !!message.text.trim() || !!message.attachments?.length || !!message.texts?.length),
-  }),
-  z.object({ action: z.literal("attach") }),
-  z.object({
-    action: z.literal("voice"),
-    value: z.object({
-      action: z.enum(["start", "stop", "cancel"]),
-      id: z.string().uuid(),
-      locale: z.string().max(80).optional(),
-    }),
-  }),
-]);
-
 /**
  * Quick Entry's window. It is none of the app's own windows: a panel over
  * whichever app is in front, which keeps its place there while the person
  * writes, with a page and a bridge of its own that can do no more than put
- * together a message and hand it over. It is made once and then only hidden, so it opens at once
- * and an unsent message is still in it.
+ * together a message and hand it over. It is made once and then only hidden,
+ * so it opens at once and an unsent message is still in it.
  */
 export function createQuickEntryWindow(options: {
   /** The built page and preload; the page comes from `devServer` in development. */
@@ -137,6 +103,7 @@ export function createQuickEntryWindow(options: {
       },
     });
     win = made;
+    const owner = made.id;
     made.setAlwaysOnTop(true, "floating");
     // On every space, and over an app in full screen.
     if (process.platform !== "win32")
@@ -163,6 +130,9 @@ export function createQuickEntryWindow(options: {
       if (win !== made) return;
       win = undefined;
       open = false;
+      holds.clear();
+      // A page that stopped cannot end its dictation itself.
+      options.voice.stop(owner);
       turn++;
     });
     loaded = new Promise((resolve) => (pageLoaded = resolve));
@@ -268,7 +238,7 @@ export function createQuickEntryWindow(options: {
       event.senderFrame.url !== address()
     )
       throw new Error("Untrusted desktop request");
-    const request = requests.parse(raw);
+    const request = quickEntryRequest.parse(raw);
     if (request.action === "loaded") pageLoaded();
     else if (request.action === "ready") pageReady?.(request.value);
     else if (request.action === "resize") {

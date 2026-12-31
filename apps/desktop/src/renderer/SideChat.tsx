@@ -523,7 +523,8 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
   };
   const voice = createDictation({
     owner: () => props.id,
-    visible: () => true,
+    // Settings open over the panel, which stays: nobody is heard behind them.
+    visible: () => !app.state.settings,
     source: () => dictationSource(app.state.platform),
     // With the keyboard elsewhere, it is for the chat's own message box.
     shortcut: () => sideChatFocused(),
@@ -707,10 +708,12 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
           onKeyDown={(event) => {
             if (composing(event)) return;
             if (event.key === "Escape") {
-              // Esc stops an answer being written, and otherwise goes back to the chat.
+              // Esc ends dictation, else stops an answer being written, and
+              // otherwise goes back to the chat.
               event.preventDefault();
               event.stopPropagation();
-              if (busy()) stop(props.chat, props.id);
+              if (voice.active()) voice.cancel();
+              else if (busy()) stop(props.chat, props.id);
               else props.onEscape();
               return;
             }

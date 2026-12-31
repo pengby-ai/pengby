@@ -22,7 +22,11 @@ export function createModelShare(
   return {
     /** The person picked `model` in a chat of `server`. */
     picked(server: Server | null | undefined, { provider, model }: ModelKey) {
-      if (keeps(server)) void then(() => call(server.id, "setModelPreference", [{ provider, model }]));
+      if (!keeps(server)) return queue;
+      // Read now: the app's store turns the same object into the next
+      // project's connection, and this may wait its turn until then.
+      const { id } = server;
+      void then(() => call(id, "setModelPreference", [{ provider, model }]));
       return queue;
     },
     /** This computer's own server gets the model picked before it kept one,
@@ -35,11 +39,13 @@ export function createModelShare(
         ),
       );
       if (!last) return queue;
-      offered.add(server.id);
+      // Both by value, as above: the store may change them before the answer.
+      const { id } = server;
+      const { provider, model } = last;
+      offered.add(id);
       void then(async () => {
-        const kept = (await call(server.id, "modelPreference", [])) as ModelPreferenceResponse;
-        if (!kept.preference)
-          await call(server.id, "setModelPreference", [{ provider: last.provider, model: last.model }]);
+        const kept = (await call(id, "modelPreference", [])) as ModelPreferenceResponse;
+        if (!kept.preference) await call(id, "setModelPreference", [{ provider, model }]);
       });
       return queue;
     },
