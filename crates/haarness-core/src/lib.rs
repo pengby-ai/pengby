@@ -44,6 +44,7 @@ pub mod shell_text;
 mod side_question;
 mod stream_clock;
 mod stream_limits;
+mod team;
 mod tool_catalog;
 mod tool_validation;
 mod turn_context;
@@ -93,6 +94,7 @@ pub use stream_limits::{
     DEFAULT_RESPONSE_TOTAL, DEFAULT_STREAM_IDLE, StreamLimits, response_timeout, stream_stall,
     stream_stall_silence,
 };
+pub use team::*;
 pub use tool_catalog::{
     DeferredMatches, LOAD_TOOL_NAME, LazyToolSettings, SKILL_LIST_BUDGET, code_can_call,
     find_deferred_tools, load_tool_definition, select_tools, skill_list, some_names,
@@ -168,6 +170,10 @@ pub const QUESTION_ANSWER_REFUSAL: &str = "Only you can answer an agent's questi
 /// that runs for an agent.
 pub const ELICITATION_ANSWER_REFUSAL: &str = "Only you can answer what an MCP server asks you for. This answer came from a program Pengby started, such as an agent's command or a hook, so the request is still waiting for you.";
 
+/// Why a program an agent runs cannot write on a team's board as the person.
+pub const TEAM_POST_REFUSAL: &str = "What is written here counts as your own word, so only you can write it. This message came from a program Pengby started, such as an agent's command or a hook. Agents write to their team with team_post.";
+/// Why a program an agent runs cannot stop a team or one of its members.
+pub const TEAM_STOP_REFUSAL: &str = "Only you or the team's coordinator can stop it. This request came from a program Pengby started, such as an agent's command or a hook. The coordinator stops members with team_stop.";
 /// Why the server refuses a decision on a plan from a program that runs for an
 /// agent.
 pub const PLAN_ANSWER_REFUSAL: &str = "Only you can decide on a plan. This answer came from a program Pengby started, such as an agent's command or a hook, so the plan is still waiting for you.";

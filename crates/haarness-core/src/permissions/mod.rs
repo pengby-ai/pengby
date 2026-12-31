@@ -695,6 +695,9 @@ impl PermissionEngine {
             rule("agent_switch:*", PermissionDecision::Ask),
             // Another chat works on by itself, maybe in another project.
             rule("session_create:*", PermissionDecision::Ask),
+            // A team's member works on by itself in a chat of its own, and
+            // may get a branch and worktree. Making the team starts nobody.
+            rule("team_spawn:*", PermissionDecision::Ask),
             // Generated media is an external, billable side effect and also
             // writes a workspace artifact. Keep it opt-in even under the
             // otherwise permissive default profile.

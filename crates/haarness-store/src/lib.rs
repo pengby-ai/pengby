@@ -9,6 +9,7 @@ mod external_sessions;
 mod input;
 mod maintenance;
 mod snapshots;
+mod teams;
 mod workflows;
 pub use maintenance::{
     DamagedChat, DatabaseCheck, DatabaseStatus, DatabaseVacuum, check_database, database_status,
@@ -793,6 +794,7 @@ impl SqliteStore {
             external_sessions::migrate(&mut connection)?;
         }
         input::migrate(&connection)?;
+        teams::migrate(&connection)?;
         // A chat's own working folder. Checked rather than numbered, like the
         // runtime settings below: an older server opening this database again
         // ignores the column, and no numbered step depends on it.

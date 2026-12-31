@@ -672,6 +672,7 @@ fn background_owed(
                 .iter()
                 .filter(|entry| entry.value().owes(thread))
                 .count()
+            + ledger.team_owed(thread)
     });
     u32::try_from(owed)
         .unwrap_or(u32::MAX)
@@ -3824,6 +3825,8 @@ pub struct AgentRuntime {
     elicitations: Arc<Elicitations>,
     /// Plans that wait for the person's decision.
     plan_reviews: Arc<PlanReviews>,
+    /// The teams chats here lead. None where they cannot.
+    teams: Option<Arc<teams::Teams>>,
     /// Serializes every whole-state goal read-modify-write for one thread.
     /// Goal state is persisted as one JSON document, so field-level writers
     /// (accounting, lifecycle, criteria, and public actions) must share the
@@ -4090,6 +4093,7 @@ impl AgentRuntime {
             question_events: Arc::new(Mutex::new(())),
             elicitations,
             plan_reviews,
+            teams: None,
             goal_mutations: Arc::new(DashMap::new()),
             session_rules: Arc::new(Mutex::new(Vec::new())),
             repository_approvals: None,
@@ -4174,6 +4178,11 @@ impl AgentRuntime {
 
     /// Where chat `thread` works: its own folder, or the project folder.
     async fn thread_workspace(&self, thread: &Thread, access: FolderAccess) -> CoreResult<PathBuf> {
+        if let Some(directory) = &thread.directory
+            && let Some(worktree) = self.team_worktree(directory).await
+        {
+            return worktree;
+        }
         thread_workspace(&self.workspace, thread, access).await
     }
 
@@ -4866,6 +4875,7 @@ impl AgentRuntime {
             self.events
                 .publish("goal.updated", Some(thread.id), None, None, payload);
         }
+        self.recover_teams().await?;
         Ok(recovered)
     }
 
@@ -5552,7 +5562,17 @@ impl AgentRuntime {
     /// Create a chat. With a client-chosen id that already names a chat, that
     /// chat is returned as it is, without events or hooks: a retried create
     /// (Cloud delivering a workspace's first prompt) cannot make a second one.
-    pub async fn create_thread(&self, mut request: CreateThreadRequest) -> CoreResult<Thread> {
+    pub async fn create_thread(&self, request: CreateThreadRequest) -> CoreResult<Thread> {
+        self.create_thread_in(request, None).await
+    }
+
+    /// [`Self::create_thread`], in the folder `placed` when there is one: a
+    /// worktree made for the chat, which no client can ask for.
+    async fn create_thread_in(
+        &self,
+        mut request: CreateThreadRequest,
+        placed: Option<String>,
+    ) -> CoreResult<Thread> {
         // A title given here is cleaned as a rename's is; one with nothing
         // printable left leaves the chat untitled.
         if let Some(title) = request.title.as_mut() {
@@ -5628,7 +5648,9 @@ impl AgentRuntime {
         // Held until the chat is stored, so no other chat takes its folder.
         let mut folder_choice = None;
         let named = request.directory.take();
-        if named.is_some() || (self.chat_home && request.parent_id.is_none()) {
+        if placed.is_some() {
+            request.directory = placed;
+        } else if named.is_some() || (self.chat_home && request.parent_id.is_none()) {
             folder_choice = Some(self.folder_choice.lock().await);
             // A create retried with its id while the first one was making
             // the chat finds it here, and makes no second folder.
@@ -9601,7 +9623,7 @@ impl AgentRuntime {
         &self,
         thread_id: ThreadId,
         mut request: StartTurnRequest,
-        inherited_ceilings: Vec<Vec<PermissionRule>>,
+        mut inherited_ceilings: Vec<Vec<PermissionRule>>,
         output_schema: Option<serde_json::Value>,
         queue_revision: Option<u64>,
         unattended: bool,
@@ -9652,6 +9674,7 @@ impl AgentRuntime {
         self.apply_chat_turn_settings(thread_id, &mut request).await;
         let target = self.repository.get_thread(thread_id).await?;
         self.settle_turn(&target, &mut request)?;
+        inherited_ceilings.extend(self.team_ceilings(thread_id).await?);
         // An engine's models are its own: no definition chooses one for it,
         // and Pengby's ways of working do not apply.
         let on_engine = engine_threads::engine_of(&target).is_some();
@@ -9667,12 +9690,20 @@ impl AgentRuntime {
         // expands the command itself, so it no longer travels on `request`.
         let typed_command = request.command.clone();
         if let Some(name) = request.command.take() {
-            let command = self
-                .live_commands
-                .read()
-                .iter()
-                .find(|command| command.name.eq_ignore_ascii_case(&name))
-                .cloned()
+            let swarm = self.swarm_named(&name);
+            if swarm.is_some() && request.text.trim().is_empty() {
+                return Err(CoreError::Invalid(
+                    "Say what the team should reach: /swarm <goal>.".into(),
+                ));
+            }
+            let command = swarm
+                .or_else(|| {
+                    self.live_commands
+                        .read()
+                        .iter()
+                        .find(|command| command.name.eq_ignore_ascii_case(&name))
+                        .cloned()
+                })
                 .ok_or_else(|| CoreError::NotFound(format!("command /{name}")))?;
             if !command.execution.user_invocable {
                 return Err(CoreError::Invalid(
@@ -10078,6 +10109,7 @@ impl AgentRuntime {
         drop(accepting);
         active.changed.notify_waiters();
         drop(admission_guard);
+        self.team_turn_started(thread_id, &request).await;
         let task = Arc::new(RunnerTask {
             live_components: self.components.clone(),
             live_reload_gate: self.reload_gate.clone(),
@@ -10113,6 +10145,7 @@ impl AgentRuntime {
             question_events: self.question_events.clone(),
             elicitations: self.elicitations.clone(),
             plan_reviews: self.plan_reviews.clone(),
+            teams: self.teams.clone(),
             plan_outcome: Mutex::default(),
             client_tools,
             goal_mutations: self.goal_mutations.clone(),
@@ -10199,7 +10232,10 @@ impl AgentRuntime {
         result: CoreResult<()>,
         from_queue: bool,
     ) -> futures::future::BoxFuture<'static, ()> {
-        Box::pin(async move { self.start_follow_up(&task, &result, from_queue).await })
+        Box::pin(async move {
+            self.team_turn_ended(&task, &result).await;
+            self.start_follow_up(&task, &result, from_queue).await;
+        })
     }
 
     async fn start_follow_up(&self, task: &RunnerTask, result: &CoreResult<()>, from_queue: bool) {
@@ -10653,6 +10689,7 @@ struct RunnerTask {
     question_events: Arc<Mutex<()>>,
     elicitations: Arc<Elicitations>,
     plan_reviews: Arc<PlanReviews>,
+    teams: Option<Arc<teams::Teams>>,
     /// What the person's decision on a plan this turn presented means for it.
     plan_outcome: Mutex<present::Outcome>,
     /// The tools the client switched on or off for this turn, before the
@@ -13048,6 +13085,7 @@ impl RunnerTask {
             status.since = Some(Utc::now());
             status.since
         };
+        self.note_team_wait(state);
         self.events.publish_scoped(
             "turn.status",
             Some(self.thread.id),
@@ -15865,6 +15903,9 @@ impl RunnerTask {
         if name == haarness_protocol::PRESENT_TOOL && !self.can_present() {
             return false;
         }
+        if !self.team_allows(name, text) {
+            return false;
+        }
         if name == "preview"
             && self
                 .request
@@ -16886,6 +16927,8 @@ impl RunnerTask {
             self.record_todo(&arguments).await.map(plain_tool_output)
         } else if matches!(name, "bash_output" | "bash_stop") {
             self.command_tool(name, &arguments).await
+        } else if crate::is_team_tool(name) {
+            self.team_call(name, &arguments).await
         } else if let Some(to) = delegation {
             self.run_delegation(call_id, &arguments, to).await
         } else if name == crate::DELEGATE_TOOL {
@@ -18442,6 +18485,7 @@ impl RunnerTask {
             question_events: self.question_events.clone(),
             elicitations: self.elicitations.clone(),
             plan_reviews: self.plan_reviews.clone(),
+            teams: self.teams.clone(),
             plan_outcome: Mutex::default(),
             client_tools: None,
             goal_mutations: self.goal_mutations.clone(),
@@ -18822,6 +18866,7 @@ impl RunnerTask {
             question_events: self.question_events.clone(),
             elicitations: self.elicitations.clone(),
             plan_reviews: self.plan_reviews.clone(),
+            teams: self.teams.clone(),
             goal_mutations: self.goal_mutations.clone(),
             session_rules: self.session_rules.clone(),
             repository_approvals: self.repository_approvals.clone(),
@@ -22368,6 +22413,23 @@ fn ask_plans(name: &str, arguments: &serde_json::Value, workspace: &Path) -> Vec
             own_temp: false,
         }];
     }
+    if name == crate::TEAM_SPAWN_TOOL {
+        // Asked about by where the member works: its own worktree, or here.
+        let place = match arguments["workspace"].as_str() {
+            Some("worktree") => "worktree",
+            _ => "inherit",
+        };
+        return vec![AskPlan {
+            permission: name.into(),
+            patterns: vec![place.to_owned()],
+            always: vec![place.to_owned()],
+            external_paths: Vec::new(),
+            resolved: Vec::new(),
+            shell: None,
+            globbed: HashMap::new(),
+            own_temp: false,
+        }];
+    }
     if name == "session_create" {
         // Asked about by project, which a rule can name to refuse it.
         let project = arguments["__sessionCreate"]["project"]
@@ -23317,6 +23379,7 @@ mod failure_kinds;
 mod left_out_note;
 mod present;
 mod retained;
+mod teams;
 mod undo_files;
 
 pub use dictation::DICTATION_PROMPT;

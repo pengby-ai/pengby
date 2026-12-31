@@ -152,6 +152,20 @@ pub fn locate(root: &Path, directory: &str) -> CoreResult<PathBuf> {
     Ok(path.to_path_buf())
 }
 
+/// Whether the recorded folder `directory` is where a chat folder of `root`
+/// would be; one that is not belongs to something else (a worktree).
+#[must_use]
+pub fn names_one(root: &Path, directory: &str) -> bool {
+    canonical_root(root)
+        .ok()
+        .and_then(|root| {
+            recorded_parts(&root, Path::new(directory))
+                .ok()
+                .map(|[date, _]| is_date(date))
+        })
+        .unwrap_or(false)
+}
+
 /// The two parts of a recorded folder below the canonical `root`.
 fn recorded_parts<'a>(root: &Path, path: &'a Path) -> CoreResult<[&'a str; 2]> {
     let parts = path

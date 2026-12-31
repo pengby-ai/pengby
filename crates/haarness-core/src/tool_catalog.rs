@@ -148,6 +148,9 @@ fn classify(name: &str) -> Classification {
             "Agents",
             matches!(name, "task" | crate::DELEGATE_TOOL),
         )
+    } else if crate::is_team_tool(name) {
+        // Offered only to a chat that is in a team or asked for one.
+        ("agents", "Agents", true)
     } else if matches!(
         name,
         "todo" | "todowrite" | "todoread" | "question" | haarness_protocol::PRESENT_TOOL

@@ -8,10 +8,11 @@
 //! (`AgentRuntime::background_results_owed`); this module holds what that
 //! count reads besides the runtime's own child-task registry: results on
 //! their way into the chat's input, and the probe the server installs to
-//! read the workflow coordinator's pending deliveries.
+//! read the workflow coordinator's pending deliveries. A team's members that
+//! have not reported to their coordinator are counted here too.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -33,9 +34,40 @@ pub(crate) struct BackgroundLedger {
     /// Results handed to a thread's input and not yet admitted, by the
     /// request that carries each one.
     handoffs: Mutex<HashMap<ThreadId, Vec<RequestId>>>,
+    /// The members of the team a thread leads that were given work and have
+    /// not reported back to it.
+    team: Mutex<HashMap<ThreadId, HashSet<ThreadId>>>,
 }
 
 impl BackgroundLedger {
+    /// Team member `member` was given work, and reports to `lead`.
+    pub(crate) fn team_owes(&self, lead: ThreadId, member: ThreadId) {
+        self.team.lock().entry(lead).or_default().insert(member);
+    }
+
+    /// `member` reported to `lead`, or will not.
+    pub(crate) fn team_settled(&self, lead: ThreadId, member: ThreadId) {
+        let mut team = self.team.lock();
+        if let Some(members) = team.get_mut(&lead) {
+            members.remove(&member);
+            if members.is_empty() {
+                team.remove(&lead);
+            }
+        }
+    }
+
+    pub(crate) fn team_owed_by(&self, lead: ThreadId, member: ThreadId) -> bool {
+        self.team
+            .lock()
+            .get(&lead)
+            .is_some_and(|members| members.contains(&member))
+    }
+
+    /// How many members still report to `lead`.
+    pub(crate) fn team_owed(&self, lead: ThreadId) -> usize {
+        self.team.lock().get(&lead).map_or(0, HashSet::len)
+    }
+
     pub(crate) fn set_probe(&self, probe: BackgroundProbe) {
         *self.probe.write() = Some(probe);
     }

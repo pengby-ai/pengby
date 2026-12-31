@@ -24,6 +24,7 @@ mod pty;
 mod runner;
 mod shell_commands;
 mod surface;
+mod team;
 pub mod tokens;
 mod tools;
 mod vcs;
@@ -55,6 +56,7 @@ pub use pty::*;
 pub use runner::*;
 pub use shell_commands::*;
 pub use surface::ClientSurface;
+pub use team::*;
 pub use tools::*;
 pub use vcs::*;
 pub use workflow::*;
@@ -2068,6 +2070,24 @@ pub enum RefusalReason {
         ReportCheck,
         ReportCheckStatus,
         ReportFile,
+        TeamId,
+        Team,
+        TeamStatus,
+        TeamMember,
+        TeamMemberStatus,
+        TeamWorkspaceMode,
+        TeamMessage,
+        TeamTask,
+        TeamTaskStatus,
+        TeamSnapshot,
+        TeamPostRequest,
+        TeamStopRequest,
+        TeamStopResponse,
+        TeamWorktreeOutcome,
+        TeamUpdated,
+        TeamMemberUpdated,
+        TeamMessagePosted,
+        TeamTaskUpdated,
         BackgroundTaskInfo,
         ThreadActivity,
         StopTurnWorkRequest,

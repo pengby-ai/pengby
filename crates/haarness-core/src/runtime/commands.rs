@@ -228,7 +228,7 @@ impl CommandHooks for CommandHost {
 impl RunnerTask {
     /// The runtime as it is when it is used, not as it was when this turn
     /// began: a command's end may start a turn hours later.
-    fn live_runtime(&self) -> AgentRuntime {
+    pub(super) fn live_runtime(&self) -> AgentRuntime {
         let mut runtime = self.runtime_handle();
         runtime.components = Arc::clone(&self.live_components);
         runtime.reload_gate = Arc::clone(&self.live_reload_gate);
