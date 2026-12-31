@@ -602,6 +602,11 @@ function General() {
               "Enable desktop notifications. Choose which alerts appear below.",
             ],
             [
+              "suggestNext",
+              "Suggest the next message",
+              "After an agent finishes, show what to ask next in the empty message box. Tab takes it.",
+            ],
+            [
               "compactTools",
               "Compact tool activity",
               "Keep commands and tool output folded until you open them.",

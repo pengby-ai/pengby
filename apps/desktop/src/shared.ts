@@ -60,6 +60,8 @@ export interface Preferences {
   /** Draw the agent's cursor over the page while it controls the browser. */
   browserAgentCursor: boolean;
   sound: boolean;
+  /** Offer the next prompt in the empty message box after a turn. */
+  suggestNext: boolean;
   compactTools: boolean;
   /** How the model's reasoning shows in the chat: one row that opens on
    * click (`compact`), in full, or not at all. */
@@ -116,6 +118,7 @@ export const defaults: Preferences = {
   browserAskDownloadLocation: false,
   browserAgentCursor: true,
   sound: false,
+  suggestNext: true,
   compactTools: true,
   thinking: "compact",
   sendKey: "enter",
@@ -145,6 +148,8 @@ export const defaults: Preferences = {
     // TUI (Ctrl+Y is redo here). A for approvals; no menu, editor or text
     // field uses Mod+Shift+A.
     approvalNext: "Mod+Shift+A",
+    // Rewrites the draft. Off macOS see `defaultShortcuts`.
+    enhance: "Mod+Alt+E",
     // Matched wherever the keyboard is: the tabs of the panel that has it.
     tabNext: "Ctrl+Tab",
     tabPrev: "Ctrl+Shift+Tab",
@@ -211,17 +216,19 @@ export function shortcutsClash(shortcuts: Record<string, string>, platform: stri
  * The default keys on `platform`. Off macOS Control is Mod, and
  * Control+Shift+L is the file editor's "Add selection to context", so Focus
  * sidebar takes Alt+Shift+L there. (Control+Alt would be AltGr on many
- * keyboards, where Control+Alt+Shift+L types a letter such as Ł.)
+ * keyboards, where Control+Alt+Shift+L types a letter such as Ł.) For the same
+ * reason Improve message, whose Control+Alt+E would type €, takes Alt+Shift+E.
  */
 export function defaultShortcuts(platform: string): Preferences["shortcuts"] {
   return platform === "darwin"
     ? defaults.shortcuts
-    : { ...defaults.shortcuts, focusSidebar: "Alt+Shift+L" };
+    : { ...defaults.shortcuts, focusSidebar: "Alt+Shift+L", enhance: "Alt+Shift+E" };
 }
 /** Shortcuts that may be left unset: the ones added after people could
  * choose their own keys. */
 export const optionalShortcuts = new Set([
   "approvalNext",
+  "enhance",
   "pick",
   "sideChat",
   "tabNext",

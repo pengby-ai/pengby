@@ -146,6 +146,7 @@ import { watchOpenImages } from "./ImageViewer";
 import { barWords, computerApproval, isComputerPermission, pausedChatIn, pausedHere, waitsOnScreen } from "./computer-use";
 import { FOLLOW_UPS, followUpCommand } from "./follow-ups";
 import { addFollowUp, showFollowUps } from "./FollowupsDrawer";
+import { createComposerAssist, EnhanceControls, GhostHint } from "./ComposerAssist";
 import "./computer-use.css";
 import { createFileDrop, droppedPath, inlineText, namesFor, pathText } from "./file-drop";
 import { atEmptyItem, listNewline } from "./list-continue";
@@ -2316,6 +2317,14 @@ export function Session() {
       composer.scrollTop = composer.scrollHeight;
     });
   }
+  const assist = createComposerAssist({
+    draft,
+    change,
+    composer: () => composer,
+    owner: () => owner(),
+    free: () => !!project() && editable() && !submitting() && !controls.busy() && !pending() && !voice.active() && !queue.editing(),
+    bare: () => !attachments().length && !app.promptContext().length,
+  });
   /** Where the message box's text is kept between launches. */
   function storedDraftKey() {
     return "draft:" + draftScope() + ":" + state.selected;
@@ -3619,8 +3628,11 @@ export function Session() {
                   ((!state.ready || !!state.openingProject || state.switching) &&
                     !app.homeOpening())
                 }
+                classList={{ ghosted: !!assist.ghost(), enhancing: assist.enhancing() }}
                 placeholder={
-                  !project()
+                  assist.ghost()
+                    ? assist.ghost()
+                    : !project()
                     ? t("Choose a project to start a chat")
                     : pickedElements()
                       ? pickedElements() > 1
@@ -3654,7 +3666,7 @@ export function Session() {
                   if (composingText) compositionEnded();
                 }}
                 onKeyDown={(event) => {
-                  if (event.isComposing || event.defaultPrevented) return;
+                  if (event.isComposing || event.defaultPrevented || assist.key(event)) return;
                   if (event.key === "Enter" && event.altKey && !event.shiftKey && state.connection?.info.capabilities.includes("input-queue.v1")) {
                     event.preventDefault();
                     if (!event.repeat) void app.run(() => send("queue"));
@@ -3768,6 +3780,7 @@ export function Session() {
                   }
                 }}
               />
+              <GhostHint assist={assist} />
               <PromptContextControls
                 text={draft()}
                 textarea={() => composer}
@@ -3998,6 +4011,7 @@ export function Session() {
                     </Show>
                   </Show>
 
+                  <EnhanceControls assist={assist} />
                   <Show when={state.platform === "darwin" && !child()}>
                     <Show when={voice.active() || voice.polishing()}>
                       <span

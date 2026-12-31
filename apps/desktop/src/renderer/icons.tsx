@@ -113,6 +113,7 @@ import Wrench from "lucide-solid/icons/wrench";
 import X from "lucide-solid/icons/x";
 import Zap from "lucide-solid/icons/zap";
 import Sparkles from "lucide-solid/icons/sparkles";
+import WandSparkles from "lucide-solid/icons/wand-sparkles";
 import Undo from "lucide-solid/icons/undo-2";
 import Redo from "lucide-solid/icons/redo-2";
 
@@ -231,6 +232,8 @@ const catalog = {
   /** A site or request a rule holds back. */
   blocked: Shield,
   "approval-auto": Sparkles,
+  /** Improving a draft. */
+  enhance: WandSparkles,
   "approval-yolo": Zap,
   mic: Mic,
   jump: ArrowDown,
