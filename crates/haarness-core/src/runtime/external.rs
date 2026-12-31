@@ -1804,8 +1804,8 @@ impl TurnHost {
         // What the engine leaves to a person, and a change of Pengby's own
         // configuration, always ask outside Yolo.
         let forced = request.override_reason.is_some() || judged.protected;
-        let yolo_answers = !judged.sign_ins
-            && !(forced && crate::shared_chats::contains(task.thread.id, task.root_thread_id));
+        let yolo_answers = !(judged.sign_ins
+            || (forced && crate::shared_chats::contains(task.thread.id, task.root_thread_id)));
         if yolo_answers && task.approval_modes.mode(task.thread.id).await == ApprovalMode::Yolo {
             return ExternalApprovalAnswer::AllowOnce;
         }
