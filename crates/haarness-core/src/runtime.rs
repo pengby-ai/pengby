@@ -3822,7 +3822,7 @@ pub struct AgentRuntime {
     background_ledger: Arc<BackgroundLedger>,
     /// The agents' shell commands, foreground and background, of every chat.
     shell_commands: Arc<crate::background_commands::ShellCommands>,
-    memory_context: Arc<RwLock<String>>,
+    memory_context: Arc<crate::memory::MemoryContext>,
     live_commands: Arc<RwLock<Vec<haarness_protocol::CommandInfo>>>,
     live_agents: Arc<RwLock<Vec<crate::CustomAgent>>>,
     /// Durable live overrides layered above file configuration.
@@ -4081,7 +4081,7 @@ impl AgentRuntime {
             background_tasks: Arc::new(DashMap::new()),
             background_ledger: Arc::new(BackgroundLedger::default()),
             shell_commands: Arc::default(),
-            memory_context: Arc::new(RwLock::new(String::new())),
+            memory_context: Arc::default(),
             live_commands: Arc::new(RwLock::new(commands)),
             live_agents: Arc::new(RwLock::new(agents)),
             tool_availability: Arc::new(RwLock::new(HashMap::new())),
@@ -5998,7 +5998,9 @@ impl AgentRuntime {
             &items,
             crate::turn_context::local_date(thread.created_at),
             crate::turn_context::today(),
-            &self.memory_context.read(),
+            &self.memory_context.indexes.read(),
+            // Memory extensions are asked by turns alone.
+            None,
             // No open to-dos: a side question does not go on with them.
             &[],
             None,
@@ -9354,9 +9356,16 @@ impl AgentRuntime {
             .cloned()
     }
 
-    /// Refresh project memory exposed to subsequent provider rounds.
-    pub fn set_memory_context(&self, context: String) {
-        *self.memory_context.write() = context;
+    /// Refresh the project's and the person's memory indexes that turns begun
+    /// from now on are told of.
+    pub fn set_memory_context(&self, indexes: crate::MemoryIndexes) {
+        *self.memory_context.indexes.write() = indexes;
+    }
+
+    /// Ask `provider` for memory at the start of each turn from now on; none
+    /// asks nobody.
+    pub fn set_memory_provider(&self, provider: Option<Arc<dyn crate::MemoryProvider>>) {
+        *self.memory_context.provider.write() = provider;
     }
 
     /// What the chat's latest prompt chose, kept so turns no client started
@@ -10627,7 +10636,7 @@ struct RunnerTask {
     /// Deduplicated `turn.status` state machine.
     status: Mutex<StatusState>,
     project_context: Arc<String>,
-    memory_context: Arc<RwLock<String>>,
+    memory_context: Arc<crate::memory::MemoryContext>,
     live_commands: Arc<RwLock<Vec<haarness_protocol::CommandInfo>>>,
     live_agents: Arc<RwLock<Vec<crate::CustomAgent>>>,
     tool_availability: Arc<RwLock<HashMap<String, bool>>>,
@@ -12125,6 +12134,25 @@ struct ChatTurnSettings {
 }
 
 impl RunnerTask {
+    /// What memory extensions say to this turn, asked with the person's own
+    /// words. A subagent's turn asks nobody: its prompt is its parent's.
+    async fn provided_memory(&self) -> CoreResult<Option<crate::ProvidedMemory>> {
+        if self.depth > 0 {
+            return Ok(None);
+        }
+        let words = if self.request.synthetic {
+            ""
+        } else {
+            &self.request.text
+        };
+        let query = crate::MemoryQuery::new(self.thread.id, words);
+        tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => Err(CoreError::Cancelled),
+            provided = self.memory_context.provided(&query) => Ok(Some(provided)),
+        }
+    }
+
     /// Whom this turn's hooks run for: its chat, `agent` when one acts, and
     /// the folder its tools work in when that is not the project folder (the
     /// chat's own, or for a child agent its parent's).
@@ -13497,13 +13525,15 @@ impl RunnerTask {
             let deferred = self
                 .deferred_sources(agent, provider_id, &model, &provider_models)
                 .await?;
+            let from_extensions = self.provided_memory().await?;
             let items = self.repository.list_items(self.thread.id, None).await?;
             let tools = crate::turn_context::deferred_tools_reminder(&items, &deferred);
             let reminder = crate::turn_context::reminder(
                 &items,
                 crate::turn_context::local_date(self.thread.created_at),
                 crate::turn_context::today(),
-                &self.memory_context.read(),
+                &self.memory_context.indexes.read(),
+                from_extensions.as_ref(),
                 &latest_todos(&items, None),
                 prompt_context.as_deref(),
             );
@@ -15763,7 +15793,7 @@ impl RunnerTask {
                     .as_ref()
                     .and_then(|tools| tools.get(name))
                     .is_none()
-                && !self.memory_context.read().is_empty()
+                && !self.memory_context.indexes.read().is_empty()
             {
                 return true;
             }

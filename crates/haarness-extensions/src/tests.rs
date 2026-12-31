@@ -2,7 +2,7 @@ use super::*;
 use haarness_core::{EmptyToolRegistry, HookCall};
 use haarness_protocol::TurnId;
 
-fn fixture(body: &str) -> (tempfile::TempDir, Config) {
+pub(super) fn fixture(body: &str) -> (tempfile::TempDir, Config) {
     bun().expect("extension tests require Bun; install Bun or set HAARNESS_BUN");
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("index.ts");
@@ -21,7 +21,7 @@ fn fixture(body: &str) -> (tempfile::TempDir, Config) {
     };
     (root, config)
 }
-fn context(workspace: &Path) -> ToolContext {
+pub(super) fn context(workspace: &Path) -> ToolContext {
     ToolContext {
         execution: haarness_core::ExecutionSettings::default(),
         thread_id: ThreadId::new(),

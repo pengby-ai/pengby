@@ -272,6 +272,50 @@ mode. Permission rules use the namespaced tool name, for example:
 {"permission":{"ext__my_extension__greet":"ask"}}
 ```
 
+## Memory from an extension
+
+An extension can tell agents what it knows, next to Pengby's own memory: a
+team's knowledge base, say, or notes kept elsewhere. It has a `memory` with one
+or both of two functions, and answers text:
+
+```ts
+export default {
+  apiVersion: 1,
+  name: "team_notes",
+  memory: {
+    // A short list of what there is. Asked at each message, and told to the
+    // model when it changed.
+    prompt: async () => "- deploys: how releases go out\n- oncall: who to ask",
+    // What bears on this message. Told to the model with it, once.
+    recall: async ({ query }) => search(query),
+  },
+} satisfies Extension
+```
+
+Installing such an extension does not switch its memory on. You choose it by
+name, in your global `extensions.json` alone:
+
+```sh
+pengby extension memory team_notes         # ask it from now on
+pengby extension memory                    # which ones are asked
+pengby extension memory team_notes --off
+```
+
+```json
+{"memory": {"providers": ["team_notes"], "timeout_ms": 3000, "max_bytes": 8192}}
+```
+
+A project's `extensions.json` can neither choose one nor change these settings;
+a `memory` there is left out with a warning, and the extension must be one you
+installed globally. A turn waits at most `timeout_ms` (100 to 30,000) for all of
+them together, and an answer longer than `max_bytes` (256 to 65,536) is cut. One
+that fails, or answers late, is left out of that turn and named in the log; the
+turn goes on, the last list it gave stands, and it is left alone for a while
+before it is asked again. Only a chat's own turns ask, not its subagents'.
+
+The memory functions run in a process of their own, apart from the extension's
+tools and hooks: keep what they share in a file, not in a variable.
+
 ## Trust and process lifetime
 
 Extensions are **trusted executable code**, with the user's filesystem,

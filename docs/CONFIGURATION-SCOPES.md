@@ -18,6 +18,7 @@ Pengby separates user configuration, project overrides, persistent runtime data,
 | Discoverable extension source | `~/.config/pengby/extensions/` | `.pengby/extensions/` |
 | Provider credentials | `~/.local/share/pengby/auth.json` | Never stored in project configuration by credential management; a model-run read asks a person every time ([sign-ins](PERMISSIONS-AND-EXECUTION.md#where-pengby-keeps-sign-ins)) |
 | Conversations, project registrations, memory, schedules, plugin install records | `~/.local/share/pengby/` | Runtime records are keyed by workspace identity |
+| What agents remember of you in every project (`memory` with `scope: "user"`) | `~/.local/share/pengby/memory/user/` | Kept apart from each project's own memory |
 | Daemon discovery, leases and other disposable caches | `~/.cache/pengby/` | Workspace-specific subdirectories |
 | Application state plane | `~/.local/state/pengby/` | Presentation state remains separate from agent configuration |
 | Terminal UI client files: `tui-state.toml` (language, theme, thinking display, sidebar), prompt history (`tui-history-v2.json`), stash, saved servers and their drafts, `@` resource picks, themes | `~/.config/pengby/` | — |

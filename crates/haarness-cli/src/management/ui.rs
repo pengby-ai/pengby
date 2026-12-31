@@ -1851,14 +1851,16 @@ impl ManagementService {
         Ok(view)
     }
 
+    /// Project and user memory on one page: each entry says whose it is.
     fn memory_view(&self, input: &Value) -> Result<View> {
         let action = text(input, "action");
         let name = text(input, "name");
+        let scope = MemoryScope::of(input)?;
         if action == "form" || action == "inspect" {
             let row = if name.is_empty() {
                 json!({})
             } else {
-                self.desktop_memory(&json!({"action":"read","name":name}))?
+                self.desktop_memory(&json!({"action":"read","name":name,"scope":scope.name()}))?
             };
             if action == "form" {
                 let mut fields = vec![
@@ -1872,7 +1874,7 @@ impl ManagementService {
                         "type",
                         "Type",
                         if text(&row, "type").is_empty() {
-                            "project"
+                            scope.name()
                         } else {
                             text(&row, "type")
                         },
@@ -1880,61 +1882,88 @@ impl ManagementService {
                     ),
                     field("content", "Content", text(&row, "content"), true),
                 ];
+                let mut submit = json!({"action":if name.is_empty(){"create"}else{"save"},"name":name,"revision":row["revision"]});
                 if name.is_empty() {
                     fields.insert(0, field("name", "Memory name", "", true));
+                    fields.insert(
+                        1,
+                        choice(
+                            "scope",
+                            "Kept for",
+                            scope.name(),
+                            &MemoryScope::ALL.map(MemoryScope::name),
+                        ),
+                    );
+                } else {
+                    submit["scope"] = json!(scope.name());
                 }
-                return Ok(form(
-                    "Memory",
-                    json!({"action":if name.is_empty(){"create"}else{"save"},"name":name,"revision":row["revision"]}),
-                    fields,
-                ));
+                return Ok(form("Memory", submit, fields));
             }
             return Ok(View {
                 title: name.into(),
                 lines: vec![
+                    format!("{} memory", scope.title()),
                     text(&row, "description").into(),
                     text(&row, "content").into(),
                 ],
                 entries: vec![
-                    entry("Edit", "", json!({"action":"form","name":name})),
+                    entry(
+                        "Edit",
+                        "",
+                        json!({"action":"form","name":name,"scope":scope.name()}),
+                    ),
                     destructive("Delete memory", row_request("delete", &row)),
                 ],
                 ..View::default()
             });
         }
-        let status = self.desktop_memory(&json!({"action":"status"}))?;
-        let mut config = status["config"].clone();
-        config["enabled"] = json!(!config["enabled"].as_bool().unwrap_or(true));
         let mut view = View {
-            title: "Project memory".into(),
-            lines: [format!("Directory: {}", text(&status, "directory"))]
-                .into_iter()
-                .chain(status["settingsUnreadable"].as_bool().unwrap_or(false).then(|| {
-                    "Memory is off because its settings file could not be read. Saving replaces it."
-                        .to_owned()
-                }))
-                .collect(),
-            entries: vec![
-                entry("Create memory", "", json!({"action":"form"})),
-                entry(
-                    if config["enabled"] == true {
-                        "Enable memory"
-                    } else {
-                        "Disable memory"
-                    },
-                    "Applies to this project",
-                    json!({"action":"configure","config":config,"revision":status["revision"]}),
-                ),
-            ],
+            title: "Memory".into(),
+            entries: vec![entry("Create memory", "", json!({"action":"form"}))],
             ..View::default()
         };
-        for row in status["memories"].as_array().into_iter().flatten() {
-            view.entries.push(entry(
-                text(row, "name"),
-                text(row, "description"),
-                row_request("inspect", row),
+        let mut rows = Vec::new();
+        for scope in MemoryScope::ALL {
+            let status = self.desktop_memory(&json!({"action":"status","scope":scope.name()}))?;
+            view.lines.push(format!(
+                "{} memory: {}",
+                scope.title(),
+                text(&status, "directory")
             ));
+            if status["settingsUnreadable"].as_bool().unwrap_or(false) {
+                view.lines.push(format!(
+                    "{} memory is off because its settings file could not be read. Saving replaces it.",
+                    scope.title()
+                ));
+            }
+            let mut config = status["config"].clone();
+            let enable = !config["enabled"].as_bool().unwrap_or(true);
+            config["enabled"] = json!(enable);
+            view.entries.push(entry(
+                format!(
+                    "{} {} memory",
+                    if enable { "Enable" } else { "Disable" },
+                    scope.name()
+                ),
+                match scope {
+                    MemoryScope::Project => "Applies to this project",
+                    MemoryScope::User => "Applies to every project on this computer",
+                },
+                json!({"action":"configure","scope":scope.name(),"config":config,"revision":status["revision"]}),
+            ));
+            for row in status["memories"].as_array().into_iter().flatten() {
+                rows.push(entry(
+                    text(row, "name"),
+                    [scope.title(), text(row, "description")]
+                        .into_iter()
+                        .filter(|part| !part.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · "),
+                    row_request("inspect", row),
+                ));
+            }
         }
+        view.entries.extend(rows);
         Ok(view)
     }
 
@@ -2663,6 +2692,55 @@ mod tests {
             mcp_status(&json!({"runtimeStatus": "disabled", "runtimeDetail": null})),
             "Status: disabled"
         );
+    }
+
+    /// `/memory` lists this project's memories and the person's own together:
+    /// each says whose it is, and what is done with one stays in its scope.
+    #[test]
+    fn the_memory_page_shows_both_scopes_apart() {
+        let (root, _workspace, _paths, service) =
+            crate::management::tests::isolated_service("memory-page");
+        for (scope, description) in [("project", "How to commit"), ("user", "How to answer")] {
+            service
+                .desktop_memory(&json!({"action": "create", "scope": scope, "name": "tone",
+                    "description": description, "type": scope, "content": "Short."}))
+                .unwrap();
+        }
+        let page = service.memory_view(&json!({})).unwrap();
+        assert_eq!(page.title, "Memory");
+        assert!(
+            page.lines[0].starts_with("Project memory: "),
+            "{:?}",
+            page.lines
+        );
+        assert!(
+            page.lines[1].starts_with("User memory: "),
+            "{:?}",
+            page.lines
+        );
+        let kept: Vec<_> = page
+            .entries
+            .iter()
+            .filter(|entry| entry.label == "tone")
+            .collect();
+        assert_eq!(kept.len(), 2);
+        for (entry, detail, scope, title) in [
+            (
+                kept[0],
+                "Project · How to commit",
+                "project",
+                "Project memory",
+            ),
+            (kept[1], "User · How to answer", "user", "User memory"),
+        ] {
+            assert_eq!(entry.description, detail);
+            assert_eq!(entry.request["scope"], scope);
+            let opened = service.memory_view(&entry.request).unwrap();
+            assert_eq!(opened.lines[0], title);
+            assert_eq!(opened.entries[0].request["scope"], scope);
+            assert_eq!(opened.entries[1].request["scope"], scope);
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     /// Editing a provider in Settings writes its name, address and models, and

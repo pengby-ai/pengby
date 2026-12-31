@@ -24,6 +24,7 @@ pub mod instructions;
 pub mod links;
 pub mod made_paths;
 pub mod mcp_content;
+mod memory;
 pub mod patch;
 pub mod paths;
 mod permissions;
@@ -67,6 +68,7 @@ pub use events::{
 };
 pub use execution::ExecutionSettings;
 pub use goal::{MAX_GOAL_CHARS, apply_goal_action, goal_line, legacy_goal_state, new_goal_state};
+pub use memory::{MemoryProvider, MemoryQuery, ProvidedMemory};
 pub use permissions::bash::is_obviously_read_only as bash_is_obviously_read_only;
 pub use permissions::{
     CONFIG_EDIT_RULE, CREDENTIAL_READ_RULE, EXPLICIT_GRANT_PREFIX, PermissionDecision,
@@ -95,7 +97,8 @@ pub use tool_catalog::{
 };
 pub use tool_validation::{shell_call_from_words, tool_call_arguments, with_field_aliases};
 pub use turn_context::{
-    AGENT_MESSAGE_PREFIX, SESSION_MESSAGE_PREFIX, is_session_message, is_turn_reminder,
+    AGENT_MESSAGE_PREFIX, MemoryIndexes, SESSION_MESSAGE_PREFIX, is_session_message,
+    is_turn_reminder,
 };
 pub use unanswered::{
     ToolCallPairs, UNFINISHED_CALL_RESULT, not_run, not_run_metadata, pair_tool_calls,

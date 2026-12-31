@@ -537,6 +537,20 @@ the environment or safety facts.
 
 See [WORKFLOWS.md](WORKFLOWS.md) for workflow roots, source formats, context APIs, lifecycle behavior, and the native-code trust boundary.
 
+### Memory
+
+An agent keeps what later chats should know with `memory_save`, and finds it again with `memory_list`, `memory_search` and `memory_read`; `memory_delete` removes an entry. Each takes a `scope`: `project`, the usual one, is this project's memory, and `user` is yours, the same in every project (how you like to work, say). Project memory is kept in the project's folder below `~/.local/share/pengby/`, yours in `~/.local/share/pengby/memory/user/`. A chat is told the index of both, a line for each entry, at its first message, and again only when one of them changed, so the prompt cache holds. `/memory` lists both, adds and edits entries, and switches either off.
+
+An extension can add a memory of its own, such as a team's knowledge base; see [Memory from an extension](EXTENSIONS.md#memory-from-an-extension).
+
+### A chat's own history
+
+`history_search` looks through the chat's earlier messages and tool results, those a compaction summarized away or that were cut from what the model sees included, and `history_read` reads them in full. Both cover the chat the agent works in and the subagents it started, never another chat, and leave out messages that were undone.
+
+### Chats an agent opens
+
+`session_create` starts a new chat with a first message, in this project or in another one registered with Pengby. A person is always asked first, whatever rules, hooks or Auto's reviewer say (Yolo approves it), and sees the project, the agent and the message. The new chat runs the same agent and approves no more than the chat it came from. A subagent, a chat that runs on another engine and a chat another agent opened cannot open one.
+
 ## Schedules
 
 Schedules are stored as owner-private JSON under the Pengby configuration

@@ -375,7 +375,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     command("mcp", &["mcps"], "Manage MCP connections"),
     command("schedules", &["schedule"], "Manage scheduled runs"),
     command("hooks", &[], "Manage runtime hooks"),
-    command("memory", &[], "Manage project memory"),
+    command("memory", &[], "Manage memory"),
     command(
         "usage-statistics",
         &["telemetry"],

@@ -1198,6 +1198,11 @@ impl Tool for ManagementTool {
             "enum": ["local", "global"],
             "description": "local means this workspace; global means all workspaces. Create and import default to global. Omit for list/get/edit/delete to resolve both scopes."
         });
+        let memory_scope = json!({
+            "type": "string",
+            "enum": ["project", "user"],
+            "description": "Whose memory: project (default) for this project's, user for the person's own in every project."
+        });
         let (name, description, properties, actions) = match self.kind {
             ManagementKind::Marketplace => (
                 "marketplace_manage",
@@ -1318,31 +1323,39 @@ impl Tool for ManagementTool {
             ),
             ManagementKind::MemoryList => (
                 "memory_list",
-                "List durable project-memory entries stored outside the repository. Results contain names, categories, and short descriptions rather than full bodies.",
-                json!({"limit":{"type":"integer","minimum":1,"maximum":100,"description":"Maximum results."}}),
+                "List durable memory entries stored outside the repository: this project's, or with scope user the person's own, which every project shares. Results contain names, categories, and short descriptions rather than full bodies.",
+                json!({
+                    "scope": memory_scope,
+                    "limit":{"type":"integer","minimum":1,"maximum":100,"description":"Maximum results."}
+                }),
                 Vec::new(),
             ),
             ManagementKind::MemoryRead => (
                 "memory_read",
-                "Read one durable project-memory entry by exact name.",
-                json!({"name":{"type":"string","description":"Memory entry name."}}),
+                "Read one durable memory entry by exact name.",
+                json!({
+                    "name":{"type":"string","description":"Memory entry name."},
+                    "scope": memory_scope
+                }),
                 Vec::new(),
             ),
             ManagementKind::MemorySearch => (
                 "memory_search",
-                "Search durable project memory by case-insensitive text across names, descriptions, categories, and content.",
+                "Search one scope of durable memory by case-insensitive text across names, descriptions, categories, and content.",
                 json!({
                     "query":{"type":"string","description":"Search query."},
+                    "scope": memory_scope,
                     "limit":{"type":"integer","minimum":1,"maximum":100,"description":"Maximum results."}
                 }),
                 Vec::new(),
             ),
             ManagementKind::MemorySave => (
                 "memory_save",
-                "Save stable facts, decisions, preferences, or reusable project knowledge only when the user asks to retain them. Memory is project-scoped and stored outside the repository. Never store credentials or secrets.",
+                "Save stable facts, decisions, preferences, or reusable knowledge only when the user asks to retain them. Keep what belongs to this project in project scope; use user scope for what holds for the person whatever they work on, such as how they like answers written. Both are stored outside the repository. Never store credentials or secrets.",
                 json!({
                     "name":{"type":"string","description":"Safe memory entry name."},
-                    "type":{"type":"string","enum":["user","feedback","project","reference"],"description":"Memory category; defaults to project."},
+                    "scope": memory_scope,
+                    "type":{"type":"string","enum":["user","feedback","project","reference"],"description":"Memory category; defaults to the scope's name."},
                     "description":{"type":"string","description":"Short index description."},
                     "content":{"type":"string","description":"Markdown memory body."}
                 }),
@@ -1350,8 +1363,11 @@ impl Tool for ManagementTool {
             ),
             ManagementKind::MemoryDelete => (
                 "memory_delete",
-                "Delete one durable project-memory entry when the user asks Pengby to forget it.",
-                json!({"name":{"type":"string","description":"Memory entry name."}}),
+                "Delete one durable memory entry when the user asks Pengby to forget it.",
+                json!({
+                    "name":{"type":"string","description":"Memory entry name."},
+                    "scope": memory_scope
+                }),
                 Vec::new(),
             ),
             ManagementKind::TaskAbort => (

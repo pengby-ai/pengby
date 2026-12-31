@@ -9949,8 +9949,11 @@ fn compose_runtime_sources(
     runtime_config
         .commands
         .retain(|command| !disabled_skills.contains(&command.name));
-    memory_settings::load(&management::memory_root_for(paths, workspace))
-        .apply(&mut runtime_config);
+    memory_settings::apply(
+        &memory_settings::load(&management::memory_root_for(paths, workspace)),
+        &memory_settings::load(&management::user_memory_root(paths)),
+        &mut runtime_config,
+    );
     runtime_config.custom_agents.clone_from(&json_layers.agents);
     Ok(ComposedRuntimeSources {
         file_config,
@@ -10035,7 +10038,8 @@ struct HotReloadCandidate {
     mcp: Arc<NativeMcpRegistry>,
     lsp: haarness_language::LspConfig,
     formatter: haarness_language::FormatterConfig,
-    memory_context: String,
+    memory_context: haarness_core::MemoryIndexes,
+    memory_provider: Option<Arc<haarness_extensions::ExtensionMemory>>,
     notices: Vec<String>,
     /// Logged as warnings (see `jsonconfig::JsonLayers::warnings`).
     warnings: Vec<String>,
@@ -10215,7 +10219,8 @@ impl HotReloadController {
             &self.workspace,
             self.trust,
         ));
-        let memory_context = self.management.memory_index()?;
+        let memory_context = self.management.memory_index();
+        let memory_provider = extensions::memory(&self.paths, &self.workspace)?;
         report_mcp_starts(mcp_starts);
         Ok(HotReloadCandidate {
             disabled_skills,
@@ -10231,6 +10236,7 @@ impl HotReloadController {
             lsp: sources.file_config.lsp.unwrap_or_default().config,
             formatter: sources.file_config.formatter.unwrap_or_default(),
             memory_context,
+            memory_provider,
             watch: ReloadWatch::from_layers(&sources.json_layers),
             notices,
             warnings: sources.json_layers.warnings.clone(),
@@ -10261,6 +10267,7 @@ impl HotReloadController {
         let formatter = candidate.formatter.clone();
         let runtime = self.runtime.clone();
         let memory_context = candidate.memory_context.clone();
+        let memory_provider = candidate.memory_provider.clone();
         self.runtime.replace_components_when_idle(
             candidate.providers.clone(),
             candidate.tools.clone(),
@@ -10274,6 +10281,7 @@ impl HotReloadController {
                 workflows.replace_catalog(workflow_catalog);
                 language.replace_config(lsp, formatter);
                 runtime.set_memory_context(memory_context);
+                runtime.set_memory_provider(memory_provider.map(|provider| provider as _));
             },
         )
     }
@@ -10546,7 +10554,7 @@ fn runtime_source_fingerprint(controller: &HotReloadController) -> Result<Source
         &controller.paths,
         &controller.workspace,
         controller.trust,
-        &controller.management.memory_root(),
+        &management::memory_root_for(&controller.paths, &controller.workspace),
         &watch,
         &mut controller.digests.lock(),
     )
@@ -10639,6 +10647,7 @@ fn runtime_source_fingerprint_for(
         paths.auth.clone(),
         paths.skills.clone(),
         memory_root.to_path_buf(),
+        management::user_memory_root(paths),
         paths.data.join("plugins/installed.json"),
         paths.data.join("plugins/local"),
         config_dir.join("AGENTS.md"),
@@ -10680,6 +10689,9 @@ fn runtime_source_fingerprint_for(
         for entry in extensions.entries.iter().filter(|entry| entry.enabled) {
             extensions::watch_sources(&entry.source, &mut roots)?;
         }
+    }
+    for source in extensions::memory_sources(paths) {
+        extensions::watch_sources(&source, &mut roots)?;
     }
     roots.push(config_dir.join("plugins/local"));
     roots.push(config_dir.join("agent"));
@@ -11152,6 +11164,8 @@ async fn application_at(
         runtime = runtime.with_hooks(hooks);
     }
     extensions.notify_config(&extension_config).await;
+    let memory = extensions::memory(paths, workspace)?;
+    runtime.set_memory_provider(memory.map(|provider| provider as _));
     let snapshot_config = file_config.snapshots.clone().unwrap_or_default();
     let project_is_git = workspace_manager
         .project_for_workspace(&registered_workspace.id)?
@@ -16765,6 +16779,10 @@ mod tests {
         std::fs::create_dir_all(&workspace).unwrap();
         let memory = super::management::memory_root_for(&paths, &workspace);
         std::fs::create_dir_all(&memory).unwrap();
+        // The person's own memory has its own switch, and is off here.
+        let own = super::management::user_memory_root(&paths);
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("settings.json"), r#"{"enabled": false}"#).unwrap();
         let compose = || {
             super::compose_runtime_sources(&paths, &workspace, false, false, Vec::new(), false)
                 .map(|sources| {
@@ -16785,6 +16803,9 @@ mod tests {
         // A file that cannot be read keeps memory off rather than on.
         std::fs::write(memory.join("settings.json"), r#"{"enabled": false,}"#).unwrap();
         assert_eq!(compose(), Ok(Some(false)));
+        // With it on the tools are there for it, and still nothing stops.
+        std::fs::remove_file(own.join("settings.json")).unwrap();
+        assert_eq!(compose(), Ok(None));
         std::fs::remove_dir_all(root).unwrap();
     }
 

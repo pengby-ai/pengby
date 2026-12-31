@@ -950,6 +950,9 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
                 "language-settings.v1".into(),
                 "browser-settings.v1".into(),
                 "usage-statistics.v1".into(),
+                // The `memory` resource takes a `scope`: this project's
+                // memory, or the person's own in every project.
+                "memory-scopes.v1".into(),
                 // The `computer-use` resource; whether this Mac can use it is
                 // in its status (`supported`).
                 "computer-use.v1".into(),

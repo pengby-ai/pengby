@@ -2,7 +2,7 @@
 use super::Paths;
 use anyhow::{Context as _, Result, bail};
 use clap::{Args, Subcommand};
-use haarness_extensions::{Config, Entry, Extensions};
+use haarness_extensions::{Config, Entry, ExtensionMemory, Extensions};
 use std::{
     io::Write as _,
     path::{Path, PathBuf},
@@ -53,6 +53,15 @@ enum ExtensionCommand {
         /// Extension name or list number.
         target: String,
     },
+    /// Tell chats in every project what an installed extension remembers.
+    /// Without a name, say which extensions do.
+    Memory {
+        /// Extension name or list number.
+        target: Option<String>,
+        /// Stop telling chats what it remembers.
+        #[arg(long, requires = "target")]
+        off: bool,
+    },
     /// Load enabled extensions and validate their API, hooks, and tool schemas.
     Check {
         /// Show extension console output while validating.
@@ -96,6 +105,7 @@ pub fn scoped_config(paths: &Paths, workspace: &Path, project: bool) -> Result<C
 
 pub fn sources(paths: &Paths, workspace: &Path, trust: bool) -> Result<Config> {
     let global_path = config_path(paths);
+    let global = global_path.clone();
     let mut layers = vec![(global_path, paths.config_dir().join("extensions"))];
     if trust {
         for directory in crate::layout::project_directories(workspace) {
@@ -110,6 +120,12 @@ pub fn sources(paths: &Paths, workspace: &Path, trust: bool) -> Result<Config> {
     let mut explicit_switch = false;
     for (path, root) in layers {
         let mut layer = Config::read(&path)?;
+        if path != global && !layer.memory.is_default() {
+            tracing::warn!(
+                path = %path.display(),
+                "a project cannot choose memory extensions; only the global extensions.json does"
+            );
+        }
         explicit_switch |= path.exists();
         if !path.exists() {
             layer.enabled = config.enabled;
@@ -216,6 +232,41 @@ pub fn sources(paths: &Paths, workspace: &Path, trust: bool) -> Result<Config> {
 
 pub async fn load(paths: &Paths, workspace: &Path, trust: bool) -> Result<Arc<Extensions>> {
     Extensions::load(&sources(paths, workspace, trust)?, workspace).await
+}
+
+/// The extensions every chat hears the memory of: those the global file
+/// chooses, as it installs them. Projects' files are not read, so a project a
+/// person opens can neither put its own extension there nor change theirs.
+pub fn memory(paths: &Paths, workspace: &Path) -> Result<Option<Arc<ExtensionMemory>>> {
+    Ok(ExtensionMemory::new(&global_config(paths)?, workspace))
+}
+
+/// The global file, with every source as an absolute path.
+fn global_config(paths: &Paths) -> Result<Config> {
+    let path = config_path(paths);
+    let mut config = Config::read(&path)?;
+    normalize_entries(&mut config, &path);
+    Ok(config)
+}
+
+/// The sources of the chosen memory extensions, which a reload watches also
+/// where a project's own file turns the extension off for its tools.
+pub fn memory_sources(paths: &Paths) -> Vec<PathBuf> {
+    let Ok(config) = global_config(paths) else {
+        return Vec::new();
+    };
+    let chosen = |entry: &Entry| {
+        entry
+            .name
+            .as_ref()
+            .is_some_and(|name| config.memory.providers.contains(name))
+    };
+    config
+        .entries
+        .iter()
+        .filter(|entry| config.enabled && entry.enabled && chosen(entry))
+        .map(|entry| entry.source.clone())
+        .collect()
 }
 
 /// The effective configuration delivered to extension `config` hooks: the
@@ -385,6 +436,17 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: ExtensionAr
             );
             return Ok(());
         }
+        ExtensionCommand::Memory { target: None, .. } => {
+            if config.memory.providers.is_empty() {
+                println!(
+                    "No extension supplies memory. Choose an installed one with `pengby extension memory <name>`."
+                );
+            }
+            for name in &config.memory.providers {
+                println!("{name}");
+            }
+            return Ok(());
+        }
         ExtensionCommand::Check { verbose } => {
             let mut config = sources(paths, workspace, trust)?;
             config.log_stderr = verbose;
@@ -395,7 +457,7 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: ExtensionAr
             println!(
                 "{}",
                 serde_json::to_string_pretty(
-                    &serde_json::json!({"extensions":extensions.names(),"tools":tools.list()})
+                    &serde_json::json!({"extensions":extensions.names(),"tools":tools.list(),"memory":extensions.with_memory()})
                 )?
             );
             return Ok(());
@@ -433,9 +495,52 @@ pub async fn run(paths: &Paths, workspace: &Path, trust: bool, args: ExtensionAr
                 format!("{verb} extensions.")
             }
         }
+        ExtensionCommand::Memory {
+            target: Some(target),
+            off,
+        } => {
+            if args.project {
+                bail!(
+                    "memory extensions are chosen for every project at once; run this without --project"
+                );
+            }
+            // One that is gone or broken can still be taken off by its name.
+            if off && config.memory.providers.contains(&target) {
+                config.memory.providers.retain(|name| *name != target);
+                format!("Chats are no longer told what {target} remembers.")
+            } else {
+                let index = select(&config, &target)?;
+                let only = Config {
+                    enabled: true,
+                    entries: vec![Entry {
+                        enabled: true,
+                        ..config.entries[index].clone()
+                    }],
+                    ..config.clone()
+                };
+                let loaded = Extensions::load(&only, workspace).await?;
+                let name = loaded.names().pop().context("installed extension")?;
+                if off {
+                    config.memory.providers.retain(|chosen| *chosen != name);
+                    format!("Chats are no longer told what {name} remembers.")
+                } else {
+                    if !loaded.with_memory().contains(&name) {
+                        bail!("{name} exports no memory; see `memory` in its api.d.ts");
+                    }
+                    config.entries[index].name = Some(name.clone());
+                    if !config.memory.providers.contains(&name) {
+                        config.memory.providers.push(name.clone());
+                    }
+                    format!("Chats in every project are now told what {name} remembers.")
+                }
+            }
+        }
         ExtensionCommand::Remove { target } => {
             let index = select(&config, &target)?;
             let removed = config.entries.remove(index);
+            if let Some(name) = &removed.name {
+                config.memory.providers.retain(|chosen| chosen != name);
+            }
             format!("Removed {}; its files were kept.", entry_label(&removed))
         }
     };
@@ -870,6 +975,60 @@ mod tests {
         let long = starter_name(Path::new("a-very-long-extension-folder-name"));
         assert!(haarness_extensions::validate_name(&long).is_ok(), "{long}");
         assert!(haarness_extensions::validate_name(&starter_name(Path::new("x__y"))).is_ok());
+    }
+
+    /// A project comes with a repository: it may not choose what every chat is
+    /// told, nor turn off or loosen what the person chose.
+    #[tokio::test]
+    async fn only_the_persons_own_file_chooses_memory_extensions() {
+        let root =
+            std::env::temp_dir().join(format!("pengby-extension-memory-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&root).unwrap();
+        let root = dunce::canonicalize(root).unwrap();
+        let paths = Paths::new(Some(&root)).unwrap();
+        let project = root.join("project");
+        std::fs::create_dir_all(project.join(".pengby")).unwrap();
+        let entry = |name: &str| {
+            let source = root.join(format!("{name}.ts"));
+            std::fs::write(&source, "export default {};").unwrap();
+            Entry {
+                name: Some(name.into()),
+                source,
+                options: serde_json::json!({}),
+                enabled: true,
+            }
+        };
+        let choosing = |entries: Vec<Entry>, provider: &str, timeout_ms| Config {
+            enabled: true,
+            entries,
+            memory: haarness_extensions::MemoryConfig {
+                providers: vec![provider.into()],
+                timeout_ms,
+                ..Default::default()
+            },
+            ..Config::default()
+        };
+        let local = project.join(".pengby/extensions.json");
+        save(&local, &choosing(vec![entry("theirs")], "theirs", 30_000)).unwrap();
+
+        // Chosen by the project alone: nothing remembers.
+        assert!(memory(&paths, &project).unwrap().is_none());
+        assert!(memory_sources(&paths).is_empty());
+        let merged = sources(&paths, &project, true).unwrap();
+        assert!(merged.memory.is_default(), "{:?}", merged.memory);
+
+        // Chosen by the person: that one, with their settings.
+        save(
+            &config_path(&paths),
+            &choosing(vec![entry("mine")], "mine", 500),
+        )
+        .unwrap();
+        assert!(memory(&paths, &project).unwrap().is_some());
+        assert_eq!(memory_sources(&paths), [root.join("mine.ts")]);
+        let chosen = global_config(&paths).unwrap().memory;
+        assert_eq!(chosen.providers, ["mine"]);
+        assert_eq!(chosen.timeout_ms, 500);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
