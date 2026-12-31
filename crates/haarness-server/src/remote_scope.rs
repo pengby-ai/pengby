@@ -216,7 +216,9 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
             .pending_elicitations()
             .iter()
             .any(|asked| asked.id == *id && allowed.contains(&asked.thread_id)),
-        ["files" | "vcs", ..] => true,
+        // The review of the changes, not the repository around them: a guest
+        // neither lists its branches nor puts the folder on another one.
+        ["files", ..] | ["vcs", "diff"] => true,
         _ => false,
     };
     if !permitted {
@@ -263,6 +265,8 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
                         || c.starts_with("browser-extension")
                         || c.starts_with("engines")
                         || c.starts_with("dictation")
+                        || c.starts_with("vcs-branches")
+                        || c.starts_with("prompt-enhance")
                 })
             });
         }

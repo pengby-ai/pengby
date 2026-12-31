@@ -143,6 +143,27 @@ impl ModelProvider for EchoProvider {
             ])));
         }
 
+        // A draft comes back with a capital and a line asking for a check, so
+        // a client test sees both what changed and that the rest is as it was.
+        if request.system == haarness_core::PromptName::PromptEnhance.builtin() {
+            let draft = prompt
+                .trim_start_matches("<draft>\n")
+                .trim_end_matches("\n</draft>");
+            let mut letters = draft.chars();
+            let first = letters.next().map(|c| c.to_uppercase().to_string());
+            let text = format!(
+                "{}{}\n\nSay how you checked it.",
+                first.unwrap_or_default(),
+                letters.as_str()
+            );
+            return Ok(Box::pin(stream::iter(vec![
+                Ok(ProviderEvent::TextDelta(text)),
+                Ok(ProviderEvent::Finished {
+                    reason: "completed".into(),
+                }),
+            ])));
+        }
+
         let mut events = Vec::new();
         // How the response ends; `::finish` names another reason.
         let mut finish = "completed".to_owned();

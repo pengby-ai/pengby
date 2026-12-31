@@ -3373,6 +3373,8 @@ async fn creating_a_chat_with_a_chosen_id_twice_returns_the_first_chat() {
     handle.shutdown().await.unwrap();
 }
 
+#[path = "cases/backend_apis.rs"]
+mod backend_apis;
 #[path = "cases/create_race.rs"]
 mod create_race;
 

@@ -10,6 +10,7 @@ mod control_text;
 mod dictation;
 mod elicitation;
 mod engine;
+mod enhance;
 mod goal;
 mod home;
 mod input;
@@ -20,6 +21,7 @@ mod pty;
 mod shell_commands;
 pub mod tokens;
 mod tools;
+mod vcs;
 mod workflow;
 mod workspace;
 pub use approval::*;
@@ -31,6 +33,7 @@ pub use control_text::{clean_chat_title, readable_chat_title, without_escapes};
 pub use dictation::*;
 pub use elicitation::*;
 pub use engine::*;
+pub use enhance::*;
 pub use goal::*;
 pub use home::{
     SYSTEM_CONFIG_DIR_ENV, home_dir, system_config_dir, system_config_dir_from,
@@ -45,6 +48,7 @@ pub use model_names::{
 pub use pty::*;
 pub use shell_commands::*;
 pub use tools::*;
+pub use vcs::*;
 pub use workflow::*;
 pub use workspace::*;
 
@@ -2097,6 +2101,10 @@ pub enum RefusalReason {
         WorkspaceRefInfo,
         WorkspaceRefsResponse,
         WorkspaceBranchResponse,
+        VcsBranch,
+        VcsBranchesResponse,
+        VcsCheckoutRequest,
+        VcsCheckoutResponse,
         WorkspaceResolveRefRequest,
         WorkspaceResolveRefResponse,
         WorkspaceCreateRequest,
@@ -2115,6 +2123,8 @@ pub enum RefusalReason {
         BtwEvent,
         DictationPolishRequest,
         DictationPolishResponse,
+        PromptEnhanceRequest,
+        PromptEnhanceResponse,
         PtyId,
         PtyStatus,
         PtyInfo,

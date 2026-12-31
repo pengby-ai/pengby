@@ -93,6 +93,7 @@ Primary resources:
 - `POST /v1/threads/{id}/input` steers a message into the running turn, or with `delivery: "queue"` keeps it for after; revisioned `GET|POST /v1/threads/{id}/input/queue` lists and changes what is queued (`input-queue.v1`; see [Steer and Queue](INPUT-QUEUE.md#api-and-sdks) for delivery, retries, events and SDK usage)
 - `POST /v1/threads/{id}/btw` asks a side question about the chat without adding to it; `POST /v1/threads/{id}/btw/stream` streams its answer as SSE (`btw.stream.v1`); both take images in `attachments` (`btw.images.v1`; see [side questions](SIDE-QUESTIONS.md#api))
 - `POST /v1/dictation/polish` with `{text, provider?, model?}` corrects the punctuation, capitals and misheard words of dictated text and answers `{text, polished}` (`dictation.polish.v1`). It uses a light model of the provider named, or of the default one, and no chat. The answer comes within four seconds: when no model gave a usable one, `text` is what was sent and `polished` is `false`. Empty text, or more than 6,000 characters, is a `400`
+- `POST /v1/prompt/enhance` with `{draft, threadId?}` [rewrites a draft](#rewriting-a-draft) (`prompt-enhance.v1`)
 - `GET|POST /v1/threads/{id}/loop`: `{prompt, intervalSeconds}` (default 300, kept between 30 and 86,400) starts a recurring prompt in the chat, which expires after 7 days; `{stop: true}` ends it
 - `POST /v1/threads/{id}/shell` with `{command}` runs one shell command through the `bash` tool and its permission path, recorded in the chat without a model turn (`409` while a turn runs)
 - `GET /v1/threads/{id}/usage`: token and cost totals for the chat and, under `descendants`, its subagents, `latestInputTokens`, and `context` (`tokens`, `reportedTokens`, `estimatedTokens`, `window`, `compactAt`), the one context figure every client shows. The cost leaves out turns a subscription covered; their tokens count in the totals and again in `subscriptionTokens`
@@ -100,6 +101,7 @@ Primary resources:
 - `GET /v1/threads/{id}/activity` → `{"activeTurn": Turn | null, "background": N, "lastTurn": Turn | null}` (all keys always present; `404` for an unknown chat): the turn running in the chat, how many background results it is still owed, and its newest turn by creation whatever its status (null for a chat without turns). `lastTurn` is read after the other two, so a consumer holding an earlier turn can tell a chat that went quiet with that turn as its newest (it was stopped while idle) from one where a follow-up turn started and ended between two reads. Work a chat started in the background (child agents launched with `background: true` or moved there, workflow runs started without waiting) delivers its result into that chat when it ends, starting a new turn when the chat is idle; work a stop cancelled owes nothing. A chat is quiet, and its last root turn is where it stopped, only with no active turn and `background` 0. A published chat's scope may read it for every chat in its tree. A background workflow run that is paused owes nothing until it is resumed. Servers before 2026-10-17 answer `404`; fall back to `/active` there.
 - `GET /v1/threads/{id}/diff` for the last completed turn that changed files and is not undone; `POST /v1/threads/{id}/revert` and `/unrevert` for stepwise undo/redo
 - `GET /v1/vcs/diff?mode=working|branch[&context=N][&summary=true][&path=FILE]` for bounded Git review, metadata-only listings, or one literal file. Entries are `ReviewFile` (a `FileDiff` plus optional `truncation`, `omittedFiles` and `uncounted`); bounds are 1000 files, 512 KiB per patch, 8 MiB per response and 8 MiB read per untracked file — see [large-diff review](LARGE-DIFF-REVIEW.md)
+- `GET /v1/vcs/branches[?fetch=true]` and `POST /v1/vcs/checkout` for the project folder's [branches](#branches) (`vcs-branches.v1`)
 - `GET /v1/threads/{id}/diff/review[?summary=true|path=FILE]` for deferred last-turn review; see [large-diff review](LARGE-DIFF-REVIEW.md)
 - Project files, every path resolved inside the project: `GET /v1/files/list?path=…[&hidden=true]`; `GET /v1/files/content?path=…` (`content`, `encoding`, `mime`, `revision`, `size`; at most 10 MiB) and `PUT` with `{path, content, revision, encoding?}` (`utf8` or `base64`; a new file uses the empty content's SHA-256 as its revision, and a stale revision is `409`); `POST /v1/files/action` with `mkdir`, `rename` (`target`) or `delete` (`confirm`). Changes publish `files.updated`. `GET /v1/files/search?q=…[&limit=N]` (default 8, at most 50) is the `@` mention search. A query that is `~`, `.` or `..`, or starts with `/`, `~/`, `./` or `../`, browses the one folder it names instead: folders first, each ending in `/`. The server takes each entry's type from the folder listing and follows only links, four at a time. It waits 1.5 s for the folder and then half a second for its links: a folder still silent then gives `[]`, and a link still unresolved shows without its `/`. A folder or link that answers after that serves the searches of the next 10 s, and one still being looked up is not looked up again meanwhile, so an offline network volume never holds up the answer and holds one lookup per path
 - `GET /v1/files/preview`, `/v1/files/preview/current` and `POST /v1/files/preview/restore` serve the saved versions of [canvas previews](CANVAS-PREVIEW.md) (`files.preview.v1`)
@@ -517,6 +519,28 @@ the restart. A result that ended before the shutdown but was still waiting
 for its chat (the launching round had not finished) is recorded the same way
 on the next start. Foreground subagents stop with the turn that waits for
 them, which already says so.
+
+### Branches
+
+`GET /v1/vcs/branches` answers at once with what is known on this computer: `repository` (false for a folder outside Git, and then nothing else is set), `current` (none when a commit is checked out by itself), `commit`, `defaultBranch`, and `branches`, the local ones and then the remote ones, each with the newest commit first and at most 1,000 of each kind (`truncated` says there are more). An entry has its `name` (`topic`, `origin/topic`), `remote`, `current`, `commit`, `subject`, `committedAt`, `upstream` with `ahead` and `behind` for the 100 newest that follow one, and `worktree`, another folder that has the branch checked out. `dirty`, `changedFiles` and `untrackedFiles` say what is not committed; `dirty` is absent when Git did not answer in time, which does not mean clean.
+
+With `fetch=true` the server also asks the remotes for news in the background, once at a time for each repository and never with a question to anyone. `fetching` is true until they answered: ask again to see what came of it, `fetchError` included. A project that is not trusted is not fetched, as its own Git settings choose the commands that run.
+
+`POST /v1/vcs/checkout` takes `{branch, create?, base?}` and answers `{branch, commit, previous, created, warning?}`:
+
+- A local `branch` is switched to. A remote one (`origin/topic`) gets a local branch that follows it, or the one that already does.
+- `create: true` makes the branch first, from `base` (a branch, a tag or a commit) or from what is checked out, and refuses a name that is taken.
+- Work that is not committed is never overwritten. Changes that do not touch what differs between the branches come along; if one would be lost, ignored files included, the answer is `409` with the files Git named, and nothing changed. There is no way to force it.
+- It is also `409` while a chat has a turn running in the project folder, when another folder has the branch, and in the middle of a merge or rebase; `403` in a project that is not trusted, and `404` for a branch that does not exist.
+- `warning` holds what a hook of the repository said when it failed after the switch.
+
+Both are left out for a published chat.
+
+### Rewriting a draft
+
+`POST /v1/prompt/enhance` with `{draft, threadId?}` answers `{text, provider, model}`: the draft with the goal first, loose phrases made direct and mistakes mended, for a person to look over before they send it. Nothing is added to any chat. The configured `small_model` does the work; without one, or when it fails, the model of the chat `threadId` names does, or the default model. Only the draft is sent, no message of the chat. The instructions can be changed with a [prompt file](PROMPT-FILES.md) named `enhance.md`.
+
+`@` mentions, links, paths, file names, options, identifiers and everything in code marks or code blocks come back as they were, and no mention is added; a command at the start (`/review …`) stays in front without the model seeing it. A rewrite that lost one of them is asked for once more and then refused with `502`, naming it, so a client can keep the draft. An empty draft, one with more than 24,000 characters and a `!` shell command are a `400`. The request takes up to a minute and ends when its client goes away.
 
 ### Agent commands in the background
 
@@ -1235,12 +1259,14 @@ treats a missing one as an older server.
 | `mcp-resource-mentions.v1` | `resources` on `/turns`, `/input` and `/commands` (left out for a published chat) |
 | `projects.v1`, `workspaces.v1`, `workspace-cleanup.v1`, `workspace-branch.v1` | The project and worktree routes, the separate stale-registration `/cleanup`, and a worktree's `/branch` with `forceDeleteBranch` |
 | `pinned-chats.v1` | `pinned` on a chat and in `PATCH /v1/threads/{id}`, and `pinned` and `sort` on `GET /v1/threads` |
+| `prompt-enhance.v1` | `POST /v1/prompt/enhance` (left out for a published chat) |
 | `providers.refresh.v1` | `POST /v1/providers/refresh` |
 | `pty.v1` | Terminals (`/v1/ptys`); `ifNone` and `created` came later, so a `pty.v1` server may ignore the one and leave out the other |
 | `remote-chat-scope.v1` | The server confines a published chat's requests to its chat tree; the Cloud connector does not serve through a server without it |
 | `session-archive.v1` | Portable session archives |
 | `thread-create-id.v1` | A client-chosen `id` on `POST /v1/threads` |
 | `turn-work-stop.v1` | `POST /v1/threads/{id}/work/stop`; a scheduled run on a server without it fails when it has work to stop, and leaves that work running |
+| `vcs-branches.v1` | `GET /v1/vcs/branches` and `POST /v1/vcs/checkout` (left out for a published chat) |
 | `workspace-history.v1` | Git review and undo/redo; the CLI and TUI use a running folder server only when it has this and `pty.v1` |
 | `browser.v1`, `browser-drafts.v1` | The browser host routes (servers with a browser broker) |
 | `browser-extension.v1` | Pengby for Chrome: the extension host route and its settings |
