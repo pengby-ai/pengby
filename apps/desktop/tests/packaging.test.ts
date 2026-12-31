@@ -63,3 +63,14 @@ test("the package keeps Chromium's text in every language Pengby has, and no oth
   for (const { code } of languages) wanted.add(code).add(code.replace("-", "_"));
   assert.deepEqual([...kept].sort(), [...wanted].sort());
 });
+
+// Windows shows a notification under the name of the shortcut with the id the
+// app gives itself; any other id is shown as it is.
+test("Desktop gives itself the id its installer gives the Pengby shortcut", () => {
+  const { build } = JSON.parse(readFileSync(new URL("package.json", root), "utf8"));
+  const source = readFileSync(new URL("src/main/app-data.ts", root), "utf8");
+  assert.equal(source.match(/APP_ID = "([^"]+)"/)?.[1], build.appId);
+  assert.match(source, /setAppUserModelId\(APP_ID\)/);
+  assert.equal(build.productName, "Pengby");
+  assert.equal(source.match(/\bAPP_NAME = "([^"]+)"/)?.[1], "Pengby");
+});

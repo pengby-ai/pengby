@@ -7,6 +7,9 @@ import { setting } from "../environment";
  * name it had when it was made. */
 export const APP_NAME = "Pengby";
 export const FORMER_APP_NAME = "Haarness";
+/** The installed app's id (`build.appId` in package.json). It keeps the
+ * former name: updates, shortcuts and permissions go by it. */
+export const APP_ID = "dev.haarness.desktop";
 
 /** Whether Desktop has run with this data folder: Chromium writes `Local
  * State` there, and Desktop its own `desktop.json`. A folder of the same name
@@ -37,4 +40,8 @@ export function settleAppData() {
   app.setName(name);
   app.setPath("userData", chosen ? resolve(chosen) : join(appData, name));
   void app.whenReady().then(() => app.setName(APP_NAME));
+  // Windows names a notification after the shortcut that has the same id,
+  // which the installer gives Pengby's. Without one Electron makes an id up
+  // from the app's name so far and shows that ("electron.app.Haarness").
+  if (process.platform === "win32" && app.isPackaged) app.setAppUserModelId(APP_ID);
 }
