@@ -1,5 +1,5 @@
 //! Client-owned preferences and durable unsent prompts.
-use crate::{config, state::App};
+use crate::{api::ApiClient, config, state::App};
 use anyhow::{Context, Result};
 use haarness_protocol::{ManagementEntry, ManagementView};
 use serde::{Deserialize, Serialize};
@@ -76,6 +76,28 @@ impl App {
         self.unsaved.recents.retain(|m| m != &model);
         self.unsaved.recents.push(model);
         self.save_model_lists(|_| {});
+    }
+    /// Tell the server which model was picked, so that a phone or Desktop on
+    /// the same computer starts its next chat with it. The server keeps it on
+    /// its own computer, which need not be this one. One from before it kept
+    /// a model, or a published chat, is not asked; and a server that does not
+    /// answer takes nothing from the switch, which is made already.
+    pub(crate) async fn share_model(&self, client: &ApiClient) {
+        let kept = self.server_info.as_ref().is_some_and(|info| {
+            info.capabilities
+                .iter()
+                .any(|c| c == haarness_protocol::SELECTED_MODEL_CAPABILITY)
+        });
+        if !kept {
+            return;
+        }
+        let picked = haarness_protocol::ModelPreference {
+            provider: self.thread.provider.clone(),
+            model: self.thread.model.clone(),
+        };
+        if let Err(error) = client.set_model_preference(&picked).await {
+            tracing::debug!("picked model not shared: {error}");
+        }
     }
     /// Save the changes to the model lists no save could write yet (the one
     /// just made among them), and show the lists as saved: another TUI on

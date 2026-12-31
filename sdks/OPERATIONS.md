@@ -105,6 +105,8 @@
 | `search_files` | `searchFiles` | `GET /v1/files/search` |
 | `polish_dictation` | `polishDictation` | `POST /v1/dictation/polish` |
 | `enhance_prompt` | `enhancePrompt` | `POST /v1/prompt/enhance` |
+| `model_preference` | `modelPreference` | `GET /v1/preferences/model` |
+| `set_model_preference` | `setModelPreference` | `PUT /v1/preferences/model` |
 | `import_session_archive` | `importSessionArchive` | `POST /v1/session-archives/import` |
 | `active_turns` | `activeTurns` | `GET /v1/turns/active` |
 | `active_shell_commands` | `activeShellCommands` | `GET /v1/commands/active` |

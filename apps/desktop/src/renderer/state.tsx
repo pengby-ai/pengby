@@ -108,6 +108,7 @@ import {
 } from "../projects";
 import { chatFolderPath, newChatFolder } from "./chat-folder";
 import { createProjectOverview } from "./project-overview";
+import { createModelShare } from "./selected-model";
 import { carryDraft } from "./draft-carry";
 import { commandBody, messageBody } from "./send-request";
 import { BACKGROUND_COMMANDS, goneKey, laterCommand, liveCommand } from "./shell-commands";
@@ -496,7 +497,11 @@ function createApp(saved?: Preferences) {
     );
   }
   let modelSave = Promise.resolve<unknown>(undefined);
-  async function rememberModel(value: ModelKey) {
+  const modelShare = createModelShare((connection, method, args) => window.haarness.api(connection, method, args));
+  /** `connection` is where the person picked it: another project may be on
+   * screen by now, and its server is not told. */
+  async function rememberModel(value: ModelKey, connection = state.connection?.id) {
+    if (state.connection?.id === connection) void modelShare.picked(state.connection, value);
     const recent = readModelRecents([
       value,
       ...state.modelRecents.filter(
@@ -1337,6 +1342,12 @@ function createApp(saved?: Preferences) {
       sharedApprovals(connection)
     )
       void loadApprovalMode(connection, thread);
+  });
+  // A server of this computer that keeps no model yet gets the last one
+  // picked here, once its providers' lists are in.
+  createEffect(() => {
+    if (state.connection && state.connectionStatus === "Connected" && !state.catalogLoading)
+      void modelShare.offer(state.connection, state.providers, state.modelRecents);
   });
   // Per-chat Auto chosen before the server kept the mode moves to the
   // server once; this device keeps only its choice for new chats.

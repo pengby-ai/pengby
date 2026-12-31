@@ -407,6 +407,14 @@ class Api(Transport):
         """POST /v1/prompt/enhance."""
         return cast("T.PromptEnhanceResponse", self.request('POST', f'/v1/prompt/enhance', body=body, binary_body=False, binary_response=False, options=options))
 
+    def model_preference(self, *, options: RequestOptions | None = None) -> T.ModelPreferenceResponse:
+        """GET /v1/preferences/model."""
+        return cast("T.ModelPreferenceResponse", self.request('GET', f'/v1/preferences/model', binary_body=False, binary_response=False, options=options))
+
+    def set_model_preference(self, body: T.ModelPreference, *, options: RequestOptions | None = None) -> T.ModelPreferenceResponse:
+        """PUT /v1/preferences/model."""
+        return cast("T.ModelPreferenceResponse", self.request('PUT', f'/v1/preferences/model', body=body, binary_body=False, binary_response=False, options=options))
+
     def import_session_archive(self, body: T.SessionArchiveImportRequest, *, options: RequestOptions | None = None) -> T.SessionArchiveImportResult:
         """POST /v1/session-archives/import."""
         return cast("T.SessionArchiveImportResult", self.request('POST', f'/v1/session-archives/import', body=body, binary_body=False, binary_response=False, options=options))
@@ -1099,6 +1107,14 @@ class AsyncApi(AsyncTransport):
     async def enhance_prompt(self, body: T.PromptEnhanceRequest, *, options: RequestOptions | None = None) -> T.PromptEnhanceResponse:
         """POST /v1/prompt/enhance."""
         return cast("T.PromptEnhanceResponse", await self.request('POST', f'/v1/prompt/enhance', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def model_preference(self, *, options: RequestOptions | None = None) -> T.ModelPreferenceResponse:
+        """GET /v1/preferences/model."""
+        return cast("T.ModelPreferenceResponse", await self.request('GET', f'/v1/preferences/model', binary_body=False, binary_response=False, options=options))
+
+    async def set_model_preference(self, body: T.ModelPreference, *, options: RequestOptions | None = None) -> T.ModelPreferenceResponse:
+        """PUT /v1/preferences/model."""
+        return cast("T.ModelPreferenceResponse", await self.request('PUT', f'/v1/preferences/model', body=body, binary_body=False, binary_response=False, options=options))
 
     async def import_session_archive(self, body: T.SessionArchiveImportRequest, *, options: RequestOptions | None = None) -> T.SessionArchiveImportResult:
         """POST /v1/session-archives/import."""

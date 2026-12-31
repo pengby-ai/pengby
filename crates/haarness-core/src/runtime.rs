@@ -3838,6 +3838,9 @@ pub struct AgentRuntime {
     subagents: SubagentSlots,
     background_tasks: Arc<BackgroundTasks>,
     background_ledger: Arc<BackgroundLedger>,
+    /// Where the model picked here is kept, unless beside the global
+    /// configuration (see `runtime/selected_model.rs`).
+    preferences_dir: std::sync::OnceLock<PathBuf>,
     /// The agents' shell commands, foreground and background, of every chat.
     shell_commands: Arc<crate::background_commands::ShellCommands>,
     memory_context: Arc<crate::memory::MemoryContext>,
@@ -4101,6 +4104,7 @@ impl AgentRuntime {
             subagents: Arc::new(Mutex::new(HashMap::new())),
             background_tasks: Arc::new(DashMap::new()),
             background_ledger: Arc::new(BackgroundLedger::default()),
+            preferences_dir: std::sync::OnceLock::new(),
             shell_commands: Arc::default(),
             memory_context: Arc::default(),
             live_commands: Arc::new(RwLock::new(commands)),
@@ -18874,6 +18878,8 @@ impl RunnerTask {
             subagents: self.subagents.clone(),
             background_tasks: self.background_tasks.clone(),
             background_ledger: self.background_ledger.clone(),
+            // Only a server's own runtime is asked for the picked model.
+            preferences_dir: std::sync::OnceLock::new(),
             shell_commands: self.shell_commands.clone(),
             memory_context: self.memory_context.clone(),
             live_commands: self.live_commands.clone(),
@@ -23380,6 +23386,7 @@ mod follow_ups;
 mod left_out_note;
 mod present;
 mod retained;
+mod selected_model;
 mod teams;
 mod undo_files;
 

@@ -1,7 +1,8 @@
 import { app, BrowserWindow, ipcMain, screen } from "electron";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import { readAttachments } from "../attachments";
+import { readAttachments, type Attachment } from "../attachments";
+import type { VoiceEvent } from "../shared";
 import {
   QUICK_ENTRY_TEXTS,
   quickEntryBounds,
@@ -40,13 +41,22 @@ const requests = z.discriminatedUnion("action", [
       .strict()
       .refine((message) => !!message.text.trim() || !!message.attachments?.length || !!message.texts?.length),
   }),
+  z.object({ action: z.literal("attach") }),
+  z.object({
+    action: z.literal("voice"),
+    value: z.object({
+      action: z.enum(["start", "stop", "cancel"]),
+      id: z.string().uuid(),
+      locale: z.string().max(80).optional(),
+    }),
+  }),
 ]);
 
 /**
  * Quick Entry's window. It is none of the app's own windows: a panel over
  * whichever app is in front, which keeps its place there while the person
- * writes, with a page and a bridge of its own that can do no more than hand
- * over a message. It is made once and then only hidden, so it opens at once
+ * writes, with a page and a bridge of its own that can do no more than put
+ * together a message and hand it over. It is made once and then only hidden, so it opens at once
  * and an unsent message is still in it.
  */
 export function createQuickEntryWindow(options: {
@@ -60,6 +70,12 @@ export function createQuickEntryWindow(options: {
   background: () => string;
   submit: (message: QuickEntryMessage) => void;
   openMain: () => void;
+  /** Asks for files in a dialog over the window. */
+  attach: (win: BrowserWindow) => Promise<Attachment[]>;
+  voice: {
+    start: (owner: number, id: string, locale: string, emit: (event: VoiceEvent) => void) => void;
+    stop: (owner: number, id?: string, cancel?: boolean) => void;
+  };
   quitting: () => boolean;
   /** An end-to-end test on macOS: never put on the person's screen. */
   offscreen?: boolean;
@@ -77,6 +93,9 @@ export function createQuickEntryWindow(options: {
   /** The app was hidden (⌘H) when this opened; it is again when it closes. */
   let appWasHidden = false;
   let blurred: ReturnType<typeof setTimeout> | undefined;
+  /** What holds the window open while a dialog has the keyboard: the file
+   * picker, or the system asking whether Pengby may use the microphone. */
+  const holds = new Set<string>();
 
   const address = () =>
     options.devServer
@@ -129,7 +148,7 @@ export function createQuickEntryWindow(options: {
     made.on("blur", () => {
       clearTimeout(blurred);
       blurred = setTimeout(() => {
-        if (open && !made.isDestroyed() && !made.isFocused() && !made.webContents.isDevToolsFocused()) dismiss();
+        if (open && !holds.size && !made.isDestroyed() && !made.isFocused() && !made.webContents.isDevToolsFocused()) dismiss();
       }, BLUR_GRACE);
     });
     made.on("focus", () => clearTimeout(blurred));
@@ -202,9 +221,42 @@ export function createQuickEntryWindow(options: {
     if (!open) return;
     open = false;
     turn++;
-    if (win && !win.isDestroyed()) win.hide();
+    holds.clear();
+    if (win && !win.isDestroyed()) {
+      // Nobody is heard by a window that is not there.
+      options.voice.stop(win.id);
+      send({ kind: "hidden" });
+      win.hide();
+    }
     if (appWasHidden && !BrowserWindow.getFocusedWindow()) app.hide();
     appWasHidden = false;
+  }
+
+  function voice(owner: number, { action, id, locale }: { action: "start" | "stop" | "cancel"; id: string; locale?: string }) {
+    if (action !== "start") return options.voice.stop(owner, id, action === "cancel");
+    if (!open) return;
+    holds.add(id);
+    options.voice.start(owner, id, locale ?? "en-US", (data) => {
+      // The system's question is answered: the keyboard comes back here.
+      if (data.type !== "preparing" && holds.delete(id) && open && win && !win.isDestroyed() && !win.isFocused())
+        win.focus();
+      send({ kind: "voice", id, data });
+    });
+  }
+  /** The files picked; none when the window was put away meanwhile. */
+  async function attach(made: BrowserWindow) {
+    if (!open || holds.has("files")) return [];
+    const mine = turn;
+    holds.add("files");
+    try {
+      const files = await options.attach(made);
+      return mine === turn ? files : [];
+    } finally {
+      if (mine === turn) {
+        holds.delete("files");
+        if (!made.isDestroyed()) made.focus();
+      }
+    }
   }
 
   ipcMain.handle("haarness:quick-entry", (event, raw: unknown) => {
@@ -223,6 +275,8 @@ export function createQuickEntryWindow(options: {
       height = request.value;
       if (open) place();
     } else if (request.action === "dismiss") dismiss();
+    else if (request.action === "attach") return attach(win);
+    else if (request.action === "voice") voice(win.id, request.value);
     else {
       // The main window comes first, so the app behind is not shown between.
       appWasHidden = false;

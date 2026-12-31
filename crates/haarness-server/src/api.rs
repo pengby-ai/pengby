@@ -24,20 +24,20 @@ use haarness_protocol::{
     CloudWorkspaceInput, CommandExecutionResponse, CompactRequest, CreateThreadRequest,
     DictationPolishRequest, DictationPolishResponse, ElicitationReply, EventEnvelope,
     ExecuteCommandRequest, FileDiff, ForkThreadRequest, GoalActionRequest, GoalActionResponse,
-    LazyToolSettingsUpdate, McpConfigureRequest, McpServerInfo, PTY_CAPABILITY,
-    PendingElicitationInfo, PendingPermissionInfo, PendingPlanReview, PendingQuestionInfo,
-    PermissionReply, PlanReviewReply, PluginActionRequest, PluginInfo, PromptEnhanceRequest,
-    PromptEnhanceResponse, ProviderInfo, PtyCreateRequest, PtyId, PtyInfo, PtyUpdateRequest,
-    QuestionReply, QueueInputRequest, QueueInputResponse, ReviewFile, SCHEMA_VERSION,
-    SESSION_ARCHIVE_CAPABILITY, ServerInfo, SessionArchive, SessionArchiveImportRequest,
-    SessionArchiveImportResult, ShellCommandInfo, ShellCommandOutput, SkillInfo, StartTurnRequest,
-    StopTurnWorkRequest, StopTurnWorkResult, Thread, ThreadActivity, ThreadId, ToolCatalogResponse,
-    ToolSettingsUpdate, Turn, TurnId, UpdateThreadRequest, WORKSPACE_BRANCH_CAPABILITY,
-    WORKSPACE_CLEANUP_CAPABILITY, WORKSPACE_HISTORY_CAPABILITY, WorkflowId, WorkflowRun,
-    WorkflowRunStatus, WorkflowStartRequest, WorkspaceBranchResponse, WorkspaceCleanupRequest,
-    WorkspaceCreateRequest, WorkspaceInfo, WorkspaceListResponse, WorkspaceOperationResponse,
-    WorkspaceRefsResponse, WorkspaceRemoveRequest, WorkspaceResetRequest,
-    WorkspaceResolveRefRequest, WorkspaceResolveRefResponse,
+    LazyToolSettingsUpdate, McpConfigureRequest, McpServerInfo, ModelPreference,
+    ModelPreferenceResponse, PTY_CAPABILITY, PendingElicitationInfo, PendingPermissionInfo,
+    PendingPlanReview, PendingQuestionInfo, PermissionReply, PlanReviewReply, PluginActionRequest,
+    PluginInfo, PromptEnhanceRequest, PromptEnhanceResponse, ProviderInfo, PtyCreateRequest, PtyId,
+    PtyInfo, PtyUpdateRequest, QuestionReply, QueueInputRequest, QueueInputResponse, ReviewFile,
+    SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo, SessionArchive,
+    SessionArchiveImportRequest, SessionArchiveImportResult, ShellCommandInfo, ShellCommandOutput,
+    SkillInfo, StartTurnRequest, StopTurnWorkRequest, StopTurnWorkResult, Thread, ThreadActivity,
+    ThreadId, ToolCatalogResponse, ToolSettingsUpdate, Turn, TurnId, UpdateThreadRequest,
+    WORKSPACE_BRANCH_CAPABILITY, WORKSPACE_CLEANUP_CAPABILITY, WORKSPACE_HISTORY_CAPABILITY,
+    WorkflowId, WorkflowRun, WorkflowRunStatus, WorkflowStartRequest, WorkspaceBranchResponse,
+    WorkspaceCleanupRequest, WorkspaceCreateRequest, WorkspaceInfo, WorkspaceListResponse,
+    WorkspaceOperationResponse, WorkspaceRefsResponse, WorkspaceRemoveRequest,
+    WorkspaceResetRequest, WorkspaceResolveRefRequest, WorkspaceResolveRefResponse,
 };
 use haarness_pty::{PtyManager, PtySubscription};
 use haarness_workflow_catalog::{CatalogError, WorkflowCatalog};
@@ -377,6 +377,10 @@ pub async fn serve_with_access(
         .merge(crate::runner::routes())
         .route("/dictation/polish", post(polish_dictation))
         .route("/prompt/enhance", post(enhance_prompt))
+        .route(
+            "/preferences/model",
+            get(model_preference).put(set_model_preference),
+        )
         .route("/session-archives/import", post(import_session_archive))
         .route("/turns/active", get(active_turns))
         .route("/commands/active", get(active_shell_commands))
@@ -881,6 +885,7 @@ async fn send_pty_cursor(
 
 async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
     let (default_provider, default_model) = state.runtime.model_defaults();
+    let (selected_provider, selected_model) = state.runtime.selected_model().unzip();
     Json(ServerInfo {
         default_agent: state.runtime.agent_default(),
         name: haarness_protocol::brand::SERVER_NAME.into(),
@@ -933,6 +938,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             haarness_protocol::RESOURCE_MENTIONS_CAPABILITY.into(),
             haarness_protocol::MCP_ELICITATION_CAPABILITY.into(),
             haarness_protocol::PLAN_REVIEW_CAPABILITY.into(),
+            haarness_protocol::SELECTED_MODEL_CAPABILITY.into(),
             PTY_CAPABILITY.into(),
             SESSION_ARCHIVE_CAPABILITY.into(),
             haarness_protocol::BACKGROUND_COMMANDS_CAPABILITY.into(),
@@ -996,6 +1002,8 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
         project_trusted: Some(state.project_trusted),
         default_provider,
         default_model,
+        selected_provider,
+        selected_model,
         default_approval_mode: Some(state.runtime.approval_mode_default()),
         default_reasoning_effort: state.runtime.default_reasoning_effort(),
         pid: Some(std::process::id()),
@@ -1841,6 +1849,23 @@ async fn enhance_prompt(
     Json(request): Json<PromptEnhanceRequest>,
 ) -> ApiResult<Json<PromptEnhanceResponse>> {
     Ok(Json(state.runtime.enhance_prompt(request).await?))
+}
+/// The model last picked on this computer, whether a provider lists it now or
+/// not; `/info` says which one a new chat gets.
+async fn model_preference(State(state): State<ServerState>) -> Json<ModelPreferenceResponse> {
+    Json(ModelPreferenceResponse {
+        preference: state.runtime.model_preference(),
+    })
+}
+/// Keeps the model a person picked in a client, for every client of this
+/// computer.
+async fn set_model_preference(
+    State(state): State<ServerState>,
+    Json(request): Json<ModelPreference>,
+) -> ApiResult<Json<ModelPreferenceResponse>> {
+    Ok(Json(ModelPreferenceResponse {
+        preference: Some(state.runtime.set_model_preference(&request)?),
+    }))
 }
 /// A side question whose answer streams as it is written (see [`BtwEvent`]).
 /// A missing chat or a bad request fails before the stream starts; a client

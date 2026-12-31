@@ -94,6 +94,7 @@ Primary resources:
 - `POST /v1/threads/{id}/input` steers a message into the running turn, or with `delivery: "queue"` keeps it for after; revisioned `GET|POST /v1/threads/{id}/input/queue` lists and changes what is queued (`input-queue.v1`; see [Steer and Queue](INPUT-QUEUE.md#api-and-sdks) for delivery, retries, events and SDK usage)
 - `POST /v1/threads/{id}/btw` asks a side question about the chat without adding to it; `POST /v1/threads/{id}/btw/stream` streams its answer as SSE (`btw.stream.v1`); both take images in `attachments` (`btw.images.v1`; see [side questions](SIDE-QUESTIONS.md#api))
 - `POST /v1/dictation/polish` with `{text, provider?, model?}` corrects the punctuation, capitals and misheard words of dictated text and answers `{text, polished}` (`dictation.polish.v1`). It uses a light model of the provider named, or of the default one, and no chat. The answer comes within four seconds: when no model gave a usable one, `text` is what was sent and `polished` is `false`. Empty text, or more than 6,000 characters, is a `400`
+- `GET|PUT /v1/preferences/model` is the model last picked on the server's computer, in whichever client and project: `PUT` takes `{provider, model}` as `/v1/providers` lists them, and both answer `{preference}`, which is `null` until one was picked (`selected-model.v1`; see [the selected model](#the-selected-model)). An id that is empty, too long or holds control characters is a `400`
 - `POST /v1/prompt/enhance` with `{draft, threadId?}` [rewrites a draft](#rewriting-a-draft) (`prompt-enhance.v1`)
 - `GET|POST /v1/threads/{id}/loop`: `{prompt, intervalSeconds}` (default 300, kept between 30 and 86,400) starts a recurring prompt in the chat, which expires after 7 days; `{stop: true}` ends it
 - `POST /v1/threads/{id}/shell` with `{command}` runs one shell command through the `bash` tool and its permission path, recorded in the chat without a model turn (`409` while a turn runs)
@@ -1276,6 +1277,26 @@ beginning. `workflow.updated`, `workflow.log`, and `workflow.deleted` are live
 SSE event types. See [WORKFLOWS.md](WORKFLOWS.md) for source formats and the
 security boundary.
 
+## The selected model
+
+`defaultProvider` and `defaultModel` on `GET /v1/info` are what the configuration
+says and nothing else. `selectedProvider` and `selectedModel` name the model a
+client should show for a new chat, always one that a signed-in provider lists at
+that moment. The first of these that is listed is taken:
+
+1. the configured default, with a missing half completed as a new chat completes it;
+2. the model kept by `PUT /v1/preferences/model`;
+3. the terminal UI's most recent model (`tui-state.toml`), for a computer where
+   nothing was kept yet;
+4. the automatic choice, which a chat created without a model gets.
+
+Both are absent while no provider is signed in. The kept model is
+`selected-model.json` in the global configuration folder, shared by every server
+of the computer; Desktop and the terminal UI write it, through the server they
+are connected to, when a person picks a model. It does not change what
+`POST /v1/threads` does without a model, so a client sends the model it shows.
+Someone a single chat was published to can neither read nor change it.
+
 ## Capabilities
 
 `GET /v1/info` lists `capabilities`, the contract a client can rely on. A
@@ -1307,6 +1328,7 @@ treats a missing one as an older server.
 | `pty.v1` | Terminals (`/v1/ptys`); `ifNone` and `created` came later, so a `pty.v1` server may ignore the one and leave out the other |
 | `remote-chat-scope.v1` | The server confines a published chat's requests to its chat tree; the Cloud connector does not serve through a server without it |
 | `runner.v1` | [Local models](LOCAL-MODELS.md): `/v1/runner/*` (left out in a Cloud workspace and for a published chat) |
+| `selected-model.v1` | `selectedProvider` and `selectedModel` on `GET /v1/info`, and `/v1/preferences/model` (left out for a published chat) |
 | `session-archive.v1` | Portable session archives |
 | `thread-create-id.v1` | A client-chosen `id` on `POST /v1/threads` |
 | `turn-work-stop.v1` | `POST /v1/threads/{id}/work/stop`; a scheduled run on a server without it fails when it has work to stop, and leaves that work running |

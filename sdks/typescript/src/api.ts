@@ -409,6 +409,14 @@ export class Api extends Transport {
   enhancePrompt(body: T.PromptEnhanceRequest, options: RequestOptions = {}): Promise<T.PromptEnhanceResponse> {
     return this.request("POST", `/v1/prompt/enhance`, { body, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** GET /v1/preferences/model */
+  modelPreference(options: RequestOptions = {}): Promise<T.ModelPreferenceResponse> {
+    return this.request("GET", `/v1/preferences/model`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** PUT /v1/preferences/model */
+  setModelPreference(body: T.ModelPreference, options: RequestOptions = {}): Promise<T.ModelPreferenceResponse> {
+    return this.request("PUT", `/v1/preferences/model`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
   /** POST /v1/session-archives/import */
   importSessionArchive(body: T.SessionArchiveImportRequest, options: RequestOptions = {}): Promise<T.SessionArchiveImportResult> {
     return this.request("POST", `/v1/session-archives/import`, { body, binaryBody: false, binaryResponse: false, ...options });

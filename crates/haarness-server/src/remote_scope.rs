@@ -233,6 +233,8 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
                 Err(_) => false,
             }
         }
+        // The model picked on this computer (`preferences/model`) is among the
+        // rest: it is the owner's, for every new chat, and none of a guest's.
         // Deciding on a plan is among the rest. A guest reads one with the
         // chat, but approving it moves the chat to an agent that changes the
         // owner's files, so only the owner decides, and that holds for a no
@@ -294,13 +296,17 @@ pub async fn enforce(State(state): State<ServerState>, request: Request, next: N
                         || c.starts_with("followups")
                         || c.starts_with("prompt-enhance")
                         || c.starts_with("plan-reviews")
+                        || c.starts_with("selected-model")
                         || c.starts_with("teams")
                 })
             });
         }
-        // The process id serves local Chrome discovery only.
+        // The process id serves local Chrome discovery only, and what the
+        // owner picked for new chats is no part of this one.
         if let Some(info) = body.as_object_mut() {
-            info.remove("pid");
+            for field in ["pid", "selectedProvider", "selectedModel"] {
+                info.remove(field);
+            }
         }
     }
     parts.headers.remove("content-length");

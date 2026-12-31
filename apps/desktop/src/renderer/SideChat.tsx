@@ -10,6 +10,9 @@ import { ScreenshotPicker } from "./ScreenshotPicker";
 import { Shimmer } from "./Shimmer";
 import { useApp } from "./state";
 import { cancelled } from "./error-text";
+import { createDictation, dictationSource, polishWords } from "./dictation";
+import { DictationButton, DictationError } from "./DictationControls";
+import { engineId } from "./engines";
 import { createFileDrop, nothingDropped } from "./file-drop";
 import { atEmptyItem, listNewline } from "./list-continue";
 import { relabelAttachments, type Attachment } from "./media";
@@ -510,11 +513,36 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
     input.focus({ preventScroll: true });
     input.setSelectionRange(input.value.length, input.value.length);
   };
+  /** An input method is composing in the box; dictated words wait for it. */
+  let composingText = false;
+  /** Changes the box as typing does. */
+  const write = (value: string) => {
+    setText(value);
+    keep(value);
+    resize();
+  };
+  const voice = createDictation({
+    owner: () => props.id,
+    visible: () => true,
+    source: () => dictationSource(app.state.platform),
+    // With the keyboard elsewhere, it is for the chat's own message box.
+    shortcut: () => sideChatFocused(),
+    textarea: () => input,
+    read: text,
+    write,
+    polish: (words) => {
+      const chat = app.state.threads.find((item) => item.id === app.state.selected);
+      // Another engine's model is not one of the server's providers.
+      return polishWords(app.state.connection, words, chat && !engineId(chat) ? chat : undefined);
+    },
+    composing: () => composingText,
+  });
   const ready = () => !!text().trim() || !!images().length;
   const send = () => {
     if (busy()) return;
     sendAfter = adding() > 0;
     if (sendAfter || !ready()) return;
+    voice.cancel();
     const question = text().trim();
     const asking = current()?.images ? [...unwrap(current()!).images!] : [];
     setText("");
@@ -559,6 +587,7 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
       (draft) => {
         if (draft === undefined || draft === text() || saving !== undefined) return;
         setText(draft);
+        voice.edited(draft);
         queueMicrotask(resize);
       },
       { defer: true },
@@ -606,6 +635,7 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
           </Show>
         </div>
       </div>
+      <DictationError voice={voice} />
       <form
         class="side-chat-composer"
         classList={{ running: busy(), dropping: drop.dragging() }}
@@ -668,10 +698,12 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
             drop.dragging() ? t("Drop images to attach") : t(turns().length ? "Ask a follow-up" : "Ask a side question")
           }
           onInput={(event) => {
-            setText(event.currentTarget.value);
-            keep(event.currentTarget.value);
-            resize();
+            write(event.currentTarget.value);
+            voice.edited(event.currentTarget.value);
           }}
+          onCompositionStart={() => (composingText = true)}
+          onCompositionEnd={() => (composingText = false)}
+          onBlur={() => (composingText = false)}
           onKeyDown={(event) => {
             if (composing(event)) return;
             if (event.key === "Escape") {
@@ -744,6 +776,7 @@ function SideThreadView(props: { chat: string; id: string; onEscape: () => void 
             )}
           </Show>
         </Show>
+        <DictationButton voice={voice} platform={app.state.platform} class="side-chat-dictation" />
         <button
           type="submit"
           class="icon-button side-chat-send"

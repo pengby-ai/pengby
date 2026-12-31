@@ -9,11 +9,13 @@ import {
   type QuickEntryView,
 } from "../quick-entry";
 import { applyAppearance } from "./appearance";
-import { errorText, errorTextLine } from "./error-text";
+import { createDictation } from "./dictation";
+import { chooseDictation, nativeDictation } from "./dictation-source";
+import { DictationButton, DictationError } from "./DictationControls";
 import { createFileDrop, droppedPath, notAttached, nothingDropped, pathText, sortFiles } from "./file-drop";
-import { applyLanguage, t } from "./i18n";
+import { applyLanguage, errorLine, t } from "./i18n";
 import { Icon } from "./icons";
-import { fileAttachments } from "./media";
+import { fileAttachments, relabelAttachments } from "./media";
 import { matchesShortcut, shortcutLabel, shortcutText } from "./search";
 
 declare global {
@@ -25,8 +27,8 @@ declare global {
 const LIST = "quick-entry-projects";
 
 /**
- * The whole page of Quick Entry's window: a message box, the project its chat
- * starts in, and Send. The keyboard never leaves the message box for the
+ * The whole page of Quick Entry's window: a message box with its files and
+ * microphone, the project its chat starts in, and Send. The keyboard never leaves the message box for the
  * mouse: the project list is worked from there, and anything typed is always
  * part of the message. Put away, it keeps an unsent message.
  */
@@ -47,10 +49,12 @@ export function QuickEntry() {
   const [sending, setSending] = createSignal(false);
   const [attachments, setAttachments] = createSignal<Attachment[]>([]);
   const [texts, setTexts] = createSignal<{ name: string; text: string }[]>([]);
-  /** Dropped files still being read; Send waits for them. */
+  /** Files still being picked or read; Send waits for them. */
   const [reading, setReading] = createSignal(0);
-  /** Why files were not taken, until the next ones or the next words. */
+  /** Which files were not taken, until the next ones or the next words. */
   const [notice, setNotice] = createSignal("");
+  /** What went wrong, for as long. */
+  const [problem, setProblem] = createSignal("");
   let box!: HTMLFormElement;
   let input!: HTMLTextAreaElement;
 
@@ -60,6 +64,26 @@ export function QuickEntry() {
   const optionId = (index: number) => LIST + "-" + index;
   const holds = () => !!text().trim() || !!attachments().length || !!texts().length;
   const ready = () => holds() && !sending() && !reading();
+
+  let composingText = false;
+  const native = nativeDictation({
+    voice: (action, id, locale) => bridge.voice(action, id, locale),
+    listen: (receive) =>
+      bridge.onEvent((event) => {
+        if (event.kind === "voice") receive(event.id, event.data);
+      }),
+  });
+  const voice = createDictation({
+    owner: () => "quick-entry",
+    visible: () => true,
+    source: () => chooseDictation(view().platform, native),
+    textarea: () => input,
+    read: text,
+    write: setText,
+    // This page reaches no server; the words go as they were heard.
+    polish: async () => undefined,
+    composing: () => composingText,
+  });
 
   function draw(look: QuickEntryLook) {
     applyAppearance(look, systemTheme.matches);
@@ -77,6 +101,8 @@ export function QuickEntry() {
         draw(event.look);
         return;
       }
+      if (event.kind === "hidden") return voice.cancel();
+      if (event.kind === "voice") return;
       const kept = holds() ? project() : undefined;
       setView(event.view);
       draw(event.view.look);
@@ -124,18 +150,27 @@ export function QuickEntry() {
     setCursor((index) => (index + step + projects().length) % projects().length);
     reveal();
   }
-  const say = (error: unknown) => {
-    const words = errorText(error);
-    setNotice(words.known ? t(errorTextLine(words)) : errorTextLine(words));
-  };
+  const attach = (added: Attachment[]) => setAttachments((items) => checkAttachments([...items, ...added]));
+  /** Holds Send back while `work` brings files, and says why it could not. */
+  async function bring(work: () => Promise<void>) {
+    setNotice("");
+    setProblem("");
+    setReading((count) => count + 1);
+    try {
+      await work();
+    } catch (error) {
+      setProblem(errorLine(error));
+    } finally {
+      setReading((count) => count - 1);
+      input.focus();
+    }
+  }
   /** Dropped or pasted files, sorted as the chat's own message box sorts
    * them. One of this computer goes in by its whole path: the chat may yet
    * start in another folder than the one shown. */
   async function receive(files: File[], uris: string) {
-    setNotice("");
     if (!files.length) return void setNotice(nothingDropped());
-    setReading((count) => count + 1);
-    try {
+    await bring(async () => {
       const sorted = await sortFiles(files, (file) =>
         chosen()?.remote ? "" : droppedPath(file, uris, bridge.pathForFile(file)),
       );
@@ -144,16 +179,8 @@ export function QuickEntry() {
       setTexts((items) => [...items, ...sorted.texts.slice(0, room)]);
       const refused = [...sorted.refused, ...sorted.texts.slice(room).map((item) => item.name)];
       if (refused.length) setNotice(notAttached(refused));
-      if (sorted.media.length) {
-        const added = await fileAttachments(sorted.media);
-        setAttachments((items) => checkAttachments([...items, ...added]));
-      }
-    } catch (error) {
-      say(error);
-    } finally {
-      setReading((count) => count - 1);
-      input.focus();
-    }
+      if (sorted.media.length) attach(await fileAttachments(sorted.media));
+    });
   }
   /** Puts paths at the caret, where Undo takes them out again. */
   function insert(paths: string[]) {
@@ -162,11 +189,14 @@ export function QuickEntry() {
     if (document.execCommand("insertText", false, words)) return;
     input.setRangeText(words, input.selectionStart, input.selectionEnd, "end");
     setText(input.value);
+    voice.edited(input.value);
   }
   const drop = createFileDrop((files, transfer) => void receive(files, transfer.getData("text/uri-list")));
   async function send() {
     if (!ready()) return;
+    voice.cancel();
     setSending(true);
+    setProblem("");
     try {
       await bridge.submit({
         id: crypto.randomUUID(),
@@ -251,13 +281,22 @@ export function QuickEntry() {
               <QuickFile
                 name={item.name}
                 image={item.data.startsWith("data:image/") ? item.data : undefined}
-                remove={() => setAttachments((items) => items.filter((other) => other !== item))}
+                remove={() => {
+                  setAttachments((items) => items.filter((other) => other !== item));
+                  input.focus();
+                }}
               />
             )}
           </For>
           <For each={texts()}>
             {(item) => (
-              <QuickFile name={item.name} remove={() => setTexts((items) => items.filter((other) => other !== item))} />
+              <QuickFile
+                name={item.name}
+                remove={() => {
+                  setTexts((items) => items.filter((other) => other !== item));
+                  input.focus();
+                }}
+              />
             )}
           </For>
         </div>
@@ -273,14 +312,32 @@ export function QuickEntry() {
         value={text()}
         onInput={(event) => {
           setText(event.currentTarget.value);
+          voice.edited(event.currentTarget.value);
           setPicking(false);
           setNotice("");
+          setProblem("");
         }}
+        onCompositionStart={() => (composingText = true)}
+        onCompositionEnd={() => (composingText = false)}
       />
       <Show when={notice()}>
         <p class="quick-entry-notice" role="status">{notice()}</p>
       </Show>
+      <Show when={problem()}>
+        <p class="quick-entry-problem" role="alert">{problem()}</p>
+      </Show>
+      <DictationError voice={voice} />
       <footer>
+        <button
+          type="button"
+          class="quick-entry-attach"
+          aria-label={t("Attach files")}
+          title={t("Attach files")}
+          disabled={!!reading()}
+          onClick={() => void bring(async () => void attach(relabelAttachments(await bridge.attach())))}
+        >
+          <Icon name="attach" size="sm" />
+        </button>
         <button
           type="button"
           class="quick-entry-project"
@@ -308,6 +365,7 @@ export function QuickEntry() {
           {t("Open Pengby")}
           <kbd dir="ltr">{shortcutLabel("Mod+O", view().platform)}</kbd>
         </button>
+        <DictationButton voice={voice} platform={view().platform} disabled={sending()} />
         <button
           type="submit"
           class="quick-entry-send"
@@ -354,7 +412,12 @@ function QuickFile(props: { name: string; image?: string; remove: () => void }) 
         <img src={props.image} alt="" />
       </Show>
       <span class="quick-entry-name">{props.name}</span>
-      <button type="button" aria-label={t("Remove {name}", { name: props.name })} onClick={props.remove}>
+      <button
+        type="button"
+        aria-label={t("Remove {name}", { name: props.name })}
+        title={t("Remove {name}", { name: props.name })}
+        onClick={props.remove}
+      >
         <Icon name="close" size="xs" />
       </button>
     </span>

@@ -5514,6 +5514,7 @@ impl App {
             )
             .await?;
         self.remember_model();
+        self.share_model(client).await;
         self.notice = format!(
             "Model: {}/{model}",
             haarness_protocol::provider_display_id(provider)
