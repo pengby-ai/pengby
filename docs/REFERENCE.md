@@ -175,6 +175,9 @@ pengby btw SESSION_ID "Which file did it change last?"  # side question; the cha
 pengby sessions export SESSION_ID --output session.json
 pengby sessions export SESSION_ID --sanitize --output shareable-session.json
 pengby sessions import session.json
+pengby db status                      # size of this project's chat database, how many chats it holds
+pengby db check                       # look for damage; changes nothing, exits 1 when it finds any
+pengby db vacuum                      # give back the space deleted chats left; safe while Pengby runs
 pengby worktree list
 pengby worktree create review-fix --from main
 pengby worktree open review-fix

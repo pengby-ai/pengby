@@ -3,16 +3,23 @@
 mod approvals;
 pub use approvals::RepositoryApprovals;
 mod archive;
+#[cfg(test)]
+mod damaged_tests;
 mod external_sessions;
 mod input;
+mod maintenance;
 mod snapshots;
 mod workflows;
+pub use maintenance::{
+    DamagedChat, DatabaseCheck, DatabaseStatus, DatabaseVacuum, check_database, database_status,
+    vacuum_database,
+};
 pub use snapshots::{PruneReport, SqliteSnapshotFolders, SqliteSnapshotStore};
 
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
-    sync::Arc,
+    sync::{Arc, LazyLock},
 };
 
 use async_trait::async_trait;
@@ -47,6 +54,10 @@ fn recovered_turn_message(unread: bool) -> String {
 #[derive(Clone)]
 pub struct SqliteStore {
     connection: Arc<Mutex<Connection>>,
+    /// Long reads only, so a listing of many chats holds up no write and no
+    /// other read. The same connection for a database in memory, which has
+    /// no second one.
+    reader: Arc<Mutex<Connection>>,
 }
 
 /// The prompt of a turn a retried start returns: read by its chat as well as
@@ -67,7 +78,8 @@ struct SteerProgress {
 
 impl SqliteStore {
     pub fn open(path: impl AsRef<Path>) -> CoreResult<Self> {
-        if let Some(parent) = path.as_ref().parent() {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(storage)?;
         }
         let connection = Connection::open(path).map_err(storage)?;
@@ -88,11 +100,31 @@ impl SqliteStore {
         connection
             .busy_timeout(std::time::Duration::from_secs(5))
             .map_err(storage)?;
+        let reader = Connection::open(path).map_err(storage)?;
+        reader
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(storage)?;
+        reader
+            .pragma_update(None, "query_only", "ON")
+            .map_err(storage)?;
         let store = Self {
             connection: Arc::new(Mutex::new(connection)),
+            reader: Arc::new(Mutex::new(reader)),
         };
         store.migrate()?;
         Ok(store)
+    }
+
+    /// Runs a long read off the async threads. What was committed before the
+    /// call is in what it reads.
+    async fn read<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Connection) -> CoreResult<T> + Send + 'static,
+    ) -> CoreResult<T> {
+        let reader = Arc::clone(&self.reader);
+        tokio::task::spawn_blocking(move || work(&reader.lock()))
+            .await
+            .map_err(storage)?
     }
 
     pub fn in_memory() -> CoreResult<Self> {
@@ -100,8 +132,10 @@ impl SqliteStore {
         connection
             .pragma_update(None, "foreign_keys", "ON")
             .map_err(storage)?;
+        let connection = Arc::new(Mutex::new(connection));
         let store = Self {
-            connection: Arc::new(Mutex::new(connection)),
+            reader: Arc::clone(&connection),
+            connection,
         };
         store.migrate()?;
         Ok(store)
@@ -1199,7 +1233,8 @@ impl ThreadRepository for SqliteStore {
         id: ThreadId,
         sanitize: bool,
     ) -> CoreResult<SessionArchive> {
-        self.dump_session_archive(id, sanitize)
+        self.read(move |connection| archive::dump_session_archive(connection, id, sanitize))
+            .await
     }
 
     async fn import_session_archive(
@@ -1261,18 +1296,18 @@ impl ThreadRepository for SqliteStore {
     }
 
     async fn list_threads(&self, include_archived: bool) -> CoreResult<Vec<Thread>> {
-        let connection = self.connection.lock();
-        let mut statement = connection
-            .prepare(
+        self.read(move |connection| {
+            let mut threads = readable_threads(
+                connection,
                 "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json,pinned
-             FROM threads WHERE (?1 OR archived = 0) ORDER BY updated_at DESC",
-            )
-            .map_err(storage)?;
-        let rows = statement
-            .query_map([include_archived], raw_thread)
-            .map_err(storage)?;
-        rows.map(|row| row.map_err(storage).and_then(decode_thread))
-            .collect()
+                 FROM threads WHERE (?1 OR archived = 0) ORDER BY updated_at DESC",
+                [include_archived],
+            )?;
+            // A chat whose time had to be made out again takes its place.
+            threads.sort_by_key(|thread| std::cmp::Reverse(thread.updated_at));
+            Ok(threads)
+        })
+        .await
     }
 
     async fn assign_thread_directory(&self, id: ThreadId, directory: &str) -> CoreResult<Thread> {
@@ -2712,6 +2747,140 @@ fn shown_title(stored: String) -> String {
     }
 }
 
+/// Whether `error` is about what one row holds. Anything else is about the
+/// database: a listing reports it instead of leaving chats out.
+const fn unreadable_value(error: &rusqlite::Error) -> bool {
+    matches!(
+        error,
+        rusqlite::Error::FromSqlConversionFailure(..)
+            | rusqlite::Error::IntegralValueOutOfRange(..)
+            | rusqlite::Error::InvalidColumnType(..)
+            | rusqlite::Error::Utf8Error(..)
+    )
+}
+
+/// A stored chat that cannot be read back, and what about it cannot.
+struct DamagedRow {
+    /// The row's id as stored, which may be no chat id.
+    id: String,
+    reason: String,
+}
+
+/// What `column` of a row holds, in words for a person: a value that is no
+/// text by its kind.
+fn stored_text(row: &rusqlite::Row<'_>, column: usize) -> CoreResult<String> {
+    Ok(match row.get_ref(column).map_err(storage)? {
+        rusqlite::types::ValueRef::Text(text) => String::from_utf8_lossy(text).into_owned(),
+        other => format!("({})", other.data_type()),
+    })
+}
+
+/// Every chat `sql` selects (the columns [`raw_thread`] reads, `id` first),
+/// in its order: a damaged one is by itself, and does not end the listing.
+fn thread_rows(
+    connection: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+) -> CoreResult<Vec<Result<Thread, DamagedRow>>> {
+    let mut statement = connection.prepare(sql).map_err(storage)?;
+    let mut rows = statement.query(params).map_err(storage)?;
+    let mut threads = Vec::new();
+    while let Some(row) = rows.next().map_err(storage)? {
+        let read = match raw_thread(row) {
+            Ok(raw) => decode_thread(raw).map_err(|error| match error {
+                CoreError::Storage(reason) => reason,
+                error => error.to_string(),
+            }),
+            Err(error) if unreadable_value(&error) => Err(error.to_string()),
+            Err(error) => return Err(storage(error)),
+        };
+        threads.push(match read {
+            Ok(thread) => Ok(thread),
+            Err(reason) => Err(DamagedRow {
+                id: stored_text(row, 0)?,
+                reason,
+            }),
+        });
+    }
+    Ok(threads)
+}
+
+/// The chats of [`thread_rows`] that can be read; the others are left out
+/// and named in the log.
+fn readable_threads(
+    connection: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+) -> CoreResult<Vec<Thread>> {
+    Ok(thread_rows(connection, sql, params)?
+        .into_iter()
+        .filter_map(|row| match row {
+            Ok(thread) => Some(thread),
+            Err(DamagedRow { id, reason }) => {
+                if first_report(&id, &reason) {
+                    tracing::warn!(
+                        chat = %id,
+                        %reason,
+                        "left out a chat whose record is damaged; `pengby db check` lists every one"
+                    );
+                }
+                None
+            }
+        })
+        .collect())
+}
+
+/// Whether this process has not said `what` about chat `id` yet: chats are
+/// listed over and over, and one damaged record would fill the log.
+fn first_report(id: &str, what: &str) -> bool {
+    static REPORTED: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Mutex::default);
+    REPORTED.lock().insert((id.to_owned(), what.to_owned()))
+}
+
+/// A detail of chat `id` it can be shown and continued without: one that
+/// cannot be read is left out, and stays stored as it is.
+fn chat_detail<T: serde::de::DeserializeOwned>(
+    id: ThreadId,
+    what: &str,
+    stored: Option<&str>,
+) -> Option<T> {
+    match serde_json::from_str(stored?) {
+        Ok(value) => Some(value),
+        Err(error) => {
+            if first_report(&id.to_string(), what) {
+                // Where the JSON is wrong, not what it says.
+                tracing::warn!(
+                    chat = %id,
+                    detail = what,
+                    line = error.line(),
+                    column = error.column(),
+                    "a detail of this chat cannot be read; showing the chat without it"
+                );
+            }
+            None
+        }
+    }
+}
+
+/// When chat `id` was created and last changed. One time that cannot be read
+/// is taken from the other.
+fn chat_times(
+    id: ThreadId,
+    created: &str,
+    updated: &str,
+) -> CoreResult<(DateTime<Utc>, DateTime<Utc>)> {
+    let (created, updated) = (parse_time(created).ok(), parse_time(updated).ok());
+    let times = match (created, updated) {
+        (Some(created), Some(updated)) => return Ok((created, updated)),
+        (Some(time), None) | (None, Some(time)) => (time, time),
+        (None, None) => return Err(storage("neither of its times can be read")),
+    };
+    if first_report(&id.to_string(), "times") {
+        tracing::warn!(chat = %id, "one of this chat's times cannot be read; using the other");
+    }
+    Ok(times)
+}
+
 fn decode_thread(raw: RawThread) -> CoreResult<Thread> {
     let revert = match (raw.9, raw.10) {
         (Some(sequence), Some(snapshot_id)) => {
@@ -2729,37 +2898,39 @@ fn decode_thread(raw: RawThread) -> CoreResult<Thread> {
         }
         _ => None,
     };
+    let id = thread_id(&raw.0).map_err(|_| storage("its id is not a chat id"))?;
+    let (created_at, updated_at) = chat_times(id, &raw.7, &raw.8)?;
     Ok(Thread {
-        schedule: raw
-            .15
-            .as_deref()
-            .map(serde_json::from_str)
-            .transpose()
-            .map_err(storage)?,
-        id: thread_id(&raw.0)?,
+        schedule: chat_detail(id, "the schedule that started it", raw.15.as_deref()),
+        id,
         title: shown_title(raw.1),
-        parent_id: raw.2.as_deref().map(thread_id).transpose()?,
-        is_subagent: raw.13,
-        fork_origin: raw
-            .14
+        parent_id: raw
+            .2
             .as_deref()
-            .map(serde_json::from_str::<haarness_protocol::ForkOrigin>)
+            .map(thread_id)
             .transpose()
-            .map_err(storage)?
-            .map(|origin| haarness_protocol::ForkOrigin {
-                title: shown_title(origin.title),
-                ..origin
-            }),
+            .map_err(|_| storage("the chat it belongs to is not a chat id"))?,
+        is_subagent: raw.13,
+        fork_origin: chat_detail::<haarness_protocol::ForkOrigin>(
+            id,
+            "the chat it was forked from",
+            raw.14.as_deref(),
+        )
+        .map(|origin| haarness_protocol::ForkOrigin {
+            title: shown_title(origin.title),
+            ..origin
+        }),
         archived: raw.3,
         agent: raw.4,
         provider: raw.5,
         model: raw.6,
         ultracode: raw.12,
-        created_at: parse_time(&raw.7)?,
-        updated_at: parse_time(&raw.8)?,
+        created_at,
+        updated_at,
         revert,
         directory: raw.16,
-        engine: external_sessions::decode_engine(raw.18.as_deref())?,
+        engine: external_sessions::decode_engine(raw.18.as_deref())
+            .map_err(|_| storage("the engine it runs on cannot be read"))?,
         capabilities: None,
         pinned: raw.19,
     })

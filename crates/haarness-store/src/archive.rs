@@ -6,140 +6,253 @@ use haarness_protocol::{
     GoalState, GoalStatus, Item, ItemData, SESSION_ARCHIVE_FORMAT, SESSION_ARCHIVE_SCHEMA_VERSION,
     SessionArchive, SessionArchiveImportResult, SessionArchiveThread, ThreadId, Turn, TurnStatus,
 };
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use super::{SqliteStore, decode_item, decode_thread, decode_turn, raw_item, raw_thread, raw_turn};
 
-impl SqliteStore {
-    pub(super) fn dump_session_archive(
-        &self,
-        root_id: ThreadId,
-        sanitize: bool,
-    ) -> CoreResult<SessionArchive> {
-        let connection = self.connection.lock();
-        let mut statement = connection
-            .prepare(
-                "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json,pinned
-                 FROM threads ORDER BY created_at,id",
-            )
-            .map_err(super::storage)?;
-        let rows = statement
-            .query_map([], raw_thread)
-            .map_err(super::storage)?;
-        let all = rows
-            .map(|row| row.map_err(super::storage).and_then(decode_thread))
-            .collect::<CoreResult<Vec<_>>>()?;
-        let root = all
-            .iter()
-            .find(|thread| thread.id == root_id)
-            .ok_or_else(|| CoreError::NotFound(format!("thread {root_id}")))?;
-
-        let mut children = HashMap::<ThreadId, Vec<ThreadId>>::new();
-        let by_id = all
-            .iter()
-            .map(|thread| (thread.id, thread))
-            .collect::<HashMap<_, _>>();
-        for thread in &all {
-            if let Some(parent) = thread.parent_id {
-                children.entry(parent).or_default().push(thread.id);
+/// The archive of chat `root_id` and the chats under it, as one moment of the
+/// database had them. A damaged record of another chat does not matter to it;
+/// one in it is left out and named in the log.
+pub(super) fn dump_session_archive(
+    connection: &Connection,
+    root_id: ThreadId,
+    sanitize: bool,
+) -> CoreResult<SessionArchive> {
+    // Several reads, with writes going on beside them.
+    let connection = connection.unchecked_transaction().map_err(super::storage)?;
+    let rows = super::thread_rows(
+        &connection,
+        "SELECT id,title,parent_id,archived,agent,provider,model,created_at,updated_at,revert_sequence,revert_snapshot,revert_base_snapshot,ultracode,is_subagent,fork_origin_json,schedule_json,directory,revert_unrestored_json,engine_json,pinned
+         FROM threads ORDER BY created_at,id",
+        [],
+    )?;
+    let mut all = Vec::with_capacity(rows.len());
+    for row in rows {
+        match row {
+            Ok(thread) => all.push(thread),
+            Err(damaged) if damaged.id == root_id.to_string() => {
+                return Err(CoreError::Storage(format!(
+                    "chat {root_id} cannot be exported, because its record is damaged: {}",
+                    damaged.reason
+                )));
             }
+            Err(damaged) => tracing::debug!(
+                chat = %damaged.id,
+                reason = %damaged.reason,
+                "a damaged chat record was passed over during an export"
+            ),
         }
-        for values in children.values_mut() {
-            values.sort_by_key(ToString::to_string);
+    }
+    let root = all
+        .iter()
+        .find(|thread| thread.id == root_id)
+        .ok_or_else(|| CoreError::NotFound(format!("thread {root_id}")))?;
+
+    let mut children = HashMap::<ThreadId, Vec<ThreadId>>::new();
+    let by_id = all
+        .iter()
+        .map(|thread| (thread.id, thread))
+        .collect::<HashMap<_, _>>();
+    for thread in &all {
+        if let Some(parent) = thread.parent_id {
+            children.entry(parent).or_default().push(thread.id);
         }
-        let mut queue = VecDeque::from([root.id]);
-        let mut threads = Vec::new();
-        while let Some(id) = queue.pop_front() {
-            let source = *by_id.get(&id).ok_or_else(|| {
-                CoreError::Storage(format!("thread {id} disappeared during export"))
-            })?;
-            queue.extend(children.remove(&id).unwrap_or_default());
-
-            let limit = source.revert.as_ref().map(|revert| revert.sequence);
-            let mut item_statement = connection
-                .prepare(
-                    "SELECT id,thread_id,turn_id,sequence,data_json,created_at FROM items
-                     WHERE thread_id=?1 AND deleted=0 AND (?2 IS NULL OR sequence<=?2)
-                     ORDER BY sequence",
-                )
-                .map_err(super::storage)?;
-            let rows = item_statement
-                .query_map(
-                    params![
-                        id.to_string(),
-                        limit
-                            .map(i64::try_from)
-                            .transpose()
-                            .map_err(super::storage)?
-                    ],
-                    raw_item,
-                )
-                .map_err(super::storage)?;
-            let mut items = rows
-                .map(|row| row.map_err(super::storage).and_then(decode_item))
-                .collect::<CoreResult<Vec<_>>>()?;
-            items.retain(|item| !matches!(&item.data, ItemData::Snapshot { .. }));
-            for item in &mut items {
-                normalize_task_state(item);
-            }
-
-            let referenced = items
-                .iter()
-                .filter_map(|item| item.turn_id)
-                .collect::<HashSet<_>>();
-            let mut turn_statement = connection
-                .prepare(
-                    "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,engine_json,billing_kind
-                     FROM turns WHERE thread_id=?1 ORDER BY created_at,id",
-                )
-                .map_err(super::storage)?;
-            let rows = turn_statement
-                .query_map([id.to_string()], raw_turn)
-                .map_err(super::storage)?;
-            let mut turns = rows
-                .map(|row| row.map_err(super::storage).and_then(decode_turn))
-                .collect::<CoreResult<Vec<_>>>()?;
-            turns.retain(|turn| referenced.contains(&turn.id));
-            for turn in &mut turns {
-                normalize_turn(turn);
-            }
-
-            let (goal, loop_config) = archive_extras(&connection, id)?;
-            let mut thread = source.clone();
-            if id == root_id {
-                thread.parent_id = None;
-                thread.is_subagent = false;
-            }
-            thread.revert = None;
-            // A chat's own folder is a place on this computer; an imported
-            // chat works in the project folder of the server it comes into.
-            thread.directory = None;
-            threads.push(SessionArchiveThread {
-                thread,
-                turns,
-                items,
-                goal,
-                loop_config,
-            });
-        }
-
-        let archive = SessionArchive {
-            format: SESSION_ARCHIVE_FORMAT.into(),
-            schema_version: SESSION_ARCHIVE_SCHEMA_VERSION,
-            source_version: env!("CARGO_PKG_VERSION").into(),
-            exported_at: Utc::now(),
-            root_thread_id: root_id,
-            sanitized: false,
-            threads,
-        };
-        archive.validate().map_err(CoreError::Storage)?;
-        Ok(if sanitize {
-            archive.sanitize()
-        } else {
-            archive
-        })
+    }
+    for values in children.values_mut() {
+        values.sort_by_key(ToString::to_string);
     }
 
+    let mut queue = VecDeque::from([root.id]);
+    let mut threads = Vec::new();
+    while let Some(id) = queue.pop_front() {
+        let source = *by_id
+            .get(&id)
+            .ok_or_else(|| CoreError::Storage(format!("thread {id} disappeared during export")))?;
+        queue.extend(children.remove(&id).unwrap_or_default());
+
+        let limit = source.revert.as_ref().map(|revert| revert.sequence);
+        let mut items = readable_rows(
+            &connection,
+            id,
+            "message",
+            "SELECT id,thread_id,turn_id,sequence,data_json,created_at FROM items
+             WHERE thread_id=?1 AND deleted=0 AND (?2 IS NULL OR sequence<=?2)
+             ORDER BY sequence",
+            params![
+                id.to_string(),
+                limit
+                    .map(i64::try_from)
+                    .transpose()
+                    .map_err(super::storage)?
+            ],
+            |row| raw_item(row).map(decode_item),
+        )?;
+        items.retain(|item| !matches!(&item.data, ItemData::Snapshot { .. }));
+        for item in &mut items {
+            normalize_task_state(item);
+            name_attached_files_only(item);
+        }
+
+        let referenced = items
+            .iter()
+            .filter_map(|item| item.turn_id)
+            .collect::<HashSet<_>>();
+        let mut turns = readable_rows(
+            &connection,
+            id,
+            "turn",
+            "SELECT id,thread_id,request_id,status,agent,provider,model,error,created_at,updated_at,ultracode,engine_json,billing_kind
+             FROM turns WHERE thread_id=?1 ORDER BY created_at,id",
+            params![id.to_string()],
+            |row| raw_turn(row).map(decode_turn),
+        )?;
+        turns.retain(|turn| referenced.contains(&turn.id));
+        for turn in &mut turns {
+            normalize_turn(turn);
+        }
+
+        let (goal, loop_config) = archive_extras(&connection, id)?;
+        let mut thread = source.clone();
+        if id == root_id {
+            thread.parent_id = None;
+            thread.is_subagent = false;
+        }
+        thread.revert = None;
+        // A chat's own folder is a place on this computer; an imported
+        // chat works in the project folder of the server it comes into.
+        thread.directory = None;
+        // Where a chat stands in this person's list is not part of it.
+        thread.pinned = false;
+        threads.push(SessionArchiveThread {
+            thread,
+            turns,
+            items,
+            goal,
+            loop_config,
+        });
+    }
+    drop_dangling(&mut threads);
+
+    let archive = SessionArchive {
+        format: SESSION_ARCHIVE_FORMAT.into(),
+        schema_version: SESSION_ARCHIVE_SCHEMA_VERSION,
+        source_version: env!("CARGO_PKG_VERSION").into(),
+        exported_at: Utc::now(),
+        root_thread_id: root_id,
+        sanitized: false,
+        threads,
+    };
+    archive.validate().map_err(CoreError::Storage)?;
+    Ok(if sanitize {
+        archive.sanitize()
+    } else {
+        archive
+    })
+}
+
+/// The rows of chat `id` that `read` can read. A damaged one is left out, and
+/// how many were is said once for the export.
+fn readable_rows<T>(
+    connection: &Connection,
+    id: ThreadId,
+    kind: &str,
+    sql: &str,
+    params: impl rusqlite::Params,
+    read: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<CoreResult<T>>,
+) -> CoreResult<Vec<T>> {
+    let mut statement = connection.prepare(sql).map_err(super::storage)?;
+    let mut rows = statement.query(params).map_err(super::storage)?;
+    let (mut kept, mut damaged) = (Vec::new(), 0_usize);
+    while let Some(row) = rows.next().map_err(super::storage)? {
+        match read(row) {
+            Ok(Ok(value)) => kept.push(value),
+            Ok(Err(_)) => damaged += 1,
+            Err(error) if super::unreadable_value(&error) => damaged += 1,
+            Err(error) => return Err(super::storage(error)),
+        }
+    }
+    if damaged > 0 {
+        tracing::warn!(
+            chat = %id,
+            kind,
+            damaged,
+            "left damaged records out of an exported chat"
+        );
+    }
+    Ok(kept)
+}
+
+/// Attached files by their names alone: where they lie is a place on this
+/// computer, and often says who its person is.
+fn name_attached_files_only(item: &mut Item) {
+    match &mut item.data {
+        ItemData::UserMessage { attachments, .. } => {
+            for attachment in attachments {
+                if let Some(name) = haarness_core::attachments::exported_name(attachment) {
+                    *attachment = name;
+                }
+            }
+        }
+        // The files a tool showed the model, such as a screenshot.
+        ItemData::ToolResult { metadata, .. } => {
+            for attachment in metadata
+                .get_mut("attachments")
+                .and_then(serde_json::Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(name) = attachment
+                    .as_str()
+                    .and_then(haarness_core::attachments::exported_name)
+                {
+                    *attachment = name.into();
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Removes what points at a record an export left out: an archive whose
+/// references do not all resolve is refused where it is imported.
+fn drop_dangling(threads: &mut [SessionArchiveThread]) {
+    let chats = threads
+        .iter()
+        .map(|entry| entry.thread.id)
+        .collect::<HashSet<_>>();
+    let turns = threads
+        .iter()
+        .flat_map(|entry| entry.turns.iter().map(|turn| (turn.id, entry.thread.id)))
+        .collect::<HashMap<_, _>>();
+    let items = threads
+        .iter()
+        .flat_map(|entry| entry.items.iter().map(|item| item.id))
+        .collect::<HashSet<_>>();
+    for entry in threads {
+        entry.items.retain(|item| match &item.data {
+            ItemData::QueueConsumed { item_id } => items.contains(item_id),
+            ItemData::TaskLink {
+                child_thread_id, ..
+            } => chats.contains(child_thread_id),
+            ItemData::TaskState {
+                child_thread_id,
+                child_turn_id,
+                ..
+            } => turns.get(child_turn_id) == Some(child_thread_id),
+            _ => true,
+        });
+        for item in &mut entry.items {
+            if item
+                .turn_id
+                .is_some_and(|turn| turns.get(&turn) != Some(&entry.thread.id))
+            {
+                item.turn_id = None;
+            }
+        }
+    }
+}
+
+impl SqliteStore {
     pub(super) fn restore_session_archive(
         &self,
         mut archive: SessionArchive,
@@ -469,14 +582,11 @@ fn archive_extras(
     let Some((legacy, goal, loop_config)) = row else {
         return Ok((None, None));
     };
-    let goal = if let Some(goal) = goal {
-        Some(serde_json::from_str(&goal).map_err(super::storage)?)
-    } else {
-        legacy.map(haarness_core::legacy_goal_state)
-    };
-    let loop_config = loop_config
-        .map(|value| serde_json::from_str(&value).map_err(super::storage))
-        .transpose()?;
+    // Either may be damaged by itself; the conversation is what an export is
+    // for, and the goal's words are kept beside its state.
+    let goal = super::chat_detail(id, "its goal", goal.as_deref())
+        .or_else(|| legacy.map(haarness_core::legacy_goal_state));
+    let loop_config = super::chat_detail(id, "its loop", loop_config.as_deref());
     Ok((goal, loop_config))
 }
 
@@ -535,6 +645,55 @@ mod tests {
             command: None,
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    async fn a_full_export_names_attached_files_without_their_folders_or_the_pin() {
+        let store = SqliteStore::in_memory().unwrap();
+        let chat = store
+            .create_thread(CreateThreadRequest::default())
+            .await
+            .unwrap();
+        store
+            .update_thread(
+                chat.id,
+                haarness_protocol::UpdateThreadRequest {
+                    pinned: Some(true),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let (turn, _, _) = store
+            .start_turn(chat.id, turn_request("look at this"))
+            .await
+            .unwrap();
+        store
+            .append_item(
+                chat.id,
+                Some(turn.id),
+                ItemData::ToolResult {
+                    call_id: "shot".into(),
+                    name: "read".into(),
+                    output: "an image".into(),
+                    is_error: false,
+                    metadata: serde_json::json!({"attachments": ["/Users/me/shots/login.png"]}),
+                },
+            )
+            .await
+            .unwrap();
+        let archive = store.export_session_archive(chat.id, false).await.unwrap();
+        let written = serde_json::to_string(&archive).unwrap();
+        assert!(written.contains("\"secret.png\""), "{written}");
+        assert!(written.contains("\"login.png\""), "{written}");
+        for folder in ["/private", "/Users/me"] {
+            assert!(!written.contains(folder), "{folder}: {written}");
+        }
+        assert!(!archive.threads[0].thread.pinned);
+        // The chat itself keeps both.
+        assert!(store.get_thread(chat.id).await.unwrap().pinned);
+        let kept = serde_json::to_string(&store.list_items(chat.id, None).await.unwrap()).unwrap();
+        assert!(kept.contains("/private/secret.png") && kept.contains("/Users/me/shots"));
     }
 
     #[tokio::test]

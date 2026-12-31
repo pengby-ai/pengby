@@ -6,6 +6,7 @@ mod browser_settings;
 mod capability_state;
 mod computer_cli;
 mod config_specs;
+mod db;
 mod desktop;
 mod desktop_hooks;
 mod engine_settings;
@@ -452,6 +453,7 @@ fn workspace_need(command: Option<&Command>) -> WorkspaceNeed {
         ) => WorkspaceNeed::Register,
         Some(
             Command::Sessions { .. }
+            | Command::Db { .. }
             | Command::Btw { .. }
             | Command::Workspace { .. }
             | Command::Workflow {
@@ -543,6 +545,11 @@ enum Command {
     Stats(insights::StatsArgs),
     /// Generate a private HTML report with cross-project findings.
     Insights(insights::InsightsArgs),
+    /// Look after this project's chat database: status, check, vacuum.
+    Db {
+        #[command(subcommand)]
+        command: db::DbCommand,
+    },
     /// Usage statistics shared with Pengby Cloud: status, on, off, preview, send.
     Telemetry(usage_stats::TelemetryArgs),
     /// Serve the Agent Client Protocol over stdin/stdout for editor integrations.
@@ -2222,6 +2229,9 @@ async fn cli_main() -> Result<()> {
         Some(Command::Sessions { command }) => {
             session_command(&paths, &workspace, project_config, command).await
         }
+        Some(Command::Db { command }) => {
+            db::run(&paths.database, paths.workspace_id.is_some(), &command)
+        }
         Some(Command::Btw { id, question, json }) => {
             btw_command(
                 &paths,
@@ -2364,6 +2374,7 @@ impl Command {
             Self::Profile(_) => "profile",
             Self::Extension(_) => "extension",
             Self::Stats(_) => "stats",
+            Self::Db { .. } => "db",
             Self::Insights(_) => "insights",
             Self::Telemetry(_) => "telemetry",
             Self::Acp(_) => "acp",

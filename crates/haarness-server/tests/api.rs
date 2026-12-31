@@ -9814,7 +9814,10 @@ async fn a_published_chats_stream_joins_its_deltas_across_other_chats_events() {
     let turn = haarness_protocol::TurnId::new();
     let events = runtime.events();
     let before = events.cursor();
+    // Whose the other chat is gets looked up at its first event, and what
+    // waits may go out meanwhile. From then on it is known.
     for (thread, word) in [
+        (other, "not yours either"),
         (shared, "Hel"),
         (other, "not yours"),
         (shared, "lo"),
