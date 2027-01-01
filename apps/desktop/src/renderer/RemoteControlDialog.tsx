@@ -14,11 +14,11 @@ import { sessionKey } from "../projects";
 import {
   isLive,
   parseShare,
-  qrPath,
   type RemoteAction,
   type RemoteShare,
 } from "./remote-control";
 import type { ApprovalChoice } from "./remote-access";
+import { QrCode } from "./QrCode";
 import { SharingPaused } from "./SharingPaused";
 import "./remote-control.css";
 
@@ -228,16 +228,7 @@ export function RemoteControlDialog(props: {
             <>
               <div class="remote-live">
                 <Show when={size() > 0 && current().url}>
-                  <svg
-                    class="remote-qr"
-                    viewBox={`-2 -2 ${size() + 4} ${size() + 4}`}
-                    shape-rendering="crispEdges"
-                    role="img"
-                    aria-label={t("QR code for this chat's link")}
-                  >
-                    <rect x="-2" y="-2" width={size() + 4} height={size() + 4} fill="#fff" />
-                    <path d={qrPath(current().qr)} fill="#000" />
-                  </svg>
+                  <QrCode class="remote-qr" rows={current().qr} quiet={2} label={t("QR code for this chat's link")} />
                 </Show>
                 <div class="remote-details">
                   <p
