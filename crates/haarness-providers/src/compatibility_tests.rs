@@ -302,11 +302,8 @@ async fn claude_signed_and_redacted_thinking_round_trip_and_legacy_sampling() {
         assert_eq!(body.get("temperature").is_some(), sampling, "{model}");
         assert_eq!(body.get("top_k").is_some(), sampling, "{model}");
         let blocks = &body["messages"][1]["content"];
-        assert_eq!(body["messages"][2]["content"][0]["input"], json!({}));
-        assert_eq!(
-            body["messages"][3]["content"][0]["input"],
-            json!({"path":"other.txt"})
-        );
+        assert_eq!(blocks[3]["input"], json!({}));
+        assert_eq!(blocks[4]["input"], json!({"path":"other.txt"}));
         assert_eq!(
             blocks[0],
             json!({"type":"thinking","thinking":"Read the fixture.","signature":"opaque-signature"})

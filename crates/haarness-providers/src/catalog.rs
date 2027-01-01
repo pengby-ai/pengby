@@ -520,7 +520,7 @@ pub fn lookup(provider: &str, model_id: &str) -> Option<&'static CatalogEntry> {
 /// `claude-opus-5-7`, `o1` → `o10`) and borrows neither its price nor its
 /// limits; it is unknown until listed. A zero minor (`claude-opus-4-0`) is the
 /// same release. Family entries without a number (`gemini`) still cover all.
-fn continues_release(prefix: &str, rest: &str) -> bool {
+pub(crate) fn continues_release(prefix: &str, rest: &str) -> bool {
     if rest.is_empty() || is_snapshot(rest) || !prefix.ends_with(|c: char| c.is_ascii_digit()) {
         return true;
     }

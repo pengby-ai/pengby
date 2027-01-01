@@ -352,6 +352,16 @@ impl ModelProvider for AnthropicProvider {
             .get(&request.model)
             .copied()
             .unwrap_or_else(|| adaptive_thinking(&request.model));
+        // How this model is asked not to think, when the request says so and
+        // the model can. One that always thinks gets its lowest effort.
+        let off = request
+            .reasoning_effort
+            .as_deref()
+            .filter(|effort| adaptive && *effort == "none")
+            .and_then(|_| thinking_off(&request.model));
+        // A request without thinking cannot ask for bound blocks to be
+        // dropped, so it leaves them out itself.
+        let replays_thinking = off.is_none() || !binds_thinking(&request.model);
         let structured_output = request.output_schema;
         // A schema the native format cannot say is asked for as a tool call.
         let json_schema = structured_output
@@ -368,16 +378,19 @@ impl ModelProvider for AnthropicProvider {
             }
         }
         let mut tools: Vec<_> = requested_tools.into_iter().map(|tool| json!({"name":tool.name,"description":tool.description,"input_schema":tool.input_schema})).collect();
-        // Prompt caching: mark the stable prefix (tools + system) and the last
-        // two non-assistant messages so multi-round loops reuse the cache. A
-        // request nothing reads back (a compaction summary) writes no entry.
-        let cached = !request.parameters.uncached;
-        if cached && let Some(last) = tools.last_mut() {
-            last["cache_control"] = json!({"type":"ephemeral"});
+        // Prompt caching: mark the stable prefix (tools + system) and the ends
+        // of the last two user turns so multi-round loops reuse the cache:
+        // Claude takes four marks. A request nothing reads back (a compaction
+        // summary) writes no entry.
+        let marks = CacheMarks::of(&request.model, &request.parameters);
+        if let Some(marks) = &marks
+            && let Some(last) = tools.last_mut()
+        {
+            last["cache_control"] = marks.tools.clone();
         }
         let mut system = json!([{"type":"text","text":request.system}]);
-        if cached {
-            system[0]["cache_control"] = json!({"type":"ephemeral"});
+        if let Some(marks) = &marks {
+            system[0]["cache_control"] = marks.conversation.clone();
         }
         let catalog = self.live_models.get(&self.models);
         let selected = catalog.iter().find(|info| info.id == request.model);
@@ -440,6 +453,7 @@ impl ModelProvider for AnthropicProvider {
                     provider_metadata,
                 } => {
                     let mut blocks = provider_metadata.get("anthropic_thinking")
+                        .filter(|_| replays_thinking)
                         .and_then(Value::as_array).cloned().unwrap_or_default();
                     let thinking_first = !blocks.is_empty()
                         && provider_metadata[THINKING_AFTER_WORDS].as_bool() != Some(true);
@@ -471,32 +485,25 @@ impl ModelProvider for AnthropicProvider {
                 })),
             })
             .collect::<CoreResult<_>>()?;
-        let mut messages = thinking_in_place(built);
-        let mut marked = 0;
-        for message in messages.iter_mut().rev().filter(|_| cached) {
-            if marked == 2 {
-                break;
-            }
-            if message["role"] == "user" {
-                if let Some(block) = message["content"]
-                    .as_array_mut()
-                    .and_then(|blocks| blocks.last_mut())
-                {
-                    block["cache_control"] = json!({"type":"ephemeral"});
-                    marked += 1;
-                }
+        let mut messages = turns(built);
+        if let Some(marks) = &marks {
+            // The newest turn's end writes the entry the next round reads; the
+            // one before it is where this round finds the last one's.
+            for block in messages
+                .iter_mut()
+                .rev()
+                .filter(|message| message["role"] == "user")
+                .filter_map(|message| message["content"].as_array_mut()?.last_mut())
+                .take(2)
+            {
+                block["cache_control"] = marks.conversation.clone();
             }
         }
-        let max_output = catalog
-            .iter()
-            .find(|info| request.model.starts_with(&info.id) || info.id == request.model)
-            .and_then(|info| info.max_output_tokens)
-            .or_else(|| {
-                crate::catalog::lookup("anthropic", &request.model)
-                    .map(|entry| entry.max_output_tokens)
-            })
-            .unwrap_or(8192);
-        let mut body = json!({"model":request.model,"system":system,"messages":messages,"tools":tools,"max_tokens":8192,"stream":true});
+        let max_output = output_ceiling(&catalog, &request.model);
+        // Every response is streamed, so the whole ceiling is asked for:
+        // thinking counts towards it, and a lower number would end a turn in
+        // the middle of its work.
+        let mut body = json!({"model":request.model,"system":system,"messages":messages,"tools":tools,"max_tokens":max_output.unwrap_or(UNKNOWN_MODEL_OUTPUT),"stream":true});
         if let Some(schema) = json_schema {
             body["output_config"]["format"] = json!({"type":"json_schema", "schema":schema});
         } else if structured_output.is_some() && !adaptive {
@@ -504,12 +511,13 @@ impl ModelProvider for AnthropicProvider {
             // have forced; the runtime asks again for an answer they skip.
             body["tool_choice"] = json!({"type":"any"});
         }
-        if adaptive {
+        if let Some(off) = off {
+            body["thinking"] = json!({"type":off});
+        } else if adaptive {
             body["thinking"] = json!({"type":"adaptive", "display":"summarized"});
             if let Some(effort) = request.reasoning_effort.as_deref() {
                 body["output_config"]["effort"] = json!(match effort {
                     "none" | "minimal" => "low",
-                    "max" => "max",
                     value => value,
                 });
             }
@@ -528,18 +536,25 @@ impl ModelProvider for AnthropicProvider {
                     let budget: u64 = match effort {
                         "low" => 4096,
                         "high" => 24_576,
+                        "xhigh" | "max" => 32_768,
                         _ => 12_288,
                     };
+                    // Anthropic requires max_tokens to exceed the thinking
+                    // budget, and the answer needs room after it: on a model
+                    // with a small ceiling the budget gives way.
+                    let budget = max_output.map_or(budget, |ceiling| {
+                        budget.min(ceiling.saturating_sub(ANSWER_ROOM).max(1024))
+                    });
                     body["thinking"] = json!({"type":"enabled","budget_tokens":budget});
-                    // Anthropic requires max_tokens to exceed the thinking budget;
-                    // stay within the model's output ceiling where it allows.
-                    body["max_tokens"] = json!((budget + 8192).min(max_output).max(budget + 1024));
+                    if max_output.is_none() {
+                        body["max_tokens"] = json!(UNKNOWN_MODEL_OUTPUT.max(budget + ANSWER_ROOM));
+                    }
                 }
             }
         }
         let parameters = &request.parameters;
         // The models whose thinking blocks are bound to the prompt before them.
-        let bound_thinking = adaptive && binds_thinking(&request.model);
+        let bound_thinking = adaptive && off.is_none() && binds_thinking(&request.model);
         if bound_thinking {
             // Like OpenCode, allow prompt/tool refresh and compaction to retire
             // invalidated reasoning instead of breaking the conversation.
@@ -572,22 +587,10 @@ impl ModelProvider for AnthropicProvider {
         let mut headers = self.headers.map();
         crate::apply_request_headers(&mut headers, &parameters.headers);
         if bound_thinking {
-            let beta = THINKING_BINDING_BETA;
-            let existing = headers
-                .get("anthropic-beta")
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or_default();
-            if !existing.split(',').any(|value| value.trim() == beta) {
-                let value = if existing.is_empty() {
-                    beta.to_owned()
-                } else {
-                    format!("{existing},{beta}")
-                };
-                headers.insert(
-                    HeaderName::from_static("anthropic-beta"),
-                    HeaderValue::from_str(&value).map_err(provider_error)?,
-                );
-            }
+            add_beta(&mut headers, THINKING_BINDING_BETA)?;
+        }
+        if marks.is_some_and(|marks| marks.long) {
+            add_beta(&mut headers, LONG_CACHE_BETA)?;
         }
         if !headers.contains_key("anthropic-version") {
             headers.insert(
@@ -633,7 +636,7 @@ impl ModelProvider for AnthropicProvider {
             // Whether Claude wrote words since its last call, and whether the
             // thinking going with the next call came after such words. Saved
             // with the call, so its thinking goes back to Claude in its place
-            // (see [`thinking_in_place`]).
+            // (see [`turns`]).
             let mut words_since_call = false;
             let mut thinking_after_words = false;
             // input/cache counters arrive on message_start; output arrives on
@@ -861,25 +864,43 @@ pub(crate) fn adaptive_thinking(id: &str) -> bool {
 /// same response, which is where that thinking then goes back.
 const THINKING_AFTER_WORDS: &str = "anthropic_thinking_after_words";
 
-/// Messages as Claude wrote them. The words Claude writes before a call are
-/// kept as their own message, ahead of the call that carries the turn's
-/// thinking; Anthropic joins the two into one turn, which would put the
-/// thinking after words it was written before. Claude 5.5 binds a thinking
-/// block to everything before it, so such a block was retired on every
-/// request (and Claude lost its reasoning, and the cache from there on).
-/// A call marked `true` gets the words before it placed after its thinking.
-fn thinking_in_place(built: Vec<(Value, bool)>) -> Vec<Value> {
+/// The conversation as Claude reads it: one message per turn, the calls of a
+/// round together and their results together. Anthropic joins neighbours of
+/// one role anyway; joined here, the marks of [`CacheMarks`] land on two
+/// different turns rather than on two results of the same one.
+///
+/// The words Claude writes before a call are kept as their own message, ahead
+/// of the call that carries the turn's thinking; joined as they come, that
+/// would put the thinking after words it was written before. Claude 5.5 binds
+/// a thinking block to everything before it, so such a block was retired on
+/// every request (and Claude lost its reasoning, and the cache from there
+/// on). A call marked `true` gets the words before it placed after its
+/// thinking.
+fn turns(built: Vec<(Value, bool)>) -> Vec<Value> {
     let mut messages: Vec<Value> = Vec::with_capacity(built.len());
+    // Where the last message's newest part starts, when that part is words.
+    let mut words_at = None;
     for (mut message, thinking_first) in built {
-        if thinking_first
-            && let Some(previous) = messages.last_mut().filter(|previous| {
-                previous["role"] == "assistant"
-                    && previous["content"]
-                        .as_array()
-                        .is_some_and(|blocks| blocks.iter().all(|block| block["type"] == "text"))
-            })
-            && let Some(blocks) = message["content"].as_array_mut()
-        {
+        let Some(mut blocks) = message["content"]
+            .as_array_mut()
+            .map(std::mem::take)
+            .filter(|blocks| !blocks.is_empty())
+        else {
+            continue;
+        };
+        let only_words = blocks.iter().all(|block| block["type"] == "text");
+        let Some(turn) = messages
+            .last_mut()
+            .filter(|last| last["role"] == message["role"])
+            .and_then(|last| last["content"].as_array_mut())
+        else {
+            words_at = only_words.then_some(0);
+            message["content"] = Value::Array(blocks);
+            messages.push(message);
+            continue;
+        };
+        let end = turn.len();
+        if let Some(at) = words_at.filter(|_| thinking_first) {
             let thinking = blocks
                 .iter()
                 .take_while(|block| {
@@ -889,14 +910,139 @@ fn thinking_in_place(built: Vec<(Value, bool)>) -> Vec<Value> {
                     )
                 })
                 .count();
-            let words = previous["content"].as_array().cloned().unwrap_or_default();
-            blocks.splice(thinking..thinking, words);
-            *previous = message;
-            continue;
+            let rest = blocks.split_off(thinking);
+            turn.splice(at..at, blocks);
+            turn.extend(rest);
+        } else {
+            turn.extend(blocks);
         }
-        messages.push(message);
+        words_at = only_words.then_some(end);
     }
     messages
+}
+
+/// The `cache_control` marks of one request: the tools' and the ones the
+/// system prompt and the conversation take.
+struct CacheMarks {
+    tools: Value,
+    conversation: Value,
+    /// Whether any entry is kept for an hour.
+    long: bool,
+}
+
+impl CacheMarks {
+    /// `None` for a request nothing reads back.
+    fn of(model: &str, parameters: &haarness_core::RequestParameters) -> Option<Self> {
+        if parameters.uncached {
+            return None;
+        }
+        let long = keeps_an_hour(model, parameters);
+        let mark = |long: bool| {
+            if long {
+                json!({"type":"ephemeral","ttl":"1h"})
+            } else {
+                json!({"type":"ephemeral"})
+            }
+        };
+        // Claude takes longer times before shorter ones only, and the tools
+        // come first: they alone may outlive the rest.
+        Some(Self {
+            tools: mark(long),
+            conversation: mark(long && !parameters.delegated),
+            long,
+        })
+    }
+}
+
+/// Whether an hour of caching is configured and `model` offers it: Claude does
+/// from 4.5 on.
+pub(crate) fn keeps_an_hour(model: &str, parameters: &haarness_core::RequestParameters) -> bool {
+    parameters.cache_ttl == haarness_core::PromptCacheTtl::OneHour
+        && claude_release(model).is_some_and(|release| release.version >= (4, 5))
+}
+
+/// The beta an hour of caching was introduced under. Anthropic's API no
+/// longer asks for it; services that speak its protocol may.
+const LONG_CACHE_BETA: &str = "extended-cache-ttl-2025-04-11";
+
+/// Adds `beta` to the request's `anthropic-beta` header, once.
+fn add_beta(headers: &mut reqwest::header::HeaderMap, beta: &str) -> CoreResult<()> {
+    let existing = headers
+        .get("anthropic-beta")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    if existing.split(',').any(|value| value.trim() == beta) {
+        return Ok(());
+    }
+    let value = if existing.is_empty() {
+        beta.to_owned()
+    } else {
+        format!("{existing},{beta}")
+    };
+    headers.insert(
+        HeaderName::from_static("anthropic-beta"),
+        HeaderValue::from_str(&value).map_err(provider_error)?,
+    );
+    Ok(())
+}
+
+/// What a model nothing is known of is asked to write at most, unless a
+/// thinking budget leaves its answer too little of it. Many services behind
+/// the Messages protocol refuse more.
+const UNKNOWN_MODEL_OUTPUT: u64 = 8192;
+
+/// What a thinking budget leaves of a model's output ceiling for its answer.
+const ANSWER_ROOM: u64 = 4096;
+
+/// The most `model` writes in one response, thinking included: as the live
+/// catalog says of the model itself, else of the listed model it is a
+/// snapshot of, else as the embedded table says. A Claude release newer than
+/// both writes at least what every one since 4.5 does. `None` for a model
+/// nothing is known of.
+pub(crate) fn output_ceiling(catalog: &[ModelInfo], model: &str) -> Option<u64> {
+    let stated = |info: &ModelInfo| info.max_output_tokens.filter(|limit| *limit > 0);
+    catalog
+        .iter()
+        .find(|info| info.id == model)
+        .and_then(stated)
+        .or_else(|| {
+            catalog
+                .iter()
+                .filter(|info| {
+                    model
+                        .strip_prefix(info.id.as_str())
+                        .is_some_and(|rest| crate::catalog::continues_release(&info.id, rest))
+                })
+                .filter_map(|info| Some((info.id.len(), stated(info)?)))
+                .max_by_key(|(length, _)| *length)
+                .map(|(_, limit)| limit)
+        })
+        .or_else(|| crate::catalog::lookup("anthropic", model).map(|entry| entry.max_output_tokens))
+        .or_else(|| newer_release_output(model))
+}
+
+/// The output ceiling every Claude release since 4.5 has at least.
+pub(crate) fn newer_release_output(id: &str) -> Option<u64> {
+    claude_release(id)
+        .filter(|release| release.version >= (4, 5))
+        .map(|_| 64_000)
+}
+
+/// The `thinking` type that keeps an adaptive `model` from thinking: Claude
+/// Sonnet 5.5 has its own, and the releases after it, Opus 5.5, and every
+/// Fable and Mythos think whatever the request says and refuse to be told
+/// otherwise.
+fn thinking_off(model: &str) -> Option<&'static str> {
+    // A model only the live catalog knows to be adaptive has no such rule to
+    // go by.
+    let release = claude_release(model)?;
+    match release.family.as_str() {
+        "fable" | "mythos" => None,
+        "sonnet" if release.version == (5, 5) => Some("between_tools"),
+        "haiku" if release.version == (5, 5) => Some("disabled"),
+        _ if release.version >= (5, 5) => None,
+        _ => Some("disabled"),
+    }
 }
 
 /// The beta that lets a request ask Claude to retire a thinking block whose
@@ -1649,11 +1795,15 @@ pub(crate) mod tests {
             shape,
             [
                 vec!["fix the date bug"],
-                vec!["first", "Reading the date module.", "toolu_1"],
-                vec![" Then its tests."],
-                vec!["second", "toolu_2"],
-                vec!["tool_result"],
-                vec!["tool_result"],
+                vec![
+                    "first",
+                    "Reading the date module.",
+                    "toolu_1",
+                    " Then its tests.",
+                    "second",
+                    "toolu_2"
+                ],
+                vec!["tool_result", "tool_result"],
             ]
         );
     }
@@ -2095,15 +2245,15 @@ pub(crate) mod tests {
             "tool.pdf"
         );
         assert_eq!(
-            requests[0]["messages"][2]["content"][1]["source"]["type"],
+            requests[0]["messages"][1]["content"][2]["source"]["type"],
             "base64"
         );
         assert_eq!(
-            requests[0]["messages"][2]["content"][1]["source"]["media_type"],
+            requests[0]["messages"][1]["content"][2]["source"]["media_type"],
             "image/png"
         );
         assert_eq!(
-            requests[0]["messages"][2]["content"][1]["source"]["data"],
+            requests[0]["messages"][1]["content"][2]["source"]["data"],
             "iVBORw0KGgo="
         );
         // Prompt caching: the system prefix and the trailing user turn are
@@ -2113,7 +2263,7 @@ pub(crate) mod tests {
             "ephemeral"
         );
         assert_eq!(
-            requests[0]["messages"][1]["content"][0]["cache_control"]["type"],
+            requests[0]["messages"][1]["content"][2]["cache_control"]["type"],
             "ephemeral"
         );
     }
@@ -2190,7 +2340,7 @@ pub(crate) mod tests {
             .iter()
             .map(|message| message["role"].as_str().unwrap())
             .collect::<Vec<_>>();
-        assert_eq!(roles, ["user", "assistant", "user", "user"]);
+        assert_eq!(roles, ["user", "assistant", "user"]);
         // Every text block anywhere, tool results included, holds text.
         let mut found = Vec::new();
         texts(&requests[0]["messages"], &mut found);
@@ -2199,9 +2349,9 @@ pub(crate) mod tests {
             messages[2]["content"][0]["content"][0]["type"], "image",
             "the screenshot is the tool result's only block"
         );
-        assert_eq!(messages[3]["content"][0]["type"], "image");
+        assert_eq!(messages[2]["content"][1]["type"], "image");
         assert_eq!(
-            messages[3]["content"][0]["cache_control"]["type"], "ephemeral",
+            messages[2]["content"][1]["cache_control"]["type"], "ephemeral",
             "the cache breakpoint lands on a block that is sent"
         );
     }
@@ -2442,6 +2592,303 @@ pub(crate) mod tests {
         let max_tokens = requests[0]["max_tokens"].as_u64().unwrap();
         assert!(max_tokens > 24_576, "max_tokens must exceed the budget");
     }
+
+    /// A provider whose every answer is empty, and what it was sent.
+    async fn recorder() -> (AnthropicProvider, Arc<Mutex<Vec<Value>>>) {
+        type Seen = Arc<Mutex<Vec<Value>>>;
+        async fn reply(
+            State(seen): State<Seen>,
+            headers: axum::http::HeaderMap,
+            Json(mut body): Json<Value>,
+        ) -> ([(axum::http::HeaderName, &'static str); 1], &'static str) {
+            body["beta"] = json!(
+                headers
+                    .get("anthropic-beta")
+                    .and_then(|value| value.to_str().ok())
+            );
+            seen.lock().push(body);
+            (
+                [(CONTENT_TYPE, "text/event-stream")],
+                "data: {\"type\":\"message_stop\"}\n\n",
+            )
+        }
+        let seen = Seen::default();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = Router::new()
+            .route("/messages", post(reply))
+            .with_state(Arc::clone(&seen));
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        (
+            AnthropicProvider::for_test(format!("http://{address}/messages")),
+            seen,
+        )
+    }
+
+    fn said(role: &str, content: &str) -> ProviderMessage {
+        ProviderMessage::Text {
+            role: role.into(),
+            content: content.into(),
+        }
+    }
+
+    fn called(id: &str, provider_metadata: Value) -> ProviderMessage {
+        ProviderMessage::ToolCall {
+            call_id: id.into(),
+            name: "read".into(),
+            arguments: json!({"path": id}),
+            provider_metadata,
+        }
+    }
+
+    fn answered(id: &str) -> ProviderMessage {
+        ProviderMessage::ToolResult {
+            call_id: id.into(),
+            name: "read".into(),
+            output: format!("contents of {id}"),
+            is_error: false,
+            attachments: Vec::new(),
+        }
+    }
+
+    fn asked(model: &str, messages: Vec<ProviderMessage>) -> ProviderRequest {
+        ProviderRequest {
+            model: model.into(),
+            system: "system".into(),
+            messages,
+            tools: vec![haarness_core::ToolDefinition {
+                name: "read".into(),
+                description: "read".into(),
+                input_schema: json!({"type":"object"}),
+            }],
+            reasoning_effort: None,
+            parameters: haarness_core::RequestParameters::default(),
+            output_schema: None,
+        }
+    }
+
+    async fn send(provider: &AnthropicProvider, request: ProviderRequest) {
+        provider
+            .stream(request, CancellationToken::new())
+            .await
+            .unwrap()
+            .collect::<Vec<_>>()
+            .await;
+    }
+
+    /// Thinking counts towards `max_tokens`: every adaptive model was left at
+    /// 8,192, which ended hard turns in the middle of their work.
+    #[tokio::test]
+    async fn a_model_may_write_all_it_can() {
+        let (provider, seen) = recorder().await;
+        for (model, effort, limit, max_tokens, budget) in [
+            ("claude-opus-5-6", Some("high"), None, 128_000, None),
+            ("claude-sonnet-5-6", Some("max"), None, 128_000, None),
+            ("claude-haiku-5-5", None, None, 128_000, None),
+            ("claude-opus-4-8", Some("low"), None, 128_000, None),
+            // Newer than every list: what its predecessors write.
+            ("claude-opus-5-9", Some("high"), None, 64_000, None),
+            // A thinking budget leaves the answer the rest of the ceiling.
+            (
+                "claude-haiku-4-5-20251001",
+                Some("high"),
+                None,
+                64_000,
+                Some(24_576),
+            ),
+            (
+                "claude-haiku-4-5",
+                Some("xhigh"),
+                None,
+                64_000,
+                Some(32_768),
+            ),
+            ("claude-haiku-4-5", Some("max"), None, 64_000, Some(32_768)),
+            ("claude-haiku-4-5", None, None, 64_000, None),
+            // The budget gives way where the model writes little.
+            ("claude-opus-4-1", Some("max"), None, 32_000, Some(27_904)),
+            // A model nothing is known of.
+            ("some-model", Some("low"), None, 8192, Some(4096)),
+            ("some-model", Some("medium"), None, 16_384, Some(12_288)),
+            ("some-model", None, None, 8192, None),
+            // A limit the request states wins.
+            ("claude-opus-5-6", Some("high"), Some(9000), 9000, None),
+        ] {
+            let mut request = asked(model, vec![said("user", "go")]);
+            request.reasoning_effort = effort.map(str::to_owned);
+            request.parameters.max_output_tokens = limit;
+            send(&provider, request).await;
+            let body = seen.lock().pop().unwrap();
+            assert_eq!(body["max_tokens"], max_tokens, "{model} {effort:?}");
+            assert_eq!(
+                body["thinking"]["budget_tokens"].as_u64(),
+                budget,
+                "{model} {effort:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_models_own_entry_says_what_it_writes_before_a_shorter_named_one() {
+        let info = |id: &str, limit: Option<u64>| haarness_protocol::ModelInfo {
+            id: id.into(),
+            max_output_tokens: limit,
+            ..haarness_protocol::ModelInfo::default()
+        };
+        let catalog = [
+            info("claude-opus-4", Some(32_000)),
+            info("claude-opus-4-9", Some(100_000)),
+            info("claude-opus-4-9-preview", Some(50_000)),
+            info("claude-opus-5", Some(128_000)),
+            info("claude-silent", None),
+        ];
+        let ceiling = |model: &str| super::output_ceiling(&catalog, model);
+        assert_eq!(ceiling("claude-opus-4-9"), Some(100_000));
+        assert_eq!(ceiling("claude-opus-4-9-20270101"), Some(100_000));
+        assert_eq!(ceiling("claude-opus-4-9-preview-2"), Some(50_000));
+        // Another release is not a snapshot of the one it starts like.
+        assert_eq!(ceiling("claude-opus-5-9"), Some(64_000));
+        assert_eq!(ceiling("claude-silent"), None);
+        assert_eq!(ceiling("other"), None);
+    }
+
+    #[tokio::test]
+    async fn no_thinking_is_asked_for_as_each_model_takes_it() {
+        let (provider, seen) = recorder().await;
+        let thinking = json!({"anthropic_thinking":[
+            {"type":"thinking","thinking":"hm","signature":"s"}
+        ]});
+        for (model, kind, effort, replayed) in [
+            ("claude-opus-4-8", "disabled", None, true),
+            ("claude-opus-5", "disabled", None, true),
+            ("claude-haiku-5-5", "disabled", None, false),
+            ("claude-sonnet-5-5", "between_tools", None, false),
+            // These think whatever they are told, and refuse to be told not to.
+            ("claude-sonnet-5-6", "adaptive", Some("low"), true),
+            ("claude-opus-5-5", "adaptive", Some("low"), true),
+            ("claude-fable-5", "adaptive", Some("low"), true),
+        ] {
+            let mut request = asked(
+                model,
+                vec![
+                    said("user", "go"),
+                    called("a", thinking.clone()),
+                    answered("a"),
+                ],
+            );
+            request.reasoning_effort = Some("none".into());
+            send(&provider, request).await;
+            let body = seen.lock().pop().unwrap();
+            assert_eq!(body["thinking"]["type"], kind, "{model}");
+            assert_eq!(body["output_config"]["effort"].as_str(), effort, "{model}");
+            if kind != "adaptive" {
+                assert_eq!(body["thinking"].as_object().unwrap().len(), 1, "{model}");
+            }
+            // A block bound to its prompt goes back only where the request
+            // can ask for it to be dropped.
+            assert_eq!(
+                body["messages"][1]["content"][0]["type"] == "thinking",
+                replayed,
+                "{model}"
+            );
+        }
+    }
+
+    /// The results of one round are one turn, so the marks reach back to the
+    /// turn before it: two results of one round took both.
+    #[tokio::test]
+    async fn a_round_of_parallel_calls_is_one_turn_and_takes_one_mark() {
+        let (provider, seen) = recorder().await;
+        let request = asked(
+            "claude-opus-5-6",
+            vec![
+                said("user", "go"),
+                said("assistant", "Reading."),
+                called("a", Value::Null),
+                called("b", Value::Null),
+                answered("a"),
+                answered("b"),
+                said("assistant", "And the rest."),
+                called("c", Value::Null),
+                called("d", Value::Null),
+                answered("c"),
+                answered("d"),
+                said("user", "be quick"),
+            ],
+        );
+        send(&provider, request).await;
+        let body = seen.lock().pop().unwrap();
+        let shape = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| {
+                let blocks = message["content"].as_array().unwrap();
+                let marked = blocks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, block)| block.get("cache_control").is_some())
+                    .map(|(index, _)| index)
+                    .collect::<Vec<_>>();
+                (message["role"].as_str().unwrap(), blocks.len(), marked)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            shape,
+            [
+                ("user", 1, vec![]),
+                ("assistant", 3, vec![]),
+                ("user", 2, vec![1]),
+                ("assistant", 3, vec![]),
+                ("user", 3, vec![2]),
+            ]
+        );
+        assert_eq!(body.to_string().matches("cache_control").count(), 4);
+    }
+
+    #[tokio::test]
+    async fn an_hour_of_caching_is_asked_for_where_it_is_configured() {
+        use haarness_core::PromptCacheTtl::{FiveMinutes, OneHour};
+        let (provider, seen) = recorder().await;
+        let long = json!({"type":"ephemeral","ttl":"1h"});
+        let short = json!({"type":"ephemeral"});
+        for (model, ttl, delegated, tools, rest) in [
+            ("claude-opus-5-6", FiveMinutes, false, &short, &short),
+            ("claude-opus-5-6", OneHour, false, &long, &long),
+            // A subagent reads the tools its parent cached, and keeps its own
+            // conversation for the short time; longer ones come first.
+            ("claude-opus-5-6", OneHour, true, &long, &short),
+            ("claude-opus-4-1", OneHour, false, &short, &short),
+        ] {
+            let mut request = asked(model, vec![said("user", "go")]);
+            request.parameters.cache_ttl = ttl;
+            request.parameters.delegated = delegated;
+            send(&provider, request).await;
+            let body = seen.lock().pop().unwrap();
+            assert_eq!(body["tools"][0]["cache_control"], *tools, "{model}");
+            assert_eq!(body["system"][0]["cache_control"], *rest, "{model}");
+            assert_eq!(
+                body["messages"][0]["content"][0]["cache_control"], *rest,
+                "{model}"
+            );
+            assert_eq!(
+                body["beta"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains(super::LONG_CACHE_BETA),
+                *tools == long,
+                "{model}"
+            );
+        }
+        let mut request = asked("claude-opus-5-6", vec![said("user", "go")]);
+        request.parameters.cache_ttl = OneHour;
+        request.parameters.uncached = true;
+        send(&provider, request).await;
+        let body = seen.lock().pop().unwrap();
+        assert!(!body.to_string().contains("cache_control"), "{body}");
+        assert_eq!(body["beta"], super::THINKING_BINDING_BETA);
+    }
+
     #[tokio::test]
     async fn adaptive_models_use_native_json_and_live_reasoning_options() {
         async fn reply(

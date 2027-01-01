@@ -1124,8 +1124,16 @@ fn known_controls(id: &str) -> ModelControls {
             }
         }),
         cache_points: claude,
-        max_output_tokens: None,
+        max_output_tokens: claude_output_ceiling(id),
     }
+}
+
+/// The most a Claude model writes, as Anthropic's own list says of it; a
+/// release newer than that list writes at least what its predecessors do.
+fn claude_output_ceiling(id: &str) -> Option<u64> {
+    id.contains("anthropic.claude")
+        .then(|| crate::anthropic::output_ceiling(&[], bare_model_id(id)))
+        .flatten()
 }
 
 /// The picker's entry for `id`: Bedrock's name when it gave one, else the
@@ -1292,7 +1300,10 @@ fn discovered_models(
                 .pointer("/explicitPromptCaching/isSupported")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            max_output_tokens: converse["maxTokensMaximum"].as_u64(),
+            max_output_tokens: converse["maxTokensMaximum"]
+                .as_u64()
+                .filter(|limit| *limit > 0)
+                .or_else(|| claude_output_ceiling(id)),
         };
         let images = converse["userImageTypesSupported"].as_array().map_or_else(
             || has(entry, "inputModalities", "IMAGE"),
@@ -1373,6 +1384,8 @@ fn reasoning_controls(schema: &str) -> Option<Reasoning> {
 const ATTACHED_DOCUMENT: &str = "(document attached)";
 /// What a tool result that printed nothing reads as.
 const NO_OUTPUT: &str = "(no output)";
+/// What a model is asked to write at most when nothing says more.
+const DEFAULT_OUTPUT: u64 = 8192;
 /// A Converse cache checkpoint: what comes before it is cached.
 const CACHE_POINT: &str = r#"{"cachePoint":{"type":"default"}}"#;
 
@@ -1491,17 +1504,21 @@ fn bedrock_request(
     let mut messages = thinking_in_place(messages);
     // Within the model's own ceiling: Bedrock refuses a request asking for
     // more ("The maximum tokens you requested exceeds the model limit").
+    let ceiling = controls.max_output_tokens.filter(|limit| *limit > 0);
+    // A model that thinks at a level of its own choosing spends this limit on
+    // thinking first, so it gets all it can write: a lower one ended turns in
+    // the middle of their work. Others keep to an answer's length, because
+    // Bedrock counts the whole limit against the account's tokens a minute
+    // when the request starts.
+    let thinks = request.model.contains("anthropic.claude")
+        || matches!(controls.reasoning, Some(Reasoning::Level { .. }));
     let mut max_tokens = request
         .parameters
         .max_output_tokens
         .filter(|limit| *limit > 0)
-        .unwrap_or(8192)
-        .min(
-            controls
-                .max_output_tokens
-                .filter(|limit| *limit > 0)
-                .unwrap_or(u64::MAX),
-        );
+        .or(ceiling.filter(|_| thinks))
+        .unwrap_or(DEFAULT_OUTPUT)
+        .min(ceiling.unwrap_or(u64::MAX));
     let mut extra = json!({});
     match (&controls.reasoning, request.reasoning_effort.as_deref()) {
         (Some(Reasoning::Level { path, levels }), Some(effort)) => {
@@ -1535,8 +1552,8 @@ fn bedrock_request(
                 extra["reasoningConfig"]["budgetTokens"] = json!(budget);
                 // The output limit holds the thinking too: leave room for the
                 // answer, within the model's own ceiling.
-                let ceiling = controls.max_output_tokens.unwrap_or(u64::MAX);
-                max_tokens = max_tokens.max((budget + 8192).min(ceiling).max(budget + 1024));
+                let room = (budget + 2 * DEFAULT_OUTPUT).min(ceiling.unwrap_or(u64::MAX));
+                max_tokens = max_tokens.max(room.max(budget + 1024));
             }
         }
         _ => {}
@@ -2101,7 +2118,7 @@ mod tests {
             json!({"reasoningConfig":{"enabled":true,"budgetTokens":40000}})
         );
         // The output limit leaves the answer room beside the thinking.
-        assert_eq!(opus["inferenceConfig"]["maxTokens"], 48_192);
+        assert_eq!(opus["inferenceConfig"]["maxTokens"], 128_000);
         assert_eq!(
             request("global.anthropic.claude-opus-4-6-v1", Some("none"), false)["additionalModelRequestFields"],
             json!({"reasoningConfig":{"enabled":false}})
@@ -2787,10 +2804,12 @@ mod tests {
                 .cloned()
         };
         assert!(choice("us.anthropic.claude-sonnet-4-6-v1:0").is_some());
-        // Answers are no longer cut at 4,096 tokens; a configured limit wins.
+        // Thinking counts towards the limit, so a Claude model gets all it can
+        // write; a configured limit wins.
         let limit = |max_output_tokens| {
-            bedrock_request(ProviderRequest {
-                model: "us.anthropic.claude-sonnet-5-5-v1:0".into(),
+            let model = "us.anthropic.claude-sonnet-5-5-v1:0";
+            let request = ProviderRequest {
+                model: model.into(),
                 system: "system".into(),
                 messages: Vec::new(),
                 tools: Vec::new(),
@@ -2800,11 +2819,11 @@ mod tests {
                     ..haarness_core::RequestParameters::default()
                 },
                 output_schema: None,
-            })
-            .unwrap()["inferenceConfig"]["maxTokens"]
+            };
+            super::bedrock_request(request, &super::known_controls(model), None).unwrap()["inferenceConfig"]["maxTokens"]
                 .clone()
         };
-        assert_eq!(limit(None), 8192);
+        assert_eq!(limit(None), 128_000);
         assert_eq!(limit(Some(32_000)), 32_000);
         // Opus/Sonnet 5.5 and Fable 5.1 answer 400 to a forced tool choice.
         assert!(choice("us.anthropic.claude-sonnet-5-5-v1:0").is_none());
@@ -3366,6 +3385,48 @@ mod tests {
                 .get("toolChoice")
                 .is_some()
         );
+    }
+
+    /// A model that thinks at a level spends the output limit on thinking
+    /// first: it was left at 8,192 tokens and stopped in the middle of a turn.
+    #[test]
+    fn a_model_that_thinks_at_a_level_may_write_all_it_can() {
+        let limit = |model: &str, controls: &ModelControls| {
+            let mut request = ask(model, false);
+            request.reasoning_effort = Some("xhigh".into());
+            super::bedrock_request(request, controls, None).unwrap()["inferenceConfig"]["maxTokens"]
+                .clone()
+        };
+        for (model, expected) in [
+            ("global.anthropic.claude-opus-5-6", 128_000),
+            ("us.anthropic.claude-haiku-4-5-20251001-v1:0", 64_000),
+            // Newer than the embedded list.
+            ("global.anthropic.claude-sonnet-5-9", 64_000),
+            // Older ones keep the little they can write.
+            ("us.anthropic.claude-3-5-sonnet-20241022-v2:0", 8192),
+        ] {
+            assert_eq!(
+                limit(model, &super::known_controls(model)),
+                expected,
+                "{model}"
+            );
+        }
+        let leveled = ModelControls {
+            reasoning: Some(super::Reasoning::Level {
+                path: vec!["reasoning_effort".into()],
+                levels: vec!["low".into(), "high".into(), "xhigh".into()],
+            }),
+            max_output_tokens: Some(100_000),
+            ..ModelControls::default()
+        };
+        assert_eq!(limit("openai.gpt-oss-120b-1:0", &leveled), 100_000);
+        // Bedrock reserves the whole limit, so a model without thinking keeps
+        // to an answer's length.
+        let plain = ModelControls {
+            reasoning: None,
+            ..leveled
+        };
+        assert_eq!(limit("openai.gpt-oss-120b-1:0", &plain), 8192);
     }
 
     #[test]

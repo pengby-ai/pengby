@@ -671,6 +671,19 @@ pub struct ProviderRequest {
     pub parameters: RequestParameters,
 }
 
+/// How long a provider keeps a prompt-cache entry nothing reads again, where
+/// the request can say so (Anthropic). Every read starts the time anew.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PromptCacheTtl {
+    /// The provider's own default, which writes at the lower price.
+    #[default]
+    #[serde(rename = "5m")]
+    FiveMinutes,
+    /// Kept through longer pauses, for a higher price per written token.
+    #[serde(rename = "1h")]
+    OneHour,
+}
+
 /// Provider-independent request knobs. `None` keeps the provider default.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -698,6 +711,16 @@ pub struct RequestParameters {
     /// wire.
     #[serde(skip)]
     pub uncached: bool,
+    /// How long the prompt's cache entries are kept, from the provider's
+    /// configuration. Not part of the request on the wire by itself.
+    #[serde(skip)]
+    pub cache_ttl: PromptCacheTtl,
+    /// A subagent sends this request. Its conversation runs without pauses,
+    /// so it stays on the short cache time; the tools it shares with the chat
+    /// that started it keep the configured one, or the two would write the
+    /// same prefix twice. Not part of the request on the wire.
+    #[serde(skip)]
+    pub delegated: bool,
 }
 
 #[derive(Debug, Clone)]

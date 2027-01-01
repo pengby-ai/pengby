@@ -6994,6 +6994,7 @@ mod tests {
                 cache_key: None,
                 limits: haarness_core::StreamLimits::default(),
                 uncached: false,
+                ..Default::default()
             },
             output_schema: None,
         };
