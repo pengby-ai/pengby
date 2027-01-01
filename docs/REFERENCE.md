@@ -244,7 +244,9 @@ on the server before it exits with status 130 (143), and so does closing the
 terminal window a run is attended in (SIGHUP, status 129; the second
 hang-up a closing shell such as zsh sends does not cut that stop short, while
 a second Ctrl-C or SIGTERM still exits at once); a run without a terminal,
-such as one under `nohup`, leaves SIGHUP as it found it. A permission prompt during
+such as one under `nohup`, leaves SIGHUP as it found it. A run's agent goes
+without the tools only a person can use: `question`, `followup_add`, `present`
+and `preview`. A permission prompt during
 `pengby run` is asked at the terminal; without one (a script, CI), the run
 refuses it and stops, naming what was asked: allow it with a permission rule,
 or pass `--yolo`. `pengby run --auto` without a terminal instead refuses each

@@ -7353,13 +7353,7 @@ async fn run_command(
                             .ultracode
                             .then(|| "ultracode".into())
                             .or(args.variant),
-                        // Plain text output shows no file previews, and
-                        // nobody is there to decide on a plan: the answer is
-                        // what the run prints.
-                        tools: Some(HashMap::from([
-                            ("preview".into(), false),
-                            (haarness_protocol::PRESENT_TOOL.into(), false),
-                        ])),
+                        tools: Some(unattended_tools()),
                         command: args
                             .command
                             .map(|command| command.trim_start_matches('/').to_owned()),
@@ -9221,6 +9215,21 @@ async fn run_stop_signal(hangup: bool) -> i32 {
         let _ = tokio::signal::ctrl_c().await;
         130
     }
+}
+
+/// The tools a one-shot run goes without: plain text output shows no file
+/// previews, and nobody is there to decide on a plan, answer a question or
+/// look through a list of things for later. The answer is what the run prints.
+fn unattended_tools() -> HashMap<String, bool> {
+    [
+        "preview",
+        haarness_protocol::PRESENT_TOOL,
+        "question",
+        "followup_add",
+    ]
+    .into_iter()
+    .map(|tool| (tool.to_owned(), false))
+    .collect()
 }
 
 /// A question's answer when nobody can answer it: its Cancel choice, or a
@@ -23588,6 +23597,16 @@ request_timeout = 0
         let config: super::FileConfig =
             toml::from_str("[lazy_tools]\nmin_saved_tokens = 0\n").unwrap();
         assert!(super::runtime_config(&config, Vec::new(), Vec::new(), false).is_err());
+    }
+
+    /// A one-shot run offers nothing that waits for a person.
+    #[test]
+    fn a_one_shot_run_goes_without_the_tools_a_person_answers() {
+        let tools = super::unattended_tools();
+        for tool in ["question", "followup_add", "present", "preview"] {
+            assert_eq!(tools.get(tool), Some(&false), "{tool}");
+        }
+        assert_eq!(tools.len(), 4);
     }
 
     #[test]
