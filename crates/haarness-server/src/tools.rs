@@ -499,7 +499,7 @@ impl Tool for BatchTool {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "batch".into(),
-            description: "Execute up to 25 independent tool calls in one round trip. Consecutive read-only calls and task delegations run concurrently (child agents are bounded by execution.subagent_concurrency); mutations remain ordering barriers. Every nested call still passes through normal availability, hook, permission, cancellation, and snapshot checks. Results are returned in input order and one failure does not hide the others. batch and execute cannot be nested.".into(),
+            description: "Execute up to 25 independent tool calls in one round trip. Consecutive read-only calls and task delegations run concurrently (child agents are bounded by execution.subagent_concurrency); mutations remain ordering barriers. Every nested call still passes through normal availability, hook, permission, cancellation, and snapshot checks. Results are returned in input order and one failure does not hide the others. batch and execute cannot be nested, and present is refused here: call it directly, beside the batch or after it.".into(),
             input_schema: json!({
                 "type":"object",
                 "properties":{"tool_calls":{"type":"array","minItems":1,"maxItems":25,"items":{"type":"object","properties":{
@@ -15599,6 +15599,17 @@ mod webfetch_tests {
         let registry = NativeToolRegistry::new(std::env::temp_dir());
         assert!(registry.get("task").unwrap().parallel_safe(&json!({})));
         assert!(!registry.get("write").unwrap().parallel_safe(&json!({})));
+    }
+
+    /// A tool the batch refuses and does not name costs a failed call each
+    /// time a model tries it, with a row in the chat that says so.
+    #[test]
+    fn a_batch_names_every_tool_it_refuses() {
+        let about = BatchTool.definition().description;
+        let (_, refused) = about.rsplit_once("the others.").unwrap();
+        for name in ["batch", "execute", haarness_protocol::PRESENT_TOOL] {
+            assert!(refused.contains(name), "{name}: {refused}");
+        }
     }
 
     #[tokio::test]
