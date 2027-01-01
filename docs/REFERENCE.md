@@ -381,7 +381,8 @@ address of a recorded server that has ended: another program may have its port b
 then. When the recorded server has ended and a new one is starting, `serve --stop`
 waits up to 10 seconds for the new one to listen and stops it then; if it does not,
 or if the process cannot be read to tell, nothing is stopped and the command says
-why. `serve --yolo` refuses while a server runs: it
+why. It reports a server stopped only once that server has ended what it ran and let
+go of the folder, so another can start at once. `serve --yolo` refuses while a server runs: it
 cannot change how that server approves.
 
 Desktop's **Connect to server** form requires only a Server URL. Name is optional,

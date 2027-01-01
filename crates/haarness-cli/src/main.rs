@@ -6888,15 +6888,41 @@ async fn stop_answering_server(
         .await?;
     for _ in 0..100 {
         if inspect_workspace_server(paths, workspace).await?.is_none() {
-            // The listener closes just before the server process finishes
-            // its final drain and drops the workspace lease.
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            anyhow::ensure!(
+                server_lease_is_free(paths, SERVER_DRAIN_WAIT).await?,
+                "Pengby server {} takes no more requests, but is still ending what it ran after {} seconds",
+                discovery.pid,
+                SERVER_DRAIN_WAIT.as_secs()
+            );
             println!("Stopped Pengby server {}.", discovery.pid);
             return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     anyhow::bail!("server {} did not stop within 5 seconds", discovery.pid);
+}
+
+/// How long a server that takes no more requests may still hold its folder.
+const SERVER_DRAIN_WAIT: Duration = Duration::from_secs(10);
+
+/// Waits up to `wait` until no server holds the folder's lease, and says
+/// whether none does. A server closes its address first and then ends what it
+/// still runs (an engine kept warm takes a moment to go), so one that no
+/// longer answers is not gone yet, and the next one could not start.
+async fn server_lease_is_free(paths: &Paths, wait: Duration) -> Result<bool> {
+    let deadline = Instant::now() + wait;
+    loop {
+        if let Some(lease) = try_server_lease(paths)? {
+            // Let go of here and now: closing the file is not enough while a
+            // program this process is just starting has a copy of it.
+            fs2::FileExt::unlock(&lease)?;
+            return Ok(true);
+        }
+        if Instant::now() >= deadline {
+            return Ok(false);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 /// How [`terminate_unreachable_server`] left the server.
@@ -16058,9 +16084,7 @@ async fn replace_incompatible_workspace_server(
             .await
             .is_ok_and(|result| result.is_ok());
         if !still_recorded && !still_reachable {
-            // The process drops its workspace lease immediately after removing
-            // discovery; give that final destructor a short scheduling turn.
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            // Whoever starts the next server waits for this one's lease.
             return Ok(());
         }
         if Instant::now() >= deadline {
@@ -16420,8 +16444,18 @@ async fn ensure_workspace_server_at(
         }
     }
     detach_from_caller(&mut command);
-    let mut child = command.spawn().context("cannot start the Pengby server")?;
     let deadline = Instant::now() + SERVER_START_WAIT;
+    // The folder's last server may have stopped answering and still be ending
+    // what it ran: one started now would find the folder taken and give up. A
+    // server somebody else is starting holds the lease too, and is used.
+    let drained = Instant::now() + SERVER_DRAIN_WAIT;
+    while !server_lease_is_free(paths, Duration::ZERO).await? && Instant::now() < drained {
+        if let Some(discovery) = discover_workspace_server(paths, workspace).await? {
+            return Ok(discovery);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let mut child = command.spawn().context("cannot start the Pengby server")?;
     loop {
         if let Some(discovery) = discover_workspace_server(paths, workspace).await? {
             return Ok(discovery);
@@ -19727,6 +19761,8 @@ request_timeout = 0
         requests: Arc<parking_lot::Mutex<Vec<String>>>,
         stopped: Arc<std::sync::atomic::AtomicBool>,
         runtime: PathBuf,
+        /// The folder's lease, which a real one lets go of as it ends.
+        lease: Arc<parking_lot::Mutex<Option<fs::File>>>,
     }
 
     impl FakeServer {
@@ -19765,6 +19801,7 @@ request_timeout = 0
                 fake.stopped
                     .store(true, std::sync::atomic::Ordering::SeqCst);
                 let _ = fs::remove_file(&fake.runtime);
+                *fake.lease.lock() = None;
                 StatusCode::ACCEPTED
             }
             let fake = Self {
@@ -19773,6 +19810,7 @@ request_timeout = 0
                 requests: Arc::default(),
                 stopped: Arc::default(),
                 runtime,
+                lease: Arc::default(),
             };
             let router = Router::new()
                 .route("/v1/info", get(server_info))
@@ -20001,6 +20039,28 @@ request_timeout = 0
         }
     }
 
+    /// A stopped server closes its address before it has ended the engines it
+    /// kept warm. `serve --stop` said "Stopped" meanwhile, and the next start
+    /// failed on the lease that server still held.
+    #[tokio::test]
+    async fn a_folder_is_free_only_once_its_last_server_let_go_of_it() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::new(Some(&root.path().join("state"))).unwrap();
+        let free = |wait| super::server_lease_is_free(&paths, Duration::from_millis(wait));
+        assert!(free(0).await.unwrap(), "nothing ever ran here");
+
+        let lease = super::try_server_lease(&paths).unwrap().unwrap();
+        assert!(!free(0).await.unwrap());
+        assert!(!free(120).await.unwrap());
+        let ending = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            drop(lease);
+        });
+        let asked = std::time::Instant::now();
+        assert!(free(10_000).await.unwrap());
+        assert!(ending.is_finished() && asked.elapsed() < Duration::from_secs(5));
+    }
+
     /// The server a record names died (a crash, `kill -9`, a restart), the
     /// system gave its pid to another program, and a new server holds the
     /// lease while it starts. `serve --stop` used to send that program
@@ -20129,7 +20189,7 @@ request_timeout = 0
         let root =
             std::env::temp_dir().join(format!("haarness-stop-starting-{}", uuid::Uuid::now_v7()));
         let mut bystander = Bystander::start();
-        let (paths, workspace, _lease) = unanswered_record(
+        let (paths, workspace, lease) = unanswered_record(
             &root,
             bystander.0.id(),
             Some("Sun Jun  3 08:15:00 2012".into()),
@@ -20141,6 +20201,7 @@ request_timeout = 0
         ]);
         info.workspace = Some(workspace.display().to_string());
         let (fake, address) = FakeServer::start(info, paths.runtime.clone()).await;
+        *fake.lease.lock() = Some(lease);
         let starting = {
             let paths = paths.clone();
             let workspace = workspace.clone();
@@ -20198,7 +20259,7 @@ request_timeout = 0
         let mut bystander = Bystander::start();
         let pid = bystander.0.id();
         let started = haarness_core::process_groups::process_start(pid);
-        let (paths, workspace, _lease) = unanswered_record(&root, pid, started, None);
+        let (paths, workspace, lease) = unanswered_record(&root, pid, started, None);
         // An address that takes connections and never answers them.
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut old = super::read_runtime(&paths).unwrap();
@@ -20210,6 +20271,7 @@ request_timeout = 0
         ]);
         info.workspace = Some(workspace.display().to_string());
         let (fake, address) = FakeServer::start(info, paths.runtime.clone()).await;
+        *fake.lease.lock() = Some(lease);
         let new = RuntimeDiscovery {
             url: format!("http://{address}"),
             ..old
