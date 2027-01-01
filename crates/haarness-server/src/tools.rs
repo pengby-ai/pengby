@@ -145,7 +145,7 @@ const UPDATE_GOAL_DESCRIPTION: &str = "Update the existing goal. Use this tool o
 const PROPOSE_GOAL_CRITERIA_DESCRIPTION: &str = "Propose completion criteria for the current goal and obtain the user's approval before substantive work. Call this once immediately after a goal is set. Provide 2 to 5 atomic criteria: each is one binary, objectively verifiable check scoped strictly to the objective, without compound and/or conditions. Write the criteria, prompt, and label in the user's conversation language. The user may approve all, keep a subset, or provide custom criteria. If the objective is ambiguous, use question to clarify it before proposing criteria.";
 
 const TASK_DESCRIPTION: &str = "Hand a piece of work to a child agent, or go on with one that has its own durable session. \
-Do the work yourself unless a piece of it is both large and independent of the rest. Never delegate a small fix, or anything you can find and change across a handful of files: briefing a child, waiting for it and checking its report take longer than the work itself. When several large pieces are independent, send all their task calls in one response; never start one, wait for it and then start the next. \
+Do the work yourself unless a piece of it is both large, such as a search through a whole repository or a subsystem to build, and independent of the rest. Never delegate a small fix, or anything you can find and change across a handful of files, and do not split a request merely because it lists several problems: each child starts from nothing, reads the same files again and writes a report you have to check, which takes longer than the work itself. When several large pieces are independent, send all their task calls in one response; never start one, wait for it and then start the next. \
 Usage rules: (1) Multiple task calls emitted in one assistant response already start concurrently, including foreground tasks. Never set background=true merely to parallelize child agents. \
 (2) Choose foreground or background by whether your next step needs the result, however large the task is. A call without background=true runs in the foreground: it returns once the child is done, with its result. Use foreground when the result is needed for the immediate next step or final report, or when no concrete useful non-overlapping parent work remains. \
 (3) Background is only for independent sidecar work while the parent has specific useful work on different files and topics. Splitting a job and keeping one piece for yourself is such a case: foreground children would leave your piece waiting until the last of them is done. Before setting background=true, identify that distinct parent work. If the parent would inspect the same files or topics, leave background=false. \
@@ -9798,6 +9798,7 @@ export default workflow({
         for rule in [
             "Do the work yourself unless",
             "Never delegate a small fix",
+            "do not split a request merely because it lists several problems",
             "send all their task calls in one response",
             "by whether your next step needs the result",
             "without background=true runs in the foreground",
