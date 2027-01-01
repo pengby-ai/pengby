@@ -52,7 +52,9 @@ impl Home {
     }
 }
 impl Drop for Home {
+    /// Any command may have started the project's server, which outlives it.
     fn drop(&mut self) {
+        let _ = self.run(pengby(), &["serve", "--stop"], &[]);
         let _ = fs::remove_dir_all(&self.0);
     }
 }
