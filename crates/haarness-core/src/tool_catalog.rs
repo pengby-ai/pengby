@@ -559,9 +559,9 @@ where
 
 /// Auto mode activates once deferring optional schemas saves the configured
 /// minimum. For small-context models, 2% of the window is allowed to lower
-/// that floor (never below 512 tokens). Missing context metadata, or a
-/// window listed as 0, leaves the full catalog visible; operators can
-/// explicitly select `always`.
+/// that floor (never below 512 tokens). A model whose window is not known, or
+/// is listed as 0, keeps to the configured minimum: every schema would cost
+/// it as much as any other, and its window may be a small one.
 #[must_use]
 pub fn lazy_active(
     mode: LazyToolMode,
@@ -573,12 +573,56 @@ pub fn lazy_active(
     match mode {
         LazyToolMode::Off => false,
         LazyToolMode::Always => deferred_tokens > 0,
-        LazyToolMode::Auto => context_window
-            .filter(|window| *window > 0)
-            .is_some_and(|window| {
-                let threshold = min_saved_tokens.min((window / 50).max(512));
-                deferred_tokens.saturating_sub(loader_tokens) >= threshold
-            }),
+        LazyToolMode::Auto => {
+            let threshold = context_window
+                .filter(|window| *window > 0)
+                .map_or(min_saved_tokens, |window| {
+                    min_saved_tokens.min((window / 50).max(512))
+                });
+            deferred_tokens > 0 && deferred_tokens.saturating_sub(loader_tokens) >= threshold
+        }
+    }
+}
+
+/// The optional tools a chat has loaded or called, in the order it did. They
+/// are sent in that order behind the tools it began with, so a load leaves
+/// every schema already sent where it was.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PromotedTools(Vec<String>);
+
+impl PromotedTools {
+    #[must_use]
+    pub fn contains(&self, name: &str) -> bool {
+        self.position(name).is_some()
+    }
+
+    /// Adds `name` as the newest, unless it is there already.
+    pub fn insert(&mut self, name: String) {
+        if !self.contains(&name) {
+            self.0.push(name);
+        }
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn position(&self, name: &str) -> Option<usize> {
+        self.0.iter().position(|promoted| promoted == name)
+    }
+}
+
+impl FromIterator<String> for PromotedTools {
+    fn from_iter<Names: IntoIterator<Item = String>>(names: Names) -> Self {
+        let mut promoted = Self::default();
+        names.into_iter().for_each(|name| promoted.insert(name));
+        promoted
     }
 }
 
@@ -601,20 +645,23 @@ pub struct ToolSelection {
 /// open the cached prompt, and the whole list changing would cost the chat
 /// its cache. A chat sent every tool can still switch to deferring once, as
 /// sending every schema could crowd a small model's window.
+///
+/// The tools are sorted by name, so the list is the same whatever order they
+/// were registered in. While some are deferred, those the chat loaded follow
+/// the loader instead, in the order it loaded them (see [`PromotedTools`]).
 #[must_use]
-pub fn select_tools<ConfiguredHasher, LiveHasher, PromotedHasher>(
+pub fn select_tools<ConfiguredHasher, LiveHasher>(
     mut definitions: Vec<ToolDefinition>,
     configured: &HashMap<String, bool, ConfiguredHasher>,
     live: &HashMap<String, bool, LiveHasher>,
     settings: &LazyToolSettings,
-    promoted: &HashSet<String, PromotedHasher>,
+    promoted: &PromotedTools,
     context_window: Option<u64>,
     deferring: bool,
 ) -> ToolSelection
 where
     ConfiguredHasher: BuildHasher,
     LiveHasher: BuildHasher,
-    PromotedHasher: BuildHasher,
 {
     definitions.sort_by(|left, right| left.name.cmp(&right.name));
     definitions.dedup_by(|left, right| left.name == right.name);
@@ -647,6 +694,7 @@ where
 
     let mut entries = Vec::with_capacity(definitions.len());
     let mut advertised = Vec::new();
+    let mut loaded_since = Vec::new();
     let mut optional = Vec::new();
     let mut total = 0_u64;
     let mut visible = 0_u64;
@@ -665,7 +713,13 @@ where
         }
         if is_advertised {
             visible = visible.saturating_add(estimate);
-            advertised.push(tool.clone());
+            let position = promoted
+                .position(&tool.name)
+                .filter(|_| active && !classification.essential && !is_pinned);
+            match position {
+                Some(position) => loaded_since.push((position, tool.clone())),
+                None => advertised.push(tool.clone()),
+            }
         }
         entries.push(ToolCatalogEntry {
             id: tool.name.clone(),
@@ -685,6 +739,8 @@ where
         visible = visible.saturating_add(loader_tokens);
         advertised.push(loader);
     }
+    loaded_since.sort_by_key(|(position, _)| *position);
+    advertised.extend(loaded_since.into_iter().map(|(_, tool)| tool));
     ToolSelection {
         response: ToolCatalogResponse {
             tools: entries,
@@ -1069,7 +1125,7 @@ pub fn load_tool_result(
 /// names, which a called name is read as. Code Mode's calls are not in the
 /// history, so the tools only they reached are not read back.
 #[must_use]
-pub fn promoted_in(items: &[Item], tools: &[String]) -> HashSet<String> {
+pub fn promoted_in(items: &[Item], tools: &[String]) -> PromotedTools {
     let registered = tools.iter().map(String::as_str).collect::<HashSet<_>>();
     let resolve = |name: &str| {
         if name == LOAD_TOOL_NAME || registered.contains(name) {
@@ -1084,7 +1140,7 @@ pub fn promoted_in(items: &[Item], tools: &[String]) -> HashSet<String> {
             )
         }
     };
-    let mut promoted = HashSet::new();
+    let mut promoted = PromotedTools::default();
     let mut promote = |name: String| {
         if promoted.len() < MAX_PROMOTED_TOOLS {
             promoted.insert(name);
@@ -1284,7 +1340,7 @@ mod tests {
             &HashMap::new(),
             &HashMap::new(),
             &settings,
-            &HashSet::new(),
+            &PromotedTools::default(),
             Some(128_000),
             false,
         );
@@ -1316,7 +1372,7 @@ mod tests {
                 &HashMap::new(),
                 &HashMap::new(),
                 &LazyToolSettings::default(),
-                &HashSet::new(),
+                &PromotedTools::default(),
                 Some(window),
                 false,
             )
@@ -1339,7 +1395,7 @@ mod tests {
             &HashMap::new(),
             &HashMap::new(),
             &LazyToolSettings::default(),
-            &HashSet::from(["browser_navigate".to_owned()]),
+            &PromotedTools::from_iter(["browser_navigate".to_owned()]),
             Some(32_768),
             true,
         );
@@ -1394,7 +1450,7 @@ mod tests {
                 &promoted
                     .iter()
                     .map(|name| (*name).to_owned())
-                    .collect::<HashSet<_>>(),
+                    .collect::<PromotedTools>(),
                 Some(200_000),
                 false,
             )
@@ -1440,7 +1496,7 @@ mod tests {
                 mode: LazyToolMode::Always,
                 ..LazyToolSettings::default()
             },
-            &HashSet::new(),
+            &PromotedTools::default(),
             Some(200_000),
             false,
         );
@@ -1480,7 +1536,7 @@ mod tests {
                 &HashMap::new(),
                 &HashMap::new(),
                 &LazyToolSettings::default(),
-                &HashSet::new(),
+                &PromotedTools::default(),
                 Some(window),
                 false,
             )
@@ -1528,7 +1584,7 @@ mod tests {
         .collect::<Vec<_>>();
         assert_eq!(
             promoted_in(&items, &tools),
-            HashSet::from(["browser_more_07".to_owned()])
+            PromotedTools::from_iter(["browser_more_07".to_owned()])
         );
     }
 
@@ -1571,7 +1627,7 @@ mod tests {
                 &promoted
                     .iter()
                     .map(|name| (*name).to_owned())
-                    .collect::<HashSet<_>>(),
+                    .collect::<PromotedTools>(),
                 Some(window),
                 false,
             )
@@ -1625,7 +1681,7 @@ mod tests {
             &disabled,
             &HashMap::new(),
             &settings,
-            &HashSet::new(),
+            &PromotedTools::default(),
             None,
             false,
         );
@@ -1660,7 +1716,7 @@ mod tests {
                 mode: LazyToolMode::Always,
                 ..LazyToolSettings::default()
             },
-            &HashSet::new(),
+            &PromotedTools::default(),
             Some(200_000),
             false,
         );
@@ -1699,7 +1755,7 @@ mod tests {
             &HashMap::new(),
             &HashMap::new(),
             &settings,
-            &HashSet::new(),
+            &PromotedTools::default(),
             None,
             false,
         );
@@ -1733,7 +1789,7 @@ mod tests {
                 mode: LazyToolMode::Always,
                 ..LazyToolSettings::default()
             },
-            &HashSet::new(),
+            &PromotedTools::default(),
             Some(TIGHT_WINDOW),
             false,
         );
@@ -1792,7 +1848,7 @@ mod tests {
                 &promoted
                     .iter()
                     .map(|name| (*name).to_owned())
-                    .collect::<HashSet<_>>(),
+                    .collect::<PromotedTools>(),
                 Some(window),
                 false,
             )
@@ -2048,6 +2104,61 @@ mod tests {
         tools.iter().map(|tool| tool.name.as_str()).collect()
     }
 
+    /// A load adds to the end of the tool list, whatever the tool's name: the
+    /// schemas already sent, which open the cached prompt, stay where they are.
+    #[test]
+    fn a_loaded_tool_goes_behind_the_tools_already_sent() {
+        let definitions: Vec<_> = [
+            "write",
+            "memory_read",
+            "bash",
+            "cloud_chat",
+            "session_manage",
+        ]
+        .into_iter()
+        .map(|name| definition(name, &"what it does ".repeat(300)))
+        .collect();
+        let select = |promoted: &[&str]| {
+            select_tools(
+                definitions.clone(),
+                &HashMap::new(),
+                &HashMap::new(),
+                &LazyToolSettings::default(),
+                &promoted.iter().map(|name| (*name).to_owned()).collect(),
+                Some(200_000),
+                true,
+            )
+            .advertised
+        };
+        let mut sent = select(&[]);
+        assert_eq!(names(&sent), ["bash", "write", LOAD_TOOL_NAME]);
+        for loaded in [
+            &["session_manage"][..],
+            &["session_manage", "cloud_chat"],
+            &["session_manage", "cloud_chat", "memory_read"],
+        ] {
+            let next = select(loaded);
+            assert_eq!(
+                serde_json::to_string(&next[..sent.len()]).unwrap(),
+                serde_json::to_string(&sent).unwrap()
+            );
+            assert_eq!(names(&next[sent.len()..]), loaded[loaded.len() - 1..]);
+            sent = next;
+        }
+    }
+
+    #[test]
+    fn a_model_with_no_known_window_defers_tools_past_the_configured_minimum() {
+        let active =
+            |window, deferred| lazy_active(LazyToolMode::Auto, 2_000, window, deferred, 200);
+        for window in [None, Some(0), Some(200_000)] {
+            assert!(active(window, 2_200), "{window:?}");
+            assert!(!active(window, 2_199), "{window:?}");
+        }
+        assert!(active(Some(32_000), 900), "a small window lowers it");
+        assert!(!lazy_active(LazyToolMode::Auto, 0, None, 0, 0));
+    }
+
     #[test]
     fn a_chat_auto_deferred_for_keeps_deferring_when_the_savings_shrink() {
         let definitions = vec![
@@ -2055,7 +2166,7 @@ mod tests {
             definition("memory_read", &"durable project notes ".repeat(500)),
             definition("session_manage", "sessions"),
         ];
-        let select = |promoted: &HashSet<String>, deferring: bool, mode: LazyToolMode| {
+        let select = |promoted: &PromotedTools, deferring: bool, mode: LazyToolMode| {
             select_tools(
                 definitions.clone(),
                 &HashMap::new(),
@@ -2069,26 +2180,26 @@ mod tests {
                 deferring,
             )
         };
-        let first = select(&HashSet::new(), false, LazyToolMode::Auto);
+        let first = select(&PromotedTools::default(), false, LazyToolMode::Auto);
         assert!(first.response.lazy_active);
         assert_eq!(names(&first.advertised), ["read", LOAD_TOOL_NAME]);
 
         // Once the model loaded the large schema, what is left to defer no
         // longer pays for the loader: decided afresh, every tool would be
         // sent and the loader dropped, a new tool list mid-chat.
-        let loaded = HashSet::from(["memory_read".to_owned()]);
+        let loaded = PromotedTools::from_iter(["memory_read".to_owned()]);
         let afresh = select(&loaded, false, LazyToolMode::Auto);
         assert!(!afresh.response.lazy_active);
         let kept = select(&loaded, true, LazyToolMode::Auto);
         assert!(kept.response.lazy_active);
         assert_eq!(
             names(&kept.advertised),
-            ["memory_read", "read", LOAD_TOOL_NAME]
+            ["read", LOAD_TOOL_NAME, "memory_read"]
         );
 
         // The person's own choice of mode is not overruled.
         assert!(
-            !select(&HashSet::new(), true, LazyToolMode::Off)
+            !select(&PromotedTools::default(), true, LazyToolMode::Off)
                 .response
                 .lazy_active
         );
@@ -2210,12 +2321,12 @@ mod tests {
         .collect::<Vec<_>>();
         assert_eq!(
             promoted_in(&items, &tools),
-            HashSet::from([
+            PromotedTools::from_iter([
                 "mcp__docs__search".to_owned(),
                 "memory_read".to_owned(),
                 "memory_save".to_owned(),
-                "cloud_chat".to_owned(),
                 "workflow".to_owned(),
+                "cloud_chat".to_owned(),
             ])
         );
     }
@@ -2283,7 +2394,7 @@ mod tests {
                 mode: LazyToolMode::Always,
                 ..LazyToolSettings::default()
             },
-            &HashSet::from(["mcp__github__issues".to_owned()]),
+            &PromotedTools::from_iter(["mcp__github__issues".to_owned()]),
             None,
             false,
         );
@@ -2358,7 +2469,7 @@ mod tests {
                 mode: LazyToolMode::Always,
                 ..LazyToolSettings::default()
             },
-            &HashSet::new(),
+            &PromotedTools::default(),
             Some(TIGHT_WINDOW),
             false,
         );
@@ -2408,7 +2519,7 @@ mod tests {
                 mode: LazyToolMode::Always,
                 ..LazyToolSettings::default()
             },
-            &HashSet::new(),
+            &PromotedTools::default(),
             Some(200_000),
             false,
         );
@@ -2433,7 +2544,7 @@ mod tests {
                 mode: LazyToolMode::Always,
                 ..LazyToolSettings::default()
             },
-            &HashSet::new(),
+            &PromotedTools::default(),
             None,
             false,
         );
@@ -2476,7 +2587,7 @@ mod tests {
                 mode: LazyToolMode::Always,
                 ..LazyToolSettings::default()
             },
-            &HashSet::new(),
+            &PromotedTools::default(),
             Some(200_000),
             false,
         );

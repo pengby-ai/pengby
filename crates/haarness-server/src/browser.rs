@@ -2655,7 +2655,7 @@ mod tests {
                     mode,
                     ..haarness_core::LazyToolSettings::default()
                 },
-                &std::collections::HashSet::new(),
+                &haarness_core::PromotedTools::default(),
                 Some(window),
                 false,
             )

@@ -3248,3 +3248,60 @@ async fn a_note_without_its_call_is_not_sent_back() {
         request.messages
     );
 }
+
+/// The tools and the system prompt lead the cached prompt: the older name of
+/// the to-do tool is not offered beside the newer one, though it still runs,
+/// and a repository made in the middle of a chat changes nothing in it.
+#[tokio::test]
+async fn reliability_a_chats_tools_and_system_prompt_stay_as_they_began() {
+    let call = |name: &str, arguments: Value| ProviderEvent::ToolCall {
+        call_id: format!("call-{name}"),
+        name: name.into(),
+        arguments,
+        provider_metadata: Value::Null,
+    };
+    let (directory, runtime, provider, _) = setup(
+        vec![
+            vec![
+                call(
+                    "todo",
+                    serde_json::json!({"items": [{"content": "ship", "status": "pending"}]}),
+                ),
+                finish("tool_use"),
+            ],
+            vec![text("Noted."), finish("stop")],
+        ],
+        RuntimeConfig::default(),
+    );
+    let thread = echo_thread(&runtime).await;
+    for prompt in ["note it", "and now?"] {
+        let turn = runtime
+            .start_turn(thread.id, turn_request(prompt))
+            .await
+            .unwrap();
+        assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+        std::fs::create_dir_all(directory.join(".git")).unwrap();
+    }
+    assert_eq!(runtime.todos(thread.id).await.unwrap()[0].content, "ship");
+    let requests = provider.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    let names: Vec<_> = requests[0]
+        .tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect();
+    assert!(
+        names.contains(&"todowrite") && names.contains(&"todoread"),
+        "{names:?}"
+    );
+    assert!(!names.contains(&"todo"), "{names:?}");
+    for request in &requests[1..] {
+        assert_eq!(request.system, requests[0].system);
+        assert_eq!(
+            serde_json::to_string(&request.tools).unwrap(),
+            serde_json::to_string(&requests[0].tools).unwrap()
+        );
+    }
+    drop(requests);
+    std::fs::remove_dir_all(directory).unwrap();
+}

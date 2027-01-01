@@ -374,6 +374,11 @@ type GoalMutationLocks = DashMap<ThreadId, Arc<AsyncMutex<()>>>;
 type TurnAdmissionLocks = DashMap<ThreadId, Arc<AsyncMutex<()>>>;
 type BackgroundTasks = DashMap<ThreadId, Arc<BackgroundTask>>;
 type ToolPromotions = DashMap<ThreadId, ChatTools>;
+/// Whether each chat's folder is in a Git repository, as its first request
+/// said, with that folder. The system prompt names it: looked up again each
+/// round, the model's own `git init` would change the prompt in the middle of
+/// its work, and the whole chat would be read and paid for anew.
+type GitFolders = DashMap<ThreadId, (PathBuf, bool)>;
 type ToolExecutionGates = DashMap<String, Arc<AsyncRwLock<()>>>;
 /// Subagent slot pools by (depth, concurrency limit), shared by a runtime and its turns.
 type SubagentSlots = Arc<Mutex<HashMap<(u8, usize), Arc<Semaphore>>>>;
@@ -393,7 +398,7 @@ struct RoundOffer {
 #[derive(Debug, Clone, Default)]
 struct ChatTools {
     /// Tools the model loaded or called, which stay in its list.
-    promoted: HashSet<String>,
+    promoted: crate::PromotedTools,
     /// The provider and model Auto chose to defer tools for: the chat goes
     /// on deferring them (see [`select_tools`]).
     deferring: Option<(String, String)>,
@@ -3878,6 +3883,7 @@ pub struct AgentRuntime {
     /// turns without leaking between threads. A restart rebuilds the
     /// promotions from each chat's history.
     tool_promotions: Arc<ToolPromotions>,
+    git_folders: Arc<GitFolders>,
     /// What a provider account allows one request, learned from what it says
     /// of its limits (see [`crate::request_ceilings`]), shared by every chat.
     request_ceilings: Arc<crate::request_ceilings::RequestCeilings>,
@@ -4133,6 +4139,7 @@ impl AgentRuntime {
             tool_settings_mutation: Arc::new(AsyncMutex::new(())),
             tool_execution_gates: Arc::new(DashMap::new()),
             tool_promotions: Arc::new(DashMap::new()),
+            git_folders: Arc::default(),
             request_ceilings: Arc::default(),
             snapshots: None,
             folder_snapshots: None,
@@ -4685,7 +4692,7 @@ impl AgentRuntime {
                         .find(|candidate| candidate.id == model)
                         .and_then(|candidate| candidate.context_window)
                 });
-            (context, HashSet::new(), false)
+            (context, crate::PromotedTools::default(), false)
         };
         let live = self.tool_availability.read().clone();
         let mut lazy_tools = components.config.lazy_tools.clone();
@@ -6114,7 +6121,7 @@ impl AgentRuntime {
                 provider: &thread.provider,
                 model: &thread.model,
                 workspace: &workspace,
-                git_repository: thread_is_git_repository(&thread, &workspace),
+                git_repository: thread_is_git_repository(&self.git_folders, &thread, &workspace),
                 created_at: thread.created_at,
                 output_style: components.config.output_style.as_ref(),
             };
@@ -10200,6 +10207,7 @@ impl AgentRuntime {
             tool_settings_mutation: self.tool_settings_mutation.clone(),
             tool_execution_gates: self.tool_execution_gates.clone(),
             tool_promotions: self.tool_promotions.clone(),
+            git_folders: self.git_folders.clone(),
             request_ceilings: self.request_ceilings.clone(),
             advertised_tools: Mutex::new(HashSet::new()),
             turn_tools: Mutex::new(HashSet::new()),
@@ -10759,6 +10767,7 @@ struct RunnerTask {
     tool_settings_mutation: Arc<AsyncMutex<()>>,
     tool_execution_gates: Arc<ToolExecutionGates>,
     tool_promotions: Arc<ToolPromotions>,
+    git_folders: Arc<GitFolders>,
     /// What a provider account allows one request, learned from what it says
     /// of its limits (see [`crate::request_ceilings`]), shared by every chat.
     request_ceilings: Arc<crate::request_ceilings::RequestCeilings>,
@@ -14016,7 +14025,8 @@ impl RunnerTask {
                     self.publish_item(ItemData::QueueConsumed { item_id })
                         .await?;
                 }
-                let git_repository = thread_is_git_repository(&self.thread, &self.workspace);
+                let git_repository =
+                    thread_is_git_repository(&self.git_folders, &self.thread, &self.workspace);
                 let base = if let Some(custom) = self.custom_agent(agent) {
                     // Custom bodies replace only the role-specific guidance;
                     // the runtime/environment contract remains universal.
@@ -15629,6 +15639,9 @@ impl RunnerTask {
             let tools = mcp_server_tools(server);
             self.tool_enabled(&tools) && !permission_engine.hides_tool(&tools)
         });
+        let todowrite = catalog.iter().any(|tool| tool.name == "todowrite")
+            && self.tool_enabled("todowrite")
+            && !permission_engine.hides_tool("todowrite");
         let eligible = catalog
             .clone()
             .into_iter()
@@ -15644,6 +15657,8 @@ impl RunnerTask {
                     // The patch tool goes to the models trained on
                     // its format; every model has edit and write.
                     && (tool.name != "apply_patch" || crate::tool_catalog::writes_patches(model))
+                    // The older name of `todowrite` says the same twice.
+                    && (tool.name != LEGACY_TODO_TOOL || !todowrite)
             })
             .map(|tool| match (tool.name.as_str(), self.depth) {
                 ("task", 0) => task_with_subagents(
@@ -15790,8 +15805,12 @@ impl RunnerTask {
         }
         // apply_patch is offered only to the models trained on its format
         // (`writes_patches`); a call another model makes still runs, as
-        // scripts, clients and workflows that name it do.
-        if require_advertised && !advertised.contains(name) && name != "apply_patch" {
+        // scripts, clients and workflows that name it do. So does one of
+        // `todo`, which older chats hold calls of.
+        if require_advertised
+            && !advertised.contains(name)
+            && !matches!(name, "apply_patch" | LEGACY_TODO_TOOL)
+        {
             let catalog = self.last_tool_catalog.lock();
             if advertised.contains(LOAD_TOOL_NAME)
                 && catalog.as_ref().is_some_and(|catalog| {
@@ -16310,7 +16329,7 @@ impl RunnerTask {
         &self,
         provider: &str,
         model: &str,
-    ) -> CoreResult<(HashSet<String>, bool)> {
+    ) -> CoreResult<(crate::PromotedTools, bool)> {
         if !self.tool_promotions.contains_key(&self.thread.id) {
             let rebuilt = ChatTools::from_history(
                 self.repository.as_ref(),
@@ -18550,6 +18569,7 @@ impl RunnerTask {
             tool_settings_mutation: self.tool_settings_mutation.clone(),
             tool_execution_gates: self.tool_execution_gates.clone(),
             tool_promotions: self.tool_promotions.clone(),
+            git_folders: self.git_folders.clone(),
             request_ceilings: self.request_ceilings.clone(),
             advertised_tools: Mutex::new(HashSet::new()),
             turn_tools: Mutex::new(HashSet::new()),
@@ -18916,6 +18936,7 @@ impl RunnerTask {
             tool_settings_mutation: self.tool_settings_mutation.clone(),
             tool_execution_gates: self.tool_execution_gates.clone(),
             tool_promotions: self.tool_promotions.clone(),
+            git_folders: self.git_folders.clone(),
             request_ceilings: self.request_ceilings.clone(),
             snapshots: self.runtime_snapshots.clone(),
             folder_snapshots: self.folder_snapshots.clone(),
@@ -19314,6 +19335,10 @@ fn descendant_thread_ids(threads: &[Thread], root: ThreadId) -> HashSet<ThreadId
     descendants
 }
 
+/// The name `todowrite` had first. Calls of it still run; models are offered
+/// only the newer one.
+const LEGACY_TODO_TOOL: &str = "todo";
+
 fn workspace_is_git_repository(workspace: &Path) -> bool {
     workspace
         .ancestors()
@@ -19322,12 +19347,20 @@ fn workspace_is_git_repository(workspace: &Path) -> bool {
 
 /// Whether chat `thread`, working in `workspace`, works in a Git repository.
 /// A chat's own folder is its project: a repository above it is not its.
-fn thread_is_git_repository(thread: &Thread, workspace: &Path) -> bool {
-    if thread.directory.is_some() {
+/// Looked up once for each folder the chat works in (see [`GitFolders`]).
+fn thread_is_git_repository(known: &GitFolders, thread: &Thread, workspace: &Path) -> bool {
+    if let Some(entry) = known.get(&thread.id)
+        && entry.0 == workspace
+    {
+        return entry.1;
+    }
+    let found = if thread.directory.is_some() {
         workspace.join(".git").exists()
     } else {
         workspace_is_git_repository(workspace)
-    }
+    };
+    known.insert(thread.id, (workspace.to_path_buf(), found));
+    found
 }
 
 /// How far up a chat's parents the chat home looks for a folder to share.

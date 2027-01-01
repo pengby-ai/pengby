@@ -1564,7 +1564,7 @@ async fn auto_keeps_deferring_a_chats_tools_across_a_restart_and_in_a_fork() {
         .unwrap();
     one_turn(&runtime, thread.id, "search the docs").await;
     let kept = before.offered().last().cloned().unwrap();
-    assert_eq!(names(&kept), ["mcp__docs__search", "read", "load_tool"]);
+    assert_eq!(names(&kept), ["read", "load_tool", "mcp__docs__search"]);
     drop(runtime);
 
     let after = Scripted::default();
