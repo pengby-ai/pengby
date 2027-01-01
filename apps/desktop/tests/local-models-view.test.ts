@@ -132,7 +132,8 @@ test("a running runner shows its computer, its engine and its dashboard", () => 
   for (const word of ["Running", "0.4.0", "Stop", "Open dashboard", "Engine"]) assert.ok(shown.includes(word), word);
   // The chip is said once, though it is the GPU too.
   assert.ok(shown.includes("Apple M5 Max · 128 GB memory"), shown.join(" / "));
-  assert.match(html, /data-provider-icon="runner"/);
+  // It is shown by its own mark, in full colour.
+  assert.match(html, /<svg[^>]*class="brand-mark local-mark"/);
   assert.ok(!shown.includes("Cluster"));
   // The dashboard is on the server's computer, which may be another one.
   const far = render({ status: status(), hub }, { remote: true });

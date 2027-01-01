@@ -17,6 +17,10 @@
   align-items: center;
   gap: var(--s3);
 }
+/* As tall as the name and the state beside it. */
+.local-mark {
+  font-size: 40px;
+}
 .local-runner > header button {
   flex: none;
   white-space: nowrap;

@@ -4,7 +4,8 @@ Single-source Pengby brand asset generator (Baby Emperor Penguin Chick).
 
 Generates:
   - svg/: 17 master SVGs (dark, copper, light, iOS default/dark/tinted, mark, mono, favicon, wordmark, lockup, og-image)
-  - png/: 16..1024px icons, iOS 1024s, mark-512, wordmark-1200, lockup-1600, og-image (1200x630)
+  - svg/runner-*: Pengby Model Runner's mark (dark, light, mono) and its app icon
+  - png/: 16..1024px icons, iOS 1024s, mark-512, wordmark-1200, lockup-1600, og-image (1200x630), runner-*-512
   - icon.ico (16, 32, 48, 128, 256) and favicon.ico (16, 32, 48)
   - android/: adaptive icon XML drawables + monochrome & notification vectors (66/108dp safe zone)
   - qa-contact-sheet.png, every drawing at the sizes it is used at
@@ -146,6 +147,127 @@ MONO_SHOULDERS_LOWER = (
     "C 11.6 54.0, 12.6 50.8, 14.4 48.2 Z"
 )
 
+# Pengby Model Runner: the same chick as a rocket lifting off. The face, the eyes, the beak and the collar are the
+# ones above, in the same coordinates; the hood rises to a nose cone, the flippers sweep back into fins, and the body
+# narrows to a nozzle with a flame under it. It is taller than the mark, so it has a box of its own, cropped to the
+# drawing. That box was picked for how the eyes and the collar land on whole pixels at 16, 24 and 32px.
+RUNNER_BOX = "-1.5 8.2 67 67"
+RUNNER_TOP, RUNNER_BOTTOM = 8.8, 74.9
+
+RUNNER_HULL_PATH = (
+    "M 18.5 42.6 "
+    "C 14.8 38.9, 13.0 33.8, 13.2 28.4 "
+    "C 13.5 17.8, 23.6 8.8, 32.0 8.8 "
+    "C 40.4 8.8, 50.5 17.8, 50.8 28.4 "
+    "C 51.0 33.8, 49.2 38.9, 45.5 42.6 "
+    "C 47.9 47.2, 47.0 52.4, 42.4 57.2 "
+    "C 41.8 57.8, 41.0 58.1, 40.1 58.1 "
+    "L 23.9 58.1 "
+    "C 23.0 58.1, 22.2 57.8, 21.6 57.2 "
+    "C 17.0 52.4, 16.1 47.2, 18.5 42.6 Z"
+)
+
+RUNNER_BELLY_PATH = (
+    "M 21.2 46.0 "
+    "C 26.6 49.0, 37.4 49.0, 42.8 46.0 "
+    "C 43.4 51.4, 38.6 55.5, 32.0 55.5 "
+    "C 25.4 55.5, 20.6 51.4, 21.2 46.0 Z"
+)
+
+RUNNER_FINS_PATH = (
+    "M 17.2 49.2 "
+    "C 10.4 51.9, 6.7 57.6, 6.7 64.7 "
+    "C 6.7 66.1, 8.3 66.7, 9.2 65.6 "
+    "C 12.6 61.6, 17.2 59.1, 23.5 58.1 "
+    "C 20.1 55.8, 17.9 52.9, 17.2 49.2 Z "
+    "M 46.8 49.2 "
+    "C 53.6 51.9, 57.3 57.6, 57.3 64.7 "
+    "C 57.3 66.1, 55.7 66.7, 54.8 65.6 "
+    "C 51.4 61.6, 46.8 59.1, 40.5 58.1 "
+    "C 43.9 55.8, 46.1 52.9, 46.8 49.2 Z"
+)
+
+RUNNER_NOZZLE_PATH = (
+    "M 25.0 58.1 L 39.0 58.1 L 38.2 60.7 "
+    "C 38.0 61.4, 37.4 61.8, 36.7 61.8 "
+    "L 27.3 61.8 "
+    "C 26.6 61.8, 26.0 61.4, 25.8 60.7 Z"
+)
+
+RUNNER_FLAME_PATH = (
+    "M 26.1 61.8 "
+    "C 22.2 66.6, 27.0 69.6, 30.6 74.2 "
+    "C 31.3 75.1, 32.7 75.1, 33.4 74.2 "
+    "C 37.0 69.6, 41.8 66.6, 37.9 61.8 Z"
+)
+
+RUNNER_FLAME_CORE_PATH = (
+    "M 29.0 61.8 "
+    "C 26.9 64.5, 29.4 66.4, 31.2 68.6 "
+    "C 31.6 69.1, 32.4 69.1, 32.8 68.6 "
+    "C 34.6 66.4, 37.1 64.5, 35.0 61.8 Z"
+)
+
+# In one colour the body is the space between the collar, the fins and the flame, as the belly is in the mark: four
+# solid shapes hold at 16px where outlines would fill in.
+RUNNER_MONO_HOOD = (
+    "M 18.2 43.2 "
+    "C 14.7 39.4, 13.0 34.2, 13.2 28.4 "
+    "C 13.5 17.8, 23.6 8.8, 32.0 8.8 "
+    "C 40.4 8.8, 50.5 17.8, 50.8 28.4 "
+    "C 51.0 34.2, 49.3 39.4, 45.8 43.2 "
+    "C 39.6 46.4, 24.4 46.4, 18.2 43.2 Z"
+)
+
+RUNNER_MONO_FINS = (
+    "M 15.9 50.2 "
+    "C 9.8 53.0, 6.7 58.4, 6.7 64.7 "
+    "C 6.7 66.1, 8.3 66.7, 9.2 65.6 "
+    "C 12.4 61.8, 16.6 59.3, 22.8 58.2 "
+    "C 19.4 56.1, 17.0 53.6, 15.9 50.2 Z "
+    "M 48.1 50.2 "
+    "C 54.2 53.0, 57.3 58.4, 57.3 64.7 "
+    "C 57.3 66.1, 55.7 66.7, 54.8 65.6 "
+    "C 51.6 61.8, 47.4 59.3, 41.2 58.2 "
+    "C 44.6 56.1, 47.0 53.6, 48.1 50.2 Z"
+)
+
+RUNNER_MONO_FLAME = (
+    "M 26.5 58.4 "
+    "C 21.6 64.6, 27.2 69.4, 30.6 74.2 "
+    "C 31.3 75.1, 32.7 75.1, 33.4 74.2 "
+    "C 36.8 69.4, 42.4 64.6, 37.5 58.4 Z"
+)
+
+
+def face_markup(*, face: str, face_shade: str, ink: str, beak: str, beak_hi: str, blush: str) -> str:
+    """The heart face with its cheeks, eyes and beak: the same on every drawing of the chick."""
+    return (
+        f'<path d="{HEART_FACE_MASK_PATH}" fill="{face}"/>'
+        # Soft chin shadow inside bottom of face mask for subtle warmth
+        f'<path d="M 21.8 39.4 C 25.4 42.4, 38.6 42.4, 42.2 39.4 C 39.2 43.2, 24.8 43.2, 21.8 39.4 Z" fill="{face_shade}"/>'
+        # Rosy cozy cheek dots
+        f'<ellipse cx="21.0" cy="35.6" rx="2.55" ry="1.55" fill="{blush}" opacity="0.72"/>'
+        f'<ellipse cx="43.0" cy="35.6" rx="2.55" ry="1.55" fill="{blush}" opacity="0.72"/>'
+        # Glossy adorable eyes
+        f'<circle cx="24.8" cy="30.6" r="2.65" fill="{ink}"/>'
+        f'<circle cx="23.8" cy="29.5" r="0.92" fill="#FFFFFF"/>'
+        f'<circle cx="39.2" cy="30.6" r="2.65" fill="{ink}"/>'
+        f'<circle cx="38.2" cy="29.5" r="0.92" fill="#FFFFFF"/>'
+        # Cheerful beak with subtle soft outline & highlight
+        f'<path d="{BEAK_PATH}" fill="{beak}" stroke="{ink}" stroke-width="1.35" stroke-linejoin="round"/>'
+        f'<path d="M 30.2 31.8 C 31.2 31.3, 32.8 31.3, 33.8 31.8" stroke="{beak_hi}" stroke-width="0.95" stroke-linecap="round" opacity="0.8"/>'
+    )
+
+
+def collar_markup(*, collar: str, collar_hi: str) -> str:
+    return (
+        f'<g id="pengby-collar">'
+        f'<path d="{COLLAR_PATH}" fill="{collar}"/>'
+        f'<path d="M 18.4 44.7 C 24.8 48.5, 39.2 48.5, 45.6 44.7" stroke="{collar_hi}" stroke-width="0.95" stroke-linecap="round" opacity="0.5"/>'
+        f'</g>'
+    )
+
 
 def full_color_penguin_group(
     *,
@@ -173,26 +295,23 @@ def full_color_penguin_group(
         f'<g id="pengby-body">'
         f'<path d="{outer}" fill="url(#{grad_id})"/>'
         f'<path d="{belly}" fill="{face}"/>'
-        f'<path d="{HEART_FACE_MASK_PATH}" fill="{face}"/>'
-        # Soft chin shadow inside bottom of face mask for subtle warmth
-        f'<path d="M 21.8 39.4 C 25.4 42.4, 38.6 42.4, 42.2 39.4 C 39.2 43.2, 24.8 43.2, 21.8 39.4 Z" fill="{face_shade}"/>'
-        # Rosy cozy cheek dots
-        f'<ellipse cx="21.0" cy="35.6" rx="2.55" ry="1.55" fill="{blush}" opacity="0.72"/>'
-        f'<ellipse cx="43.0" cy="35.6" rx="2.55" ry="1.55" fill="{blush}" opacity="0.72"/>'
-        # Glossy adorable eyes
-        f'<circle cx="24.8" cy="30.6" r="2.65" fill="{ink}"/>'
-        f'<circle cx="23.8" cy="29.5" r="0.92" fill="#FFFFFF"/>'
-        f'<circle cx="39.2" cy="30.6" r="2.65" fill="{ink}"/>'
-        f'<circle cx="38.2" cy="29.5" r="0.92" fill="#FFFFFF"/>'
-        # Cheerful beak with subtle soft outline & highlight
-        f'<path d="{BEAK_PATH}" fill="{beak}" stroke="{ink}" stroke-width="1.35" stroke-linejoin="round"/>'
-        f'<path d="M 30.2 31.8 C 31.2 31.3, 32.8 31.3, 33.8 31.8" stroke="{beak_hi}" stroke-width="0.95" stroke-linecap="round" opacity="0.8"/>'
+        f'{face_markup(face=face, face_shade=face_shade, ink=ink, beak=beak, beak_hi=beak_hi, blush=blush)}'
         f'</g>'
-        f'<g id="pengby-collar">'
-        f'<path d="{COLLAR_PATH}" fill="{collar}"/>'
-        f'<path d="M 18.4 44.7 C 24.8 48.5, 39.2 48.5, 45.6 44.7" stroke="{collar_hi}" stroke-width="0.95" stroke-linecap="round" opacity="0.5"/>'
-        f'</g>'
+        f'{collar_markup(collar=collar, collar_hi=collar_hi)}'
     )
+
+
+# What a mask takes out of a one-colour hood: the face, with the eyes and the beak left standing in it.
+MONO_FACE_CUTOUT = (
+    f'<path d="{HEART_FACE_MASK_PATH}" fill="#000000"/>'
+    # Restore solid eyes & beak outline inside the transparent heart-face!
+    f'<circle cx="24.8" cy="30.6" r="2.75" fill="#FFFFFF"/>'
+    f'<circle cx="23.8" cy="29.5" r="0.85" fill="#000000"/>'
+    f'<circle cx="39.2" cy="30.6" r="2.75" fill="#FFFFFF"/>'
+    f'<circle cx="38.2" cy="29.5" r="0.85" fill="#000000"/>'
+    f'<path d="{BEAK_PATH}" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"/>'
+    f'<path d="M 29.4 33.4 C 30.6 34.4, 33.4 34.4, 34.6 33.4" stroke="#000000" stroke-width="1.3" stroke-linecap="round" fill="none"/>'
+)
 
 
 def mono_penguin_group(fill: str = "currentColor", collar_fill: str | None = None, mask_id: str = "pengMask") -> str:
@@ -205,14 +324,7 @@ def mono_penguin_group(fill: str = "currentColor", collar_fill: str | None = Non
     return (
         f'<defs><mask id="{mask_id}">'
         f'<rect width="64" height="64" fill="#FFFFFF"/>'
-        f'<path d="{HEART_FACE_MASK_PATH}" fill="#000000"/>'
-        # Restore solid eyes & beak outline inside the transparent heart-face!
-        f'<circle cx="24.8" cy="30.6" r="2.75" fill="#FFFFFF"/>'
-        f'<circle cx="23.8" cy="29.5" r="0.85" fill="#000000"/>'
-        f'<circle cx="39.2" cy="30.6" r="2.75" fill="#FFFFFF"/>'
-        f'<circle cx="38.2" cy="29.5" r="0.85" fill="#000000"/>'
-        f'<path d="{BEAK_PATH}" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"/>'
-        f'<path d="M 29.4 33.4 C 30.6 34.4, 33.4 34.4, 34.6 33.4" stroke="#000000" stroke-width="1.3" stroke-linecap="round" fill="none"/>'
+        f'{MONO_FACE_CUTOUT}'
         f'</mask></defs>'
         f'<g id="pengby-body" fill="{fill}">'
         f'<path d="{MONO_HEAD_SHOULDERS_UPPER}" mask="url(#{mask_id})"/>'
@@ -220,6 +332,57 @@ def mono_penguin_group(fill: str = "currentColor", collar_fill: str | None = Non
         f'</g>'
         f'<g id="pengby-collar">'
         f'<path d="{COLLAR_PATH}" fill="{c_fill}"/>'
+        f'</g>'
+    )
+
+
+def runner_group(
+    *,
+    hood_top: str = "#343740",
+    hood_bot: str = "#22242B",
+    face: str = "#FAF7F2",
+    face_shade: str = "#EFE9DF",
+    copper: str = "#DF7336",
+    nozzle: str = "#5B6170",
+    grad_id: str = "runnerHood",
+) -> str:
+    """Pengby Model Runner's chick in full colour, in RUNNER_BOX."""
+    return (
+        f'<defs>'
+        f'<linearGradient id="{grad_id}" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0" stop-color="{hood_top}"/><stop offset="1" stop-color="{hood_bot}"/>'
+        f'</linearGradient>'
+        f'<linearGradient id="{grad_id}Flame" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0" stop-color="#F59252"/><stop offset="1" stop-color="{copper}"/>'
+        f'</linearGradient>'
+        f'</defs>'
+        f'<g id="runner-thrust">'
+        f'<path d="{RUNNER_FLAME_PATH}" fill="url(#{grad_id}Flame)"/>'
+        f'<path d="{RUNNER_FLAME_CORE_PATH}" fill="#FFD28A"/>'
+        f'<path d="{RUNNER_NOZZLE_PATH}" fill="{nozzle}"/>'
+        f'</g>'
+        f'<path id="runner-fins" d="{RUNNER_FINS_PATH}" fill="{copper}"/>'
+        f'<g id="pengby-body">'
+        f'<path d="{RUNNER_HULL_PATH}" fill="url(#{grad_id})"/>'
+        f'<path d="{RUNNER_BELLY_PATH}" fill="{face}"/>'
+        f'{face_markup(face=face, face_shade=face_shade, ink="#18191D", beak="#E27636", beak_hi="#F49A5E", blush="#F2A894")}'
+        f'</g>'
+        f'{collar_markup(collar=copper, collar_hi="#F29861")}'
+    )
+
+
+def mono_runner_group(fill: str = "currentColor", mask_id: str = "runnerMask") -> str:
+    """The same rocket in one colour."""
+    return (
+        f'<defs><mask id="{mask_id}">'
+        f'<rect width="64" height="64" fill="#FFFFFF"/>'
+        f'{MONO_FACE_CUTOUT}'
+        f'</mask></defs>'
+        f'<g fill="{fill}">'
+        f'<path d="{RUNNER_MONO_HOOD}" mask="url(#{mask_id})"/>'
+        f'<path d="{COLLAR_PATH}"/>'
+        f'<path d="{RUNNER_MONO_FINS}"/>'
+        f'<path d="{RUNNER_MONO_FLAME}"/>'
         f'</g>'
     )
 
@@ -392,6 +555,36 @@ def build_svgs() -> dict[str, str]:
         '</svg>'
     )
 
+    # 9. Pengby Model Runner: the chick as a rocket, for dark and light grounds, in one colour, and on the icon's tile
+    runner_open = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{RUNNER_BOX}" width="64" height="64" fill="none">'
+    svgs["runner-mark.svg"] = f'{runner_open}{runner_group(grad_id="rhMark")}</svg>'
+    svgs["runner-mark-light.svg"] = (
+        f'{runner_open}{runner_group(hood_top="#2B2D35", hood_bot="#1B1D23", face="#FFFFFF", grad_id="rhMarkL")}</svg>'
+    )
+    svgs["runner-mark-mono.svg"] = f'{runner_open}{mono_runner_group(mask_id="runnerMonoMask")}</svg>'
+    # Centred on the tile, with the flame's light on the ground under it.
+    runner_scale = 0.76
+    runner_y = 32.0 - runner_scale * (RUNNER_TOP + RUNNER_BOTTOM) / 2
+    svgs["runner-app-icon.svg"] = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">'
+        '<defs>'
+        '<linearGradient id="bgRunner" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0" stop-color="#1E1F24"/><stop offset="1" stop-color="#101114"/>'
+        '</linearGradient>'
+        '<radialGradient id="runnerGlow" gradientUnits="userSpaceOnUse" cx="32" cy="58" r="30">'
+        '<stop offset="0" stop-color="#F59252" stop-opacity="0.32"/><stop offset="1" stop-color="#DF7336" stop-opacity="0"/>'
+        '</radialGradient>'
+        f'<clipPath id="tileClipR"><path d="{sq_outer}"/></clipPath>'
+        '</defs>'
+        f'<path d="{sq_outer}" fill="url(#bgRunner)"/>'
+        f'<path d="{sq_outer}" fill="url(#runnerGlow)"/>'
+        f'<g clip-path="url(#tileClipR)"><g transform="translate({32.0 * (1 - runner_scale):.2f} {runner_y:.2f}) scale({runner_scale})">'
+        f'{runner_group(grad_id="rhTile")}'
+        '</g></g>'
+        f'<path d="{sq_inner}" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.25"/>'
+        '</svg>'
+    )
+
     return svgs
 
 
@@ -480,6 +673,8 @@ def main() -> None:
     render_svg(svgs["app-icon-ios-dark.svg"], 1024, 1024).convert("RGB").save(PNG_DIR / "ios-AppIcon-dark-1024.png")
     render_svg(svgs["app-icon-ios-tinted.svg"], 1024, 1024).convert("RGB").save(PNG_DIR / "ios-AppIcon-tinted-1024.png")
     render_svg(svgs["mark.svg"], 512, 512).save(PNG_DIR / "mark-512.png")
+    render_svg(svgs["runner-mark.svg"], 512, 512).save(PNG_DIR / "runner-mark-512.png")
+    render_svg(svgs["runner-app-icon.svg"], 512, 512).save(PNG_DIR / "runner-app-icon-512.png")
     render_svg(svgs["wordmark.svg"], 1200, 354).save(PNG_DIR / "wordmark-1200.png")
     render_svg(svgs["lockup.svg"], 1600, 441).save(PNG_DIR / "lockup-1600.png")
     render_svg(svgs["og-image.svg"], 1200, 630).convert("RGB").save(PNG_DIR / "og-image.png")
@@ -490,7 +685,7 @@ def main() -> None:
     base_fav.save(ROOT / "favicon.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48)])
 
     # Visual QA Contact Sheet
-    sheet = Image.new("RGBA", (1440, 1060), (244, 241, 236, 255))
+    sheet = Image.new("RGBA", (1440, 1320), (244, 241, 236, 255))
     draw = ImageDraw.Draw(sheet)
 
     row1 = [
@@ -552,6 +747,27 @@ def main() -> None:
     og = render_svg(svgs["og-image.svg"], 660, 346)
     sheet.alpha_composite(og, (730, 595))
     draw.text((735, 565), "Open Graph Preview Card (1200x630 SVG)", fill=(40, 38, 36, 255))
+
+    draw.text((50, 1030), "Pengby Model Runner: app icon, dark, light and 1-color marks beside Pengby's own", fill=(40, 38, 36, 255))
+    grounds = [
+        ((17, 18, 22, 255), "runner-mark.svg", "mark.svg", None),
+        ((255, 255, 255, 255), "runner-mark-light.svg", "mark-light.svg", None),
+        ((19, 20, 24, 255), "runner-mark-mono.svg", "mark-mono.svg", "#FAF7F2"),
+        ((255, 255, 255, 255), "runner-mark-mono.svg", "mark-mono.svg", "#141519"),
+    ]
+    sheet.alpha_composite(render_svg(svgs["runner-app-icon.svg"], 220, 220), (50, 1060))
+    for idx, (ground, runner_name, mark_name, tint) in enumerate(grounds):
+        x = 290 + idx * 276
+        draw.rounded_rectangle((x, 1060, x + 264, 1280), radius=18, fill=ground)
+        runner_svg, mark_svg = svgs[runner_name], svgs[mark_name].replace('viewBox="0 0 64 64"', 'viewBox="6 8.5 52 52"')
+        if tint:
+            runner_svg, mark_svg = runner_svg.replace("currentColor", tint), mark_svg.replace("currentColor", tint)
+        sheet.alpha_composite(render_svg(mark_svg, 108, 108), (x + 20, 1076))
+        sheet.alpha_composite(render_svg(runner_svg, 108, 108), (x + 136, 1076))
+        x_cur = x + 24
+        for sz in (48, 32, 24, 16):
+            sheet.alpha_composite(render_svg(runner_svg, sz, sz), (x_cur, 1236 - sz // 2))
+            x_cur += sz + 26
 
     qa_path = ROOT / "qa-contact-sheet.png"
     sheet.convert("RGB").save(qa_path)

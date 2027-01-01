@@ -115,6 +115,11 @@
   /* The ground under images made for white paper, such as vendor logos:
      the same near-white in every theme and palette. */
   --icon-tile: #fdfcfa;
+
+  /* The plumage of brand artwork in full colour, a step lighter on a dark page
+     so the hood stands off it. */
+  --plumage-top: #3a3e4a;
+  --plumage-bottom: #262a34;
 }
 /* No colour scheme until the app has applied the theme: the window's own
    background, the saved theme's page colour, shows through until then. */
@@ -123,6 +128,8 @@
 }
 :root[data-theme="light"] {
   color-scheme: light;
+  --plumage-top: #2b2d35;
+  --plumage-bottom: #1b1d23;
   --shadow-1: 0 1px 2px #0000000f, 0 6px 18px -8px #00000021;
   --shadow-2: 0 2px 8px #00000014, 0 26px 60px -16px #0000002e;
   --scrim: color-mix(in srgb, var(--page) 55%, #1b2434);

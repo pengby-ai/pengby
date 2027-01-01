@@ -1,5 +1,6 @@
 import { Show, type ParentProps } from "solid-js";
 import { isModelRunner, isRouterConnection, providerBrand } from "../provider-brands";
+import { RunnerMark } from "./brand";
 import { Icon, type IconName, type IconSize } from "./icons";
 import "./provider-icons.css";
 
@@ -15,12 +16,13 @@ export function ProviderIcon(props: {
   size?: IconSize;
 }) {
   const brand = () => providerBrand(props.provider);
-  /** What Pengby's own providers and unknown ones are drawn as. */
-  const own = (): { mark: string; icon: IconName } =>
+  /** What Pengby's own providers and unknown ones are drawn as. The runner has
+   * brand artwork of its own, so it names no icon. */
+  const own = (): { mark: string; icon?: IconName } =>
     isRouterConnection(props.provider)
       ? { mark: "router", icon: "layers" }
       : isModelRunner(props.provider)
-        ? { mark: "runner", icon: "runner" }
+        ? { mark: "runner" }
         : { mark: "generic", icon: "cloud" };
   const url = () => assets[`../assets/providers/${brand()}.svg`];
   return (
@@ -32,7 +34,11 @@ export function ProviderIcon(props: {
     >
       <Show
         when={url()}
-        fallback={<Icon name={own().icon} size={props.size ?? "md"} />}
+        fallback={
+          <Show when={own().icon} fallback={<RunnerMark />}>
+            {(icon) => <Icon name={icon()} size={props.size ?? "md"} />}
+          </Show>
+        }
       >
         <span
           class="provider-icon-mask"

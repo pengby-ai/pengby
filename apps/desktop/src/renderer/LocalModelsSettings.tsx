@@ -1,5 +1,6 @@
 import type * as T from "@haarness/sdk";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { PengbyRunner } from "./brand";
 import { cancelled } from "./error-text";
 import { errorLine, language, t } from "./i18n";
 import {
@@ -12,13 +13,11 @@ import {
   fits,
   memorySize,
   percent,
-  RUNNER_PROVIDER,
   searchHub,
   timeLeft,
   type LocalModelsControl,
 } from "./local-models";
 import "./local-models.css";
-import { ProviderIcon } from "./ProviderIcon";
 import { Select } from "./Select";
 import { SettingRow as Row } from "./SettingRow";
 import { Shimmer } from "./Shimmer";
@@ -117,7 +116,7 @@ function RunnerCard(props: ViewProps) {
   return (
     <section class="setting-block local-runner" data-setting="Pengby Model Runner">
       <header>
-        <ProviderIcon provider={RUNNER_PROVIDER} size="xl" />
+        <PengbyRunner class="local-mark" />
         <div class="local-words">
           <h3>
             Pengby Model Runner
