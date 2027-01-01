@@ -582,13 +582,9 @@ impl RunnerTask {
         {
             return;
         }
-        let line = self
-            .request
-            .text
-            .lines()
-            .map(haarness_protocol::clean_chat_title)
-            .find(|line| !line.is_empty());
-        let Some(line) = line else { return };
+        let Some(line) = crate::wish::opening_line(&self.request.text) else {
+            return;
+        };
         match self
             .repository
             .update_generated_title(

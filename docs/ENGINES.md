@@ -155,6 +155,8 @@ answer that it runs Pengby's own agent only.
 - **Another account.** `PATCH /v1/threads/{id}` changes the model, or the account where both see the
   same sessions (`continuationGroup`). Any other change of engine is a handoff and answers `409`.
 
+An untitled chat takes its name from the first line you wrote or pasted; no model is asked for one.
+
 After a restart the next message resumes the engine's session. If the engine no longer has it, a
 new one starts from the chat's history.
 
@@ -215,8 +217,9 @@ With an engine on, Pengby's agent has the `delegate_harness` tool in chats that 
 Ask in your own words ("have codex review this") or with `@codex`.
 
 - Unless the engine has `autoDelegate`, the message that started the turn has to name it. Text in
-  code fences and quoted lines, file names such as `CLAUDE.md`, and "without codex" do not count. A
-  refused call tells the agent to do the work itself.
+  code fences and quoted lines, attached files, file names such as `CLAUDE.md`, and "without codex" do
+  not count. Text you paste counts like text you type, also when Desktop folds it into **Pasted text**.
+  A refused call tells the agent to do the work itself.
 - It then asks for the `delegate_harness` permission, once per engine with Always. The request
   shows the engine, what sandbox it runs in, the task and the folder.
 - The work runs in a child chat on the engine. Several run side by side. Its own requests appear

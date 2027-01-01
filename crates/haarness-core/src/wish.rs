@@ -155,9 +155,12 @@ fn plain(text: &str) -> String {
     own_words(text).to_lowercase().replace('\u{2019}', "'")
 }
 
-/// `text` without what a person pastes or attaches: fenced code, quoted lines,
+/// `text` without what a person quotes or attaches: fenced code, quoted lines,
 /// and the files, folders and pages a client or the server writes out as
 /// `<details>` blocks. A repository's own files must not speak for the person.
+/// A long paste is such a block only to save room: a task written elsewhere
+/// and pasted is the person's message, as it is where a client sends it as
+/// plain text, so it is read by the same rules.
 fn own_words(text: &str) -> String {
     let mut fence: Option<(char, usize)> = None;
     let mut attached = false;
@@ -194,10 +197,62 @@ fn own_words(text: &str) -> String {
             line = rest;
         }
         if !line.trim_start().starts_with('>') {
-            own.push(line);
+            own.push(line.to_owned());
+        }
+        if attached && lines.peek().is_some_and(|summary| is_paste(summary)) {
+            own.push(own_words(&fenced(&mut lines)));
         }
     }
     own.join("\n")
+}
+
+/// The first line of `text` that says something, to name a chat by: in the
+/// person's own words, or else what they attached or quoted.
+pub(crate) fn opening_line(text: &str) -> Option<String> {
+    let first = |text: &str| {
+        text.lines()
+            .map(|line| {
+                let line = line.trim();
+                let label = line
+                    .strip_prefix("<summary>")
+                    .and_then(|label| label.strip_suffix("</summary>"));
+                let heading = line.trim_start_matches('#');
+                match label {
+                    Some(label) => label,
+                    None if heading.starts_with(' ') => heading,
+                    None => line,
+                }
+            })
+            .filter(|line| *line != "<details>")
+            .map(haarness_protocol::clean_chat_title)
+            .find(|line| !line.is_empty())
+    };
+    first(&own_words(text)).or_else(|| first(text))
+}
+
+/// Whether `summary` heads a long paste a client folded (`Pasted text · 214
+/// lines`). Files and folders are headed by what they are.
+fn is_paste(summary: &str) -> bool {
+    summary
+        .strip_prefix("<summary>Pasted text · ")
+        .and_then(|rest| {
+            rest.strip_suffix(" lines</summary>")
+                .or_else(|| rest.strip_suffix(" line</summary>"))
+        })
+        .is_some_and(|count| !count.is_empty() && count.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+/// What the next code fence in `lines` holds, read up to its end.
+fn fenced<'a>(lines: &mut impl Iterator<Item = &'a str>) -> String {
+    let Some((mark, length, _)) = lines.find_map(fence_marker) else {
+        return String::new();
+    };
+    let inside = lines.take_while(|line| {
+        !fence_marker(line).is_some_and(|(other, count, rest)| {
+            other == mark && count >= length && rest.trim().is_empty()
+        })
+    });
+    inside.collect::<Vec<_>>().join("\n")
 }
 
 /// The mark a code fence is made of, how many there are, and what follows.
@@ -497,6 +552,60 @@ mod tests {
             let text = format!("Explain {attached} with @fix");
             assert_eq!(wish_for_agent(&text, "fix", true), Wish::Wanted, "{text}");
         }
+    }
+
+    #[test]
+    fn a_pasted_task_speaks_for_the_person_and_what_it_quotes_does_not() {
+        let pasted = |text: &str| {
+            format!(
+                "<details>\n<summary>Pasted text · 12 lines</summary>\n\n````\n{text}\n````\n\n</details>"
+            )
+        };
+        let wish = |text: &str| wish_for_agent(text, "tester", true);
+        let task = pasted("# Spec\nHave @tester run them.\n```rust\nfn f() {}\n```\nThen stop.");
+        assert_eq!(wish(&task), Wish::Wanted);
+        assert_eq!(wish(&format!("Do this:\n\n{task}\n\nThanks")), Wish::Wanted);
+        assert_eq!(
+            wish(&format!("{}\n\n@tester go", pasted("a log"))),
+            Wish::Wanted
+        );
+        for quoted in ["```\n@tester go\n```\nWhat is this?", "> @tester go\nwhy?"] {
+            assert_eq!(wish(&pasted(quoted)), Wish::Unsaid, "{quoted}");
+        }
+        // An attached file is not a paste, whatever it is called or holds.
+        for summary in [
+            "File context: Pasted text · 3 lines (snapshot)",
+            "Pasted text",
+            "Pasted text · many lines",
+        ] {
+            let file = task.replace("Pasted text · 12 lines", summary);
+            assert_eq!(wish(&file), Wish::Unsaid, "{summary}");
+        }
+    }
+
+    #[test]
+    fn a_message_opens_with_the_persons_words_and_not_with_a_clients_markup() {
+        let block = |summary: &str, text: &str| {
+            format!("<details>\n<summary>{summary}</summary>\n\n````\n{text}\n````\n\n</details>")
+        };
+        let task = block(
+            "Pasted text · 3 lines",
+            "\n# Sort the harbour log\nBy date.",
+        );
+        let file = block("File context: src/lib.rs (snapshot)", "fn main() {}");
+        for (text, opening) in [
+            ("\n  Fix the lamp\nthen stop".to_owned(), "Fix the lamp"),
+            (task.clone(), "Sort the harbour log"),
+            (format!("{file}\n\n{task}"), "Sort the harbour log"),
+            (format!("{file}\n\nWhat is this?"), "What is this?"),
+            ("#42 is back".into(), "#42 is back"),
+            // Nothing of the person's own: what came with the message.
+            (file.clone(), "File context: src/lib.rs (snapshot)"),
+            ("> quoted\n".into(), "> quoted"),
+        ] {
+            assert_eq!(opening_line(&text).as_deref(), Some(opening), "{text}");
+        }
+        assert_eq!(opening_line(" \n"), None);
     }
 
     /// A repository picks its agents' names, so a name that is part of how
