@@ -16281,6 +16281,9 @@ mod stop_hook;
 #[path = "cases/inherited_ceilings.rs"]
 mod inherited_ceilings;
 
+#[path = "cases/headless.rs"]
+mod headless;
+
 #[path = "cases/shell_readings.rs"]
 mod shell_readings;
 

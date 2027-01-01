@@ -278,6 +278,7 @@ async fn execute_goal_manager(
                 command: None,
                 attended: request.attended,
                 follows_background: request.follows_background,
+                headless: false,
                 // A command keeps the chat's instructions.
                 instructions: None,
                 surface: request.surface,
@@ -385,6 +386,7 @@ async fn execute_prompt_command(
                 command: Some(resolved.info.name),
                 attended: request.attended,
                 follows_background: request.follows_background,
+                headless: false,
                 // A command keeps the chat's instructions.
                 instructions: None,
                 surface: request.surface,

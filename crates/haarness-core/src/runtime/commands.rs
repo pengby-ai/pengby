@@ -11,8 +11,8 @@ use haarness_protocol::{
 use serde_json::json;
 
 use super::{
-    AgentRuntime, BACKGROUND_STORAGE_BACKOFF, BACKGROUND_STORAGE_RETRIES, CoreError, RunnerTask,
-    refusal_reason,
+    AgentRuntime, BACKGROUND_STORAGE_BACKOFF, BACKGROUND_STORAGE_RETRIES, CoreError, RunStance,
+    RunnerTask, refusal_reason,
 };
 use crate::background_commands::{
     CommandEntry, CommandHooks, ShellCall, ShellCallInner, StopSequence, notice_text,
@@ -25,8 +25,7 @@ pub(super) struct CommandHost {
     hook_call: crate::HookCall,
     /// How the turn that started the command ran, for the turn its notice
     /// starts (as a background subagent's result does).
-    auto_approve: bool,
-    unattended: bool,
+    stance: RunStance,
     tools: Option<HashMap<String, bool>>,
     follows_background: bool,
 }
@@ -107,8 +106,7 @@ impl CommandHost {
                         follows_background: self.follows_background,
                         ..Default::default()
                     },
-                    self.auto_approve,
-                    self.unattended,
+                    self.stance,
                     self.tools.clone(),
                     Some(&handoff),
                 )
@@ -240,8 +238,7 @@ impl RunnerTask {
         let host = CommandHost {
             runtime: self.live_runtime(),
             hook_call: self.hook_call(None),
-            auto_approve: self.request.auto_approve,
-            unattended: self.unattended,
+            stance: self.stance(),
             tools: if self.request.auto_approve {
                 self.request.tools.clone()
             } else {

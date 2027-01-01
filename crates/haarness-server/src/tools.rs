@@ -1669,6 +1669,13 @@ impl Tool for ManagementTool {
         }
     }
 
+    fn needs_person(&self) -> haarness_core::NeedsPerson {
+        match self.kind {
+            ManagementKind::FollowUpAdd => haarness_core::NeedsPerson::ToRead,
+            _ => haarness_core::NeedsPerson::Never,
+        }
+    }
+
     fn side_effectful(&self) -> bool {
         true
     }
@@ -4064,6 +4071,12 @@ impl Tool for BuiltinTool {
             name: name.into(),
             description: description.into(),
             input_schema,
+        }
+    }
+    fn needs_person(&self) -> haarness_core::NeedsPerson {
+        match self.kind {
+            Kind::Question | Kind::Present => haarness_core::NeedsPerson::ToAnswer,
+            _ => haarness_core::NeedsPerson::Never,
         }
     }
     fn side_effectful(&self) -> bool {

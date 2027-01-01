@@ -943,6 +943,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             SESSION_ARCHIVE_CAPABILITY.into(),
             haarness_protocol::BACKGROUND_COMMANDS_CAPABILITY.into(),
             haarness_protocol::TURN_WORK_STOP_CAPABILITY.into(),
+            haarness_protocol::HEADLESS_TURNS_CAPABILITY.into(),
         ]
         .into_iter()
         .chain(

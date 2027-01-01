@@ -16,8 +16,8 @@ use haarness_protocol::{
 use serde_json::{Value, json};
 
 use super::{
-    AgentRuntime, ChatSize, CompactionTrigger, RunnerTask, append_post_tool_hooks, hook_block,
-    tool_execution_gate, unconsumed_queued,
+    AgentRuntime, ChatSize, CompactionTrigger, RunStance, RunnerTask, append_post_tool_hooks,
+    hook_block, tool_execution_gate, unconsumed_queued,
 };
 use crate::{CoreError, CoreResult, PermissionDecision, ToolOutput};
 
@@ -375,8 +375,10 @@ impl AgentRuntime {
             .queue_input_with_options(
                 task.thread.id,
                 request,
-                task.request.auto_approve,
-                false,
+                RunStance {
+                    auto_approve: task.request.auto_approve,
+                    ..RunStance::default()
+                },
                 task.client_tools.clone(),
                 None,
             )

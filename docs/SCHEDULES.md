@@ -90,7 +90,8 @@ Every native entry runs the hidden command
 3. It creates a chat titled after the schedule, marked with the schedule's id and name, and starts
    one turn with the stored prompt, model, agent and variant.
 4. That turn and everything it starts (subagents, workflows, background completions) approve ordinary
-   permission prompts on their own and cannot use the question tool, since nobody is there to answer.
+   permission prompts on their own and are not offered the tools that wait for an answer (`question`,
+   `present`), since nobody is there to give one.
    Requests that always ask, such as a site in the user's Chrome, a Cloud action that spends money or
    an edit of Pengby's configuration, fail at once instead of waiting, unless the chat is itself in
    Yolo, by `defaults.approval_mode` ([Chrome approvals](PERMISSIONS-AND-EXECUTION.md#chrome-approvals)). Computer use works only

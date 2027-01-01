@@ -1080,6 +1080,20 @@ pub trait ToolInvoker: Send + Sync {
     fn side_effectful_for(&self, name: &str, arguments: &Value) -> CoreResult<bool>;
 }
 
+/// What a tool needs a person for (see [`Tool::needs_person`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NeedsPerson {
+    #[default]
+    Never,
+    /// It shows or keeps something for a person who reads the chat, now or
+    /// later: of no use in a headless turn, whose printed answer is all
+    /// anyone gets.
+    ToRead,
+    /// It waits for a person's answer: of no use wherever nobody can give
+    /// one, in a headless turn or a scheduled run.
+    ToAnswer,
+}
+
 #[async_trait]
 pub trait Tool: Send + Sync {
     /// Opt-in for observations that can run beside other observations. Local
@@ -1140,6 +1154,11 @@ pub trait Tool: Send + Sync {
         crate::tool_validation::without_unknown_fields(&definition, arguments)
     }
     fn side_effectful(&self) -> bool;
+    /// What the tool needs a person for. A turn that has no such person, and
+    /// everything it starts, goes without the tool.
+    fn needs_person(&self) -> NeedsPerson {
+        NeedsPerson::Never
+    }
     /// Whether the registry lists this tool now. A tool that depends on a
     /// setting the person can switch (computer use) leaves the list while it
     /// is off; the runtime then neither offers nor runs it. Must be cheap: it

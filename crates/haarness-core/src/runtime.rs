@@ -253,6 +253,9 @@ struct RunStance {
     /// Nobody can answer the turn: a schedule's run. A request that needs a
     /// person fails at once instead of waiting.
     unattended: bool,
+    /// Nobody reads along or answers: the tools that need a person are not
+    /// offered (see [`StartTurnRequest::headless`]).
+    headless: bool,
 }
 
 /// Chats a schedule created whose run has not started yet, the stance each
@@ -277,9 +280,7 @@ struct ActiveTurn {
     request_id: RequestId,
     /// Propagated to workflow-owned turns so a headless scheduled run cannot
     /// stall as soon as it delegates work to an agent node.
-    auto_approve: bool,
-    /// A schedule's run, or work it started: nobody can answer it.
-    unattended: bool,
+    stance: RunStance,
     cancel: CancellationToken,
     /// Queue callers wait for this during both launch setup and terminal
     /// closure rather than mistaking either transient state for a conflict.
@@ -506,8 +507,9 @@ struct BackgroundTask {
     parent_ready: AtomicBool,
     ready: Notify,
     delivery_started: AtomicBool,
-    delivery_auto_approve: bool,
-    delivery_unattended: bool,
+    /// How the turn that started it answers approvals and whether anyone
+    /// reads along, for the turn its result starts.
+    delivery_stance: RunStance,
     delivery_tools: Option<HashMap<String, bool>>,
     /// The turn its result starts keeps the launching client's
     /// `follows_background`.
@@ -5116,7 +5118,7 @@ impl AgentRuntime {
         let tools = request
             .preview
             .map(|preview| HashMap::from([("preview".into(), preview)]));
-        self.queue_input_with_options(thread_id, request, false, false, tools, None)
+        self.queue_input_with_options(thread_id, request, RunStance::default(), tools, None)
             .await
     }
 
@@ -5287,6 +5289,7 @@ impl AgentRuntime {
                         command: None,
                         attended: input.attended,
                         follows_background: input.follows_background,
+                        headless: false,
                         instructions: None,
                         surface: input.surface,
                     },
@@ -5424,8 +5427,7 @@ impl AgentRuntime {
         &self,
         thread_id: ThreadId,
         mut request: QueueInputRequest,
-        auto_approve: bool,
-        unattended: bool,
+        stance: RunStance,
         tools: Option<HashMap<String, bool>>,
         handoff: Option<&BackgroundHandoff>,
     ) -> CoreResult<QueueInputResponse> {
@@ -5493,7 +5495,7 @@ impl AgentRuntime {
                         attachments: request.attachments.clone(),
                         resources: Vec::new(),
                         synthetic: request.synthetic,
-                        auto_approve,
+                        auto_approve: stance.auto_approve,
                         agent: None,
                         provider: None,
                         model: None,
@@ -5507,13 +5509,14 @@ impl AgentRuntime {
                         command: None,
                         attended: request.attended,
                         follows_background: request.follows_background,
+                        headless: stance.headless,
                         instructions: None,
                         surface: request.surface,
                     },
                     Vec::new(),
                     None,
                     None,
-                    unattended,
+                    stance.unattended,
                 )
                 .await
             {
@@ -5739,10 +5742,7 @@ impl AgentRuntime {
             let stance = self
                 .active
                 .get(&parent)
-                .map(|active| RunStance {
-                    auto_approve: active.auto_approve,
-                    unattended: active.unattended,
-                })
+                .map(|active| active.stance)
                 .or_else(|| self.run_stances.of(parent))
                 .unwrap_or_default();
             if stance != RunStance::default() {
@@ -6650,10 +6650,12 @@ impl AgentRuntime {
 
     /// Deliver a background result to `thread` as steering, or as a new
     /// turn when it is idle, releasing `handoff` at the moment the input is
-    /// admitted.
+    /// admitted. `worker` is the thread the work ran in: a turn the result
+    /// starts is as headless as the one that started that work.
     pub async fn queue_background_result(
         &self,
         thread: ThreadId,
+        worker: Option<ThreadId>,
         text: String,
         handoff: &BackgroundHandoff,
     ) -> CoreResult<QueueInputResponse> {
@@ -6670,8 +6672,12 @@ impl AgentRuntime {
                 synthetic: true,
                 ..Default::default()
             },
-            false,
-            false,
+            RunStance {
+                headless: worker
+                    .and_then(|worker| self.run_stances.of(worker))
+                    .is_some_and(|stance| stance.headless),
+                ..RunStance::default()
+            },
             None,
             Some(handoff),
         )
@@ -9639,10 +9645,7 @@ impl AgentRuntime {
         let stance = self
             .active
             .get(&authority_thread_id)
-            .map(|active| RunStance {
-                auto_approve: active.auto_approve,
-                unattended: active.unattended,
-            })
+            .map(|active| active.stance)
             .unwrap_or_default();
         let kept = self.run_stances.of(thread_id).unwrap_or_default();
         if stance.auto_approve || kept.auto_approve {
@@ -9652,6 +9655,7 @@ impl AgentRuntime {
                 .get_or_insert_with(HashMap::new)
                 .insert("question".into(), false);
         }
+        request.headless |= stance.headless || kept.headless;
         let inherited_ceilings = self
             .permission_boundary_for_lineage(authority_thread_id)
             .await?;
@@ -9997,8 +10001,11 @@ impl AgentRuntime {
         let active = Arc::new(ActiveTurn {
             id: turn.id,
             request_id: turn.request_id,
-            auto_approve: request.auto_approve,
-            unattended,
+            stance: RunStance {
+                auto_approve: request.auto_approve,
+                unattended,
+                headless: request.headless,
+            },
             cancel: cancel.clone(),
             changed: Notify::new(),
             accepting: AsyncMutex::new(false),
@@ -10319,8 +10326,10 @@ impl AgentRuntime {
                 .queue_input_with_options(
                     thread_id,
                     request,
-                    false,
-                    false,
+                    RunStance {
+                        headless: task.request.headless,
+                        ..RunStance::default()
+                    },
                     task.request.tools.clone(),
                     None,
                 )
@@ -16086,6 +16095,29 @@ impl RunnerTask {
         Err(unknown_tool(name, Vec::new()))
     }
 
+    /// How this turn answers approvals and whether anyone reads along, for
+    /// whatever it starts.
+    fn stance(&self) -> RunStance {
+        RunStance {
+            auto_approve: self.request.auto_approve,
+            unattended: self.unattended,
+            headless: self.request.headless,
+        }
+    }
+
+    /// Whether someone is there for what tool `name` needs a person for.
+    fn has_person_for(&self, name: &str) -> bool {
+        let needed = self
+            .tools
+            .get(name)
+            .map_or(crate::NeedsPerson::Never, |tool| tool.needs_person());
+        match needed {
+            crate::NeedsPerson::Never => true,
+            crate::NeedsPerson::ToRead => !self.request.headless,
+            crate::NeedsPerson::ToAnswer => !self.request.headless && !self.unattended,
+        }
+    }
+
     fn tool_enabled(&self, name: &str) -> bool {
         self.tool_enabled_for(name, &self.request.text)
     }
@@ -16106,6 +16138,9 @@ impl RunnerTask {
             return false;
         }
         if !self.team_allows(name, text) {
+            return false;
+        }
+        if !self.has_person_for(name) {
             return false;
         }
         if name == "preview"
@@ -18604,6 +18639,7 @@ impl RunnerTask {
             // A subagent's commands never move to the background by
             // themselves: its parent waits for its answer, not for a person.
             follows_background: false,
+            headless: self.request.headless,
             // The client's instructions are for the chat it talks to.
             instructions: None,
             surface: self.request.surface,
@@ -18625,12 +18661,10 @@ impl RunnerTask {
         // the admission lock, so `turn.started` must never describe a runner
         // whose cancellation token is not reachable yet.
         let cancel = self.cancel.child_token();
-        let unattended = self.unattended;
         let active = Arc::new(ActiveTurn {
             id: turn.id,
             request_id: turn.request_id,
-            auto_approve: request.auto_approve,
-            unattended,
+            stance: self.stance(),
             cancel: cancel.clone(),
             changed: Notify::new(),
             accepting: AsyncMutex::new(false),
@@ -18787,8 +18821,7 @@ impl RunnerTask {
             parent_ready: AtomicBool::new(false),
             ready: Notify::new(),
             delivery_started: AtomicBool::new(false),
-            delivery_auto_approve: self.request.auto_approve,
-            delivery_unattended: self.unattended,
+            delivery_stance: self.stance(),
             // Preserve detached/headless restrictions (notably a disabled
             // question tool) without pinning an interactive session to an old
             // agent's transient tool mask after the user switches agents.
@@ -19032,8 +19065,7 @@ impl RunnerTask {
                             follows_background: task.delivery_follows_background,
                             ..Default::default()
                         },
-                        task.delivery_auto_approve,
-                        task.delivery_unattended,
+                        task.delivery_stance,
                         task.delivery_tools.clone(),
                         Some(&handoff),
                     )

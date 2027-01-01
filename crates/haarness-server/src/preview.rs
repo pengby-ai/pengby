@@ -212,6 +212,9 @@ impl Tool for PreviewTool {
     fn side_effectful(&self) -> bool {
         false
     }
+    fn needs_person(&self) -> haarness_core::NeedsPerson {
+        haarness_core::NeedsPerson::ToRead
+    }
     fn parallel_safe(&self, _: &serde_json::Value) -> bool {
         true
     }

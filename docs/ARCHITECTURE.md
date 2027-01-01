@@ -87,8 +87,12 @@ and writes reports locally; it never opens the server's databases directly.
   hidden trigger command; that command uses the authenticated loopback API and
   ordinary turn/runtime path rather than creating a second execution engine.
 - Scheduled turns propagate their explicit non-interactive approval to child
-  agents, workflow agents, and automatic background-completion turns, and
-  remove the question tool throughout that lifecycle. Stored credentials
+  agents, workflow agents, and automatic background-completion turns. Whether
+  anyone is there is part of how a turn runs (`RunStance`) and goes with
+  everything it starts, and a tool says itself whether it needs someone
+  (`Tool::needs_person`: to answer it, or to read what it leaves), so a
+  schedule's work, or a turn sent with `headless`, is offered none that it
+  could only wait on. Stored credentials
   are resolved only when a run starts and are never embedded into native job
   definitions.
 - The universal provider system scaffold contains only public product/runtime

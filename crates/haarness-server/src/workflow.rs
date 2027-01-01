@@ -749,7 +749,7 @@ impl WorkflowRuntimeHost for WorkflowRuntimeAdapter {
         // Taken before the coordinator forgets the run, so the launching
         // thread is owed this result without a gap until its input admits it.
         let handoff = runtime.background_handoff(launch_thread_id);
-        let name = run.workflow_name;
+        let (name, worker) = (run.workflow_name, run.thread_id);
         // A launcher wait can be aborted by the same turn that is currently
         // executing this tool. Deliver out of band so that turn can unwind;
         // queue_input asks us to retry during the narrow stopping window, then
@@ -759,7 +759,7 @@ impl WorkflowRuntimeHost for WorkflowRuntimeAdapter {
             let mut storage_attempts = 0_u32;
             loop {
                 match runtime
-                    .queue_background_result(launch_thread_id, text.clone(), &handoff)
+                    .queue_background_result(launch_thread_id, worker, text.clone(), &handoff)
                     .await
                 {
                     Ok(_) => return,

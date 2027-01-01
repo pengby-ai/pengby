@@ -815,14 +815,7 @@ impl AgentRuntime {
             ..Default::default()
         };
         let taken = self
-            .queue_input_with_options(
-                thread,
-                request,
-                lead.stance.auto_approve,
-                lead.stance.unattended,
-                lead.tools,
-                handoff.as_ref(),
-            )
+            .queue_input_with_options(thread, request, lead.stance, lead.tools, handoff.as_ref())
             .await;
         teams.own_turns.remove(&request_id);
         if let Err(error) = taken {
@@ -1153,10 +1146,7 @@ impl RunnerTask {
             .map(task_draft)
             .collect::<CoreResult<Vec<_>>>()?;
         let stance = LeadStance {
-            stance: RunStance {
-                auto_approve: self.request.auto_approve,
-                unattended: self.unattended,
-            },
+            stance: self.stance(),
             tools: self
                 .request
                 .auto_approve
@@ -1446,6 +1436,7 @@ impl RunnerTask {
             reasoning_effort: self.request.reasoning_effort.clone(),
             tools: lead.tools,
             attended: self.request.attended,
+            headless: lead.stance.headless,
             instructions: Some(team::member_instructions(team, member)),
             surface: self.request.surface,
             ..Default::default()

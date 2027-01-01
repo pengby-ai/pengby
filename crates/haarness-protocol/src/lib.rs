@@ -99,6 +99,9 @@ pub const THREAD_DIRECTORY_CAPABILITY: &str = "thread-directory.v1";
 /// Server capability for `POST /v1/threads/{id}/work/stop`
 /// ([`StopTurnWorkRequest`]), which a scheduled run needs to end its own work.
 pub const TURN_WORK_STOP_CAPABILITY: &str = "turn-work-stop.v1";
+/// Server capability for [`StartTurnRequest::headless`]. Older servers ignore
+/// it, and a client without a person then declines what the agent asks.
+pub const HEADLESS_TURNS_CAPABILITY: &str = "headless-turns.v1";
 /// Chats can be pinned: `pinned` on [`Thread`] and [`UpdateThreadRequest`],
 /// and `GET /v1/threads` filters by it and can list pinned chats first.
 /// Older servers ignore the field.
@@ -989,6 +992,14 @@ pub struct StartTurnRequest {
     /// at `execution.shell_timeout_ms` (`background-commands.v1`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follows_background: bool,
+    /// Nobody is there to read along or answer: a script, a CI job, a
+    /// schedule. The tools only a person can use (a question, a plan to
+    /// decide on, a file preview, a list of follow-ups) are offered neither
+    /// to this turn nor to anything it starts: its subagents, its workflows'
+    /// agents, its team, and the turns their results start. Approvals do not
+    /// depend on it (`headless-turns.v1`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub headless: bool,
     /// The client's own instructions for this turn, added to the system
     /// prompt after the project's and the person's: an editor's ACP
     /// session sends what it was opened with (`_meta.systemPrompt`) with
