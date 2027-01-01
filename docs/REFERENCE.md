@@ -294,8 +294,9 @@ The first four carry `threadID` and `turnID`. The `result` line has:
   input, what a prompt cache held included), `cache_read_tokens`,
   `cache_write_tokens` and `output_tokens`, and how many model `requests` that
   took;
-- `cost_usd`, or null when the price of any of those requests is not known or a
-  plan covers it;
+- `cost_usd`, what those requests cost: a request that a plan covers, as with a
+  ChatGPT sign-in, adds nothing, and it is null when the price of any other is
+  not known;
 - `refused`, how many requests were refused, when any were.
 
 The exit status is 0 for a completed run, 3 for one that refused requests, 1 for

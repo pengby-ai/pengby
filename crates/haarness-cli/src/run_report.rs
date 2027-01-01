@@ -5,7 +5,9 @@
 //! whatever provider ran the model.
 
 use chrono::{DateTime, Utc};
-use haarness_protocol::{Item, ItemData, StopReason, ThreadId, TurnId, TurnStatus};
+use haarness_protocol::{
+    Item, ItemData, StopReason, ThreadId, TurnId, TurnStatus, UsageBillingKind,
+};
 use serde_json::{Value, json};
 
 /// The line for `item`; `None` when the run prints none for it. Reasoning is
@@ -79,7 +81,7 @@ struct Totals {
     cache_write: u64,
     output: u64,
     cost: f64,
-    /// A request nobody knows the price of, or one that a plan covers.
+    /// A request nobody knows the price of.
     unpriced: bool,
 }
 
@@ -102,9 +104,12 @@ impl Totals {
         self.output = self.output.saturating_add(*output_tokens);
         self.cache_read = self.cache_read.saturating_add(*cache_read_tokens);
         self.cache_write = self.cache_write.saturating_add(*cache_write_tokens);
-        match cost_usd.filter(|_| billing_kind.unwrap_or_default().counts_as_spend()) {
-            Some(cost) => self.cost += cost,
-            None => self.unpriced = true,
+        match (billing_kind.unwrap_or_default(), cost_usd) {
+            (UsageBillingKind::ApiMetered, Some(cost)) => self.cost += cost,
+            // A plan covers it, so it adds nothing: as a model of such a
+            // plan, whose catalog price is nought, always did.
+            (UsageBillingKind::Subscription, _) => {}
+            _ => self.unpriced = true,
         }
     }
 }
@@ -209,7 +214,7 @@ pub(crate) async fn last_line(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use haarness_protocol::{ItemId, UsageBillingKind};
+    use haarness_protocol::ItemId;
 
     fn item(data: Value) -> Item {
         Item {
@@ -298,7 +303,7 @@ mod tests {
         );
         for unpriced in [
             json!({"cost_usd": null}),
-            json!({"billing_kind": UsageBillingKind::Subscription}),
+            json!({"billing_kind": UsageBillingKind::Unknown}),
         ] {
             let mut totals = totals;
             totals.add(&usage(unpriced));
@@ -306,6 +311,16 @@ mod tests {
             assert_eq!(line["cost_usd"], Value::Null);
             assert_eq!(line["requests"], 3);
         }
+        // What a plan covers costs nothing more.
+        let mut covered = totals;
+        covered.add(&usage(
+            json!({"billing_kind": UsageBillingKind::Subscription, "cost_usd": 9.0}),
+        ));
+        let line = result(started, completed, None, false, Some(covered));
+        assert_eq!(
+            (&line["requests"], &line["cost_usd"]),
+            (&json!(3), &json!(0.75))
+        );
         // Nothing was asked of a model, or nobody can say what was.
         let line = result(started, completed, None, false, Some(Totals::default()));
         assert_eq!(
