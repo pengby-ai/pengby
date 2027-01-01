@@ -442,6 +442,9 @@ impl ModelProvider for Withheld {
     fn shared_prompt_cache_scope(&self, model: &str) -> Option<String> {
         self.inner.shared_prompt_cache_scope(model)
     }
+    fn prompt_cache_ttl(&self) -> haarness_core::PromptCacheTtl {
+        self.inner.prompt_cache_ttl()
+    }
     fn image_limits(&self, model: &str) -> haarness_core::ImageLimits {
         self.inner.image_limits(model)
     }
@@ -804,6 +807,70 @@ impl NativeProviderRegistry {
         }
         self
     }
+
+    /// Apply the configured `prompt_cache_ttl` of each provider id; the
+    /// others keep the provider's own time.
+    #[must_use]
+    pub fn with_prompt_cache_ttls(
+        mut self,
+        ttls: &HashMap<String, haarness_core::PromptCacheTtl>,
+    ) -> Self {
+        for (id, ttl) in ttls {
+            if let Some(inner) = self.providers.remove(id) {
+                let provider = Arc::new(CacheKept { inner, ttl: *ttl });
+                self.providers.insert(id.clone(), provider);
+            }
+        }
+        self
+    }
+}
+
+/// A provider whose requests say how long its prompt cache is kept.
+struct CacheKept {
+    inner: Arc<dyn ModelProvider>,
+    ttl: haarness_core::PromptCacheTtl,
+}
+
+#[async_trait::async_trait]
+impl ModelProvider for CacheKept {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+    fn info(&self) -> ProviderInfo {
+        self.inner.info()
+    }
+    fn prepare_side_question(&self, request: &mut haarness_core::ProviderRequest) {
+        self.inner.prepare_side_question(request);
+    }
+    async fn refresh_models(&self, force: bool) {
+        self.inner.refresh_models(force).await;
+    }
+    async fn models_changed(&self) {
+        self.inner.models_changed().await;
+    }
+    fn can_pay(&self) -> bool {
+        self.inner.can_pay()
+    }
+    async fn check_api_key(&self, key: &str) -> haarness_core::KeyCheck {
+        self.inner.check_api_key(key).await
+    }
+    fn shared_prompt_cache_scope(&self, model: &str) -> Option<String> {
+        self.inner.shared_prompt_cache_scope(model)
+    }
+    fn prompt_cache_ttl(&self) -> haarness_core::PromptCacheTtl {
+        self.ttl
+    }
+    fn image_limits(&self, model: &str) -> haarness_core::ImageLimits {
+        self.inner.image_limits(model)
+    }
+    async fn stream(
+        &self,
+        mut request: haarness_core::ProviderRequest,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> haarness_core::CoreResult<haarness_core::ProviderStream> {
+        request.parameters.cache_ttl = self.ttl;
+        self.inner.stream(request, cancel).await
+    }
 }
 
 /// A provider whose requests carry its configured stream limits.
@@ -837,6 +904,9 @@ impl ModelProvider for Limited {
     }
     fn shared_prompt_cache_scope(&self, model: &str) -> Option<String> {
         self.inner.shared_prompt_cache_scope(model)
+    }
+    fn prompt_cache_ttl(&self) -> haarness_core::PromptCacheTtl {
+        self.inner.prompt_cache_ttl()
     }
     fn image_limits(&self, model: &str) -> haarness_core::ImageLimits {
         self.inner.image_limits(model)

@@ -679,6 +679,7 @@ impl ModelProvider for AnthropicProvider {
                             cache_read_tokens: cache_read,
                             cache_write_tokens: cache_write,
                         };
+                        if let Some(event) = hour_writes(usage) { yield event; }
                     }},
                     "content_block_start" if matches!(event["content_block"]["type"].as_str(), Some("thinking" | "redacted_thinking")) => {
                         thinking_break = thinking_seen;
@@ -769,6 +770,7 @@ impl ModelProvider for AnthropicProvider {
                             cache_read_tokens: read,
                             cache_write_tokens: write,
                         };
+                        if let Some(event) = hour_writes(usage) { yield event; }
                     }},
                     "message_stop" => {
                         // `refusal` is a stop like `end_turn` on the wire; the
@@ -952,6 +954,15 @@ impl CacheMarks {
             long,
         })
     }
+}
+
+/// The cache writes `usage` says are kept for an hour, if there are any.
+fn hour_writes(usage: &Value) -> Option<ProviderEvent> {
+    usage
+        .pointer("/cache_creation/ephemeral_1h_input_tokens")
+        .and_then(Value::as_u64)
+        .filter(|tokens| *tokens > 0)
+        .map(|tokens| ProviderEvent::HourCacheWrites { tokens })
 }
 
 /// Whether an hour of caching is configured and `model` offers it: Claude does
@@ -1483,7 +1494,7 @@ pub(crate) mod tests {
     ) -> ([(axum::http::HeaderName, &'static str); 1], String) {
         state.0.lock().push(request);
         let stream = [
-            r#"data: {"type":"message_start","message":{"usage":{"input_tokens":100,"cache_read_input_tokens":80,"cache_creation_input_tokens":20}}}"#,
+            r#"data: {"type":"message_start","message":{"usage":{"input_tokens":100,"cache_read_input_tokens":80,"cache_creation_input_tokens":20,"cache_creation":{"ephemeral_5m_input_tokens":8,"ephemeral_1h_input_tokens":12}}}}"#,
             r#"data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"tool_1","name":"list"}}"#,
             r#"data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\"path\":\".\"}"}}"#,
             r#"data: {"type":"content_block_stop"}"#,
@@ -2204,6 +2215,18 @@ pub(crate) mod tests {
                 }
             )),
             "message_start usage must merge with message_delta output: {events:?}"
+        );
+        // Those of the 20 written for an hour have their own price.
+        let hours: Vec<_> = events
+            .iter()
+            .filter(|event| matches!(event, ProviderEvent::HourCacheWrites { .. }))
+            .collect();
+        assert!(
+            matches!(
+                hours.as_slice(),
+                [ProviderEvent::HourCacheWrites { tokens: 12 }]
+            ),
+            "{hours:?}"
         );
         // The prompt is reported as soon as message_start bills it, so a stream
         // cut before message_delta still counts it; the last report wins.

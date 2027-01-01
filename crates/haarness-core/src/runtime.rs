@@ -6291,6 +6291,7 @@ impl AgentRuntime {
                     ProviderEvent::ReasoningDelta(_)
                     | ProviderEvent::Note { .. }
                     | ProviderEvent::ContentStarted
+                    | ProviderEvent::HourCacheWrites { .. }
                     | ProviderEvent::Cost { .. } => {}
                     ProviderEvent::Finished { reason } => {
                         finished = true;
@@ -14293,7 +14294,7 @@ impl RunnerTask {
                 let mut text = String::new();
                 let mut reasoning = String::new();
                 let mut usage = None;
-                let mut charged = None;
+                let mut charged = Charged::default();
                 // Everything the model streamed, for the local output estimate
                 // when the provider reports no usage.
                 let mut streamed = String::new();
@@ -14441,6 +14442,7 @@ impl RunnerTask {
                         | ProviderEvent::StructuredOutput(_)
                         | ProviderEvent::ContentStarted => true,
                         ProviderEvent::Usage { .. }
+                        | ProviderEvent::HourCacheWrites { .. }
                         | ProviderEvent::Cost { .. }
                         | ProviderEvent::Finished { .. } => false,
                     };
@@ -14474,6 +14476,7 @@ impl RunnerTask {
                         | ProviderEvent::Note { .. }
                         | ProviderEvent::ContentStarted
                         | ProviderEvent::Usage { .. }
+                        | ProviderEvent::HourCacheWrites { .. }
                         | ProviderEvent::Cost { .. } => false,
                     };
                     if answered {
@@ -14651,7 +14654,8 @@ impl RunnerTask {
                                 cache_write_tokens,
                             ));
                         }
-                        ProviderEvent::Cost { usd } => charged = Some(usd),
+                        ProviderEvent::HourCacheWrites { tokens } => charged.hour_writes = tokens,
+                        ProviderEvent::Cost { usd } => charged.usd = Some(usd),
                         ProviderEvent::Usage { .. } | ProviderEvent::ContentStarted => {}
                         ProviderEvent::Finished { reason } => {
                             finished = true;
@@ -15332,13 +15336,14 @@ impl RunnerTask {
     /// reported none for a request that sent and streamed something, the
     /// local estimate (prepared prompt plus streamed output), marked
     /// `estimated`, with the request's timing when it finished cleanly. What
-    /// the provider `charged`, when it said, is the cost of reported usage.
+    /// the provider `charged`, when it said, is the cost of reported usage;
+    /// otherwise the catalog's prices are.
     /// Returns what was recorded.
     #[allow(clippy::too_many_arguments)]
     async fn publish_round_usage(
         &self,
         reported: Option<(u64, u64, u64, u64)>,
-        charged: Option<f64>,
+        charged: Charged,
         prompt: Option<haarness_protocol::PromptUsage>,
         streamed: &str,
         timing: Option<crate::stream_clock::StreamTiming>,
@@ -15367,13 +15372,14 @@ impl RunnerTask {
             output_tokens,
             cache_read_tokens,
             cache_write_tokens,
-            cost_usd: charged.filter(|_| !estimated).or_else(|| {
+            cost_usd: charged.usd.filter(|_| !estimated).or_else(|| {
                 cost_usd(
                     model_pricing(&self.providers, provider_id, model),
                     input_tokens,
                     output_tokens,
                     cache_read_tokens,
                     cache_write_tokens,
+                    charged.hour_writes,
                 )
             }),
             estimated,
@@ -21049,13 +21055,24 @@ fn unfinished_round_usage(
     })
 }
 
-/// Per-turn cost from the model's catalog pricing, when known.
+/// What a request's price depends on besides its token counts.
+#[derive(Debug, Clone, Copy, Default)]
+struct Charged {
+    /// The price, when the provider says it.
+    usd: Option<f64>,
+    /// The cache writes kept for an hour.
+    hour_writes: u64,
+}
+
+/// Per-turn cost from the model's catalog pricing, when known. `hour_writes`
+/// of the cache writes are kept for an hour, at twice the input price.
 fn cost_usd(
     pricing: Option<haarness_protocol::ModelPricing>,
     input_tokens: u64,
     output_tokens: u64,
     cache_read_tokens: u64,
     cache_write_tokens: u64,
+    hour_writes: u64,
 ) -> Option<f64> {
     #[allow(clippy::cast_precision_loss)] // billing display, not accounting
     pricing.map(|pricing| {
@@ -21080,7 +21097,8 @@ fn cost_usd(
         uncached as f64 / per * input
             + output_tokens as f64 / per * output
             + cache_read_tokens as f64 / per * cache_read
-            + cache_write_tokens as f64 / per * cache_write
+            + cache_write_tokens.saturating_sub(hour_writes) as f64 / per * cache_write
+            + hour_writes.min(cache_write_tokens) as f64 / per * input * 2.0
     })
 }
 
@@ -30549,12 +30567,15 @@ mod tests {
             long_context: None,
         };
         // 3M prompt tokens of which 2M were cache reads: 1M at the input rate.
-        let cost = super::cost_usd(Some(pricing), 3_000_000, 100_000, 2_000_000, 0).unwrap();
+        let cost = super::cost_usd(Some(pricing), 3_000_000, 100_000, 2_000_000, 0, 0).unwrap();
         assert!((cost - (3.0 + 1.5 + 0.6)).abs() < 1e-9, "{cost}");
         // Cache writes are charged at the write rate, not also as input.
-        let cost = super::cost_usd(Some(pricing), 1_000_000, 0, 0, 1_000_000).unwrap();
+        let cost = super::cost_usd(Some(pricing), 1_000_000, 0, 0, 1_000_000, 0).unwrap();
         assert!((cost - 3.75).abs() < 1e-9, "{cost}");
-        assert!(super::cost_usd(None, 1, 1, 0, 0).is_none());
+        // Those kept for an hour cost twice the input rate.
+        let cost = super::cost_usd(Some(pricing), 1_000_000, 0, 0, 1_000_000, 400_000).unwrap();
+        assert!((cost - (2.25 + 2.4)).abs() < 1e-9, "{cost}");
+        assert!(super::cost_usd(None, 1, 1, 0, 0, 0).is_none());
         // Claude Haiku 5.5: a prompt over 100K tokens is priced 5x, cache included.
         let haiku = haarness_protocol::ModelPricing {
             input: 0.1,
@@ -30569,9 +30590,9 @@ mod tests {
                 cache_write: 0.625,
             }),
         };
-        let short = super::cost_usd(Some(haiku), 100_000, 1_000_000, 0, 0).unwrap();
+        let short = super::cost_usd(Some(haiku), 100_000, 1_000_000, 0, 0, 0).unwrap();
         assert!((short - (0.01 + 0.5)).abs() < 1e-9, "{short}");
-        let long = super::cost_usd(Some(haiku), 200_000, 1_000_000, 150_000, 50_000).unwrap();
+        let long = super::cost_usd(Some(haiku), 200_000, 1_000_000, 150_000, 50_000, 0).unwrap();
         assert!((long - (0.0075 + 0.03125 + 2.5)).abs() < 1e-9, "{long}");
     }
 

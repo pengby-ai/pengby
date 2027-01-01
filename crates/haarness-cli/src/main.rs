@@ -10256,7 +10256,8 @@ impl HotReloadController {
             &fence.providers(),
         )
         .await
-        .with_stream_limits(&stream_limits(&sources.file_config));
+        .with_stream_limits(&stream_limits(&sources.file_config))
+        .with_prompt_cache_ttls(&prompt_cache_ttls(&sources.file_config));
         let provider_definitions =
             provider_fingerprints(&sources.file_config, &auth, &registry, &fence);
         let live = self.runtime.providers();
@@ -11161,7 +11162,8 @@ async fn application_at(
             &fence.providers(),
         )
         .await
-        .with_stream_limits(&stream_limits(&file_config)),
+        .with_stream_limits(&stream_limits(&file_config))
+        .with_prompt_cache_ttls(&prompt_cache_ttls(&file_config)),
     );
     let provider_definitions =
         provider_fingerprints(&file_config, &auth, providers.as_ref(), &fence);
@@ -13234,6 +13236,9 @@ fn write_provider_entry(
                         );
                     }
                 }
+                if let Some(ttl) = entry.prompt_cache_ttl {
+                    provider.insert("prompt_cache_ttl".into(), toml::Value::try_from(ttl)?);
+                }
                 if let Some(integration) = &entry.integration {
                     provider.insert("integration".into(), toml::Value::try_from(integration)?);
                 }
@@ -13589,14 +13594,22 @@ struct ProviderSection {
     /// all; 0 waits for as long as it takes. Default 900.
     #[serde(skip_serializing_if = "Option::is_none")]
     request_timeout: Option<u64>,
+    /// How long Claude's prompt cache is kept between requests: `5m`, the
+    /// default, or `1h`, which costs more to write and outlasts a longer
+    /// pause. Other models keep their provider's own time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt_cache_ttl: Option<haarness_core::PromptCacheTtl>,
 }
 impl ProviderSection {
-    /// Whether the section sets timeouts and no endpoint: in a later
-    /// configuration layer it tunes the earlier definition of its id.
+    /// Whether the section sets timeouts or the cache's time and no endpoint:
+    /// in a later configuration layer it tunes the earlier definition of its
+    /// id.
     fn tunes(&self) -> bool {
         self.enabled
             && self.base_url.is_none()
-            && (self.stream_idle_timeout.is_some() || self.request_timeout.is_some())
+            && (self.stream_idle_timeout.is_some()
+                || self.request_timeout.is_some()
+                || self.prompt_cache_ttl.is_some())
     }
 
     /// Whether it tunes a provider Pengby has without a definition (a
@@ -13629,6 +13642,7 @@ impl Default for ProviderSection {
             enabled: true,
             stream_idle_timeout: None,
             request_timeout: None,
+            prompt_cache_ttl: None,
         }
     }
 }
@@ -13950,6 +13964,16 @@ fn stream_limits(config: &FileConfig) -> HashMap<String, haarness_core::StreamLi
         .collect()
 }
 
+/// The configured `prompt_cache_ttl` by provider id.
+fn prompt_cache_ttls(config: &FileConfig) -> HashMap<String, haarness_core::PromptCacheTtl> {
+    config
+        .providers
+        .iter()
+        .filter(|(_, section)| section.enabled)
+        .filter_map(|(id, section)| Some((id.clone(), section.prompt_cache_ttl?)))
+        .collect()
+}
+
 fn validate_provider_definitions(config: &FileConfig) -> Result<()> {
     for (id, section) in &config.providers {
         if !section.enabled || section.tunes_builtin(id) {
@@ -14224,12 +14248,13 @@ fn merge_file_config(config: &mut FileConfig, project_config: FileConfig) {
     }
     for (id, section) in project_config.providers {
         match config.providers.get_mut(&id) {
-            // A section that only sets timeouts tunes the definition before
-            // it instead of replacing it.
+            // A section that only sets timeouts or the cache's time tunes the
+            // definition before it instead of replacing it.
             Some(defined) if section.tunes() => {
                 defined.stream_idle_timeout =
                     section.stream_idle_timeout.or(defined.stream_idle_timeout);
                 defined.request_timeout = section.request_timeout.or(defined.request_timeout);
+                defined.prompt_cache_ttl = section.prompt_cache_ttl.or(defined.prompt_cache_ttl);
             }
             _ => {
                 config.providers.insert(id, section);
@@ -17468,7 +17493,7 @@ mod tests {
         run_attachments, run_tree, wait_for_turn_client,
     };
     use super::{
-        HashMap, merge_file_config, provider_instances, stream_limits,
+        HashMap, merge_file_config, prompt_cache_ttls, provider_instances, stream_limits,
         validate_provider_definitions,
     };
     use super::{
@@ -18844,6 +18869,42 @@ models = ["openrouter/auto"]
         assert_eq!(replays("local-vllm"), Some(true));
         // A built-in preset defined again keeps its documented fields.
         assert_eq!(replays("openrouter"), Some(false));
+    }
+
+    #[test]
+    fn a_providers_prompt_cache_time_tunes_it_and_keeps_its_definition() {
+        use haarness_core::PromptCacheTtl::{FiveMinutes, OneHour};
+        let mut config: FileConfig = toml::from_str(
+            r#"
+[providers.company]
+protocol = "anthropic-messages"
+base_url = "https://models.example.test/anthropic/v1"
+models = ["company-sonnet"]
+prompt_cache_ttl = "5m"
+
+[providers.anthropic]
+prompt_cache_ttl = "1h"
+"#,
+        )
+        .unwrap();
+        validate_provider_definitions(&config).unwrap();
+        let ttls = prompt_cache_ttls(&config);
+        assert_eq!(ttls.len(), 2);
+        assert_eq!(ttls["anthropic"], OneHour);
+        assert_eq!(ttls["company"], FiveMinutes);
+        let project: FileConfig =
+            toml::from_str("[providers.company]\nprompt_cache_ttl = \"1h\"\n").unwrap();
+        merge_file_config(&mut config, project);
+        assert_eq!(prompt_cache_ttls(&config)["company"], OneHour);
+        assert_eq!(
+            config.providers["company"].base_url.as_deref(),
+            Some("https://models.example.test/anthropic/v1")
+        );
+        assert!(
+            toml::from_str::<FileConfig>("[providers.anthropic]\nprompt_cache_ttl = \"2h\"\n")
+                .is_err(),
+            "only the two times Claude offers"
+        );
     }
 
     #[test]

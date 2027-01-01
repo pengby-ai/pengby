@@ -1042,8 +1042,13 @@ enabled = false
 # detects) without redefining it. A response that sends nothing, not even a
 # keep-alive, for this many seconds is closed and retried; 0 never gives up.
 # Default 300, or 0 for a provider on this machine (localhost, 127.0.0.1, ::1).
+# Claude's prompt cache is kept for five minutes after each request. "1h" keeps
+# it through longer pauses; writing it then costs 2 times the input price
+# instead of 1.25, and reading it costs the same. Works for Claude 4.5 and
+# later, here and on OpenRouter. Subagents keep only the tools for an hour.
 [providers.anthropic]
 stream_idle_timeout = 600
+prompt_cache_ttl = "1h"
 
 [mcp.files]
 transport = "stdio"

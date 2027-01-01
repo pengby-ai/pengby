@@ -684,6 +684,17 @@ pub enum PromptCacheTtl {
     OneHour,
 }
 
+impl PromptCacheTtl {
+    /// The time itself.
+    #[must_use]
+    pub const fn duration(self) -> std::time::Duration {
+        std::time::Duration::from_secs(match self {
+            Self::FiveMinutes => 5 * 60,
+            Self::OneHour => 60 * 60,
+        })
+    }
+}
+
 /// Provider-independent request knobs. `None` keeps the provider default.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -762,6 +773,11 @@ pub enum ProviderEvent {
         output_tokens: u64,
         cache_read_tokens: u64,
         cache_write_tokens: u64,
+    },
+    /// How many of the cache writes just reported are kept for an hour, which
+    /// Claude charges twice the input price for. Sent only when there are any.
+    HourCacheWrites {
+        tokens: u64,
     },
     /// What the provider charged for this request, in US dollars, when it
     /// says so (OpenRouter's `usage.cost`). It replaces the price-table
@@ -916,6 +932,10 @@ pub trait ModelProvider: Send + Sync {
     /// prompt is cached, or nobody knows.
     fn shared_prompt_cache_scope(&self, _model: &str) -> Option<String> {
         None
+    }
+    /// How long this provider is asked to keep a prompt after each request.
+    fn prompt_cache_ttl(&self) -> PromptCacheTtl {
+        PromptCacheTtl::default()
     }
     /// The media one request for `model` may carry. The default holds the
     /// images to 25 MiB, counts no images and states no size for the whole
