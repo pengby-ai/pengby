@@ -105,6 +105,7 @@ export const settingsControls = [
   ["computer", "Mark each click on screen", "ring marker pointer click highlight"],
   ["computer", "App rules", "allow ask never deny bundle identifier apps"],
   ["remote", "Allow remote access", "remote control phone mobile tablet browser cloud turn on off enable disable share this computer"],
+  ["remote", "Pengby for iPhone", "ios ipad android mobile phone app store google play download install get qr code scan"],
   ["general", "Turn completion notifications", "task finished failed alerts always never unfocused background"],
   ["general", "Permission notifications", "approval needed alerts notify"],
   ["general", "Question notifications", "input answer needed alerts notify"],
