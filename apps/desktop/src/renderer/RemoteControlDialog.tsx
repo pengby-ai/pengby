@@ -18,6 +18,7 @@ import {
   type RemoteShare,
 } from "./remote-control";
 import type { ApprovalChoice } from "./remote-access";
+import { PHONE_APP_SETTING } from "./PhoneApp";
 import { QrCode } from "./QrCode";
 import { SharingPaused } from "./SharingPaused";
 import "./remote-control.css";
@@ -142,6 +143,11 @@ export function RemoteControlDialog(props: {
       off();
     });
   });
+  /** To the app's own code and store link, in place of a second one here. */
+  const getApp = () => {
+    close();
+    void app.openSettings("remote", PHONE_APP_SETTING);
+  };
   const live = () => isLive(share());
   const size = () => share()?.qr.length ?? 0;
   async function copy() {
@@ -254,7 +260,10 @@ export function RemoteControlDialog(props: {
                     </p>
                   </Show>
                   <p>
-                    {t("Scan the code with your phone, or open the link in any browser signed in to Pengby Cloud.")}
+                    {t("Scan the code with your phone, or open the link in any browser signed in to Pengby Cloud.")}{" "}
+                    <button type="button" class="settings-link" onClick={getApp}>
+                      {t("Get Pengby for iPhone")}
+                    </button>
                   </p>
                   <Show when={current().url}>
                     {(url) => (

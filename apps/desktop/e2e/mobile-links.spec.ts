@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startDesktopApp, type DesktopApp } from "./fixtures/desktop-app";
@@ -8,9 +9,10 @@ import { IOS_APP_QR } from "../src/renderer/mobile-apps";
 import { qrPath } from "../src/renderer/remote-control";
 
 /*
- * Where Desktop leads to the phone app: the card in Settings › Remote access.
- * Measured on the real window, against a Pengby Cloud this test plays; store
- * pages are noted, never opened.
+ * Where Desktop leads to the phone app: the card in Settings › Remote access,
+ * the row in About, Search, and the dialog that shares a chat. Measured on the
+ * real window, against a Pengby Cloud this test plays; store pages are noted,
+ * never opened.
  *
  * HAARNESS_SHOTS=<folder> keeps a picture of each.
  */
@@ -59,7 +61,13 @@ test.afterAll(async () => {
   await desktop?.app.evaluate(({ BrowserWindow }) => {
     for (const window of BrowserWindow.getAllWindows()) window.destroy();
   }).catch(() => {});
-  await desktop?.stop();
+  // The shared chat's connector is a process of its own, which outlives the app.
+  await desktop?.stop(() => {
+    const remote = (...args: string[]) =>
+      execFileSync(desktop.env.HAARNESS_BIN, ["--workspace", desktop.workspace, "remote", ...args], { env: desktop.env, encoding: "utf8", timeout: 30_000 });
+    for (const item of JSON.parse(remote("status", "--json")).items as { id: string; running: boolean }[])
+      if (item.running) remote("disable", item.id);
+  });
   cloud?.close();
 });
 
@@ -152,4 +160,74 @@ test("the card holds in every language, right to left and in the smallest window
   await desktop.shot("desktop-remote-mobile-rtl.png");
   await language("en");
   await page.keyboard.press("Escape");
+});
+
+test("About names the iPhone app in one of its rows", async () => {
+  await openSettings("About");
+  const row = page.locator('.setting-row[data-setting="Pengby for iPhone"]');
+  await expect(row).toContainText("Use Pengby from your iPhone or iPad.");
+  await expect(row.locator(".phone-app-android")).toHaveText("Android·Coming soon");
+  await expect(row.getByRole("button")).toHaveCount(1);
+  await row.getByRole("button", { name: "App Store", exact: true }).click();
+  await expect.poll(opened).toEqual([store]);
+  const ends = await page.locator(".settings-main").evaluate((main) => {
+    const edge = main.getBoundingClientRect().right;
+    return [...main.querySelectorAll(".setting-row > :last-child:not(:first-child)")].map((item) => Math.round(edge - item.getBoundingClientRect().right));
+  });
+  expect(ends.length).toBeGreaterThan(1);
+  expect([...new Set(ends)]).toEqual([24]);
+  await page.mouse.move(0, 0);
+  await desktop.shot("desktop-about-mobile-dark.png");
+  await page.keyboard.press("Escape");
+});
+
+test("Search and Settings' own search lead to the card", async () => {
+  const option = page.getByRole("option", { name: "Get Pengby for iPhone", exact: true });
+  const field = page.locator(".palette-field input");
+  await page.locator("[data-search-button]").click();
+  for (const query of ["ios", "mobile", "phone", "app store", "iphone"]) {
+    await field.fill(query);
+    await expect(option).toBeVisible();
+    // The command stands for the setting it opens.
+    await expect(page.getByRole("option", { name: "Pengby for iPhone", exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByRole("option").first()).toHaveAccessibleName("Get Pengby for iPhone");
+  await expect(page.locator(".palette-count")).toHaveText(/\d/);
+  await desktop.shot("desktop-palette-mobile-dark.png");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".settings-main h1")).toHaveText("Remote access");
+  await expect(card()).toBeInViewport({ ratio: 1 });
+  await expect(card()).toHaveClass(/setting-search-target/);
+  await expect(card().getByRole("button", { name: "Download on the App Store" })).toBeFocused();
+  await desktop.shot("desktop-remote-mobile-found.png");
+
+  for (const query of ["iphone", "ios", "mobile"]) {
+    await page.locator(".settings-group button", { hasText: "General" }).click();
+    await page.getByRole("textbox", { name: "Filter settings" }).fill(query);
+    await page.locator(".settings-search-results").getByRole("button", { name: /^Pengby for iPhone/ }).click();
+    await expect(page.locator(".settings-main h1")).toHaveText("Remote access");
+    await expect(card()).toBeInViewport({ ratio: 1 });
+  }
+  await page.keyboard.press("Escape");
+});
+
+test("the dialog that shares a chat leads to the card too", async () => {
+  await desktop.open("Orchard plan");
+  await desktop.send("share this");
+  const message = page.locator(".composer textarea");
+  await message.fill("/remote-control");
+  // Enter takes the command from the list first, then sends it.
+  if (await page.locator("#slash-commands").isVisible()) await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  const dialog = page.locator(".remote-dialog");
+  await expect(dialog).toContainText("Live in Pengby Cloud", { timeout: 40_000 });
+  await expect(dialog.locator(".remote-qr")).toBeVisible();
+  await page.mouse.move(0, 0);
+  await desktop.shot("desktop-share-mobile-dark.png");
+  await dialog.getByRole("button", { name: "Get Pengby for iPhone", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".settings-main h1")).toHaveText("Remote access");
+  await expect(card()).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  expect(desktop.errors).toEqual([]);
 });

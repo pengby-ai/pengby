@@ -57,6 +57,8 @@ import {
 import { computers, lastSeen, loadComputers, platformName, watchComputers } from "./computers";
 import type * as T from "@haarness/sdk";
 import type { Preferences, SavedServer } from "../shared";
+import { AndroidApp } from "./PhoneApp";
+import { MOBILE_APPS, openStore } from "./mobile-apps";
 import { localServer } from "../servers";
 import { themes, themeColors } from "../themes";
 import { useApp } from "./state";
@@ -2733,6 +2735,20 @@ function About() {
           <button onClick={() => app.run(app.hydrate)}>{t("Refresh")}</button>
         </Row>
       </Show>
+      <Row
+        title="Pengby for iPhone"
+        detail={
+          <>
+            <p>{t("Use Pengby from your iPhone or iPad.")}</p>
+            <AndroidApp />
+          </>
+        }
+      >
+        <button type="button" onClick={() => app.run(() => openStore(MOBILE_APPS.ios))}>
+          {MOBILE_APPS.ios.store}
+          <Icon name="external" size="sm" />
+        </button>
+      </Row>
     </>
   );
 }
