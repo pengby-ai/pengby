@@ -6,8 +6,9 @@ use anyhow::Result;
 use crossterm::{
     cursor::{Hide, Show},
     event::{
-        DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
-        KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+        DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange, Event,
+        KeyCode, KeyEvent, KeyModifiers, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+        PushKeyboardEnhancementFlags,
     },
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
@@ -16,7 +17,7 @@ use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(unix)]
 use std::{
-    io::{IsTerminal, Read},
+    io::IsTerminal,
     time::{Duration, Instant},
 };
 
@@ -51,10 +52,75 @@ fn osc_text(value: &str, limit: usize) -> String {
 /// Ask the terminal for OSC 11 (its configured default background) and return
 /// the matching theme variant. This avoids choosing dark
 /// text/colors merely from process environment guesses.
-pub fn detect_background_variant() -> Option<&'static str> {
-    terminal_background_response()
-        .as_deref()
-        .and_then(parse_background_variant)
+pub fn detect_background_variant() -> (Option<&'static str>, Vec<Event>) {
+    let Some(response) = terminal_background_response() else {
+        return (None, Vec::new());
+    };
+    let (reply, typed) = split_reply(&response);
+    (
+        parse_background_variant(&String::from_utf8_lossy(reply)),
+        typed_keys(&typed),
+    )
+}
+
+/// The terminal's reply in what was read while waiting for it, and the rest:
+/// what the person typed before there was a screen to type on.
+fn split_reply(read: &[u8]) -> (&[u8], Vec<u8>) {
+    let Some(start) = read.windows(5).position(|bytes| bytes == b"\x1b]11;") else {
+        return (&[], read.to_vec());
+    };
+    let reply = &read[start..];
+    let bell = reply
+        .iter()
+        .position(|byte| *byte == b'\x07')
+        .map(|at| at + 1);
+    let string_end = reply
+        .windows(2)
+        .position(|bytes| bytes == b"\x1b\\")
+        .map(|at| at + 2);
+    let end = bell
+        .into_iter()
+        .chain(string_end)
+        .min()
+        .unwrap_or(reply.len());
+    (&reply[..end], [&read[..start], &reply[end..]].concat())
+}
+
+/// The keys behind `typed`: text, and the few keys a person presses while
+/// writing it. Anything that starts with an escape is left out, since what it
+/// was meant for was not there yet.
+fn typed_keys(typed: &[u8]) -> Vec<Event> {
+    let text = String::from_utf8_lossy(typed);
+    let mut keys = Vec::new();
+    let mut letters = text.chars().peekable();
+    while let Some(letter) = letters.next() {
+        let code = match letter {
+            // Until the terminal is raw it hands over Enter as a line feed.
+            '\r' | '\n' => KeyCode::Enter,
+            '\t' => KeyCode::Tab,
+            '\x7f' | '\x08' => KeyCode::Backspace,
+            '\x1b' => {
+                if letters.next_if(|next| matches!(next, '[' | 'O')).is_some() {
+                    while letters
+                        .next()
+                        .is_some_and(|next| !('@'..='~').contains(&next))
+                    {}
+                }
+                continue;
+            }
+            letter if letter.is_control() || letter == char::REPLACEMENT_CHARACTER => continue,
+            letter => KeyCode::Char(letter),
+        };
+        keys.push(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+    }
+    keys
+}
+
+/// A file descriptor's bytes as they come. `io::stdin` reads ahead into a
+/// buffer of its own, and what stays there never reaches the event reader.
+#[cfg(unix)]
+fn read_now(source: impl std::os::fd::AsFd, buffer: &mut [u8]) -> Option<usize> {
+    nix::unistd::read(source, buffer).ok()
 }
 
 fn parse_background_variant(response: &str) -> Option<&'static str> {
@@ -116,7 +182,7 @@ fn parse_hex_component(value: &str) -> Option<u8> {
 }
 
 #[cfg(unix)]
-fn terminal_background_response() -> Option<String> {
+fn terminal_background_response() -> Option<Vec<u8>> {
     use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
     use std::os::fd::AsFd;
 
@@ -129,7 +195,7 @@ fn terminal_background_response() -> Option<String> {
     enable_raw_mode().ok()?;
     let _raw_guard = RawProbeGuard;
 
-    let mut stdin = stdin_handle.lock();
+    let stdin = stdin_handle.lock();
     let mut stdout = stdout_handle.lock();
     stdout.write_all(b"\x1b]11;?\x07").ok()?;
     stdout.flush().ok()?;
@@ -138,18 +204,21 @@ fn terminal_background_response() -> Option<String> {
     // queries only after flushing profile state, especially on first launch.
     let deadline = Instant::now() + Duration::from_secs(1);
     let mut response = Vec::with_capacity(64);
-    while response.len() < 256 {
-        let remaining = deadline.checked_duration_since(Instant::now())?;
+    // A terminal that never replies still gives back what was typed.
+    while response.len() < 4096 {
+        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            break;
+        };
         let ready = {
             let mut descriptors = [PollFd::new(stdin.as_fd(), PollFlags::POLLIN)];
             let timeout = PollTimeout::try_from(remaining).unwrap_or(PollTimeout::MAX);
-            poll(&mut descriptors, timeout).ok()?
+            poll(&mut descriptors, timeout).unwrap_or(0)
         };
         if ready == 0 {
             break;
         }
         let mut buffer = [0_u8; 64];
-        let count = stdin.read(&mut buffer).ok()?;
+        let count = read_now(&stdin, &mut buffer).unwrap_or(0);
         if count == 0 {
             break;
         }
@@ -158,11 +227,11 @@ fn terminal_background_response() -> Option<String> {
             break;
         }
     }
-    String::from_utf8(response).ok()
+    Some(response)
 }
 
 #[cfg(not(unix))]
-fn terminal_background_response() -> Option<String> {
+fn terminal_background_response() -> Option<Vec<u8>> {
     None
 }
 
@@ -844,6 +913,42 @@ fn launch(target: &std::ffi::OsStr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn what_was_typed_around_the_terminals_reply_is_kept_as_keys() {
+        let typed = |read: &[u8]| {
+            let (reply, rest) = super::split_reply(read);
+            let keys = super::typed_keys(&rest)
+                .into_iter()
+                .map(|event| match event {
+                    super::Event::Key(key) => match key.code {
+                        super::KeyCode::Char(letter) => letter.to_string(),
+                        code => format!("<{code:?}>"),
+                    },
+                    event => panic!("{event:?}"),
+                });
+            (
+                super::parse_background_variant(&String::from_utf8_lossy(reply)),
+                keys.collect::<String>(),
+            )
+        };
+        let dark = "\x1b]11;rgb:1010/1010/1010";
+        for end in ["\x07", "\x1b\\"] {
+            let read = format!("fix{dark}{end} the té\x7f\n");
+            assert_eq!(
+                typed(read.as_bytes()),
+                (Some("dark"), "fix the té<Backspace><Enter>".into())
+            );
+        }
+        // No reply at all, or nothing typed.
+        assert_eq!(typed(b"hello"), (None, "hello".into()));
+        assert_eq!(
+            typed(format!("{dark}\x07").as_bytes()),
+            (Some("dark"), String::new())
+        );
+        // An arrow or a click had nothing to act on yet.
+        assert_eq!(typed(b"a\x1b[Ab\x1b[<0;3;4Mc\x1b"), (None, "abc".into()));
+    }
+
     #[cfg(unix)]
     use super::{ClipboardWorkers, run_clipboard_helper};
     use super::{

@@ -117,12 +117,18 @@ impl Drop for Waiting<'_> {
 }
 
 impl TerminalInput {
-    pub(crate) fn new() -> Self {
-        Self {
+    /// Reads the terminal, after the keys `typed_ahead` while it was set up.
+    pub(crate) fn new(typed_ahead: Vec<Event>) -> Self {
+        let mut input = Self {
             pastes_as_keys: cfg!(windows),
             form: false,
             ..Self::reading(EventStream::new())
+        };
+        for event in typed_ahead {
+            input.queue(Ok(event));
         }
+        input.batch = None;
+        input
     }
 }
 

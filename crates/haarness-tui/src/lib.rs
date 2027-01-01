@@ -765,7 +765,8 @@ async fn run_with_client(
     let (saved_theme, saved_variant) = config::load_theme_selection();
     app.theme_selected = saved_theme.is_some() || saved_variant.is_some();
     let initial_theme = saved_theme.unwrap_or_else(|| theme::DEFAULT_THEME.into());
-    let detected_variant = crate::terminal::detect_background_variant().map(str::to_owned);
+    let (detected_variant, typed_ahead) = crate::terminal::detect_background_variant();
+    let detected_variant = detected_variant.map(str::to_owned);
     let terminal_guard = TerminalGuard::enter()?;
     let (width, height) = crossterm::terminal::size()?;
     let mut renderer = Renderer::new(u32::from(width), u32::from(height), false)
@@ -793,7 +794,7 @@ async fn run_with_client(
         initial_background_mode,
         color_support,
     ));
-    let mut input = crate::input::meta::TerminalInput::new();
+    let mut input = crate::input::meta::TerminalInput::new(typed_ahead);
     let initial_cursor = app
         .server_info
         .as_ref()
