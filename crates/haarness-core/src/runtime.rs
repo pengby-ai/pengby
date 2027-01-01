@@ -35,7 +35,7 @@ use crate::plan_review::PlanReviews;
 use crate::prompt_diagnostics::{CacheUse, ChatSize, CompactionTrigger, PromptDiagnostics};
 use crate::tool_catalog::{
     LOAD_TOOL_NAME, MAX_PROMOTED_TOOLS, already_available, find_deferred_tools, is_essential_tool,
-    load_tool_result, select_tools,
+    load_tool_result,
 };
 use crate::tool_validation::{unknown_tool, validate_arguments};
 use crate::{
@@ -403,6 +403,40 @@ struct ChatTools {
     /// The provider and model Auto chose to defer tools for: the chat goes
     /// on deferring them (see [`select_tools`]).
     deferring: Option<(String, String)>,
+    /// What its requests have listed, and what that list was made for. Kept
+    /// in memory only: after a restart the list is made afresh.
+    sent: Option<(ListFor, crate::SentTools)>,
+}
+
+/// What a chat's tool list is made for. One of these changing makes another
+/// list, which nothing the chat has sent before would be a prefix of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ListFor {
+    provider: String,
+    model: String,
+    mode: haarness_protocol::LazyToolMode,
+    min_saved_tokens: u64,
+    pin: Vec<String>,
+    /// The model's window has room for the project's own tools only.
+    tight: bool,
+}
+
+impl ListFor {
+    fn new(
+        provider: &str,
+        model: &str,
+        settings: &crate::LazyToolSettings,
+        context_window: Option<u64>,
+    ) -> Self {
+        Self {
+            provider: provider.to_owned(),
+            model: model.to_owned(),
+            mode: settings.mode,
+            min_saved_tokens: settings.min_saved_tokens,
+            pin: settings.pin.clone(),
+            tight: crate::tool_catalog::tight(context_window),
+        }
+    }
 }
 
 impl ChatTools {
@@ -439,6 +473,7 @@ impl ChatTools {
         Ok(Self {
             promoted: crate::tool_catalog::promoted_in(&items, &names),
             deferring,
+            sent: None,
         })
     }
 
@@ -449,6 +484,38 @@ impl ChatTools {
             .is_some_and(|(kept_provider, kept_model)| {
                 kept_provider == provider && kept_model == model
             })
+    }
+
+    /// What the chat's requests have listed for `list`; nothing yet when they
+    /// were made for another.
+    fn sent_for(&self, list: &ListFor) -> crate::SentTools {
+        self.sent
+            .as_ref()
+            .filter(|(made_for, _)| made_for == list)
+            .map(|(_, sent)| sent.clone())
+            .unwrap_or_default()
+    }
+
+    /// The tools of the chat's next request to `provider`'s `model`, chosen
+    /// from `tools` after what its requests have listed before.
+    fn select(
+        &self,
+        tools: Vec<crate::ToolDefinition>,
+        availability: (&HashMap<String, bool>, &HashMap<String, bool>),
+        settings: &crate::LazyToolSettings,
+        (provider, model): (&str, &str),
+        context_window: Option<u64>,
+    ) -> crate::tool_catalog::ToolSelection {
+        crate::tool_catalog::select_tools_after(
+            tools,
+            availability.0,
+            availability.1,
+            settings,
+            &self.promoted,
+            context_window,
+            self.defers(provider, model),
+            &self.sent_for(&ListFor::new(provider, model, settings, context_window)),
+        )
     }
 }
 
@@ -4633,6 +4700,7 @@ impl AgentRuntime {
     fn forget_lazy_choices(&self) {
         for mut tools in self.tool_promotions.iter_mut() {
             tools.deferring = None;
+            tools.sent = None;
         }
     }
 
@@ -4679,7 +4747,7 @@ impl AgentRuntime {
         thread_id: Option<ThreadId>,
     ) -> CoreResult<ToolCatalogResponse> {
         let components = self.components();
-        let (context_window, promoted, deferring) = if let Some(thread_id) = thread_id {
+        let (context_window, tools, (provider, model)) = if let Some(thread_id) = thread_id {
             let thread = self.repository.get_thread(thread_id).await?;
             let tools = self.chat_tools(&thread, &components).await?;
             (
@@ -4693,8 +4761,8 @@ impl AgentRuntime {
                             .find(|candidate| candidate.id == thread.model)
                             .and_then(|candidate| candidate.context_window),
                     ),
-                tools.promoted.clone(),
-                tools.defers(&thread.provider, &thread.model),
+                tools,
+                (thread.provider, thread.model),
             )
         } else {
             let context = components
@@ -4710,7 +4778,7 @@ impl AgentRuntime {
                         .find(|candidate| candidate.id == model)
                         .and_then(|candidate| candidate.context_window)
                 });
-            (context, crate::PromotedTools::default(), false)
+            (context, ChatTools::default(), Default::default())
         };
         let live = self.tool_availability.read().clone();
         let mut lazy_tools = components.config.lazy_tools.clone();
@@ -4718,31 +4786,31 @@ impl AgentRuntime {
             lazy_tools.mode = mode;
         }
         let agents = self.live_agents.read().clone();
-        let mut response = select_tools(
-            match thread_id {
-                Some(thread) => components.tools.list_for(thread),
-                None => components.tools.list(),
+        let listed = match thread_id {
+            Some(thread) => components.tools.list_for(thread),
+            None => components.tools.list(),
+        }
+        .into_iter()
+        .map(|tool| {
+            if tool.name == "task" {
+                task_with_subagents(
+                    tool,
+                    &engine_agents::startable(self.engines.as_ref(), &agents),
+                )
+            } else {
+                tool
             }
-            .into_iter()
-            .map(|tool| {
-                if tool.name == "task" {
-                    task_with_subagents(
-                        tool,
-                        &engine_agents::startable(self.engines.as_ref(), &agents),
-                    )
-                } else {
-                    tool
-                }
-            })
-            .collect(),
-            &components.config.tool_availability,
-            &live,
-            &lazy_tools,
-            &promoted,
-            context_window,
-            deferring,
-        )
-        .response;
+        })
+        .collect();
+        let mut response = tools
+            .select(
+                listed,
+                (&components.config.tool_availability, &live),
+                &lazy_tools,
+                (&provider, &model),
+                context_window,
+            )
+            .response;
         // The server a tool comes from, as it is named: `a__b`'s tools read
         // `mcp__a__b__…`, which names it only up to its first `__`.
         for entry in &mut response.tools {
@@ -6208,7 +6276,7 @@ impl AgentRuntime {
                 );
             let tools = self.chat_tools(&thread, &components).await?;
             let agents = self.live_agents.read().clone();
-            let selection = select_tools(
+            let selection = tools.select(
                 catalog
                     .iter()
                     .filter(|tool| !engine.disables_tool(&tool.name) && !is_goal_tool(&tool.name))
@@ -6225,14 +6293,15 @@ impl AgentRuntime {
                         }
                     })
                     .collect(),
-                &components.config.tool_availability,
-                &self.tool_availability.read(),
+                (
+                    &components.config.tool_availability,
+                    &self.tool_availability.read(),
+                ),
                 &lazy,
-                &tools.promoted,
+                (&thread.provider, &thread.model),
                 context_window,
-                tools.defers(&thread.provider, &thread.model),
             );
-            if selection.response.lazy_active {
+            if selection.explained {
                 system.push_str(crate::side_question::LAZY_INSTRUCTIONS);
             }
             let mut messages = messages;
@@ -13678,12 +13747,10 @@ impl RunnerTask {
             // message stay byte-identical. The deferred tools come first, in
             // a message of their own that goes before the prompt (see
             // `provider_messages_with_origins`).
-            let deferred = self
-                .deferred_sources(agent, provider_id, &model, &provider_models)
+            self.tell_deferred_tools(agent, provider_id, &model, &provider_models)
                 .await?;
             let from_extensions = self.provided_memory().await?;
             let items = self.repository.list_items(self.thread.id, None).await?;
-            let tools = crate::turn_context::deferred_tools_reminder(&items, &deferred);
             let reminder = crate::turn_context::reminder(
                 &items,
                 crate::turn_context::local_date(self.thread.created_at),
@@ -13693,7 +13760,7 @@ impl RunnerTask {
                 &latest_todos(&items, None),
                 prompt_context.as_deref(),
             );
-            for text in tools.into_iter().chain(reminder) {
+            if let Some(text) = reminder {
                 self.publish_item(ItemData::UserMessage {
                     text,
                     attachments: Vec::new(),
@@ -13766,6 +13833,12 @@ impl RunnerTask {
             let mut instructed = HashSet::new();
             'provider_round: loop {
                 self.set_status("thinking", None);
+                // A tool that became available while the turn ran is named at
+                // the end of the chat: the list the prompt opens with stays.
+                if self.tools_arrived() {
+                    self.tell_deferred_tools(agent, provider_id, &model, &provider_models)
+                        .await?;
+                }
                 let mut items = self.repository.list_items(self.thread.id, None).await?;
                 if self.tell_file_instructions(&items, &mut instructed).await? {
                     items = self.repository.list_items(self.thread.id, None).await?;
@@ -14176,7 +14249,7 @@ impl RunnerTask {
                         context_window,
                     )
                     .await?;
-                if selection.response.lazy_active {
+                if selection.explained {
                     system.push_str(crate::side_question::LAZY_INSTRUCTIONS);
                 }
                 let provider_tools = selection.advertised;
@@ -15741,12 +15814,14 @@ impl RunnerTask {
         }
     }
 
-    /// The tools for this turn's next request: those the chat can use now
-    /// (see [`ToolRegistry::list_for`]) and those an earlier request of the
-    /// turn offered. A browser attached mid-turn adds its tools from the next
-    /// request; one that goes away mid-turn leaves them until the turn ends,
-    /// and a call is then answered by the tool, in plain words. `offer`:
-    /// the request will offer them, so later requests of the turn do too.
+    /// The tools this turn's next request chooses from: those the chat can
+    /// use now (see [`ToolRegistry::list_for`]) and those an earlier request
+    /// of the turn chose from. Those of a browser or a server that connected
+    /// mid-turn are there from the next request on, for the model to load
+    /// (see [`crate::tool_catalog::SentTools`]); one that goes away mid-turn
+    /// leaves them until the turn ends, and a call is then answered by the
+    /// tool, in plain words. `offer`: the request will be sent, so later
+    /// requests of the turn choose from them too.
     fn request_tools(&self, offer: bool) -> Vec<crate::ToolDefinition> {
         let usable: HashSet<String> = self
             .tools
@@ -15765,6 +15840,44 @@ impl RunnerTask {
             offered.extend(tools.iter().map(|tool| tool.name.clone()));
         }
         tools
+    }
+
+    /// Whether the chat can use a tool no request of this turn chose from.
+    fn tools_arrived(&self) -> bool {
+        let offered = self.turn_tools.lock();
+        !offered.is_empty()
+            && self
+                .tools
+                .list_for(self.thread.id)
+                .iter()
+                .any(|tool| !offered.contains(&tool.name))
+    }
+
+    /// Tells the model where the tools its next request leaves out come from,
+    /// in a hidden message, when that is not what it last saw.
+    async fn tell_deferred_tools(
+        &self,
+        agent: &str,
+        provider_id: &str,
+        model: &str,
+        provider_models: &[haarness_protocol::ModelInfo],
+    ) -> CoreResult<()> {
+        let deferred = self
+            .deferred_sources(agent, provider_id, model, provider_models)
+            .await?;
+        let items = self.repository.list_items(self.thread.id, None).await?;
+        if let Some(text) = crate::turn_context::deferred_tools_reminder(&items, &deferred) {
+            self.publish_item(ItemData::UserMessage {
+                text,
+                attachments: Vec::new(),
+                queued: false,
+                synthetic: true,
+                command_line: None,
+                hook: None,
+            })
+            .await?;
+        }
+        Ok(())
     }
 
     /// What a request of this turn may offer `agent` on `model`: the tools
@@ -15858,7 +15971,7 @@ impl RunnerTask {
         }
     }
 
-    /// Where the tools this turn's first request will leave for the model to
+    /// Where the tools this turn's next request will leave for the model to
     /// load come from (see [`crate::tool_catalog::deferred_sources`]), chosen
     /// as that request will choose them; empty when lazy loading defers none.
     async fn deferred_sources(
@@ -15875,15 +15988,16 @@ impl RunnerTask {
                 .await?
                 .is_some_and(|state| state.status == GoalStatus::Active);
         let offer = self.round_offer(agent, provider_id, model, provider_models, goal, false);
-        let (promoted, deferring) = self.chat_promotions(provider_id, model).await?;
-        let mut selection = select_tools(
+        let tools = self.chat_tool_state(provider_id, model).await?;
+        let mut selection = tools.select(
             offer.eligible,
-            &self.config.tool_availability,
-            &self.tool_availability.read(),
+            (
+                &self.config.tool_availability,
+                &self.tool_availability.read(),
+            ),
             &offer.lazy,
-            &promoted,
+            (provider_id, model),
             offer.context_window,
-            deferring,
         );
         // Those on only because this prompt's words ask for them come and go
         // turn by turn: named, they would have the list told again as often.
@@ -16505,33 +16619,32 @@ impl RunnerTask {
         model: &str,
         context_window: Option<u64>,
     ) -> CoreResult<crate::tool_catalog::ToolSelection> {
-        let (promoted, deferring) = self.chat_promotions(provider, model).await?;
-        let selection = select_tools(
+        let tools = self.chat_tool_state(provider, model).await?;
+        let selection = tools.select(
             eligible,
-            &self.config.tool_availability,
-            &self.tool_availability.read(),
+            (
+                &self.config.tool_availability,
+                &self.tool_availability.read(),
+            ),
             settings,
-            &promoted,
+            (provider, model),
             context_window,
-            deferring,
         );
-        self.tool_promotions
-            .entry(self.thread.id)
-            .or_default()
-            .deferring = (settings.mode == haarness_protocol::LazyToolMode::Auto
-            && selection.response.lazy_active)
+        let list = ListFor::new(provider, model, settings, context_window);
+        let mut sent = tools.sent_for(&list);
+        sent.record(&selection);
+        let mut kept = self.tool_promotions.entry(self.thread.id).or_default();
+        kept.deferring = selection
+            .response
+            .lazy_active
             .then(|| (provider.to_owned(), model.to_owned()));
+        kept.sent = Some((list, sent));
         Ok(selection)
     }
 
-    /// The tools the chat has loaded, and whether Auto goes on deferring
-    /// tools for `provider`'s `model`, read back from its history when this
-    /// process has no record of them.
-    async fn chat_promotions(
-        &self,
-        provider: &str,
-        model: &str,
-    ) -> CoreResult<(crate::PromotedTools, bool)> {
+    /// The chat's tool state, read back from its history (a turn there ran on
+    /// `provider`'s `model`) when this process has no record of it.
+    async fn chat_tool_state(&self, provider: &str, model: &str) -> CoreResult<ChatTools> {
         if !self.tool_promotions.contains_key(&self.thread.id) {
             let rebuilt = ChatTools::from_history(
                 self.repository.as_ref(),
@@ -16548,7 +16661,7 @@ impl RunnerTask {
         Ok(self
             .tool_promotions
             .get(&self.thread.id)
-            .map(|tools| (tools.promoted.clone(), tools.defers(provider, model)))
+            .map(|tools| tools.clone())
             .unwrap_or_default())
     }
 

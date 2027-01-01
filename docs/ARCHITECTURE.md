@@ -100,9 +100,13 @@ and writes reports locally; it never opens the server's databases directly.
   and stable thread date. Labeled global/project instruction layers and custom
   agent role text are appended without replacing that scaffold. No private
   identity, endpoint, credential, or company environment is assumed.
-- Each request starts with the previous one byte for byte (system prompt and
-  every earlier message), so the provider's prompt cache keeps the
-  conversation. Context that changes between turns is not in the system
+- Each request starts with the previous one byte for byte (tools, system
+  prompt and every earlier message), so the provider's prompt cache keeps the
+  conversation. The tools come first in that prefix: a chat keeps the order it
+  first sent them in (`SentTools` in `crates/haarness-core/src/tool_catalog.rs`),
+  a tool that becomes available later is named at the end of the chat and waits
+  to be loaded, and one that is loaded, or must be at hand at once, goes after
+  the others. Context that changes between turns is not in the system
   prompt: before a turn's first request the runtime stores one hidden
   (`synthetic`) user message after the prompt with whatever applies, each in a
   `<system-reminder>` block: `Today's date is now YYYY-MM-DD.` when the

@@ -7,14 +7,14 @@ over the server's own WebSocket routes:
 
 - nothing attached (the terminal, a script, a Cloud workspace): no browser_* tool is
   sent, and a call the model makes anyway is answered in plain words; the turn goes on;
-- Desktop's browser attached for the chat: the tools are sent;
+- Desktop's browser attached for the chat: the model is told its tools can be loaded, and
+  the tools the chat's requests open with stay as they were, byte for byte;
+- the model loads the browser's tools: they come after the others; one it calls by name
+  without loading it reaches the browser too, and goes with the next request;
 - that browser gone: the next turn sends none;
-- a Chrome profile connected: sent again, to another chat too; gone with it;
+- a Chrome profile connected: told again, to another chat too; gone with it;
 - Desktop's new-chat browser attached: a chat whose first turn starts before its own
-  browser is attached is sent them already;
-- with lazy loading on (this model's window is above 64K), a request carries only the
-  eleven browser tools that find, open, read and work a page, beside `load_tool`; a deferred
-  browser tool the model calls by name still reaches the browser, and goes with the next request.
+  browser is attached is told of them already.
 
 Needs the `websockets` package (run it with a venv that has it).
 """
@@ -41,10 +41,6 @@ import e2e_env  # noqa: F401 (usage statistics stay off for every Pengby this sc
 BINARY = pathlib.Path(os.environ.get('HAARNESS_BIN', 'target/debug/pengby')).resolve()
 REQUESTS = []
 SCRIPT = []
-# The browser tools a request carries while lazy loading defers the others.
-AT_HAND = sorted(['browser_tabs_open', 'browser_tabs_list', 'browser_tabs_focus', 'browser_navigate', 'browser_frames',
-                  'browser_snapshot', 'browser_click', 'browser_fill', 'browser_press', 'browser_dialog',
-                  'browser_screenshot'])
 
 
 class Provider(http.server.BaseHTTPRequestHandler):
@@ -63,7 +59,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(int(self.headers['content-length'])))
         tools = [tool['function']['name'] for tool in request.get('tools') or []]
         if tools:
-            REQUESTS.append({'tools': tools, 'bytes': len(json.dumps(request.get('tools'))), 'messages': request['messages']})
+            REQUESTS.append({'tools': tools, 'schemas': json.dumps(request['tools']), 'messages': request['messages']})
         step = SCRIPT.pop(0) if tools and SCRIPT else 'done'
         if isinstance(step, dict):
             delta = {'tool_calls': [{'index': 0, 'id': 'call_' + secrets.token_hex(4), 'type': 'function',
@@ -149,8 +145,11 @@ async def scenario(url, token):
     def browser(requests):
         return [any(name.startswith('browser_') for name in request['tools']) for request in requests]
 
-    def browser_tools(request):
-        return sorted(name for name in request['tools'] if name.startswith('browser_'))
+    def told(request):
+        """Whether the last the model heard of the tools it can load names the browser's."""
+        lists = [str(message['content']) for message in request['messages']
+                 if message['role'] == 'user' and 'load_tool' in str(message['content'])]
+        return bool(lists) and '- browser: ' in lists[-1]
 
     async def answer_commands(host, seen):
         """Answer each command the server sends this browser host, as Desktop would."""
@@ -172,19 +171,26 @@ async def scenario(url, token):
     SCRIPT[:] = [{'call': 'browser_navigate', 'arguments': {'tabID': 'tab_1', 'url': 'https://example.com'}}, 'no browser here']
     requests = await turn(chat, 'open example.com')
     assert browser(requests) == [False, False], browser(requests)
-    without = requests[0]['bytes']
+    assert not told(requests[1]), requests[1]['messages']
+    first = requests[0]
     answer = next(message for message in requests[1]['messages'] if message['role'] == 'tool')
     assert 'No browser is available to this chat now' in answer['content'] and 'webfetch' in answer['content'], answer
 
-    # Desktop's browser for this chat: sent.
+    # Desktop's browser for this chat: told of, and the tools sent stay the same bytes.
     desktop = await websockets.connect(ws + f'/threads/{chat}/browser/host', additional_headers=headers, ping_interval=None)
     assert json.loads(await desktop.recv())['type'] == 'attached'
     requests = await turn(chat, 'with Desktop')
-    assert browser(requests) == [True], browser(requests)
-    with_browser = requests[0]['bytes']
-    # Lazy loading on: eleven browser tools at hand, the rest behind load_tool.
-    assert browser_tools(requests[0]) == AT_HAND, browser_tools(requests[0])
-    assert 'load_tool' in requests[0]['tools'], requests[0]['tools']
+    assert told(requests[0]), requests[0]['messages']
+    assert requests[0]['schemas'] == first['schemas'], requests[0]['tools']
+    assert 'load_tool' in first['tools'], first['tools']
+    # Loaded, the everyday ones come after every tool already sent.
+    SCRIPT[:] = [{'call': 'load_tool', 'arguments': {'queries': ['browser']}}, 'loaded']
+    requests = await turn(chat, 'load them')
+    assert requests[0]['schemas'] == first['schemas'], requests[0]['tools']
+    assert requests[1]['schemas'].startswith(first['schemas'][:-1]), requests[1]['tools']
+    loaded = [name for name in requests[1]['tools'] if name.startswith('browser_')]
+    assert len(loaded) == 20 and 'browser_drag' not in loaded, loaded
+    with_browser = len(requests[1]['schemas'])
     # A deferred browser tool called by name still runs in the browser, and stays.
     tab = 'tab_' + str(uuid.uuid4())
     await desktop.send(json.dumps({'type': 'state', 'state': {
@@ -192,15 +198,15 @@ async def scenario(url, token):
     await asyncio.sleep(0.3)
     seen = []
     answering = asyncio.create_task(answer_commands(desktop, seen))
-    SCRIPT[:] = [{'call': 'browser_back', 'arguments': {'tabID': tab}}, 'went back']
-    requests = await turn(chat, 'go back')
+    SCRIPT[:] = [{'call': 'browser_forward', 'arguments': {'tabID': tab}}, 'went on']
+    requests = await turn(chat, 'go forward')
     answering.cancel()
-    assert 'browser_back' not in requests[0]['tools'], requests[0]['tools']
+    assert 'browser_forward' not in requests[0]['tools'], requests[0]['tools']
     answer = next(message for message in reversed(requests[1]['messages']) if message['role'] == 'tool')
     assert not answer['content'].startswith('tool error') and 'not advertised' not in answer['content'], answer
     assert [(command['action']['type'], bool(command.get('inspect'))) for command in seen] == \
-        [('back', True), ('back', False)], seen
-    assert 'browser_back' in requests[1]['tools'], requests[1]['tools']
+        [('forward', True), ('forward', False)], seen
+    assert requests[1]['tools'][-1] == 'browser_forward', requests[1]['tools']
 
     # Desktop closed the chat: the next turn sends none.
     await desktop.close()
@@ -215,24 +221,26 @@ async def scenario(url, token):
     await asyncio.sleep(0.3)
     other = (await asyncio.to_thread(api, '/threads', {'title': 'another chat'}))['id']
     requests = await turn(other, 'with Chrome')
-    assert browser(requests) == [True]
-    assert browser_tools(requests[0]) == AT_HAND, browser_tools(requests[0])
+    assert browser(requests) == [False] and told(requests[0]), requests[0]['tools']
+    # This chat loaded them before: they are back where they were.
     assert browser(await turn(chat, 'with Chrome too')) == [True]
     await chrome.close()
     await asyncio.sleep(0.3)
-    assert browser(await turn(other, 'Chrome gone')) == [False]
+    requests = await turn(other, 'Chrome gone')
+    assert browser(requests) == [False] and not told(requests[0]), requests[0]['messages']
 
     # Desktop on its new-chat screen (a browser of no chat yet) attaches each
     # chat's browser as it is shown: a chat whose first turn starts before
-    # that is sent the tools already.
+    # that is told of the tools already.
     draft = await websockets.connect(ws + f'/browser/drafts/{uuid.uuid4()}/host', additional_headers=headers, ping_interval=None)
     assert json.loads(await draft.recv())['type'] == 'attached'
     fresh = (await asyncio.to_thread(api, '/threads', {'title': 'a new chat'}))['id']
-    assert browser(await turn(fresh, 'from the new-chat screen')) == [True]
+    requests = await turn(fresh, 'from the new-chat screen')
+    assert told(requests[0]), requests[0]['messages']
     await draft.close()
     await asyncio.sleep(0.3)
-    assert browser(await turn(fresh, 'Desktop quit')) == [False]
-    print(f'tool schemas per request: {without} bytes without a browser, {with_browser} with one', flush=True)
+    assert not told((await turn(fresh, 'Desktop quit'))[0])
+    print(f"tool schemas per request: {len(first['schemas'])} bytes, {with_browser} once the browser's are loaded", flush=True)
 
 
 if __name__ == '__main__':

@@ -1261,12 +1261,17 @@ async fn a_side_question_names_tools_as_the_turns_do() {
     assert!(side.contains(&"mcp__srv__what_".to_owned()), "{side:?}");
 }
 
+/// The system prompt and the messages of a request.
+type Prompt = (String, Vec<ProviderMessage>);
+
 /// Answers each request with the next of its scripted events (a text reply
-/// once they run out) and records the tools each request offered.
+/// once they run out) and records the tools each request offered, and the
+/// system prompt and messages that went with them.
 #[derive(Clone, Default)]
 struct Scripted {
     script: Arc<std::sync::Mutex<std::collections::VecDeque<ProviderEvent>>>,
     tools: Arc<std::sync::Mutex<Vec<String>>>,
+    prompts: Arc<std::sync::Mutex<Vec<Prompt>>>,
 }
 
 impl Scripted {
@@ -1277,6 +1282,10 @@ impl Scripted {
 
     fn offered(&self) -> Vec<String> {
         self.tools.lock().unwrap().clone()
+    }
+
+    fn prompts(&self) -> Vec<Prompt> {
+        self.prompts.lock().unwrap().clone()
     }
 }
 
@@ -1320,6 +1329,10 @@ impl ModelProvider for Scripted {
                 .lock()
                 .unwrap()
                 .push(serde_json::to_string(&request.tools).unwrap());
+            self.prompts
+                .lock()
+                .unwrap()
+                .push((request.system.clone(), request.messages.clone()));
             self.script
                 .lock()
                 .unwrap()
@@ -1815,6 +1828,180 @@ async fn a_tool_that_needs_a_browser_is_offered_only_while_one_can_serve_the_cha
     one_turn(&runtime, thread.id, "after it went away").await;
     assert!(!browser(6));
     assert_eq!(provider.offered().len(), 7);
+}
+
+/// A tool a chat can use only while `served` is true, under any name: what a
+/// browser, an MCP server or an extension brings when it connects.
+struct ComesLater {
+    name: &'static str,
+    served: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[async_trait]
+impl Tool for ComesLater {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition {
+            name: self.name.into(),
+            description: "Work with what has just connected. ".repeat(80),
+            input_schema: json!({"type": "object", "properties": {}}),
+        }
+    }
+
+    fn side_effectful(&self) -> bool {
+        false
+    }
+
+    fn unavailable_to(&self, _thread: haarness_protocol::ThreadId) -> Option<String> {
+        (!self.served.load(Ordering::SeqCst)).then(|| "Not connected.".into())
+    }
+
+    async fn execute(&self, _arguments: Value, _context: ToolContext) -> CoreResult<ToolOutput> {
+        Ok(ToolOutput {
+            text: "used".into(),
+            metadata: Value::Null,
+        })
+    }
+}
+
+/// A runtime in Auto whose chats always defer a tracker's tool, and where
+/// `attach` brings a browser's, an MCP server's and an extension's tools.
+fn late_tools_runtime(
+    store: Arc<SqliteStore>,
+    provider: &Scripted,
+    root: &std::path::Path,
+    served: &Arc<std::sync::atomic::AtomicBool>,
+) -> AgentRuntime {
+    let mut tools: HashMap<String, Arc<dyn Tool>> = HashMap::new();
+    let issues: &'static str = Box::leak("List the open issues. ".repeat(600).into_boxed_str());
+    for (name, description) in [
+        ("read", "Read a local file"),
+        ("write", "Write a local file"),
+        ("execute", "Run JavaScript that calls other tools"),
+        ("mcp__tracker__list", issues),
+    ] {
+        tools.insert(name.into(), Arc::new(FixtureTool { name, description }));
+    }
+    for name in [
+        "browser_click",
+        "browser_navigate",
+        "ext__lint__run",
+        "mcp__docs__search",
+    ] {
+        let served = served.clone();
+        tools.insert(name.into(), Arc::new(ComesLater { name, served }));
+    }
+    tools.insert(
+        "attach".into(),
+        Arc::new(Switch {
+            name: "attach",
+            served: served.clone(),
+        }),
+    );
+    AgentRuntime::with_config(
+        store,
+        Arc::new(StaticProviderRegistry::new(vec![
+            Arc::new(provider.clone()) as Arc<dyn ModelProvider>,
+        ])),
+        Arc::new(BrowserRegistry { tools }),
+        EventBus::new(128),
+        root.to_path_buf(),
+        String::new(),
+        auto_config(LazyToolSettings::default()),
+    )
+}
+
+/// A provider's prompt cache covers a request from its first byte on: the
+/// tools, the system prompt, then the messages. Whatever connects after a
+/// chat's first request (a browser, an MCP server, an extension), between two
+/// turns or while one runs, leaves every byte already sent as it was: the
+/// model is told at the end of the chat, and a tool it loads is added after
+/// the others.
+#[tokio::test]
+async fn tools_that_connect_later_leave_every_byte_already_sent_as_it_was() {
+    let root = std::env::temp_dir().join(format!("haarness-late-tools-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&root).unwrap();
+    let store = Arc::new(SqliteStore::open(root.join("state.db")).unwrap());
+    let served = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let provider = Scripted::default();
+    let runtime = late_tools_runtime(store.clone(), &provider, &root, &served);
+    runtime.recover().await.unwrap();
+    let new_chat = || {
+        runtime.create_thread(CreateThreadRequest {
+            provider: Some("scripted".into()),
+            model: Some("scripted-1".into()),
+            ..CreateThreadRequest::default()
+        })
+    };
+    // Request `later` opens with all of request `first`; what it adds.
+    let added = |first: usize, later: usize| {
+        let prompts = provider.prompts();
+        let ((system, before), (later_system, after)) = (&prompts[first], &prompts[later]);
+        assert_eq!(system, later_system, "{first} to {later}: system prompt");
+        assert_eq!(
+            before[..],
+            after[..before.len()],
+            "{first} to {later}: messages"
+        );
+        serde_json::to_string(&after[before.len()..]).unwrap()
+    };
+    let told = ["docs (MCP server)", "lint (extension)", "browser"];
+
+    // Between two turns.
+    let chat = new_chat().await.unwrap();
+    one_turn(&runtime, chat.id, "start").await;
+    served.store(true, Ordering::SeqCst);
+    one_turn(&runtime, chat.id, "go on").await;
+    let offered = provider.offered();
+    let first: Vec<Value> = serde_json::from_str(&offered[0]).unwrap();
+    assert_eq!(
+        first.iter().map(|tool| &tool["name"]).collect::<Vec<_>>(),
+        ["attach", "read", "write", "load_tool"]
+    );
+    assert_eq!(offered[0], offered[1], "the tools of the second turn");
+    let news = added(0, 1);
+    assert!(told.iter().all(|source| news.contains(source)), "{news}");
+
+    // While a turn runs, then the model loads one of them and calls it.
+    served.store(false, Ordering::SeqCst);
+    let chat = new_chat().await.unwrap();
+    provider
+        .then(call("call-1", "attach", json!({})))
+        .then(call(
+            "call-2",
+            "load_tool",
+            json!({"queries": ["browser_click"]}),
+        ))
+        .then(call("call-3", "browser_click", json!({})))
+        .then(ProviderEvent::TextDelta("clicked".into()));
+    one_turn(&runtime, chat.id, "click it").await;
+    let offered = provider.offered();
+    assert_eq!(offered.len(), 6);
+    assert_eq!(offered[2], offered[3], "the tools after one connected");
+    let news = added(2, 3);
+    assert!(told.iter().all(|source| news.contains(source)), "{news}");
+    // Loaded, it comes after every tool already sent, with Code Mode, which
+    // can call it.
+    let sent = offered[3].strip_suffix(']').unwrap();
+    let loaded = offered[4].strip_prefix(sent).unwrap();
+    let loaded: Vec<Value> =
+        serde_json::from_str(&format!("[{}", loaded.strip_prefix(',').unwrap())).unwrap();
+    assert_eq!(
+        loaded.iter().map(|tool| &tool["name"]).collect::<Vec<_>>(),
+        ["browser_click", "execute"]
+    );
+    added(3, 4);
+    assert_eq!(offered[4], offered[5]);
+    let news = added(4, 5);
+    assert!(news.contains("used") && !news.contains("lint"), "{news}");
+
+    // And the next turn, in the same order.
+    one_turn(&runtime, chat.id, "and again").await;
+    assert_eq!(provider.offered()[6], offered[5]);
+    added(5, 6);
+
+    drop(runtime);
+    drop(store);
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// `execute` runs JavaScript that can call only MCP and browser tools. A chat

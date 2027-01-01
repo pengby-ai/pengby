@@ -189,15 +189,20 @@ fn classify(name: &str) -> Classification {
     } else if matches!(name, "image_generate" | "video_generate") {
         ("media", "Media", false)
     } else if name.starts_with("browser_") {
-        // Offered only while a browser can serve the chat. The few that
-        // open, read and work a page stay; the rest wait to be loaded, those
-        // for looking into a page and moving files in a group of their own,
-        // so the model asking for the browser's tools gets the everyday ones.
+        // Offered only while a browser can serve the chat, which is no sign
+        // that the chat needs one: they wait to be loaded, those for looking
+        // into a page and moving files in a group of their own, so the model
+        // asking for the browser's tools gets the everyday ones.
         if is_browser_devtool(name) {
             ("devtools", "Browser developer tools", false)
         } else {
-            ("browser", "Browser", BROWSER_RESIDENT.contains(&name))
+            ("browser", "Browser", false)
         }
+    } else if name == CODE_TOOL_NAME {
+        // Of use only with a tool it can call at hand: it is loaded with the
+        // first of those (see `PromotedTools::place`), and there from the
+        // start beside a pinned one.
+        ("code", "Code Mode", false)
     } else if name.starts_with("ext__")
         || name.starts_with("mcp__")
         || matches!(
@@ -230,13 +235,12 @@ fn classify(name: &str) -> Classification {
     }
 }
 
-/// The browser tools a chat keeps while lazy loading is on, above
-/// [`SMALL_WINDOW`]: enough to find and open a tab, read a page, click,
-/// type, press keys, answer a dialog and see it, about 2.2K tokens, and
-/// every browser tool their descriptions and errors send the model to. The
-/// browser's other 33 tools (some 6.3K tokens) wait to be loaded: 13 in the
-/// `browser` group, 20 in `devtools`, each group one load.
-const BROWSER_RESIDENT: [&str; 11] = [
+/// The browser tools a page flow needs first, in that order: enough to find
+/// and open a tab, read a page, click, type, press keys, answer a dialog and
+/// see it, with every browser tool their descriptions and errors send the
+/// model to, then those it needs next. The browser group holds 24 tools, and
+/// one load brings these 20 of them.
+const BROWSER_ORDER: [&str; 20] = [
     "browser_tabs_open",
     "browser_tabs_list",
     "browser_tabs_focus",
@@ -248,12 +252,6 @@ const BROWSER_RESIDENT: [&str; 11] = [
     "browser_press",
     "browser_dialog",
     "browser_screenshot",
-];
-
-/// The browser tools a page flow needs next after [`BROWSER_RESIDENT`], in
-/// that order: a window of 64K or less defers all 24 of the browser group,
-/// and asked for it, the loader brings these 20 first.
-const BROWSER_NEXT: [&str; 9] = [
     "browser_wait",
     "browser_scroll",
     "browser_select",
@@ -266,11 +264,10 @@ const BROWSER_NEXT: [&str; 9] = [
 ];
 
 /// Where a group's tools come in a load: the browser's by
-/// [`BROWSER_RESIDENT`] then [`BROWSER_NEXT`], every other tool after them.
+/// [`BROWSER_ORDER`], every other tool after them.
 fn browser_rank(name: &str) -> usize {
-    BROWSER_RESIDENT
+    BROWSER_ORDER
         .iter()
-        .chain(&BROWSER_NEXT)
         .position(|tool| *tool == name)
         .unwrap_or(usize::MAX)
 }
@@ -289,13 +286,6 @@ fn is_browser_devtool(name: &str) -> bool {
                     .is_some_and(|rest| rest.starts_with(family))
             })
 }
-
-/// The window at or under which a chat leaves all the browser's tools out
-/// until the model loads them, as it does other optional groups. Chrome's
-/// and Desktop's browser take some 45 schemas, about 9K tokens: a quarter of
-/// a local model's 32K, which Pengby's other instructions and tools
-/// already share with the chat, for tools a small model seldom needs.
-pub const SMALL_WINDOW: u64 = 65_536;
 
 /// The window at or under which only the tools that read, search, change and
 /// run the project go with every request, and every other tool waits for
@@ -316,22 +306,14 @@ const TIGHT_RESIDENT: [&str; 8] = [
     "bash",
 ];
 
-fn tight(context_window: Option<u64>) -> bool {
+pub(crate) fn tight(context_window: Option<u64>) -> bool {
     context_window.is_some_and(|window| window > 0 && window <= TIGHT_WINDOW)
 }
 
-/// [`classify`] for a model with `context_window`: all the browser's tools
-/// are optional in a small window, and all but the project's own in a tight
-/// one.
+/// [`classify`] for a model with `context_window`: all but the project's own
+/// tools are optional in a tight window.
 fn classify_in(name: &str, context_window: Option<u64>) -> Classification {
-    let window = context_window.filter(|window| *window > 0);
     let classification = classify(name);
-    if name.starts_with("browser_") && window.is_some_and(|window| window <= SMALL_WINDOW) {
-        return Classification {
-            essential: false,
-            ..classification
-        };
-    }
     // Computer use's tools are offered only while it is on; then they are
     // the point.
     if tight(context_window) && !TIGHT_RESIDENT.contains(&name) && !name.starts_with("mac_") {
@@ -616,6 +598,20 @@ impl PromotedTools {
     fn position(&self, name: &str) -> Option<usize> {
         self.0.iter().position(|promoted| promoted == name)
     }
+
+    /// Where `name` comes among the loaded tools. Code Mode comes with the
+    /// first tool it can call: the list changes at that point anyway, and
+    /// without such a tool it can do nothing.
+    fn place(&self, name: &str) -> Option<(usize, bool)> {
+        let own = self.position(name).map(|position| (position, false));
+        if name != CODE_TOOL_NAME {
+            return own;
+        }
+        let callable = self.0.iter().position(|promoted| code_can_call(promoted));
+        own.into_iter()
+            .chain(callable.map(|position| (position, true)))
+            .min()
+    }
 }
 
 impl FromIterator<String> for PromotedTools {
@@ -623,6 +619,43 @@ impl FromIterator<String> for PromotedTools {
         let mut promoted = Self::default();
         names.into_iter().for_each(|name| promoted.insert(name));
         promoted
+    }
+}
+
+/// The tools a chat's requests have listed so far, in the order each was first
+/// sent. A provider caches a prompt from its first byte on, and the tools open
+/// it: one put in among those already sent, or one taken out, costs the chat
+/// its whole cache. So a later request lists them in this order, and whatever
+/// the chat can use since (a browser attached, an MCP server or an extension
+/// connected, a tool the model loaded) waits to be loaded or comes after them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SentTools {
+    names: Vec<String>,
+    /// The first request left tools out, and its system prompt says how to
+    /// load them.
+    deferring: bool,
+}
+
+impl SentTools {
+    #[must_use]
+    pub fn contains(&self, name: &str) -> bool {
+        self.position(name).is_some()
+    }
+
+    fn position(&self, name: &str) -> Option<usize> {
+        self.names.iter().position(|sent| sent == name)
+    }
+
+    /// Notes that a request lists what `selection` advertises.
+    pub fn record(&mut self, selection: &ToolSelection) {
+        if self.names.is_empty() {
+            self.deferring = selection.response.lazy_active;
+        }
+        for tool in &selection.advertised {
+            if !self.contains(&tool.name) {
+                self.names.push(tool.name.clone());
+            }
+        }
     }
 }
 
@@ -635,13 +668,17 @@ pub struct ToolSelection {
     /// not a pinned one. What the model is told is deferred (see
     /// [`deferred_sources`]) follows them, so a load changes nothing there.
     pub optional: Vec<String>,
+    /// The system prompt says how to load tools: lazy loading was active from
+    /// the chat's first request on. A chat that began with every tool keeps
+    /// its system prompt, and reads it where it is told of the tools left out.
+    pub explained: bool,
 }
 
 /// Build both the public catalog and the exact provider-facing schema list
 /// from one snapshot, preventing UI estimates from drifting from execution.
-/// `deferring`: Auto deferred tools for this chat and model before, so it
-/// goes on deferring them, whatever has changed since (a server joining or
-/// leaving, the model's window learned, the model loading tools): the tools
+/// `deferring`: tools were deferred for this chat and model before, so they
+/// go on being deferred, whatever has changed since (a server joining or
+/// leaving, the model's window learned, the model loading every one): the tools
 /// open the cached prompt, and the whole list changing would cost the chat
 /// its cache. A chat sent every tool can still switch to deferring once, as
 /// sending every schema could crowd a small model's window.
@@ -649,9 +686,12 @@ pub struct ToolSelection {
 /// The tools are sorted by name, so the list is the same whatever order they
 /// were registered in. While some are deferred, those the chat loaded follow
 /// the loader instead, in the order it loaded them (see [`PromotedTools`]).
+///
+/// This is the list of a chat that has sent none yet; see
+/// [`select_tools_after`] for one that has.
 #[must_use]
 pub fn select_tools<ConfiguredHasher, LiveHasher>(
-    mut definitions: Vec<ToolDefinition>,
+    definitions: Vec<ToolDefinition>,
     configured: &HashMap<String, bool, ConfiguredHasher>,
     live: &HashMap<String, bool, LiveHasher>,
     settings: &LazyToolSettings,
@@ -663,17 +703,64 @@ where
     ConfiguredHasher: BuildHasher,
     LiveHasher: BuildHasher,
 {
+    select_tools_after(
+        definitions,
+        configured,
+        live,
+        settings,
+        promoted,
+        context_window,
+        deferring,
+        &SentTools::default(),
+    )
+}
+
+/// [`select_tools`] for a chat whose requests have listed `sent`. Those still
+/// offered stay where they were, deferred or not, and everything else comes
+/// after them. An optional tool that became available since is left for the
+/// model to load once the chat defers any; one that must be at hand when it is
+/// offered at all (a goal's, a team's, computer use's) is added at the end.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn select_tools_after<ConfiguredHasher, LiveHasher>(
+    mut definitions: Vec<ToolDefinition>,
+    configured: &HashMap<String, bool, ConfiguredHasher>,
+    live: &HashMap<String, bool, LiveHasher>,
+    settings: &LazyToolSettings,
+    promoted: &PromotedTools,
+    context_window: Option<u64>,
+    deferring: bool,
+    sent: &SentTools,
+) -> ToolSelection
+where
+    ConfiguredHasher: BuildHasher,
+    LiveHasher: BuildHasher,
+{
     definitions.sort_by(|left, right| left.name.cmp(&right.name));
     definitions.dedup_by(|left, right| left.name == right.name);
 
+    let is_loaded = |name: &str| promoted.place(name).is_some();
+    // Sent though optional: the chat deferred nothing then.
+    let held = |name: &str| sent.contains(name) && !is_loaded(name);
+    let code_reaches = definitions.iter().any(|tool| {
+        code_can_call(&tool.name)
+            && pinned(settings, &tool.name)
+            && effective_enabled(configured, live, &tool.name)
+    });
+    let classify_tool = |tool: &ToolDefinition| {
+        let mut classification = classify_tool(tool, context_window);
+        classification.essential |= tool.name == CODE_TOOL_NAME && code_reaches;
+        classification
+    };
     let deferred_tokens = definitions
         .iter()
         .filter(|tool| {
-            let classification = classify_tool(tool, context_window);
+            let classification = classify_tool(tool);
             effective_enabled(configured, live, &tool.name)
                 && !classification.essential
                 && !pinned(settings, &tool.name)
-                && !promoted.contains(&tool.name)
+                && !is_loaded(&tool.name)
+                && !held(&tool.name)
         })
         .map(estimated_tokens)
         .sum();
@@ -683,7 +770,7 @@ where
     // tiny catalog; the reported savings still saturate at zero below.
     let loader_tokens = estimated_tokens(&load_tool_definition());
     let active = effective_enabled(configured, live, LOAD_TOOL_NAME)
-        && ((deferring && settings.mode == LazyToolMode::Auto)
+        && ((deferring && settings.mode != LazyToolMode::Off)
             || lazy_active(
                 settings.mode,
                 settings.min_saved_tokens,
@@ -699,12 +786,14 @@ where
     let mut total = 0_u64;
     let mut visible = 0_u64;
     for tool in definitions {
-        let classification = classify_tool(&tool, context_window);
+        let classification = classify_tool(&tool);
         let enabled = effective_enabled(configured, live, &tool.name);
-        let loaded = promoted.contains(&tool.name);
+        let loaded = is_loaded(&tool.name);
         let is_pinned = pinned(settings, &tool.name);
-        let is_advertised = enabled && (!active || classification.essential || is_pinned || loaded);
-        if active && enabled && !classification.essential && !is_pinned {
+        let is_held = held(&tool.name);
+        let is_advertised =
+            enabled && (!active || classification.essential || is_pinned || loaded || is_held);
+        if active && enabled && !classification.essential && !is_pinned && !is_held {
             optional.push(tool.name.clone());
         }
         let estimate = estimated_tokens(&tool);
@@ -714,7 +803,7 @@ where
         if is_advertised {
             visible = visible.saturating_add(estimate);
             let position = promoted
-                .position(&tool.name)
+                .place(&tool.name)
                 .filter(|_| active && !classification.essential && !is_pinned);
             match position {
                 Some(position) => loaded_since.push((position, tool.clone())),
@@ -741,6 +830,8 @@ where
     }
     loaded_since.sort_by_key(|(position, _)| *position);
     advertised.extend(loaded_since.into_iter().map(|(_, tool)| tool));
+    // Stable: what was never sent keeps the order above, after the rest.
+    advertised.sort_by_key(|tool| sent.position(&tool.name).unwrap_or(usize::MAX));
     ToolSelection {
         response: ToolCatalogResponse {
             tools: entries,
@@ -752,6 +843,7 @@ where
         },
         advertised,
         optional,
+        explained: active && (sent.names.is_empty() || sent.deferring),
     }
 }
 
@@ -1405,7 +1497,7 @@ mod tests {
                 .iter()
                 .any(|tool| tool.name == "browser_navigate")
         );
-        // A large window keeps it at hand, as before.
+        // A large window has room for two schemas: nothing is deferred.
         let large = select(200_000);
         assert!(
             large
@@ -1464,7 +1556,7 @@ mod tests {
                 None
             }
         };
-        let expected = "- a__b (MCP server): 1 tool\n- docs (MCP server): 2 tools\n- odd servername (MCP server): 1 tool\n- tracker (MCP server): 3 tools\n- lint (extension): 1 tool\n- browser: 1 tool\n- memory: 2 tools";
+        let expected = "- a__b (MCP server): 1 tool\n- docs (MCP server): 2 tools\n- odd servername (MCP server): 1 tool\n- tracker (MCP server): 3 tools\n- lint (extension): 1 tool\n- browser: 2 tools\n- memory: 2 tools";
         let selection = select(LazyToolMode::Always, &[]);
         assert_eq!(deferred_sources(&selection, server_of), expected);
         // The model loaded some: the same words, so nothing is told again.
@@ -1512,13 +1604,13 @@ mod tests {
         assert!(sources.starts_with("- server_with_a_long_name_000 (MCP server): 1 tool\n"));
     }
 
-    /// While lazy loading is on, a large window keeps the browser tools that
-    /// open, read and work a page, and the others wait in the browser group:
-    /// asked for the group, the loader loads twenty and names the rest, and
-    /// one called by name is read back from the history after a restart.
+    /// While lazy loading is on, every browser tool waits to be loaded, in a
+    /// large window too. Asked for the browser, the loader brings the tools a
+    /// page flow needs first and names the rest, and one called by name is
+    /// read back from the history after a restart.
     #[test]
-    fn a_large_window_keeps_a_few_browser_tools_and_defers_the_rest() {
-        let mut definitions = BROWSER_RESIDENT
+    fn the_browser_waits_to_be_loaded_and_comes_in_the_order_it_is_needed() {
+        let mut definitions = BROWSER_ORDER
             .iter()
             .map(|name| definition(name, &"a browser tool ".repeat(20)))
             .collect::<Vec<_>>();
@@ -1530,8 +1622,8 @@ mod tests {
         }));
         definitions.push(definition("read", "read a file"));
         definitions.push(definition("browser_console", "read the browser console"));
-        let select = |window| {
-            select_tools(
+        for window in [32_768, 200_000] {
+            let selection = select_tools(
                 definitions.clone(),
                 &HashMap::new(),
                 &HashMap::new(),
@@ -1539,45 +1631,37 @@ mod tests {
                 &PromotedTools::default(),
                 Some(window),
                 false,
-            )
-        };
-        let large = select(200_000);
-        assert!(large.response.lazy_active);
-        let mut resident = BROWSER_RESIDENT.to_vec();
-        resident.sort_unstable();
-        resident.extend(["read", LOAD_TOOL_NAME]);
-        assert_eq!(names(&large.advertised), resident);
-        // Asked for the browser group, the loader loads its tools, never
-        // those of the developer tools' group, whose ids hold the word too.
-        let matches = find_deferred_tools(&definitions, &large.response, &["browser".into()]);
-        assert_eq!(matches.found.len(), MAX_LOAD_MATCHES);
-        assert_eq!(matches.left_out.len(), 10);
-        assert!(
-            matches
-                .found
-                .iter()
-                .chain(&matches.left_out)
-                .all(|id| id.starts_with("browser_more_"))
-        );
-        assert_eq!(
-            search_deferred_tools(&definitions, &large.response, &["devtools".into()]),
-            ["browser_console"]
-        );
-        // A window of 64K or less: every browser tool waits, as before.
-        assert_eq!(
-            names(&select(SMALL_WINDOW).advertised),
-            ["read", LOAD_TOOL_NAME]
-        );
-        // A deferred browser tool the model called by name stays loaded
-        // after a restart; one always at hand needs no record.
-        assert!(!is_essential_tool("browser_more_00") && is_essential_tool("browser_click"));
+            );
+            assert!(selection.response.lazy_active && selection.explained);
+            assert_eq!(names(&selection.advertised), ["read", LOAD_TOOL_NAME]);
+            // Asked for the browser group, the loader loads its tools, never
+            // those of the developer tools' group, whose ids hold the word
+            // too.
+            let matches =
+                find_deferred_tools(&definitions, &selection.response, &["browser".into()]);
+            assert_eq!(matches.found, BROWSER_ORDER);
+            assert_eq!(matches.left_out.len(), 30);
+            assert!(
+                matches
+                    .left_out
+                    .iter()
+                    .all(|id| id.starts_with("browser_more_"))
+            );
+            assert_eq!(
+                search_deferred_tools(&definitions, &selection.response, &["devtools".into()]),
+                ["browser_console"]
+            );
+        }
+        // A deferred tool the model called by name stays loaded after a
+        // restart; one always at hand needs no record.
+        assert!(!is_essential_tool("browser_click") && is_essential_tool("read"));
         let tools = definitions
             .iter()
             .map(|tool| tool.name.clone())
             .collect::<Vec<_>>();
         let items = [
             ran("1", "browser_more_07", false, Value::Null),
-            ran("2", "browser_click", false, Value::Null),
+            ran("2", "read", false, Value::Null),
         ]
         .into_iter()
         .flatten()
@@ -1586,6 +1670,183 @@ mod tests {
             promoted_in(&items, &tools),
             PromotedTools::from_iter(["browser_more_07".to_owned()])
         );
+    }
+
+    /// Code Mode can call the browser's and the MCP servers' tools only: it
+    /// waits while they do, and comes with the first of them.
+    #[test]
+    fn code_mode_comes_with_the_first_tool_it_can_call() {
+        let definitions = [
+            "read",
+            CODE_TOOL_NAME,
+            "browser_click",
+            "memory_read",
+            "session_manage",
+        ]
+        .map(|name| definition(name, "a tool"));
+        let select = |pin: &[&str], promoted: &[&str]| {
+            let selection = select_tools(
+                definitions.to_vec(),
+                &HashMap::new(),
+                &HashMap::new(),
+                &LazyToolSettings {
+                    mode: LazyToolMode::Always,
+                    pin: pin.iter().map(|name| (*name).to_owned()).collect(),
+                    ..LazyToolSettings::default()
+                },
+                &promoted.iter().map(|name| (*name).to_owned()).collect(),
+                Some(200_000),
+                false,
+            );
+            names(&selection.advertised)
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(select(&[], &[]), ["read", LOAD_TOOL_NAME]);
+        assert_eq!(
+            select(&[], &["memory_read"]),
+            ["read", LOAD_TOOL_NAME, "memory_read"]
+        );
+        assert_eq!(
+            select(&[], &["memory_read", "browser_click"]),
+            [
+                "read",
+                LOAD_TOOL_NAME,
+                "memory_read",
+                "browser_click",
+                CODE_TOOL_NAME
+            ]
+        );
+        // Pinned, the browser's tool is at hand from the start.
+        assert_eq!(
+            select(&["browser_*"], &[]),
+            ["browser_click", CODE_TOOL_NAME, "read", LOAD_TOOL_NAME]
+        );
+    }
+
+    /// The list of a chat's next request opens with every tool its last one
+    /// listed, whatever the chat can use since and whether it defers tools.
+    #[test]
+    fn a_tool_that_comes_later_never_moves_one_already_sent() {
+        let long = "a long description ".repeat(200);
+        let tools = |list: &[&str]| {
+            list.iter()
+                .map(|name| definition(name, &long))
+                .collect::<Vec<_>>()
+        };
+        let next = |mode, list: &[&str], promoted: &[&str], sent: &mut SentTools| {
+            let selection = select_tools_after(
+                tools(list),
+                &HashMap::new(),
+                &HashMap::new(),
+                &LazyToolSettings {
+                    mode,
+                    ..LazyToolSettings::default()
+                },
+                &promoted.iter().map(|name| (*name).to_owned()).collect(),
+                Some(200_000),
+                sent.contains(LOAD_TOOL_NAME),
+                sent,
+            );
+            sent.record(&selection);
+            selection
+        };
+
+        // Deferring from the start: an optional tool waits, one that must be
+        // at hand goes to the end, and so does a loaded one.
+        let mut sent = SentTools::default();
+        let mut all = vec!["read", "write", "memory_read"];
+        let first = next(LazyToolMode::Always, &all, &[], &mut sent);
+        assert_eq!(names(&first.advertised), ["read", "write", LOAD_TOOL_NAME]);
+        all.extend(["browser_click", "mcp__docs__search", CODE_TOOL_NAME]);
+        let attached = next(LazyToolMode::Always, &all, &[], &mut sent);
+        assert_eq!(
+            serde_json::to_string(&attached.advertised).unwrap(),
+            serde_json::to_string(&first.advertised).unwrap()
+        );
+        assert!(attached.explained);
+        all.push("a_new_core_tool");
+        let core = next(LazyToolMode::Always, &all, &[], &mut sent);
+        assert_eq!(
+            names(&core.advertised),
+            ["read", "write", LOAD_TOOL_NAME, "a_new_core_tool"]
+        );
+        let loaded = next(LazyToolMode::Always, &all, &["browser_click"], &mut sent);
+        assert_eq!(
+            names(&loaded.advertised),
+            [
+                "read",
+                "write",
+                LOAD_TOOL_NAME,
+                "a_new_core_tool",
+                "browser_click",
+                CODE_TOOL_NAME
+            ]
+        );
+
+        // Once sent the loader stays, with everything loaded too.
+        let loaded = next(
+            LazyToolMode::Always,
+            &["read", "write", "a_new_core_tool", "browser_click"],
+            &["browser_click"],
+            &mut sent,
+        );
+        assert_eq!(
+            names(&loaded.advertised),
+            [
+                "read",
+                "write",
+                LOAD_TOOL_NAME,
+                "a_new_core_tool",
+                "browser_click"
+            ]
+        );
+
+        // Every tool was sent, then more came than are worth sending: those
+        // sent stay, and the system prompt does not change.
+        let mut sent = SentTools::default();
+        let first = next(LazyToolMode::Auto, &["memory_read", "read"], &[], &mut sent);
+        assert!(!first.response.lazy_active);
+        assert_eq!(names(&first.advertised), ["memory_read", "read"]);
+        let all = [
+            "browser_click",
+            "browser_fill",
+            "browser_press",
+            "memory_read",
+            "read",
+        ];
+        let attached = next(LazyToolMode::Auto, &all, &[], &mut sent);
+        assert!(attached.response.lazy_active && !attached.explained);
+        assert_eq!(
+            names(&attached.advertised),
+            ["memory_read", "read", LOAD_TOOL_NAME]
+        );
+        assert_eq!(
+            attached.optional,
+            ["browser_click", "browser_fill", "browser_press"]
+        );
+
+        // Lazy loading off: what comes later is added at the end.
+        let mut sent = SentTools::default();
+        next(LazyToolMode::Off, &["read", "write"], &[], &mut sent);
+        let all = ["browser_click", "read", "write"];
+        let attached = next(LazyToolMode::Off, &all, &[], &mut sent);
+        assert_eq!(
+            names(&attached.advertised),
+            ["read", "write", "browser_click"]
+        );
+        // One that goes away leaves the others in their order, and has its
+        // place again when it is back.
+        let gone = next(
+            LazyToolMode::Off,
+            &["browser_click", "write"],
+            &[],
+            &mut sent,
+        );
+        assert_eq!(names(&gone.advertised), ["write", "browser_click"]);
+        let back = next(LazyToolMode::Off, &all, &[], &mut sent);
+        assert_eq!(names(&back.advertised), ["read", "write", "browser_click"]);
     }
 
     /// An 8K window, or an account allowing 8,000 tokens a minute: the tools
