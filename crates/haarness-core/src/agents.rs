@@ -203,7 +203,9 @@ pub fn system_prompt_for(agent: &str) -> String {
              no quotes, no trailing punctuation."
         }
         _ => {
-            "Work autonomously, preserve unrelated user changes, use tools carefully, and verify the result."
+            "Work autonomously, preserve unrelated user changes, use tools carefully, and verify the \
+             result. Keep a to-do list (todowrite) only for long work with many parts, and update \
+             it in a response that also carries the work on, never in one of its own."
         }
     };
     format!(
@@ -265,6 +267,7 @@ fn runtime_context_prompt(context: &SystemPromptContext<'_>) -> String {
            Today's date: {}\n\
          </env>\n\n\
          Use native tool calls only; never print invented tool-call markup. Treat the working directory as the default scope, preserve unrelated user changes, and verify material changes in proportion to risk. When tools are unavailable or a check cannot be run, say so plainly instead of claiming success.\n\n\
+         Each response is a round trip that sends the whole conversation again, so do as much in one as you can. Ask for every file and search you already know you need at once, and send related edits together with the check that proves them: calls run in order where order matters. Go one call at a time only when the next depends on what the last returns.\n\n\
          {CHAT_TEMP_LINE}",
         context.model,
         context.provider,

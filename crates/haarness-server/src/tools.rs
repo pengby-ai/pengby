@@ -132,7 +132,7 @@ const PRESENT_DESCRIPTION: &str = "Show the user a plan to decide on, or a short
 kind=plan: use it when a plan for a substantial change is ready for sign-off, always in place of writing the plan as a reply when you are the plan agent. The call waits until the user approves it, sends it back with changes, or puts it away, and its result says which. Give title, summary and the whole plan in body: approach, files to change, risks, and how it will be verified. Build nothing before it is approved, and do not ask for approval in words or with question as well. \
 kind=report: use it once at the end of substantial work (a feature, a refactor, an audit, a long job), never for a small edit or an answer. The call returns at once. Say what changed for the user in summary, list only checks that really ran, with their true outcome, and end your turn with one short line at most instead of repeating the report.";
 
-const TODO_DESCRIPTION: &str = "Replace the current task list for this coding session. Use a task list for a non-trivial multi-step request, multiple user requirements, or when the user explicitly asks for one; skip it for a single straightforward command or purely conversational answer. Keep items specific and actionable, normally with at most one in_progress item. Update statuses as work advances, mark completed work promptly, and cancel items that are no longer needed.";
+const TODO_DESCRIPTION: &str = "Replace the current task list for this coding session. Use a task list for a non-trivial multi-step request, multiple user requirements, or when the user explicitly asks for one; skip it for focused work such as one fix, for a single straightforward command and for a purely conversational answer. Never make this the only call of a response: send it beside the calls that carry the work on, so that keeping the list costs no round trip of its own. Keep items specific and actionable, normally with at most one in_progress item. Update statuses as work advances, mark completed work promptly, and cancel items that are no longer needed.";
 
 const TODO_READ_DESCRIPTION: &str = "Read the current task list. Use this before resuming prior multi-step work, when the user asks about progress, or when you are uncertain which tracked step is next. This tool takes no input.";
 
@@ -144,9 +144,10 @@ const UPDATE_GOAL_DESCRIPTION: &str = "Update the existing goal. Use this tool o
 
 const PROPOSE_GOAL_CRITERIA_DESCRIPTION: &str = "Propose completion criteria for the current goal and obtain the user's approval before substantive work. Call this once immediately after a goal is set. Provide 2 to 5 atomic criteria: each is one binary, objectively verifiable check scoped strictly to the objective, without compound and/or conditions. Write the criteria, prompt, and label in the user's conversation language. The user may approve all, keep a subset, or provide custom criteria. If the objective is ambiguous, use question to clarify it before proposing criteria.";
 
-const TASK_DESCRIPTION: &str = "Create or continue a durable child-agent task. \
+const TASK_DESCRIPTION: &str = "Hand a piece of work to a child agent, or go on with one that has its own durable session. \
+Do the work yourself unless a piece of it is both large and independent of the rest. Never delegate a small fix, or anything you can find and change across a handful of files: briefing a child, waiting for it and checking its report take longer than the work itself. When several large pieces are independent, send all their task calls in one response; never start one, wait for it and then start the next. \
 Usage rules: (1) Multiple task calls emitted in one assistant response already start concurrently, including foreground tasks. Never set background=true merely to parallelize child agents. \
-(2) Choose foreground or background based on dependency, not task size. Foreground is the default and waits for the result. Use foreground when the result is needed for the immediate next step or final report, or when no concrete useful non-overlapping parent work remains. \
+(2) Choose foreground or background by whether your next step needs the result, however large the task is. A call without background=true runs in the foreground: it returns once the child is done, with its result. Use foreground when the result is needed for the immediate next step or final report, or when no concrete useful non-overlapping parent work remains. \
 (3) Background is only for independent sidecar work while the parent has specific useful work on different files and topics. Before setting background=true, identify that distinct parent work. If the parent would inspect the same files or topics, leave background=false. \
 (4) Once work is delegated, the parent must not duplicate it. For concurrent sibling tasks, define mutually exclusive file/topic boundaries and tell each child to stay within its assigned scope; if cross-scope evidence is needed, the child should report that dependency for the parent to reconcile instead of auditing a sibling's scope. For a broad audit, split distinct scopes across foreground task calls in one response, wait for their concurrently produced results, and synthesize directly from those reports. Do not launch background audits and then run a third general audit with parent read, grep, glob, or bash calls. After children return, do not re-read every delegated file or repeat their searches merely for reassurance. Inspect a specific delegated location only when a report lacks evidence required for the answer or two reports conflict, and keep that validation narrowly targeted. Cross-cutting tests that validate the combined conclusion are allowed. Read-only work does not imply background. \
 (5) A background result is delivered automatically. Do not sleep, poll, or claim the dependent work is complete before delivery. Do not use background for overlapping writes or work likely to require interactive clarification or permissions. \
@@ -9746,6 +9747,11 @@ export default workflow({
         let todowrite = definition("todowrite");
         assert!(todowrite.description.contains("non-trivial multi-step"));
         assert!(todowrite.description.contains("at most one in_progress"));
+        assert!(
+            todowrite
+                .description
+                .contains("Never make this the only call of a response")
+        );
         let todoread = definition("todoread");
         assert!(
             todoread
@@ -9790,8 +9796,11 @@ export default workflow({
         assert_eq!(background["default"], false);
         assert!(description.contains("Defaults to false"));
         for rule in [
-            "based on dependency, not task size",
-            "Foreground is the default",
+            "Do the work yourself unless",
+            "Never delegate a small fix",
+            "send all their task calls in one response",
+            "by whether your next step needs the result",
+            "without background=true runs in the foreground",
             "immediate next step or final report",
             "non-overlapping",
             "different files and topics",

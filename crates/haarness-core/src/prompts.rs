@@ -383,7 +383,7 @@ mod tests {
     #[test]
     fn golden_builtin_prompt_hashes() {
         let golden = [
-            (PromptName::System, "sha256:18b8d59e2682"),
+            (PromptName::System, "sha256:7c5308529db0"),
             (PromptName::Plan, "sha256:4e24a4f82fdf"),
             (PromptName::Review, "sha256:eb07557919b9"),
             (PromptName::Explore, "sha256:37da7764abad"),

@@ -19820,7 +19820,8 @@ fn merge_agent_tools(
 /// the foreground: the sentences of the chat's description that do not
 /// advise on working in the background (a test in the tool registry keeps
 /// them the same), with two of its own on waiting and continuing.
-pub const SUBAGENT_TASK_DESCRIPTION: &str = "Create or continue a durable child-agent task. \
+pub const SUBAGENT_TASK_DESCRIPTION: &str = "Hand a piece of work to a child agent, or go on with one that has its own durable session. \
+Do the work yourself unless a piece of it is both large and independent of the rest. Never delegate a small fix, or anything you can find and change across a handful of files: briefing a child, waiting for it and checking its report take longer than the work itself. When several large pieces are independent, send all their task calls in one response; never start one, wait for it and then start the next. \
 The call waits for the child's result. \
 Usage rules: (1) Multiple task calls emitted in one assistant response already start concurrently, including foreground tasks. \
 (2) Once work is delegated, the parent must not duplicate it. For concurrent sibling tasks, define mutually exclusive file/topic boundaries and tell each child to stay within its assigned scope; if cross-scope evidence is needed, the child should report that dependency for the parent to reconcile instead of auditing a sibling's scope. For a broad audit, split distinct scopes across foreground task calls in one response, wait for their concurrently produced results, and synthesize directly from those reports. After children return, do not re-read every delegated file or repeat their searches merely for reassurance. Inspect a specific delegated location only when a report lacks evidence required for the answer or two reports conflict, and keep that validation narrowly targeted. Cross-cutting tests that validate the combined conclusion are allowed. \
