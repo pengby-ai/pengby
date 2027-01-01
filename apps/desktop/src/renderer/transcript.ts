@@ -146,6 +146,8 @@ const namedTools: Record<string, { icon: IconName } & Verbs> = {
   mobile_action: { icon: "phone", ...verbs("Used a mobile device", "Using a mobile device", "Tried to use a mobile device") },
   structuredoutput: { icon: "check", ...verbs("Returned a result", "Returning a result", "Tried to return a result") },
 };
+/** The calls that hand work to an agent or an engine. */
+const agentTools = new Set(["task", "delegate_harness"]);
 /** The tools the family guesses below were written for, whose running
     phrase needs no target ("Running a command", "Reading files"). Every
     other named tool's own "doing" form says it all ("Searching the web"). */
@@ -244,15 +246,16 @@ export function describeTool(name: string, args: unknown, metadata?: unknown): T
   if (name === "list" && ["", ".", "./"].includes(toolTarget(args)))
     // The root has no name of its own; "." would only make a reader pause.
     return { ...known, target: t("the project folder") };
-  if (name === "apply_patch" && typeof record?.input === "string") {
+  if (name === "apply_patch") {
     // The envelope is instructions for the tool; the reader wants the files.
-    const files = patchFiles(record.input).map((file) => spelledOutText(file.path));
-    if (files.length)
-      return {
-        ...known,
-        target:
-          targetList(files),
-      };
+    // An engine that applied the patch itself gives only their paths.
+    const files =
+      typeof record?.input === "string"
+        ? patchFiles(record.input).map((file) => file.path)
+        : Array.isArray(record?.files)
+          ? record.files.filter((file): file is string => typeof file === "string")
+          : [];
+    if (files.length) return { ...known, target: targetList(files.map(spelledOutText)) };
   }
   // A resource row names the resource it read, or the server it listed.
   if (name === "mcp_resource_read" || name === "mcp_resource_list") {
@@ -263,6 +266,10 @@ export function describeTool(name: string, args: unknown, metadata?: unknown): T
     return { ...known, ...waitVerbs, target: "" };
   if (name === "load_tool" && Array.isArray(record?.queries))
     return { ...known, target: targetList(record.queries.filter((query): query is string => typeof query === "string").map(spelledOutText)) };
+  // Work handed to an agent goes by its short name: the brief it is given can
+  // be pages long.
+  if (agentTools.has(name) && typeof record?.description === "string" && record.description.trim())
+    return { ...known, target: spelledOutText(record.description).replace(/\s+/g, " ").trim() };
   // A post reads as what it says; a stop names whom it stops.
   if (name === "team_post") return { ...known, target: typeof record?.body === "string" ? spelledOutText(record.body).replace(/\s+/g, " ").trim() : "" };
   if (name === "team_stop") return { ...known, target: typeof record?.member === "string" && record.member ? "@" + spelledOutText(record.member.replace(/^@/, "")) : "" };

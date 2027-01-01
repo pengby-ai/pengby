@@ -289,6 +289,17 @@ test("a collapsed batch names what its steps acted on, the first two and then a 
   assert.equal(batchTarget([]), "");
 });
 
+test("work handed to an agent goes by its short name, not by the brief it was given", () => {
+  const brief = "Read every module under src and list what it exports.\n".repeat(200);
+  const task = { description: "List the\n  exports", prompt: brief, subagent: "reader" };
+  assert.equal(describeTool("task", task).target, "List the exports");
+  assert.equal(describeTool("delegate_harness", task).target, "List the exports");
+  assert.equal(
+    batchTarget(batchSteps({ tool_calls: [{ tool: "task", parameters: task }, { tool: "bash", parameters: { command: "npm test" } }] })),
+    "List the exports, npm test",
+  );
+});
+
 test("a list of targets is joined the way the interface language lists things", () => {
   assert.equal(targetList([]), "");
   assert.equal(targetList(["a.ts"]), "a.ts");
@@ -459,6 +470,14 @@ test("an edit preview keeps the old snippet's last line as context", () => {
     deletions: 3,
   });
   assert.equal(changeStats(toolChanges("edit", { path: "d", old: "same", new: "same" })), undefined);
+});
+
+test("a patch an engine applied itself is named by the files it lists", () => {
+  const target = (args: unknown) => describeTool("apply_patch", args).target;
+  assert.equal(target({ files: ["src/math.ts"] }), "src/math.ts");
+  assert.equal(target({ files: ["a.ts", "b.ts", "c.ts"] }), "a.ts, b.ts +1");
+  assert.equal(target({ files: [] }), "");
+  assert.equal(target({ files: [null, 3] }), "");
 });
 
 test("a Codex patch envelope reads as the files it edits, and the result's diffs win", () => {

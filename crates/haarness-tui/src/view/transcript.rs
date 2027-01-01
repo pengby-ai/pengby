@@ -283,6 +283,17 @@ fn tool_target(
     })
 }
 
+/// What an engine's call is about, in the engine's own words: the file or
+/// the command. Engines name their arguments as they like (`CommandLine`,
+/// `Path`), so a row cannot rely on reading it there.
+fn engine_target(about: &serde_json::Value) -> Option<String> {
+    about.get("engine")?;
+    let title = about.get("title")?.as_str()?.trim();
+    let tool = about.get("rawTool").and_then(serde_json::Value::as_str);
+    // A call with nothing to say of itself is titled with its tool's name.
+    (!title.is_empty() && tool != Some(title)).then(|| crate::escapes::spelled_out(title))
+}
+
 /// Workflow calls otherwise collapse to the unhelpful word `workflow`. Keep
 /// the action and durable identity visible so a child waiting on a background
 /// run never looks like an unexplained hang.
@@ -3052,7 +3063,7 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
             call_id,
             name,
             arguments,
-            ..
+            provider_metadata,
         } if !call_id.trim().is_empty() && !name.trim().is_empty() => {
             let result = pairs.result(item, call_id);
             if name == haarness_protocol::PRESENT_TOOL
@@ -3482,6 +3493,7 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
             } else {
                 crate::background::command_tool_target(app, name, arguments)
                     .or_else(|| tool_target(app.language, name, arguments))
+                    .or_else(|| engine_target(provider_metadata))
                     .map(|value| format!(" {}", single_line(&value, argument_budget)))
                     .unwrap_or_default()
             };

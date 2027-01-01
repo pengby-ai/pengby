@@ -1318,33 +1318,22 @@ fn file_change(cwd: &Path, change: &Value) -> Option<FileDiff> {
 }
 
 /// The command inside the shell call Codex wraps it in
-/// (`/bin/zsh -lc 'make test'`).
+/// (`/bin/zsh -lc 'make test'`). Codex quotes that call word by word, so a
+/// command with quotes of its own comes in pieces of both kinds.
 fn plain_command(command: &str) -> String {
-    let inner = command.split_once(' ').and_then(|(shell, rest)| {
-        let shell = shell.rsplit('/').next()?;
-        if !["sh", "bash", "zsh"].contains(&shell) {
-            return None;
-        }
-        let script = rest
-            .strip_prefix("-lc ")
-            .or_else(|| rest.strip_prefix("-c "))?;
-        if let Some(quoted) = script
-            .strip_prefix('\'')
-            .and_then(|rest| rest.strip_suffix('\''))
+    let shell_call = |words: &[String]| match words {
+        [shell, flag, script]
+            if ["sh", "bash", "zsh"].contains(&shell.rsplit('/').next().unwrap_or_default())
+                && ["-lc", "-c"].contains(&flag.as_str()) =>
         {
-            let unquoted = quoted.replace("'\\''", "\u{0}").replace("'\"'\"'", "\u{0}");
-            return (!unquoted.contains('\'')).then(|| unquoted.replace('\u{0}', "'"));
+            Some(script.clone())
         }
-        let quoted = script
-            .strip_prefix('"')
-            .and_then(|rest| rest.strip_suffix('"'));
-        match quoted {
-            Some(quoted) if !quoted.contains(['\\', '"']) => Some(quoted.to_owned()),
-            None if !script.contains([' ', '\'', '"', '\\']) => Some(script.to_owned()),
-            _ => None,
-        }
-    });
-    inner.unwrap_or_else(|| command.to_owned())
+        _ => None,
+    };
+    shell_words::split(command)
+        .ok()
+        .and_then(|words| shell_call(&words))
+        .unwrap_or_else(|| command.to_owned())
 }
 
 fn tail(text: &str, most: usize) -> &str {
@@ -1622,9 +1611,17 @@ mod tests {
             ("/bin/sh -c ls", "ls"),
             (r"/bin/zsh -lc 'echo '\''hi'\'''", "echo 'hi'"),
             ("make test", "make test"),
-            // Not understood, so shown as it is.
-            (r#"bash -lc "echo \"x\"""#, r#"bash -lc "echo \"x\"""#),
+            (r#"bash -lc "echo \"x\"""#, r#"echo "x""#),
+            // Quotes of both kinds, and more lines than one.
+            (
+                r#"/bin/zsh -lc 'for d in a b; do cat "$d/x"; done
+ rg -n '"'two words' src\"\$1\"""#,
+                "for d in a b; do cat \"$d/x\"; done\n rg -n 'two words' src\"$1\"",
+            ),
+            // More than a shell and its script, or quotes that do not end, so
+            // shown as it is.
             ("bash -lc 'a' 'b'", "bash -lc 'a' 'b'"),
+            ("bash -lc 'a", "bash -lc 'a"),
         ] {
             assert_eq!(plain_command(wrapped), plain);
         }

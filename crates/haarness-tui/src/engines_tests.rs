@@ -800,6 +800,58 @@ fn a_chat_on_an_engine_opens_ready_and_asks_for_no_provider() {
     assert!(opened(native.thread.clone(), &native.providers).contains("/connect anthropic"));
 }
 
+/// Engines name their arguments as they like, so a row falls back on the
+/// title the engine gave the call.
+#[test]
+fn an_engines_call_says_what_it_is_about_whatever_its_arguments_are_called() {
+    let mut app = engine_app(ThreadCapabilities::default());
+    let call = |sequence, name: &str, arguments: Value, about: Value| {
+        message_item(
+            sequence,
+            &app.thread,
+            ItemData::ToolCall {
+                call_id: format!("call-{sequence}"),
+                name: name.into(),
+                arguments,
+                provider_metadata: about,
+            },
+        )
+    };
+    let items = vec![
+        call(
+            1,
+            "read",
+            json!({"AbsolutePath": "/work/src/harbour.rs"}),
+            json!({"engine": "birch", "rawTool": "view_file", "title": "src/harbour.rs"}),
+        ),
+        call(
+            2,
+            "bash",
+            json!({"CommandLine": "make lanterns"}),
+            json!({"engine": "birch", "rawTool": "run", "title": "make lanterns"}),
+        ),
+        // Nothing but the tool's own name, and a title no engine gave.
+        call(
+            3,
+            "grep",
+            json!({"Query": "x"}),
+            json!({"engine": "birch", "rawTool": "find_text", "title": "find_text"}),
+        ),
+        call(
+            4,
+            "glob",
+            json!({"Where": "x"}),
+            json!({"title": "not an engine's"}),
+        ),
+    ];
+    app.items.extend(items);
+    let drawn = screen(&app, (100, 30));
+    row_with(&drawn, "read src/harbour.rs");
+    row_with(&drawn, "bash make lanterns");
+    assert!(!drawn.contains("find_text"), "{drawn}");
+    assert!(!drawn.contains("not an engine's"), "{drawn}");
+}
+
 #[tokio::test]
 async fn a_chat_offers_and_does_only_what_its_engine_can() {
     let (client, asked) = serving(|_, _| None).await;

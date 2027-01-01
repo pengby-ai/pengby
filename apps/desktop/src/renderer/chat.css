@@ -854,8 +854,11 @@ html[dir="rtl"] .tool-target {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* What the steps acted on sits at the row's end and is cut before the batch's
+   own words are: a step that hands work to an agent can name a whole brief. */
 .tool-batch > summary .tool-target {
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 50%;
   font-family: var(--sans);
   font-size: var(--ui-xs);
   color: var(--muted);
