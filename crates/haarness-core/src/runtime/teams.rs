@@ -895,9 +895,9 @@ impl AgentRuntime {
             let items = self.repository.list_items(thread, None).await?;
             let since = team::worked_since_report(&items, task.turn.id);
             match result {
-                Ok(()) if owed || since == Some(true) => {
-                    Some(team::unposted_report(last_reply(&items, task.turn.id)))
-                }
+                Ok(()) if owed || since == Some(true) => Some(team::unposted_report(
+                    last_reply(&items, task.turn.id).as_deref(),
+                )),
                 Err(error) if owed || since.is_some() => {
                     Some(team::failure_report(&task.visible_error(error)))
                 }

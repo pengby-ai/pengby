@@ -1080,6 +1080,9 @@ impl OpenAiProvider {
             // How many of them came before the words written since the last
             // call, once there are any.
             let mut before_words: Option<usize> = None;
+            // The call being written, until its item is done: its ID, name
+            // and the arguments so far.
+            let mut open_call: Option<(String, String, String)> = None;
             while let Some(event) = events.next().await {
                 let event = event?;
                 match event.get("type").and_then(Value::as_str).unwrap_or_default() {
@@ -1109,7 +1112,14 @@ impl OpenAiProvider {
                     // function-call record and contains every field needed for continuation.
                     // A function call's arguments are held until its item is done.
                     "response.output_item.added" if event["item"]["type"] == "function_call" => {
+                        let item = &event["item"];
+                        open_call = Some((string(item, "call_id"), string(item, "name"), string(item, "arguments")));
                         yield ProviderEvent::ContentStarted;
+                    }
+                    "response.function_call_arguments.delta" => {
+                        if let (Some((_, _, arguments)), Some(delta)) = (&mut open_call, event["delta"].as_str()) {
+                            arguments.push_str(delta);
+                        }
                     }
                     "response.output_item.done" if event["item"]["type"] == "reasoning" => {
                         // Opaque reasoning is required for stateless tool continuation.
@@ -1118,6 +1128,7 @@ impl OpenAiProvider {
                         }
                     }
                     "response.output_item.done" if event["item"]["type"] == "function_call" => {
+                        open_call = None;
                         let item = &event["item"];
                         let raw_arguments = item.get("arguments").and_then(Value::as_str).unwrap_or("{}");
                         let arguments = haarness_core::tool_call_arguments(raw_arguments);
@@ -1142,6 +1153,18 @@ impl OpenAiProvider {
                     "response.completed" | "response.incomplete" => {
                         if let Some(usage) = response_usage(&event) { yield usage; }
                         let reason = event["response"]["incomplete_details"]["reason"].as_str().unwrap_or(if event["type"] == "response.completed" { "completed" } else { "incomplete" });
+                        // The output limit came in the middle of a call,
+                        // whose item is then never done: what there is of it
+                        // goes on, for the model to be told.
+                        if reason == "max_output_tokens"
+                            && let Some((call_id, name, arguments)) = open_call.take()
+                            && !call_id.is_empty()
+                            && !name.is_empty()
+                            && !(structured_output.is_some() && name == STRUCTURED_OUTPUT_TOOL_NAME)
+                        {
+                            let arguments = haarness_core::tool_call_arguments(if arguments.is_empty() { "{" } else { &arguments });
+                            yield ProviderEvent::ToolCall { call_id, name, arguments, provider_metadata: Value::Null };
+                        }
                         trace.mark_finished();
                         crate::log_blocked_finish("openai", reason, trace.id(), event["response"]["id"].as_str());
                         yield ProviderEvent::Finished { reason: reason.into() };
@@ -2388,6 +2411,75 @@ mod tests {
             reasoning,
             "Assessing security vulnerabilities\n\nAnalyzing credential exfiltration risks"
         );
+    }
+
+    async fn cut_call_responses() -> ([(axum::http::HeaderName, &'static str); 1], String) {
+        let stream = [
+            r#"data: {"type":"response.output_item.added","item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"list","arguments":""}}"#,
+            r#"data: {"type":"response.output_item.done","item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"list","arguments":"{\"path\":\".\"}"}}"#,
+            r#"data: {"type":"response.output_item.added","item":{"id":"fc_2","type":"function_call","call_id":"call_2","name":"write","arguments":""}}"#,
+            r#"data: {"type":"response.function_call_arguments.delta","item_id":"fc_2","delta":"{\"path\":\"a.txt\","}"#,
+            r#"data: {"type":"response.function_call_arguments.delta","item_id":"fc_2","delta":"\"content\":\"one"}"#,
+            r#"data: {"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"},"usage":{"input_tokens":10,"output_tokens":4}}}"#,
+        ]
+        .join("\n\n")
+            + "\n\n";
+        ([(CONTENT_TYPE, "text/event-stream")], stream)
+    }
+
+    /// A call the output limit cut off reaches the runtime as far as it came,
+    /// after the whole one before it, though its item is never done.
+    #[tokio::test]
+    async fn a_call_cut_off_at_the_output_limit_is_handed_on() {
+        let router = Router::new().route("/responses", post(cut_call_responses));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let provider = OpenAiProvider::for_test(format!("http://{address}/responses"), "test");
+        let events = provider
+            .stream(
+                ProviderRequest {
+                    model: "gpt-test".into(),
+                    system: "test".into(),
+                    messages: vec![ProviderMessage::Text {
+                        role: "user".into(),
+                        content: "write".into(),
+                    }],
+                    tools: Vec::new(),
+                    reasoning_effort: None,
+                    parameters: haarness_core::RequestParameters::default(),
+                    output_schema: None,
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>()
+            .await;
+        let calls: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                ProviderEvent::ToolCall {
+                    call_id, arguments, ..
+                } => Some((call_id.as_str(), arguments.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                ("call_1", json!({"path": "."})),
+                (
+                    "call_2",
+                    haarness_core::tool_call_arguments(r#"{"path":"a.txt","content":"one"#)
+                ),
+            ]
+        );
+        assert!(matches!(
+            events.last(),
+            Some(ProviderEvent::Finished { reason }) if reason == "max_output_tokens"
+        ));
     }
 
     async fn structured_responses(

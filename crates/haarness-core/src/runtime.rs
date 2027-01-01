@@ -1509,6 +1509,16 @@ fn unreadable_tool_call(error: &CoreError) -> Option<(String, bool)> {
     Some((clean_error_text(reason, 300), cut))
 }
 
+/// How often in a turn the model is asked to go on after its output limit cut
+/// it short: words broken off, or a lone tool call it could not finish.
+const LIMIT_CONTINUATIONS: u8 = 2;
+
+/// Asks for the rest of a reply the output limit cut off in its words.
+const CONTINUE_CUT_REPLY: &str = "Your reply was cut short because it reached the model's output limit. Carry on from the last word you wrote, without starting over or repeating anything, and keep each further step small enough to fit.";
+
+/// Answers a tool call the output limit cut off while it was being written.
+const LIMIT_CUT_CALL: &str = "This call was not run: your reply reached the model's output limit while you were writing it, so its arguments are incomplete. Make the call again with less in it, for example by writing a long file in parts or changing one section at a time.";
+
 /// What the request after an empty reply says, when a call before it failed.
 const EXPLAIN_FAILURE: &str = "Your last reply was empty, but a tool call before it failed. Explain what went wrong and what happens next, then carry on with the task if you can.";
 
@@ -13721,6 +13731,8 @@ impl RunnerTask {
             let mut previous_stalled_goal_turn = None;
             let mut repeated_stalled_goal_turns = 0_u32;
             let mut tool_rounds = 0_u32;
+            // How often the output limit cut this turn short and it went on.
+            let mut limit_continuations = 0_u8;
             // Only a turn's first provider request can share a prompt prefix
             // with siblings started alongside it; later rounds read the cache
             // the first one wrote.
@@ -14908,6 +14920,35 @@ impl RunnerTask {
                 // This response finished: the next one may be recovered as
                 // often again.
                 retries.finished();
+                // The reply ended in the middle of a call: what it holds is
+                // not what the model meant to ask for. The calls before it
+                // run, and it is answered with why it did not.
+                let cut_call = stopped_at_output_limit
+                    .then(|| calls.last())
+                    .flatten()
+                    .filter(|(_, name, arguments)| {
+                        let tool = self.tools.get(name).map(|tool| tool.definition());
+                        crate::tool_validation::cut_off(tool.as_ref(), arguments)
+                    })
+                    .map(|(call_id, _, _)| call_id.clone());
+                if cut_call.is_some() && calls.len() == 1 {
+                    if limit_continuations < LIMIT_CONTINUATIONS {
+                        limit_continuations += 1;
+                        tracing::info!(thread = %self.thread.id, turn = %self.turn.id, times = limit_continuations, "the output limit cut a tool call off; asking for a smaller one");
+                    } else {
+                        // Cut off again and again: the turn ends on it.
+                        for (call_id, name, _) in calls.drain(..) {
+                            self.publish_item(ItemData::ToolResult {
+                                call_id,
+                                name,
+                                output: LIMIT_CUT_CALL.into(),
+                                is_error: true,
+                                metadata: crate::not_run_metadata(),
+                            })
+                            .await?;
+                        }
+                    }
+                }
                 if calls.is_empty() {
                     // An empty reply right after a failed call would end the
                     // turn on an error the model never explained, so once a
@@ -14965,6 +15006,30 @@ impl RunnerTask {
                     }
                     if !empty {
                         unexplained_failure = false;
+                    }
+                    // Words the output limit broke off go on where they
+                    // stopped. Structured output has its own retries, and a
+                    // message the person sent meanwhile is answered instead.
+                    if stopped_at_output_limit
+                        && wrote_text
+                        && !made_calls
+                        && !tool_round_limit_reached
+                        && self.output_schema.is_none()
+                        && limit_continuations < LIMIT_CONTINUATIONS
+                        && !self.has_unconsumed_queued().await
+                    {
+                        limit_continuations += 1;
+                        tracing::info!(thread = %self.thread.id, turn = %self.turn.id, times = limit_continuations, "the output limit cut the reply off; asking for the rest");
+                        self.publish_item(ItemData::UserMessage {
+                            text: CONTINUE_CUT_REPLY.into(),
+                            attachments: Vec::new(),
+                            queued: false,
+                            synthetic: true,
+                            command_line: None,
+                            hook: None,
+                        })
+                        .await?;
+                        continue 'provider_round;
                     }
                     logical_turn.finish()?;
                     // A message can arrive after this round's request snapshot,
@@ -15113,6 +15178,7 @@ impl RunnerTask {
                             tool_rounds = 0;
                             stop_continuations = 0;
                         }
+                        limit_continuations = 0;
                         start_goal_logical_turn = goal_continues;
                         goal_logical_turn_is_continuation = !queued;
                         goal_doctrine_insert_at = None;
@@ -15177,7 +15243,7 @@ impl RunnerTask {
                     self.set_status("child_tasks", None);
                 }
                 for (index, (call_id, name, arguments)) in calls.iter().enumerate() {
-                    if delegates(name) && index < plan_at {
+                    if delegates(name) && index < plan_at && cut_call.as_ref() != Some(call_id) {
                         let this = Arc::clone(&self);
                         let name = name.clone();
                         let call_id = call_id.clone();
@@ -15199,6 +15265,7 @@ impl RunnerTask {
                     }
                 }
                 for (index, (call_id, name, arguments)) in calls.iter().cloned().enumerate() {
+                    let cut = cut_call.as_ref() == Some(&call_id);
                     let decided_first =
                         !matches!(*self.plan_outcome.lock(), present::Outcome::GoesOn);
                     // After Stop no group starts: its calls go one by one,
@@ -15206,6 +15273,7 @@ impl RunnerTask {
                     if !task_handles.contains_key(index)
                         && !self.cancel.is_cancelled()
                         && !decided_first
+                        && !cut
                         && self
                             .tools
                             .get(&name)
@@ -15217,10 +15285,11 @@ impl RunnerTask {
                             .skip(index)
                             .take(self.config.execution.read_parallelism)
                         {
-                            if !self
-                                .tools
-                                .get(tool)
-                                .is_some_and(|tool| tool.parallel_safe(args))
+                            if cut_call.as_ref() == Some(id)
+                                || !self
+                                    .tools
+                                    .get(tool)
+                                    .is_some_and(|tool| tool.parallel_safe(args))
                             {
                                 break;
                             }
@@ -15249,6 +15318,8 @@ impl RunnerTask {
                         }
                     } else if decided_first {
                         Err(CoreError::Tool(present::DECIDED_FIRST.into()))
+                    } else if cut {
+                        Err(CoreError::Tool(LIMIT_CUT_CALL.into()))
                     } else {
                         self.execute_call(agent, &call_id, &name, arguments).await
                     };
@@ -15294,7 +15365,7 @@ impl RunnerTask {
                             // run, by the rule a shutdown follows: one
                             // started apart (a delegation) or in a group too.
                             let metadata = match &error {
-                                _ if decided_first => crate::not_run_metadata(),
+                                _ if decided_first || cut => crate::not_run_metadata(),
                                 CoreError::ReviewBlocked(review) => json!({ "review": review }),
                                 CoreError::Cancelled
                                     if stopped_first || !self.call_began(&call_id) =>
@@ -18693,7 +18764,9 @@ impl RunnerTask {
                                 })
                             });
                             Err(CoreError::Tool(subagent_blocked(
-                                &reason, partial, left_out,
+                                &reason,
+                                partial.as_deref(),
+                                left_out,
                             )))
                         }
                         error => Err(match child_task.engine_failure(&error) {
@@ -19069,19 +19142,42 @@ fn stranded_report(task: &StrandedTask) -> Vec<ItemData> {
     ]
 }
 
-/// The last reply of `turn` that is more than whitespace. A note before a
-/// call is never the reply.
-fn last_reply(items: &[Item], turn: TurnId) -> Option<&str> {
-    items
-        .iter()
-        .rev()
-        .filter(|item| item.turn_id == Some(turn))
-        .find_map(|item| match &item.data {
+/// The last reply of `turn` that is more than whitespace, with what came
+/// before it where the output limit cut it and the model went on (see
+/// [`CONTINUE_CUT_REPLY`]). A note before a call is never the reply.
+fn last_reply(items: &[Item], turn: TurnId) -> Option<String> {
+    let mut reply: Option<String> = None;
+    // Whether the words before `reply` are its beginning.
+    let mut goes_on = false;
+    for item in items.iter().rev().filter(|item| item.turn_id == Some(turn)) {
+        match &item.data {
             ItemData::AssistantMessage { text, note: false } if !text.trim().is_empty() => {
-                Some(text.as_str())
+                match &mut reply {
+                    None => reply = Some(text.clone()),
+                    Some(rest) if goes_on => {
+                        let gap = if text.ends_with(char::is_whitespace)
+                            || rest.starts_with(char::is_whitespace)
+                        {
+                            ""
+                        } else {
+                            " "
+                        };
+                        *rest = format!("{text}{gap}{rest}");
+                        goes_on = false;
+                    }
+                    Some(_) => break,
+                }
             }
-            _ => None,
-        })
+            ItemData::UserMessage {
+                text,
+                synthetic: true,
+                ..
+            } if text == CONTINUE_CUT_REPLY => goes_on = reply.is_some(),
+            ItemData::UserMessage { .. } | ItemData::ToolCall { .. } if reply.is_some() => break,
+            _ => {}
+        }
+    }
+    reply
 }
 
 /// A round that ended at the output limit: Anthropic, Bedrock and Gemini say
@@ -19114,7 +19210,7 @@ fn subagent_reply(items: &[Item], turn: TurnId, last: Option<&LastRound>) -> Str
             "The subagent's last step wrote no text{}. The last text it wrote, before its final tool calls, follows; it may be its answer or only narration:\n\n{reply}",
             finish_note(last)
         ),
-        (Some(reply), None) => reply.to_owned(),
+        (Some(reply), None) => reply,
         (Some(reply), Some(_)) => format!(
             "The subagent stopped at its output limit{tokens} before it finished. Its last text:\n\n{reply}"
         ),
@@ -26234,6 +26330,57 @@ mod tests {
             super::subagent_reply(&items, turn, Some(&round(false))),
             "The subagent's last step wrote no text (finish reason: stop). The last text it wrote, before its final tool calls, follows; it may be its answer or only narration:\n\nLet me look."
         );
+    }
+
+    /// A reply the output limit cut, and the model went on with, reads as one;
+    /// words from before a call stay out of it.
+    #[test]
+    fn a_reply_that_went_on_after_the_output_limit_is_handed_over_whole() {
+        let turn = TurnId::new();
+        let item = |data| Item {
+            id: ItemId::new(),
+            thread_id: ThreadId::new(),
+            turn_id: Some(turn),
+            sequence: 1,
+            data,
+            created_at: Utc::now(),
+        };
+        let said = |text: &str| {
+            item(ItemData::AssistantMessage {
+                text: text.into(),
+                note: false,
+            })
+        };
+        let asked = |text: &str| {
+            item(ItemData::UserMessage {
+                text: text.into(),
+                attachments: Vec::new(),
+                queued: false,
+                synthetic: true,
+                command_line: None,
+                hook: None,
+            })
+        };
+        let items = [
+            said("Let me look."),
+            item(ItemData::ToolCall {
+                call_id: "look".into(),
+                name: "glob".into(),
+                arguments: json!({"pattern": "*"}),
+                provider_metadata: serde_json::Value::Null,
+            }),
+            said("The bug is in"),
+            asked(super::CONTINUE_CUT_REPLY),
+            said("parse.rs,\n"),
+            asked(super::CONTINUE_CUT_REPLY),
+            said("line 4."),
+        ];
+        assert_eq!(
+            super::last_reply(&items, turn).as_deref(),
+            Some("The bug is in parse.rs,\nline 4.")
+        );
+        let items = [said("First."), asked("another prompt"), said("Second.")];
+        assert_eq!(super::last_reply(&items, turn).as_deref(), Some("Second."));
     }
 
     /// Steering the model only wrote a note after (stopped before the call

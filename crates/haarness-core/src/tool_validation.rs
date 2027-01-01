@@ -356,6 +356,23 @@ pub(crate) fn unparsed_arguments(name: &str, arguments: &Value) -> Option<CoreEr
     )))
 }
 
+/// Whether a reply that stopped at its output limit was cut off inside this
+/// call, its last: the arguments are not whole JSON, or none came at all for
+/// a `tool` that needs some.
+pub(crate) fn cut_off(tool: Option<&ToolDefinition>, arguments: &Value) -> bool {
+    let Some(object) = arguments.as_object() else {
+        return true;
+    };
+    if object.is_empty() {
+        return tool.is_some_and(|tool| {
+            tool.input_schema["required"]
+                .as_array()
+                .is_some_and(|required| !required.is_empty())
+        });
+    }
+    object.len() == 2 && object.contains_key(UNPARSED) && object.contains_key(UNPARSED_REASON)
+}
+
 pub(crate) fn validate_arguments(tool: &ToolDefinition, arguments: &Value) -> CoreResult<()> {
     validate_listing(tool, arguments, tool)
 }

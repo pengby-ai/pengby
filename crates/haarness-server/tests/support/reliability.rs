@@ -3249,6 +3249,194 @@ async fn a_note_without_its_call_is_not_sent_back() {
     );
 }
 
+/// A `write` call as a provider hands it on: whole, or cut off where the
+/// output limit came.
+fn write_call(id: &str, arguments: &str) -> ProviderEvent {
+    ProviderEvent::ToolCall {
+        call_id: id.into(),
+        name: "write".into(),
+        arguments: haarness_core::tool_call_arguments(arguments),
+        provider_metadata: Value::Null,
+    }
+}
+
+/// The results in `request` with their call IDs and whether they are errors.
+fn results(request: &ProviderRequest) -> Vec<(String, String, bool)> {
+    request
+        .messages
+        .iter()
+        .filter_map(|message| match message {
+            ProviderMessage::ToolResult {
+                call_id,
+                output,
+                is_error,
+                ..
+            } => Some((call_id.clone(), output.clone(), *is_error)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn last_message(request: &ProviderRequest) -> (String, String) {
+    match request.messages.last() {
+        Some(ProviderMessage::Text { role, content }) => (role.clone(), content.clone()),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Words the output limit cuts off go on in the same turn, twice at most, and
+/// the request to go on stays in the chat, so later requests keep the prefix.
+#[tokio::test]
+async fn reliability_a_reply_cut_at_the_output_limit_goes_on_twice_at_most() {
+    for reason in ["max_tokens", "length", "max_output_tokens"] {
+        let (directory, runtime, provider, hooks) = setup(
+            vec![
+                vec![text("One, two,"), usage(), finish(reason)],
+                vec![text("three, four,"), usage(), finish(reason)],
+                vec![text("five, six,"), usage(), finish(reason)],
+                vec![text("never asked"), finish("stop")],
+            ],
+            RuntimeConfig::default(),
+        );
+        let thread = echo_thread(&runtime).await;
+        let turn = runtime
+            .start_turn(thread.id, turn_request("count"))
+            .await
+            .unwrap();
+        assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 3, "{reason}");
+        assert!(hooks.failures.lock().unwrap().is_empty());
+        {
+            let requests = provider.requests.lock().unwrap();
+            for request in &requests[1..] {
+                let (role, asked) = last_message(request);
+                assert_eq!(role, "user");
+                assert!(asked.starts_with("Your reply was cut short"), "{asked}");
+            }
+            let sent = |index: usize| serde_json::to_value(&requests[index].messages).unwrap();
+            for index in 1..requests.len() {
+                let (earlier, later) = (sent(index - 1), sent(index));
+                let (earlier, later) = (earlier.as_array().unwrap(), later.as_array().unwrap());
+                assert_eq!(earlier[..], later[..earlier.len()]);
+                assert_eq!(later.len(), earlier.len() + 2);
+            }
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    // A reply that only thought is not asked to go on.
+    let (directory, runtime, provider, _) = setup(
+        vec![
+            vec![
+                ProviderEvent::ReasoningDelta("hm".into()),
+                usage(),
+                finish("max_tokens"),
+            ],
+            vec![text("never asked"), finish("stop")],
+        ],
+        RuntimeConfig::default(),
+    );
+    let thread = echo_thread(&runtime).await;
+    let turn = runtime
+        .start_turn(thread.id, turn_request("count"))
+        .await
+        .unwrap();
+    assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+    assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// Whole calls of a reply that reached the limit run, the one it broke off in
+/// is answered without running, and the model makes it again.
+#[tokio::test]
+async fn reliability_whole_calls_run_when_the_output_limit_cuts_the_last_one_off() {
+    let (directory, runtime, provider, _) = setup(
+        vec![
+            vec![
+                write_call("whole", r#"{"path":"one.txt","content":"one"}"#),
+                write_call("cut", r#"{"path":"two.txt","content":"tw"#),
+                usage(),
+                finish("max_tokens"),
+            ],
+            vec![
+                write_call("again", r#"{"path":"two.txt","content":"two"}"#),
+                finish("tool_use"),
+            ],
+            vec![text("Both written."), finish("stop")],
+        ],
+        RuntimeConfig::default(),
+    );
+    let thread = echo_thread(&runtime).await;
+    let turn = runtime
+        .start_turn(thread.id, turn_request("write both"))
+        .await
+        .unwrap();
+    assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+    assert_eq!(provider.calls.load(Ordering::SeqCst), 3);
+    for (file, content) in [("one.txt", "one"), ("two.txt", "two")] {
+        assert_eq!(
+            std::fs::read_to_string(directory.join(file)).unwrap(),
+            content
+        );
+    }
+    let answered = results(&provider.requests.lock().unwrap()[1]);
+    assert_eq!(answered.len(), 2, "{answered:?}");
+    assert_eq!((answered[0].0.as_str(), answered[0].2), ("whole", false));
+    assert_eq!((answered[1].0.as_str(), answered[1].2), ("cut", true));
+    assert!(answered[1].1.contains("output limit"), "{answered:?}");
+    let items = runtime.items(thread.id, None).await.unwrap();
+    assert!(items.iter().any(|item| matches!(&item.data,
+        ItemData::ToolResult { call_id, metadata, .. }
+            if call_id == "cut" && *metadata == haarness_core::not_run_metadata())));
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// A call cut off before any argument, or again and again, is made smaller
+/// twice at most; then the turn ends with every call answered.
+#[tokio::test]
+async fn reliability_a_lone_call_cut_at_the_output_limit_is_made_again_twice_at_most() {
+    let (directory, runtime, provider, _) = setup(
+        vec![
+            vec![write_call("cut-1", ""), usage(), finish("length")],
+            vec![
+                write_call("cut-2", r#"{"path":"a.txt","#),
+                usage(),
+                finish("length"),
+            ],
+            vec![
+                write_call("cut-3", r#"{"path":"a.txt","content":"#),
+                usage(),
+                finish("length"),
+            ],
+            vec![text("never asked"), finish("stop")],
+        ],
+        RuntimeConfig::default(),
+    );
+    let thread = echo_thread(&runtime).await;
+    let turn = runtime
+        .start_turn(thread.id, turn_request("write it"))
+        .await
+        .unwrap();
+    assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+    assert_eq!(provider.calls.load(Ordering::SeqCst), 3);
+    assert!(!directory.join("a.txt").exists());
+    let items = runtime.items(thread.id, None).await.unwrap();
+    let answered: Vec<_> = items
+        .iter()
+        .filter_map(|item| match &item.data {
+            ItemData::ToolResult {
+                call_id,
+                output,
+                is_error: true,
+                ..
+            } if output.contains("output limit") => Some(call_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answered, ["cut-1", "cut-2", "cut-3"]);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
 /// The tools and the system prompt lead the cached prompt: the older name of
 /// the to-do tool is not offered beside the newer one, though it still runs,
 /// and a repository made in the middle of a chat changes nothing in it.
