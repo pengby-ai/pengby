@@ -1,5 +1,5 @@
 export const settingsSections = [
-  ["Application", ["general", "browser", "computer", "remote", "shortcuts", "servers", "projects", "profiles"]],
+  ["Application", ["general", "billing", "browser", "computer", "remote", "shortcuts", "servers", "projects", "profiles"]],
   ["Intelligence", ["providers", "local-models", "engines", "models", "agents", "commands", "skills", "memory"]],
   [
     "Capabilities",
@@ -9,6 +9,7 @@ export const settingsSections = [
 ] as const;
 export const settingsTitles: Record<string, string> = {
   general: "General",
+  billing: "Plan & billing",
   browser: "Browser",
   computer: "Computer use",
   remote: "Remote access",
@@ -37,6 +38,8 @@ export const settingsTitles: Record<string, string> = {
 export const settingsKeywords: Record<string, string> = {
   general:
     "language locale translation english appearance theme font notifications reasoning editor enter preferences steer queue input delivery project global inherited usage statistics telemetry privacy logs diagnostics",
+  billing:
+    "plan billing subscription pass pengby pass plus max team upgrade downgrade credits extra usage top up topup usage windows privacy manage subscription cancel trial price payment invoice account cloud",
   browser: "web browser Chromium agent control enabled disabled localhost URL history downloads uploads cookies cache site permissions approval chrome google edge brave extension real profile signed in accounts",
   computer: "computer use mac screen apps accessibility screen recording click type keys agent control desktop automation native apps",
   remote: "remote control phone mobile tablet browser web cloud away reach share this computer online offline status",
@@ -72,6 +75,13 @@ export const settingsControls = [
   ["local-models", "Engine", "mlx ggml rack gpu cpu runtime local models"],
   ["local-models", "Pengby Model Hub", "download open models catalog search local"],
   ["engines", "Add engine", "external coding agent account acp registry command install claude code codex"],
+  ["billing", "Current plan", "pengby pass subscription manage cancel renew balance credits left usage windows 5-hour week month trial account"],
+  ["billing", "Choose a plan", "pengby pass plus max team upgrade downgrade change switch buy subscribe subscription price monthly yearly"],
+  ["billing", "Extra usage", "overage purchased credits pay beyond plan window full limit on off"],
+  ["billing", "Add credits", "top up topup buy purchase credit pack never expire balance"],
+  ["billing", "Available models", "cloud model privacy region standard global europe united states"],
+  ["billing", "Model training", "cloud model privacy train on requests endpoints data allow"],
+  ["billing", "Billing on the web", "invoices receipts payment methods card budgets automatic top-ups manage billing"],
   ["projects", "Current working folder", "directory path current project server refresh"],
   ["browser", "Agent browser control", "enable disable browser automation agent access"],
   ["browser", "Browser settings scope", "global project inherit override defaults"],
@@ -166,6 +176,9 @@ export const serverSections: Readonly<Record<string, string>> = { engines: "engi
 export const serverControls: Readonly<Record<string, string>> = { "Language server memory": "language-settings.v1" };
 /** Rows Settings shows only for a copy that updates itself and restarts. */
 export const selfUpdateControls: ReadonlySet<string> = new Set(["Download updates automatically"]);
+/** Sections whose controls are there once an account is signed in; until then
+ * the section itself, where one signs in, answers for them. */
+export const accountSections: ReadonlySet<string> = new Set(["billing"]);
 export const shortcutTitles: Record<string, string> = {
   new: "New chat",
   settings: "Settings",

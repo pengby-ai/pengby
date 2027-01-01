@@ -195,3 +195,139 @@ export function shortDuration(minutes: number, language: string): string {
   const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];
   return [...(hours ? [part(hours, "hour")] : []), ...(rest || !hours ? [part(rest, "minute")] : [])].join(" ");
 }
+
+/** A plan as Cloud sells it (`GET /billing/plans`). Dollar amounts are decimal strings. */
+export type Plan = {
+  code: string;
+  name: string;
+  monthlyPriceUsd: string;
+  /** What a year costs when it is paid at once; absent for a plan sold by the month only. */
+  annualPriceUsd?: string;
+  monthlyAiCredits: number;
+  monthlyCloudUnits: number;
+  /** A plan bought by the seat, for a team: its price and allowances are for one. */
+  seats?: { min: number; max: number };
+  /** Which models the included credits pay for; absent from an older Cloud, whose plans pay for all. */
+  includedModelScope?: "all" | "curated_pass";
+};
+
+/** A pack of credits that never expire: what it adds, and what the card is charged with the service fee. */
+export type CreditPack = { code: string; faceUsd: string; credits: number; priceUsd: string };
+
+export type PriceList = {
+  plans: Plan[];
+  topups: CreditPack[];
+  trial?: { days: number; aiCredits: number; cloudUnits: number };
+  serviceFeePercent?: string;
+  fundingFeePercent?: string;
+  /** Free credits a person's own new account starts with; 0 when there are none. */
+  starterCredits?: number;
+};
+
+/** One of the accounts a person belongs to: their own, or a team's with their role in it. */
+export type CloudAccount = { id: string; name: string; kind?: string; role?: string };
+
+/** Who is signed in, as the account client says: never a credential. */
+export type CloudSession = {
+  loggedIn: boolean;
+  authKind?: string;
+  scopes?: string[];
+  user?: { email?: string; displayName?: string };
+  accounts?: CloudAccount[];
+  selectedAccountId?: string;
+  selectedRouterId?: string;
+  /** The official Pengby Cloud, whose new accounts start with free credits. */
+  officialCloud?: boolean;
+};
+
+/** What every change of billing or privacy says of whom it is for: the account on screen. The account client sends
+ * nothing once another one is active; no window can choose an account this way. */
+export const forAccount = (session: CloudSession | undefined): { expectedAccountId?: string } =>
+  session?.selectedAccountId ? { expectedAccountId: session.selectedAccountId } : {};
+
+export type PrivacySettings = { regionPolicy: "us_eu" | "global"; allowTraining: boolean };
+
+/** How many models the Pass is for. Cloud's price list does not say. */
+export const PASS_MODELS = 28;
+
+/** Whether the account has a subscription to manage: any that has not ended, so also one that is paused or waits for
+ * a payment. Another plan is then a change of that subscription and never a second one. */
+export function hasSubscription(s: BillingState["summary"]): boolean {
+  return !!s?.subscriptionStatus && !["canceled", "incomplete_expired"].includes(s.subscriptionStatus);
+}
+
+/** What a plan's button does for the billing period chosen: nothing for what the account is on, a change of the
+ * subscription it has, or a purchase. A plan whose subscription ended can be bought again. */
+export function planAction(
+  plan: Plan,
+  s: BillingState["summary"],
+  interval: "month" | "year" = "month",
+): "current" | "switch" | "buy" {
+  const on = s?.plan === plan.code;
+  if (!hasSubscription(s)) return on && !s?.subscriptionStatus ? "current" : "buy";
+  // A plan sold by the month only is the same plan under either choice.
+  return on && (!plan.annualPriceUsd || interval === (s?.billingInterval ?? "month")) ? "current" : "switch";
+}
+
+/** The plans to offer an account: those by the seat to a team, the others to a person, and the one it is on. */
+export function plansFor(plans: Plan[], team: boolean, current?: string): Plan[] {
+  return plans.filter((plan) => !!plan.seats === team || plan.code === current);
+}
+
+/** The plan to lead with: Pass Plus, or a team's first. */
+export function recommendedPlan(plans: Plan[], team: boolean): string | undefined {
+  return (team ? plans.find((plan) => plan.seats) : plans.find((plan) => plan.code === "pass_plus"))?.code;
+}
+
+/** Cloud lets a team's owner or a billing member buy, and its owner or an admin set its privacy. An account that
+ * does not say its role is let through: Cloud has the last word. */
+export const canBuy = (account: CloudAccount | undefined) => !account?.role || ["owner", "billing"].includes(account.role);
+export const canSetPrivacy = (account: CloudAccount | undefined) => !account?.role || ["owner", "admin"].includes(account.role);
+
+/** Dollars as `language` writes them: whole ones without cents. */
+export function usd(amount: string | number, language: string): string {
+  const value = Number(amount);
+  const text = new Intl.NumberFormat(language, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+  // A right-to-left sentence would put the sign of "US$" before its letters, so the amount keeps its own order.
+  return text.includes("\u200f") ? `\u2066${text.replaceAll("\u200f", "")}\u2069` : text;
+}
+
+/** What was opened in the browser, and the billing it was opened from. */
+export type Checkout = { kind: "subscription" | "topup" | "trial" | "portal"; before: BillingState["summary"] };
+
+/** Whether what `checkout` was opened for has come in, so that nothing is left to finish in the browser. A change
+ * made in the portal shows as another plan, interval, number of seats or end; a trial, as begun or as refused. */
+export function settled(checkout: Checkout, now: BillingState["summary"]): boolean {
+  const before = checkout.before;
+  if (!now || before?.accountId !== now.accountId) return true;
+  if (checkout.kind === "topup") return !atMost(now.purchasedCredits, before.purchasedCredits);
+  const terms = (s: NonNullable<BillingState["summary"]>) =>
+    JSON.stringify([
+      s.plan,
+      s.subscriptionStatus ?? null,
+      s.billingInterval ?? null,
+      s.seats ?? null,
+      s.cancelAtPeriodEnd,
+      !!s.trial,
+      !!s.trialRefused,
+    ]);
+  return terms(now) !== terms(before);
+}
+
+/** Whether decimal credits `a` are no more than `b`, exactly. */
+function atMost(a: string, b: string): boolean {
+  const scaled = (value: string) => {
+    const [whole, fraction = ""] = value.split(".");
+    return BigInt((whole || "0") + fraction.slice(0, 6).padEnd(6, "0"));
+  };
+  try {
+    return scaled(a) <= scaled(b);
+  } catch {
+    return true;
+  }
+}

@@ -1388,6 +1388,7 @@ export function App() {
     else if (value === "open") void app.run(open);
     else if (
       value === "settings" ||
+      value === "billing" ||
       value === "shortcuts" ||
       value === "about"
     )

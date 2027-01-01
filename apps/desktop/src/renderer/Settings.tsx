@@ -6,6 +6,7 @@ import { SystemTag, CurrentTag, PathText, SettingRow as Row } from "./SettingRow
 import { DiagnosticsSetting } from "./Diagnostics";
 import { UsageStatisticsSetting } from "./UsageStatistics";
 import { UpdateSettings } from "./Updates";
+import { BillingSettings } from "./BillingSettings";
 import { BrowserSettings } from "./BrowserSettings";
 import { ComputerUseSettings } from "./ComputerUseSettings";
 import { RemoteAccessSettings } from "./RemoteAccessSettings";
@@ -271,6 +272,7 @@ export function Settings() {
             <Show when={app.state.settings === "general"}>
               <General />
             </Show>
+            <Show when={app.state.settings === "billing"}><BillingSettings /></Show>
             <Show when={app.state.settings === "browser"}><BrowserSettings /></Show>
             <Show when={app.state.settings === "computer"}><ComputerUseSettings /></Show>
             <Show when={app.state.settings === "remote"}><RemoteAccessSettings /></Show>
@@ -290,6 +292,7 @@ export function Settings() {
               when={
                 ![
                   "general",
+                  "billing",
                   "browser",
                   "computer",
                   "remote",
@@ -1045,13 +1048,17 @@ function Servers() {
           </Row>
         )}
       </For>
-      <div class="settings-after-list" data-setting="Add remote server">
-        <button class="primary" onClick={() => openServerConnection("ssh")}>
-          {t("Add SSH server")}
-        </button>
-        <button onClick={() => openServerConnection()}>
-          {t("Add remote server")}
-        </button>
+      <div class="settings-after-list">
+        <div data-setting="Add SSH server">
+          <button class="primary" onClick={() => openServerConnection("ssh")}>
+            {t("Add SSH server")}
+          </button>
+        </div>
+        <div data-setting="Add remote server">
+          <button onClick={() => openServerConnection()}>
+            {t("Add remote server")}
+          </button>
+        </div>
       </div>
       <Computers />
     </>

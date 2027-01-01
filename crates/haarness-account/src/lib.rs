@@ -20,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use url::Url;
+use url::{Host, Url};
 
 pub const SCOPE: &str = "account workspaces billing keys offline_access";
 pub const CLIENT_ID: &str = "haarness-cli";
@@ -220,6 +220,36 @@ impl Config {
     pub async fn lock(&self) -> Result<fs::File> {
         credential_lock(&self.path()).await
     }
+    /// A page Cloud hands out for the browser to pay or manage a plan on:
+    /// Stripe's Checkout or customer portal, or one at the Cloud service's own
+    /// address. Stripe's other hosts show pages anybody can make, such as
+    /// payment links. Unlike [`safe_url`] it keeps the query and the fragment,
+    /// which Stripe Checkout cannot open its session without. Plain HTTP is
+    /// for a local stack only.
+    pub fn payment_page(&self, value: &str) -> Result<Url> {
+        let loopback = |host: &str| matches!(host, "localhost" | "127.0.0.1" | "[::1]");
+        let trusted = |url: &Url| {
+            let (Some(host), Some(cloud)) = (url.host_str(), self.api_url.host_str()) else {
+                return false;
+            };
+            let stripe = matches!(host, "checkout.stripe.com" | "billing.stripe.com");
+            // Only a domain has hosts of its own under it; an IP address is one.
+            let under = matches!(self.api_url.host(), Some(Host::Domain(_)))
+                && host
+                    .strip_suffix(cloud)
+                    .is_some_and(|rest| rest.ends_with('.'));
+            url.username().is_empty()
+                && url.password().is_none()
+                && match url.scheme() {
+                    "https" => stripe || host == cloud || under,
+                    "http" => loopback(host) && loopback(cloud),
+                    _ => false,
+                }
+        };
+        Url::parse(value).ok().filter(trusted).ok_or_else(|| {
+            Error::Other("Pengby Cloud returned a payment page this app does not trust.".into())
+        })
+    }
     /// Where the Cloud web app lives. Production and the local stack serve it
     /// from the API origin; a separate web dev server is named in the
     /// environment, or baked into a development build next to its API.
@@ -284,6 +314,27 @@ fn service_folder(api_url: &Url) -> String {
             }
         })
         .collect()
+}
+
+/// Cloud's JSON, or the message it refused the request with.
+fn answer(status: StatusCode, bytes: &[u8]) -> Result<Value> {
+    let value: Value = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(bytes)?
+    };
+    if status.is_success() {
+        return Ok(value);
+    }
+    Err(Error::Api {
+        status: status.as_u16(),
+        message: value
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .or_else(|| value.get("message").and_then(Value::as_str))
+            .unwrap_or("Cloud request failed. Retry.")
+            .into(),
+    })
 }
 
 /// Only explicit local development uses HTTP. Never follow token-bearing redirects.
@@ -527,25 +578,16 @@ impl Client {
             if status == StatusCode::UNAUTHORIZED {
                 return Err(Error::NotLoggedIn);
             }
-            let value: Value = if bytes.is_empty() {
-                Value::Null
-            } else {
-                serde_json::from_slice(&bytes)?
-            };
-            if !status.is_success() {
-                return Err(Error::Api {
-                    status: status.as_u16(),
-                    message: value
-                        .pointer("/error/message")
-                        .and_then(Value::as_str)
-                        .or_else(|| value.get("message").and_then(Value::as_str))
-                        .unwrap_or("Cloud request failed. Retry.")
-                        .into(),
-                });
-            }
-            return Ok(value);
+            return answer(status, &bytes);
         }
         Err(Error::NotLoggedIn)
+    }
+    /// Reads what Cloud shows to anybody, such as the plans on sale: no
+    /// sign-in is needed, and none is sent.
+    pub async fn public(&self, path: &str) -> Result<Value> {
+        let response = self.http.get(self.endpoint(path)?).send().await?;
+        let status = response.status();
+        answer(status, &response.bytes().await?)
     }
     /// Signed in or not, it names the Cloud service (`apiUrl`) and whether it
     /// is the official one (`officialCloud`, `Config::official`).
@@ -914,6 +956,57 @@ mod tests {
         assert!(config("https://haarness.ai/").official());
         assert!(!config("http://127.0.0.1:18080").official());
         assert!(!config("https://cloud.example.com").official());
+    }
+
+    /// Stripe's pages and the Cloud service's own open, whole: a Checkout
+    /// session is named in the fragment. Nothing else a reply names does.
+    #[test]
+    fn a_payment_page_is_stripes_or_the_clouds_own() {
+        let config = |url: &str| Config::new(url, std::env::temp_dir(), CLIENT_ID).unwrap();
+        let (cloud, local) = (config("https://pengby.com"), config(LOCAL_API_URL));
+        for page in [
+            "https://checkout.stripe.com/c/pay/cs_test_a1#fidkdWxOYHwnPyd1blpxYHZxWjA0",
+            "https://billing.stripe.com/p/session/test_1?flow=plan",
+            "https://pay.pengby.com/c/pay/cs_live_a1#fid",
+            "https://pengby.com/pay/1",
+        ] {
+            assert_eq!(cloud.payment_page(page).unwrap().as_str(), page);
+        }
+        let fixture = "http://127.0.0.1:18084/checkout/cs_1#fid";
+        assert_eq!(local.payment_page(fixture).unwrap().as_str(), fixture);
+        assert!(
+            local
+                .payment_page("https://checkout.stripe.com/c/1")
+                .is_ok()
+        );
+        for page in [
+            fixture,
+            "http://checkout.stripe.com/c/pay/cs_1",
+            "https://checkout.stripe.com.example.com/c/pay/cs_1",
+            "https://notstripe.com/c/pay/cs_1",
+            "https://stripe.com/pay/cs_1",
+            "https://buy.stripe.com/test_1",
+            "https://pay.checkout.stripe.com/c/pay/cs_1",
+            "https://notpengby.com/pay/1",
+            "https://someone@checkout.stripe.com/c/pay/cs_1",
+            "https://example.com/?next=https://checkout.stripe.com",
+            "file:///etc/hosts",
+            "javascript:alert(1)",
+            "",
+        ] {
+            assert!(cloud.payment_page(page).is_err(), "{page}");
+        }
+        assert!(local.payment_page("http://192.168.1.4/checkout").is_err());
+        // A Cloud at an IP address has that host and no other.
+        let numbered = config("https://10.0.0.5");
+        assert!(numbered.payment_page("https://10.0.0.5/pay/1").is_ok());
+        for page in [
+            "https://110.0.0.5/pay/1",
+            "https://pay.10.0.0.5/pay/1",
+            "https://10.0.0.5.example.com/pay/1",
+        ] {
+            assert!(numbered.payment_page(page).is_err(), "{page}");
+        }
     }
 
     /// Someone signed in before the rename stays signed in after it, and an

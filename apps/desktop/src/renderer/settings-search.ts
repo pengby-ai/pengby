@@ -3,7 +3,9 @@ import type * as T from "@haarness/sdk";
 import type { useApp } from "./state";
 import { t } from "./i18n";
 import { modelName } from "../model-names";
+import { signedIn } from "./computers";
 import {
+  accountSections,
   macOnlyControls,
   macOnlySections,
   selfUpdateControls,
@@ -189,6 +191,7 @@ export function createSettingsSearch(
       .map(([section, title]) => entry(section, title, undefined, settingsKeywords[section])),
     ...settingsControls
       .filter(([section]) => offered(section))
+      .filter(([section]) => signedIn() || !accountSections.has(section))
       .filter(([, title]) => app.state.platform === "darwin" || !macOnlyControls.has(title))
       .filter(
         ([, title]) =>

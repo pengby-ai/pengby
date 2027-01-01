@@ -11,6 +11,7 @@ import {
   shortcutText,
   type SearchEntry,
 } from "../src/renderer/search";
+import { settingsControls, settingsKeywords, settingsTitles } from "../src/renderer/settings-catalog";
 import {
   defaults,
   defaultShortcuts,
@@ -326,4 +327,20 @@ test("the approvals key is Mod+Shift+A, clashes with nothing, and gives way to a
   assert.equal(matchesShortcut({ key: "A", code: "KeyA", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true }, "Mod+Shift+A", "darwin"), true);
   assert.equal(matchesShortcut({ key: "A", code: "KeyA", metaKey: false, ctrlKey: true, altKey: false, shiftKey: true }, "Mod+Shift+A", "win32"), true);
   assert.equal(matchesShortcut({ key: "a", code: "KeyA", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, "Mod+Shift+A", "darwin"), false);
+});
+
+test("words for paying, plans and credits lead to Plan & billing in the settings search", () => {
+  const row = (section: string, name: string, keywords: string) =>
+    entry(`${section}:${name}`, name, { group: "Settings", keywords: `${name} ${keywords}` });
+  const settings = [
+    ...Object.entries(settingsTitles).map(([section, title]) => row(section, title, settingsKeywords[section])),
+    ...settingsControls.map(([section, title, keywords]) => row(section, title, keywords)),
+  ];
+  const first = (query: string) => searchEntries(settings, query)[0]?.key;
+  for (const query of ["plan", "billing", "subscription", "pass", "pengby pass", "upgrade", "top up", "invoice", "price"])
+    assert.match(first(query) ?? "", /^billing:/, query);
+  assert.equal(first("extra usage"), "billing:Extra usage");
+  assert.equal(first("credits"), "billing:Add credits");
+  assert.equal(first("model training"), "billing:Model training");
+  assert.ok(searchEntries(settings, "privacy").slice(0, 3).some(({ key }) => key === "billing:Plan & billing"));
 });
