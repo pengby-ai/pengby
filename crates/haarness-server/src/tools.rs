@@ -82,7 +82,7 @@ const GREP_DESCRIPTION: &str = "Search UTF-8 file contents with a Rust regular e
 
 const WRITE_DESCRIPTION: &str = "Write a complete UTF-8 file, creating missing parent directories and overwriting the target if it exists. Read an existing file first so its current contents and unrelated user changes are understood. Prefer edit or multiedit for existing files; use write for a genuinely new file or an intentional full replacement. Do not proactively create README or other documentation files unless the user requested documentation or the task requires it.";
 
-const EDIT_DESCRIPTION: &str = "Replace exactly one occurrence of old with new in a UTF-8 file. Read the file first and preserve its exact whitespace. The call fails when old is absent or appears more than once, so include enough surrounding context to identify one location. Use multiedit for several edits to one file; use write only for an intentional full-file replacement.";
+const EDIT_DESCRIPTION: &str = "Replace exactly one occurrence of old with new in a UTF-8 file. Read the file first and preserve its exact whitespace. The call fails when old is absent or appears more than once, so include enough surrounding context to identify one location, or set replaceAll=true to change every occurrence. Use multiedit for several edits to one file; use write only for an intentional full-file replacement.";
 
 const MULTIEDIT_DESCRIPTION: &str = "Apply several exact replacements to one UTF-8 file atomically and in order. Every edit is validated against the result of the preceding edit before anything is written. By default old must occur exactly once; set replaceAll=true to replace every occurrence. The whole call fails without changing the file when any edit is invalid.";
 
@@ -3873,8 +3873,9 @@ impl Tool for BuiltinTool {
                 EDIT_DESCRIPTION,
                 json!({
                     "path":{"type":"string","description":"Workspace-relative or absolute UTF-8 file path to modify."},
-                    "old":{"type":"string","description":"Exact text to replace. It must occur exactly once."},
-                    "new":{"type":"string","description":"Replacement text."}
+                    "old":{"type":"string","description":"Exact text to replace. It must occur exactly once unless replaceAll is true."},
+                    "new":{"type":"string","description":"Replacement text."},
+                    "replaceAll":{"type":"boolean","default":false,"description":"Replace every occurrence instead of requiring exactly one."}
                 }),
                 vec!["path", "old", "new"],
             ),
@@ -4516,24 +4517,36 @@ impl Tool for BuiltinTool {
                     .match_indices(spelled_before.as_ref())
                     .map(|(start, _)| start)
                     .collect();
+                let replace_all = args["replaceAll"] == true;
                 let mut read_as = None;
                 let updated = match starts.len() {
-                    1 => {
-                        let place = starts[0]..starts[0] + spelled_before.len();
-                        places::refuse_cut(&text, before, [&place], "old", requested_path)?;
-                        text.replacen(spelled_before.as_ref(), spelled_after.as_ref(), 1)
+                    count if count == 1 || (replace_all && count > 1 && !before.is_empty()) => {
+                        let places: Vec<std::ops::Range<usize>> = starts
+                            .iter()
+                            .map(|start| *start..start + spelled_before.len())
+                            .collect();
+                        places::refuse_cut(&text, before, &places, "old", requested_path)?;
+                        text.replacen(spelled_before.as_ref(), spelled_after.as_ref(), count)
                     }
                     // A file of mixed line ends, which no one spelling of old meets.
                     0 => match text::any_line_ends(&text, before, after).as_slice() {
-                        [(range, replacement)] => {
-                            let mut updated = text.clone();
-                            updated.replace_range(range.clone(), replacement);
+                        [] => {
+                            let (updated, reading) = tolerant_edit(
+                                &text,
+                                before,
+                                after,
+                                replace_all,
+                                requested_path,
+                                None,
+                            )?;
+                            read_as = Some(reading);
                             updated
                         }
-                        [] => {
-                            let (updated, reading) =
-                                tolerant_edit(&text, before, after, false, requested_path, None)?;
-                            read_as = Some(reading);
+                        found if found.len() == 1 || replace_all => {
+                            let mut updated = text.clone();
+                            for (range, replacement) in found.iter().rev() {
+                                updated.replace_range(range.clone(), replacement);
+                            }
                             updated
                         }
                         found => {
@@ -5566,7 +5579,7 @@ fn not_one_match(
         )
     } else {
         format!(
-            "{which} occurs {count} times in {named}, {at}; {unchanged}. Add the lines around the place to change so old names one, or use multiedit with replaceAll to change every one"
+            "{which} occurs {count} times in {named}, {at}; {unchanged}. Add the lines around the place to change so old names one, or set \"replaceAll\": true to change every one"
         )
     }
 }
@@ -13631,6 +13644,50 @@ export default workflow({
         .await
         .unwrap();
         assert_eq!(absolute.text, "README.md");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// `replaceAll` changes every place, also where only a tolerant reading or
+    /// one of mixed line ends finds them; without it nothing changes.
+    #[tokio::test]
+    async fn an_edit_replaces_every_occurrence_when_asked() {
+        let (root, file) = read_fixture("a.py", b"x = 1\ny = 2\nx = 1\n");
+        let edit = |args: Value| edit_in(&root, "edit", args);
+        let refused = edit(json!({"path":"a.py","old":"x = 1","new":"x = 3"}))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("\"replaceAll\": true"), "{refused}");
+        edit(json!({"path":"a.py","old":"x = 1","new":"x = 3","replaceAll":true}))
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "x = 3\ny = 2\nx = 3\n"
+        );
+        // One place is every place.
+        edit(json!({"path":"a.py","old":"y = 2","new":"y = 4","replaceAll":true}))
+            .await
+            .unwrap();
+        edit(json!({"path":"a.py","old":"   x = 3   ","new":"x = 5","replaceAll":true}))
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "x = 5\ny = 4\nx = 5\n"
+        );
+        assert!(
+            edit(json!({"path":"a.py","old":"","new":"z","replaceAll":true}))
+                .await
+                .is_err()
+        );
+
+        std::fs::write(&file, "a\r\nb\nc\na\nb\r\nc\n").unwrap();
+        edit(json!({"path":"a.py","old":"a\nb\n","new":"d\n","replaceAll":true}))
+            .await
+            .unwrap();
+        let changed = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(changed.replace('\r', ""), "d\nc\nd\nc\n");
         std::fs::remove_dir_all(root).unwrap();
     }
 
