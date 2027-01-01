@@ -163,6 +163,16 @@ pub(crate) fn claude_tuples(value: Value) -> Value {
 ///   potentially-zero-length array items"): the reference closing the loop
 ///   accepts any value.
 ///
+/// Three more are written the way every Gemini endpoint reads, those that
+/// turn the schema into Google's own message type included:
+///
+/// - `allOf` whose parts only add to one another becomes the one schema they
+///   describe; parts that disagree stay as they are;
+/// - OpenAPI's `nullable: true`, which is no JSON Schema, becomes `null` among
+///   the types;
+/// - an empty string among the values of an `enum` ("enum[0]: cannot be
+///   empty") is left out, and an `enum` of nothing else with it.
+///
 /// Everything else is sent as it is. The runtime still checks each call
 /// against the tool's own schema.
 pub(crate) fn gemini_compatible(schema: Value) -> Value {
@@ -188,7 +198,98 @@ fn gemini_node(value: Value) -> Value {
     }
 }
 
+/// `object` with the schemas of its `allOf` written into it, when they only
+/// add to it and to one another: a key two of them give different values, a
+/// property's schema included, leaves the whole `allOf` in place.
+fn merged_all_of(object: &Map<String, Value>) -> Option<Map<String, Value>> {
+    let parts = object.get("allOf")?.as_array()?;
+    let mut merged = object.clone();
+    merged.remove("allOf");
+    for part in parts {
+        // A part with an `allOf` of its own is merged first.
+        let part = part.as_object()?;
+        let part = if part.contains_key("allOf") {
+            merged_all_of(part)?
+        } else {
+            part.clone()
+        };
+        // Siblings of a reference, and what a closed or conditional part
+        // allows, depend on staying together.
+        if part.keys().any(|key| {
+            matches!(
+                key.as_str(),
+                "$ref" | "if" | "then" | "else" | "not" | "unevaluatedProperties"
+            )
+        }) || part
+            .get("additionalProperties")
+            .is_some_and(|value| value != &Value::Bool(true))
+        {
+            return None;
+        }
+        for (key, value) in part {
+            let Some(known) = merged.get_mut(&key) else {
+                merged.insert(key, value);
+                continue;
+            };
+            match (key.as_str(), known, value) {
+                ("properties", Value::Object(known), Value::Object(more)) => {
+                    for (name, schema) in more {
+                        match known.get(&name) {
+                            Some(declared) if *declared != schema => return None,
+                            _ => {
+                                known.insert(name, schema);
+                            }
+                        }
+                    }
+                }
+                ("required", Value::Array(known), Value::Array(more)) => {
+                    for name in more {
+                        if !known.contains(&name) {
+                            known.push(name);
+                        }
+                    }
+                }
+                // Words about the schema: the outer ones say more of it.
+                ("description" | "title" | "$comment" | "examples", _, _) => {}
+                (_, known, value) if *known == value => {}
+                _ => return None,
+            }
+        }
+    }
+    Some(merged)
+}
+
+/// See [`gemini_compatible`] for `nullable` and the empty `enum` value.
+fn plain_values(object: &mut Map<String, Value>) {
+    if let Some(Value::Bool(nullable)) = object.get("nullable") {
+        let nullable = *nullable;
+        object.remove("nullable");
+        if nullable {
+            match object.get_mut("type") {
+                Some(Value::String(kind)) if kind != "null" => {
+                    let kind = std::mem::take(kind);
+                    object.insert("type".into(), serde_json::json!([kind, "null"]));
+                }
+                Some(Value::Array(kinds)) if !kinds.iter().any(|kind| kind == "null") => {
+                    kinds.push("null".into());
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(Value::Array(values)) = object.get_mut("enum") {
+        values.retain(|value| value.as_str() != Some(""));
+        if values.is_empty() {
+            object.remove("enum");
+        }
+    }
+}
+
 fn gemini_object(mut object: Map<String, Value>) -> Map<String, Value> {
+    if let Some(merged) = merged_all_of(&object) {
+        object = merged;
+    }
+    plain_values(&mut object);
     for (exclusive, bound) in [
         ("exclusiveMinimum", "minimum"),
         ("exclusiveMaximum", "maximum"),
@@ -541,6 +642,63 @@ mod tests {
             "next":{"$ref":"#"}
         },"required":["a"]});
         assert_eq!(gemini_compatible(accepted.clone()), accepted);
+    }
+
+    #[test]
+    fn gemini_schemas_say_all_of_nullable_and_empty_choices_plainly() {
+        let property = |schema: Value| {
+            gemini_compatible(json!({"type":"object","properties":{"value":schema}}))["properties"]
+                ["value"]
+                .clone()
+        };
+        // Parts that add to one another are one schema, nested ones too.
+        assert_eq!(
+            property(json!({
+                "description":"Where to look",
+                "allOf":[
+                    {"type":"object","properties":{"path":{"type":"string"}},"required":["path"]},
+                    {"allOf":[{"type":"object","properties":{"depth":{"type":"integer"}},"required":["path","depth"],"description":"inner"}]}
+                ]
+            })),
+            json!({
+                "description":"Where to look",
+                "type":"object",
+                "properties":{"path":{"type":"string"},"depth":{"type":"integer"}},
+                "required":["path","depth"]
+            })
+        );
+        // Parts that disagree, and parts that have to stay apart, are left.
+        for kept in [
+            json!({"allOf":[{"type":"string","minLength":1},{"type":"string","minLength":3}]}),
+            json!({"allOf":[{"type":"object","properties":{"a":{"type":"string"}}},{"type":"object","properties":{"a":{"type":"integer"}}}]}),
+            json!({"allOf":[{"type":"object","properties":{"a":{"type":"string"}},"additionalProperties":false},{"type":"object","properties":{"b":{"type":"string"}}}]}),
+            json!({"allOf":[{"$ref":"#/$defs/A"},{"description":"more"}]}),
+        ] {
+            assert_eq!(property(kept.clone()), kept);
+        }
+        assert_eq!(
+            property(json!({"type":"string","nullable":true})),
+            json!({"type":["string","null"]})
+        );
+        assert_eq!(
+            property(json!({"type":["string","null"],"nullable":true})),
+            json!({"type":["string","null"]})
+        );
+        assert_eq!(
+            property(json!({"type":"string","nullable":false})),
+            json!({"type":"string"})
+        );
+        assert_eq!(
+            property(json!({"type":"string","enum":["","asc","desc"]})),
+            json!({"type":"string","enum":["asc","desc"]})
+        );
+        assert_eq!(
+            property(json!({"type":"string","enum":[""]})),
+            json!({"type":"string"})
+        );
+        // A property may be named like one of them.
+        let named = json!({"type":"object","properties":{"nullable":{"type":"boolean"},"allOf":{"type":"array","items":{"type":"string"}}}});
+        assert_eq!(gemini_compatible(named.clone()), named);
     }
 
     #[test]

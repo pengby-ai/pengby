@@ -224,6 +224,20 @@ impl ModelProvider for GeminiProvider {
             .headers(headers);
         crate::key_check::check(&self.name, request).await
     }
+    /// Gemini caches every long enough prompt by itself from 2.5 on, for the
+    /// whole project, and bills the write from Gemini 4 on: siblings that
+    /// start together each paid for the prefix they share.
+    fn explicit_prompt_cache_scope(&self, model: &str) -> Option<String> {
+        gemini_version(model)
+            .is_none_or(|version| version >= (2, 5))
+            .then(|| {
+                crate::prompt_cache_scope(
+                    &self.base_url,
+                    self.resolved_api_key().as_deref(),
+                    &self.headers,
+                )
+            })
+    }
     fn id(&self) -> &str {
         &self.id
     }
@@ -308,7 +322,17 @@ impl ModelProvider for GeminiProvider {
             body["generationConfig"]["topK"] = json!(top_k);
         }
         if let Some(limit) = parameters.max_output_tokens.filter(|limit| *limit > 0) {
-            body["generationConfig"]["maxOutputTokens"] = json!(limit);
+            // Gemini refuses more than the model writes. Without a limit the
+            // model may write all it can.
+            let most = self
+                .live_models
+                .get(&self.models)
+                .iter()
+                .find(|info| info.id == request.model)
+                .and_then(|info| info.max_output_tokens)
+                .filter(|most| *most > 0)
+                .unwrap_or(u64::MAX);
+            body["generationConfig"]["maxOutputTokens"] = json!(limit.min(most));
         }
         let mut headers = self.headers.map();
         crate::apply_request_headers(&mut headers, &parameters.headers);
@@ -317,6 +341,16 @@ impl ModelProvider for GeminiProvider {
                 HeaderName::from_static("x-goog-api-key"),
                 HeaderValue::from_str(&key).map_err(provider_error)?,
             );
+        }
+        // One conversation's requests share a name, for whatever Google or a
+        // gateway before it routes by. A configured header keeps its value.
+        if let Some(session) = parameters
+            .cache_key
+            .as_deref()
+            .filter(|_| !headers.contains_key(SESSION_HEADER))
+            .and_then(|key| HeaderValue::from_str(key).ok())
+        {
+            headers.insert(HeaderName::from_static(SESSION_HEADER), session);
         }
         let send = |body: &Value| {
             crate::sse::send(
@@ -363,13 +397,24 @@ impl ModelProvider for GeminiProvider {
             let mut call_index = 0_u64;
             let mut response_id = String::from("response");
             let forced = structured_output.is_some();
+            // The signature of the words written since the last call, which
+            // goes back on them (see `gemini_contents`).
+            let mut text_signature: Option<Value> = None;
             while let Some(event)=events.next().await {
                 let event=event?;
                 if let Some(id) = event.get("responseId").and_then(Value::as_str) { id.clone_into(&mut response_id); }
                 if let Some(parts)=event.pointer("/candidates/0/content/parts").and_then(Value::as_array) {
                     for part in parts {
+                        // It can come with the last words or in a part of
+                        // its own, after them and without any.
+                        if let Some(signature) = part.get("thoughtSignature")
+                            && part.get("text").is_some()
+                            && !part["thought"].as_bool().unwrap_or(false)
+                        {
+                            text_signature = Some(signature.clone());
+                        }
                         if let Some(text)=part.get("text").and_then(Value::as_str).filter(|text| !text.is_empty()) {
-                            if let Some(call) = calls.moved_on() { yield call_event(call, forced, &response_id, &mut call_index); }
+                            if let Some(call) = calls.moved_on() { yield call_event(call, forced, &response_id, &mut call_index, &mut text_signature); }
                             if part.get("thought").and_then(Value::as_bool).unwrap_or(false) {
                                 yield ProviderEvent::ReasoningDelta(text.into());
                             } else {
@@ -388,7 +433,7 @@ impl ModelProvider for GeminiProvider {
                                     Err(CoreError::ProviderIncomplete(problem))?
                                 }
                             };
-                            for call in progress.finished { yield call_event(call, forced, &response_id, &mut call_index); }
+                            for call in progress.finished { yield call_event(call, forced, &response_id, &mut call_index, &mut text_signature); }
                             if progress.started { yield ProviderEvent::ContentStarted; }
                         }
                     }
@@ -396,7 +441,7 @@ impl ModelProvider for GeminiProvider {
                 if let Some(usage)=event.get("usageMetadata") { yield gemini_usage(usage, writes_uncounted); }
                 if event.pointer("/candidates/0/finishReason").is_some() {
                     let reason = event.pointer("/candidates/0/finishReason").and_then(Value::as_str).unwrap_or("completed");
-                    if let Some(call) = calls.reply_ended(matches!(reason, "STOP" | "completed")) { yield call_event(call, forced, &response_id, &mut call_index); }
+                    if let Some(call) = calls.reply_ended(matches!(reason, "STOP" | "completed")) { yield call_event(call, forced, &response_id, &mut call_index, &mut text_signature); }
                     trace.mark_finished();
                     crate::log_blocked_finish(&provider_id, reason, trace.id(), event["responseId"].as_str());
                     yield ProviderEvent::Finished { reason: reason.into() };
@@ -408,10 +453,16 @@ impl ModelProvider for GeminiProvider {
                     yield ProviderEvent::Finished { reason: reason.into() };
                 }
             }
-            if let Some(call) = calls.reply_ended(false) { yield call_event(call, forced, &response_id, &mut call_index); }
+            if let Some(call) = calls.reply_ended(false) { yield call_event(call, forced, &response_id, &mut call_index, &mut text_signature); }
         }))
     }
 }
+
+/// The header that names a request's conversation.
+const SESSION_HEADER: &str = "x-client-session-id";
+
+/// Where a call keeps the thought signature of the words written before it.
+const TEXT_SIGNATURE: &str = "textThoughtSignature";
 
 /// A finished function call as the runtime takes it. Gemini names no id for a
 /// call before version 3, so one is made from the response's and the call's
@@ -421,6 +472,7 @@ fn call_event(
     structured_output: bool,
     response_id: &str,
     call_index: &mut u64,
+    text_signature: &mut Option<Value>,
 ) -> ProviderEvent {
     *call_index += 1;
     if structured_output && call.name == STRUCTURED_OUTPUT_TOOL_NAME {
@@ -429,6 +481,9 @@ fn call_event(
     let mut provider_metadata = serde_json::Map::new();
     if let Some(signature) = call.signature {
         provider_metadata.insert("thoughtSignature".into(), signature);
+    }
+    if let Some(signature) = text_signature.take() {
+        provider_metadata.insert(TEXT_SIGNATURE.into(), signature);
     }
     if let Some(id) = &call.id {
         provider_metadata.insert("functionCallId".into(), json!(id));
@@ -548,8 +603,10 @@ fn thinking_config(model: &str, effort: &str, output_limit: Option<u64>) -> Opti
         let level = match effort {
             "none" | "minimal" if levels.contains(&"minimal") => "minimal",
             "none" | "minimal" | "low" => "low",
-            "medium" => "medium",
-            "high" => "high",
+            // Gemini 3 Pro takes only the levels around it, and refuses a
+            // request that names it.
+            "medium" if levels.contains(&"medium") => "medium",
+            "medium" | "high" => "high",
             // `max` and any stronger word a client sends go as the
             // strongest level the model takes.
             _ if levels.contains(&"xhigh") => "xhigh",
@@ -892,19 +949,42 @@ fn gemini_contents(messages: Vec<ProviderMessage>) -> CoreResult<Vec<Value>> {
                 {
                     part["thoughtSignature"] = Value::String(signature.into());
                 }
+                // The words before the call carry their own signature again;
+                // one that came without words goes back without them.
+                if let Some(signature) = provider_metadata
+                    .get(TEXT_SIGNATURE)
+                    .and_then(Value::as_str)
+                {
+                    let words = contents
+                        .last_mut()
+                        .filter(|content: &&mut Value| content["role"] == "model")
+                        .and_then(|content| content["parts"].as_array_mut()?.last_mut())
+                        .filter(|part| part.get("text").is_some());
+                    if let Some(words) = words {
+                        words["thoughtSignature"] = json!(signature);
+                    } else {
+                        contents.push(json!({
+                            "role": "model",
+                            "parts": [{"text": "", "thoughtSignature": signature}]
+                        }));
+                    }
+                }
                 contents.push(json!({"role": "model", "parts": [part]}));
             }
             ProviderMessage::ToolResult {
                 call_id,
                 name,
                 output,
+                is_error,
                 attachments,
-                ..
             } => {
                 let media = crate::media::load_all_with_limit(&attachments, 10 * 1024 * 1024)?;
+                // The two keys Google reads as how the call went; under any
+                // other a failure reads like a result.
+                let outcome = if is_error { "error" } else { "output" };
                 let mut response = json!({
                     "name": name,
-                    "response": {"name": name, "content": output}
+                    "response": {outcome: output}
                 });
                 if let Some(id) = function_ids.get(&call_id) {
                     response["id"] = json!(id);
@@ -1421,10 +1501,23 @@ data: {"responseId":"response-1","candidates":[{"content":{"role":"model"},"fini
             ),
             ("gemini-4.1-flash", true, &["low", "medium", "high"]),
             ("models/gemini-12-pro", true, &["low", "medium", "high"]),
+            ("gemini-3-pro-preview", true, &["low", "high"]),
         ] {
             assert_eq!(uses_thinking_level(id), level, "{id}");
             assert_eq!(gemini_reasoning_efforts(id), efforts, "{id}");
+            // Whatever is asked for, only a level the model takes is sent.
+            for effort in ["none", "minimal", "low", "medium", "high", "xhigh", "max"] {
+                if level {
+                    let sent = thinking_config(id, effort, None).unwrap();
+                    let sent = sent["thinkingLevel"].as_str().unwrap();
+                    assert!(efforts.contains(&sent), "{id} at {effort}: {sent}");
+                }
+            }
         }
+        assert_eq!(
+            thinking_config("gemini-3-pro-preview", "medium", None).unwrap()["thinkingLevel"],
+            "high"
+        );
         // A model Gemini's list returns before the catalog knows it.
         let argon = discovered_model(&json!({
             "name": "models/gemini-4-argon",
@@ -2027,6 +2120,201 @@ data: {"responseId":"response-1","candidates":[{"content":{"role":"model"},"fini
     }
 
     #[test]
+    fn a_failed_call_is_answered_as_an_error_and_a_finished_one_as_output() {
+        let result = |is_error: bool, output: &str| ProviderMessage::ToolResult {
+            call_id: "call".into(),
+            name: "read".into(),
+            output: output.into(),
+            is_error,
+            attachments: vec![],
+        };
+        let contents = gemini_contents(vec![
+            result(true, "no such file"),
+            result(false, "workspace"),
+        ])
+        .unwrap();
+        let answers: Vec<&Value> = contents[0]["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|part| &part["functionResponse"])
+            .collect();
+        assert_eq!(
+            answers,
+            [
+                &json!({"name": "read", "response": {"error": "no such file"}}),
+                &json!({"name": "read", "response": {"output": "workspace"}}),
+            ]
+        );
+    }
+
+    /// The words before a call can be signed as well as the call: both
+    /// signatures go back where they came from.
+    #[tokio::test]
+    async fn the_signature_of_the_words_before_a_call_goes_back_on_them() {
+        for (reply, sent) in [
+            // On the words themselves, which arrive in two pieces.
+            (
+                json!([
+                    {"text": "Let me "},
+                    {"text": "look.", "thoughtSignature": "words"},
+                    {"functionCall": {"name": "write", "args": {"path": "a"}}, "thoughtSignature": "call"}
+                ]),
+                json!([
+                    {"text": "Let me look.", "thoughtSignature": "words"},
+                    {"functionCall": {"name": "write", "args": {"path": "a"}}, "thoughtSignature": "call"}
+                ]),
+            ),
+            // In a part of its own, without words.
+            (
+                json!([
+                    {"text": "", "thoughtSignature": "alone"},
+                    {"functionCall": {"name": "write", "args": {"path": "a"}}, "thoughtSignature": "call"}
+                ]),
+                json!([
+                    {"text": "", "thoughtSignature": "alone"},
+                    {"functionCall": {"name": "write", "args": {"path": "a"}}, "thoughtSignature": "call"}
+                ]),
+            ),
+            // A thought's signature belongs to the thought, which is not
+            // sent back.
+            (
+                json!([
+                    {"text": "Hmm", "thought": true, "thoughtSignature": "thought"},
+                    {"functionCall": {"name": "write", "args": {"path": "a"}}, "thoughtSignature": "call"}
+                ]),
+                json!([
+                    {"functionCall": {"name": "write", "args": {"path": "a"}}, "thoughtSignature": "call"}
+                ]),
+            ),
+        ] {
+            let (provider, _) =
+                scripted("gemini-3.8-flash", vec![Ok(vec![parts(reply), stop()])]).await;
+            let mut words = String::new();
+            let mut history = vec![ProviderMessage::Text {
+                role: "user".into(),
+                content: "write the file".into(),
+            }];
+            for event in answer(&provider, write_request("gemini-3.8-flash")).await {
+                match event.unwrap() {
+                    ProviderEvent::TextDelta(text) => words.push_str(&text),
+                    ProviderEvent::ToolCall {
+                        call_id,
+                        name,
+                        arguments,
+                        provider_metadata,
+                    } => {
+                        // As the runtime keeps them: the words, then the call.
+                        if !words.is_empty() {
+                            history.push(ProviderMessage::Text {
+                                role: "assistant".into(),
+                                content: std::mem::take(&mut words),
+                            });
+                        }
+                        history.push(ProviderMessage::ToolCall {
+                            call_id,
+                            name,
+                            arguments,
+                            provider_metadata,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            let contents = gemini_contents(history).unwrap();
+            assert_eq!(contents.len(), 2, "{contents:?}");
+            let mut replayed = contents[1]["parts"].clone();
+            for part in replayed.as_array_mut().unwrap() {
+                if let Some(call) = part.get_mut("functionCall").and_then(Value::as_object_mut) {
+                    call.remove("id");
+                }
+            }
+            assert_eq!(replayed, sent);
+        }
+    }
+
+    /// Every request of a conversation names it, and a header the person
+    /// configured is theirs.
+    #[tokio::test]
+    async fn requests_name_their_conversation_and_keep_to_the_models_output() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let recorded = seen.clone();
+        let router = Router::new().route(
+            "/models/gemini-3.8-flash:streamGenerateContent",
+            post(
+                move |headers: axum::http::HeaderMap, Json(request): Json<Value>| {
+                    let session = headers
+                        .get("x-client-session-id")
+                        .map(|value| value.to_str().unwrap().to_owned());
+                    recorded.lock().push((session, request));
+                    async move {
+                        (
+                            [(CONTENT_TYPE, "text/event-stream")],
+                            format!("data: {}\n\n", stop()),
+                        )
+                    }
+                },
+            ),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let provider = GeminiProvider::for_test(format!("http://{address}"));
+        let most = provider
+            .info()
+            .models
+            .iter()
+            .find(|model| model.id == "gemini-3.8-flash")
+            .and_then(|model| model.max_output_tokens)
+            .unwrap();
+        for (key, limit) in [
+            (Some("thread-1"), None),
+            (Some("thread-1"), Some(900)),
+            (None, Some(u64::MAX)),
+        ] {
+            let mut request = write_request("gemini-3.8-flash");
+            request.parameters.cache_key = key.map(str::to_owned);
+            request.parameters.max_output_tokens = limit;
+            answer(&provider, request).await;
+        }
+        let seen = seen.lock();
+        let sent: Vec<_> = seen
+            .iter()
+            .map(|(session, request)| {
+                (
+                    session.as_deref(),
+                    request["generationConfig"]["maxOutputTokens"].as_u64(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                (Some("thread-1"), None),
+                (Some("thread-1"), Some(900)),
+                (None, Some(most)),
+            ]
+        );
+    }
+
+    #[test]
+    fn siblings_wait_for_a_prefix_only_where_gemini_caches_by_itself() {
+        let provider = GeminiProvider::for_test("http://127.0.0.1:1".into());
+        for (model, waits) in [
+            ("gemini-2.0-flash", false),
+            ("gemini-2.5-flash", true),
+            ("gemini-3.8-flash", true),
+            ("gemini-4-helium", true),
+        ] {
+            assert_eq!(
+                provider.explicit_prompt_cache_scope(model).is_some(),
+                waits,
+                "{model}"
+            );
+        }
+    }
+
+    #[test]
     fn serializes_document_media_and_tool_result_attachments() {
         let contents = gemini_contents(vec![
             ProviderMessage::Media {
@@ -2067,7 +2355,7 @@ data: {"responseId":"response-1","candidates":[{"content":{"role":"model"},"fini
             "video/mp4"
         );
         assert_eq!(
-            contents[0]["parts"][5]["functionResponse"]["response"]["content"],
+            contents[0]["parts"][5]["functionResponse"]["response"]["output"],
             "PDF read successfully"
         );
         assert!(contents[0]["parts"][5]["functionResponse"]["parts"].is_null());
