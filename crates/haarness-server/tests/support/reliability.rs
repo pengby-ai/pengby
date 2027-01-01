@@ -3622,6 +3622,58 @@ async fn reliability_old_tool_outputs_are_cleared_once_and_stay_in_the_chat() {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+/// An agent's `variant` is the effort its turns run at, unless the message
+/// names one; as a subagent it keeps it whatever its parent runs at.
+#[tokio::test]
+async fn reliability_an_agents_variant_is_its_reasoning_effort() {
+    let mut config = RuntimeConfig::default();
+    config.custom_agents.push(CustomAgent {
+        id: "thinker".into(),
+        variant: Some("high".into()),
+        ..CustomAgent::default()
+    });
+    let delegate = ProviderEvent::ToolCall {
+        call_id: "delegate".into(),
+        name: "task".into(),
+        arguments: serde_json::json!({
+            "description": "think", "prompt": "think it over", "agent": "thinker",
+        }),
+        provider_metadata: Value::Null,
+    };
+    let answer = || vec![text("Done."), finish("stop")];
+    let (directory, runtime, provider, _) = setup(
+        vec![
+            answer(),
+            answer(),
+            vec![delegate, finish("tool_use")],
+            answer(),
+            answer(),
+        ],
+        config,
+    );
+    let thread = echo_thread(&runtime).await;
+    for (agent, effort) in [
+        (Some("thinker"), None),
+        (Some("thinker"), Some("low")),
+        (None, Some("low")),
+    ] {
+        let mut request = turn_request("go");
+        request.agent = agent.map(str::to_owned);
+        request.reasoning_effort = effort.map(str::to_owned);
+        let turn = runtime.start_turn(thread.id, request).await.unwrap();
+        assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+    }
+    let efforts: Vec<_> = provider
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|request| request.reasoning_effort.clone().unwrap_or_default())
+        .collect();
+    assert_eq!(efforts, ["high", "low", "low", "high", "low"]);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
 /// The tools and the system prompt lead the cached prompt: the older name of
 /// the to-do tool is not offered beside the newer one, though it still runs,
 /// and a repository made in the middle of a chat changes nothing in it.

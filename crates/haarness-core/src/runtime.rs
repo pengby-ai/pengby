@@ -14176,6 +14176,7 @@ impl RunnerTask {
                     .map(|tool| tool.name.clone())
                     .collect();
                 *self.last_tool_catalog.lock() = Some(selection.response);
+                let definition = self.custom_agent(agent);
                 let mut provider_request = ProviderRequest {
                     model: model.clone(),
                     system,
@@ -14185,7 +14186,10 @@ impl RunnerTask {
                         ultracode_effort.clone()
                     } else {
                         turn_reasoning_effort(
-                            self.request.reasoning_effort.as_deref(),
+                            self.request
+                                .reasoning_effort
+                                .as_deref()
+                                .or_else(|| agent_effort(definition.as_ref())),
                             self.config.default_reasoning_effort.as_deref(),
                         )
                         .map(|effort| supported_reasoning_effort(&provider_models, &model, effort))
@@ -18589,7 +18593,10 @@ impl RunnerTask {
             } else if self.turn.ultracode {
                 Some("ultracode".into())
             } else {
-                self.request.reasoning_effort.clone()
+                // The agent's own level before the one its parent runs at.
+                agent_effort(definition.custom.as_ref())
+                    .map(str::to_owned)
+                    .or_else(|| self.request.reasoning_effort.clone())
             },
             tools,
             command: None,
@@ -21383,8 +21390,18 @@ fn configured_reasoning_effort(configured: Option<&str>) -> Option<&str> {
     })
 }
 
+/// The effort an agent's definition names (`variant`), if it does.
+fn agent_effort(agent: Option<&crate::CustomAgent>) -> Option<&str> {
+    agent?
+        .variant
+        .as_deref()
+        .map(str::trim)
+        .filter(|variant| !variant.is_empty())
+}
+
 /// The effort a turn asks for before it is fitted to the model: the request's
-/// own level, else the configured default. A request that names the model's
+/// own level (or its agent's, see [`agent_effort`]), else the configured
+/// default. A request that names the model's
 /// default ([`haarness_protocol::MODEL_DEFAULT_EFFORT`]) skips the configured
 /// one, so the turn runs as it would with nothing configured.
 fn turn_reasoning_effort(requested: Option<&str>, configured: Option<&str>) -> Option<String> {

@@ -40,7 +40,7 @@ pub struct CustomAgent {
     /// Nucleus sampling. Parsed and stored, but not yet applied (see
     /// `temperature`).
     pub top_p: Option<f32>,
-    /// Default model variant name. Parsed and stored, but not yet applied.
+    /// The reasoning effort its turns use when the message names none.
     pub variant: Option<String>,
     /// Defined in a project's own files (its configuration, its agent
     /// folders or its local plugins) rather than by the person or the
