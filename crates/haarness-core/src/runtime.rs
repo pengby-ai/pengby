@@ -6233,6 +6233,7 @@ impl AgentRuntime {
                     // Same prefix as the chat, so the same prompt cache.
                     parameters: crate::RequestParameters {
                         cache_key: Some(thread.id.to_string()),
+                        delegated: thread.is_subagent,
                         ..crate::RequestParameters::default()
                     },
                     output_schema: None,
@@ -14150,6 +14151,7 @@ impl RunnerTask {
                         // A reply asked for no more than the account's
                         // output tokens a minute.
                         max_output_tokens: ceiling.output,
+                        delegated: self.depth > 0 || self.thread.is_subagent,
                         ..crate::RequestParameters::default()
                     },
                     output_schema: self.output_schema.clone(),
@@ -14203,12 +14205,12 @@ impl RunnerTask {
                 );
                 // Child agents started together (a workflow fan-out, a batch
                 // of task delegations) share a prompt prefix. Where a provider
-                // writes its cache explicitly, the first of them goes alone
-                // and the others wait for its response to begin, so they read
-                // the prefix instead of each writing it again.
+                // caches prompts, the first of them goes alone and the others
+                // wait for its response to begin, so they read the prefix
+                // instead of each paying for it again.
                 let warmup_key = (std::mem::take(&mut first_request)
                     && (self.depth > 0 || self.thread.is_subagent))
-                    .then(|| provider.explicit_prompt_cache_scope(&provider_request.model))
+                    .then(|| provider.shared_prompt_cache_scope(&provider_request.model))
                     .flatten()
                     .map(|scope| {
                         crate::prefix_warmup::PrefixKey::new(provider_id, &scope, &provider_request)

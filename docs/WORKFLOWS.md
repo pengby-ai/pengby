@@ -261,16 +261,19 @@ does not yet impose a separate workflow-level monetary/token budget. Provider
 usage and the ordinary agent/tool limits still apply.
 
 Agents started together, as `parallel()` does, share one prompt prefix (tools
-and system prompt). Where a provider writes its prompt cache explicitly
-(Anthropic, a custom `anthropic-messages` endpoint, and Claude models through
-the Pengby Cloud router), a cache entry becomes readable only once the
+and system prompt). Where they can share a prompt cache (Claude on Anthropic,
+on a custom `anthropic-messages` endpoint, Amazon Bedrock, OpenRouter and the
+Pengby Cloud router; GPT-5.6 and later on OpenAI, and every model with a
+ChatGPT sign-in; Gemini 2.5 and later), an entry becomes readable only once the
 response to the request that wrote it begins. The first child request for a
 prefix therefore goes alone, and its siblings' first requests wait until its
-response starts streaming, so they read the prefix (0.1× input price) instead
-of each writing it again (1.25×). A sibling waits at most 20 seconds from the
-leader's start; a leader that fails, ends empty or is cancelled releases it at
-once, and its own cancellation ends the wait. Only the timing moves: request
-bytes are unchanged. Providers that cache automatically (OpenAI, Gemini) are never held back.
+response starts streaming, so they read the prefix (0.1× input price on most
+models) instead of each paying for it again (up to 1.25×). A sibling waits at
+most 20 seconds from the leader's start; a leader that fails, ends empty or is
+cancelled releases it at once, and its own cancellation ends the wait. Only the
+timing moves: request bytes are unchanged. OpenAI keeps a cache for each key a request names, so
+subagents with the same prompt are sent under one key. Other providers, and
+OpenAI's API before GPT-5.6, are never held back.
 
 ## Lifecycle and events
 

@@ -1,5 +1,5 @@
 //! Child agents started together share a prompt prefix. With a provider that
-//! writes its prompt cache explicitly, the first child's request goes alone
+//! caches prompts for them to share, the first child's request goes alone
 //! and its siblings follow once its response begins, so they read the cache
 //! it wrote instead of each writing it again.
 
@@ -34,16 +34,16 @@ const CHILDREN: usize = 4;
 /// response until the test releases it. `!tasks <n>` makes a root turn
 /// delegate `n` tasks in one round.
 struct Fanout {
-    explicit: bool,
+    shared: bool,
     log: Arc<StdMutex<Vec<String>>>,
     held: AtomicBool,
     release: Arc<Semaphore>,
 }
 
 impl Fanout {
-    fn new(explicit: bool) -> Arc<Self> {
+    fn new(shared: bool) -> Arc<Self> {
         Arc::new(Self {
-            explicit,
+            shared,
             log: Arc::default(),
             held: AtomicBool::new(false),
             release: Arc::new(Semaphore::new(0)),
@@ -107,8 +107,8 @@ impl ModelProvider for Fanout {
         }
     }
 
-    fn explicit_prompt_cache_scope(&self, _model: &str) -> Option<String> {
-        self.explicit.then(|| "fixture-account".into())
+    fn shared_prompt_cache_scope(&self, _model: &str) -> Option<String> {
+        self.shared.then(|| "fixture-account".into())
     }
 
     async fn stream(
@@ -319,7 +319,7 @@ async fn a_workflow_fan_out_sends_one_agent_first_and_the_rest_once_its_response
 }
 
 #[tokio::test]
-async fn children_of_a_provider_without_explicit_caching_all_go_at_once() {
+async fn children_of_a_provider_without_a_shared_cache_all_go_at_once() {
     let provider = Fanout::new(false);
     let (runtime, _workspace) = runtime(&provider);
     let thread = root_thread(&runtime).await;

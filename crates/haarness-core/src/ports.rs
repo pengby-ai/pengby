@@ -698,7 +698,8 @@ pub struct RequestParameters {
     /// Extra JSON body fields merged into OpenAI-compatible requests.
     pub options: serde_json::Map<String, Value>,
     /// Stable id of the conversation. `OpenAI` sends it as `prompt_cache_key`:
-    /// without it the `ChatGPT` backend caches nothing between rounds.
+    /// without it the `ChatGPT` backend caches nothing between rounds. A
+    /// `delegated` request goes under a key its siblings share instead.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_key: Option<String>,
     /// How long the provider may stay silent, from its configuration. Not part
@@ -905,14 +906,15 @@ pub trait ModelProvider: Send + Sync {
     async fn check_api_key(&self, _key: &str) -> KeyCheck {
         KeyCheck::Unsupported
     }
-    /// Who can read the prompt cache for `model`, when this provider writes
-    /// it explicitly (Anthropic `cache_control` breakpoints). Such an entry is
-    /// readable only once the response to the request that wrote it begins,
-    /// so the runtime holds back concurrent sibling requests until then. The
-    /// value fingerprints the endpoint and credentials and must not contain a
-    /// secret. `None`, the default: the provider caches automatically or not
-    /// at all.
-    fn explicit_prompt_cache_scope(&self, _model: &str) -> Option<String> {
+    /// Who can read the prompt cache for `model`, when what one chat wrote
+    /// there is read by another: where the request marks it (Anthropic's
+    /// `cache_control`), and where the provider caches every prompt by itself
+    /// (OpenAI, Gemini). An entry is readable only once the response to the
+    /// request that wrote it begins, so the runtime holds back concurrent
+    /// sibling requests until then. The value fingerprints the endpoint and
+    /// credentials and must not contain a secret. `None`, the default: no
+    /// prompt is cached, or nobody knows.
+    fn shared_prompt_cache_scope(&self, _model: &str) -> Option<String> {
         None
     }
     /// The media one request for `model` may carry. The default holds the

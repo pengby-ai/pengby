@@ -2,10 +2,10 @@
 //!
 //! A workflow fan-out or a batch of task delegations starts several child
 //! turns at once, and their first requests share one prompt prefix (tools and
-//! system prompt). A provider that writes its prompt cache explicitly makes an
-//! entry readable only once the response to the request that wrote it begins,
-//! so every sibling sent before then writes the same prefix again instead of
-//! reading it. The first request for a prefix is the leader and goes at once;
+//! system prompt). A provider that caches prompts makes an entry readable only
+//! once the response to the request that wrote it begins, whether the request
+//! marked it or the provider caches by itself, so every sibling sent before
+//! then pays for the same prefix again instead of reading it. The first request for a prefix is the leader and goes at once;
 //! the others (followers) wait until its response begins, then go and read
 //! what it wrote. Only the timing of a follower's request moves: the request
 //! itself is never changed.
@@ -43,7 +43,9 @@ const CAPACITY: usize = 256;
 /// The shared part of a request, hashed: provider, cache scope (endpoint and
 /// credentials), model, system prompt, tools and request options. The
 /// messages and the per-thread cache key are left out, since they are what
-/// differs between siblings. No prompt text or credential is kept.
+/// differs between siblings, and so is the output limit, which no provider's
+/// cache depends on and which each sibling can have of its own. No prompt text
+/// or credential is kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct PrefixKey(u64);
 
@@ -70,7 +72,6 @@ impl PrefixKey {
         parameters.temperature.map(f64::to_bits).hash(&mut hasher);
         parameters.top_p.map(f64::to_bits).hash(&mut hasher);
         parameters.top_k.hash(&mut hasher);
-        parameters.max_output_tokens.hash(&mut hasher);
         parameters.headers.hash(&mut hasher);
         parameters.options.len().hash(&mut hasher);
         for (name, value) in &parameters.options {
@@ -637,9 +638,11 @@ mod tests {
     #[test]
     fn the_key_is_the_shared_prefix() {
         let base = PrefixKey::new("anthropic", "account-a", &request("one task"));
-        // Siblings differ only in their messages and their own cache key.
+        // Siblings differ only in their messages, their own cache key and how
+        // much they may write.
         let mut sibling = request("another task");
         sibling.parameters.cache_key = Some("thread-2".into());
+        sibling.parameters.max_output_tokens = Some(4_096);
         assert_eq!(PrefixKey::new("anthropic", "account-a", &sibling), base);
         assert_ne!(
             PrefixKey::new("anthropic", "account-b", &request("one task")),

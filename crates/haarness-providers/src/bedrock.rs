@@ -508,7 +508,7 @@ impl ModelProvider for BedrockProvider {
 
     /// Requests to a model that takes cache points mark the tools, system
     /// prompt and newest turn.
-    fn explicit_prompt_cache_scope(&self, model: &str) -> Option<String> {
+    fn shared_prompt_cache_scope(&self, model: &str) -> Option<String> {
         self.controls(model).cache_points.then(|| {
             crate::prompt_cache_scope(
                 &self.instance.base_url,

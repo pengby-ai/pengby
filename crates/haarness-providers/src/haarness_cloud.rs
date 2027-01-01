@@ -884,7 +884,7 @@ impl ModelProvider for HaarnessCloudProvider {
     /// The router transport marks an Anthropic model's prompt for caching
     /// (`OpenAiCompatibleProvider::marks_prompt_cache`). The scope is the
     /// signed-in identity's digest.
-    fn explicit_prompt_cache_scope(&self, model: &str) -> Option<String> {
+    fn shared_prompt_cache_scope(&self, model: &str) -> Option<String> {
         use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
         model
             .starts_with("anthropic/")

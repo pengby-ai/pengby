@@ -286,7 +286,7 @@ impl ModelProvider for AnthropicProvider {
     }
     /// Every request marks its tools, system prompt and newest turns with
     /// `cache_control`.
-    fn explicit_prompt_cache_scope(&self, _model: &str) -> Option<String> {
+    fn shared_prompt_cache_scope(&self, _model: &str) -> Option<String> {
         Some(crate::prompt_cache_scope(
             &self.endpoint,
             self.resolved_api_key().as_deref(),
@@ -1357,15 +1357,15 @@ pub(crate) mod tests {
             provider
         };
         let scope = provider("sk-ant-fixture-a")
-            .explicit_prompt_cache_scope("claude-sonnet-5-5")
+            .shared_prompt_cache_scope("claude-sonnet-5-5")
             .expect("every Anthropic request marks its prompt for caching");
         assert!(!scope.contains("fixture"));
         assert_eq!(
-            provider("sk-ant-fixture-a").explicit_prompt_cache_scope("claude-haiku-5-5"),
+            provider("sk-ant-fixture-a").shared_prompt_cache_scope("claude-haiku-5-5"),
             Some(scope.clone())
         );
         assert_ne!(
-            provider("sk-ant-fixture-b").explicit_prompt_cache_scope("claude-sonnet-5-5"),
+            provider("sk-ant-fixture-b").shared_prompt_cache_scope("claude-sonnet-5-5"),
             Some(scope)
         );
     }

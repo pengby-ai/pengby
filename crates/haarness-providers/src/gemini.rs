@@ -227,7 +227,7 @@ impl ModelProvider for GeminiProvider {
     /// Gemini caches every long enough prompt by itself from 2.5 on, for the
     /// whole project, and bills the write from Gemini 4 on: siblings that
     /// start together each paid for the prefix they share.
-    fn explicit_prompt_cache_scope(&self, model: &str) -> Option<String> {
+    fn shared_prompt_cache_scope(&self, model: &str) -> Option<String> {
         gemini_version(model)
             .is_none_or(|version| version >= (2, 5))
             .then(|| {
@@ -2307,7 +2307,7 @@ data: {"responseId":"response-1","candidates":[{"content":{"role":"model"},"fini
             ("gemini-4-helium", true),
         ] {
             assert_eq!(
-                provider.explicit_prompt_cache_scope(model).is_some(),
+                provider.shared_prompt_cache_scope(model).is_some(),
                 waits,
                 "{model}"
             );

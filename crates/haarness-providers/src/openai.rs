@@ -100,6 +100,44 @@ fn prompt_cache_retention(endpoint: &str, model: &str) -> Option<&'static str> {
     (official && listed).then_some("24h")
 }
 
+/// Whether subagents with one prompt are sent under one cache key. ChatGPT,
+/// and the API from GPT-5.6 on, keep a cache for each key: under its own, a
+/// subagent paid in full for a prompt its siblings had just cached (live,
+/// 2027-01-01: 0 of 3,941 tokens read under its own key, 3,840 under a shared
+/// one), while conversations that share a key each keep what is theirs. Before
+/// GPT-5.6 the key spreads requests over servers, about fifteen a minute for
+/// each, and a fan-out under one would outrun that.
+fn shares_by_key(model: &str, subscription: bool) -> bool {
+    subscription
+        || matches!(
+            openai_version(model),
+            Some(OpenAiVersion::Gpt { major, minor }) if (major, minor.unwrap_or(0)) >= (5, 6)
+        )
+}
+
+/// The cache key of a subagent's requests: the prompt it shares with the
+/// other subagents of its kind, as a digest in the shape of a chat's id (a
+/// version 8 UUID).
+fn sibling_cache_key(model: &str, system: &str, tools: &[Value]) -> String {
+    use sha2::{Digest as _, Sha256};
+    let mut digest = Sha256::new();
+    for part in [model, system, &json!(tools).to_string()] {
+        digest.update((part.len() as u64).to_le_bytes());
+        digest.update(part.as_bytes());
+    }
+    let id = digest.finalize()[..16]
+        .iter()
+        .fold(0_u128, |id, byte| (id << 8) | u128::from(*byte));
+    format!(
+        "{:08x}-{:04x}-8{:03x}-a{:03x}-{:012x}",
+        id >> 96,
+        (id >> 80) & 0xffff,
+        (id >> 64) & 0xfff,
+        (id >> 48) & 0xfff,
+        id & 0xffff_ffff_ffff
+    )
+}
+
 /// How many of a call's reasoning items came before the words the model wrote
 /// ahead of the call, saved with the call. Without it (a call saved before
 /// this was recorded) all of them did.
@@ -676,6 +714,27 @@ impl ModelProvider for OpenAiProvider {
         let request = self.client.get(format!("{base}/models")).bearer_auth(key);
         crate::key_check::check("OpenAI", request).await
     }
+    /// Subagents that start together read one another's prompt where they
+    /// share a key (see [`shares_by_key`]); elsewhere nothing is gained by
+    /// waiting.
+    fn shared_prompt_cache_scope(&self, model: &str) -> Option<String> {
+        if !shares_by_key(model, self.uses_chatgpt_oauth()) {
+            return None;
+        }
+        let stored = || self.auth_store.as_ref()?.get("openai").ok()?;
+        // An account signed in with ChatGPT keeps its name when its token is
+        // renewed.
+        let account = self.discovery_key().or_else(|| {
+            let credential = stored()?;
+            let parts = credential.oauth_parts()?;
+            Some(parts.account_id.unwrap_or(parts.access).to_owned())
+        })?;
+        Some(crate::prompt_cache_scope(
+            &self.endpoint,
+            Some(&account),
+            &crate::ProviderHeaders::default(),
+        ))
+    }
     fn id(&self) -> &str {
         "openai"
     }
@@ -876,7 +935,13 @@ impl OpenAiProvider {
         if let Some(effort) = &effort {
             body["reasoning"] = json!({"effort": effort, "summary": "auto"});
         }
-        let parameters = request.parameters;
+        let mut parameters = request.parameters;
+        if parameters.delegated
+            && parameters.cache_key.is_some()
+            && shares_by_key(model, subscription)
+        {
+            parameters.cache_key = Some(sibling_cache_key(model, &request.system, &tools));
+        }
         if let Some(key) = &parameters.cache_key {
             body["prompt_cache_key"] = json!(key);
         }
@@ -2370,6 +2435,67 @@ mod tests {
                 "{endpoint} {model}"
             );
         }
+    }
+
+    /// Subagents with one prompt share a cache key where OpenAI keeps a cache
+    /// for each, and a chat keeps its own.
+    #[tokio::test]
+    async fn subagents_with_one_prompt_share_a_cache_key() {
+        let state = FixtureState::default();
+        let router = Router::new()
+            .route("/responses", post(responses))
+            .with_state(state.clone());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let provider = OpenAiProvider::for_test(format!("http://{address}/responses"), "test");
+        for (thread, system, model, delegated) in [
+            ("chat", "explore", "gpt-6.1-sol", false),
+            ("child-1", "explore", "gpt-6.1-sol", true),
+            ("child-2", "explore", "gpt-6.1-sol", true),
+            ("child-3", "plan", "gpt-6.1-sol", true),
+            // The key spreads this model's requests over servers.
+            ("child-4", "explore", "gpt-5.4", true),
+        ] {
+            provider
+                .stream(
+                    ProviderRequest {
+                        model: model.into(),
+                        system: system.into(),
+                        messages: vec![ProviderMessage::Text {
+                            role: "user".into(),
+                            content: thread.into(),
+                        }],
+                        tools: vec![],
+                        reasoning_effort: None,
+                        parameters: haarness_core::RequestParameters {
+                            cache_key: Some(thread.into()),
+                            delegated,
+                            ..Default::default()
+                        },
+                        output_schema: None,
+                    },
+                    CancellationToken::new(),
+                )
+                .await
+                .unwrap()
+                .collect::<Vec<_>>()
+                .await;
+        }
+        let requests = state.requests.lock();
+        let keys: Vec<&str> = requests
+            .iter()
+            .map(|request| request["prompt_cache_key"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys[0], "chat");
+        assert_eq!(keys[1], keys[2]);
+        assert_ne!(keys[1], keys[3], "another prompt, another key");
+        assert_eq!(keys[4], "child-4");
+        let shape: Vec<usize> = keys[1].split('-').map(str::len).collect();
+        assert_eq!(shape, [8, 4, 4, 4, 12], "{}", keys[1]);
+        // The runtime holds siblings back only where they share.
+        assert!(provider.shared_prompt_cache_scope("gpt-6.1-sol").is_some());
+        assert!(provider.shared_prompt_cache_scope("gpt-5.4").is_none());
     }
 
     /// Reasoning goes back where the model wrote it: before the words it said

@@ -439,8 +439,8 @@ impl ModelProvider for Withheld {
     async fn check_api_key(&self, key: &str) -> haarness_core::KeyCheck {
         self.inner.check_api_key(key).await
     }
-    fn explicit_prompt_cache_scope(&self, model: &str) -> Option<String> {
-        self.inner.explicit_prompt_cache_scope(model)
+    fn shared_prompt_cache_scope(&self, model: &str) -> Option<String> {
+        self.inner.shared_prompt_cache_scope(model)
     }
     fn image_limits(&self, model: &str) -> haarness_core::ImageLimits {
         self.inner.image_limits(model)
@@ -835,8 +835,8 @@ impl ModelProvider for Limited {
     async fn check_api_key(&self, key: &str) -> haarness_core::KeyCheck {
         self.inner.check_api_key(key).await
     }
-    fn explicit_prompt_cache_scope(&self, model: &str) -> Option<String> {
-        self.inner.explicit_prompt_cache_scope(model)
+    fn shared_prompt_cache_scope(&self, model: &str) -> Option<String> {
+        self.inner.shared_prompt_cache_scope(model)
     }
     fn image_limits(&self, model: &str) -> haarness_core::ImageLimits {
         self.inner.image_limits(model)

@@ -2700,7 +2700,7 @@ impl ModelProvider for OpenAiCompatibleProvider {
         let request = self.client.get(format!("{base}/{route}")).headers(headers);
         crate::key_check::check(&self.name, request).await
     }
-    fn explicit_prompt_cache_scope(&self, model: &str) -> Option<String> {
+    fn shared_prompt_cache_scope(&self, model: &str) -> Option<String> {
         self.marks_prompt_cache(model).then(|| {
             crate::prompt_cache_scope(
                 &self.endpoint,
@@ -6735,12 +6735,12 @@ mod tests {
         // The runtime holds back concurrent siblings only where markers go out.
         assert!(
             provider
-                .explicit_prompt_cache_scope("anthropic/claude-sonnet-5.5")
+                .shared_prompt_cache_scope("anthropic/claude-sonnet-5.5")
                 .is_some()
         );
         assert!(
             provider
-                .explicit_prompt_cache_scope("openai/gpt-6.1-sol")
+                .shared_prompt_cache_scope("openai/gpt-6.1-sol")
                 .is_none()
         );
         let direct = OpenAiCompatibleProvider::new(CompatibleInstance {
@@ -6758,7 +6758,7 @@ mod tests {
         });
         assert!(
             direct
-                .explicit_prompt_cache_scope("anthropic/claude-sonnet-5.5")
+                .shared_prompt_cache_scope("anthropic/claude-sonnet-5.5")
                 .is_none()
         );
     }
@@ -6793,7 +6793,7 @@ mod tests {
         });
         assert!(
             provider
-                .explicit_prompt_cache_scope("anthropic/claude-sonnet-5.6")
+                .shared_prompt_cache_scope("anthropic/claude-sonnet-5.6")
                 .is_some()
         );
         let text = |role: &str, content: &str| ProviderMessage::Text {
