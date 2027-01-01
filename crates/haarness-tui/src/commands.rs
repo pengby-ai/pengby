@@ -4384,12 +4384,7 @@ impl App {
             return Ok(false);
         }
         // An engine signs in by itself, and says so in the chat when it must.
-        if crate::engines::engine_of(&self.thread).is_none()
-            && !self
-                .providers
-                .iter()
-                .any(|provider| provider.id == self.thread.provider && provider.authenticated)
-        {
+        if !crate::engines::can_answer(&self.thread, &self.providers) {
             if !self.any_provider_connected() {
                 // Nothing can answer yet, and the chat's default provider is
                 // not a choice the person made: open the picker and keep the
@@ -4612,12 +4607,7 @@ impl App {
         }
         self.notice = if self.active_turn.is_some() {
             "Running — attached to server task".into()
-        } else if crate::engines::engine_of(&self.thread).is_some()
-            || self
-                .providers
-                .iter()
-                .any(|provider| provider.id == self.thread.provider && provider.authenticated)
-        {
+        } else if crate::engines::can_answer(&self.thread, &self.providers) {
             "Ready".into()
         } else {
             crate::state::unconnected_notice(&self.providers, &self.thread.provider)

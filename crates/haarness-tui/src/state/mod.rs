@@ -1546,10 +1546,7 @@ impl App {
             .iter()
             .position(|agent| agent.id == thread.agent)
             .unwrap_or(0);
-        let notice = if providers
-            .iter()
-            .any(|provider| provider.id == thread.provider && provider.authenticated)
-        {
+        let notice = if crate::engines::can_answer(&thread, &providers) {
             "Connected".into()
         } else {
             unconnected_notice(&providers, &thread.provider)

@@ -847,11 +847,7 @@ impl App {
         self.normalize_reasoning();
         self.follow_automatic_model(client).await;
         if said {
-            self.notice = if self
-                .providers
-                .iter()
-                .any(|provider| provider.id == self.thread.provider && provider.authenticated)
-            {
+            self.notice = if crate::engines::can_answer(&self.thread, &self.providers) {
                 "Ready".into()
             } else {
                 crate::state::unconnected_notice(&self.providers, &self.thread.provider)

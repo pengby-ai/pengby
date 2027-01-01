@@ -132,11 +132,7 @@ impl App {
             if let Ok(providers) = client.refresh_providers().await {
                 self.providers = providers;
             }
-            if !self
-                .providers
-                .iter()
-                .any(|provider| provider.id == self.thread.provider && provider.authenticated)
-            {
+            if !crate::engines::can_answer(&self.thread, &self.providers) {
                 self.notice =
                     crate::state::unconnected_notice(&self.providers, &self.thread.provider);
             }

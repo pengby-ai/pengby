@@ -773,6 +773,33 @@ async fn a_server_without_engines_is_never_asked_and_shows_nothing_of_them() {
     assert!(!drawn.contains("External engines"), "{drawn}");
 }
 
+/// An engine signs in by itself: its id is no provider's, and there is no
+/// `/connect` for it.
+#[test]
+fn a_chat_on_an_engine_opens_ready_and_asks_for_no_provider() {
+    let opened = |thread: Thread, providers: &[haarness_protocol::ProviderInfo]| {
+        App::new(
+            thread.clone(),
+            vec![thread],
+            vec![],
+            providers.to_vec(),
+            vec![],
+        )
+        .notice
+    };
+    let app = engine_app(ThreadCapabilities::default());
+    assert_eq!(opened(app.thread.clone(), &app.providers), "Connected");
+    assert_eq!(opened(app.thread.clone(), &[]), "Connected");
+    // A chat on a model still needs the model's provider.
+    let mut native = native_app();
+    assert_eq!(
+        opened(native.thread.clone(), &native.providers),
+        "Connected"
+    );
+    native.thread.provider = "anthropic".into();
+    assert!(opened(native.thread.clone(), &native.providers).contains("/connect anthropic"));
+}
+
 #[tokio::test]
 async fn a_chat_offers_and_does_only_what_its_engine_can() {
     let (client, asked) = serving(|_, _| None).await;

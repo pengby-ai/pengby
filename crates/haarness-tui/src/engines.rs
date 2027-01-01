@@ -89,6 +89,15 @@ pub fn engine_of(thread: &Thread) -> Option<&str> {
     thread.engine.as_deref().and_then(EngineRef::instance_id)
 }
 
+/// Whether something can answer in `thread`: its engine, which signs in by
+/// itself and says so in the chat when it must, or a provider with a key.
+pub(crate) fn can_answer(thread: &Thread, providers: &[haarness_protocol::ProviderInfo]) -> bool {
+    engine_of(thread).is_some()
+        || providers
+            .iter()
+            .any(|provider| provider.id == thread.provider && provider.authenticated)
+}
+
 fn engine_ref(engine: &EngineInfo) -> EngineRef {
     EngineRef::External {
         instance_id: engine.id.clone(),
