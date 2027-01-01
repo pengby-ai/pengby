@@ -66,38 +66,16 @@ fn http_client() -> reqwest::Client {
 }
 
 /// How long OpenAI is asked to keep a prompt of `model` sent to `endpoint`
-/// with an API key, where that can be said: a day, for the models before
-/// GPT-5.6. Later ones have another setting, whose longer time doubles the
-/// price of a write, and refuse values they do not know; so may a server that
-/// only speaks the same protocol.
+/// with an API key: a day, where the catalog says the model can. A model it
+/// says nothing of is not asked, as one that cannot refuses the request, and
+/// so may a server that only speaks the same protocol.
 fn prompt_cache_retention(endpoint: &str, model: &str) -> Option<&'static str> {
-    /// OpenAI's list of the models that keep a prompt for a day (its prompt
-    /// caching page, 2027-01-01).
-    const KEPT_A_DAY: [&str; 12] = [
-        "gpt-5.5",
-        "gpt-5.5-pro",
-        "gpt-5.4",
-        "gpt-5.2",
-        "gpt-5.1-codex-max",
-        "gpt-5.1",
-        "gpt-5.1-codex",
-        "gpt-5.1-codex-mini",
-        "gpt-5.1-chat-latest",
-        "gpt-5",
-        "gpt-5-codex",
-        "gpt-4.1",
-    ];
     let official = url::Url::parse(endpoint)
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned))
         // `us.api.openai.com` and its like keep the data in a region.
         .is_some_and(|host| host == "api.openai.com" || host.ends_with(".api.openai.com"));
-    let listed = KEPT_A_DAY.iter().any(|name| {
-        model
-            .strip_prefix(name)
-            .is_some_and(|rest| rest.is_empty() || crate::catalog::is_snapshot(rest))
-    });
-    (official && listed).then_some("24h")
+    (official && crate::catalog::keeps_prompts_a_day("openai", model)).then_some("24h")
 }
 
 /// Whether subagents with one prompt are sent under one cache key. ChatGPT,

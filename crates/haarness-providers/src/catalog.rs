@@ -335,6 +335,42 @@ fn long_context(provider: &str, prefix: &str) -> Option<LongContextPricing> {
         )
 }
 
+/// The models whose provider keeps a cached prompt for a day when a request
+/// asks for it, at no other price, by provider: OpenAI's list (its prompt
+/// caching page, 2027-01-01). Its later models have another setting, whose
+/// longer time doubles the price of a write.
+const PROMPTS_KEPT_A_DAY: &[(&str, &[&str])] = &[(
+    "openai",
+    &[
+        "gpt-5.5",
+        "gpt-5.5-pro",
+        "gpt-5.4",
+        "gpt-5.2",
+        "gpt-5.1-codex-max",
+        "gpt-5.1",
+        "gpt-5.1-codex",
+        "gpt-5.1-codex-mini",
+        "gpt-5.1-chat-latest",
+        "gpt-5",
+        "gpt-5-codex",
+        "gpt-4.1",
+    ],
+)];
+
+/// Whether `provider` keeps a cached prompt of `model_id`, or of the model it
+/// is a dated snapshot of, for a day when asked.
+pub(crate) fn keeps_prompts_a_day(provider: &str, model_id: &str) -> bool {
+    PROMPTS_KEPT_A_DAY
+        .iter()
+        .filter(|(id, _)| *id == provider)
+        .flat_map(|(_, models)| *models)
+        .any(|name| {
+            model_id
+                .strip_prefix(name)
+                .is_some_and(|rest| rest.is_empty() || is_snapshot(rest))
+        })
+}
+
 /// The reviewed price table, shared byte for byte with Pengby Cloud's
 /// `config/model-prices.json`. `scripts/check-model-prices.py --sync` copies
 /// it over; a test fails while the two differ.
