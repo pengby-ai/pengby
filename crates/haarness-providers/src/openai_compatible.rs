@@ -323,10 +323,11 @@ impl OpenAiCompatibleProvider {
         self
     }
 
-    /// A Pengby router passes `cache_control` markers on to Anthropic
-    /// models; other upstreams would reject them (see `mark_prompt_cache`).
+    /// A Pengby router and OpenRouter pass `cache_control` markers on to
+    /// Anthropic models, which cache nothing without them; other upstreams
+    /// would reject them (see `mark_prompt_cache`).
     pub(crate) fn marks_prompt_cache(&self, model: &str) -> bool {
-        self.server_output_limit && model.starts_with("anthropic/")
+        (self.server_output_limit || self.id == "openrouter") && model.starts_with("anthropic/")
     }
 
     #[must_use]
@@ -2379,33 +2380,83 @@ fn apply_model_defaults(mut info: ModelInfo, defaults: CompatibleModelDefaults) 
 
 // One model response can request several tools. Chat Completions requires those
 // calls in one assistant message, followed by all corresponding tool results.
-/// Anthropic models behind a Pengby router: mark the stable prefix and the newest turns for prompt caching,
-/// as the native Anthropic provider does. The system breakpoint also covers the tools (Anthropic caches tools,
-/// then system, then messages), and the last two user or tool messages let a multi-round agent loop reuse the
-/// cache. The router forwards message-level `cache_control` to Anthropic; other upstreams would reject it.
-fn mark_prompt_cache(messages: &mut [Value]) {
-    let marker = || json!({"type": "ephemeral"});
-    let has_text = |message: &Value| match &message["content"] {
+/// Where a `cache_control` marker goes in a Chat Completions message.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MarkPlace {
+    /// Beside the message's `content`, as Pengby's routers take it.
+    Message,
+    /// On the message's last text part, as OpenRouter takes it.
+    TextPart,
+}
+
+/// Anthropic models behind a router: mark the stable prefix and the newest turns for prompt caching, as the native
+/// Anthropic provider does. The system breakpoint also covers the tools (Anthropic caches tools, then system, then
+/// messages), and the ends of the last two turns the model did not write let a multi-round agent loop reuse the
+/// cache. The results of one round of parallel calls, and words sent after them, are one turn: marking two of them
+/// would leave none for the turn before. Upstreams of other models would reject the markers.
+///
+/// With `long`, the system prompt (and the tools before it) is kept for an hour, and so is the conversation unless it
+/// is `delegated`: a subagent's is over in minutes, and the longer write costs more.
+fn mark_prompt_cache(messages: &mut [Value], place: MarkPlace, long: bool, delegated: bool) {
+    let marker = |long: bool| {
+        if long {
+            json!({"type": "ephemeral", "ttl": "1h"})
+        } else {
+            json!({"type": "ephemeral"})
+        }
+    };
+    if let Some(system) = messages
+        .first_mut()
+        .filter(|message| message["role"] == "system")
+    {
+        mark_message(system, place, marker(long));
+    }
+    let mut turns = 0;
+    let mut turn_marked = false;
+    for message in messages.iter_mut().skip(1).rev() {
+        if !matches!(message["role"].as_str(), Some("user" | "tool")) {
+            turn_marked = false;
+            continue;
+        }
+        if !turn_marked && mark_message(message, place, marker(long && !delegated)) {
+            turn_marked = true;
+            turns += 1;
+            if turns == 2 {
+                break;
+            }
+        }
+    }
+}
+
+/// Marks one message, unless it holds nothing a marker can go on.
+fn mark_message(message: &mut Value, place: MarkPlace, marker: Value) -> bool {
+    let has_text = match &message["content"] {
         Value::String(text) => !text.is_empty(),
         Value::Array(parts) => !parts.is_empty(),
         _ => false,
     };
-    if let Some(system) = messages
-        .first_mut()
-        .filter(|message| message["role"] == "system" && has_text(message))
-    {
-        system["cache_control"] = marker();
+    if !has_text {
+        return false;
     }
-    let mut recent_turns = 0;
-    for message in messages.iter_mut().skip(1).rev() {
-        if recent_turns == 2 {
-            break;
-        }
-        if matches!(message["role"].as_str(), Some("user" | "tool")) && has_text(message) {
-            message["cache_control"] = marker();
-            recent_turns += 1;
-        }
+    if place == MarkPlace::Message {
+        message["cache_control"] = marker;
+        return true;
     }
+    if let Value::String(text) = &mut message["content"] {
+        let text = std::mem::take(text);
+        message["content"] = json!([{"type": "text", "text": text}]);
+    }
+    let part = message["content"].as_array_mut().and_then(|parts| {
+        parts
+            .iter_mut()
+            .rev()
+            .find(|part| part["type"] == "text" && part["text"] != "")
+    });
+    let Some(part) = part else {
+        return false;
+    };
+    part["cache_control"] = marker;
+    true
 }
 
 /// Two user messages in a row become one, for a server the person set up.
@@ -2927,7 +2978,16 @@ impl ModelProvider for OpenAiCompatibleProvider {
             join_adjacent_user_messages(&mut messages);
         }
         if self.marks_prompt_cache(&model) && !request.parameters.uncached {
-            mark_prompt_cache(&mut messages);
+            // Pengby's routers set how long an entry is kept themselves.
+            let (place, long) = if self.server_output_limit {
+                (MarkPlace::Message, false)
+            } else {
+                (
+                    MarkPlace::TextPart,
+                    crate::anthropic::keeps_an_hour(&model, &request.parameters),
+                )
+            };
+            mark_prompt_cache(&mut messages, place, long, request.parameters.delegated);
         }
         let mut requested_tools = request.tools;
         // Pengby routers pass a Claude request's parameters to Anthropic as its input schema.
@@ -6661,8 +6721,9 @@ mod tests {
                 .map(|message| message["cache_control"]["type"] == "ephemeral")
                 .collect()
         };
-        // system, first, answer, second, third: the system prompt and the two newest user turns.
-        assert_eq!(marked(&requests[0]), vec![true, false, false, true, true]);
+        // system, first, answer, second, third: the system prompt and the two newest user turns, the
+        // second of which is two messages long.
+        assert_eq!(marked(&requests[0]), vec![true, true, false, false, true]);
         assert!(
             marked(&requests[1]).iter().all(|marked| !marked),
             "only Anthropic accepts cache_control"
@@ -6683,8 +6744,8 @@ mod tests {
                 .is_none()
         );
         let direct = OpenAiCompatibleProvider::new(CompatibleInstance {
-            id: "openrouter".into(),
-            name: "OpenRouter".into(),
+            id: "gateway".into(),
+            name: "A gateway".into(),
             base_url: format!("http://{address}"),
             api_key: None,
             models: vec!["anthropic/claude-sonnet-5.5".into()],
@@ -6699,6 +6760,152 @@ mod tests {
             direct
                 .explicit_prompt_cache_scope("anthropic/claude-sonnet-5.5")
                 .is_none()
+        );
+    }
+
+    /// OpenRouter takes the marks on text parts. Claude's turns are marked as
+    /// they are on Anthropic's own API: the results of one round of parallel
+    /// calls are one turn, so the turn before it keeps its mark.
+    #[tokio::test]
+    async fn openrouter_marks_claude_turns_on_their_last_text_part() {
+        let state = FixtureState::default();
+        let router = Router::new()
+            .route("/chat/completions", post(completions_recording_headers))
+            .with_state(state.clone());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let provider = OpenAiCompatibleProvider::new(CompatibleInstance {
+            id: "openrouter".into(),
+            name: "OpenRouter".into(),
+            base_url: format!("http://{address}"),
+            api_key: None,
+            models: vec![
+                "anthropic/claude-sonnet-5.6".into(),
+                "openai/gpt-6.1-sol".into(),
+            ],
+            discover_models: false,
+            server_output_limit: false,
+            replay_observed_reasoning: false,
+            model_defaults: CompatibleModelDefaults::default(),
+            assume_authenticated: true,
+            headers: crate::ProviderHeaders::default(),
+        });
+        assert!(
+            provider
+                .explicit_prompt_cache_scope("anthropic/claude-sonnet-5.6")
+                .is_some()
+        );
+        let text = |role: &str, content: &str| ProviderMessage::Text {
+            role: role.into(),
+            content: content.into(),
+        };
+        let call = |id: &str| ProviderMessage::ToolCall {
+            call_id: id.into(),
+            name: "read".into(),
+            arguments: json!({"path": id}),
+            provider_metadata: Value::Null,
+        };
+        let result = |id: &str| ProviderMessage::ToolResult {
+            call_id: id.into(),
+            name: "read".into(),
+            output: format!("contents of {id}"),
+            is_error: false,
+            attachments: vec![],
+        };
+        let hour = haarness_core::PromptCacheTtl::OneHour;
+        for (model, parameters) in [
+            (
+                "anthropic/claude-sonnet-5.6",
+                haarness_core::RequestParameters::default(),
+            ),
+            (
+                "anthropic/claude-sonnet-5.6",
+                haarness_core::RequestParameters {
+                    cache_ttl: hour,
+                    ..Default::default()
+                },
+            ),
+            (
+                "anthropic/claude-sonnet-5.6",
+                haarness_core::RequestParameters {
+                    cache_ttl: hour,
+                    delegated: true,
+                    ..Default::default()
+                },
+            ),
+            (
+                "anthropic/claude-sonnet-5.6",
+                haarness_core::RequestParameters {
+                    uncached: true,
+                    ..Default::default()
+                },
+            ),
+            (
+                "openai/gpt-6.1-sol",
+                haarness_core::RequestParameters::default(),
+            ),
+        ] {
+            let request = ProviderRequest {
+                model: model.into(),
+                system: "sys".into(),
+                messages: vec![
+                    text("user", "compare them"),
+                    call("a"),
+                    call("b"),
+                    result("a"),
+                    result("b"),
+                ],
+                tools: vec![],
+                reasoning_effort: None,
+                output_schema: None,
+                parameters,
+            };
+            let events = provider
+                .stream(request, CancellationToken::new())
+                .await
+                .unwrap()
+                .collect::<Vec<_>>()
+                .await;
+            assert!(events.iter().all(Result::is_ok));
+        }
+        let requests = state.0.lock();
+        // Each message's role, with the mark on its last part if it has one.
+        let marks = |request: &Value| -> Vec<(String, Value)> {
+            request["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|message| {
+                    assert!(message.get("cache_control").is_none(), "{message}");
+                    let mark = message["content"]
+                        .as_array()
+                        .and_then(|parts| parts.last())
+                        .map_or(Value::Null, |part| part["cache_control"].clone());
+                    (message["role"].as_str().unwrap().to_owned(), mark)
+                })
+                .filter(|(_, mark)| !mark.is_null())
+                .collect()
+        };
+        let short = json!({"type": "ephemeral"});
+        let long = json!({"type": "ephemeral", "ttl": "1h"});
+        let turns = |system: &Value, turn: &Value| {
+            vec![
+                ("system".to_owned(), system.clone()),
+                ("user".to_owned(), turn.clone()),
+                ("tool".to_owned(), turn.clone()),
+            ]
+        };
+        assert_eq!(marks(&requests[0]), turns(&short, &short));
+        assert_eq!(marks(&requests[1]), turns(&long, &long));
+        assert_eq!(marks(&requests[2]), turns(&long, &short));
+        assert!(marks(&requests[3]).is_empty());
+        assert!(marks(&requests[4]).is_empty());
+        let messages = requests[0]["messages"].as_array().unwrap();
+        assert_eq!(
+            messages.last().unwrap()["content"],
+            json!([{"type": "text", "text": "contents of b", "cache_control": {"type": "ephemeral"}}]),
+            "the newest result carries the mark"
         );
     }
 
