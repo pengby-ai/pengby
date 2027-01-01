@@ -47,6 +47,81 @@ pub struct OpenAiProvider {
     /// level asked for, with the level it took instead (see
     /// [`fitted_effort`]).
     refused_efforts: std::sync::Mutex<HashMap<(String, String), String>>,
+    /// The endpoint refused to be told how long to keep a prompt (an
+    /// organization's data policy can rule it out): it is not told again.
+    retention_refused: std::sync::atomic::AtomicBool,
+}
+
+/// The client requests go through. A model can think for minutes without
+/// sending a byte, and a router or proxy between drops a connection it takes
+/// for dead: probes on the connection show it is not, and find one that is.
+/// Pengby speaks HTTP/1.1 (`reqwest` is built without HTTP/2), so there are
+/// no HTTP/2 pings to set beside them.
+fn http_client() -> reqwest::Client {
+    use std::time::Duration;
+    let builder = reqwest::Client::builder()
+        .tcp_keepalive(Duration::from_secs(30))
+        .tcp_keepalive_interval(Duration::from_secs(15));
+    builder.build().unwrap_or_default()
+}
+
+/// How long OpenAI is asked to keep a prompt of `model` sent to `endpoint`
+/// with an API key, where that can be said: a day, for the models before
+/// GPT-5.6. Later ones have another setting, whose longer time doubles the
+/// price of a write, and refuse values they do not know; so may a server that
+/// only speaks the same protocol.
+fn prompt_cache_retention(endpoint: &str, model: &str) -> Option<&'static str> {
+    /// OpenAI's list of the models that keep a prompt for a day (its prompt
+    /// caching page, 2027-01-01).
+    const KEPT_A_DAY: [&str; 12] = [
+        "gpt-5.5",
+        "gpt-5.5-pro",
+        "gpt-5.4",
+        "gpt-5.2",
+        "gpt-5.1-codex-max",
+        "gpt-5.1",
+        "gpt-5.1-codex",
+        "gpt-5.1-codex-mini",
+        "gpt-5.1-chat-latest",
+        "gpt-5",
+        "gpt-5-codex",
+        "gpt-4.1",
+    ];
+    let official = url::Url::parse(endpoint)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        // `us.api.openai.com` and its like keep the data in a region.
+        .is_some_and(|host| host == "api.openai.com" || host.ends_with(".api.openai.com"));
+    let listed = KEPT_A_DAY.iter().any(|name| {
+        model
+            .strip_prefix(name)
+            .is_some_and(|rest| rest.is_empty() || crate::catalog::is_snapshot(rest))
+    });
+    (official && listed).then_some("24h")
+}
+
+/// How many of a call's reasoning items came before the words the model wrote
+/// ahead of the call, saved with the call. Without it (a call saved before
+/// this was recorded) all of them did.
+const REASONING_BEFORE_WORDS: &str = "openai_reasoning_before_words";
+
+/// Puts a call's `reasoning` where the model wrote it: what came before the
+/// words it said ahead of the call goes before them again. Behind them, the
+/// prompt would differ from the one the model's answer was cached with, and
+/// each item would follow an output it did not lead to.
+fn replay_reasoning(input: &mut Vec<Value>, reasoning: &[Value], before_words: Option<u64>) {
+    let before = before_words
+        .and_then(|count| usize::try_from(count).ok())
+        .map_or(reasoning.len(), |count| count.min(reasoning.len()));
+    let words = input
+        .last()
+        .is_some_and(|last| last["role"] == "assistant")
+        .then(|| input.pop())
+        .flatten();
+    let (first, rest) = reasoning.split_at(if words.is_some() { before } else { 0 });
+    input.extend(first.iter().cloned());
+    input.extend(words);
+    input.extend(rest.iter().cloned());
 }
 
 /// What a ChatGPT account may run, read from its own catalog.
@@ -59,7 +134,7 @@ impl OpenAiProvider {
     #[must_use]
     pub fn from_environment() -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: http_client(),
             endpoint: std::env::var("OPENAI_BASE_URL")
                 .map(|base| format!("{}/responses", base.trim_end_matches('/')))
                 .unwrap_or_else(|_| "https://api.openai.com/v1/responses".into()),
@@ -72,6 +147,7 @@ impl OpenAiProvider {
             chatgpt_models: crate::live_models::LiveModels::default(),
             chatgpt_accepted: std::sync::RwLock::default(),
             refused_efforts: std::sync::Mutex::default(),
+            retention_refused: std::sync::atomic::AtomicBool::default(),
             models: preferred_models(),
         }
     }
@@ -221,7 +297,7 @@ impl OpenAiProvider {
     /// (see [`Self::stream_with_key`]).
     pub(crate) fn for_keyless_endpoint(endpoint: String) -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: http_client(),
             endpoint,
             api_key: None,
             auth_store: None,
@@ -232,6 +308,7 @@ impl OpenAiProvider {
             chatgpt_models: crate::live_models::LiveModels::default(),
             chatgpt_accepted: std::sync::RwLock::default(),
             refused_efforts: std::sync::Mutex::default(),
+            retention_refused: std::sync::atomic::AtomicBool::default(),
             models: preferred_models(),
         }
     }
@@ -254,7 +331,7 @@ impl OpenAiProvider {
             user_agent: "haarness-test".into(),
         });
         Self {
-            client: reqwest::Client::new(),
+            client: http_client(),
             endpoint,
             api_key: None,
             auth_store: Some(store),
@@ -265,6 +342,7 @@ impl OpenAiProvider {
             chatgpt_models: crate::live_models::LiveModels::default(),
             chatgpt_accepted: std::sync::RwLock::default(),
             refused_efforts: std::sync::Mutex::default(),
+            retention_refused: std::sync::atomic::AtomicBool::default(),
             models: preferred_models(),
         }
     }
@@ -748,7 +826,11 @@ impl OpenAiProvider {
                         .get("openai_reasoning")
                         .and_then(Value::as_array)
                     {
-                        input.extend(items.iter().cloned());
+                        replay_reasoning(
+                            &mut input,
+                            items,
+                            provider_metadata[REASONING_BEFORE_WORDS].as_u64(),
+                        );
                     }
                     json!({"type":"function_call","call_id":call_id,"name":name,"arguments":serde_json::to_string(&arguments).unwrap_or_else(|_|"{}".into())})
                 }
@@ -801,6 +883,14 @@ impl OpenAiProvider {
         // The ChatGPT transport rejects output limits and sampling controls
         // outright ("Unsupported parameter"); they only apply to the public API.
         if !subscription {
+            if !parameters.uncached
+                && !self
+                    .retention_refused
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                && let Some(kept) = prompt_cache_retention(&self.endpoint, model)
+            {
+                body["prompt_cache_retention"] = json!(kept);
+            }
             if let Some(limit) = parameters.max_output_tokens.filter(|limit| *limit > 0) {
                 body["max_output_tokens"] = json!(limit);
             }
@@ -882,6 +972,20 @@ impl OpenAiProvider {
                 response = crate::sse::send(post(&body), limits).await?;
                 continue;
             }
+            if status == reqwest::StatusCode::BAD_REQUEST
+                && text.contains("prompt_cache_retention")
+                && let Some(body) = body.as_object_mut()
+                && body.remove("prompt_cache_retention").is_some()
+            {
+                tracing::info!(
+                    model,
+                    "OpenAI refused to keep prompts for a day; leaving that to its default"
+                );
+                self.retention_refused
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                response = crate::sse::send(post(&Value::Object(body.clone())), limits).await?;
+                continue;
+            }
             trace.refused(status);
             // The ChatGPT transport refuses for the plan as well as for the
             // request: its usage limit and a plan without Codex are said in
@@ -908,10 +1012,16 @@ impl OpenAiProvider {
             // break goes in wherever the part changes.
             let mut reasoning_part: Option<(bool, u64, u64)> = None;
             let mut reasoning_items: Vec<Value> = Vec::new();
+            // How many of them came before the words written since the last
+            // call, once there are any.
+            let mut before_words: Option<usize> = None;
             while let Some(event) = events.next().await {
                 let event = event?;
                 match event.get("type").and_then(Value::as_str).unwrap_or_default() {
-                    "response.output_text.delta" => if let Some(delta) = event.get("delta").and_then(Value::as_str).filter(|delta| !delta.is_empty()) { yield ProviderEvent::TextDelta(delta.into()); },
+                    "response.output_text.delta" => if let Some(delta) = event.get("delta").and_then(Value::as_str).filter(|delta| !delta.is_empty()) {
+                        before_words.get_or_insert(reasoning_items.len());
+                        yield ProviderEvent::TextDelta(delta.into());
+                    },
                     kind @ ("response.reasoning_summary_text.delta" | "response.reasoning_text.delta") => if let Some(delta) = event.get("delta").and_then(Value::as_str).filter(|delta| !delta.is_empty()) {
                         // Two reasoning items in one response both number their
                         // parts from zero, so the owning output item is part of
@@ -954,7 +1064,13 @@ impl OpenAiProvider {
                         if structured_output.is_some() && name == STRUCTURED_OUTPUT_TOOL_NAME {
                             yield ProviderEvent::StructuredOutput(arguments);
                         } else {
-                            let provider_metadata = if reasoning_items.is_empty() { Value::Null } else { json!({"openai_reasoning":std::mem::take(&mut reasoning_items)}) };
+                            let before_words = before_words.take().unwrap_or(0);
+                            let provider_metadata = if reasoning_items.is_empty() { Value::Null } else {
+                                json!({
+                                    "openai_reasoning": std::mem::take(&mut reasoning_items),
+                                    REASONING_BEFORE_WORDS: before_words,
+                                })
+                            };
                             yield ProviderEvent::ToolCall { call_id, name, arguments, provider_metadata };
                         }
                     }
@@ -2221,6 +2337,154 @@ mod tests {
         .join("\n\n")
             + "\n\n";
         ([(CONTENT_TYPE, "text/event-stream")], stream)
+    }
+
+    #[test]
+    fn a_day_of_caching_is_asked_for_only_where_openai_offers_it() {
+        let api = "https://api.openai.com/v1/responses";
+        for (endpoint, model, kept) in [
+            (api, "gpt-5.5", true),
+            (api, "gpt-5.5-2026-04-23", true),
+            (api, "gpt-5.1-codex-max", true),
+            (api, "gpt-4.1", true),
+            ("https://eu.api.openai.com/v1/responses", "gpt-5.4", true),
+            // Later models have another setting, and refuse this one.
+            (api, "gpt-5.6", false),
+            (api, "gpt-6.1-sol", false),
+            // Not on OpenAI's list.
+            (api, "gpt-5.4-nano", false),
+            (api, "gpt-4.1-mini", false),
+            (api, "gpt-4o", false),
+            // Servers that only speak the protocol.
+            ("https://example.com/v1/responses", "gpt-5.5", false),
+            (
+                "https://api.openai.com.example.com/v1/responses",
+                "gpt-5.5",
+                false,
+            ),
+            ("http://127.0.0.1:1234/v1/responses", "gpt-5.5", false),
+        ] {
+            assert_eq!(
+                super::prompt_cache_retention(endpoint, model).is_some(),
+                kept,
+                "{endpoint} {model}"
+            );
+        }
+    }
+
+    /// Reasoning goes back where the model wrote it: before the words it said
+    /// ahead of the call, or between them and the call.
+    #[tokio::test]
+    async fn reasoning_is_sent_back_around_the_words_it_came_with() {
+        let reasoning =
+            |id: &str| json!({"type":"reasoning","id":id,"summary":[],"encrypted_content":id});
+        let done = |item: Value| json!({"type":"response.output_item.done","item":item});
+        let words = json!({"type":"response.output_text.delta","delta":"Looking."});
+        let call = done(
+            json!({"id":"fc_1","type":"function_call","call_id":"call_1","name":"list","arguments":"{}"}),
+        );
+        for (stream, order) in [
+            (
+                vec![done(reasoning("r1")), words.clone(), call.clone()],
+                vec!["r1", "words", "call"],
+            ),
+            (
+                vec![
+                    done(reasoning("r1")),
+                    words.clone(),
+                    done(reasoning("r2")),
+                    call.clone(),
+                ],
+                vec!["r1", "words", "r2", "call"],
+            ),
+            (
+                vec![words.clone(), done(reasoning("r1")), call.clone()],
+                vec!["words", "r1", "call"],
+            ),
+            (
+                vec![done(reasoning("r1")), call.clone()],
+                vec!["r1", "call"],
+            ),
+        ] {
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let recorded = requests.clone();
+            let body: String = stream
+                .iter()
+                .chain([&json!({"type":"response.completed","response":{}})])
+                .fold(String::new(), |body, event| {
+                    format!("{body}data: {event}\n\n")
+                });
+            let router = Router::new().route(
+                "/responses",
+                post(move |Json(request): Json<Value>| {
+                    recorded.lock().push(request);
+                    let body = body.clone();
+                    async move { ([(CONTENT_TYPE, "text/event-stream")], body) }
+                }),
+            );
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+            let provider = OpenAiProvider::for_test(format!("http://{address}/responses"), "test");
+            let request = |messages| ProviderRequest {
+                model: "gpt-6.1-sol".into(),
+                system: "test".into(),
+                messages,
+                tools: vec![],
+                reasoning_effort: Some("high".into()),
+                parameters: haarness_core::RequestParameters::default(),
+                output_schema: None,
+            };
+            let mut history = vec![ProviderMessage::Text {
+                role: "user".into(),
+                content: "list files".into(),
+            }];
+            let events: Vec<_> = provider
+                .stream(request(history.clone()), CancellationToken::new())
+                .await
+                .unwrap()
+                .collect()
+                .await;
+            for event in events {
+                match event.unwrap() {
+                    ProviderEvent::TextDelta(text) => history.push(ProviderMessage::Text {
+                        role: "assistant".into(),
+                        content: text,
+                    }),
+                    ProviderEvent::ToolCall {
+                        call_id,
+                        name,
+                        arguments,
+                        provider_metadata,
+                    } => history.push(ProviderMessage::ToolCall {
+                        call_id,
+                        name,
+                        arguments,
+                        provider_metadata,
+                    }),
+                    _ => {}
+                }
+            }
+            provider
+                .stream(request(history), CancellationToken::new())
+                .await
+                .unwrap()
+                .collect::<Vec<_>>()
+                .await;
+            let requests = requests.lock();
+            let sent: Vec<&str> = requests[1]["input"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .skip(1)
+                .map(|item| match item["type"].as_str() {
+                    Some("reasoning") => item["id"].as_str().unwrap_or("reasoning"),
+                    Some("function_call") => "call",
+                    _ => "words",
+                })
+                .collect();
+            assert_eq!(sent, order);
+        }
     }
 
     #[tokio::test]
