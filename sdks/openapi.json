@@ -5071,6 +5071,17 @@
                   }
                 ]
               },
+              "stop_reason": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StopReason",
+                    "description": "Why the response ended. Absent when it did not (stopped, or its\nconnection broke), when an engine other than Pengby's ran it, and\non records made before it was kept."
+                  }
+                ]
+              },
               "stream_ms": {
                 "description": "Milliseconds from that first content to the last, the span the\noutput streamed across; present exactly when `first_token_ms` is.",
                 "format": "int64",
@@ -9900,6 +9911,16 @@
           "text"
         ],
         "type": "object"
+      },
+      "StopReason": {
+        "description": "Why a model's response ended, the same words whatever provider sent it.",
+        "enum": [
+          "end_turn",
+          "tool_calls",
+          "output_limit",
+          "other"
+        ],
+        "type": "string"
       },
       "StopTurnWorkRequest": {
         "description": "`POST /v1/threads/{id}/work/stop`: stop what some turns of a chat left\nrunning, telling the chat nothing, and leave every other turn's work\nalone. A scheduled run ends its own work this way.",

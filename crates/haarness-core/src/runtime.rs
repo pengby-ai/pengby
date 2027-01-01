@@ -875,6 +875,7 @@ fn failure_message(error: &mut CoreError) -> Option<&mut String> {
         | CoreError::ProviderBlocked(_)
         | CoreError::ProviderIncomplete(_)
         | CoreError::ProviderUnavailable(_)
+        | CoreError::OutputLimit(_)
         | CoreError::Cancelled => None,
     }
 }
@@ -1584,6 +1585,9 @@ const LIMIT_CONTINUATIONS: u8 = 2;
 
 /// Asks for the rest of a reply the output limit cut off in its words.
 const CONTINUE_CUT_REPLY: &str = "Your reply was cut short because it reached the model's output limit. Carry on from the last word you wrote, without starting over or repeating anything, and keep each further step small enough to fit.";
+
+/// The same for a reply that reached the limit while the model still thought.
+const ANSWER_AFTER_CUT_THINKING: &str = "You reached the model's output limit while you were still thinking, so nothing you meant to say or do came through. Think only briefly now, then answer or take the next step, and keep it small enough to fit.";
 
 /// Answers a tool call the output limit cut off while it was being written.
 const LIMIT_CUT_CALL: &str = "This call was not run: your reply reached the model's output limit while you were writing it, so its arguments are incomplete. Make the call again with less in it, for example by writing a long file in parts or changing one section at a time.";
@@ -14454,7 +14458,7 @@ impl RunnerTask {
                             }
                             // A stopped request has no finished stream to time.
                             let usage = unfinished_round_usage(usage, &streamed[reported_at..], &model);
-                            self.publish_round_usage(usage, charged, prompt_usage.clone(), &streamed, None, provider_id, &model).await?;
+                            self.publish_round_usage(usage, charged, prompt_usage.clone(), &streamed, None, provider_id, &model, None).await?;
                             return Err(CoreError::Cancelled);
                         }
                         event = stream.next().instrument(provider_span.clone()) => event,
@@ -14836,6 +14840,10 @@ impl RunnerTask {
                         .await?;
                     }
                 }
+                let stopped_at_output_limit = output_limit(&finish_reason);
+                let stop_reason = blocked
+                    .is_none()
+                    .then(|| stop_reason(&finish_reason, !calls.is_empty()));
                 // Text a note already flushed is in the chat too.
                 let partial = saw_provider_event
                     && (wrote_text
@@ -14896,6 +14904,7 @@ impl RunnerTask {
                             timing,
                             provider_id,
                             &model,
+                            stop_reason,
                         )
                         .await?;
                         tracing::info!(thread = %self.thread.id, attempt = structured_retries, message, "asking again for structured output");
@@ -14923,9 +14932,14 @@ impl RunnerTask {
                             timing,
                             provider_id,
                             &model,
+                            stop_reason,
                         )
                         .await?;
-                        return Err(CoreError::Provider(message));
+                        return Err(if stopped_at_output_limit {
+                            cut_off_for_good(&model, structured_retries)
+                        } else {
+                            CoreError::Provider(message)
+                        });
                     }
                     if !calls.is_empty() {
                         self.flush_assistant_segment(&mut text, &mut goal_turn_assistant_text)
@@ -14973,6 +14987,7 @@ impl RunnerTask {
                         timing,
                         provider_id,
                         &model,
+                        stop_reason,
                     )
                     .await?;
                 self.checkpoint_goal_accounting(usage.map(
@@ -14981,7 +14996,6 @@ impl RunnerTask {
                     },
                 ))
                 .await?;
-                let stopped_at_output_limit = output_limit(&finish_reason);
                 *self.last_round.lock() = Some(LastRound {
                     reason: finish_reason,
                     output_tokens: usage.map(|(_, output_tokens, _, _)| output_tokens),
@@ -15118,10 +15132,11 @@ impl RunnerTask {
                         unexplained_failure = false;
                     }
                     // Words the output limit broke off go on where they
-                    // stopped. Structured output has its own retries, and a
-                    // message the person sent meanwhile is answered instead.
+                    // stopped, and a model that only thought up to it is
+                    // asked for its answer. Structured output has its own
+                    // retries, and a message the person sent meanwhile is
+                    // answered instead.
                     if stopped_at_output_limit
-                        && wrote_text
                         && !made_calls
                         && !tool_round_limit_reached
                         && self.output_schema.is_none()
@@ -15131,7 +15146,12 @@ impl RunnerTask {
                         limit_continuations += 1;
                         tracing::info!(thread = %self.thread.id, turn = %self.turn.id, times = limit_continuations, "the output limit cut the reply off; asking for the rest");
                         self.publish_item(ItemData::UserMessage {
-                            text: CONTINUE_CUT_REPLY.into(),
+                            text: if wrote_text {
+                                CONTINUE_CUT_REPLY
+                            } else {
+                                ANSWER_AFTER_CUT_THINKING
+                            }
+                            .into(),
                             attachments: Vec::new(),
                             queued: false,
                             synthetic: true,
@@ -15337,6 +15357,13 @@ impl RunnerTask {
                                 continue 'provider_round;
                             }
                         }
+                    }
+                    // Still cut off at the limit: the reply is not whole, and
+                    // a turn that ended as if it were would pass it off as
+                    // one. A subagent's parent reads so with its text (see
+                    // `subagent_reply`).
+                    if stopped_at_output_limit && self.depth == 0 {
+                        return Err(cut_off_for_good(&model, limit_continuations));
                     }
                     // Close acceptance while holding the same gate used by
                     // queue_input. A concurrent message now either appears in
@@ -15560,6 +15587,7 @@ impl RunnerTask {
         timing: Option<crate::stream_clock::StreamTiming>,
         provider_id: &str,
         model: &str,
+        stop: Option<haarness_protocol::StopReason>,
     ) -> CoreResult<Option<(u64, u64, u64, u64)>> {
         let estimated = reported.is_none();
         let usage = reported.or_else(|| {
@@ -15601,6 +15629,7 @@ impl RunnerTask {
             // before the first token, which would inflate the output speed.
             stream_tokens: timing.map(|_| Tokenizer::for_model(model).text(streamed)),
             billing_kind: None,
+            stop_reason: stop,
         })
         .await?;
         Ok(usage)
@@ -19416,7 +19445,9 @@ fn last_reply(items: &[Item], turn: TurnId) -> Option<String> {
                 text,
                 synthetic: true,
                 ..
-            } if text == CONTINUE_CUT_REPLY => goes_on = reply.is_some(),
+            } if text == CONTINUE_CUT_REPLY || text == ANSWER_AFTER_CUT_THINKING => {
+                goes_on = reply.is_some();
+            }
             ItemData::UserMessage { .. } | ItemData::ToolCall { .. } if reply.is_some() => break,
             _ => {}
         }
@@ -19431,6 +19462,32 @@ fn output_limit(reason: &str) -> bool {
         reason.to_ascii_lowercase().as_str(),
         "max_tokens" | "length" | "max_output_tokens"
     )
+}
+
+/// Why a response that `finished` for the provider's `reason` ended, in the
+/// words every client reads.
+fn stop_reason(reason: &str, made_calls: bool) -> haarness_protocol::StopReason {
+    use haarness_protocol::StopReason;
+    if output_limit(reason) {
+        StopReason::OutputLimit
+    } else if made_calls {
+        StopReason::ToolCalls
+    } else {
+        StopReason::EndTurn
+    }
+}
+
+/// How a turn ends whose last response `model` could not finish within its
+/// output limit, after it was asked to go on `times` times.
+fn cut_off_for_good(model: &str, times: u8) -> CoreError {
+    let again = match times {
+        0 => String::new(),
+        1 => ", and again when asked to go on".to_owned(),
+        times => format!(", and again each of the {times} times it was asked to go on"),
+    };
+    CoreError::OutputLimit(format!(
+        "The reply is not complete: {model} was cut off at its output limit{again}. What it wrote so far stays in the chat; ask for the rest in smaller parts."
+    ))
 }
 
 /// What a parent reads as the result of a subagent's run `turn`: its last
@@ -30949,6 +31006,7 @@ mod tests {
                     stream_ms: None,
                     stream_tokens: None,
                     billing_kind: None,
+                    stop_reason: None,
                 },
             ),
             item(

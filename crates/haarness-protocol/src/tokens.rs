@@ -1079,6 +1079,7 @@ mod tests {
                     stream_ms: None,
                     stream_tokens: None,
                     billing_kind: None,
+                    stop_reason: None,
                 },
             )
         };
@@ -1504,6 +1505,7 @@ mod tests {
             stream_ms: None,
             stream_tokens: None,
             billing_kind: None,
+            stop_reason: None,
         }
     }
 
@@ -1746,6 +1748,7 @@ mod tests {
             stream_ms: None,
             stream_tokens: None,
             billing_kind: None,
+            stop_reason: None,
         };
         let items = vec![
             item(1, user("hello")),

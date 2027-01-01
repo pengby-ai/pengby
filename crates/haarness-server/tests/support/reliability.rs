@@ -1667,14 +1667,14 @@ async fn reliability_an_empty_reply_after_a_failed_tool_is_asked_to_explain_it_o
     assert_eq!(provider.calls.load(Ordering::SeqCst), 3);
     std::fs::remove_dir_all(directory).unwrap();
 
-    // After a tool that worked, and at the output limit, an empty reply
-    // ends the turn as before.
-    for (present, last) in [(true, "stop"), (false, "max_tokens")] {
+    // After a tool that worked an empty reply ends the turn, and one at the
+    // output limit is asked for again as what it is, cut off.
+    for (present, last, calls) in [(true, "stop", 2), (false, "max_tokens", 3)] {
         let (directory, runtime, provider, _) = setup_streams(
             vec![
                 vec![Ok(read_notes("notes")), Ok(finish("tool_use"))],
                 vec![Ok(finish(last))],
-                vec![Ok(text("never asked")), Ok(finish("stop"))],
+                vec![Ok(text("It is not there.")), Ok(finish("stop"))],
             ],
             RuntimeConfig::default(),
             true,
@@ -1688,7 +1688,10 @@ async fn reliability_an_empty_reply_after_a_failed_tool_is_asked_to_explain_it_o
             .await
             .unwrap();
         assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
-        assert_eq!(provider.calls.load(Ordering::SeqCst), 2, "{last}");
+        assert_eq!(provider.calls.load(Ordering::SeqCst), calls, "{last}");
+        assert!(!explain_note(
+            provider.requests.lock().unwrap().last().unwrap()
+        ));
         std::fs::remove_dir_all(directory).unwrap();
     }
 }
@@ -3289,10 +3292,36 @@ fn last_message(request: &ProviderRequest) -> (String, String) {
     }
 }
 
+/// Why each response of the chat's turns ended, as its usage record says.
+async fn stop_reasons(
+    runtime: &AgentRuntime,
+    thread: haarness_protocol::ThreadId,
+) -> Vec<haarness_protocol::StopReason> {
+    let items = runtime.items(thread, None).await.unwrap();
+    items
+        .iter()
+        .filter_map(|item| match item.data {
+            ItemData::Usage { stop_reason, .. } => stop_reason,
+            _ => None,
+        })
+        .collect()
+}
+
+/// The turn failed because its reply was still cut off at the output limit.
+fn cut_off_for_good(turn: &Turn) -> bool {
+    turn.status == TurnStatus::Failed
+        && turn
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("was cut off at its output limit"))
+}
+
 /// Words the output limit cuts off go on in the same turn, twice at most, and
 /// the request to go on stays in the chat, so later requests keep the prefix.
+/// A reply still cut off then is no reply: the turn fails and says why.
 #[tokio::test]
 async fn reliability_a_reply_cut_at_the_output_limit_goes_on_twice_at_most() {
+    use haarness_protocol::StopReason;
     for reason in ["max_tokens", "length", "max_output_tokens"] {
         let (directory, runtime, provider, hooks) = setup(
             vec![
@@ -3308,9 +3337,15 @@ async fn reliability_a_reply_cut_at_the_output_limit_goes_on_twice_at_most() {
             .start_turn(thread.id, turn_request("count"))
             .await
             .unwrap();
-        assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+        let turn = settled(&runtime, &turn).await;
+        assert!(cut_off_for_good(&turn), "{turn:?}");
+        assert_eq!(
+            stop_reasons(&runtime, thread.id).await,
+            [StopReason::OutputLimit; 3],
+            "{reason}"
+        );
         assert_eq!(provider.calls.load(Ordering::SeqCst), 3, "{reason}");
-        assert!(hooks.failures.lock().unwrap().is_empty());
+        assert_eq!(hooks.failures.lock().unwrap().len(), 1);
         {
             let requests = provider.requests.lock().unwrap();
             for request in &requests[1..] {
@@ -3329,26 +3364,46 @@ async fn reliability_a_reply_cut_at_the_output_limit_goes_on_twice_at_most() {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
-    // A reply that only thought is not asked to go on.
-    let (directory, runtime, provider, _) = setup(
+    // A reply that only thought up to the limit is asked for the answer; one
+    // that never gets to it fails instead of ending in silence.
+    let thought = || {
         vec![
-            vec![
-                ProviderEvent::ReasoningDelta("hm".into()),
-                usage(),
-                finish("max_tokens"),
-            ],
-            vec![text("never asked"), finish("stop")],
-        ],
-        RuntimeConfig::default(),
-    );
-    let thread = echo_thread(&runtime).await;
-    let turn = runtime
-        .start_turn(thread.id, turn_request("count"))
-        .await
-        .unwrap();
-    assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
-    assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
-    std::fs::remove_dir_all(directory).unwrap();
+            ProviderEvent::ReasoningDelta("hm".into()),
+            usage(),
+            finish("max_tokens"),
+        ]
+    };
+    for (rounds, calls) in [
+        (
+            vec![thought(), vec![text("Ten."), usage(), finish("stop")]],
+            2,
+        ),
+        (vec![thought()], 3),
+    ] {
+        let (directory, runtime, provider, _) = setup(rounds, RuntimeConfig::default());
+        let thread = echo_thread(&runtime).await;
+        let turn = runtime
+            .start_turn(thread.id, turn_request("count"))
+            .await
+            .unwrap();
+        let turn = settled(&runtime, &turn).await;
+        assert_eq!(provider.calls.load(Ordering::SeqCst), calls);
+        let (role, asked) = last_message(&provider.requests.lock().unwrap()[1]);
+        assert!(
+            role == "user" && asked.contains("while you were still thinking"),
+            "{asked}"
+        );
+        if calls == 2 {
+            assert_eq!(turn.status, TurnStatus::Completed);
+            assert_eq!(
+                stop_reasons(&runtime, thread.id).await,
+                [StopReason::OutputLimit, StopReason::EndTurn]
+            );
+        } else {
+            assert!(cut_off_for_good(&turn), "{turn:?}");
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }
 
 /// Whole calls of a reply that reached the limit run, the one it broke off in
@@ -3397,7 +3452,7 @@ async fn reliability_whole_calls_run_when_the_output_limit_cuts_the_last_one_off
 }
 
 /// A call cut off before any argument, or again and again, is made smaller
-/// twice at most; then the turn ends with every call answered.
+/// twice at most; then the turn fails with every call answered.
 #[tokio::test]
 async fn reliability_a_lone_call_cut_at_the_output_limit_is_made_again_twice_at_most() {
     let (directory, runtime, provider, _) = setup(
@@ -3422,7 +3477,8 @@ async fn reliability_a_lone_call_cut_at_the_output_limit_is_made_again_twice_at_
         .start_turn(thread.id, turn_request("write it"))
         .await
         .unwrap();
-    assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+    let turn = settled(&runtime, &turn).await;
+    assert!(cut_off_for_good(&turn), "{turn:?}");
     assert_eq!(provider.calls.load(Ordering::SeqCst), 3);
     assert!(!directory.join("a.txt").exists());
     let items = runtime.items(thread.id, None).await.unwrap();

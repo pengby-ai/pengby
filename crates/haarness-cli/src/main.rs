@@ -35,6 +35,7 @@ mod remote_cloud;
 mod remote_hold;
 mod rendezvous;
 mod router_connection;
+mod run_report;
 mod runner_cli;
 mod ssh;
 mod team_run;
@@ -51,7 +52,7 @@ use haarness_core::{
 use haarness_mcp::{NativeMcpRegistry, StartEnd};
 use haarness_protocol::{
     ClientSurface, ConfigError, CreateThreadRequest, GoalActionRequest, GoalState, GoalStatus,
-    ItemData, McpConfigureRequest, PTY_CAPABILITY, PermissionReply, PermissionReplyDecision,
+    Item, ItemData, McpConfigureRequest, PTY_CAPABILITY, PermissionReply, PermissionReplyDecision,
     QuestionReply, RequestId, SCHEMA_VERSION, SESSION_ARCHIVE_CAPABILITY, ServerInfo,
     SessionArchive, StartTurnRequest, Thread, ThreadId, TurnId, TurnStatus, UpdateThreadRequest,
     WORKSPACE_HISTORY_CAPABILITY, WorkflowId, WorkflowRun, WorkflowStartRequest,
@@ -7075,7 +7076,22 @@ async fn run_command(
 ) -> Result<()> {
     let yolo = approvals.yolo;
     let json_output = args.format == RunFormat::Json;
-    let mut chat = None;
+    // What the last JSON line tells of, known bit by bit.
+    let started = std::sync::Mutex::new(run_report::Started::default());
+    let connected = std::sync::OnceLock::new();
+    let note = |change: &dyn Fn(&mut run_report::Started)| {
+        change(
+            &mut started
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+    };
+    let last_line = async |end: run_report::End<'_>| {
+        let started = *started
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        run_report::last_line(connected.get(), started, end).await
+    };
     // Boxed: the run's future is too large for the stack.
     let result = Box::pin(async {
         let show_thinking = args.show_thinking();
@@ -7124,6 +7140,7 @@ async fn run_command(
             let discovery = ensure_workspace_server(paths, &workspace, trust).await?;
             command_client(&discovery, ClientSurface::Cli)?
         };
+        let _ = connected.set(client.clone());
         // Checked before a chat exists, so a refusal leaves no empty chat
         // behind.
         if let Some(mode) = approvals.mode {
@@ -7216,7 +7233,7 @@ async fn run_command(
                     (thread, true)
                 }
             };
-        chat = Some(thread.id);
+        note(&|started| started.chat = Some(thread.id));
         // `--auto` (or `--approvals`) puts the chat itself in that mode,
         // before anything runs in it: in Auto the server then answers its
         // eligible requests once, in Yolo every request, for this run, its
@@ -7246,7 +7263,12 @@ async fn run_command(
         // after it (a chat it continues may run others' commands).
         let run_turn = std::sync::OnceLock::new();
         let stop_from = waits_for_background.then_some(&run_turn);
-        stop_on_signal(&client, thread.id, goal, stop_from, async {
+        let stopped = async {
+            if json_output {
+                say_json(&Box::pin(last_line(run_report::End::Interrupted)).await);
+            }
+        };
+        stop_on_signal(&client, thread.id, goal, stop_from, stopped, async {
             // Auto and Yolo answer requests without a person; with nobody
             // to ask, a run refuses what still needs one and goes on.
             let answers = approvals
@@ -7286,10 +7308,11 @@ async fn run_command(
                         timeout_ms: None,
                     })
                     .await;
-                let started = discard_refused_chat(&client, &thread, created, started).await?;
+                let launched = discard_refused_chat(&client, &thread, created, started).await?;
+                note(&|started| started.at = Some(launched.time.created));
                 let run = loop {
                     watch.answer(&client, thread.id).await?;
-                    let run = client.workflow_run(started.id, None).await?;
+                    let run = client.workflow_run(launched.id, None).await?;
                     if run.status != haarness_protocol::WorkflowRunStatus::Running {
                         break run;
                     }
@@ -7380,6 +7403,10 @@ async fn run_command(
             }
             let turn = discard_refused_chat(&client, &thread, created, turn).await?;
             let _ = run_turn.set(turn.id);
+            note(&|started| {
+                started.turn = Some(turn.id);
+                started.at = Some(turn.created_at);
+            });
             let printed_through = if goal {
                 let result =
                     wait_for_goal_client(&client, thread.id, goal_idle_timeout(), &watch).await;
@@ -7395,10 +7422,20 @@ async fn run_command(
                 result?;
                 printed_through
             } else {
-                wait_for_turn_client(&client, turn.id, &watch).await?;
+                let result = wait_for_turn_client(&client, turn.id, &watch).await;
                 watch.finish();
-                print_run_output_client(&client, thread.id, turn.id, args.format, show_thinking)
-                    .await?
+                // What a failed turn did, and as much of its reply as there
+                // is, comes before why it failed.
+                let printed_through = print_run_output_client(
+                    &client,
+                    thread.id,
+                    turn.id,
+                    args.format,
+                    show_thinking,
+                )
+                .await;
+                result?;
+                printed_through?
             };
             let wait_background = args.wait_background || args.background_timeout_ms.is_some();
             settle_cli_subagents_client(
@@ -7427,13 +7464,23 @@ async fn run_command(
         .await
     })
     .await;
-    if json_output && let Err(error) = &result {
+    if json_output {
         // A script reads stdout: the failure, and the chat to look into,
-        // belong there as well as on stderr.
-        println!(
-            "{}",
-            json!({"type": "error", "threadID": chat, "message": format!("{error:#}")})
-        );
+        // belong there as well as on stderr. The last line says how the run
+        // ended and what it used, whether it failed or not.
+        let failure = result.as_ref().err().map(|error| format!("{error:#}"));
+        if let Some(message) = &failure {
+            let chat = started
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .chat;
+            say_json(&json!({"type": "error", "threadID": chat, "message": message}));
+        }
+        let end = match (&result, &failure) {
+            (Ok(refused), _) => run_report::End::Completed { refused: *refused },
+            (Err(_), failure) => run_report::End::Failed(failure.as_deref().unwrap_or_default()),
+        };
+        say_json(&last_line(end).await);
     }
     // The run went on past each refusal by design; its exit status still
     // tells a script that something was left undone.
@@ -7441,6 +7488,12 @@ async fn run_command(
         0 => Ok(()),
         refused => Err(RunRefused(refused).into()),
     }
+}
+
+/// One line of `--format json`. A reader that has gone away is no reason for
+/// the run to panic at its end.
+fn say_json(line: &serde_json::Value) {
+    let _ = writeln!(io::stdout(), "{line}");
 }
 
 /// `--file` paths as the server reads them. A folder is refused here rather
@@ -9145,6 +9198,7 @@ async fn stop_on_signal<T>(
     thread_id: ThreadId,
     goal: bool,
     waited_from: Option<&std::sync::OnceLock<TurnId>>,
+    stopped: impl Future<Output = ()>,
     work: impl Future<Output = Result<T>>,
 ) -> Result<T> {
     let status = tokio::select! {
@@ -9178,6 +9232,7 @@ async fn stop_on_signal<T>(
         },
         _ = run_stop_signal(false) => {}
     }
+    let _ = tokio::time::timeout(Duration::from_secs(5), stopped).await;
     haarness_account::renewals::settle(Duration::from_secs(5)).await;
     std::process::exit(status)
 }
@@ -9392,6 +9447,26 @@ fn print_reasoning(text: &str) {
     }
 }
 
+/// Prints what a run shows of `item`, if anything: a line of JSON, or the
+/// words of a reply (and of its reasoning, with `thinking`).
+fn print_run_item(item: &Item, format: RunFormat, thinking: bool) {
+    if format == RunFormat::Json {
+        if let Some(line) = run_report::line(item, thinking) {
+            say_json(&line);
+        }
+        return;
+    }
+    if let Some(line) = hook_line(&item.data) {
+        eprintln!("{line}");
+        return;
+    }
+    match &item.data {
+        ItemData::AssistantMessage { text, .. } => println!("{text}"),
+        ItemData::Reasoning { text, .. } if thinking => print_reasoning(text),
+        _ => {}
+    }
+}
+
 async fn print_run_output_client(
     client: &haarness_tui::api::ApiClient,
     thread_id: ThreadId,
@@ -9419,33 +9494,7 @@ async fn print_run_output_client(
         .into_iter()
         .filter(|item| item.turn_id == Some(turn_id))
     {
-        if format != RunFormat::Json
-            && let Some(line) = hook_line(&item.data)
-        {
-            eprintln!("{line}");
-            continue;
-        }
-        let (kind, text, note) = match item.data {
-            ItemData::AssistantMessage { text, note } => ("assistant", text, note),
-            ItemData::Reasoning { text, .. } if thinking => ("reasoning", text, false),
-            _ => continue,
-        };
-        if format == RunFormat::Json {
-            let mut line = json!({
-                "type": kind,
-                "threadID": thread_id,
-                "turnID": turn_id,
-                "text": text,
-            });
-            if note {
-                line["note"] = json!(true);
-            }
-            println!("{line}");
-        } else if kind == "reasoning" {
-            print_reasoning(&text);
-        } else {
-            println!("{text}");
-        }
+        print_run_item(&item, format, thinking);
     }
     Ok(printed_through)
 }
@@ -9560,53 +9609,15 @@ async fn settle_cli_subagents_client(
         .into_iter()
         .filter(|item| item.sequence > printed_through)
     {
-        if format != RunFormat::Json
-            && let Some(line) = hook_line(&item.data)
+        print_run_item(&item, format, thinking);
+        if let ItemData::TaskState {
+            child_thread_id,
+            state,
+            ..
+        } = item.data
+            && state == "failed"
         {
-            eprintln!("{line}");
-            continue;
-        }
-        let turn_id = item.turn_id;
-        match item.data {
-            ItemData::AssistantMessage { text, note } => {
-                if format == RunFormat::Json {
-                    let mut line = json!({
-                        "type":"assistant",
-                        "threadID":thread_id,
-                        "turnID":turn_id,
-                        "text":text,
-                    });
-                    if note {
-                        line["note"] = json!(true);
-                    }
-                    println!("{line}");
-                } else {
-                    println!("{text}");
-                }
-            }
-            ItemData::Reasoning { text, .. } if thinking => {
-                if format == RunFormat::Json {
-                    println!(
-                        "{}",
-                        json!({
-                            "type":"reasoning",
-                            "threadID":thread_id,
-                            "turnID":turn_id,
-                            "text":text,
-                        })
-                    );
-                } else {
-                    print_reasoning(&text);
-                }
-            }
-            ItemData::TaskState {
-                child_thread_id,
-                state,
-                ..
-            } if state == "failed" => {
-                failures.push(format!("subagent {child_thread_id} ended as {state}"));
-            }
-            _ => {}
+            failures.push(format!("subagent {child_thread_id} ended as {state}"));
         }
     }
     if !failures.is_empty() {

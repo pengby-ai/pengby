@@ -62,6 +62,10 @@ pub enum CoreError {
     /// a provider disconnected since the chat began. Said as it is.
     #[error("{0}")]
     ProviderUnavailable(String),
+    /// The model was cut off at the most it may write in one response, again
+    /// after it was asked to go on: its reply is not whole.
+    #[error("{0}")]
+    OutputLimit(String),
     #[error("storage error: {0}")]
     Storage(String),
     #[error("tool error: {0}")]
@@ -123,6 +127,7 @@ impl CoreError {
             Self::Storage(_) => "storage_error",
             Self::Tool(_) => "tool_error",
             Self::ProviderUnavailable(_) => "provider_unavailable",
+            Self::OutputLimit(_) => "output_limit",
             Self::Refused(_) => "refused",
             Self::Cancelled => "cancelled",
         }

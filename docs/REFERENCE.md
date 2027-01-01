@@ -245,8 +245,12 @@ terminal window a run is attended in (SIGHUP, status 129; the second
 hang-up a closing shell such as zsh sends does not cut that stop short, while
 a second Ctrl-C or SIGTERM still exits at once); a run without a terminal,
 such as one under `nohup`, leaves SIGHUP as it found it. A run's agent goes
-without the tools only a person can use: `question`, `followup_add`, `present`
-and `preview`. A permission prompt during
+without the tools only a person can use, `question`, `followup_add`, `present`
+and `preview`, and so do the agents and workflows it starts, theirs, and the
+turn a finished background agent brings. A reply still cut off at the model's
+output limit after the run asked for the rest fails the run with status 1,
+after what there is of it. `--format json` writes one record a line (see
+[JSON output of a run](#json-output-of-a-run)). A permission prompt during
 `pengby run` is asked at the terminal; without one (a script, CI), the run
 refuses it and stops, naming what was asked: allow it with a permission rule,
 or pass `--yolo`. `pengby run --auto` without a terminal instead refuses each
@@ -261,6 +265,41 @@ Pengby preserves recorded transcript work and marks orphaned effects
 interrupted; it never blindly replays shell, edit, or other side-effecting tools.
 Any active goal is restored as paused—not falsely pursuing—until new user input
 or an explicit resume safely restarts it.
+
+### JSON output of a run
+
+`pengby run --format json` writes one JSON object a line, in the order things
+happened. They come from the chat's own records, so they read the same whatever
+provider runs the model. Skip a `type` you do not know: later versions may add
+some.
+
+| `type` | What it says |
+| --- | --- |
+| `assistant` | `text` the model wrote; `"note": true` when it is a line before a tool call rather than an answer |
+| `reasoning` | `text` the model thought, with `--thinking` |
+| `tool_call` | A tool the model called: `callID`, `tool` and its `input` |
+| `tool_result` | What that call returned: the same `callID` and `tool`, `status` (`completed` or `error`) and `output` |
+| `refused` | A request that needed a person, with `--auto` and nobody to ask |
+| `error` | Why the run failed, in `message` |
+| `result` | Always the last line, also of a run that failed or was stopped |
+
+The first four carry `threadID` and `turnID`. The `result` line has:
+
+- `status`: `completed`, `failed` or `interrupted` (Ctrl-C, SIGTERM, or the turn
+  stopped from another app), and `message` when it failed;
+- `stop_reason`: `end_turn`, `output_limit` (the reply was still cut off at the
+  model's output limit after it was asked to go on), `error` or `interrupted`;
+- `session_id`, the chat, to go on with `--session`, and `turnID`;
+- `usage` of the run and every agent it started: `input_tokens` (all of the
+  input, what a prompt cache held included), `cache_read_tokens`,
+  `cache_write_tokens` and `output_tokens`, and how many model `requests` that
+  took;
+- `cost_usd`, or null when the price of any of those requests is not known or a
+  plan covers it;
+- `refused`, how many requests were refused, when any were.
+
+The exit status is 0 for a completed run, 3 for one that refused requests, 1 for
+one that failed, and 130, 143 or 129 for one stopped by a signal.
 
 For VS Code, Cursor and Windsurf there is an extension ([IDE.md](IDE.md)); other editors use ACP.
 `pengby acp` exposes the selected workspace as an ACP v1 agent over

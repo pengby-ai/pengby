@@ -50,6 +50,10 @@ impl ModelProvider for Children {
                 {
                     asked = true;
                 }
+                // Asked for the answer the output limit left no room for: it
+                // thinks up to the limit again.
+                ProviderMessage::Text { role, content }
+                    if role == "user" && content.contains("while you were still thinking") => {}
                 ProviderMessage::Text { role, content } if role == "user" => {
                     prompt = content.as_str();
                     answered = false;

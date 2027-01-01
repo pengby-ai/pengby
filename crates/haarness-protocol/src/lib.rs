@@ -686,6 +686,11 @@ pub enum ItemData {
         /// metered usage belongs in spending totals.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         billing_kind: Option<UsageBillingKind>,
+        /// Why the response ended. Absent when it did not (stopped, or its
+        /// connection broke), when an engine other than Pengby's ran it, and
+        /// on records made before it was kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stop_reason: Option<StopReason>,
     },
     Todo {
         items: Vec<TodoEntry>,
@@ -2251,6 +2256,7 @@ pub enum RefusalReason {
         EngineProtocol,
         EngineRef,
         UsageBillingKind,
+        StopReason,
         PolicyEnforcement,
         ThreadCapabilities,
         EngineAuthStatus,

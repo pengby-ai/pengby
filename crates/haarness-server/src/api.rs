@@ -4006,6 +4006,7 @@ fn failure_parts(error: &CoreError) -> (StatusCode, &'static str, bool) {
         CoreError::Provider(_) => (StatusCode::BAD_GATEWAY, "provider_error", true),
         CoreError::ProviderBlocked(_) => (StatusCode::BAD_GATEWAY, "provider_blocked", false),
         CoreError::ProviderIncomplete(_) => (StatusCode::BAD_GATEWAY, "provider_incomplete", true),
+        CoreError::OutputLimit(_) => (StatusCode::BAD_GATEWAY, "output_limit", false),
         CoreError::ProviderUnavailable(_) => (
             StatusCode::SERVICE_UNAVAILABLE,
             "provider_unavailable",
@@ -4243,6 +4244,7 @@ mod usage_tests {
                 stream_ms: None,
                 stream_tokens: None,
                 billing_kind,
+                stop_reason: None,
             },
             created_at: chrono::Utc::now(),
         }

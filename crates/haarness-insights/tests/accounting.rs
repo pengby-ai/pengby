@@ -76,6 +76,7 @@ async fn turn(
                 stream_ms: None,
                 stream_tokens: None,
                 billing_kind: None,
+                stop_reason: None,
             },
         )
         .await
@@ -371,6 +372,7 @@ async fn a_subagent_s_outcome_and_thread_count_within_the_chat_that_started_it()
                     stream_ms: None,
                     stream_tokens: None,
                     billing_kind: None,
+                    stop_reason: None,
                 },
             )
             .await
@@ -920,6 +922,7 @@ async fn a_subscription_turn_keeps_its_tokens_and_adds_nothing_to_the_known_cost
                     stream_ms: None,
                     stream_tokens: None,
                     billing_kind: billing,
+                    stop_reason: None,
                 },
             )
             .await

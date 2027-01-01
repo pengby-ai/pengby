@@ -66,6 +66,21 @@ impl EngineRef {
     }
 }
 
+/// Why a model's response ended, the same words whatever provider sent it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StopReason {
+    /// The model had said what it wanted to.
+    EndTurn,
+    /// It asked for tools and waits for what they return.
+    ToolCalls,
+    /// It reached the most it may write in one response and was cut off.
+    OutputLimit,
+    /// A newer server sent another reason.
+    #[serde(other)]
+    Other,
+}
+
 /// Who pays for a turn, so usage covered by a flat plan is never added to
 /// what API keys spent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]

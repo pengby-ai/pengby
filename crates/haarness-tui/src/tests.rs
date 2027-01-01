@@ -3240,6 +3240,7 @@ fn usage_totals_reach_the_composer_label() {
                 stream_ms: None,
                 stream_tokens: None,
                 billing_kind: None,
+                stop_reason: None,
             },
         ),
         message_item(
@@ -3257,6 +3258,7 @@ fn usage_totals_reach_the_composer_label() {
                 stream_ms: None,
                 stream_tokens: None,
                 billing_kind: None,
+                stop_reason: None,
             },
         ),
     ];
@@ -3310,6 +3312,7 @@ fn the_newest_timed_request_reaches_the_sidebar() {
         stream_ms: timing.map(|timing| timing.1),
         stream_tokens: timing.map(|timing| timing.2),
         billing_kind: None,
+        stop_reason: None,
     };
     let items = vec![
         message_item(1, &thread, usage(Some((900, 4_000, 100)))),

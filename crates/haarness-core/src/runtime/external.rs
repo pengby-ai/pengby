@@ -1540,6 +1540,7 @@ impl EngineRun {
                 stream_ms: None,
                 stream_tokens: None,
                 billing_kind: Some(usage.billing_kind),
+                stop_reason: None,
             })
             .await?;
         Ok(())

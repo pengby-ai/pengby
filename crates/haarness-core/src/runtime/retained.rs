@@ -542,6 +542,7 @@ mod tests {
                     stream_ms: None,
                     stream_tokens: None,
                     billing_kind: None,
+                    stop_reason: None,
                 },
             );
         }

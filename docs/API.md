@@ -957,7 +957,12 @@ output is estimated. A request with no report by then is estimated whole.
 Output speed is `stream_tokens /
 stream_ms`, not `output_tokens`, which also counts reasoning that never
 streamed. Desktop's Context panel and the TUI's `/usage` and sidebar show
-them; records from before requests were timed have none.
+them; records from before requests were timed have none. `stop_reason` says why
+the response ended, in the same words for every provider: `end_turn`,
+`tool_calls` (it waits for what its calls return) or `output_limit` (it was cut
+off at the most the model may write in one response). Read another value as one
+a newer server added. A response that was stopped or broke off has none, nor
+has one of another engine.
 
 MCP configuration accepts stdio, Streamable HTTP, and legacy SSE transports.
 Remote entries may set `oauth`, `oauthClientId`, and `oauthScopes`; bearer and
