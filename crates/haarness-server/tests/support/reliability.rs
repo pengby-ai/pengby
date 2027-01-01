@@ -3437,6 +3437,116 @@ async fn reliability_a_lone_call_cut_at_the_output_limit_is_made_again_twice_at_
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+/// A goal from its first request to its last: what it has used is told at the
+/// end of the chat as it passes its budget marks, and the request after it is
+/// met still repeats all that was sent, tools included.
+#[tokio::test]
+async fn reliability_a_goals_requests_only_grow_until_it_is_met() {
+    let used = |input_tokens| ProviderEvent::Usage {
+        input_tokens,
+        output_tokens: 10,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
+    };
+    let call = |id: &str, name: &str, arguments: Value| ProviderEvent::ToolCall {
+        call_id: id.into(),
+        name: name.into(),
+        arguments,
+        provider_metadata: Value::Null,
+    };
+    let option = serde_json::json!({"label": "Go", "description": "Goes on."});
+    let met = serde_json::json!({
+        "status": "complete",
+        "next_step_question": {
+            "title": "What next?",
+            "edit": option, "new": option, "clear": option, "dismiss": option,
+        },
+    });
+    let rounds = vec![
+        vec![
+            call("look", "get_goal", serde_json::json!({})),
+            used(590),
+            finish("tool_use"),
+        ],
+        vec![text("Halfway."), used(90), finish("stop")],
+        vec![
+            call("met", "update_goal", met),
+            used(90),
+            finish("tool_use"),
+        ],
+        vec![text("All done."), used(20), finish("stop")],
+    ];
+    let directory =
+        std::env::temp_dir().join(format!("haarness-reliability-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let provider = Arc::new(Script {
+        authenticated: true,
+        rounds: rounds
+            .into_iter()
+            .map(|round| round.into_iter().map(Ok).collect())
+            .collect(),
+        calls: AtomicUsize::new(0),
+        requests: Mutex::new(vec![]),
+    });
+    let store = Arc::new(SqliteStore::in_memory().unwrap());
+    let runtime = AgentRuntime::with_config(
+        store.clone(),
+        Arc::new(StaticProviderRegistry::new(vec![
+            provider.clone() as Arc<dyn ModelProvider>
+        ])),
+        Arc::new(NativeToolRegistry::new(directory.clone())),
+        EventBus::new(128),
+        directory.clone(),
+        String::new(),
+        RuntimeConfig::default(),
+    );
+    let thread = echo_thread(&runtime).await;
+    runtime
+        .goal_action(
+            thread.id,
+            haarness_protocol::GoalActionRequest::Set {
+                goal: "tidy up".into(),
+                token_budget: Some(1_000),
+            },
+        )
+        .await
+        .unwrap();
+    let mut state = runtime.goal_state(thread.id).await.unwrap().unwrap();
+    state.needs_criteria = false;
+    haarness_core::ThreadRepository::save_goal_state(store.as_ref(), thread.id, Some(state))
+        .await
+        .unwrap();
+
+    let turn = runtime
+        .start_turn(thread.id, turn_request("begin"))
+        .await
+        .unwrap();
+    assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+    let state = runtime.goal_state(thread.id).await.unwrap().unwrap();
+    assert_eq!(state.status, haarness_protocol::GoalStatus::Complete);
+
+    let requests = provider.requests.lock().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert_requests_only_grow(&requests);
+    let (_, marked) = last_message(&requests[1]);
+    assert!(
+        marked.contains("600 of 1000 tokens used, 400 left") && marked.contains("At least 50%"),
+        "{marked}"
+    );
+    let (_, next) = last_message(&requests[2]);
+    assert!(
+        next.contains("700 of 1000 tokens used") && next.contains("still open"),
+        "{next}"
+    );
+    // At 80% of the budget, but met: nothing more to plan around.
+    assert!(matches!(
+        requests[3].messages.last(),
+        Some(ProviderMessage::ToolResult { call_id, .. }) if call_id == "met"
+    ));
+    drop(requests);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
 /// The tools and the system prompt lead the cached prompt: the older name of
 /// the to-do tool is not offered beside the newer one, though it still runs,
 /// and a repository made in the middle of a chat changes nothing in it.

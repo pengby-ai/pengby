@@ -2363,6 +2363,30 @@ fn turn_request(text: &str) -> StartTurnRequest {
     }
 }
 
+/// Each request repeats the messages of the one before it and only adds to
+/// their end, with the same tools, so the provider reads what it was already
+/// sent from its cache.
+fn assert_requests_only_grow(requests: &[ProviderRequest]) {
+    let sent = |request: &ProviderRequest| {
+        request
+            .messages
+            .iter()
+            .map(|message| serde_json::to_string(message).unwrap())
+            .collect::<Vec<_>>()
+    };
+    for (index, pair) in requests.windows(2).enumerate() {
+        let (earlier, later) = (sent(&pair[0]), sent(&pair[1]));
+        assert!(later.len() > earlier.len(), "request {}", index + 1);
+        assert_eq!(later[..earlier.len()], earlier[..], "request {}", index + 1);
+        assert_eq!(
+            serde_json::to_string(&pair[1].tools).unwrap(),
+            serde_json::to_string(&pair[0].tools).unwrap(),
+            "request {}",
+            index + 1
+        );
+    }
+}
+
 fn assert_goal_doctrine_precedes_tool_pair(
     request: &ProviderRequest,
     objective: &str,
@@ -12777,6 +12801,16 @@ async fn goals_persist_and_precede_the_real_user_prompt() {
             21,
             "initial response plus twenty autonomous continuations"
         );
+        // The instructions stay with the message the goal began at; what
+        // changes is told at the end.
+        assert_requests_only_grow(&requests);
+        let last = requests[20].messages.last().unwrap();
+        assert!(
+            matches!(last, ProviderMessage::Text { role, content }
+                if role == "user" && content.contains("Goal progress: ")
+                    && !content.contains("<goal-harness>")),
+            "{last:?}"
+        );
     }
     let lifecycle = events
         .subscribe(None)
@@ -13062,9 +13096,12 @@ async fn queued_goal_steering_tool_followup_keeps_current_doctrine() {
             _ => None,
         })
         .expect("queued steering reaches the provider");
-    assert!(steered_user.contains("<goal-harness>"));
-    assert!(steered_user.contains("keep queued work aligned"));
     assert!(steered_user.contains("steer through the status tool"));
+    assert!(
+        !steered_user.contains("<goal-harness>"),
+        "the instructions stay where the goal began"
+    );
+    assert_requests_only_grow(&requests);
     assert_goal_doctrine_precedes_tool_pair(&requests[2], "keep queued work aligned", "get_goal");
     drop(requests);
 
@@ -13147,6 +13184,7 @@ async fn autonomous_goal_continuation_tool_followup_reinserts_doctrine_at_bounda
         "keep continuation work aligned",
         "get_goal",
     );
+    assert_requests_only_grow(&requests);
     drop(requests);
 
     let started = events
@@ -13267,8 +13305,18 @@ async fn answered_goal_question_does_not_start_an_unbounded_criteria_loop() {
             _ => None,
         })
         .expect("follow-up has user context");
-    assert!(latest_user.starts_with("<goal-harness>"));
-    assert!(latest_user.ends_with("the error is E42"));
+    assert_eq!(latest_user, "the error is E42");
+    let first_user = followup_request
+        .messages
+        .iter()
+        .find_map(|message| match message {
+            ProviderMessage::Text { role, content } if role == "user" => Some(content),
+            _ => None,
+        })
+        .unwrap();
+    assert!(first_user.starts_with("<goal-harness>"));
+    assert!(first_user.ends_with("start"));
+    assert_requests_only_grow(&requests);
     drop(requests);
     let followup_events = events
         .subscribe(None)

@@ -743,8 +743,21 @@ async fn queued_user_steering_does_not_consume_goal_continuation_budget() {
                 _ => None,
             })
             .expect("steered request has user context");
-        assert!(latest_user.contains("<goal-harness>"));
         assert!(latest_user.contains("steer with new evidence"));
+        // The goal's instructions stay with the message it began at.
+        let carrying: Vec<_> = steered
+            .messages
+            .iter()
+            .filter(|message| {
+                matches!(message, ProviderMessage::Text { content, .. }
+                    if content.contains("<goal-harness>"))
+            })
+            .collect();
+        assert_eq!(carrying.len(), 1);
+        assert_eq!(
+            serde_json::to_value(carrying[0]).unwrap(),
+            serde_json::to_value(&requests[0].messages[0]).unwrap()
+        );
     }
 
     provider.release.add_permits(1);

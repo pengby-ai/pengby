@@ -53,6 +53,8 @@ pub(crate) struct Origin {
     /// Written by the person (a steer they queued included), not made by
     /// Pengby for them.
     pub person: bool,
+    /// When its item was written.
+    pub at: chrono::DateTime<chrono::Utc>,
 }
 
 /// What a cut left out of one request, for its log line.
@@ -437,7 +439,11 @@ mod tests {
                 if person {
                     turn = Some(TurnId::new());
                 }
-                Origin { turn, person }
+                Origin {
+                    turn,
+                    person,
+                    ..Origin::default()
+                }
             })
             .collect()
     }
@@ -472,6 +478,7 @@ mod tests {
             self.origins.push(Origin {
                 turn: self.turn,
                 person,
+                ..Origin::default()
             });
             self
         }
@@ -827,7 +834,11 @@ mod tests {
                         attachments,
                     },
                 });
-                origins.push(Origin { turn, person });
+                origins.push(Origin {
+                    turn,
+                    person,
+                    ..Origin::default()
+                });
             }
             let (bytes, count, request) = limits[rng.below(5)];
             let limits = ImageLimits {

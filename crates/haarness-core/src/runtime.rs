@@ -3781,47 +3781,53 @@ fn prefix_goal_doctrine(message: &mut ProviderMessage, doctrine: &str) -> bool {
     }
 }
 
-/// Add the ephemeral goal envelope to one provider request. Ordinary logical
-/// turns merge it into their latest user message. Autonomous continuations
-/// remember the message boundary at which their synthetic user envelope was
-/// originally appended, then reinsert it at that boundary on every tool-result
-/// follow-up. This keeps the doctrine current without separating a tool call
-/// from its result or manufacturing adjacent user roles.
-fn inject_goal_doctrine(
-    messages: &mut Vec<ProviderMessage>,
-    doctrine: &str,
-    continuation_boundary: Option<usize>,
-) {
-    if let Some(boundary) = continuation_boundary {
-        let boundary = boundary.min(messages.len());
-        if boundary == messages.len()
-            && messages
-                .last_mut()
-                .is_some_and(|message| prefix_goal_doctrine(message, doctrine))
-        {
-            return;
+/// Where the instructions of a goal set at `set` go among `messages`: before
+/// the first reply to anything that came after it, or at the end while there
+/// is none. A reply under way when the goal was set answers what came before.
+/// Read from the chat alone, it is the same place in every request, so the
+/// messages before and after it stay as they were sent and the provider reads
+/// them from its cache.
+fn goal_anchor(
+    messages: &[ProviderMessage],
+    origins: &[crate::image_budget::Origin],
+    set: DateTime<Utc>,
+) -> usize {
+    // A goal keeps the millisecond it was set in, not the time within it.
+    let set = set.timestamp_millis();
+    // Whether what the next reply answers holds anything from after that.
+    let mut answers_goal = false;
+    for (index, (message, origin)) in messages.iter().zip(origins).enumerate() {
+        let replies = match message {
+            ProviderMessage::ToolCall { .. } => true,
+            ProviderMessage::Text { role, .. } | ProviderMessage::Media { role, .. } => {
+                role == "assistant"
+            }
+            ProviderMessage::ToolResult { .. } => false,
+        };
+        if !replies {
+            answers_goal |= origin.at.timestamp_millis() >= set;
+        } else if answers_goal {
+            return index;
         }
-        messages.insert(
-            boundary,
-            ProviderMessage::Text {
-                role: "user".into(),
-                content: doctrine.into(),
-            },
-        );
-        return;
     }
+    messages.len().min(origins.len())
+}
 
-    if messages
-        .iter_mut()
-        .rev()
-        .any(|message| prefix_goal_doctrine(message, doctrine))
-    {
+/// Add the goal's instructions to one provider request at `anchor` (see
+/// [`goal_anchor`]): before the words of the person's message there, which
+/// keeps the roles alternating, else as a message of their own.
+fn inject_goal_doctrine(messages: &mut Vec<ProviderMessage>, doctrine: &str, anchor: usize) {
+    let anchor = anchor.min(messages.len());
+    if anchor > 0 && prefix_goal_doctrine(&mut messages[anchor - 1], doctrine) {
         return;
     }
-    messages.push(ProviderMessage::Text {
-        role: "user".into(),
-        content: doctrine.into(),
-    });
+    messages.insert(
+        anchor,
+        ProviderMessage::Text {
+            role: "user".into(),
+            content: doctrine.into(),
+        },
+    );
 }
 
 #[derive(Clone)]
@@ -13701,8 +13707,8 @@ impl RunnerTask {
                 runtime.schedule_title(&self.thread, &self.turn, &runtime.components());
             }
             // Goal doctrine is a hidden user-context block. It is never
-            // elevated into the system prompt, and stopped goals are never
-            // re-served to the model.
+            // elevated into the system prompt, and a goal that stopped before
+            // this turn is never served to the model again.
             let active_goal = if self.depth == 0 {
                 self.repository
                     .goal_state(self.thread.id)
@@ -13720,7 +13726,10 @@ impl RunnerTask {
             }
             let mut start_goal_logical_turn = active_goal.is_some();
             let mut goal_logical_turn_is_continuation = false;
-            let mut goal_doctrine_insert_at = None;
+            // The goal this turn's requests carry the instructions of, and
+            // the tokens it had used when the model was last told.
+            let mut goal_shown: Option<String> = None;
+            let mut goal_tokens_told = active_goal.as_ref().map_or(0, |state| state.tokens_used);
             // A model can occasionally repeat one logical turn without making
             // progress. Pause only when the complete no-progress fingerprint
             // repeats: normalized assistant text plus exact tool arguments and
@@ -13991,21 +14000,32 @@ impl RunnerTask {
                         content: EXPLAIN_FAILURE.into(),
                     });
                 }
-                let goal_for_request = if self.depth == 0 {
-                    self.repository
-                        .goal_state(self.thread.id)
-                        .await?
-                        .filter(|state| state.status == GoalStatus::Active)
+                let goal_state = if self.depth == 0 {
+                    self.repository.goal_state(self.thread.id).await?
                 } else {
                     None
                 };
+                // A goal the model settled, or whose budget ran out, keeps its
+                // instructions and tools until this turn ends: the model knows
+                // from the chat how it stands, and without them the last
+                // requests would read the whole chat anew. One the person
+                // stopped is gone at once.
+                let goal_settled = goal_state.clone().filter(|state| {
+                    goal_shown.as_ref() == Some(&state.goal_id)
+                        && matches!(
+                            state.status,
+                            GoalStatus::Complete | GoalStatus::Blocked | GoalStatus::BudgetLimited
+                        )
+                });
+                let goal_for_request =
+                    goal_state.filter(|state| state.status == GoalStatus::Active);
                 if let Some(state) = &goal_for_request
                     && self.accounted_goal_id().as_deref() != Some(state.goal_id.as_str())
                 {
                     self.reset_goal_accounting(state);
                     start_goal_logical_turn = true;
                     goal_logical_turn_is_continuation = consumed_now.is_empty();
-                    goal_doctrine_insert_at = None;
+                    goal_tokens_told = state.tokens_used;
                 }
                 if start_goal_logical_turn {
                     if let Some(state) = &goal_for_request {
@@ -14019,19 +14039,20 @@ impl RunnerTask {
                             finished_at: None,
                         };
                         logical_turn.start(event)?;
-                        goal_doctrine_insert_at =
-                            goal_logical_turn_is_continuation.then_some(messages.len());
                     }
                     start_goal_logical_turn = false;
                 }
-                if let Some(state) = &goal_for_request
+                let goal_in_request = goal_for_request.as_ref().or(goal_settled.as_ref());
+                if let Some(state) = goal_in_request
                     && self.accounted_goal_id().as_deref() == Some(state.goal_id.as_str())
                 {
                     let doctrine = crate::goal::goal_continuation_prompt(
                         state,
                         &self.config.prompts.text(crate::PromptName::Goal),
                     );
-                    inject_goal_doctrine(&mut messages, &doctrine, goal_doctrine_insert_at);
+                    let anchor = goal_anchor(&source_messages, &origins, state.created_at);
+                    inject_goal_doctrine(&mut messages, &doctrine, anchor);
+                    goal_shown = Some(state.goal_id.clone());
                 }
                 for item_id in consumed_now {
                     self.publish_item(ItemData::QueueConsumed { item_id })
@@ -14115,7 +14136,7 @@ impl RunnerTask {
                     provider_id,
                     &model,
                     &provider_models,
-                    goal_for_request.is_some(),
+                    goal_in_request.is_some(),
                     true,
                 );
                 if eligible_tools.iter().any(|tool| tool.name == "preview") {
@@ -15181,12 +15202,21 @@ impl RunnerTask {
                         limit_continuations = 0;
                         start_goal_logical_turn = goal_continues;
                         goal_logical_turn_is_continuation = !queued;
-                        goal_doctrine_insert_at = None;
                         if goal_continues {
                             tool_rounds = 0;
                         }
                         goal_turn_assistant_text.clear();
                         goal_turn_tool_outcomes.clear();
+                        // What changes as the goal goes on is said at the end
+                        // of the chat, and its instructions stay as they are.
+                        if goal_continues
+                            && !queued
+                            && let Some(state) = self.repository.goal_state(self.thread.id).await?
+                        {
+                            goal_tokens_told = state.tokens_used;
+                            self.publish_goal_note(crate::goal::goal_next_step(&state))
+                                .await?;
+                        }
                         drop(accepting);
                         // Pengby schedules each autonomous continuation only
                         // after the previous durable turn becomes idle. This
@@ -15398,6 +15428,17 @@ impl RunnerTask {
                     // A command it started (in a batch or a code block too)
                     // may now tell its end.
                     self.release_command_delivery(&call_id);
+                }
+                // A goal well into its token budget says so once the calls
+                // are answered, where the chat ends.
+                if let Some(shown) = &goal_shown
+                    && !self.cancel.is_cancelled()
+                    && let Some(state) = self.repository.goal_state(self.thread.id).await?
+                    && state.goal_id == *shown
+                    && let Some(note) = crate::goal::goal_budget_note(&state, goal_tokens_told)
+                {
+                    goal_tokens_told = state.tokens_used;
+                    self.publish_goal_note(note).await?;
                 }
                 let handover = match &*self.plan_outcome.lock() {
                     present::Outcome::HandOver(handover) => Some(handover.clone()),
@@ -16120,6 +16161,21 @@ impl RunnerTask {
             None,
             payload,
         );
+        Ok(())
+    }
+
+    /// Tells the model, in a hidden message at the end of the chat, how far
+    /// its goal has come.
+    async fn publish_goal_note(&self, text: String) -> CoreResult<()> {
+        self.publish_item(ItemData::UserMessage {
+            text,
+            attachments: Vec::new(),
+            queued: false,
+            synthetic: true,
+            command_line: None,
+            hook: None,
+        })
+        .await?;
         Ok(())
     }
 
@@ -20198,6 +20254,7 @@ fn provider_messages_in(
                     ..
                 }
             ),
+            at: item.created_at,
         };
         let message = match item.data.clone() {
             // A blank message saved before turns refused one; Claude would
@@ -26381,6 +26438,75 @@ mod tests {
         );
         let items = [said("First."), asked("another prompt"), said("Second.")];
         assert_eq!(super::last_reply(&items, turn).as_deref(), Some("Second."));
+    }
+
+    /// A goal's instructions stand before the first reply that came after it
+    /// was set, never inside a reply's calls and their results.
+    #[test]
+    fn a_goals_instructions_keep_their_place() {
+        let at = |ms: i64| chrono::DateTime::<Utc>::from_timestamp_millis(ms).unwrap();
+        let says = |role: &str, text: &str| ProviderMessage::Text {
+            role: role.into(),
+            content: text.into(),
+        };
+        let call = |id: &str| ProviderMessage::ToolCall {
+            call_id: id.into(),
+            name: "read".into(),
+            arguments: json!({}),
+            provider_metadata: serde_json::Value::Null,
+        };
+        let result = |id: &str| ProviderMessage::ToolResult {
+            call_id: id.into(),
+            name: "read".into(),
+            output: "text".into(),
+            is_error: false,
+            attachments: Vec::new(),
+        };
+        let chat = [
+            (says("user", "hello"), 10),
+            (says("assistant", "hi"), 20),
+            (says("user", "go"), 30),
+            (says("assistant", "looking"), 40),
+            (call("a"), 41),
+            (call("b"), 42),
+            (result("a"), 50),
+            (result("b"), 51),
+            (says("assistant", "done"), 60),
+        ];
+        let messages: Vec<_> = chat.iter().map(|(message, _)| message.clone()).collect();
+        let origins: Vec<_> = chat
+            .iter()
+            .map(|(_, ms)| crate::image_budget::Origin {
+                at: at(*ms),
+                ..Default::default()
+            })
+            .collect();
+        let anchor =
+            |set, count: usize| super::goal_anchor(&messages[..count], &origins[..count], at(set));
+        // Set before "go": the same place however long the chat has grown.
+        for count in 3..=chat.len() {
+            assert_eq!(anchor(25, count), 3, "{count}");
+        }
+        // Set while the calls were being written or ran: after their results,
+        // also when only the last of them came after it.
+        for (set, count) in [(35, 8), (41, 8), (42, 9), (45, 8), (51, 9)] {
+            assert_eq!(anchor(set, count), 8, "{set}");
+        }
+        // Set while a reply was being written: after that reply.
+        assert_eq!(anchor(55, 9), 9);
+
+        let mut sent = messages.clone();
+        super::inject_goal_doctrine(&mut sent, "<goal>", 3);
+        assert_eq!(sent.len(), messages.len());
+        assert!(
+            matches!(&sent[2], ProviderMessage::Text { content, .. } if content == "<goal>\n\ngo")
+        );
+        let mut sent = messages.clone();
+        super::inject_goal_doctrine(&mut sent, "<goal>", 8);
+        assert_eq!(sent.len(), messages.len() + 1);
+        assert!(
+            matches!(&sent[8], ProviderMessage::Text { role, content } if role == "user" && content == "<goal>")
+        );
     }
 
     /// Steering the model only wrote a note after (stopped before the call

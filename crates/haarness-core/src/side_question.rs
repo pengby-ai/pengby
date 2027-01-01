@@ -161,6 +161,7 @@ pub(crate) fn append(
         origins.push(crate::image_budget::Origin {
             turn: Some(TurnId::new()),
             person: true,
+            ..Default::default()
         });
     };
     let alone = request.history.is_empty();
