@@ -929,6 +929,8 @@ threshold = 0.85            # optional early trigger, 0 < threshold <= 1
 tail_turns = 2              # recent user turns kept verbatim after the summary when they fit; the latest request always is
 preserve_recent_tokens = 24000 # upper bound; also capped to half the model-safe input, less instructions and tools
 # reserve_output = 32000    # optional extra reserve; model output metadata is always honored
+clear_tool_outputs = true   # old tool outputs leave the requests once they pass 20,000 tokens; the chat keeps them,
+                            # and so do your last two turns, the newest 40,000 tokens of output and reads of files the chat changed
 
 # Built-in language servers are enabled by default and start lazily only for
 # matching files. Missing executables fail open and appear as missing in /status.

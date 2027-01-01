@@ -2161,6 +2161,46 @@ impl ThreadRepository for SqliteStore {
         Ok(())
     }
 
+    async fn clear_tool_outputs(
+        &self,
+        id: ThreadId,
+        items: &[ItemId],
+        at: DateTime<Utc>,
+    ) -> CoreResult<bool> {
+        let mut connection = self.connection.lock();
+        let tx = connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        for item in items {
+            let stored: String = tx
+                .query_row(
+                    "SELECT data_json FROM items WHERE thread_id=?1 AND id=?2",
+                    params![id.to_string(), item.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            let mut data: ItemData = serde_json::from_str(&stored).map_err(storage)?;
+            let ItemData::ToolResult { metadata, .. } = &mut data else {
+                return Err(CoreError::Invalid(format!("{item} is no tool result")));
+            };
+            if !metadata.is_object() {
+                *metadata = serde_json::json!({});
+            }
+            metadata[haarness_protocol::tokens::CLEARED] = at.timestamp_millis().into();
+            tx.execute(
+                "UPDATE items SET data_json=?3 WHERE thread_id=?1 AND id=?2",
+                params![
+                    id.to_string(),
+                    item.to_string(),
+                    serde_json::to_string(&data).map_err(storage)?
+                ],
+            )
+            .map_err(storage)?;
+        }
+        tx.commit().map_err(storage)?;
+        Ok(true)
+    }
+
     async fn get_external_session(
         &self,
         id: ThreadId,
@@ -4664,6 +4704,59 @@ mod tests {
             is_error: false,
             metadata: serde_json::Value::Null,
         }
+    }
+
+    /// A cleared output is marked and kept; an item that is no result refuses
+    /// the whole pass.
+    #[tokio::test]
+    async fn clearing_tool_outputs_marks_them_all_or_none() {
+        let store = SqliteStore::in_memory().unwrap();
+        let thread = store
+            .create_thread(CreateThreadRequest {
+                title: Some("Clears".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let mut ids = Vec::new();
+        for data in [
+            bash_call("one"),
+            bash_result("one"),
+            bash_call("two"),
+            bash_result("two"),
+        ] {
+            ids.push(store.append_item(thread.id, None, data).await.unwrap().id);
+        }
+        let before = store.list_items(thread.id, None).await.unwrap();
+        let at = Utc::now();
+        assert!(
+            store
+                .clear_tool_outputs(thread.id, &[ids[1], ids[2]], at)
+                .await
+                .is_err()
+        );
+        let marked = |items: &[Item]| {
+            items
+                .iter()
+                .map(|item| haarness_protocol::tokens::cleared_at(&item.data))
+                .collect::<Vec<_>>()
+        };
+        let items = store.list_items(thread.id, None).await.unwrap();
+        assert_eq!(marked(&items), [None; 4]);
+        assert!(
+            store
+                .clear_tool_outputs(thread.id, &[ids[1]], at)
+                .await
+                .unwrap()
+        );
+        let items = store.list_items(thread.id, None).await.unwrap();
+        let at = Some(at.timestamp_millis());
+        assert_eq!(marked(&items), [None, at, None, None]);
+        let output = |item: &Item| match &item.data {
+            ItemData::ToolResult { output, .. } => output.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(output(&items[1]), output(&before[1]));
     }
 
     fn calls_and_results(items: &[Item]) -> Vec<String> {

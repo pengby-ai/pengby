@@ -224,6 +224,12 @@ pub fn attached<'a>(
     let mut told = Vec::new();
     for item in items {
         let metadata = match &item.data {
+            // A cleared output took the files with it.
+            haarness_protocol::ItemData::ToolResult { .. }
+                if haarness_protocol::tokens::cleared_at(&item.data).is_some() =>
+            {
+                continue;
+            }
             haarness_protocol::ItemData::ToolResult { metadata, .. } => metadata,
             haarness_protocol::ItemData::UserMessage {
                 text,

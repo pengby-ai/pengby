@@ -14054,6 +14054,7 @@ struct CompactionSection {
     reserve_output: Option<u64>,
     tail_turns: usize,
     preserve_recent_tokens: u64,
+    clear_tool_outputs: bool,
 }
 impl Default for CompactionSection {
     fn default() -> Self {
@@ -14064,6 +14065,7 @@ impl Default for CompactionSection {
             reserve_output: defaults.reserve_output,
             tail_turns: defaults.tail_turns,
             preserve_recent_tokens: defaults.preserve_recent_tokens,
+            clear_tool_outputs: defaults.clear_tool_outputs,
         }
     }
 }
@@ -14511,6 +14513,7 @@ fn runtime_config(
             reserve_output: compaction.reserve_output,
             tail_turns: compaction.tail_turns,
             preserve_recent_tokens: compaction.preserve_recent_tokens,
+            clear_tool_outputs: compaction.clear_tool_outputs,
         },
         auto_approve,
         commands: Vec::new(),
@@ -23602,7 +23605,7 @@ request_timeout = 0
             );
         }
         let config: super::FileConfig = toml::from_str(
-            "[compaction]\nenabled = false\nthreshold = 0.9\nreserve_output = 4096\ntail_turns = 3\npreserve_recent_tokens = 12000\n",
+            "[compaction]\nenabled = false\nthreshold = 0.9\nreserve_output = 4096\ntail_turns = 3\npreserve_recent_tokens = 12000\nclear_tool_outputs = false\n",
         )
         .unwrap();
         let runtime = super::runtime_config(&config, Vec::new(), Vec::new(), false).unwrap();
@@ -23611,6 +23614,8 @@ request_timeout = 0
         assert_eq!(runtime.compaction.reserve_output, Some(4096));
         assert_eq!(runtime.compaction.tail_turns, 3);
         assert_eq!(runtime.compaction.preserve_recent_tokens, 12_000);
+        assert!(!runtime.compaction.clear_tool_outputs);
+        assert!(haarness_core::CompactionSettings::default().clear_tool_outputs);
     }
 
     #[test]

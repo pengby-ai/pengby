@@ -483,6 +483,18 @@ pub trait ThreadRepository: Send + Sync {
     async fn discard_item(&self, _id: ThreadId, _item: ItemId) -> CoreResult<()> {
         Err(CoreError::Storage("hiding an item is unavailable".into()))
     }
+    /// Mark the tool results `items` of chat `id` as cleared at `at` from what
+    /// the model is sent (see [`haarness_protocol::tokens::CLEARED`]), all or
+    /// none; their outputs stay stored. False from a store that cannot change
+    /// a stored item, which then keeps sending them.
+    async fn clear_tool_outputs(
+        &self,
+        _id: ThreadId,
+        _items: &[ItemId],
+        _at: DateTime<Utc>,
+    ) -> CoreResult<bool> {
+        Ok(false)
+    }
     /// The session chat `id` has in its external engine; none when it runs on
     /// Pengby's own agent or has not started one yet.
     async fn get_external_session(

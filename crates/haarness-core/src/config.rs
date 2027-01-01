@@ -324,6 +324,9 @@ pub struct CompactionSettings {
     /// Upper bound for the retained verbatim tail. The runtime further caps
     /// this at half of the selected model's safe input budget.
     pub preserve_recent_tokens: u64,
+    /// Whether old tool outputs leave the requests once there are many (see
+    /// `runtime/pruning.rs`). Nothing leaves them while `enabled` is false.
+    pub clear_tool_outputs: bool,
 }
 
 impl Default for CompactionSettings {
@@ -334,6 +337,7 @@ impl Default for CompactionSettings {
             reserve_output: None,
             tail_turns: 2,
             preserve_recent_tokens: 24_000,
+            clear_tool_outputs: true,
         }
     }
 }

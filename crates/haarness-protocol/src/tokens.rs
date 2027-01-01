@@ -256,8 +256,15 @@ impl Tokenizer {
 
 impl Tokenizer {
     /// [`Tokenizer::item`] for `item` as the model is shown it, a tool result
-    /// the newest compaction `cut` counted cut.
+    /// the newest compaction `cut` counted cut, and one cleared as its note.
     pub fn shown(self, item: &Item, cut: Option<OutputCut>) -> u64 {
+        if let ItemData::ToolResult { name, output, .. } = &item.data
+            && cleared_at(&item.data).is_some()
+        {
+            return MESSAGE_OVERHEAD
+                + self.text(name)
+                + self.text(&cleared_note(item.sequence, name, output));
+        }
         let whole = self.item(&item.data);
         match (&item.data, cut) {
             (ItemData::ToolResult { output, .. }, Some(cut)) if item.sequence < cut.before => {
@@ -469,6 +476,27 @@ fn compacted_view(items: &[Item]) -> Vec<&Item> {
 /// one: less says too little to be worth its call.
 pub const MIN_KEPT_OUTPUT_CHARS: u64 = 2_000;
 
+/// The key of a tool result's metadata that says when its output was cleared
+/// from what the model is sent, in milliseconds. The stored output stays.
+pub const CLEARED: &str = "cleared";
+
+/// When the output of a tool result was cleared, in milliseconds.
+pub fn cleared_at(data: &ItemData) -> Option<i64> {
+    match data {
+        ItemData::ToolResult { metadata, .. } => metadata.get(CLEARED)?.as_i64(),
+        _ => None,
+    }
+}
+
+/// What the model is sent in place of the cleared `output` of `tool`, which
+/// the chat keeps at `sequence`.
+pub fn cleared_note(sequence: u64, tool: &str, output: &str) -> String {
+    format!(
+        "[Tool output cleared ({tool}, {} characters) — use history_read to inspect sequence {sequence}]",
+        grouped(output.chars().count() as u64)
+    )
+}
+
 /// How the newest compaction shows the tool results it kept from before
 /// it: each at most `chars` characters, its start and its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -493,8 +521,9 @@ impl OutputCut {
         })?
     }
 
-    /// The output of `item`, a tool result, as the model is shown it: cut
-    /// when the compaction kept it from before itself and it is longer.
+    /// The output of `item`, a tool result, as the model is shown it: the
+    /// note of one that was cleared, and cut when the compaction kept it from
+    /// before itself and it is longer.
     pub fn output(cut: Option<Self>, item: &Item) -> std::borrow::Cow<'_, str> {
         let ItemData::ToolResult {
             name,
@@ -505,6 +534,9 @@ impl OutputCut {
         else {
             return std::borrow::Cow::Borrowed("");
         };
+        if cleared_at(&item.data).is_some() {
+            return std::borrow::Cow::Owned(cleared_note(item.sequence, name, output));
+        }
         cut.filter(|cut| item.sequence < cut.before)
             .and_then(|cut| cut_tool_output(output, name, metadata, cut.chars))
             .map_or(
@@ -620,7 +652,7 @@ pub struct ContextEstimate {
     pub tokens: u64,
     /// Exact part: the last provider report since the newest compaction, its
     /// input plus its output (an upper bound when the reasoning in that
-    /// output is not sent back).
+    /// output is not sent back), less the tool outputs cleared since.
     pub reported: u64,
     /// Estimated part: everything appended since that report, or the whole
     /// retained history and the last known system prompt and tools when no
@@ -647,6 +679,18 @@ pub fn context(items: &[Item], tokenizer: Tokenizer) -> ContextEstimate {
     let anchor = visible.iter().rposition(|item| {
         reported_usage(&item.data) && compacted_at.is_none_or(|sequence| item.sequence > sequence)
     });
+    // Tool outputs cleared since that report are still in it.
+    let cleared = anchor.map_or(0, |index| {
+        let reported_at = visible[index].created_at.timestamp_millis();
+        visible[..index]
+            .iter()
+            .filter(|item| cleared_at(&item.data).is_some_and(|at| at >= reported_at))
+            .map(|item| {
+                let whole = tokenizer.item(&item.data);
+                whole.saturating_sub(tokenizer.shown(item, None))
+            })
+            .sum::<u64>()
+    });
     let (reported, appended, overhead) = match anchor {
         Some(index) => {
             let ItemData::Usage {
@@ -657,7 +701,11 @@ pub fn context(items: &[Item], tokenizer: Tokenizer) -> ContextEstimate {
             else {
                 unreachable!("anchor is a usage item")
             };
-            (input_tokens + output_tokens, &visible[index + 1..], 0)
+            (
+                (input_tokens + output_tokens).saturating_sub(cleared),
+                &visible[index + 1..],
+                0,
+            )
         }
         None => (0, visible.as_slice(), request_overhead(items).unwrap_or(0)),
     };
@@ -998,6 +1046,68 @@ mod tests {
         };
         assert!(Tokenizer::Claude.item(&reply(false)) > 0);
         assert_eq!(Tokenizer::Claude.item(&reply(true)), 0);
+    }
+
+    /// A cleared output counts as the line sent in its place, also before a
+    /// request without it was reported.
+    #[test]
+    fn a_cleared_tool_output_leaves_the_context() {
+        let result = |sequence, metadata| {
+            item(
+                sequence,
+                ItemData::ToolResult {
+                    call_id: "call".into(),
+                    name: "bash".into(),
+                    output: "one line of output\n".repeat(1_000),
+                    is_error: false,
+                    metadata,
+                },
+            )
+        };
+        let reported = |sequence| {
+            item(
+                sequence,
+                ItemData::Usage {
+                    input_tokens: 50_000,
+                    output_tokens: 100,
+                    cache_read_tokens: 0,
+                    cache_write_tokens: 0,
+                    cost_usd: None,
+                    estimated: false,
+                    prompt: None,
+                    first_token_ms: None,
+                    stream_ms: None,
+                    stream_tokens: None,
+                    billing_kind: None,
+                },
+            )
+        };
+        let whole = result(1, json!({"exit": 0}));
+        let cleared_at_ms = Utc::now().timestamp_millis();
+        let cleared = result(1, json!({"exit": 0, CLEARED: cleared_at_ms}));
+        let size = Tokenizer::Claude.shown(&whole, None);
+        let left = Tokenizer::Claude.shown(&cleared, None);
+        assert!(size > 3_000 && left < 50, "{size} {left}");
+        let cut = Some(OutputCut {
+            before: 9,
+            chars: 2_000,
+        });
+        assert_eq!(Tokenizer::Claude.shown(&cleared, cut), left);
+        assert_eq!(
+            OutputCut::output(cut, &cleared),
+            "[Tool output cleared (bash, 19,000 characters) — use history_read to inspect sequence 1]"
+        );
+
+        // Cleared after the report: the report still holds it.
+        let mut before = reported(2);
+        before.created_at = Utc::now() - chrono::Duration::seconds(5);
+        let context = |items: &[Item]| context(items, Tokenizer::Claude).tokens;
+        assert_eq!(context(&[whole, before.clone()]), 50_100);
+        assert_eq!(context(&[cleared.clone(), before]), 50_100 - (size - left));
+        // A report made since counted the request without it.
+        let mut since = reported(2);
+        since.created_at = Utc::now() + chrono::Duration::seconds(5);
+        assert_eq!(context(&[cleared, since]), 50_100);
     }
 
     #[test]

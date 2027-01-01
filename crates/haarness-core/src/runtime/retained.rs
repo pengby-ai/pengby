@@ -244,7 +244,9 @@ impl Sizes<'_> {
         self.visible[start..]
             .iter()
             .filter_map(|item| match &item.data {
-                ItemData::ToolResult { output, .. } => Some(output.chars().count() as u64),
+                ItemData::ToolResult { output, .. } if tokens::cleared_at(&item.data).is_none() => {
+                    Some(output.chars().count() as u64)
+                }
                 _ => None,
             })
             .max()
@@ -266,7 +268,7 @@ pub(super) fn plan(
     let sizes = Sizes {
         whole: visible
             .iter()
-            .map(|item| tokenizer.item(&item.data))
+            .map(|item| tokenizer.shown(item, None))
             .collect(),
         visible: &visible,
         tokenizer,

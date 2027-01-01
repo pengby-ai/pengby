@@ -13761,6 +13761,9 @@ impl RunnerTask {
                 if self.tell_file_instructions(&items, &mut instructed).await? {
                     items = self.repository.list_items(self.thread.id, None).await?;
                 }
+                if self.clear_old_outputs(&items, &provider, &model).await? {
+                    items = self.repository.list_items(self.thread.id, None).await?;
+                }
                 // A queued steer is still owed to the main model verbatim.
                 // Summarizing this snapshot would then truncate its durable
                 // item before provider_messages can deliver it, while the
@@ -15515,6 +15518,39 @@ impl RunnerTask {
         })
         .await?;
         Ok(usage)
+    }
+
+    /// Clears old tool outputs from what the model is sent, when a pass is due
+    /// (see [`pruning`]). True when it did.
+    async fn clear_old_outputs(
+        &self,
+        items: &[Item],
+        provider: &Arc<dyn ModelProvider>,
+        model: &str,
+    ) -> CoreResult<bool> {
+        let settings = &self.config.compaction;
+        if !settings.enabled || !settings.clear_tool_outputs {
+            return Ok(false);
+        }
+        let now = Utc::now();
+        let Some(pass) = pruning::due(
+            items,
+            &provider_visible_items(items),
+            &self.workspace,
+            Tokenizer::for_model(model),
+            provider.prompt_cache_ttl().duration(),
+            now,
+        ) else {
+            return Ok(false);
+        };
+        let cleared = self
+            .repository
+            .clear_tool_outputs(self.thread.id, &pass.items, now)
+            .await?;
+        if cleared {
+            info!(thread = %self.thread.id, turn = %self.turn.id, outputs = pass.items.len(), tokens = pass.tokens, "old tool outputs cleared from what the model is sent");
+        }
+        Ok(cleared)
     }
 
     /// Tells the model the instructions of the folders whose files the
@@ -20402,15 +20438,18 @@ fn provider_messages_in(
                 metadata,
                 ..
             } if !stray.contains(&index) => valid_calls.get(&call_id).cloned().map(|name| {
-                // A result a compaction kept shows as much as it kept.
+                // A result a compaction kept shows as much as it kept, and a
+                // cleared one only that there was one.
                 let output = tokens::OutputCut::output(cut, item).into_owned();
+                let attachments = if tokens::cleared_at(&item.data).is_some() {
+                    Vec::new()
+                } else {
+                    tool_output_attachments(&metadata)
+                };
                 // A tool's image is a file it saw; one deleted since is named
                 // instead of failing every later request.
-                let (output, attachments) = crate::attachments::for_model(
-                    output,
-                    tool_output_attachments(&metadata),
-                    &omitted,
-                );
+                let (output, attachments) =
+                    crate::attachments::for_model(output, attachments, &omitted);
                 let (output, attachments) = without_omitted(output, attachments, &omitted);
                 ProviderMessage::ToolResult {
                     call_id,
@@ -23610,6 +23649,7 @@ mod failure_kinds;
 mod follow_ups;
 mod left_out_note;
 mod present;
+mod pruning;
 mod retained;
 mod selected_model;
 mod teams;

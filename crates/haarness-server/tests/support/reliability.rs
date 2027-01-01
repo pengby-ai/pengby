@@ -25,6 +25,11 @@ impl ModelProvider for Script {
         let mut claude = info.models[0].clone();
         claude.id = "claude-sonnet-5-5".into();
         info.models.push(claude);
+        // One with room for a long chat.
+        let mut wide = info.models[0].clone();
+        wide.id = "echo-wide".into();
+        wide.context_window = Some(1_000_000);
+        info.models.push(wide);
         info.authenticated = self.authenticated;
         info
     }
@@ -3544,6 +3549,76 @@ async fn reliability_a_goals_requests_only_grow_until_it_is_met() {
         Some(ProviderMessage::ToolResult { call_id, .. }) if call_id == "met"
     ));
     drop(requests);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// Old tool outputs leave the requests once there are enough of them: the
+/// oldest go, later requests keep what the pass left, and the chat keeps
+/// every output.
+#[tokio::test]
+async fn reliability_old_tool_outputs_are_cleared_once_and_stay_in_the_chat() {
+    const READS: usize = 6;
+    let read = |index: usize| ProviderEvent::ToolCall {
+        call_id: format!("read-{index}"),
+        name: "read".into(),
+        arguments: serde_json::json!({"path": format!("{index}.txt")}),
+        provider_metadata: Value::Null,
+    };
+    let mut first: Vec<_> = (0..READS).map(read).collect();
+    first.push(finish("tool_use"));
+    let answer = || vec![text("Done."), finish("stop")];
+    let (directory, runtime, provider, _) = setup(
+        vec![first, answer(), answer(), answer(), answer()],
+        RuntimeConfig::default(),
+    );
+    for index in 0..READS {
+        let line = format!("{index} 0123456789 abcdefghij {index}\n");
+        std::fs::write(
+            directory.join(format!("{index}.txt")),
+            line.repeat(36_000 / line.len()),
+        )
+        .unwrap();
+    }
+    let thread = runtime
+        .create_thread(CreateThreadRequest {
+            title: Some("Fixture".into()),
+            provider: Some("echo".into()),
+            model: Some("echo-wide".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    for prompt in ["read them", "and now?", "and then?", "anything else?"] {
+        let turn = runtime
+            .start_turn(thread.id, turn_request(prompt))
+            .await
+            .unwrap();
+        assert_eq!(settled(&runtime, &turn).await.status, TurnStatus::Completed);
+    }
+
+    let items = runtime.items(thread.id, None).await.unwrap();
+
+    let requests = provider.requests.lock().unwrap();
+    assert_eq!(requests.len(), 5);
+    let cleared = |request: &ProviderRequest| {
+        results(request)
+            .iter()
+            .map(|(_, output, _)| output.starts_with("[Tool output cleared (read, "))
+            .collect::<Vec<_>>()
+    };
+    // The turn itself and the one after it keep them all.
+    assert_requests_only_grow(&requests[..3]);
+    assert_eq!(cleared(&requests[2]), [false; READS]);
+    let after = cleared(&requests[3]);
+    assert!(after[0] && !after[READS - 1], "{after:?}");
+    assert!(after.is_sorted_by(|a, b| a >= b), "oldest first: {after:?}");
+    assert_requests_only_grow(&requests[3..]);
+    drop(requests);
+    for item in &items {
+        if let ItemData::ToolResult { output, .. } = &item.data {
+            assert!(output.contains("0123456789"), "{output}");
+        }
+    }
     std::fs::remove_dir_all(directory).unwrap();
 }
 
