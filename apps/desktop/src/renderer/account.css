@@ -104,23 +104,63 @@
   border: 1px solid var(--hairline);
 }
 .account-upsell {
-  display: flex;
-  align-items: center;
-  gap: var(--s4);
-  padding: var(--s3) var(--s4);
+  padding: var(--s4);
   margin-block-end: var(--s4);
   border: 1px solid var(--accent-edge);
   border-radius: var(--r-lg);
   background: var(--accent-soft);
 }
-.account-upsell p {
-  flex: 1;
+.account-upsell > p:first-child {
   margin: 0;
   font-size: var(--ui);
   line-height: var(--lh-ui);
 }
-.account-upsell button {
+.account-upsell-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-block-start: var(--s3);
+}
+/* What paying agrees to, in small print beside the buttons that lead there. */
+.checkout-consent {
+  margin: var(--s3) 0 0;
+  font-size: var(--ui-xs);
+  line-height: 1.5;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+button.checkout-terms {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+button.checkout-terms:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+/* The rest happens in the browser. */
+.checkout-note {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: var(--s4) 0 0;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-md);
+  background: var(--hover);
+  font-size: var(--ui);
+  line-height: var(--lh-ui);
+}
+.checkout-note > .icon {
   flex: none;
+  color: var(--accent);
+}
+.checkout-note > .icon-button {
+  margin-inline-start: auto;
 }
 .account-balances {
   display: grid;
@@ -437,6 +477,9 @@ button.account-signout:hover:not(:disabled) {
 .account-signin .account-hint {
   text-align: center;
 }
+.account-signin-plans {
+  margin-block-start: var(--s4);
+}
 .account-waiting {
   display: flex;
   flex-direction: column;
@@ -552,9 +595,5 @@ button.account-connect:hover:not(:disabled) {
   .account-balances > div + div {
     border-inline-start: 0;
     border-block-start: 1px solid var(--hairline);
-  }
-  .account-upsell {
-    flex-direction: column;
-    align-items: stretch;
   }
 }

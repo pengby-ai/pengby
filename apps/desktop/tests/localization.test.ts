@@ -214,6 +214,13 @@ test("keys translated through a variable are in the catalog", () => {
     "No commands yet", "Save a prompt you use often, then run it with /name.",
     "Skills are instructions and files an agent loads when a task calls for them.",
     "No skills yet", "Teach Pengby a workflow once, and it will use it whenever it fits.",
+    // What Extra usage does, with a plan and without, and the questions its switch asks.
+    "Let purchased credits pay for models outside your Pass and after a usage window is full.",
+    "Without a plan, purchased credits already pay for every Cloud model.",
+    "Turn on Extra usage?", "Turn on Extra usage",
+    "Purchased credits will pay, at published rates, for models outside your Pass and for requests after a usage window is full. Only credits you have already bought are spent, and you can turn this off at any time.",
+    "Turn off Extra usage?", "Turn off Extra usage",
+    "Automatic top-ups turn off too: the credits they buy are spent only while Extra usage is on.",
     // The purchased balance's name in the account dialog, from `purchasedLabel`.
     "Purchased credits", "Starter credits",
     // Cloud workspace and subscription states in the account dialog.

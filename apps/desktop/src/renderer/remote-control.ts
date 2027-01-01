@@ -91,6 +91,12 @@ export function qrPath(rows: string[]) {
   return path;
 }
 
+/** The square a code of `rows` fills, with `quiet` light modules around it: a
+ * camera needs four to tell a code from what surrounds it. */
+export function qrFrame(rows: string[], quiet = 4) {
+  return { start: -quiet, side: rows.length + quiet * 2 };
+}
+
 /**
  * Orders what is known about each chat's share. Every status read and every
  * write (a start, stop or view in the dialog) takes the next number, and a

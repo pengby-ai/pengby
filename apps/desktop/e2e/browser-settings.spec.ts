@@ -1,4 +1,5 @@
 import {
+  accountSections,
   macOnlyControls,
   selfUpdateControls,
   settingsControls,
@@ -101,10 +102,14 @@ async function select(value: Thread) {
       ),
     )
     .toBe(value.id);
+  await attached(value);
+}
+/** Waits for Desktop's browser to be there for the chat's tools. */
+async function attached(target = thread) {
   await expect
     .poll(async () => {
       try {
-        return attachedTabs((await tool("tabs_list", {}, value)).value);
+        return attachedTabs((await tool("tabs_list", {}, target)).value);
       } catch {
         return -1;
       }
@@ -526,8 +531,18 @@ test("every settings control is discoverable and focused from Settings and globa
         .getByRole("button", { name: new RegExp(`^${title} Settings`) }),
     ).toHaveCount(0);
   }
+  // Nobody is signed in here, so what belongs to an account is found as the
+  // page to sign in on (cloud-pass.spec.ts finds each once one is).
+  await settings().getByRole("textbox", { name: "Filter settings" }).fill("Extra usage");
+  await expect(
+    settings().getByRole("navigation", { name: "Settings search results" }).getByRole("button").first(),
+  ).toHaveAccessibleName("Plan & billing Settings › Plan & billing");
   const shown = settingsControls.filter(
-    ([, title]) =>
+    ([section, title]) =>
+      !accountSections.has(section) &&
+      // Only a running model runner has an engine to choose and a hub to look
+      // in, and none runs here (local-models.spec.ts has a stand-in).
+      !["Engine", "Pengby Model Hub"].includes(title) &&
       !selfUpdateControls.has(title) &&
       (process.platform === "darwin" || !macOnlyControls.has(title)),
   );
@@ -1065,6 +1080,9 @@ test("web and localhost link routing plus full URL display use persisted desktop
   ).not.toBeChecked();
   await settings().getByRole("switch", { name: "Show full URL" }).check();
   await closeSettings();
+  // The restarted app opens the chat again, and its browser a moment later;
+  // the tests after this one start with both.
+  await attached();
 });
 
 test("browsing history and downloads can be searched, saved, removed, and cleared without losing project files", async () => {

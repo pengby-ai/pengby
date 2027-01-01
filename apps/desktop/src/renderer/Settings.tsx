@@ -6,6 +6,7 @@ import { SystemTag, CurrentTag, PathText, SettingRow as Row } from "./SettingRow
 import { DiagnosticsSetting } from "./Diagnostics";
 import { UsageStatisticsSetting } from "./UsageStatistics";
 import { UpdateSettings } from "./Updates";
+import { BillingSettings } from "./BillingSettings";
 import { BrowserSettings } from "./BrowserSettings";
 import { ComputerUseSettings } from "./ComputerUseSettings";
 import { RemoteAccessSettings } from "./RemoteAccessSettings";
@@ -56,6 +57,8 @@ import {
 import { computers, lastSeen, loadComputers, platformName, watchComputers } from "./computers";
 import type * as T from "@haarness/sdk";
 import type { Preferences, SavedServer } from "../shared";
+import { AndroidApp } from "./PhoneApp";
+import { MOBILE_APPS, openStore } from "./mobile-apps";
 import { localServer } from "../servers";
 import { themes, themeColors } from "../themes";
 import { useApp } from "./state";
@@ -271,6 +274,7 @@ export function Settings() {
             <Show when={app.state.settings === "general"}>
               <General />
             </Show>
+            <Show when={app.state.settings === "billing"}><BillingSettings /></Show>
             <Show when={app.state.settings === "browser"}><BrowserSettings /></Show>
             <Show when={app.state.settings === "computer"}><ComputerUseSettings /></Show>
             <Show when={app.state.settings === "remote"}><RemoteAccessSettings /></Show>
@@ -290,6 +294,7 @@ export function Settings() {
               when={
                 ![
                   "general",
+                  "billing",
                   "browser",
                   "computer",
                   "remote",
@@ -1045,13 +1050,17 @@ function Servers() {
           </Row>
         )}
       </For>
-      <div class="settings-after-list" data-setting="Add remote server">
-        <button class="primary" onClick={() => openServerConnection("ssh")}>
-          {t("Add SSH server")}
-        </button>
-        <button onClick={() => openServerConnection()}>
-          {t("Add remote server")}
-        </button>
+      <div class="settings-after-list">
+        <div data-setting="Add SSH server">
+          <button class="primary" onClick={() => openServerConnection("ssh")}>
+            {t("Add SSH server")}
+          </button>
+        </div>
+        <div data-setting="Add remote server">
+          <button onClick={() => openServerConnection()}>
+            {t("Add remote server")}
+          </button>
+        </div>
       </div>
       <Computers />
     </>
@@ -2726,6 +2735,20 @@ function About() {
           <button onClick={() => app.run(app.hydrate)}>{t("Refresh")}</button>
         </Row>
       </Show>
+      <Row
+        title="Pengby for iPhone"
+        detail={
+          <>
+            <p>{t("Use Pengby from your iPhone or iPad.")}</p>
+            <AndroidApp />
+          </>
+        }
+      >
+        <button type="button" onClick={() => app.run(() => openStore(MOBILE_APPS.ios))}>
+          {MOBILE_APPS.ios.store}
+          <Icon name="external" size="sm" />
+        </button>
+      </Row>
     </>
   );
 }

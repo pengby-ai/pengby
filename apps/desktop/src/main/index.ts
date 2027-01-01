@@ -1,8 +1,9 @@
 import { setting, settingPair } from "../environment";
 import { spawn } from "node:child_process";
-import { accountRequest, accountLogin, cancelAccountLogin, connectCloud, closeCloudConnections, billingState, startBillingWatch, stopBillingWatch } from "./account";
+import { accountRequest, accountLogin, cancelAccountLogin, connectCloud, closeCloudConnections, billingState, refreshBilling, startBillingWatch, stopBillingWatch } from "./account";
 import { createReviewStorage, type ReviewRequest } from "../review-drafts";
 import { browserLinkDestination } from "../browser-settings";
+import { settled, type Checkout } from "../billing";
 import { browserData, removeBrowserData, saveBrowserDownload } from "./browser-data";
 import { createBrowserHost } from "./browser-host";
 import { chromeSetup, revealChromeExtension, setupChromeOnLaunch } from "./chrome-setup";
@@ -120,7 +121,7 @@ import {
   serverAuth,
   saveServerAuth,
 } from "./store";
-import { bounded, external, pngBytes, request } from "./validation";
+import { accountInput, bounded, external, paymentPage, pngBytes, request } from "./validation";
 import { fetchRemoteImage } from "./remote-image";
 import { createVoiceInput, launchVoice } from "./voice";
 import { createProjectQueue } from "./project-queue";
@@ -1091,6 +1092,36 @@ async function chooseAttachments(win: BrowserWindow) {
     name: basename(result.filePaths[i]),
   }));
 }
+/** What Stripe was last opened for, and until when coming back to a window
+ * looks for it. */
+let checkoutPending: Checkout | undefined;
+let checkoutPendingUntil = 0;
+let lastFocusBillingRefresh = 0;
+/** Back from Stripe: what was paid or changed there shows at once, even if
+ * the billing watch has lost its connection meanwhile. */
+function refreshBillingOnReturn() {
+  const now = Date.now();
+  if (now >= checkoutPendingUntil) return;
+  const { summary } = billingState();
+  if (summary && checkoutPending && settled(checkoutPending, summary)) {
+    checkoutPendingUntil = 0;
+    return;
+  }
+  if (now - lastFocusBillingRefresh <= 2000) return;
+  lastFocusBillingRefresh = now;
+  void refreshBilling();
+}
+/** Asks for a change of billing or privacy. A refused one may have been for
+ * an account that is no longer the active one: billing says whose it is, so
+ * it is read again and the windows follow. */
+async function accountChange(input: Parameters<typeof accountRequest>[0]) {
+  try {
+    return await accountRequest(input);
+  } catch (error) {
+    void refreshBilling();
+    throw error;
+  }
+}
 function installHandlers() {
   handle("voice", (win, action: unknown, id: unknown, locale: unknown) => {
     const input = z
@@ -1285,8 +1316,30 @@ function installHandlers() {
     return data().values[key] ?? null;
   });
   handle("account", async (win, raw: unknown) => {
-    const input = z.object({ action: z.enum(["status", "login", "cancel", "logout", "select", "routers", "select-router", "agents", "workspaces", "workspace", "create-workspace", "workspace-start", "workspace-stop", "billing", "billing-state", "usage", "web", "remote-hosts", "remote-access"]), id: z.string().uuid().optional(), name: z.string().max(200).optional(), configuration: z.record(z.string(), z.unknown()).optional(), page: z.enum(["billing", "trial", "topup", "usage", "agents", "workspaces", "workspace-settings"]).optional(), device: z.boolean().optional(), change: z.enum(["on", "off"]).optional(), approvals: z.enum(["auto", "review"]).optional(), check: z.boolean().optional() }).strict().parse(raw);
+    const input = accountInput(raw);
     if (input.action === "billing-state") return billingState();
+    // Stripe's pages open from here: a window never holds their addresses.
+    if (input.action === "checkout" || input.action === "billing-portal") {
+      const before = billingState().summary;
+      const page = await accountChange(input);
+      await shell.openExternal(paymentPage(page.url));
+      checkoutPending = { kind: input.action === "checkout" ? input.kind : "portal", before };
+      checkoutPendingUntil = Date.now() + 15 * 60_000;
+      return null;
+    }
+    if (input.action === "extra-usage") {
+      const wallet = await accountChange(input);
+      await refreshBilling();
+      return wallet;
+    }
+    if (input.action === "update-privacy") {
+      const privacy = await accountChange(input);
+      // Cloud lists only the models the account lets in.
+      if (input.regionPolicy)
+        await Promise.allSettled([...connections.values()].filter(c => !c.view.remote).map(c => c.client.refreshProviders()));
+      return privacy;
+    }
+    if (input.action === "plans" || input.action === "privacy") return accountRequest(input);
     if (input.action === "remote-access") return remoteAccess(input.approvals ? { approvals: input.approvals } : input.change, input.check);
     if (input.action === "cancel") { cancelAccountLogin(); return null; }
     const closed: string[] = [];
@@ -1301,8 +1354,12 @@ function installHandlers() {
       if (!["logout", "select", "select-router"].includes(input.action)) return result;
       if (input.action !== "select-router") closed.push(...closeCloud());
     }
-    // Another computer is opened with the account's own sign-in.
-    if (input.action !== "select-router") relay.forget();
+    // Another computer is opened with the account's own sign-in, and a
+    // payment page was for the account before.
+    if (input.action !== "select-router") {
+      relay.forget();
+      checkoutPendingUntil = 0;
+    }
     await Promise.allSettled([...connections.values()].filter(c => !c.view.remote).map(c => c.client.refreshProviders()));
     startBillingWatch(state => broadcast({ kind: "menu", data: { action: "account-billing", state } }));
     // After a sign-out or account switch, windows showing another computer
@@ -2602,6 +2659,7 @@ function createWindow(project?: string) {
   win.on("focus", () => {
     lastFocused = win;
     unread?.focus(win.id, true);
+    refreshBillingOnReturn();
   });
   win.on("blur", () => unread?.focus(win.id, false));
   if (project) windowProjects.set(win.id, project);
@@ -2866,6 +2924,8 @@ function menu() {
                   ),
                   click: () => action("settings"),
                 },
+                // A lone "&" marks an access key in a menu, and is not shown.
+                { label: t("Plan & billing").replaceAll("&", "&&") + "…", click: () => action("billing") },
                 { type: "separator" as const },
                 { label: t("Hide Pengby"), role: "hide" as const },
                 { label: t("Hide others"), role: "hideOthers" as const },

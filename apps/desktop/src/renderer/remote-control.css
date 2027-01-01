@@ -236,9 +236,16 @@
   flex: 1 1 200px;
   min-width: 0;
 }
-.access-card-text h3 {
+.access-card-text :is(h3, h4) {
   margin: 0;
   overflow-wrap: anywhere;
+}
+/* Found by Search, a card lights up its own edge: the band a row gets around
+   it would frame it twice. */
+.access-card.setting-search-target {
+  border-color: var(--primary-edge);
+  border-radius: var(--r-lg);
+  box-shadow: none;
 }
 .access-card-text p {
   margin: 2px 0 0;
@@ -249,6 +256,66 @@
 }
 .access-card-text p.failed {
   color: var(--danger);
+}
+/* The phone app, in the same card: what it is and its store button beside the
+   code a phone scans. The code goes below the words where they have no room
+   side by side. */
+.phone-app {
+  gap: var(--s4) var(--s5);
+}
+.phone-app-about {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.phone-app .access-card-text {
+  flex: 1;
+}
+/* One size with the computer's name in the card above. */
+.phone-app h4 {
+  font-size: var(--title-sm);
+  letter-spacing: -0.006em;
+}
+.phone-app .access-card-text > button {
+  margin-block-start: var(--s3);
+}
+.phone-app-android {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s1);
+}
+:is(.access-card-text, .setting-row) .phone-app-android {
+  margin-block-start: var(--s0);
+  font-size: var(--ui-sm);
+}
+/* Clear of the button above it. */
+.access-card-text > button + .phone-app-android {
+  margin-block-start: var(--s2);
+}
+.phone-app-code {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: var(--s2);
+  /* As wide as the code, whatever the words under it: 37 modules of 4px. */
+  width: 148px;
+  margin: 0;
+}
+.phone-app-code svg {
+  width: 148px;
+  height: 148px;
+  border-radius: var(--r-md);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+.phone-app-code figcaption {
+  font-size: var(--ui-sm);
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--muted);
 }
 .access-pill {
   display: inline-flex;

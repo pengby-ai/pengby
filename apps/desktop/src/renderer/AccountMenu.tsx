@@ -6,32 +6,25 @@ import { Select } from "./Select";
 import { Shimmer } from "./Shimmer";
 import { language, t, errorLine } from "./i18n";
 import { accountKnown, setAccountKnown, setSignedIn } from "./computers";
+import { Balances, PlanBadge, UsageWindows, billingDate, initials, planLabel } from "./BillingSummary";
+import { CheckoutConsent, CheckoutNote, createCheckout, loadPrices, prices } from "./checkout";
+import { SignInWaiting, createSignIn } from "./SignIn";
 import "./account.css";
 import {
+  canBuy,
   changesModels,
   credits,
   creditsShort,
+  forAccount,
+  hasSubscription,
   planName,
-  purchasedLabel,
-  shortDuration,
   spendableCredits,
+  usd,
   waitsForOverage,
-  windowRows,
   type BillingState,
-  type WindowRow,
+  type CloudSession,
 } from "../billing";
 
-type Account = {
-  loggedIn: boolean;
-  authKind?: string;
-  scopes?: string[];
-  user?: { email?: string; displayName?: string };
-  accounts?: { id: string; name: string }[];
-  selectedAccountId?: string;
-  selectedRouterId?: string;
-  /** The official Pengby Cloud, whose new accounts start with free credits. */
-  officialCloud?: boolean;
-};
 type CloudWorkspace = {
   id: string;
   title: string;
@@ -52,40 +45,21 @@ const workspaceStates: Record<string, string> = {
   failed: "Failed",
   deleting: "Deleting…",
 };
-const subscriptionState = (state: string | null | undefined) => (state ? t(subscriptionStates[state] ?? state) : "");
-const subscriptionStates: Record<string, string> = {
-  active: "Active",
-  trialing: "Trial",
-  past_due: "Payment due",
-  unpaid: "Payment due",
-  canceled: "Canceled",
-  incomplete: "Incomplete",
-  paused: "Paused",
-};
-const initials = (name: string) =>
-  name
-    .split(/[\s@._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]!.toUpperCase())
-    .join("") || "H";
 
 export function AccountMenu(props: {
   models?: boolean;
   connected?: () => void;
 }) {
   const app = useApp();
-  const [account, setAccount] = createSignal<Account>({ loggedIn: false });
+  const [account, setAccount] = createSignal<CloudSession>({ loggedIn: false });
   // Until the first status answer, "signed out" is only the default.
   let statusKnown = false;
   const permits = (scope: string) => account().authKind !== "api_key" || account().scopes?.includes(scope);
   const [open, setOpen] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
-  const [signingIn, setSigningIn] = createSignal(false);
+  const signInFlow = createSignIn();
+  const signingIn = signInFlow.active;
   const [error, setError] = createSignal("");
-  const [loginUrl, setLoginUrl] = createSignal("");
-  const [code, setCode] = createSignal("");
-  const [copied, setCopied] = createSignal(false);
   const [workspaces, setWorkspaces] = createSignal<CloudWorkspace[]>([]);
   const [name, setName] = createSignal("");
   const [routers, setRouters] = createSignal<CloudRouter[]>([]);
@@ -96,20 +70,16 @@ export function AccountMenu(props: {
   const [creating, setCreating] = createSignal(false);
   const [billing, setBilling] = createSignal<BillingState>({ loggedIn: false });
   const summary = () => billing().summary?.accountId === account().selectedAccountId ? billing().summary : undefined;
-  const date = (value: string) =>
-    new Intl.DateTimeFormat(language(), { month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
   /** The clock the usage windows count down by, kept while the dialog shows them. */
   const [now, setNow] = createSignal(Date.now());
-  const windowReset = ({ reset, ends }: WindowRow) => {
-    if (reset.kind === "next") return t("Starts with your next request");
-    if (reset.kind === "in") {
-      const time = shortDuration(reset.minutes, language());
-      return ends ? t("Ends in {time}", { time }) : t("Resets in {time}", { time });
-    }
-    return ends ? t("Ends {date}", { date: date(reset.at) }) : t("Resets {date}", { date: date(reset.at) });
-  };
-  const hours = (value: string) =>
-    Number(value).toLocaleString(language(), { maximumFractionDigits: 1 });
+  const checkout = createCheckout(summary);
+  const selected = () => account().accounts?.find((item) => item.id === account().selectedAccountId);
+  const buyer = () => account().authKind !== "api_key" && canBuy(selected());
+  /** The plan a person starts with, where Cloud sells it: a team buys by the seat, in Settings. */
+  const pass = () =>
+    buyer() && selected()?.kind !== "organization" ? prices()?.plans.find((plan) => plan.code === "pass") : undefined;
+  /** Whether this person can start the free trial from here. */
+  const trial = () => !!summary()?.trialAvailable && !hasSubscription(summary()) && buyer();
   const displayName = () =>
     account().user?.displayName || account().user?.email || t("Pengby account");
   let dialog: HTMLDialogElement | undefined;
@@ -164,44 +134,31 @@ export function AccountMenu(props: {
     setOpen(true);
     queueMicrotask(() => dialog?.showModal());
     void act(refresh);
+    void loadPrices();
   }
   function close() {
-    if (signingIn()) cancelSignIn();
+    if (signingIn()) signInFlow.cancel();
     dialog?.close();
     setOpen(false);
   }
-  // A cancel the user asked for is not a failure worth an alert.
-  let cancelled = false;
-  function cancelSignIn() {
-    cancelled = true;
-    void window.haarness.account({ action: "cancel" });
+  /** Settings → Plan & billing, in place of this dialog and of the one it
+   * was opened from; `target` is the part of it to land on. */
+  function openPlans(target?: string) {
+    close();
+    props.connected?.();
+    void app.openSettings("billing", target);
   }
-  async function signIn(device = false) {
-    cancelled = false;
-    setSigningIn(true);
-    await act(async () => {
-      setLoginUrl("");
-      setCode("");
-      try {
-        await window.haarness.account({ action: "login", device });
-      } catch (cause) {
-        if (cancelled) return;
-        throw cause;
-      }
-      await refresh();
-      if (app.state.connection) await app.catalogs(true);
-      if (props.models) {
-        close();
-        props.connected?.();
-      }
-    });
-    if (alive) setSigningIn(false);
-  }
-  async function copyLink() {
-    await navigator.clipboard.writeText(loginUrl());
-    setCopied(true);
-    setTimeout(() => alive && setCopied(false), 1600);
-  }
+  const signIn = () =>
+    act(() =>
+      signInFlow.start(async () => {
+        await refresh();
+        if (app.state.connection) await app.catalogs(true);
+        if (props.models) {
+          close();
+          props.connected?.();
+        }
+      }),
+    );
   const web = (page: string, id?: string) =>
     act(() => window.haarness.account({ action: "web", page, ...(id ? { id } : {}) }));
   onMount(() => {
@@ -221,17 +178,13 @@ export function AccountMenu(props: {
   });
   const off = window.haarness.onEvent((event) => {
     if (event.kind !== "menu") return;
-    const data = event.data as { action?: string; url?: string; code?: string; state?: BillingState };
+    const data = event.data as { action?: string; state?: BillingState };
     if (data.action === "account-billing" && data.state) {
       // A plan bought, changed or ended in the browser changes what the model
       // picker lists: it is read again now, once, by the sidebar's instance.
       const stale = !props.models && changesModels(billing(), data.state);
       setBilling(data.state);
       if (stale && app.state.connection) void app.catalogs(true).catch(() => {});
-    }
-    if (data.action === "account-login") {
-      setLoginUrl(data.url ?? "");
-      setCode(data.code ?? "");
     }
     if (data.action === "account-changed") {
       void refresh().catch(() => {});
@@ -242,8 +195,6 @@ export function AccountMenu(props: {
     alive = false;
     off();
   });
-  // The trial is not a plan name; it reads as "Free trial" in the reader's language.
-  const planLabel = (s: NonNullable<BillingState["summary"]>) => (s.trial ? t("Free trial") : planName(s.plan));
   const navSummary = () => {
     const s = summary();
     if (!s) return undefined;
@@ -372,38 +323,13 @@ export function AccountMenu(props: {
                         <p class="account-hint">
                           {t("Opens your browser. You’ll come back here when you’re done.")}
                         </p>
+                        <button class="account-signin-plans" onClick={() => openPlans()}>
+                          {t("See plans")}
+                        </button>
                       </>
                     }
                   >
-                    <div class="account-waiting" role="status">
-                      <Shimmer class="account-waiting-label" active>
-                        {t("Waiting for you to finish in your browser…")}
-                      </Shimmer>
-                      <Show when={code()}>
-                        <p class="account-code">
-                          <span class="muted">{t("Your code")}</span>
-                          <strong>{code()}</strong>
-                        </p>
-                      </Show>
-                      <div class="account-waiting-actions">
-                        <Show when={loginUrl()}>
-                          <button onClick={() => void window.haarness.openExternal(loginUrl())}>
-                            <Icon name="external" size="sm" />
-                            {t("Open sign-in page")}
-                          </button>
-                          <button onClick={() => void copyLink()}>
-                            <Icon name={copied() ? "check" : "copy"} size="sm" />
-                            {copied() ? t("Copied") : t("Copy link")}
-                          </button>
-                        </Show>
-                        <button
-                          class="account-waiting-cancel"
-                          onClick={cancelSignIn}
-                        >
-                          {t("Cancel")}
-                        </button>
-                      </div>
-                    </div>
+                    <SignInWaiting flow={signInFlow} />
                   </Show>
                 </div>
               }
@@ -435,32 +361,48 @@ export function AccountMenu(props: {
                 <div class="account-heading">
                   <h3>{t("Plan and credits")}</h3>
                   <Show when={summary()}>
-                    {s => (
-                      <span class="account-plan" data-plan={planName(s().plan) ? "paid" : "none"}>
-                        {planLabel(s()) ?? t("No plan")}
-                        <Show when={s().billingInterval === "year"}>{" · " + t("Yearly")}</Show>
-                        <Show when={planName(s().plan) && s().subscriptionStatus && s().subscriptionStatus !== "active"}>
-                          {" · " + subscriptionState(s().subscriptionStatus)}
-                        </Show>
-                      </span>
-                    )}
+                    {s => <PlanBadge summary={s()} none={t("No plan")} />}
                   </Show>
                 </div>
                 <Show when={billing().error}><p class="form-error" role="status">{billing().error} {summary() ? t("Showing last known balances.") : ""}</p></Show>
                 <Show when={summary()} fallback={<Show when={!billing().error}><p class="muted">{t("Loading billing…")}</p></Show>}>{s => <>
-                  <Show when={!planName(s().plan)}>
+                  {/* A subscription waiting for its payment is managed below, never bought beside. */}
+                  <Show when={!planName(s().plan) && !hasSubscription(s())}>
                     <div class="account-upsell">
                       <p>{t("Choose a plan for monthly AI credits and Cloud compute, or add credits that never expire.")}</p>
-                      <Show when={s().trialAvailable}>
-                        <button class="primary" data-testid="start-trial" onClick={() => void web("trial")}>
-                          {t("Start free trial")}
-                          <Icon name="external" size="sm" />
+                      <div class="account-upsell-actions">
+                        <Show when={pass()}>
+                          {plan => (
+                            <button
+                              class="primary"
+                              data-testid="get-pass"
+                              disabled={checkout.busy() || busy()}
+                              onClick={() => void checkout.open({ action: "checkout", kind: "subscription", planCode: plan().code, interval: "month", ...forAccount(account()) })}
+                            >
+                              {t("Get Pengby Pass — {price}/mo", { price: usd(plan().monthlyPriceUsd, language()) })}
+                              <Icon name="external" size="sm" />
+                            </button>
+                          )}
+                        </Show>
+                        <Show when={trial()}>
+                          <button
+                            classList={{ primary: !pass() }}
+                            data-testid="start-trial"
+                            disabled={checkout.busy() || busy()}
+                            onClick={() => void checkout.open({ action: "checkout", kind: "trial", ...forAccount(account()) })}
+                          >
+                            {t("Start free trial")}
+                            <Icon name="external" size="sm" />
+                          </button>
+                        </Show>
+                        <button classList={{ primary: !pass() && !trial() }} onClick={() => openPlans("Choose a plan")}>
+                          {t("Compare all plans")}
                         </button>
+                      </div>
+                      <Show when={trial()}>
+                        <p class="account-hint">{t("The trial needs a card but charges nothing, and never turns into a paid plan by itself.")}</p>
                       </Show>
-                      <button classList={{ primary: !s().trialAvailable }} onClick={() => void web("billing")}>
-                        {t("See plans")}
-                        <Icon name="external" size="sm" />
-                      </button>
+                      <Show when={pass()}><CheckoutConsent /></Show>
                     </div>
                   </Show>
                   <Show when={s().outOfCredits}>
@@ -469,56 +411,8 @@ export function AccountMenu(props: {
                   <Show when={s().accountStatus !== "active"}>
                     <p class="form-error" role="status">{t("This account is {status}. Cloud requests are paused until billing is resolved.", { status: s().accountStatus })}</p>
                   </Show>
-                  <dl class="account-balances">
-                    <div>
-                      <dt>{t("Included credits")}</dt>
-                      <dd data-testid="included-credits">{credits(s().includedCredits)}</dd>
-                      <span>
-                        <Show when={s().resetsAt} fallback={t("From your plan")}>
-                          {(at) =>
-                            s().trial || s().cancelAtPeriodEnd
-                              ? t("Ends {date}", { date: date(at()) })
-                              : t("Resets {date}", { date: date(at()) })
-                          }
-                        </Show>
-                      </span>
-                    </div>
-                    <div>
-                      <dt>{t(purchasedLabel(s()))}</dt>
-                      <dd data-testid="purchased-credits">{credits(s().purchasedCredits)}</dd>
-                      <span>{s().purchasedFrozen ? t("On hold") : t("Never expire")}</span>
-                    </div>
-                    <div>
-                      <dt>{t("Cloud compute")}</dt>
-                      <dd>{t("{hours} h", { hours: hours(s().cloudUnits) })}</dd>
-                      <span>{t("Left this period")}</span>
-                    </div>
-                  </dl>
-                  <Show when={windowRows(s(), now()).length}>
-                    <ul class="account-windows" data-testid="usage-windows">
-                      <For each={windowRows(s(), now())}>
-                        {row => (
-                          <li data-window={row.id}>
-                            <span class="account-window-name">{t(row.name)}</span>
-                            <strong>{t("{percent}% left", { percent: row.leftPercent })}</strong>
-                            <span
-                              class="account-window-meter"
-                              role="meter"
-                              aria-label={t(row.name)}
-                              aria-valuemin="0"
-                              aria-valuemax="100"
-                              aria-valuenow={row.leftPercent}
-                              aria-valuetext={t("{percent}% left", { percent: row.leftPercent })}
-                              data-tone={row.leftPercent === 0 ? "out" : row.leftPercent <= 10 ? "low" : undefined}
-                            >
-                              <span style={{ width: row.leftPercent + "%" }} />
-                            </span>
-                            <span class="account-window-reset">{windowReset(row)}</span>
-                          </li>
-                        )}
-                      </For>
-                    </ul>
-                  </Show>
+                  <Balances summary={s()} />
+                  <UsageWindows summary={s()} now={now()} />
                   <Show when={/[1-9]/.test(s().heldCredits)}>
                     <p class="account-note">{t("{credits} credits are held by requests in progress.", { credits: credits(s().heldCredits) })}</p>
                   </Show>
@@ -544,19 +438,27 @@ export function AccountMenu(props: {
                     {at => (
                       <p class="account-note">
                         {s().cancelAtPeriodEnd
-                          ? t("Your plan ends on {date}.", { date: date(at()) })
-                          : t("Your plan renews on {date}.", { date: date(at()) })}
+                          ? t("Your plan ends on {date}.", { date: billingDate(at()) })
+                          : t("Your plan renews on {date}.", { date: billingDate(at()) })}
                         <Show when={s().overageOptIn}>{" " + t("Extra usage is on: purchased credits cover usage beyond your allowance.")}</Show>
                       </p>
                     )}
                   </Show>
                 </>}</Show>
+                <CheckoutNote checkout={checkout} />
                 <div class="account-actions">
-                  <button class="primary" onClick={() => void web("topup")}>{t("Add credits")}</button>
-                  <button onClick={() => void web("billing")}>
-                    {t("Manage billing")}
-                    <Icon name="external" size="sm" />
-                  </button>
+                  <Show when={hasSubscription(summary()) && buyer()}>
+                    <button
+                      class="primary"
+                      disabled={checkout.busy() || busy()}
+                      onClick={() => void checkout.open({ action: "billing-portal", ...forAccount(account()) })}
+                    >
+                      {t("Manage subscription")}
+                      <Icon name="external" size="sm" />
+                    </button>
+                  </Show>
+                  <button onClick={() => (buyer() ? openPlans("Add credits") : void web("topup"))}>{t("Add credits")}</button>
+                  <button onClick={() => openPlans()}>{t("Plan & billing")}</button>
                   <button onClick={() => void web("usage")}>
                     {t("View usage")}
                     <Icon name="external" size="sm" />

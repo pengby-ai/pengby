@@ -9,6 +9,7 @@ import { sshLabel, sshStatus } from "./ssh-state";
 import { RemoteProjectPicker } from "./RemoteProjectPicker";
 import { ConnectProvider } from "./ConnectProvider";
 import { RemoteControlDialog } from "./RemoteControlDialog";
+import { PHONE_APP_SETTING } from "./PhoneApp";
 import { RemoteAccessButton } from "./RemoteAccessButton";
 import {
   For,
@@ -1223,6 +1224,8 @@ export function App() {
         disabled: !connected,
         action: () => set("importing", true),
       },
+      // Under the key of the setting it opens, so Search lists the two once.
+      {key:"setting:remote:"+PHONE_APP_SETTING,group:"Commands",name:t("Get Pengby for iPhone"),keywords:"ios ipad android mobile phone app store download install qr code scan",icon:"phone",destination:"settings",action:()=>app.openSettings("remote",PHONE_APP_SETTING)},
       // A support tool: listed after the everyday commands.
       {key:"export-logs",group:"Commands",name:t("Export logs…"),keywords:"logs diagnostics zip support bug report share",icon:"download",action:()=>void app.run(exportLogs)},
       ...[
@@ -1388,6 +1391,7 @@ export function App() {
     else if (value === "open") void app.run(open);
     else if (
       value === "settings" ||
+      value === "billing" ||
       value === "shortcuts" ||
       value === "about"
     )

@@ -313,7 +313,7 @@ pub async fn account(args: &AccountArgs, paths: &super::Paths) -> Result<()> {
             && rpc_mutates_control_plane(&input)
         {
             bail!(
-                "Only you can change Pengby account sign-in, active account, or Remote Control access; this command runs for an agent. Run it yourself."
+                "Only you can change Pengby account sign-in, active account, billing, privacy, or Remote Control access; this command runs for an agent. Run it yourself."
             );
         }
         let value = match input["action"].as_str() {
@@ -418,12 +418,14 @@ pub async fn logout(paths: &super::Paths) -> Result<()> {
     Ok(())
 }
 /// Whether an `account --rpc` payload changes sign-in state, active account,
-/// router selection, or Remote Control access rather than reading status.
+/// router selection, what the account pays for, who may serve its models, or
+/// Remote Control access rather than reading status.
 fn rpc_mutates_control_plane(input: &Value) -> bool {
     match input.get("action").and_then(Value::as_str) {
         Some(
             "login" | "cancel" | "logout" | "select" | "select-router" | "create-workspace"
-            | "workspace-start" | "workspace-stop",
+            | "workspace-start" | "workspace-stop" | "checkout" | "billing-portal" | "extra-usage"
+            | "update-privacy",
         ) => true,
         Some("remote-access") => ["change", "approvals"]
             .into_iter()
@@ -496,13 +498,132 @@ pub(super) async fn list_all(client: &Client, path: &str) -> Result<Value> {
     }
     Ok(json!({"items":items,"nextCursor":null}))
 }
+/// A plan's or a pack's code as Cloud's price list writes it ("pass_plus").
+fn product_code(input: &Value, key: &str) -> Result<String> {
+    input[key]
+        .as_str()
+        .filter(|code| {
+            (1..=64).contains(&code.len())
+                && code
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        })
+        .map(str::to_owned)
+        .context("Choose a plan or a credit pack")
+}
+
+/// The body of `POST /billing/checkout` for a plan, a credit pack or the
+/// free trial, bought for `account` (Cloud's own choice when there is none).
+fn checkout_request(input: &Value, account: Option<String>) -> Result<Value> {
+    let mut body = match input["kind"].as_str() {
+        Some("subscription") => {
+            let interval = match input["interval"].as_str() {
+                None | Some("month") => "month",
+                Some("year") => "year",
+                Some(_) => bail!("Plans are billed by the month or the year"),
+            };
+            let mut body = json!({
+                "kind": "subscription",
+                "planCode": product_code(input, "planCode")?,
+                "interval": interval,
+            });
+            if !input["seats"].is_null() {
+                let seats = input["seats"]
+                    .as_u64()
+                    .filter(|seats| (1..=10_000).contains(seats))
+                    .context("Choose how many seats the plan has")?;
+                body["seats"] = json!(seats);
+            }
+            body
+        }
+        Some("topup") => {
+            json!({"kind": "topup", "topupCode": product_code(input, "topupCode")?})
+        }
+        Some("trial") => json!({"kind": "trial"}),
+        _ => bail!("Choose what to buy"),
+    };
+    if let Some(account) = account {
+        body["accountId"] = json!(account);
+    }
+    Ok(body)
+}
+
+/// Cloud never lets an API key buy, change a plan or set who serves the
+/// account's models, whatever its scopes: say so before asking it.
+fn needs_sign_in(client: &Client) -> Result<()> {
+    anyhow::ensure!(
+        client.config.api_key().is_none(),
+        "An API key can't change billing or privacy settings. Unset PENGBY_API_KEY and sign in to Pengby, or change them on the web."
+    );
+    Ok(())
+}
+
+/// The `accountId` filter of a Cloud request about `account`; none leaves the
+/// choice to Cloud.
+fn account_query(account: Option<String>) -> String {
+    account
+        .map(|id| format!("?accountId={id}"))
+        .unwrap_or_default()
+}
+
+/// The account a change to billing or privacy is for. A client showing one
+/// account names it as `expectedAccountId`, and when another has become the
+/// active one since (a switch, or a sign-in as somebody else in a terminal)
+/// nothing is sent to Cloud. The change then names the account it was checked
+/// against, so one more switch on the way cannot move it either. Without an
+/// expectation it is the selected account, and Cloud's own choice when none is.
+async fn assert_expected_account(client: &Client, input: &Value) -> Result<Option<String>> {
+    let selected = client.config.selected_account();
+    let expected = match &input["expectedAccountId"] {
+        Value::Null => return Ok(selected),
+        expected => expected
+            .as_str()
+            .filter(|id| uuid::Uuid::parse_str(id).is_ok())
+            .context("Invalid expected account id")?,
+    };
+    let active = match selected {
+        Some(saved) => saved,
+        // A sign-in starts with nothing selected, so only Cloud can say whose
+        // account is active now.
+        None => {
+            let status = client.status().await?;
+            ["selectedAccountId", "defaultAccountId"]
+                .into_iter()
+                .find_map(|key| status[key].as_str())
+                .unwrap_or_default()
+                .to_owned()
+        }
+    };
+    anyhow::ensure!(
+        active == expected,
+        "The active account changed. Refresh and try again."
+    );
+    Ok(Some(active))
+}
+
+/// `result`, with Cloud's word for a member whose role does not allow this
+/// ("role builder is not sufficient (requires billing)") said as who can.
+fn by_role(
+    result: haarness_account::Result<Value>,
+    who: &'static str,
+) -> haarness_account::Result<Value> {
+    result.map_err(|error| match error {
+        haarness_account::Error::Api {
+            status: 403,
+            message,
+        } if message.starts_with("role ") => haarness_account::Error::Api {
+            status: 403,
+            message: who.into(),
+        },
+        error => error,
+    })
+}
+const BUYERS: &str = "Only the team's owner or a billing member can change its plan and credits.";
+const PRIVACY_EDITORS: &str = "Only an owner or admin of the team can change these settings.";
+
 pub async fn rpc(client: &Client, input: Value) -> Result<Value> {
     let action = input["action"].as_str().unwrap_or("status");
-    let query = client
-        .config
-        .selected_account()
-        .map(|id| format!("?accountId={id}"))
-        .unwrap_or_default();
+    let query = account_query(client.config.selected_account());
     Ok(match action {
         "status" => client.status().await?,
         "routers" => client.routers().await?,
@@ -578,9 +699,101 @@ pub async fn rpc(client: &Client, input: Value) -> Result<Value> {
                 .request(Method::GET, &format!("api/v1/billing/usage{query}"), None)
                 .await?
         }
+        // The price list is public: Desktop shows it before anybody signs in.
+        "plans" => client.public("api/v1/billing/plans").await?,
+        // `request` names each purchase with an idempotency key of its own and
+        // repeats it with a renewed sign-in, so a retry never buys twice.
+        "checkout" => {
+            needs_sign_in(client)?;
+            let account = assert_expected_account(client, &input).await?;
+            let body = checkout_request(&input, account)?;
+            let session = by_role(
+                client
+                    .request(Method::POST, "api/v1/billing/checkout", Some(body))
+                    .await,
+                BUYERS,
+            )?;
+            let page = session["checkoutUrl"].as_str().unwrap_or_default();
+            json!({"url": client.config.payment_page(page)?})
+        }
+        "billing-portal" => {
+            needs_sign_in(client)?;
+            let query = account_query(assert_expected_account(client, &input).await?);
+            let session = by_role(
+                client
+                    .request(
+                        Method::POST,
+                        &format!("api/v1/billing/portal{query}"),
+                        Some(json!({})),
+                    )
+                    .await,
+                BUYERS,
+            )
+            .map_err(|error| match error {
+                // Stripe knows an account from its first checkout on.
+                haarness_account::Error::Api { status: 404, .. } => {
+                    anyhow::anyhow!("There is nothing to manage yet: this account has not bought anything.")
+                }
+                error => error.into(),
+            })?;
+            let page = session["portalUrl"].as_str().unwrap_or_default();
+            json!({"url": client.config.payment_page(page)?})
+        }
+        "extra-usage" => {
+            needs_sign_in(client)?;
+            let enabled = input["enabled"]
+                .as_bool()
+                .context("Say whether Extra usage is on")?;
+            let query = account_query(assert_expected_account(client, &input).await?);
+            by_role(
+                client
+                    .request(
+                        Method::PATCH,
+                        &format!("api/v1/billing/wallet{query}"),
+                        Some(json!({"overageOptIn": enabled})),
+                    )
+                    .await,
+                BUYERS,
+            )?
+        }
+        "privacy" => {
+            needs_sign_in(client)?;
+            client
+                .request(Method::GET, &format!("api/v1/account/privacy{query}"), None)
+                .await?
+        }
+        "update-privacy" => {
+            needs_sign_in(client)?;
+            let mut change = json!({});
+            match input["regionPolicy"].as_str() {
+                Some(policy @ ("us_eu" | "global")) => change["regionPolicy"] = json!(policy),
+                Some(_) => bail!("Choose Standard or Global"),
+                None => {}
+            }
+            if let Some(allow) = input["allowTraining"].as_bool() {
+                change["allowTraining"] = json!(allow);
+            }
+            if change == json!({}) {
+                bail!("Choose a privacy setting to change");
+            }
+            let query = account_query(assert_expected_account(client, &input).await?);
+            by_role(
+                client
+                    .request(
+                        Method::PATCH,
+                        &format!("api/v1/account/privacy{query}"),
+                        Some(change),
+                    )
+                    .await,
+                PRIVACY_EDITORS,
+            )?
+        }
         "web" => {
             let page = match input["page"].as_str() {
                 Some("billing" | "topup") => "app/billing",
+                Some("pass") => "pass",
+                Some("privacy") => "app/settings/privacy",
+                Some("terms") => "terms",
                 Some("usage") => "app/billing/usage",
                 Some("agents") => "app/agents",
                 Some("workspaces") => "app/workspaces",
@@ -595,7 +808,7 @@ pub async fn rpc(client: &Client, input: Value) -> Result<Value> {
                 if input["page"] == "trial" {
                     url.query_pairs_mut().append_pair("trial", "start");
                 }
-                if matches!(input["page"].as_str(), Some("billing" | "topup" | "usage" | "trial")) {
+                if matches!(input["page"].as_str(), Some("billing" | "topup" | "usage" | "trial" | "privacy")) {
                     if let Some(account) = client.config.selected_account() {
                         url.query_pairs_mut().append_pair("accountId", &account);
                     }
@@ -985,6 +1198,482 @@ mod tests {
             ("/app".into(), Some("trial=start&accountId=a".into()))
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A Cloud that keeps what it was asked, with a client signed in to it
+    /// that has `account` selected. Dropping it stops the server.
+    struct Billing {
+        client: Client,
+        asked: std::sync::Arc<std::sync::Mutex<Vec<Asked>>>,
+        server: tokio::task::JoinHandle<()>,
+        dir: std::path::PathBuf,
+    }
+    #[derive(Clone, Debug)]
+    struct Asked {
+        what: String,
+        body: Value,
+        bearer: Option<String>,
+        key: Option<String>,
+    }
+    impl Billing {
+        /// Answers `status` and `reply` to every request.
+        async fn answering(status: u16, reply: Value, account: Option<&str>) -> Self {
+            Self::serving(account, move |_| (status, reply.clone())).await
+        }
+        /// Answers each request with the status and body `answer` has for it.
+        async fn serving(
+            account: Option<&str>,
+            answer: impl Fn(&Asked) -> (u16, Value) + Send + Sync + 'static,
+        ) -> Self {
+            use axum::{Json, Router, extract::Request, http::StatusCode};
+            let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = asked.clone();
+            let answer = std::sync::Arc::new(answer);
+            let app = Router::new().fallback(move |request: Request| {
+                let (seen, answer) = (seen.clone(), answer.clone());
+                async move {
+                    let (parts, body) = request.into_parts();
+                    let bytes = axum::body::to_bytes(body, 64 * 1024).await.unwrap();
+                    let header = |name: &str| {
+                        parts
+                            .headers
+                            .get(name)
+                            .map(|value| value.to_str().unwrap().to_owned())
+                    };
+                    let asked = Asked {
+                        what: format!("{} {}", parts.method, parts.uri),
+                        body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+                        bearer: header("authorization"),
+                        key: header("idempotency-key"),
+                    };
+                    let (status, reply) = answer(&asked);
+                    seen.lock().unwrap().push(asked);
+                    (StatusCode::from_u16(status).unwrap(), Json(reply))
+                }
+            });
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+            let dir =
+                std::env::temp_dir().join(format!("haarness-billing-rpc-{}", uuid::Uuid::now_v7()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let config = Config::new(&url, dir.clone(), "haarness-cli").unwrap();
+            haarness_account::credentials::save(
+                &config.path(),
+                &haarness_account::Credentials {
+                    api_url: url.clone(),
+                    access_token: "fixture-access".into(),
+                    refresh_token: "fixture-refresh".into(),
+                    access_expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+                },
+            )
+            .unwrap();
+            if let Some(account) = account {
+                std::fs::write(
+                    dir.join("account.json"),
+                    json!({"apiUrl": url, "accountId": account}).to_string(),
+                )
+                .unwrap();
+            }
+            Self {
+                client: Client::new(config).unwrap(),
+                asked,
+                server,
+                dir,
+            }
+        }
+        async fn ask(&self, input: Value) -> Result<Value> {
+            rpc(&self.client, input).await
+        }
+        fn last(&self) -> Asked {
+            self.asked.lock().unwrap().last().unwrap().clone()
+        }
+        /// What was asked since this was last called.
+        fn take(&self) -> Vec<Asked> {
+            std::mem::take(&mut *self.asked.lock().unwrap())
+        }
+    }
+    impl Drop for Billing {
+        fn drop(&mut self) {
+            self.server.abort();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+    const SESSION: &str = "https://checkout.stripe.com/c/pay/cs_test_a1#fidkdWxOYHwnPyd1";
+
+    #[tokio::test]
+    async fn a_checkout_is_for_the_account_shown_and_returns_stripes_page_whole() {
+        let cloud =
+            Billing::answering(200, json!({"checkoutUrl": SESSION}), Some("team-account")).await;
+        for (input, body) in [
+            (
+                json!({"kind":"subscription","planCode":"pass_plus"}),
+                json!({"kind":"subscription","planCode":"pass_plus","interval":"month"}),
+            ),
+            (
+                json!({"kind":"subscription","planCode":"max","interval":"year"}),
+                json!({"kind":"subscription","planCode":"max","interval":"year"}),
+            ),
+            (
+                json!({"kind":"subscription","planCode":"pass_team","seats":3}),
+                json!({"kind":"subscription","planCode":"pass_team","interval":"month","seats":3}),
+            ),
+            (
+                json!({"kind":"topup","topupCode":"topup_10"}),
+                json!({"kind":"topup","topupCode":"topup_10"}),
+            ),
+            (json!({"kind":"trial"}), json!({"kind":"trial"})),
+        ] {
+            let mut input = input;
+            input["action"] = json!("checkout");
+            let mut body = body;
+            body["accountId"] = json!("team-account");
+            // Stripe Checkout finds its session by the fragment.
+            assert_eq!(cloud.ask(input).await.unwrap(), json!({"url": SESSION}));
+            let asked = cloud.last();
+            assert_eq!(asked.what, "POST /api/v1/billing/checkout");
+            assert_eq!(asked.body, body);
+            assert!(asked.bearer.is_some());
+        }
+        // Each purchase is one of its own.
+        let keys: std::collections::HashSet<_> = cloud
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|asked| asked.key.clone().unwrap())
+            .collect();
+        assert_eq!(keys.len(), 5);
+
+        let asked = cloud.asked.lock().unwrap().len();
+        for input in [
+            json!({"kind":"subscription"}),
+            json!({"kind":"subscription","planCode":"../admin"}),
+            json!({"kind":"subscription","planCode":"max","interval":"week"}),
+            json!({"kind":"subscription","planCode":"pass_team","seats":0}),
+            json!({"kind":"subscription","planCode":"pass_team","seats":"3"}),
+            json!({"kind":"topup","topupCode":""}),
+            json!({"kind":"payment_method"}),
+            json!({}),
+        ] {
+            let mut input = input;
+            input["action"] = json!("checkout");
+            assert!(cloud.ask(input.clone()).await.is_err(), "{input}");
+        }
+        assert_eq!(cloud.asked.lock().unwrap().len(), asked);
+    }
+
+    /// Without a selection Cloud picks the person's own account.
+    #[tokio::test]
+    async fn billing_and_privacy_changes_name_the_selected_account_only_when_there_is_one() {
+        let reply = json!({"checkoutUrl": SESSION, "portalUrl": "https://billing.stripe.com/p/session/1", "overageOptIn": true, "regionPolicy": "global", "allowTraining": false});
+        for (account, query) in [(None, ""), (Some("a"), "?accountId=a")] {
+            let cloud = Billing::answering(200, reply.clone(), account).await;
+            for (input, what, body) in [
+                (
+                    json!({"action":"billing-portal"}),
+                    format!("POST /api/v1/billing/portal{query}"),
+                    json!({}),
+                ),
+                (
+                    json!({"action":"extra-usage","enabled":true}),
+                    format!("PATCH /api/v1/billing/wallet{query}"),
+                    json!({"overageOptIn":true}),
+                ),
+                (
+                    json!({"action":"privacy"}),
+                    format!("GET /api/v1/account/privacy{query}"),
+                    Value::Null,
+                ),
+                (
+                    json!({"action":"update-privacy","regionPolicy":"global"}),
+                    format!("PATCH /api/v1/account/privacy{query}"),
+                    json!({"regionPolicy":"global"}),
+                ),
+                (
+                    json!({"action":"update-privacy","allowTraining":false}),
+                    format!("PATCH /api/v1/account/privacy{query}"),
+                    json!({"allowTraining":false}),
+                ),
+            ] {
+                let value = cloud.ask(input.clone()).await.unwrap();
+                let asked = cloud.last();
+                assert_eq!((asked.what, asked.body), (what, body), "{input}");
+                if input["action"] == "billing-portal" {
+                    assert_eq!(
+                        value,
+                        json!({"url": "https://billing.stripe.com/p/session/1"})
+                    );
+                } else {
+                    assert_eq!(value, reply);
+                }
+            }
+            cloud
+                .ask(json!({"action":"checkout","kind":"trial"}))
+                .await
+                .unwrap();
+            assert_eq!(
+                cloud.last().body.get("accountId").is_some(),
+                account.is_some()
+            );
+            let asked = cloud.asked.lock().unwrap().len();
+            for input in [
+                json!({"action":"extra-usage"}),
+                json!({"action":"extra-usage","enabled":"yes"}),
+                json!({"action":"update-privacy"}),
+                json!({"action":"update-privacy","regionPolicy":"moon"}),
+            ] {
+                assert!(cloud.ask(input.clone()).await.is_err(), "{input}");
+            }
+            assert_eq!(cloud.asked.lock().unwrap().len(), asked);
+        }
+    }
+
+    const MINE: &str = "00000000-0000-4000-8000-00000000d001";
+    const OTHER: &str = "00000000-0000-4000-8000-00000000d002";
+
+    /// Every change of what an account pays for or who serves its models, made
+    /// for the account `expected`, with the request it becomes.
+    fn changes_for(expected: &Value) -> Vec<(Value, &'static str)> {
+        [
+            (
+                json!({"action":"checkout","kind":"subscription","planCode":"max","interval":"year"}),
+                "POST /api/v1/billing/checkout",
+            ),
+            (
+                json!({"action":"checkout","kind":"topup","topupCode":"topup_10"}),
+                "POST /api/v1/billing/checkout",
+            ),
+            (
+                json!({"action":"checkout","kind":"trial"}),
+                "POST /api/v1/billing/checkout",
+            ),
+            (
+                json!({"action":"billing-portal"}),
+                "POST /api/v1/billing/portal",
+            ),
+            (
+                json!({"action":"extra-usage","enabled":true}),
+                "PATCH /api/v1/billing/wallet",
+            ),
+            (
+                json!({"action":"update-privacy","allowTraining":true}),
+                "PATCH /api/v1/account/privacy",
+            ),
+        ]
+        .into_iter()
+        .map(|(mut input, what)| {
+            input["expectedAccountId"] = expected.clone();
+            (input, what)
+        })
+        .collect()
+    }
+
+    /// Desktop shows one account while a terminal switches to another or signs
+    /// in as somebody else: what is pressed there is for the account shown, or
+    /// for none.
+    #[tokio::test]
+    async fn a_change_meant_for_an_account_no_longer_active_is_never_sent() {
+        let serving = |saved: Option<&'static str>| {
+            Billing::serving(saved, |asked| {
+                let reply = if asked.what == "GET /api/v1/me" {
+                    json!({"user":{}, "accounts":[{"id": MINE}], "defaultAccountId": MINE})
+                } else {
+                    json!({"checkoutUrl": SESSION, "portalUrl": "https://billing.stripe.com/p/session/1"})
+                };
+                (200, reply)
+            })
+        };
+        // The account is the one selected here, or the one Cloud starts a
+        // sign-in with, which takes a look at who is signed in.
+        for (saved, looks) in [(Some(MINE), vec![]), (None, vec!["GET /api/v1/me"])] {
+            let cloud = serving(saved).await;
+            for (input, what) in changes_for(&json!(MINE)) {
+                cloud.ask(input.clone()).await.unwrap();
+                let mut asked = cloud.take();
+                let change = asked.pop().unwrap();
+                let before: Vec<_> = asked.iter().map(|asked| asked.what.as_str()).collect();
+                assert_eq!(before, looks, "{input}");
+                // It names the account it was checked against.
+                if input["action"] == "checkout" {
+                    assert_eq!(
+                        (change.what.as_str(), &change.body["accountId"]),
+                        (what, &json!(MINE))
+                    );
+                } else {
+                    assert_eq!(change.what, format!("{what}?accountId={MINE}"));
+                }
+            }
+            for (input, _) in changes_for(&json!(OTHER)) {
+                assert_eq!(
+                    cloud.ask(input.clone()).await.unwrap_err().to_string(),
+                    "The active account changed. Refresh and try again."
+                );
+                let asked = cloud.take();
+                let asked: Vec<_> = asked.iter().map(|asked| asked.what.as_str()).collect();
+                assert_eq!(asked, looks, "{input}");
+            }
+            for expected in [json!("team-account"), json!(""), json!(7), json!([MINE])] {
+                for (input, _) in changes_for(&expected) {
+                    assert!(cloud.ask(input.clone()).await.is_err(), "{input}");
+                }
+            }
+            assert!(cloud.take().is_empty());
+        }
+        // Signed out meanwhile.
+        let cloud = serving(None).await;
+        std::fs::remove_file(cloud.client.config.path()).unwrap();
+        for (input, _) in changes_for(&json!(MINE)) {
+            assert!(cloud.ask(input.clone()).await.is_err(), "{input}");
+        }
+        assert!(cloud.take().is_empty());
+    }
+
+    /// The sign-in may run out on the way to a purchase. The repeat is the
+    /// same purchase to Cloud, by its key, and never a second one.
+    #[tokio::test]
+    async fn a_purchase_repeated_with_a_renewed_sign_in_keeps_its_key() {
+        let cloud = Billing::serving(Some(MINE), |asked| {
+            if asked.what == "POST /oauth/token" {
+                let renewed =
+                    json!({"access_token":"renewed","refresh_token":"next","expires_in":3600});
+                return (200, renewed);
+            }
+            if asked.bearer.as_deref() == Some("Bearer renewed") {
+                (200, json!({"checkoutUrl": SESSION}))
+            } else {
+                (
+                    401,
+                    json!({"error":{"code":"unauthorized","message":"Sign in again"}}),
+                )
+            }
+        })
+        .await;
+        let page = cloud
+            .ask(json!({"action":"checkout","kind":"topup","topupCode":"topup_10"}))
+            .await
+            .unwrap();
+        assert_eq!(page, json!({"url": SESSION}));
+        let asked = cloud.take();
+        let what: Vec<_> = asked.iter().map(|asked| asked.what.as_str()).collect();
+        assert_eq!(
+            what,
+            [
+                "POST /api/v1/billing/checkout",
+                "POST /oauth/token",
+                "POST /api/v1/billing/checkout",
+            ]
+        );
+        let (first, repeat) = (&asked[0], &asked[2]);
+        assert_eq!(first.bearer.as_deref(), Some("Bearer fixture-access"));
+        assert_eq!(repeat.bearer.as_deref(), Some("Bearer renewed"));
+        assert!(first.key.as_ref().is_some_and(|key| !key.is_empty()));
+        assert_eq!(first.key, repeat.key);
+        assert_eq!(first.body, repeat.body);
+    }
+
+    #[tokio::test]
+    async fn plans_are_read_without_a_sign_in() {
+        let plans = json!({"plans":[{"code":"pass"}],"topups":[]});
+        let cloud = Billing::answering(200, plans.clone(), None).await;
+        std::fs::remove_file(cloud.client.config.path()).unwrap();
+        assert_eq!(cloud.ask(json!({"action":"plans"})).await.unwrap(), plans);
+        let asked = cloud.last();
+        assert_eq!(asked.what, "GET /api/v1/billing/plans");
+        assert!(asked.bearer.is_none());
+    }
+
+    #[tokio::test]
+    async fn refused_billing_changes_say_who_can_make_them() {
+        let refused = |message: &str| json!({"error":{"code":"x","message":message}});
+        let change = || json!({"action":"extra-usage","enabled":true});
+        let cloud = Billing::answering(
+            403,
+            refused("role admin is not sufficient (requires billing)"),
+            None,
+        )
+        .await;
+        for input in [
+            change(),
+            json!({"action":"checkout","kind":"trial"}),
+            json!({"action":"billing-portal"}),
+        ] {
+            assert_eq!(cloud.ask(input).await.unwrap_err().to_string(), BUYERS);
+        }
+        let privacy = json!({"action":"update-privacy","allowTraining":true});
+        assert_eq!(
+            cloud.ask(privacy).await.unwrap_err().to_string(),
+            PRIVACY_EDITORS
+        );
+        // Any other refusal keeps Cloud's own words.
+        let cloud = Billing::answering(409, refused("already subscribed"), None).await;
+        let error = cloud.ask(json!({"action":"checkout","kind":"trial"})).await;
+        assert_eq!(error.unwrap_err().to_string(), "already subscribed");
+        let cloud = Billing::answering(404, refused("stripe customer not found"), None).await;
+        let error = cloud.ask(json!({"action":"billing-portal"})).await;
+        assert!(
+            error
+                .unwrap_err()
+                .to_string()
+                .starts_with("There is nothing to manage yet")
+        );
+
+        // Cloud refuses an API key these whatever its scopes: it is not asked.
+        let cloud = Billing::answering(200, json!({}), None).await;
+        let config = cloud.client.config.clone();
+        let keyed = Client::new(config.with_api_key("hck_fixture".into()).unwrap()).unwrap();
+        for input in [
+            change(),
+            json!({"action":"checkout","kind":"trial"}),
+            json!({"action":"billing-portal"}),
+            json!({"action":"privacy"}),
+            json!({"action":"update-privacy","allowTraining":true}),
+        ] {
+            let error = rpc(&keyed, input).await.unwrap_err().to_string();
+            assert!(
+                error.starts_with("An API key can't change billing"),
+                "{error}"
+            );
+        }
+        assert!(cloud.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_payment_page_elsewhere_is_never_handed_on() {
+        for page in ["https://example.com/pay", "file:///etc/hosts", ""] {
+            let reply = json!({"checkoutUrl": page, "portalUrl": page});
+            let cloud = Billing::answering(200, reply, None).await;
+            for input in [
+                json!({"action":"checkout","kind":"trial"}),
+                json!({"action":"billing-portal"}),
+            ] {
+                assert!(cloud.ask(input).await.is_err(), "{page}");
+            }
+        }
+    }
+
+    /// An agent's shell reads billing; only the person changes what is paid.
+    #[test]
+    fn buying_and_privacy_are_for_the_person_only() {
+        for action in [
+            "checkout",
+            "billing-portal",
+            "extra-usage",
+            "update-privacy",
+        ] {
+            assert!(
+                rpc_mutates_control_plane(&json!({"action": action})),
+                "{action}"
+            );
+        }
+        for action in ["plans", "privacy", "billing", "billing-summary", "usage"] {
+            assert!(
+                !rpc_mutates_control_plane(&json!({"action": action})),
+                "{action}"
+            );
+        }
     }
 
     #[tokio::test]

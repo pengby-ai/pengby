@@ -24,6 +24,68 @@ export function external(value: string) {
   if (url.protocol === "mailto:") return mailto(url);
   return url.href;
 }
+/** A page to pay or manage a plan on, as the account client hands it over:
+ * it has checked whose page it is, and only HTTPS or this computer opens. */
+export function paymentPage(value: unknown) {
+  const url = new URL(external(String(value)));
+  const local = url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !local) throw new Error("Unsupported payment page");
+  return url.href;
+}
+
+/** A plan's or a credit pack's code in Cloud's price list. */
+const productCode = z.string().regex(/^[a-z0-9_]{1,64}$/);
+/** The account a window shows as it asks for a change. The account client
+ * compares it with the active one and refuses any other. */
+const expectedAccountId = z.string().uuid().optional();
+/** What a window may ask of the account client. The renderer names what it
+ * wants; addresses, tokens and a choice of account never come from it. */
+const accountRequests = {
+  plans: z.strictObject({ action: z.literal("plans") }),
+  checkout: z.discriminatedUnion("kind", [
+    z.strictObject({
+      action: z.literal("checkout"),
+      kind: z.literal("subscription"),
+      planCode: productCode,
+      interval: z.enum(["month", "year"]).optional(),
+      seats: z.number().int().min(1).max(10_000).optional(),
+      expectedAccountId,
+    }),
+    z.strictObject({ action: z.literal("checkout"), kind: z.literal("topup"), topupCode: productCode, expectedAccountId }),
+    z.strictObject({ action: z.literal("checkout"), kind: z.literal("trial"), expectedAccountId }),
+  ]),
+  "billing-portal": z.strictObject({ action: z.literal("billing-portal"), expectedAccountId }),
+  "extra-usage": z.strictObject({ action: z.literal("extra-usage"), enabled: z.boolean(), expectedAccountId }),
+  privacy: z.strictObject({ action: z.literal("privacy") }),
+  "update-privacy": z
+    .strictObject({
+      action: z.literal("update-privacy"),
+      regionPolicy: z.enum(["us_eu", "global"]).optional(),
+      allowTraining: z.boolean().optional(),
+      expectedAccountId,
+    })
+    .refine((change) => change.regionPolicy !== undefined || change.allowTraining !== undefined, "Say which privacy setting changes"),
+};
+const otherAccountRequest = z.strictObject({
+  action: z.enum(["status", "login", "cancel", "logout", "select", "routers", "select-router", "agents", "workspaces", "workspace", "create-workspace", "workspace-start", "workspace-stop", "billing", "billing-state", "usage", "web", "remote-hosts", "remote-access"]),
+  id: z.string().uuid().optional(),
+  name: z.string().max(200).optional(),
+  configuration: z.record(z.string(), z.unknown()).optional(),
+  page: z.enum(["billing", "trial", "topup", "usage", "pass", "privacy", "terms", "agents", "workspaces", "workspace-settings"]).optional(),
+  device: z.boolean().optional(),
+  change: z.enum(["on", "off"]).optional(),
+  approvals: z.enum(["auto", "review"]).optional(),
+  check: z.boolean().optional(),
+});
+type AccountRequest =
+  | z.infer<(typeof accountRequests)[keyof typeof accountRequests]>
+  | z.infer<typeof otherAccountRequest>;
+export function accountInput(raw: unknown): AccountRequest {
+  const action = (raw as { action?: unknown } | null)?.action;
+  return typeof action === "string" && Object.hasOwn(accountRequests, action)
+    ? accountRequests[action as keyof typeof accountRequests].parse(raw)
+    : otherAccountRequest.parse(raw);
+}
 /** Fields a mail link may fill in. Some mail apps also honour `attach=`, which would attach a local file. */
 const MAIL_FIELDS = new Set(["to", "cc", "bcc", "subject", "body"]);
 function mailto(url: URL) {

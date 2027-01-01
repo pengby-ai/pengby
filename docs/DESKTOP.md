@@ -25,6 +25,7 @@ While work runs, Send does what **Settings → General → Messages sent while w
 | Have a rough message written out | The wand in the message box, ⌥⌘E ([Around your chats](#around-your-chats)) |
 | Work on a computer you reach with `ssh` | **Settings → Servers → Add SSH server** ([Servers and projects](#servers-and-projects)) |
 | Reach this computer from your phone or another computer | **Remote access** in the title bar ([Remote computers](REMOTE-ACCESS.md)) |
+| Put Pengby on your iPhone | Scan the code in **Settings → Remote access**, or search for **Get Pengby for iPhone** (Android is coming soon) |
 
 On Windows and Linux, ⌘ is Ctrl and Option is Alt. The rest of this page is the exact behaviour behind
 each of these.

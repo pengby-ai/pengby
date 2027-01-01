@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bounded, external, localArgs, request } from "../src/main/validation";
+import { accountInput, bounded, external, localArgs, paymentPage, request } from "../src/main/validation";
 
 test("external navigation cannot invoke local executables, files or embedded credentials", () => {
   for (const url of [
@@ -69,4 +69,92 @@ test("IPC bounds reject oversized arguments and invalid calls", () => {
       args: Array(9).fill(null),
     }),
   );
+});
+
+test("a window buys by product code only: no address, account, token or stray field of its own", () => {
+  for (const input of [
+    { action: "plans" },
+    { action: "checkout", kind: "subscription", planCode: "pass_plus", interval: "month" },
+    { action: "checkout", kind: "subscription", planCode: "pass_team", interval: "month", seats: 3 },
+    { action: "checkout", kind: "topup", topupCode: "topup_10" },
+    { action: "checkout", kind: "trial" },
+    { action: "billing-portal" },
+    { action: "extra-usage", enabled: false },
+    { action: "privacy" },
+    { action: "update-privacy", regionPolicy: "global" },
+    { action: "update-privacy", allowTraining: true },
+    { action: "status" },
+    { action: "web", page: "pass" },
+  ])
+    assert.deepEqual(accountInput(input), input);
+  for (const input of [
+    undefined,
+    null,
+    "checkout",
+    {},
+    { action: "toString" },
+    { action: "__proto__" },
+    { action: "checkout" },
+    { action: "checkout", kind: "gift" },
+    { action: "checkout", kind: "subscription" },
+    { action: "checkout", kind: "subscription", planCode: "https://evil.test" },
+    { action: "checkout", kind: "subscription", planCode: "pass", interval: "week" },
+    { action: "checkout", kind: "subscription", planCode: "pass", seats: 2.5 },
+    { action: "checkout", kind: "subscription", planCode: "pass", url: "https://evil.test" },
+    { action: "checkout", kind: "topup", topupCode: "topup_10", planCode: "max" },
+    { action: "checkout", kind: "trial", accountId: "00000000-0000-4000-8000-00000000d002" },
+    { action: "billing-portal", returnUrl: "https://evil.test" },
+    { action: "extra-usage" },
+    { action: "extra-usage", enabled: "yes" },
+    { action: "update-privacy" },
+    { action: "update-privacy", regionPolicy: "moon" },
+    { action: "web", page: "https://evil.test" },
+    { action: "status", token: "x" },
+  ])
+    assert.throws(() => accountInput(input), Error, JSON.stringify(input));
+});
+
+// The window says which account it shows, for the account client to compare; it never picks one.
+test("a change may name the account it was made for, and never another to make it on", () => {
+  const account = "00000000-0000-4000-8000-00000000d002";
+  for (const change of [
+    { action: "checkout", kind: "subscription", planCode: "pass_team", interval: "month", seats: 3 },
+    { action: "checkout", kind: "topup", topupCode: "topup_10" },
+    { action: "checkout", kind: "trial" },
+    { action: "billing-portal" },
+    { action: "extra-usage", enabled: true },
+    { action: "update-privacy", allowTraining: false },
+  ]) {
+    assert.deepEqual(accountInput(change), change);
+    assert.deepEqual(accountInput({ ...change, expectedAccountId: account }), { ...change, expectedAccountId: account });
+    for (const extra of [
+      { expectedAccountId: "team" },
+      { expectedAccountId: "" },
+      { expectedAccountId: null },
+      { expectedAccountId: [account] },
+      { accountId: account },
+      { accountId: account, expectedAccountId: account },
+    ])
+      assert.throws(() => accountInput({ ...change, ...extra }), Error, JSON.stringify({ ...change, ...extra }));
+  }
+  // What only reads, or changes the account itself, has no use for it.
+  for (const action of ["plans", "privacy", "status", "select", "web"])
+    assert.throws(() => accountInput({ action, expectedAccountId: account }), Error, action);
+});
+
+test("a payment page is a web page, encrypted unless it is on this computer", () => {
+  const stripe = "https://checkout.stripe.com/c/pay/cs_live_a1?locale=en#fidkdWxOYHwnPyd1";
+  assert.equal(paymentPage(stripe), stripe);
+  assert.equal(paymentPage("http://127.0.0.1:4010/pay#x"), "http://127.0.0.1:4010/pay#x");
+  for (const url of [
+    undefined,
+    "",
+    "mailto:pay@example.test",
+    "http://checkout.stripe.com/c/pay",
+    "http://127.0.0.1.evil.test/pay",
+    "https://user:secret@checkout.stripe.com/pay",
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+  ])
+    assert.throws(() => paymentPage(url), Error, String(url));
 });

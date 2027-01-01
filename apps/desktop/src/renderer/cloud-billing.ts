@@ -4,9 +4,9 @@ import { cloudCanPay, type BillingState } from "../billing";
 const [state, setState] = createSignal<BillingState>({ loggedIn: false });
 let listening = false;
 
-/** The signed-in account's billing as main watches it, for choices made
- * outside the account dialog. The first read starts following it. */
-function billing(): BillingState {
+/** The signed-in account's billing as main watches it, for Settings and for
+ * choices made outside the account dialog. The first read starts following it. */
+export function billing(): BillingState {
   if (!listening) {
     listening = true;
     void window.haarness

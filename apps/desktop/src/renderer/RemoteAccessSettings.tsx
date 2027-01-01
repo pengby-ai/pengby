@@ -1,4 +1,5 @@
 import { Show, onMount } from "solid-js";
+import { PhoneAppCard } from "./PhoneApp";
 import { SettingRow as Row } from "./SettingRow";
 import { SharingPaused } from "./SharingPaused";
 import { t } from "./i18n";
@@ -83,12 +84,7 @@ export function RemoteAccessSettings() {
         </Show>
       </Row>
       <h3>{t("On your other devices")}</h3>
-      <Row
-        title="On your phone"
-        description="Open Pengby, sign in to the same account and choose this computer."
-      >
-        {null}
-      </Row>
+      <PhoneAppCard />
       <Row
         title="In a browser"
         description="Open Pengby Cloud, sign in to the same account and choose this computer."

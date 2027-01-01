@@ -15,7 +15,22 @@ let billingProcess: ChildProcess | undefined;
 let billingTimer: ReturnType<typeof setTimeout> | undefined;
 let billingGeneration = 0;
 let billingSnapshot: BillingState = { loggedIn: false };
+/** Counts the snapshots published, so a read can tell one overtook it. */
+let billingRevision = 0;
+let publishBilling: (state: BillingState) => void = () => {};
 export function billingState() { return billingSnapshot; }
+/** Reads billing again at once, for a change just made here; the watch goes
+ * on and would bring it in time. A snapshot that arrives meanwhile may be
+ * newer or older than the read, so billing is then read once more. */
+export async function refreshBilling() {
+  const generation = billingGeneration;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const revision = billingRevision;
+    const state: BillingState | undefined = await accountRequest({ action: "billing-summary" }).catch(() => undefined);
+    if (!state || generation !== billingGeneration) return;
+    if (revision === billingRevision) return publishBilling(state);
+  }
+}
 export function stopBillingWatch() {
   billingGeneration++;
   clearTimeout(billingTimer);
@@ -29,9 +44,11 @@ export function startBillingWatch(publish: (state: BillingState) => void) {
   publish(billingSnapshot);
   const update = (value: BillingState) => {
     if (generation !== billingGeneration) return;
+    billingRevision++;
     billingSnapshot = value;
     publish(value);
   };
+  publishBilling = update;
   const start = async () => {
     try {
       const binary = await executable();

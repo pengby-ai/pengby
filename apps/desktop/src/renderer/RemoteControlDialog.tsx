@@ -14,11 +14,12 @@ import { sessionKey } from "../projects";
 import {
   isLive,
   parseShare,
-  qrPath,
   type RemoteAction,
   type RemoteShare,
 } from "./remote-control";
 import type { ApprovalChoice } from "./remote-access";
+import { PHONE_APP_SETTING } from "./PhoneApp";
+import { QrCode } from "./QrCode";
 import { SharingPaused } from "./SharingPaused";
 import "./remote-control.css";
 
@@ -142,6 +143,11 @@ export function RemoteControlDialog(props: {
       off();
     });
   });
+  /** To the app's own code and store link, in place of a second one here. */
+  const getApp = () => {
+    close();
+    void app.openSettings("remote", PHONE_APP_SETTING);
+  };
   const live = () => isLive(share());
   const size = () => share()?.qr.length ?? 0;
   async function copy() {
@@ -228,16 +234,7 @@ export function RemoteControlDialog(props: {
             <>
               <div class="remote-live">
                 <Show when={size() > 0 && current().url}>
-                  <svg
-                    class="remote-qr"
-                    viewBox={`-2 -2 ${size() + 4} ${size() + 4}`}
-                    shape-rendering="crispEdges"
-                    role="img"
-                    aria-label={t("QR code for this chat's link")}
-                  >
-                    <rect x="-2" y="-2" width={size() + 4} height={size() + 4} fill="#fff" />
-                    <path d={qrPath(current().qr)} fill="#000" />
-                  </svg>
+                  <QrCode class="remote-qr" rows={current().qr} quiet={2} label={t("QR code for this chat's link")} />
                 </Show>
                 <div class="remote-details">
                   <p
@@ -263,7 +260,10 @@ export function RemoteControlDialog(props: {
                     </p>
                   </Show>
                   <p>
-                    {t("Scan the code with your phone, or open the link in any browser signed in to Pengby Cloud.")}
+                    {t("Scan the code with your phone, or open the link in any browser signed in to Pengby Cloud.")}{" "}
+                    <button type="button" class="settings-link" onClick={getApp}>
+                      {t("Get Pengby for iPhone")}
+                    </button>
                   </p>
                   <Show when={current().url}>
                     {(url) => (
