@@ -601,12 +601,140 @@ impl Tool for BatchTool {
             .iter()
             .filter(|result| result.get("error").is_some())
             .count();
-        let metadata = json!({"results":results,"failures":failures});
-        Ok(ToolOutput {
-            text: serde_json::to_string_pretty(&metadata).map_err(tool_error)?,
-            metadata,
-        })
+        // What the calls show the model goes with the batch, in their order.
+        let attachments: Vec<Value> = results.iter_mut().flat_map(taken_attachments).collect();
+        let mut shown = batch_text(&results, failures, &tool_output_dir()).await;
+        let mut metadata = match shown.metadata {
+            Value::Object(object) => object,
+            _ => serde_json::Map::new(),
+        };
+        if !attachments.is_empty() {
+            metadata.insert("attachments".into(), attachments.into());
+        }
+        metadata.insert("failures".into(), failures.into());
+        metadata.insert("results".into(), results.into());
+        shown.metadata = Value::Object(metadata);
+        Ok(shown)
     }
+}
+
+/// What a batch shows the model: how many calls it made and how many failed,
+/// then each call's number, tool and output or error, as plain text. Texts
+/// that are too long together are cut, each to an even share of the room, so
+/// every call still says how it went, and the whole is saved for the model to
+/// read.
+async fn batch_text(results: &[Value], failures: usize, directory: &Path) -> ToolOutput {
+    let title = match results.len() {
+        1 => format!("1 call, {failures} failed"),
+        calls => format!("{calls} calls, {failures} failed"),
+    };
+    let sections: Vec<(String, &str)> = results
+        .iter()
+        .enumerate()
+        .map(|(index, result)| {
+            let tool = result["tool"].as_str().unwrap_or_default();
+            let (state, body) = result["error"]
+                .as_str()
+                .map_or(("", result["output"].as_str()), |error| {
+                    (" failed", Some(error))
+                });
+            (
+                format!("[{}] {tool}{state}", index + 1),
+                body.unwrap_or_default().trim_end(),
+            )
+        })
+        .collect();
+    let join = |bodies: &[std::borrow::Cow<'_, str>]| {
+        let mut text = title.clone();
+        for ((head, _), body) in sections.iter().zip(bodies) {
+            text.push_str("\n\n");
+            text.push_str(head);
+            if !body.is_empty() {
+                text.push('\n');
+                text.push_str(body);
+            }
+        }
+        text
+    };
+    let bodies: Vec<std::borrow::Cow<'_, str>> =
+        sections.iter().map(|(_, body)| (*body).into()).collect();
+    let whole = join(&bodies);
+    if within_tool_output_limits(&whole) {
+        return output(whole);
+    }
+    // Each head stands between an empty line and its text.
+    let heads: usize = sections.iter().map(|(head, _)| head.len() + 3).sum();
+    let bytes = even_share(
+        sections.iter().map(|(_, body)| body.len()),
+        TOOL_OUTPUT_MAX_BYTES.saturating_sub(title.len() + heads),
+    );
+    let lines = even_share(
+        sections.iter().map(|(_, body)| body.lines().count()),
+        TOOL_OUTPUT_MAX_LINES.saturating_sub(1 + sections.len() * 2),
+    );
+    let cut: Vec<std::borrow::Cow<'_, str>> = sections
+        .iter()
+        .map(|(_, body)| {
+            let kept = filled_preview_within(body, bytes, lines);
+            if kept.len() == body.trim_end_matches(['\n', '\r']).len() {
+                (*body).into()
+            } else {
+                format!("{kept}\n… ({} more bytes)", body.len() - kept.len()).into()
+            }
+        })
+        .collect();
+    let preview = join(&cut);
+    let saved = save_whole(whole.as_bytes(), directory, "tool").await;
+    let notice = cut_notice(&saved, whole.len().saturating_sub(preview.len()), false);
+    ToolOutput {
+        text: format!("{preview}\n\n{notice}"),
+        metadata: cut_metadata(&saved),
+    }
+}
+
+/// The most any one of `sizes` may take of `room` when those that need less
+/// leave the rest of their share to the others.
+fn even_share(sizes: impl Iterator<Item = usize>, mut room: usize) -> usize {
+    let mut sizes: Vec<usize> = sizes.collect();
+    sizes.sort_unstable();
+    let mut left = sizes.len();
+    for size in sizes {
+        let share = room / left;
+        if size > share {
+            return share;
+        }
+        room -= size;
+        left -= 1;
+    }
+    usize::MAX
+}
+
+/// The attachments of one batch result, for the batch to carry. One that is
+/// the data itself moves, as it can be megabytes; a path stays with the
+/// result as well, which says what the call read.
+fn taken_attachments(result: &mut Value) -> Vec<Value> {
+    let Some(metadata) = result.get_mut("metadata").and_then(Value::as_object_mut) else {
+        return Vec::new();
+    };
+    // The output says what a command printed.
+    metadata.remove("stdout");
+    metadata.remove("stderr");
+    let Some(attachments) = metadata
+        .get_mut("attachments")
+        .and_then(Value::as_array_mut)
+    else {
+        return Vec::new();
+    };
+    let all = attachments.clone();
+    attachments.retain(|source| {
+        source
+            .as_str()
+            .is_none_or(|source| !source.starts_with("data:"))
+    });
+    if attachments.is_empty() {
+        metadata.remove("attachments");
+    }
+    all
 }
 
 fn batch_result(name: &str, result: CoreResult<ToolOutput>) -> Value {
@@ -7747,13 +7875,18 @@ fn write_json(json: &str, indent: usize, out: &mut String) {
 /// passes the limit cut where it does, keeping its characters whole (see
 /// [`whole_cut`]).
 fn filled_preview(text: &str) -> &str {
+    filled_preview_within(text, TOOL_OUTPUT_MAX_BYTES, TOOL_OUTPUT_MAX_LINES)
+}
+
+/// [`filled_preview`] with limits of its own.
+fn filled_preview_within(text: &str, bytes: usize, lines: usize) -> &str {
     let mut end = 0;
     for (index, line) in text.split_inclusive('\n').enumerate() {
-        if index == TOOL_OUTPUT_MAX_LINES {
+        if index == lines {
             break;
         }
-        if end + line.len() > TOOL_OUTPUT_MAX_BYTES {
-            end = whole_cut(text, TOOL_OUTPUT_MAX_BYTES);
+        if end + line.len() > bytes {
+            end = whole_cut(text, bytes);
             break;
         }
         end += line.len();
@@ -15400,6 +15533,80 @@ mod webfetch_tests {
             "tool error: expected failure"
         );
         assert_eq!(output.metadata["results"][2]["metadata"]["n"], 3);
+        // The model reads plain text: what each call printed, once.
+        assert_eq!(
+            output.text,
+            "3 calls, 1 failed\n\n[1] read\nread:ok\n\n[2] fail failed\ntool error: expected failure\n\n[3] grep\ngrep:ok"
+        );
+        assert_eq!(output.metadata.get("attachments"), None);
+    }
+
+    /// What a batch's calls show the model is the batch's to send: data moves
+    /// there, so it is stored once, and what a command printed is kept as its
+    /// output alone.
+    #[tokio::test]
+    async fn a_batch_carries_the_attachments_of_its_calls() {
+        let mut context = composite_context(Path::new("."));
+        context.invoker = Some(Arc::new(EchoInvoker));
+        let image = "data:image/png;base64,AAAA";
+        let output = BatchTool
+            .execute(
+                json!({"tool_calls":[
+                    {"tool":"read","parameters":{"attachments":[image, "/tmp/a.pdf"]}},
+                    {"tool":"bash","parameters":{"stdout":"text","stderr":"","exitCode":0}},
+                    {"tool":"read","parameters":{"attachments":["data:image/png;base64,BBBB"]}}
+                ]}),
+                context,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            output.metadata["attachments"],
+            json!([image, "/tmp/a.pdf", "data:image/png;base64,BBBB"])
+        );
+        let results = output.metadata["results"].as_array().unwrap();
+        assert_eq!(results[0]["metadata"]["attachments"], json!(["/tmp/a.pdf"]));
+        assert_eq!(results[1]["metadata"], json!({"exitCode": 0}));
+        assert_eq!(results[2]["metadata"], json!({}));
+        assert!(!output.text.contains("base64"), "{}", output.text);
+    }
+
+    /// A batch too long for one result keeps every call in view: short
+    /// outputs whole, long ones cut alike, and the whole text in a file.
+    #[tokio::test]
+    async fn a_long_batch_is_cut_evenly_and_saved_whole() {
+        let directory =
+            std::env::temp_dir().join(format!("haarness-batch-{}", uuid::Uuid::now_v7()));
+        let long = |letter: &str| format!("{}\n", letter.repeat(99)).repeat(400);
+        let results = [
+            json!({"tool": "bash", "output": long("a")}),
+            json!({"tool": "glob", "output": "one.rs"}),
+            json!({"tool": "bash", "output": long("b")}),
+            json!({"tool": "read", "error": "no such file"}),
+        ];
+        let shown = batch_text(&results, 1, &directory).await;
+        assert!(
+            shown.text.len() <= TOOL_OUTPUT_MAX_BYTES + 1_024,
+            "{}",
+            shown.text.len()
+        );
+        assert!(shown.text.starts_with("4 calls, 1 failed\n\n[1] bash\naaa"));
+        assert!(shown.text.contains("\n\n[2] glob\none.rs\n\n[3] bash\nbbb"));
+        assert!(shown.text.contains("\n\n[4] read failed\nno such file\n\n"));
+        let count = |letter| shown.text.matches(letter).count();
+        let (first, second) = (count("aaaaaaaaa"), count("bbbbbbbbb"));
+        assert!(
+            first > 1_000 && first.abs_diff(second) < 20,
+            "{first} {second}"
+        );
+        let file = shown.metadata["outputPath"].as_str().unwrap();
+        let whole = std::fs::read_to_string(file).unwrap();
+        assert!(whole.contains(long("a").trim_end()) && whole.contains(long("b").trim_end()));
+        assert!(shown.text.contains(file), "the model is told where it is");
+        std::fs::remove_dir_all(directory).unwrap();
+
+        assert_eq!(even_share([5, 100, 200].into_iter(), 65), 30);
+        assert_eq!(even_share([5, 10].into_iter(), 65), usize::MAX);
     }
 
     /// What a script returned reached the model whole. A string came as
