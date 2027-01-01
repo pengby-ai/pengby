@@ -1024,6 +1024,12 @@ impl Tool for LspTool {
         false
     }
 
+    /// Every operation only asks, and a language server answers requests by
+    /// their ids, in any order.
+    fn parallel_safe(&self, _arguments: &Value) -> bool {
+        true
+    }
+
     async fn execute(&self, arguments: Value, context: ToolContext) -> CoreResult<ToolOutput> {
         let operation = match string(&arguments, "operation")? {
             "goToDefinition" => Operation::Definition,
@@ -3725,14 +3731,22 @@ struct BuiltinTool {
 }
 #[async_trait]
 impl Tool for BuiltinTool {
-    fn parallel_safe(&self, _arguments: &Value) -> bool {
+    fn parallel_safe(&self, arguments: &Value) -> bool {
         // A task delegation is an independent child agent whose own tools
         // are checked on the child's turn; several may run side by side,
         // bounded by execution.subagent_concurrency in the runtime.
-        matches!(
-            self.kind,
-            Kind::Read | Kind::List | Kind::Glob | Kind::Grep | Kind::WebFetch | Kind::Task
-        )
+        // A command that only reads (`git log`, `ls`) is as safe as a read;
+        // one left running in the background keeps its place in the order.
+        match self.kind {
+            Kind::Read | Kind::List | Kind::Glob | Kind::Grep | Kind::WebFetch | Kind::Task => true,
+            Kind::Bash => {
+                arguments["run_in_background"] != true
+                    && arguments["command"]
+                        .as_str()
+                        .is_some_and(haarness_core::bash_is_obviously_read_only)
+            }
+            _ => false,
+        }
     }
     fn validation_schema(&self) -> Value {
         let mut schema = self.definition().input_schema;
@@ -15664,6 +15678,44 @@ mod webfetch_tests {
 
         assert_eq!(even_share([5, 100, 200].into_iter(), 65), 30);
         assert_eq!(even_share([5, 10].into_iter(), 65), usize::MAX);
+    }
+
+    /// Calls that only read run side by side; any other command, and one left
+    /// running, keeps its place in the order.
+    #[test]
+    fn commands_that_only_read_and_language_requests_run_side_by_side() {
+        let registry = NativeToolRegistry::new(std::env::temp_dir());
+        let bash = registry.get("bash").unwrap();
+        for (arguments, together) in [
+            (json!({"command": "git log --oneline -5"}), true),
+            (json!({"command": "ls -la src"}), true),
+            (
+                json!({"command": "ls -la", "run_in_background": true}),
+                false,
+            ),
+            (json!({"command": "ls > files.txt"}), false),
+            (json!({"command": "cargo build"}), false),
+            (json!({"command": "rm -r target"}), false),
+            (json!({}), false),
+        ] {
+            assert_eq!(bash.parallel_safe(&arguments), together, "{arguments}");
+        }
+        for name in ["edit", "multiedit", "bash_output", "bash_stop"] {
+            assert!(
+                !registry.get(name).unwrap().parallel_safe(&json!({})),
+                "{name}"
+            );
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let registry = registry.with_language(Arc::new(LanguageService::new(
+            directory.path().to_path_buf(),
+            haarness_language::LspConfig::default(),
+            haarness_language::FormatterConfig::default(),
+        )));
+        for (name, together) in [("lsp", true), ("read", true), ("edit", false)] {
+            let tool = registry.get(name).unwrap();
+            assert_eq!(tool.parallel_safe(&json!({})), together, "{name}");
+        }
     }
 
     /// What a script returned reached the model whole. A string came as
