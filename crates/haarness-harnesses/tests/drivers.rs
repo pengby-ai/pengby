@@ -441,8 +441,8 @@ async fn an_engine_that_ignores_the_stop_goes_with_all_it_started() {
         let session = stage.open(stage.options(), &host).await;
         let mut events = session.prompt("hang".into()).await.unwrap();
         until(&mut events, is_tool_start).await;
-        let child: u32 = stage.read("child").parse().unwrap();
-        assert!(alive(child), "{driver}");
+        let children = ["child", "stray"].map(|name| stage.read(name).parse::<u32>().unwrap());
+        assert!(children.into_iter().all(alive), "{driver}");
         within(session.interrupt()).await.unwrap();
         assert_eq!(
             ending(&all(events).await).1,
@@ -452,7 +452,7 @@ async fn an_engine_that_ignores_the_stop_goes_with_all_it_started() {
         assert!(!session.is_usable(), "{driver}");
         assert_eq!(*host.ended.lock(), [session.pid()], "{driver}");
         within(async {
-            while alive(child) {
+            while children.into_iter().any(alive) {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
@@ -460,6 +460,40 @@ async fn an_engine_that_ignores_the_stop_goes_with_all_it_started() {
         assert!(session.prompt("more".into()).await.is_err(), "{driver}");
     });
     futures::future::join_all(runs).await;
+}
+
+#[tokio::test]
+async fn stopping_codex_ends_the_commands_of_that_turn_and_no_others() {
+    let stage = Stage::new("codex");
+    let host = Host::with(ApprovalOutcome::AllowOnce);
+    let session = stage.open(stage.options(), &host).await;
+    let mut events = session.prompt("wait".into()).await.unwrap();
+    until(&mut events, is_tool_start).await;
+    within(session.interrupt()).await.unwrap();
+    assert_eq!(ending(&all(events).await).1, StopReason::Cancelled);
+    assert!(session.is_usable());
+    // The one an earlier turn left running is listed too, and stays.
+    assert_eq!(stage.read("ended"), "of-this-turn");
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_session_let_go_of_leaves_nothing_running() {
+    let stage = Stage::new("codex");
+    let host = Host::with(ApprovalOutcome::AllowOnce);
+    let session = stage.open(stage.options(), &host).await;
+    let mut events = session.prompt("hang".into()).await.unwrap();
+    until(&mut events, is_tool_start).await;
+    let children = ["child", "stray"].map(|name| stage.read(name).parse::<u32>().unwrap());
+    assert!(children.into_iter().all(alive));
+    drop(events);
+    drop(session);
+    within(async {
+        while children.into_iter().any(alive) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -1028,8 +1062,15 @@ impl Fake {
     /// Starts something that would outlive the engine, then goes deaf.
     #[allow(clippy::zombie_processes)]
     fn start_child(&self) {
-        let child = Command::new("sleep").arg("300").spawn().unwrap();
+        let mut command = Command::new("sleep");
+        command.arg("300");
+        let child = command.spawn().unwrap();
         std::fs::write(self.folder.join("child"), child.id().to_string()).unwrap();
+        // Codex runs each command in a group of its own.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let stray = command.spawn().unwrap();
+        std::fs::write(self.folder.join("stray"), stray.id().to_string()).unwrap();
     }
 
     fn hang(&mut self) -> ! {
@@ -1338,6 +1379,20 @@ fn codex(fake: &mut Fake) {
                 }}));
                 codex_turn(fake, &thread, &turn, text);
                 continue;
+            }
+            // Two pages: what an earlier turn left running, then this turn's.
+            "thread/backgroundTerminals/list" => {
+                let (call, process, next) = match params["cursor"].as_str() {
+                    None => ("exec-before", "of-an-earlier-turn", Some("more")),
+                    Some(_) => ("exec-2", "of-this-turn", None),
+                };
+                json!({"data": [{"itemId": call, "processId": process, "command": "sleep 60",
+                    "cwd": "/"}], "nextCursor": next})
+            }
+            "thread/backgroundTerminals/terminate" => {
+                let process = params["processId"].as_str().unwrap();
+                std::fs::write(fake.folder.join("ended"), process).unwrap();
+                json!({"terminated": true})
             }
             other => panic!("{other}"),
         };

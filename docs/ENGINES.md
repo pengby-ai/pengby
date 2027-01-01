@@ -131,6 +131,9 @@ answer that it runs Pengby's own agent only.
   lists rather than checking which engine it is.
 - **Steer and Queue.** Queue works on every engine. Steer joins the running turn where the engine
   can take a message in (`steer`); elsewhere the message waits and becomes the next turn.
+- **Stop.** Stopping a turn also ends the commands that turn was running, in the chats it handed work
+  to as well. A command an earlier turn left running, such as a dev server, goes on until the engine's
+  session closes, which ends everything the engine started.
 - **Approvals.** What the engine asks becomes an ordinary Pengby request, with `engineName`, the
   engine's own answers in `options`, and `overrideReason` when the engine leaves the request to a person,
   such as an escalation out of its sandbox. In Review and Auto a person answers that; Yolo approves

@@ -180,6 +180,9 @@ struct State {
     counted: u64,
     /// What running commands have written.
     outputs: HashMap<String, String>,
+    /// The commands of this turn that still run: each call, and the thread
+    /// it runs in.
+    commands: HashMap<String, String>,
     /// Messages and reasoning that came as a stream.
     streamed: HashSet<String>,
     /// The closing message, when Codex marks one.
@@ -282,6 +285,7 @@ impl Session {
             let mut state = self.state.lock();
             state.usage.reset();
             state.outputs.clear();
+            state.commands.clear();
             state.streamed.clear();
             state.answer = None;
             state.agents.clear();
@@ -316,6 +320,64 @@ impl Session {
     fn agent_of<'a>(&self, params: &'a Value) -> Option<&'a str> {
         let thread = params["threadId"].as_str()?;
         (self.state.lock().thread != thread).then_some(thread)
+    }
+
+    /// Notes a command that started or ended, for [`Self::end_commands`].
+    fn note_command(&self, params: &Value, runs: bool) {
+        let item = &params["item"];
+        if item["type"] != "commandExecution" {
+            return;
+        }
+        let (Some(call), Some(thread)) = (item["id"].as_str(), params["threadId"].as_str()) else {
+            return;
+        };
+        let commands = &mut self.state.lock().commands;
+        if runs {
+            commands.insert(call.to_owned(), thread.to_owned());
+        } else {
+            commands.remove(call);
+        }
+    }
+
+    /// Ends the commands a stopped turn left running. Codex starts each in a
+    /// session of its own and goes on with it after the turn is interrupted,
+    /// so a long test run would outlive the Stop that was meant for it. What
+    /// an earlier turn left running, such as a dev server, stays.
+    async fn end_commands(&self) {
+        let commands = std::mem::take(&mut self.state.lock().commands);
+        let threads: HashSet<&String> = commands.values().collect();
+        for thread in threads {
+            let mut cursor = Value::Null;
+            loop {
+                let page = json!({"threadId": thread, "cursor": cursor});
+                let listed = self
+                    .peer
+                    .call_within(EXTRA_LIMIT, "thread/backgroundTerminals/list", page)
+                    .await;
+                // A Codex from before it kept commands has no such list.
+                let Ok(listed) = listed else { break };
+                for running in listed["data"].as_array().into_iter().flatten() {
+                    let ours = running["itemId"]
+                        .as_str()
+                        .is_some_and(|call| commands.contains_key(call));
+                    if !ours {
+                        continue;
+                    }
+                    let end = json!({"threadId": thread, "processId": running["processId"]});
+                    let ended = self
+                        .peer
+                        .call_within(EXTRA_LIMIT, "thread/backgroundTerminals/terminate", end)
+                        .await;
+                    if let Err(error) = ended {
+                        tracing::warn!(%error, "a command of a stopped turn may still run");
+                    }
+                }
+                cursor = listed["nextCursor"].clone();
+                if !cursor.is_string() {
+                    break;
+                }
+            }
+        }
     }
 
     fn item_started(&self, item: &Value, agent: Option<&str>) {
@@ -886,8 +948,14 @@ impl Incoming for Session {
     fn notification(self: Arc<Self>, method: &str, params: Value) {
         let agent = self.agent_of(&params);
         match method {
-            "item/started" => self.item_started(&params["item"], agent),
-            "item/completed" => self.item_completed(&params["item"], agent),
+            "item/started" => {
+                self.note_command(&params, true);
+                self.item_started(&params["item"], agent);
+            }
+            "item/completed" => {
+                self.note_command(&params, false);
+                self.item_completed(&params["item"], agent);
+            }
             "item/agentMessage/delta" if agent.is_none() => {
                 if let (Some(id), Some(delta)) =
                     (params["itemId"].as_str(), params["delta"].as_str())
@@ -1063,6 +1131,7 @@ impl HarnessSession for Session {
             self.peer.call("turn/interrupt", params).await.map(drop)
         })
         .await;
+        self.end_commands().await;
         Ok(())
     }
 

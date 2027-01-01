@@ -439,6 +439,42 @@ fn below_pids(rows: &[Process], start: u32, include_start: bool, targets: &BTree
     false
 }
 
+/// The process groups that programs below `pid` lead, its own left out. A program that starts its commands in groups
+/// or sessions of their own ends them when it is asked to stop, and leaves them to the system when it is killed: this
+/// is what to end with it then, asked while it still runs, since its children name another parent once it is gone.
+#[cfg(unix)]
+#[must_use]
+pub fn groups_below(pid: u32) -> Vec<i32> {
+    table().map_or_else(Vec::new, |rows| led_below(&rows, pid))
+}
+
+#[cfg(unix)]
+fn led_below(rows: &[Process], pid: u32) -> Vec<i32> {
+    let mut below = BTreeSet::from([pid]);
+    // Each pass reaches one generation further; a table holds no more than it has rows.
+    for _ in 0..rows.len() {
+        let found: Vec<u32> = rows
+            .iter()
+            .filter(|row| below.contains(&row.parent) && !below.contains(&row.pid))
+            .map(|row| row.pid)
+            .collect();
+        if found.is_empty() {
+            break;
+        }
+        below.extend(found);
+    }
+    below.remove(&pid);
+    below
+        .into_iter()
+        .filter(|below| *below > 1)
+        .filter_map(|below| i32::try_from(below).ok())
+        .filter(|leader| {
+            rows.iter()
+                .any(|row| row.group == *leader && i64::from(row.pid) == i64::from(*leader))
+        })
+        .collect()
+}
+
 /// Whether an agent's command runs here: the shell tool names the chat it runs for.
 fn names_a_chat() -> bool {
     [crate::SESSION_ID_ENV, crate::FORMER_SESSION_ID_ENV]
@@ -966,6 +1002,23 @@ fn parse_table(text: &str) -> Vec<Process> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_program_started_in_groups_of_their_own_is_found_at_any_depth() {
+        let rows = parse_table(
+            "    1     0     1 Ss   ??  launchd
+  100     1   100 S    ??  codex
+  101   100   100 S    ??  helper
+  102   100   102 Ss   ??  zsh
+  103   102   102 S    ??  cargo
+  104   103   104 S    ??  rustc
+  200     1   200 S    ??  other
+  201   200   201 S    ??  zsh",
+        );
+        // Its own group is ended by its number; 101 and 103 go with the groups they are in.
+        assert_eq!(led_below(&rows, 100), [102, 104]);
+        assert_eq!(led_below(&rows, 104), Vec::<i32>::new());
+    }
 
     // Terminal's zsh (501) runs the terminal UI (502), which runs an agent's command (503). Desktop's server (602), a
     // daemon leading its own group, runs an agent's command (603) in a group of its own; 610 is a program that command

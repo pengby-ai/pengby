@@ -42,6 +42,9 @@ pub const INTERRUPT_GRACE: Duration = Duration::from_secs(2);
 const CLOSE_GRACE: Duration = Duration::from_millis(700);
 /// How long it has after being asked to terminate.
 const TERMINATE_GRACE: Duration = Duration::from_millis(1_500);
+/// How long what an engine left behind has to end before it is killed.
+#[cfg(unix)]
+const STRAY_GRACE: Duration = Duration::from_millis(200);
 /// How long an idle session stays open unless the server says otherwise.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(8 * 60);
 
@@ -227,18 +230,37 @@ impl Supervised {
     /// Stops the process and everything in its group, giving it a moment to
     /// end by itself first.
     pub async fn shutdown(&self) {
+        let strays = self.strays().await;
         self.close_input();
         if tokio::time::timeout(CLOSE_GRACE, self.exited())
             .await
-            .is_ok()
+            .is_err()
         {
-            return;
+            self.stop_group().await;
         }
-        self.terminate().await;
+        strays.end().await;
     }
 
-    /// Stops the process and everything in its group now.
+    /// Stops the process and everything it started now.
     pub async fn terminate(&self) {
+        let strays = self.strays().await;
+        self.stop_group().await;
+        strays.end().await;
+    }
+
+    /// What it runs outside its own group, asked while it runs: once it has
+    /// ended, nothing says any more that it started them.
+    async fn strays(&self) -> Strays {
+        #[cfg(unix)]
+        if self.is_running() {
+            let pid = self.pid;
+            let below = move || haarness_core::process_tree::groups_below(pid);
+            return Strays(tokio::task::spawn_blocking(below).await.unwrap_or_default());
+        }
+        Strays::default()
+    }
+
+    async fn stop_group(&self) {
         self.signals.terminate.notify_one();
         if cfg!(unix)
             && tokio::time::timeout(TERMINATE_GRACE, self.exited())
@@ -274,10 +296,15 @@ impl Supervised {
 impl Drop for Supervised {
     fn drop(&mut self) {
         if self.is_running() {
-            self.signals.kill.notify_one();
-            // The task that waits may be gone with its runtime.
+            // The task that waits may be gone with its runtime, so this ends
+            // it all by itself.
             #[cfg(unix)]
-            signal_group(self.pid, nix::sys::signal::Signal::SIGKILL);
+            {
+                let strays = Strays(haarness_core::process_tree::groups_below(self.pid));
+                signal_group(self.pid, nix::sys::signal::Signal::SIGKILL);
+                strays.signal(nix::sys::signal::Signal::SIGKILL);
+            }
+            self.signals.kill.notify_one();
         }
     }
 }
@@ -288,6 +315,32 @@ fn signal_group(leader: u32, signal: nix::sys::signal::Signal) {
         && group > 1
     {
         let _ = nix::sys::signal::killpg(nix::unistd::Pid::from_raw(group), signal);
+    }
+}
+
+/// The process groups an engine started for its commands and tools. Most
+/// engines end them on their way out. One that is killed does not, and
+/// nothing else would.
+#[derive(Default)]
+struct Strays(#[cfg(unix)] Vec<i32>);
+
+impl Strays {
+    /// Ends what is left of them once the engine is gone.
+    async fn end(self) {
+        #[cfg(unix)]
+        if self.signal(nix::sys::signal::Signal::SIGTERM) {
+            tokio::time::sleep(STRAY_GRACE).await;
+            self.signal(nix::sys::signal::Signal::SIGKILL);
+        }
+    }
+
+    /// Whether any of them was still there to be told.
+    #[cfg(unix)]
+    fn signal(&self, signal: nix::sys::signal::Signal) -> bool {
+        self.0.iter().fold(false, |told, leader| {
+            let group = nix::unistd::Pid::from_raw(*leader);
+            nix::sys::signal::killpg(group, signal).is_ok() || told
+        })
     }
 }
 
