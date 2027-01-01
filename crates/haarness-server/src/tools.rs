@@ -113,9 +113,9 @@ fn bash_description(shell: &haarness_core::agent_shell::AgentShell) -> String {
     format!("{}{note}", bash_description!())
 }
 
-const BASH_OUTPUT_DESCRIPTION: &str = "Follow the shell commands bash started in this chat. With an id it returns what that command printed since your last read of it (at most 30 KB; tail_lines keeps only the last lines), whether it still runs or how it ended, and a cursor to read from later. Without an id it lists the chat's commands with their ids and states. wait_seconds waits up to that long before answering: until the command ends (until=exit, the default), until it prints nothing for quiet_seconds (until=quiet), or until a line matches pattern (until=match); a match is looked for from your last read of that command on, earlier output in that span included. A foreground command's result already holds its output; use this for commands in the background.";
+const BASH_OUTPUT_DESCRIPTION: &str = "Follow shell commands bash started in this chat. With an id: what the command printed since your last read (at most 30 KB), whether it still runs or how it ended, and a cursor. Without one: the chat's commands with their ids and states. wait_seconds waits for what until names. A foreground command's result already holds its output.";
 
-const BASH_STOP_DESCRIPTION: &str = "Stop a shell command bash started in this chat, by its id, with every process it started. By default it is interrupted, then terminated, then killed, with a short grace period between the steps; signal sends that one signal instead (INT, TERM or KILL). Stopping a command that already ended changes nothing. The result gives how it ended and the end of its output.";
+const BASH_STOP_DESCRIPTION: &str = "Stop a command bash started in this chat, with every process it started: it is interrupted, then terminated, then killed. Returns how it ended and the end of its output.";
 
 const WEBFETCH_DESCRIPTION: &str = "Fetch a fully formed HTTP or HTTPS URL as a read-only operation. HTML is converted to markdown by default; use format='raw' only when the original response body is required. Prefer a more targeted connected tool when one exists for the requested service or data. Large results may be truncated with a path to the full output.";
 /// A body larger than this is refused while it is read: a server that sends
@@ -153,7 +153,7 @@ Usage rules: (1) Multiple task calls emitted in one assistant response already s
 Examples: For 'audit authentication and dependencies, then report all findings', launch distinct foreground tasks together and wait; do not audit those scopes in the parent. For 'investigate API compatibility and review unrelated UI behavior', the API investigation may run with background=true while the parent reviews UI. For 'find the crash cause, then implement the fix', use foreground because the cause is required for the next step. \
 Omit task_id for each independent assignment, including separate scopes in a parallel audit. Reusing one task_id never creates separate agents: pass it only to continue that exact child session; when it is still running, the new prompt is queued into the same background child. Background tasks are process-local but their child thread and transcript are durable.";
 
-const TASK_BACKGROUND_DESCRIPTION: &str = "Run asynchronously and return immediately. Defaults to false. Multiple task calls in one assistant response already run concurrently with background=false, so never enable this merely for parallelism. Set true only for independent sidecar work when the parent has concrete useful non-overlapping work on different files and topics before the result arrives. Leave false when the result is needed for the immediate next step or final report, when the parent would inspect the same scope, or when clarification or permissions may be needed. For broad audits, launch distinct foreground task calls together, wait, and synthesize directly from their reports. Do not routinely re-read delegated files after completion; only validate a specific location when evidence is missing or reports conflict. Completion is delivered automatically; do not sleep or poll for it.";
+const TASK_BACKGROUND_DESCRIPTION: &str = "Return at once and let the child work beside you; its result is delivered when it is done. Defaults to false, which waits for it. Set true only under rule (3) of this tool's description.";
 
 pub struct NativeToolRegistry {
     tools: HashMap<String, Arc<dyn Tool>>,
@@ -3927,13 +3927,13 @@ impl Tool for BuiltinTool {
                 "bash_output",
                 BASH_OUTPUT_DESCRIPTION,
                 json!({
-                    "id":{"type":"string","description":"The command's id, from its bash result. Omit it to list this chat's commands."},
-                    "wait_seconds":{"type":"integer","minimum":0,"default":0,"description":"Wait up to this many seconds (at most 300; a longer wait waits 300) for what until names before answering; 0 answers at once."},
-                    "until":{"type":"string","enum":["exit","quiet","match"],"default":"exit","description":"What a wait waits for: the command ending (exit), no output for quiet_seconds (quiet), or a line matching pattern (match)."},
-                    "pattern":{"type":"string","minLength":1,"description":"For until=match: a regular expression in Rust syntax, matched against each line (text that is no valid expression is looked for as written); begin it with (?i) to ignore case."},
-                    "quiet_seconds":{"type":"integer","minimum":1,"default":5,"description":"For until=quiet: how many seconds without output count as quiet (at most 300)."},
-                    "cursor":{"type":"integer","minimum":0,"description":"Read from this cursor, from an earlier result, instead of from your last read."},
-                    "tail_lines":{"type":"integer","minimum":1,"description":"Keep only the last this many lines of what is returned."}
+                    "id":{"type":"string","description":"From the bash result. Omit it to list the commands."},
+                    "wait_seconds":{"type":"integer","minimum":0,"default":0,"description":"At most 300; 0 answers at once."},
+                    "until":{"type":"string","enum":["exit","quiet","match"],"default":"exit","description":"exit: the command ended. quiet: no output for quiet_seconds. match: a line matches pattern."},
+                    "pattern":{"type":"string","minLength":1,"description":"Regular expression in Rust syntax, tried on each line since your last read; (?i) ignores case."},
+                    "quiet_seconds":{"type":"integer","minimum":1,"default":5,"description":"At most 300."},
+                    "cursor":{"type":"integer","minimum":0,"description":"Read from here instead of from your last read."},
+                    "tail_lines":{"type":"integer","minimum":1,"description":"Keep only this many last lines."}
                 }),
                 vec![],
             ),
@@ -3941,8 +3941,8 @@ impl Tool for BuiltinTool {
                 "bash_stop",
                 BASH_STOP_DESCRIPTION,
                 json!({
-                    "id":{"type":"string","minLength":1,"description":"The command's id, from its bash result or bash_output."},
-                    "signal":{"type":"string","enum":["INT","TERM","KILL"],"description":"Send only this signal instead of the interrupt, terminate, kill sequence."}
+                    "id":{"type":"string","minLength":1,"description":"From the bash result or bash_output."},
+                    "signal":{"type":"string","enum":["INT","TERM","KILL"],"description":"Send only this signal."}
                 }),
                 vec!["id"],
             ),
@@ -9775,33 +9775,28 @@ export default workflow({
         let description = background["description"].as_str().unwrap();
 
         assert_eq!(background["default"], false);
-        assert!(
-            task.description
-                .contains("based on dependency, not task size")
-        );
-        assert!(task.description.contains("Foreground is the default"));
         assert!(description.contains("Defaults to false"));
-        assert!(description.contains("non-overlapping"));
-        assert!(description.contains("immediate next step"));
-        assert!(description.contains("final report"));
-        assert!(
-            task.description
-                .contains("already start concurrently, including foreground tasks")
-        );
-        assert!(task.description.contains("For a broad audit"));
-        assert!(task.description.contains("mutually exclusive"));
-        assert!(task.description.contains("auditing a sibling's scope"));
-        assert!(task.description.contains("Do not launch background audits"));
-        assert!(task.description.contains("synthesize directly"));
-        assert!(
-            task.description
-                .contains("do not re-read every delegated file")
-        );
-        assert!(task.description.contains("Cross-cutting tests"));
-        assert!(description.contains("already run concurrently with background=false"));
-        assert!(description.contains("different files and topics"));
-        assert!(description.contains("launch distinct foreground task calls together"));
-        assert!(description.contains("Do not routinely re-read delegated files"));
+        for rule in [
+            "based on dependency, not task size",
+            "Foreground is the default",
+            "immediate next step or final report",
+            "non-overlapping",
+            "different files and topics",
+            "already start concurrently, including foreground tasks",
+            "For a broad audit",
+            "mutually exclusive",
+            "auditing a sibling's scope",
+            "Do not launch background audits",
+            "synthesize directly",
+            "do not re-read every delegated file",
+            "launch distinct foreground tasks together",
+            "Cross-cutting tests",
+        ] {
+            assert!(task.description.contains(rule), "{rule}");
+            // Every request carries both texts: a rule is said in one.
+            assert!(!description.contains(rule), "said twice: {rule}");
+        }
+        assert!(description.contains("rule (3)") && task.description.contains("(3) Background"));
         assert!(
             task.input_schema["properties"]["prompt"]["description"]
                 .as_str()
