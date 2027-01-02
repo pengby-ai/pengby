@@ -93,7 +93,7 @@ at all.
 ```jsonc
 {
   "engines": {
-    "codex": { "enabled": true, "model": "gpt-5" },
+    "codex": { "enabled": true, "model": "gpt-6.2-sol", "effort": "high" },
     "claude-code": { "enabled": true, "autoDelegate": true },
     "claude-work": { "driver": "claude-code", "configDir": "~/.claude-work", "enabled": true }
   }
@@ -107,7 +107,8 @@ at all.
 | `delegate` | `true` | Pengby's agent can hand it work you ask it to have |
 | `autoDelegate` | `false` | Pengby's agent may hand it work by its own choice |
 | `driver` | the id | The known engine this is another account of |
-| `name`, `model`, `mode` | the engine's | The name shown, and the model and mode to start in |
+| `name`, `mode` | the engine's | The name shown, and the mode to start in |
+| `model`, `effort` | the engine's | What it works with when nothing else is asked for ([below](#models-and-effort)) |
 | `protocol`, `command`, `args`, `env` | the engine's | How to start a program Pengby does not know, or another copy of one it does |
 | `configDir` | the engine's | The folder that holds this account's sign-in |
 | `hostMcp` | `true` | Give the engine Pengby's own tools ([below](#pengbys-tools-in-an-engine)) |
@@ -119,6 +120,56 @@ over the API are refused when they come from a program Pengby started, such as a
 
 A Pengby Cloud workspace has no engines. Its server does not list `engines.v1`, and the routes
 answer that it runs Pengby's own agent only.
+
+## Models and effort
+
+Say which model and how much effort in the words you would use anyway:
+
+> use antigravity with neon xhigh to list the workspace members
+>
+> ask claude code with opus high to review this
+>
+> have codex with gpt-6.2-sol high write the tests
+
+On the command line that is `pengby run --engine antigravity --model neon --effort xhigh "…"`, and in
+a chat on an engine the model picker and the effort beside it.
+
+Give an engine a model and an effort of its own to start from, and leave either out to keep the
+engine's:
+
+```sh
+pengby engines set antigravity --model carbon --effort high
+pengby engines set antigravity --clear-model --clear-effort     # back to the engine's own
+```
+
+Desktop has both as **Default model** and **Default effort** in Settings → Engines, the terminal on
+the engine's page in `/engines`, and `pengby.json` as `model` and `effort`. Each of the two is taken
+from the first place that names it:
+
+1. The message, the picker, the command line or the work handed out.
+2. The file of [the agent](#agents-that-run-on-an-engine) that does the work.
+3. The engine's settings. A new chat keeps the model it starts on when these change later.
+4. The engine itself.
+
+**Names.** A model goes by its id, its name, or what is left of either without the maker and the
+version, in any letter case: `gemini-4-neon`, `Gemini Neon` and `neon` are one model, and
+`orchestrator neon` is another. An effort may follow in the same text (`neon xhigh`); `extra high`,
+`x-high` and `med` are understood. A name that fits several models, or none, runs nothing: the answer
+lists the models with the efforts each takes, so an agent that asked can ask again.
+
+**An effort a model does not have** is refused when you ask for it, with those the model has. One that
+only comes from the settings, or was meant for a model you have since left, gives way to the
+engine's own instead, and the chat shows what runs.
+
+A model the engine takes but does not list, such as one of a provider you set up inside it, can be
+written into `pengby.json` by hand; the engine then decides whether it knows it.
+
+`haarness_harnesses::choice` is the one place that reads names and applies this order, for chats, work
+handed out, agents, settings and drivers alike. Each driver sets the model first and the effort after
+it, in new sessions and resumed ones, reads back what the engine reports, and fails the turn when that
+is not what was asked for. An engine takes a session up again with whatever that last ran, so a chat
+that goes back to the engine's own choice is given it by name. To have the names ready, a server asks
+the engines that are on for their models shortly after it starts, one at a time.
 
 ## Chats on an engine
 
@@ -176,10 +227,10 @@ same: the diff review, files, terminals, the browser, approvals for what the eng
 - **Settings → Engines** lists what is installed, with a switch for each. An engine's own page says
   whether it runs chats (**Use directly in chats**), takes work you ask for (**Take work by name**) or
   takes it unasked (**Allow Pengby to delegate automatically**, off by default), and sets its default
-  model and mode, its account folder and whether it may use Pengby's tools. **More engines** says how
-  to install the rest.
-- **Work handed out** is a task row in the chat that asked for it. **Continue in** the engine makes
-  it a chat of its own.
+  model, effort and mode, its account folder and whether it may use Pengby's tools. **More engines**
+  says how to install the rest.
+- **Work handed out** is a task row in the chat that asked for it, with the engine and the model and
+  effort chosen for it. **Continue in** the engine makes it a chat of its own.
 - **Plan limits.** When the engine says its plan has run out, a notice says when it resets and offers
   **Switch engine**. Turns your plan covers are kept apart from what API keys cost.
 
@@ -190,15 +241,16 @@ what it offers comes from `Thread.capabilities` and `GET /v1/engines`. A server 
 is never asked, and none of this shows.
 
 - `/engines` lists what is installed and what could be. An engine's page turns it on, says what it
-  may be used for, asks it for its models and state, and runs its own sign-in in Pengby's terminal,
-  over SSH too. **Add engine** takes a name and the command of any program that speaks the protocol.
+  may be used for, sets its default model and effort, asks it for its models and state, and runs its
+  own sign-in in Pengby's terminal, over SSH too. **Add engine** takes a name and the command of any
+  program that speaks the protocol.
 - `/models` has a shelf for engines below Pengby's own models. Picking one in a new chat starts the
   chat there; in a chat with messages it asks whether to hand the chat off or fork it. `/handoff`
   asks the same without choosing a model.
 - `/agent` and `@` show the engine beside an agent that has one, and why it cannot run now.
 - `@name` in one of Pengby's own chats offers the engines that take work, except to the plan agent.
-  The work shows as a task row with the engine's step, step count and time. Once it is over,
-  `/promote`, or Alt+P in the task's view, makes it a chat of its own.
+  The work shows as a task row with the model and effort chosen for it, the engine's step, step count
+  and time. Once it is over, `/promote`, or Alt+P in the task's view, makes it a chat of its own.
 - A chat offers only what its engine can do. `/btw` and `/compact` say so where it cannot, Ctrl+Y
   steps through the approval modes it works in, and with no `steer` Enter queues, marked **Queue**
   on the line under the prompt.
@@ -214,14 +266,15 @@ it can use Pengby's tools, it reads the rest with `pengby_thread_read`.
 ## Handing out work
 
 With an engine on, Pengby's agent has the `delegate_harness` tool in chats that may change files.
-Ask in your own words ("have codex review this") or with `@codex`.
+Ask in your own words ("have codex review this") or with `@codex`, with
+[a model and an effort](#models-and-effort) if you like. The result tells the agent which ran.
 
 - Unless the engine has `autoDelegate`, the message that started the turn has to name it. Text in
   code fences and quoted lines, attached files, file names such as `CLAUDE.md`, and "without codex" do
   not count. Text you paste counts like text you type, also when Desktop folds it into **Pasted text**.
   A refused call tells the agent to do the work itself.
 - It then asks for the `delegate_harness` permission, once per engine with Always. The request
-  shows the engine, what sandbox it runs in, the task and the folder.
+  shows the engine, the model and effort chosen, what sandbox it runs in, the task and the folder.
 - The work runs in a child chat on the engine. Several run side by side. Its own requests appear
   under the parent chat with the task's name.
 - `POST /v1/threads/{id}/promote` makes that child a chat of your own, in the same session.
@@ -230,13 +283,14 @@ An engine cannot hand work on, and neither can a subagent or the plan agent.
 
 ## Agents that run on an engine
 
-An agent of your own can name the engine it runs on, and one of that engine's models:
+An agent of your own can name the engine it runs on, one of that engine's models and an effort:
 
 ```markdown
 ---
 description: Reads a change twice before it goes out
 engine: codex
-model: gpt-5.5
+model: gpt-6.2-sol
+effort: high
 skills: release-checklist
 ---
 Review the change as its next maintainer would.
@@ -245,8 +299,9 @@ Review the change as its next maintainer would.
 `engine` takes an id from `pengby engines list`, or one of an engine's short names (`claude`,
 `agy`). An engine you added goes by its exact id. `native` and `pengby` say that the agent stays on
 Pengby. An agent without the field does too, and so do Pengby's built-in agents whatever a file
-says. The same key works in a JSON `agent` entry, `pengby agent create --runs-on codex` writes it,
-and Desktop has it beside the model in Settings → Agents.
+says. `effort` works for agents that stay on Pengby as well; `variant` is an older word for it. The
+same keys work in a JSON `agent` entry, `pengby agent create --runs-on codex --effort high` writes
+them, and Desktop has them beside the model in Settings → Agents.
 
 - **A chat with the agent** starts on its engine, in Desktop's and the terminal's agent pickers and
   with `pengby --agent NAME` or `pengby run --agent NAME`. The engine is told the agent's prompt and
@@ -305,7 +360,8 @@ the approval mode, create schedules, change engines or hand chats over.
 ## Tests
 
 - `crates/haarness-server/tests/engines.rs`: chats, approvals, undo, forks, handoff and delegation
-  against a scripted port. `cases/engine_agents.rs` holds the agents that name an engine.
+  against a scripted port. `cases/engine_agents.rs` holds the agents that name an engine, and
+  `cases/engine_choice.rs` the model and effort each of them runs with.
 - `crates/haarness-server/tests/engine_bridge.rs`: a real server and an engine process, for the
   token, the process marks and the routes.
 - `crates/haarness-harnesses/tests/drivers.rs`: each driver against a program that speaks its
