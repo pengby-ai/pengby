@@ -7,6 +7,7 @@
  *   approve   asks to run a command with characters in it that do not show
  *   hold      works until it is stopped, sent another message or released
  *             (the file named by MOCK_ENGINE_RELEASE appears)
+ *   run: …    runs the rest of the line as a command, and holds
  *   limit     says its plan is used up
  *   role      (codex) says what it was told to be
  *   anything  answers with who it is and what it was asked
@@ -95,9 +96,10 @@ function claude() {
       returned(id, allowed ? "built" : answer.message ?? "refused", !allowed);
       return reply(`Answered ${answer.behavior}${answer.updatedPermissions?.length ? " from now on" : ""}.`, uuids);
     }
-    if (/\bhold\b/.test(wish)) {
+    const command = /^run: (.+)$/.exec(wish)?.[1];
+    if (command || /\bhold\b/.test(wish)) {
       const id = "tool-" + ++asked;
-      call(id, "Bash", { command: "npm test", description: "Run the tests" });
+      call(id, "Bash", command ? { command } : { command: "npm test", description: "Run the tests" });
       const how = await Promise.race([released(), new Promise((done) => (interrupted = done))]);
       returned(id, how === "stop" ? "Interrupted" : "42 passed", how === "stop");
       if (how === "stop") return reply("", uuids, { subtype: "error_during_execution", is_error: true, errors: ["stopped"] });

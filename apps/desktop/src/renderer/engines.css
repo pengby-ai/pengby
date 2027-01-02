@@ -686,14 +686,6 @@ button.engine-link:hover:not(:disabled) {
   content: "·";
   color: var(--faint);
 }
-.agent-task-detail > span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.agent-task-detail:has(> span) {
-  display: inline-flex;
-}
 .prompt-agent {
   display: inline-flex;
   align-items: center;

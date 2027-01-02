@@ -1094,10 +1094,18 @@ html[dir="rtl"] .tool-target {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* One line, whatever the agent is doing: who works keeps its room, and the
+   step, which changes all the time and can be a whole command, is cut short.
+   Wrapped, it took its dot along to a line of its own and moved the rows below
+   with every step. */
 .agent-task-meta {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--s0) var(--s2);
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   color: var(--muted);
   font-size: var(--ui-sm);
 }
@@ -1108,12 +1116,27 @@ html[dir="rtl"] .tool-target {
 .agent-task-name {
   color: var(--text);
 }
-.agent-task-model,
+.agent-task-agent,
+.agent-task-name,
+.agent-task-engine,
+.agent-task-model {
+  flex: none;
+}
 .agent-task-detail {
+  display: flex;
+  flex: 0 1 auto;
   min-width: 0;
+}
+/* The step reads in its own direction: a command in a window read from right
+   to left is cut at its end too, not at its start. */
+.agent-task-detail > bdi {
+  display: block;
+  min-width: 0;
+}
+.agent-task-detail > bdi > span {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .agent-task-model::before,
 .agent-task-detail::before {
@@ -1168,15 +1191,6 @@ html[dir="rtl"] .tool-target {
 }
 .agent-task-room {
   flex: none;
-}
-/* While it shows, the row keeps its height: what the agent is doing is cut
-   short rather than wrapping to a line of its own, and only once none of that
-   is left does the model give way, before it would run under the button. */
-.agent-task:has(.agent-task-room) .agent-task-meta {
-  flex-wrap: nowrap;
-}
-.agent-task:has(.agent-task-room) .agent-task-detail {
-  flex-shrink: 99999;
 }
 /* A narrow chat has no place for an engine's effort beside the button. */
 @container (max-width: 520px) {

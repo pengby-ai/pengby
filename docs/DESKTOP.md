@@ -389,6 +389,8 @@ A delegation appears as one compact, clickable task row in its parent's transcri
 
 A running foreground delegation, to one of Pengby's agents or to an external engine, also offers **Send to background** beside its stop button (servers with `background-commands.v1`): the parent's reply carries on, and the agent's result arrives as a turn of its own when it finishes. A message you send while the chat waits for its agents [moves them there too](INPUT-QUEUE.md#a-message-while-the-agent-waits), so it is answered at once. In a subagent's own chat its agent tasks offer only Stop: a subagent waits for what it starts.
 
+An agent task's card keeps one height while its agent works. Who does the work (agent, engine, model and effort) stays whole on the line under the title, and the step it is at takes the room that is left: a long command is cut short at its end, also in a right-to-left window, and hovering over it shows all of it.
+
 The sidebar lists independent conversations, including forks. Delegated agent sessions stay under their parent's task rows, with ongoing work and pending approvals reflected on the parent sidebar row. The server's persisted `isSubagent` flag distinguishes delegation from fork lineage; older databases are migrated using actual task links. A compatibility reader supports older daemons while they finish existing work, without stopping or replacing active turns.
 
 ### Teams of agents

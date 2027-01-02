@@ -252,8 +252,10 @@ export function AgentTask(props: { task: Task }) {
               {(effort) => <bdi class="agent-task-model">{effort()}</bdi>}
             </Show>
             <Show when={detail()}>
-              <span class="agent-task-detail" title={engine() && working() ? detail() : undefined}>
-                <Shimmer active={working() && !!engine()?.step}>{detail()}</Shimmer>
+              <span class="agent-task-detail" title={detail()}>
+                <bdi>
+                  <Shimmer active={working() && !!engine()?.step}>{detail()}</Shimmer>
+                </bdi>
               </span>
             </Show>
           </span>
