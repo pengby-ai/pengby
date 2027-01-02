@@ -104,8 +104,8 @@ at all.
 | --- | --- | --- |
 | `enabled` | on for Claude Code, Codex and Antigravity while installed and signed in, else off | Pengby may start it at all. `true` or `false` here always wins |
 | `direct` | `true` | Chats can run on it |
-| `delegate` | `true` | Pengby's agent can hand it work you ask it to have |
-| `autoDelegate` | `false` | Pengby's agent may hand it work by its own choice |
+| `delegate` | `true` | Pengby's agent, or another engine, can hand it work you ask it to have |
+| `autoDelegate` | `false` | They may hand it work by their own choice |
 | `driver` | the id | The known engine this is another account of |
 | `name`, `mode` | the engine's | The name shown, and the mode to start in |
 | `model`, `effort` | the engine's | What it works with when nothing else is asked for ([below](#models-and-effort)) |
@@ -279,7 +279,14 @@ Ask in your own words ("have codex review this") or with `@codex`, with
   under the parent chat with the task's name.
 - `POST /v1/threads/{id}/promote` makes that child a chat of your own, in the same session.
 
-An engine cannot hand work on, and neither can a subagent or the plan agent.
+A chat on an engine can hand work out too: with Pengby's tools shared, Claude Code can give a part
+of its task to Codex and go on with the answer. The same rules hold, with these limits:
+
+- Another engine has to be on. A chat never hands work to the engine it already runs on.
+- Work goes one step down. The engine that gets it cannot pass it on, and neither can a subagent.
+- The plan agent, an agent that may not change files and an unattended run hand nothing out.
+- Antigravity gives up on a tool call after three minutes. Work that takes longer moves to the
+  background before that, and its result comes back to the chat as a turn of its own.
 
 ## Agents that run on an engine
 
@@ -337,13 +344,31 @@ Engines that take MCP servers over HTTP get one called `pengby`, at `POST /v1/th
 | --- | --- |
 | `pengby_thread_read` | This chat's history, page by page |
 | `pengby_memory_read`, `pengby_memory_write` | What Pengby remembers of the project |
+| `pengby_skill` | Your skills, for a chat that has any |
+| `pengby_mcp_tools`, `pengby_mcp_call` | Your MCP servers' tools and resources, and extension tools |
+| `delegate_harness` | The other engines ([Handing out work](#handing-out-work)) |
 | `preview`, `preview_*` | Canvas and file previews |
 | `browser_*` | Desktop's browser or your Chrome |
 | `mac_*` | This Mac's apps, when computer use is on |
 | `mobile_*` | iOS Simulators, Android emulators and phones, where their SDKs are installed ([MOBILE.md](MOBILE.md)) |
 
 A call runs under the chat's rules and raises Pengby's own card, so nothing is asked twice, and
-only while a turn runs. The address is safe to hand to a program:
+only while a turn runs. An engine is offered only what its chat can use.
+
+**MCP servers stay out of the engine's context until they are needed.** The engine gets two tools,
+however many servers you have. `pengby_mcp_tools` names the connected servers, and lists a server's
+tools, or those that match some words, with the arguments each takes. `pengby_mcp_call` then runs
+the one it names. It reaches `mcp__*`, `ext__*`, `mcp_resource_list` and `mcp_resource_read`
+and refuses everything else, Pengby's own tools included. Pengby makes the call itself, so a
+server's keys and sign-in never reach the engine.
+
+When a server connects or the engines change during a turn, Pengby tells the engine that its tools
+changed. Claude Code reads the new list at once, and the others have it at the next message.
+
+An approval card can wait as long as you like in Claude Code and Codex. Antigravity stops waiting
+for a tool after three minutes, and tells its model that the call failed.
+
+The address is safe to hand to a program:
 
 - Each session has its own random token, for its one chat. It opens no other route, and the
   server's own token does not open this one.
@@ -360,10 +385,13 @@ the approval mode, create schedules, change engines or hand chats over.
 ## Tests
 
 - `crates/haarness-server/tests/engines.rs`: chats, approvals, undo, forks, handoff and delegation
-  against a scripted port. `cases/engine_agents.rs` holds the agents that name an engine, and
-  `cases/engine_choice.rs` the model and effort each of them runs with.
+  against a scripted port. `cases/engine_agents.rs` holds the agents that name an engine,
+  `cases/engine_choice.rs` the model and effort each of them runs with, and
+  `cases/engine_peers.rs` the work one engine hands another.
 - `crates/haarness-server/tests/engine_bridge.rs`: a real server and an engine process, for the
   token, the process marks and the routes.
+- `crates/haarness-cli/tests/host_bridge_e2e.rs`: the built `pengby serve` with a real skill, a real
+  MCP server and stand-in engines that use both and hand each other work.
 - `crates/haarness-harnesses/tests/drivers.rs`: each driver against a program that speaks its
   protocol; `tests/live.rs` runs the installed engines and is ignored by default.
 - `crates/haarness-tui/src/engines_tests.rs`: the terminal's screens, drawn without a terminal.
