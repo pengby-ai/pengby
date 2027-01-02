@@ -1831,7 +1831,7 @@ impl App {
                 (
                     "hostMcp",
                     "Share Pengby's tools",
-                    "browser, screen, previews, memory, chat history",
+                    "browser, screen, previews, skills, MCPs, memory, engines",
                     engine.host_mcp,
                 ),
             ] {

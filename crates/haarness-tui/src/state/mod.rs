@@ -420,10 +420,8 @@ impl ChildTask {
 
     /// What it is doing, or did last.
     pub(crate) fn doing(&self) -> Option<&str> {
-        match &self.engine {
-            Some(work) => work.step.as_deref(),
-            None => self.last_tool.as_deref(),
-        }
+        let told = self.engine.as_ref().and_then(|work| work.step.as_deref());
+        told.or(self.last_tool.as_deref())
     }
 
     /// How much it did so far; `None` before its first call.

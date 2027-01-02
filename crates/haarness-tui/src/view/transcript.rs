@@ -82,6 +82,90 @@ fn delegate_name(app: &App, name: &str, arguments: &serde_json::Value) -> String
         )
 }
 
+/// A call an external engine makes with one of the tools Pengby gives it, as
+/// Pengby's own agent would have made it.
+struct SharedCall<'a> {
+    /// What its row is called: `skill`, or `github · search_issues`.
+    label: String,
+    name: &'a str,
+    arguments: Cow<'a, serde_json::Value>,
+}
+
+/// The skill or the MCP tool an engine's call is for; `None` for every other
+/// call, and for one that asks for a tool which is not reached this way.
+fn shared_call<'a>(name: &str, arguments: &'a serde_json::Value) -> Option<SharedCall<'a>> {
+    if same_tool(name, "pengby_skill") {
+        return Some(SharedCall {
+            label: "skill".to_owned(),
+            name: "skill",
+            arguments: Cow::Borrowed(arguments),
+        });
+    }
+    if !same_tool(name, "pengby_mcp_call") {
+        return None;
+    }
+    let tool = arguments["tool"].as_str()?.trim();
+    let label = match tool
+        .strip_prefix("mcp__")
+        .or_else(|| tool.strip_prefix("ext__"))
+    {
+        Some(rest) => {
+            let (server, own) = rest.split_once("__")?;
+            single_line(
+                &crate::escapes::spelled_out(&format!("{server} · {own}")),
+                48,
+            )
+        }
+        None if matches!(tool, "mcp_resource_list" | "mcp_resource_read") => tool.to_owned(),
+        None => return None,
+    };
+    // Some models write the arguments as text, which the server reads too.
+    let given = &arguments["arguments"];
+    let read = given
+        .as_str()
+        .and_then(|text| serde_json::from_str(text).ok());
+    Some(SharedCall {
+        label,
+        name: tool,
+        arguments: read.map_or(Cow::Borrowed(given), Cow::Owned),
+    })
+}
+
+/// What a row calls an engine's look through the MCP tools, or a call that
+/// names none of them, in the words Desktop has for it. `failed` is how it
+/// ended, once it has; `None` for every other tool.
+fn server_words(
+    name: &str,
+    arguments: &serde_json::Value,
+    failed: Option<bool>,
+) -> Option<&'static str> {
+    let forms = if same_tool(name, "pengby_mcp_call") {
+        [
+            "Using an MCP tool",
+            "Used an MCP tool",
+            "Tried to use an MCP tool",
+        ]
+    } else if !same_tool(name, "pengby_mcp_tools") {
+        return None;
+    } else if arguments["query"]
+        .as_str()
+        .is_some_and(|query| !query.trim().is_empty())
+    {
+        [
+            "Searching MCP tools",
+            "Searched MCP tools",
+            "Tried to search MCP tools",
+        ]
+    } else {
+        [
+            "Listing MCP tools",
+            "Listed MCP tools",
+            "Tried to list MCP tools",
+        ]
+    };
+    Some(forms[failed.map_or(0, |failed| 1 + usize::from(failed))])
+}
+
 /// The argument worth showing beside an ordinary tool name (path, command, …).
 /// A search names what it looks for and where, as Desktop's rows do: two
 /// greps in `src` must not both read `grep src`.
@@ -109,6 +193,19 @@ fn primary_argument(
     }
     if same_tool(name, "mcp_resource_list") {
         return text("server");
+    }
+    // What an engine looked for among the MCP tools, and on which server.
+    if same_tool(name, "pengby_mcp_tools") {
+        return match (text("query"), text("server")) {
+            (Some(query), Some(server)) => Some(language.format(
+                "{pattern} in {path}",
+                &[("pattern", &query), ("path", &server)],
+            )),
+            (query, server) => query.or(server),
+        };
+    }
+    if same_tool(name, "pengby_mcp_call") {
+        return text("tool");
     }
     if let Some(action) = bare_tool(name).strip_prefix("browser_") {
         return browser_argument(language, action, arguments);
@@ -3478,7 +3575,16 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
             // The status suffix must survive truncation: a row that ends
             // in a lone "f" instead of "failed" reads as a rendering bug.
             // Long tool names (`browser_tabs_open`) take their own width.
-            let shown_name = delegate_name(app, name, arguments);
+            // An engine's call through Pengby's own tools reads as the
+            // skill or the MCP tool it is for.
+            let shared = shared_call(name, arguments);
+            let failed = result
+                .map(|item| matches!(&item.data, ItemData::ToolResult { is_error: true, .. }));
+            let shown_name = match (&shared, server_words(name, arguments, failed)) {
+                (Some(call), _) => call.label.clone(),
+                (None, Some(words)) => app.language.text(words).to_owned(),
+                (None, None) => delegate_name(app, name, arguments),
+            };
             let lead = (marker.chars().count() + shown_name.width() + 1).max(12);
             let argument_budget = width
                 .saturating_sub(
@@ -3494,8 +3600,11 @@ fn item_block(app: &App, around: &Surroundings<'_>, item: &Item, width: usize) -
                 format!(" {}", workflow_argument(arguments))
             } else {
                 crate::background::command_tool_target(app, name, arguments)
-                    .or_else(|| tool_target(app.language, name, arguments))
-                    .or_else(|| engine_target(provider_metadata))
+                    .or_else(|| match &shared {
+                        Some(call) => tool_target(app.language, call.name, &call.arguments),
+                        None => tool_target(app.language, name, arguments)
+                            .or_else(|| engine_target(provider_metadata)),
+                    })
                     .map(|value| format!(" {}", single_line(&value, argument_budget)))
                     .unwrap_or_default()
             };

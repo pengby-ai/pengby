@@ -662,6 +662,7 @@ async fn the_engines_menu_lists_flips_asks_and_removes() {
         "when your message says @birch",
         "Take work unasked",
         "Share Pengby's tools",
+        "On · browser, screen, previews, skills, MCPs, memory, engines",
         "Refresh models & status",
         "/opt/birch",
     ] {
@@ -998,6 +999,78 @@ fn an_engines_call_says_what_it_is_about_whatever_its_arguments_are_called() {
     assert!(!drawn.contains("not an engine's"), "{drawn}");
 }
 
+/// What an engine does with Pengby's own tools reads as the skill or the MCP
+/// tool it was for, never as the tool it went through.
+#[test]
+fn an_engines_use_of_skills_and_servers_reads_as_pengbys_own() {
+    let mut app = engine_app(ThreadCapabilities::default());
+    let mut sequence = 0;
+    let thread = app.thread.clone();
+    let mut made = |name: &str, arguments: Value, ended: Option<bool>| {
+        sequence += 2;
+        let call_id = format!("call-{sequence}");
+        let raw = format!("mcp__pengby__{name}");
+        let call = ItemData::ToolCall {
+            call_id: call_id.clone(),
+            name: name.into(),
+            arguments,
+            provider_metadata: json!({"engine": "birch", "rawTool": raw, "title": raw}),
+        };
+        let mut items = vec![message_item(sequence, &thread, call)];
+        items.extend(ended.map(|is_error| {
+            let result = ItemData::ToolResult {
+                call_id,
+                name: name.into(),
+                output: "THE ANSWER".into(),
+                is_error,
+                metadata: json!({"engine": "birch"}),
+            };
+            message_item(sequence + 1, &thread, result)
+        }));
+        items
+    };
+    let token = json!({"tool": "mcp__lab__get_token", "arguments": {"path": "fact.txt"}});
+    let as_text = json!({"tool": "ext__lint__run", "arguments": "{\"path\":\"src\"}"});
+    let resource = json!({
+        "tool": "mcp_resource_read", "arguments": {"server": "lab", "uri": "lab://tides"},
+    });
+    let both = json!({"server": "lab", "query": "token"});
+    let items = [
+        made("pengby_skill", json!({"name": "secret-code"}), Some(false)),
+        made("pengby_mcp_tools", json!({}), Some(false)),
+        made("pengby_mcp_tools", both.clone(), Some(false)),
+        made("pengby_mcp_call", token, Some(false)),
+        made("pengby_mcp_call", as_text, Some(false)),
+        made("pengby_mcp_call", resource, Some(false)),
+        // Nothing the server refuses reads as the tool it asked for.
+        made("pengby_mcp_call", json!({"tool": "bash"}), Some(true)),
+        made("pengby_mcp_tools", both, Some(true)),
+        made("pengby_mcp_tools", json!({"server": "lab"}), None),
+    ];
+    app.items.extend(items.concat());
+    let drawn = screen(&app, (100, 50));
+    for row in [
+        "● skill secret-code",
+        "● Listed MCP tools",
+        "● Searched MCP tools token in lab",
+        "● lab · get_token fact.txt",
+        "● lint · run src",
+        "● mcp_resource_read lab://tides",
+        "✗ Tried to use an MCP tool bash",
+        "✗ Tried to search MCP tools token in lab",
+        " Listing MCP tools lab",
+    ] {
+        row_with(&drawn, row);
+    }
+    assert!(!drawn.contains("mcp__"), "{drawn}");
+    assert!(!drawn.contains("pengby_"), "{drawn}");
+
+    app.language = crate::locale::Language::German;
+    let german = screen(&app, (100, 50));
+    row_with(&german, "MCP-Tools durchsucht token in lab");
+    row_with(&german, "lab · get_token fact.txt");
+}
+
 #[tokio::test]
 async fn a_chat_offers_and_does_only_what_its_engine_can() {
     let (client, asked) = serving(|_, _| None).await;
@@ -1216,6 +1289,12 @@ async fn work_an_engine_has_reads_as_a_task_of_that_engine() {
         row_with(&drawn, "↳").contains("↳ Large · xhigh · Reading[U+202E RLO] lib.rs · 8 steps"),
         "{drawn}"
     );
+    // A call its engine has no words for goes by the tool it is for.
+    let mut told = app.children["work-1"].clone();
+    told.last_tool = Some("mcp__lab__get_token".into());
+    assert_eq!(told.doing(), Some("Reading[U+202E RLO] lib.rs"));
+    told.engine.as_mut().unwrap().step = None;
+    assert_eq!(told.doing(), Some("mcp__lab__get_token"));
     // Too narrow for all of it, what it does comes first.
     let narrow = screen(&app, (50, 24));
     assert!(row_with(&narrow, "↳").contains("↳ Reading"), "{narrow}");

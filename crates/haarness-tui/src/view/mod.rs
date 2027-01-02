@@ -21,7 +21,7 @@ use crate::width::DisplayWidth as _;
 use haarness_opentui::{Line, Span, attr};
 use unicode_width::UnicodeWidthChar as _;
 
-use crate::state::{App, Overlay, ToastVariant};
+use crate::state::{App, OptionsKind, Overlay, ToastVariant};
 use crate::view::span::{compact_count, short_id, single_line, title_line};
 
 /// Prose wider than this stops feeling like an application.
@@ -1065,6 +1065,11 @@ fn apply_dialog(
         // terminal has the room, measured over every command so that
         // filtering never changes its width.
         Overlay::Commands => menu::commands_width(app).max(84),
+        // What an engine shares, and its allowances, are long lines too.
+        Overlay::Options {
+            kind: OptionsKind::Management,
+            ..
+        } if app.management.resource == crate::engines::RESOURCE => 96,
         _ => 84,
     };
     // Below 80 columns a one-cell margin only shows a sliver of dimmed
