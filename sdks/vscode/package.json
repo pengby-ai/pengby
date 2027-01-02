@@ -2,7 +2,7 @@
   "name": "pengby-vscode",
   "displayName": "Pengby",
   "description": "Chat with Pengby beside your code: send it a selection or the errors in a file, approve what it does and review what it changed.",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "publisher": "pengby",
   "private": true,
   "license": "Apache-2.0",
