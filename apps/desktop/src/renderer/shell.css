@@ -39,6 +39,7 @@
   padding-inline: var(--s3) var(--s2);
   display: flex;
   align-items: center;
+  gap: 2px;
   justify-content: flex-start;
   flex: none;
   /* With the sidebar hidden the toolbar is as wide as what is in it, so the
@@ -70,12 +71,17 @@
 .titlebar-trail {
   display: flex;
   flex: none;
-  margin-inline-start: var(--s0);
+  gap: 2px;
 }
 .titlebar-trail .icon-button {
   color: var(--muted);
 }
-:root[dir="rtl"] .titlebar-trail .icon {
+:root[dir="rtl"] .titlebar-trail .icon,
+:root[dir="rtl"] .browser-toolbar :is(.lucide-arrow-left, .lucide-arrow-right) {
+  transform: scaleX(-1);
+}
+/* A closed group and a row that leads on point the way the page reads. */
+:root[dir="rtl"] :is(.sidebar, .file-tree, .menu-branch > button, .project-home-row) .lucide-chevron-right {
   transform: scaleX(-1);
 }
 .titlebar-session {
@@ -189,13 +195,12 @@
   font-size: var(--title);
 }
 
+/* As far apart as the footer's rows, which are the same kind. */
 .primary-nav {
   display: flex;
   flex-direction: column;
-}
-.nav-group {
-  display: flex;
-  flex-direction: column;
+  flex: none;
+  gap: var(--s0);
   padding-bottom: var(--s3);
 }
 .nav-row,
@@ -261,11 +266,11 @@
 .computer-chats > .sessions:not(:has(> *)) {
   display: none;
 }
-/* The label keeps the row's start; its controls group at the end. */
+/* The label keeps the row's start; its controls group at the end, side by side
+   like a project's, so the two rows' icons stand in the same columns. */
 .section-label-actions {
   display: flex;
   align-items: center;
-  gap: var(--s0);
 }
 .sidebar-heading .icon-button {
   width: 26px;
@@ -1162,14 +1167,42 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   border-bottom: 1px solid var(--hairline);
   flex: none;
 }
+/* The tabs alone give way and scroll, so + and Expand keep their places however
+   many panels are open. The strip's own room is for the keyboard ring; the
+   negative margin keeps the first tab where it was. */
+.dock-tab-strip {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+  padding-inline: var(--s0);
+  margin-inline: calc(var(--s0) * -1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dock-tab-strip::-webkit-scrollbar {
+  display: none;
+}
 .dock-tab {
   display: flex;
   align-items: center;
   border-radius: var(--r-md);
-  flex: none;
+  /* As wide as its name, or an equal share of the strip when that is less, so
+     the icons of crowded tabs stand evenly. Its icon and its close button are
+     always whole. */
+  flex: 1 1 0;
   height: 26px;
-  max-width: 170px;
+  min-width: 48px;
+  max-width: max-content;
   padding-inline-end: 2px;
+}
+/* The panel shown keeps its name, as does one with something new to see; the
+   others give way first. */
+.dock-tab.active,
+.dock-tab:has(.dock-tab-dot) {
+  flex: none;
 }
 .dock-tab:hover {
   background: var(--hover);
@@ -1177,7 +1210,13 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
 .dock-tab.active {
   background: var(--selected);
 }
+/* With too little room for a few letters, the name wraps out of sight below
+   the icon rather than leave a stray one beside it. */
 .dock-tab > button:first-child {
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: flex-start;
   padding-block: 0;
   padding-inline: var(--s2) var(--s1);
   height: 26px;
@@ -1187,7 +1226,24 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   font-size: var(--ui-sm);
   border: 0;
   color: var(--muted);
-  gap: var(--s1);
+  gap: 0 var(--s1);
+}
+/* The tab itself is what lights up. */
+.dock-tab > button:first-child:hover:not(:disabled) {
+  background: transparent;
+}
+.dock-tab > button:first-child > .icon {
+  flex: none;
+  margin-block: 6px;
+}
+.dock-tab-label {
+  flex: 1 1 28px;
+  min-width: 28px;
+  max-width: 116px;
+  line-height: 26px;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .dock-tab.active > button:first-child {
   color: var(--text);
@@ -1518,7 +1574,9 @@ html[dir="rtl"] :is(.session-title, .session-bar-name) {
   .application {
     --bar-end: var(--s2);
   }
-  .titlebar-actions {
+  .titlebar-actions,
+  .window-toolbar,
+  .titlebar-trail {
     gap: 0;
   }
   .titlebar-session {

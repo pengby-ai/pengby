@@ -565,25 +565,26 @@ button.account-connect:hover:not(:disabled) {
   flex: none;
   color: var(--muted);
 }
-/* The name and the plan share one line; the plan moves under the name only
-   when the sidebar is too narrow for both. */
+/* The name and the plan share one line, so the row is as tall as Settings
+   below it: a long name gives way to the plan, down to a few letters. */
 .account-nav-label {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1;
   align-items: baseline;
-  gap: 2px var(--s2);
+  gap: var(--s2);
   min-width: 0;
   text-align: start;
 }
 .account-nav-name,
 .account-nav-label small {
   min-width: 0;
-  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .account-nav-label small {
+  flex: none;
+  max-width: calc(100% - 72px);
   color: var(--muted);
   font-size: var(--ui-xs);
 }

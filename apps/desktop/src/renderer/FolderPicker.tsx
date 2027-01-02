@@ -301,7 +301,7 @@ function NewChatFolder() {
             }}
           >
             <div class="project-picker-search">
-              <Icon name="search" size="md" />
+              <Icon name="search" size="lg" />
               <input
                 ref={search}
                 role="combobox"

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startDesktopApp, type DesktopApp } from "./fixtures/desktop-app";
@@ -6,9 +7,10 @@ import { playCloud } from "./fixtures/play-cloud";
 
 /*
  * Spacing that has gone wrong before, measured on the real window: rows of two
- * lines in Search and the pickers, the title bar's one centre line, the
- * column the chat and its message box share, and where Settings' controls
- * end. Then the title bar's tooltips and the Remote access page, against a
+ * lines in Search and the pickers, the sidebar's rows and their icons, the
+ * title bar's one centre line, the column the chat and its message box share,
+ * menus and pickers, the side panel's tabs and bars, and Settings' list and
+ * panes. Then the title bar's tooltips and the Remote access page, against a
  * Pengby Cloud this test plays.
  *
  * HAARNESS_SHOTS=<folder> keeps a picture of each state.
@@ -33,7 +35,19 @@ test.beforeAll(async () => {
   desktop = await startDesktopApp("ui-spacing", {
     project: "orchard",
     lines: [{ when: /./, say: "Two things help: a growing wait, and an id for each upload." }],
+    files: { "README.md": "one\n", "package.json": "{}\n", "src/index.ts": "one\n", "src/parts/tree.ts": "one\n" },
     env: (temporary) => {
+      // In a repository the title bar names its branch, and Review has a change.
+      const git = (...words: string[]) =>
+        execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...words], {
+          cwd: join(temporary, "orchard"),
+          stdio: "pipe",
+        });
+      git("init", "-q", "-b", "main");
+      git("add", ".");
+      git("commit", "-qm", "Start");
+      git("branch", "lighter-trees");
+      writeFileSync(join(temporary, "orchard", "README.md"), "two\n");
       const account = join(temporary, "account");
       mkdirSync(account, { recursive: true });
       const credentials = join(account, "credentials.json");
@@ -82,6 +96,58 @@ const search = async (query = "") => {
 const centre = async (item: Locator) => {
   const box = (await item.boundingBox())!;
   return box.y + box.height / 2;
+};
+
+/** Where each item stands. Across, it is measured from the side its language is
+ * read from, so one expectation holds for English and Arabic. `icon` and
+ * `words` are where its first icon and its first line of text start. */
+const places = (items: Locator) =>
+  items.evaluateAll((all) =>
+    all
+      .filter((item) => item.getClientRects().length)
+      .map((item) => {
+        const rtl = getComputedStyle(document.documentElement).direction === "rtl";
+        const from = (box: DOMRect) => (rtl ? innerWidth - box.right : box.left);
+        const box = item.getBoundingClientRect();
+        const icon = item.querySelector("svg")?.getBoundingClientRect();
+        const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+        let words: number | undefined;
+        for (let node = walker.nextNode(); node && words === undefined; node = walker.nextNode()) {
+          if (!node.textContent?.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          words = from(range.getBoundingClientRect());
+        }
+        return {
+          name: (item.getAttribute("aria-label") ?? (item as HTMLElement).innerText ?? "").replace(/\s+/g, " ").slice(0, 40),
+          start: from(box),
+          end: from(box) + box.width,
+          top: box.top,
+          bottom: box.bottom,
+          width: box.width,
+          height: box.height,
+          middle: box.top + box.height / 2,
+          icon: icon && from(icon),
+          iconWidth: icon?.width,
+          words,
+        };
+      }),
+  );
+type Place = Awaited<ReturnType<typeof places>>[number];
+/** How far apart the values are: 0 when they are all one. */
+const spread = (values: (number | undefined)[]) => {
+  const found = values.filter((value) => value !== undefined);
+  expect(found.length, "nothing to compare").toBeGreaterThan(0);
+  return Math.max(...found) - Math.min(...found);
+};
+/** The clear space between each item and the next, down a list. */
+const gaps = (rows: Place[]) => rows.slice(1).map((row, i) => row.top - rows[i].bottom);
+/** Rows that read as one list: as tall as each other and evenly apart. */
+const even = (rows: Place[], what: string) => {
+  expect(rows.length, what).toBeGreaterThan(1);
+  const said = `${what}: ${JSON.stringify(rows.map(({ name, top, height }) => ({ name, top, height })))}`;
+  expect(spread(rows.map((row) => row.height)), said).toBeLessThanOrEqual(0.5);
+  expect(spread(gaps(rows)), said).toBeLessThanOrEqual(0.5);
 };
 
 /** Every row of a list: whole, apart from its neighbours, and with the same
@@ -236,6 +302,14 @@ test("everything in the title bar shares one centre line, with room between", as
     boxes.sort((a, b) => a.left - b.left);
     for (let i = 1; i < boxes.length; i++)
       expect(boxes[i].left - boxes[i - 1].right, `${sidebar}: ${boxes[i - 1].name} and ${boxes[i].name}`).toBeGreaterThanOrEqual(0);
+    // The toggle, Back and Forward are one run of buttons, as the far end's are.
+    const near = await places(page.locator(".window-toolbar button"));
+    const far = await places(page.locator(".titlebar-actions button"));
+    expect(near).toHaveLength(3);
+    expect(spread([...near, ...far].map((button) => button.width)), JSON.stringify([...near, ...far])).toBeLessThanOrEqual(0.5);
+    expect(spread([...near, ...far].map((button) => button.middle))).toBeLessThanOrEqual(1);
+    const run = [near[1].start - near[0].end, near[2].start - near[1].end, far[1].start - far[0].end];
+    expect(spread(run), run.join(" ")).toBeLessThanOrEqual(0.5);
     // macOS's own buttons end 76px in.
     if (process.platform === "darwin") expect(boxes[0].left - 76).toBeGreaterThanOrEqual(12);
     await desktop.shot(`titlebar-sidebar-${sidebar}.png`);
@@ -326,6 +400,237 @@ test("the message box and the conversation share one centred column, and the sid
     .evaluateAll((all) => all.map((item) => item.getBoundingClientRect().left));
   expect(icons.length).toBeGreaterThan(2);
   expect(Math.max(...icons) - Math.min(...icons), icons.join(" ")).toBeLessThan(0.5);
+});
+
+for (const look of ["dark", "light", "ar"] as const)
+  test(`the sidebar's rows are one size, evenly apart, with their icons in one column (${look})`, async () => {
+    if (look === "light") await desktop.look("light");
+    if (look === "ar") await language("ar");
+    // New chat, Search and Now: one stack, not a button above a list.
+    const stack = page.locator(".sidebar nav.primary-nav");
+    await expect(stack).toHaveCount(1);
+    await expect(stack.locator("> .new-session + [data-search-button] + .nav-row")).toBeVisible();
+    const top = await places(stack.locator("> button"));
+    expect(top).toHaveLength(3);
+    even(top, "New chat, Search, Now");
+    const [afterNew, afterSearch] = gaps(top);
+    expect(Math.abs(afterNew - afterSearch)).toBeLessThanOrEqual(0.5);
+    expect(afterNew).toBeGreaterThan(0);
+    // The account and Settings at the foot are the same rows, as far apart.
+    const foot = await places(page.locator(".sidebar-footer button"));
+    expect(foot).toHaveLength(2);
+    even(foot, "Account, Settings");
+    expect(Math.abs(gaps(foot)[0] - afterNew)).toBeLessThanOrEqual(0.5);
+    const rows = [...top, ...foot];
+    for (const side of ["height", "start", "end", "icon", "iconWidth", "words"] as const)
+      expect(spread(rows.map((row) => row[side])), `${side}: ${JSON.stringify(rows)}`).toBeLessThanOrEqual(0.5);
+    const round = await page
+      .locator(".primary-nav > button, .sidebar-footer button")
+      .evaluateAll((all) => [...new Set(all.map((item) => getComputedStyle(item).borderRadius))]);
+    expect(round).toHaveLength(1);
+    // A heading's buttons stand over those of the rows below it.
+    const heading = await places(page.locator(".sidebar-heading").last().locator("button"));
+    const project = (await places(page.locator(".project-row").first().locator("button"))).slice(-2);
+    expect(heading).toHaveLength(2);
+    heading.forEach((button, i) => expect(Math.abs(button.icon! - project[i].icon!), `${button.name}, ${project[i].name}`).toBeLessThanOrEqual(0.5));
+    await desktop.shot(`sidebar-${look}.png`);
+    if (look === "light") await desktop.look("dark");
+    if (look === "ar") await language("en");
+  });
+
+test("a long account name gives way instead of making its row taller", async () => {
+  const row = page.locator(".sidebar-footer button").first();
+  const before = (await row.boundingBox())!.height;
+  const cut = await row.locator(".account-nav-label").evaluate((label) => {
+    const kept = label.innerHTML;
+    label.innerHTML = '<span class="account-nav-name">Alexandria Montgomery-Fitzgerald</span><small>Pass · 42,000 left</small>';
+    const [name, plan] = [...label.children] as HTMLElement[];
+    const found = {
+      height: label.closest("button")!.getBoundingClientRect().height,
+      name: name.scrollWidth > name.clientWidth,
+      plan: plan.scrollWidth <= plan.clientWidth,
+    };
+    label.innerHTML = kept;
+    return found;
+  });
+  expect(cut).toEqual({ height: before, name: true, plan: true });
+});
+
+test("a menu's items are one height, evenly apart, and their labels share a column", async () => {
+  const menu = page.locator(".action-menu").first();
+  const items = menu.locator(":scope > [role^=menuitem], :scope > .menu-branch > button");
+  const heading = page.locator(".sidebar-heading").last();
+  const menus: Record<string, () => Promise<void>> = {
+    "project list": async () => {
+      await heading.hover();
+      await heading.locator("button").last().click();
+    },
+    project: async () => {
+      await page.locator(".project-row").first().hover();
+      await page.locator(".project-row button[aria-haspopup=menu]").first().click();
+    },
+    chat: () => page.locator(".session-bar button[aria-haspopup=menu]").click(),
+    attach: () => page.locator(".composer button[aria-haspopup=menu]").first().click(),
+  };
+  for (const look of ["en", "ar"] as const) {
+    if (look === "ar") await language("ar");
+    for (const [name, open] of Object.entries(menus)) {
+      await open();
+      await expect(items.nth(1)).toBeVisible();
+      await desktop.settled();
+      const rows = await places(items);
+      const what = `${name}, ${look}: ${JSON.stringify(rows)}`;
+      expect(spread(rows.map((row) => row.height)), what).toBeLessThanOrEqual(0.5);
+      expect(spread(rows.map((row) => row.start)), what).toBeLessThanOrEqual(0.5);
+      expect(spread(rows.map((row) => row.words)), what).toBeLessThanOrEqual(0.5);
+      // Neighbours are 2px apart; a rule or a heading between two is one space for all.
+      const apart = await menu.evaluate((list) =>
+        [...list.children].slice(1).flatMap((item, i) => {
+          const before = list.children[i];
+          const kind = (child: Element) => (child.matches(".menu-divider") ? "rule" : child.matches("[role^=menuitem], .menu-branch") ? "item" : "heading");
+          return [[`${kind(before)}-${kind(item)}`, item.getBoundingClientRect().top - before.getBoundingClientRect().bottom] as const];
+        }),
+      );
+      for (const pair of new Set(apart.map(([pair]) => pair)))
+        expect(spread(apart.filter(([other]) => other === pair).map(([, gap]) => gap)), `${pair} in ${what}`).toBeLessThanOrEqual(0.5);
+      if (look === "en") await desktop.shot(`menu-${name.replace(" ", "-")}.png`);
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+    }
+  }
+  await language("en");
+});
+
+test("a picker's search, rows and actions stand in the same columns", async () => {
+  for (const look of ["en", "ar"] as const) {
+    if (look === "ar") await language("ar");
+    await page.locator(".branch-pill").click();
+    await expect(page.locator(".branch-option")).toHaveCount(2);
+    await desktop.settled();
+    const branches = await places(page.locator(".branch-option"));
+    const actions = await places(page.locator(".branch-actions button"));
+    even(branches, "branches");
+    even(actions, "branch actions");
+    const field = (await places(page.locator(".branch-popover .project-picker-search")))[0];
+    const typed = (await places(page.locator(".branch-popover .project-picker-search input")))[0];
+    const rows = [...branches, ...actions];
+    expect(spread(rows.map((row) => row.height)), JSON.stringify(rows)).toBeLessThanOrEqual(0.5);
+    expect(spread([typed.start, ...rows.map((row) => row.words)]), JSON.stringify(rows)).toBeLessThanOrEqual(0.5);
+    expect(spread([field.icon, ...actions.map((row) => row.icon)])).toBeLessThanOrEqual(0.5);
+    await desktop.shot(`branches-${look}.png`);
+    await page.keyboard.press("Escape");
+    await page.locator(".new-session").click();
+    await page.locator(".composer button.composer-folder").first().click();
+    await expect(page.locator(".project-picker-actions button").first()).toBeVisible();
+    await desktop.settled();
+    const folders = await places(page.locator(".project-popover .project-picker-search, .project-popover [role=option], .project-picker-actions button"));
+    expect(folders.length).toBeGreaterThanOrEqual(3);
+    expect(spread(folders.map((row) => row.icon)), JSON.stringify(folders)).toBeLessThanOrEqual(0.5);
+    expect(spread(folders.slice(1).map((row) => row.words)), JSON.stringify(folders)).toBeLessThanOrEqual(0.5);
+    expect(spread(folders.slice(1).map((row) => row.height)), JSON.stringify(folders)).toBeLessThanOrEqual(0.5);
+    await page.keyboard.press("Escape");
+    await page.locator(".session-row button").first().click();
+    if (look === "ar") await language("en");
+  }
+});
+
+test("the side panel's bars keep one column at each edge, however many panels are open", async () => {
+  await page.getByRole("button", { name: "Show side panel", exact: true }).click();
+  const end = (await places(page.locator(".titlebar-actions button"))).at(-1)!;
+  const column = end.start + end.width / 2;
+  const middle = (place: Place) => place.start + place.width / 2;
+  const bar = page.locator(".dock-tabs");
+  const open = async (name: string) => {
+    const launcher = page.getByRole("button", { name: `Open ${name}`, exact: true });
+    if (!(await launcher.isVisible())) await bar.getByRole("button", { name: "Open panel", exact: true }).click();
+    await launcher.click();
+    await expect(bar.locator(".dock-tab.active")).toContainText(name);
+  };
+  await open("Files");
+  await page.locator(".file-entry", { hasText: "README.md" }).click();
+  await expect(page.locator(".file-toolbar")).toBeVisible();
+  // The search, the tree and the open file start under the tab; the buttons
+  // end under Expand.
+  const [tab] = await places(page.locator(".dock-tab"));
+  const files = await places(page.locator(".file-tree > [role=treeitem] > .file-row > .file-entry, .file-tree .file-entry").filter({ hasNotText: "index.ts" }));
+  const tools = await places(page.locator(".panel-toolbar button"));
+  expect(spread([tab.start, ...files.map((row) => row.start)]), JSON.stringify(files)).toBeLessThanOrEqual(0.5);
+  expect(spread([tab.icon, ...files.map((row) => row.icon)]), JSON.stringify(files)).toBeLessThanOrEqual(0.5);
+  expect(spread([tab.words, ...files.map((row) => row.words)]), JSON.stringify(files)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(middle(tools.at(-1)!) - column)).toBeLessThanOrEqual(1);
+  expect(spread(tools.slice(1).map((tool, i) => tool.start - tools[i].end))).toBeLessThanOrEqual(0.5);
+  await desktop.shot("panel-files.png");
+  await open("Review");
+  const change = page.locator(".review .diff-file > header").first();
+  await expect(change.locator("button")).toBeVisible();
+  for (const bar of [page.locator(".review .panel-toolbar"), change]) {
+    const last = (await places(bar.locator("button"))).at(-1)!;
+    expect(Math.abs(middle(last) - column), JSON.stringify(last)).toBeLessThanOrEqual(1);
+  }
+  for (const name of ["Pull request", "Follow-ups", "Context", "Browser"]) await open(name);
+  for (const look of ["en", "ar"] as const) {
+    if (look === "ar") await language("ar");
+    await desktop.settled();
+    const tabs = await places(bar.locator(".dock-tab"));
+    const buttons = await places(bar.locator(":scope > button"));
+    expect(tabs).toHaveLength(6);
+    expect(Math.abs(middle(buttons.at(-1)!) - column), JSON.stringify(buttons)).toBeLessThanOrEqual(1);
+    expect(tabs.at(-1)!.end, JSON.stringify(tabs)).toBeLessThanOrEqual(buttons[0].start + 0.5);
+    // The panel shown keeps its name; the others share what is left equally.
+    expect(spread(tabs.slice(0, -1).map((item) => item.width)), JSON.stringify(tabs)).toBeLessThanOrEqual(0.5);
+    expect(spread(tabs.slice(1).map((item, i) => item.start - tabs[i].end)), JSON.stringify(tabs)).toBeLessThanOrEqual(0.5);
+    const name = bar.locator(".dock-tab.active .dock-tab-label");
+    expect(await name.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
+    await desktop.shot(`panel-tabs-${look}.png`);
+    if (look === "ar") await language("en");
+  }
+  await page.getByRole("button", { name: "Hide side panel", exact: true }).click();
+});
+
+test("Settings' list is even within each group, and its panes share one rhythm", async () => {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.locator(".settings-group").nth(2)).toBeVisible();
+  for (const look of ["en", "ar"] as const) {
+    if (look === "ar") await language("ar");
+    // Measured once it has finished opening.
+    await desktop.settled();
+    const groups = page.locator(".settings-group");
+    const all: Place[][] = [];
+    for (let i = 0; i < (await groups.count()); i++) all.push(await places(groups.nth(i).locator("button")));
+    expect(all.length).toBeGreaterThan(2);
+    for (const group of all) if (group.length > 1) even(group, `group from ${group[0].name}`);
+    const rows = all.flat();
+    for (const side of ["height", "start", "end", "words"] as const)
+      expect(spread(rows.map((row) => row[side])), `${side}: ${JSON.stringify(rows)}`).toBeLessThanOrEqual(0.5);
+    expect(spread(all.filter((group) => group.length > 1).flatMap(gaps))).toBeLessThanOrEqual(0.5);
+    expect(spread(all.slice(1).map((group, i) => group[0].top - all[i].at(-1)!.bottom))).toBeLessThanOrEqual(0.5);
+    // What is typed above the list starts where its names do.
+    const typed = await page.locator(".settings-filter").evaluate((field) => {
+      const style = getComputedStyle(field);
+      const box = field.getBoundingClientRect();
+      const outside = style.direction === "rtl" ? innerWidth - box.right : box.left;
+      return outside + parseFloat(style.borderInlineStartWidth) + parseFloat(style.paddingInlineStart);
+    });
+    expect(Math.abs(typed - rows[0].words!)).toBeLessThanOrEqual(0.5);
+    await desktop.shot(`settings-list-${look}.png`);
+    if (look === "ar") await language("en");
+  }
+  // From a pane's buttons to what it says when it has nothing to list.
+  const empty: Record<string, number> = {};
+  for (const name of ["Commands", "Skills", "MCP servers", "Plugins", "Hooks", "Schedules"]) {
+    await page.locator(".settings-group button", { hasText: new RegExp(`^${name}$`) }).click();
+    await expect(page.locator(".settings-main h1")).toHaveText(name);
+    await expect(page.locator(".settings-content .empty")).toBeVisible();
+    await desktop.settled();
+    empty[name] = await page.locator(".settings-content").evaluate((pane) => {
+      const words = document.createRange();
+      words.selectNodeContents(pane.querySelector(".empty :is(h2, h3, strong)")!);
+      const buttons = [...pane.querySelectorAll("button")].filter((button) => !button.closest(".empty"));
+      return words.getBoundingClientRect().top - Math.max(...buttons.map((button) => button.getBoundingClientRect().bottom));
+    });
+  }
+  expect(spread(Object.values(empty)), JSON.stringify(empty)).toBeLessThanOrEqual(1);
+  await page.keyboard.press("Escape");
 });
 
 test("Settings' controls end on one line in every pane, whether it scrolls or not", async () => {

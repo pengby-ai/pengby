@@ -4,7 +4,11 @@
   min-width: 0;
 }
 .computer-use-settings > h3 {
-  margin: var(--s7) 0 var(--s1);
+  margin: var(--s7) 0 var(--s2);
+}
+/* A heading's own words sit as close to it as a row's do to its title. */
+.computer-use-settings > h3:has(+ .computer-lead) {
+  margin-block-end: 2px;
 }
 .computer-use-settings > p.muted:first-child {
   max-width: 560px;

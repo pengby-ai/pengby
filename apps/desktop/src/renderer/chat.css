@@ -1846,6 +1846,10 @@ html[dir="rtl"] .tool-target {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A folder's or a branch's name cut short keeps its first letters. */
+:root[dir="rtl"] .composer :is(.composer-folder, .location-picker) .picker-label {
+  unicode-bidi: plaintext;
+}
 .composer .composer-folder .picker-caret {
   opacity: 0.55;
 }

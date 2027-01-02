@@ -41,8 +41,13 @@
 .branch-popover {
   width: min(320px, calc(100vw - 16px));
 }
+/* Its icon and words stand in the columns of the branches' marks and names. */
 .branch-popover .project-picker-search {
-  padding-inline: var(--s2) var(--s0);
+  gap: var(--s1);
+  padding-inline: var(--s1) var(--s0);
+}
+.branch-popover .project-picker-search > svg {
+  width: 18px;
 }
 .branch-fetch.fetching svg {
   animation: spin 900ms linear infinite;
@@ -118,16 +123,15 @@
 .branch-dirty {
   margin-top: var(--s1);
 }
-.branch-actions {
-  margin-inline: 0;
-}
-.branch-actions button {
+/* The branches' own metrics, over the folder picker's (overlay.css). */
+.branch-popover .branch-actions button {
   min-height: 30px;
   gap: var(--s1);
+  padding-block: 0;
   padding-inline: var(--s1) var(--s2);
   color: var(--text);
 }
-.branch-actions button > svg {
+.branch-popover .branch-actions button > svg {
   width: 18px;
   color: var(--muted);
 }

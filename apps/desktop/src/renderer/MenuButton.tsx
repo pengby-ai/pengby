@@ -37,6 +37,12 @@ export interface MenuAction {
 const trailingTick = (items: MenuAction[]) =>
   items.some((item) => item.checked !== undefined && !!item.icon);
 
+/** Whether a mark (an icon, or a tick of its own column) leads any item's label.
+ * An item with none then keeps the mark's place free, so every label of the
+ * menu starts on one line. */
+const leadingMarks = (items: MenuAction[]) =>
+  items.some((item) => !!item.icon || (item.checked !== undefined && !trailingTick(items)));
+
 /** The hairline between two groups of choices; keyboard navigation skips it. */
 const Divider = (props: { when?: boolean }) => (
   <Show when={props.when}>
@@ -283,6 +289,7 @@ export function MenuButton(props: {
                       <MenuItem
                         item={item}
                         trailing={trailingTick(props.items)}
+                        marks={leadingMarks(props.items)}
                         /* Moving to a sibling folds an open branch, as native
                            menus do. */
                         onPointerEnter={() => setBranch("")}
@@ -346,7 +353,16 @@ export function MenuButton(props: {
                         }
                       }}
                     >
-                      <Show when={item.icon}>{(icon) => <Icon name={icon()} size="sm" />}</Show>
+                      <Show
+                        when={item.icon}
+                        fallback={
+                          <Show when={leadingMarks(props.items)}>
+                            <span class="menu-check" aria-hidden="true" />
+                          </Show>
+                        }
+                      >
+                        {(icon) => <Icon name={icon()} size="sm" />}
+                      </Show>
                       <span class="menu-branch-label">{item.label}</span>
                       <Icon name="chevron" size="sm" />
                     </button>
@@ -375,6 +391,7 @@ export function MenuButton(props: {
                               <MenuItem
                                 item={child}
                                 trailing={trailingTick(item.submenu ?? [])}
+                                marks={leadingMarks(item.submenu ?? [])}
                                 onRun={() => {
                                   close(true);
                                   child.run?.();
@@ -400,11 +417,13 @@ export function MenuButton(props: {
  * A leaf choice. `checked` turns it into a radio within its group, ticked in
  * a column of its own before the label. In a menu whose choices carry icons
  * (`trailing`), the icons keep that place and the tick sits at the row's
- * trailing end instead, as a picker's chosen option's does.
+ * trailing end instead, as a picker's chosen option's does. Where some labels
+ * follow a mark (`marks`), one without keeps its place.
  */
 function MenuItem(props: {
   item: MenuAction;
   trailing?: boolean;
+  marks?: boolean;
   onRun: () => void;
   onPointerEnter?: () => void;
 }) {
@@ -425,9 +444,15 @@ function MenuItem(props: {
         props.onRun();
       }}
     >
-      <Show when={props.item.checked !== undefined && !props.trailing}>
+      <Show
+        when={
+          props.item.checked === undefined || props.trailing
+            ? props.marks && !props.item.icon
+            : true
+        }
+      >
         <span class="menu-check" aria-hidden="true">
-          <Show when={props.item.checked}>
+          <Show when={props.item.checked && !props.trailing}>
             <Icon name="check" size="sm" />
           </Show>
         </span>

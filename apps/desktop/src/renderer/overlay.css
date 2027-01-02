@@ -962,9 +962,10 @@ dialog .notifications {
   margin-bottom: var(--s4);
 }
 .settings-filter {
-  /* As wide as the sections' own rows, its words on their line. */
+  /* As wide as the sections' own rows, its words on their line: the border
+     counts towards the rows' inset. */
   margin: 0 0 var(--s3);
-  padding-inline: var(--s2);
+  padding-inline: calc(var(--s2) - 1px);
   min-height: var(--control-sm);
   font-size: var(--ui-sm);
   background: var(--page);
@@ -1131,7 +1132,16 @@ dialog .notifications {
   line-height: 1.6;
 }
 .settings-content > .toolbar {
+  gap: var(--s2);
   margin: var(--s4) 0;
+}
+/* Nothing in a pane yet: the words stand the same distance below the pane's
+   buttons, however many lines they take. */
+.settings-content .empty {
+  flex: none;
+  justify-content: flex-start;
+  min-height: 0;
+  padding-block: var(--s8);
 }
 .settings-current-project {
   display: flex;
@@ -1292,6 +1302,13 @@ dialog .notifications {
   justify-content: space-between;
   margin-bottom: var(--s3);
 }
+/* A heading's own words sit as close to it as a row's do to its title. */
+.setting-block > header p {
+  margin: 2px 0 0;
+}
+.setting-block > h3 + p {
+  margin: 2px 0 var(--s4);
+}
 /* Long provider, server and MCP names must give way to the row's actions
    instead of pushing them out of the block. */
 .setting-block > header > div:first-child,
@@ -1425,7 +1442,7 @@ dialog .notifications {
 }
 
 .theme-section {
-  padding: var(--s5) 0;
+  padding: var(--s4) 0;
   border-bottom: 1px solid var(--hairline);
 }
 .theme-section h3 {
@@ -1619,6 +1636,8 @@ dialog .notifications {
 .select-popover .select-search {
   flex: none;
   margin: 0 0 var(--s1);
+  /* Its words on the line the choices' labels start on. */
+  padding-inline: calc(var(--s2) - 1px);
   background: var(--page);
   box-shadow: none;
 }
@@ -1801,8 +1820,12 @@ dialog .notifications {
   display: flex;
   align-items: center;
   gap: var(--s3);
-  padding: var(--s0) var(--s3);
+  /* Its icon and words stand in the columns of the folders' below. */
+  padding: var(--s0) var(--s2);
   color: var(--muted);
+  flex: none;
+}
+.project-picker-search > svg {
   flex: none;
 }
 .project-picker-search input {
@@ -1873,7 +1896,6 @@ dialog .notifications {
 }
 .project-picker-actions {
   margin-block: var(--s1) 0;
-  margin-inline: var(--s2);
   padding-block-start: var(--s1);
   border-top: 1px solid var(--hairline);
   flex: none;

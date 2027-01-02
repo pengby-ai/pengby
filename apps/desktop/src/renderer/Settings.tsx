@@ -1650,9 +1650,11 @@ function Assets(props: { kind: string; cli: Cli }) {
         {t(assetCopy[kind()].about)}{" "}
         {t("Changes to built-in or plugin definitions are saved as your own version.")}
       </p>
-      <button class="primary" onClick={() => app.run(() => edit())}>
-        {t(assetCopy[kind()].create)}
-      </button>
+      <div class="toolbar">
+        <button class="primary" onClick={() => app.run(() => edit())}>
+          {t(assetCopy[kind()].create)}
+        </button>
+      </div>
       <Show when={editing()} keyed>
         {(current) => (
           <AssetForm
@@ -1989,9 +1991,11 @@ function Mcp(props: { cli: Cli }) {
   return (
     <>
       <Show when={!app.state.connection?.remote}>
-        <button class="primary" onClick={() => setAdding(true)}>
-          {t("Add MCP server")}
-        </button>
+        <div class="toolbar">
+          <button class="primary" onClick={() => setAdding(true)}>
+            {t("Add MCP server")}
+          </button>
+        </div>
       </Show>
       <Show when={adding() || editing()}>
         <McpForm

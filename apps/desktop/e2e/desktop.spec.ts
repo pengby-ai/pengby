@@ -7569,8 +7569,9 @@ test("minimal navigation and long slash commands stay usable without shifting ch
       page.locator(".conversation").getByRole("button", { name, exact: true }),
     ).toHaveCount(0);
   }
+  // New chat, Search and Now, and nothing else.
   const navigation = page.getByRole("navigation", { name: "Main navigation" });
-  await expect(navigation.getByRole("button")).toHaveCount(1);
+  await expect(navigation.getByRole("button")).toHaveText([/^New chat/, /^Search/, /^Now/]);
   for (const name of [
     "Teams",
     "Workflows",

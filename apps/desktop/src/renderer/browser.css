@@ -10,7 +10,8 @@
   align-items: center;
   gap: var(--s0);
   min-height: 36px;
-  padding: var(--s0) var(--s1);
+  /* The first tab starts where the panel's tabs and the address bar do. */
+  padding: var(--s0) var(--s2);
   border-bottom: 1px solid var(--hairline);
   overflow: auto;
 }

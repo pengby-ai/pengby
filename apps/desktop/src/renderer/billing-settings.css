@@ -259,10 +259,13 @@
 }
 
 /* --------------------------------------------------------------- privacy */
-.billing-privacy {
+/* The settings under the heading space themselves and end on a hairline of
+   their own. Until they are read the heading stands alone, or over what went
+   wrong, and keeps a section's room. */
+.billing-privacy:has(> .setting-row) {
   padding-block-end: 0;
 }
-.billing-privacy .billing-heading {
+.billing-privacy .billing-heading:not(:has(+ .billing-missing)) {
   margin-block-end: 0;
 }
 .billing-privacy > .setting-row:last-child {

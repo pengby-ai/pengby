@@ -757,6 +757,13 @@ export function App() {
       select: (tab) => openDock(tab as Dock),
     }),
   );
+  // More panels than fit scroll in their strip: the one shown is in view.
+  let dockStrip: HTMLDivElement | undefined;
+  createEffect(
+    on(dock, (tab) => {
+      if (tab) requestAnimationFrame(() => tabButton(dockStrip, tab)?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    }),
+  );
   onMount(() => {
     const step = (event: KeyboardEvent) => {
       const { tabNext, tabPrev } = state.preferences.shortcuts;
@@ -1635,7 +1642,8 @@ export function App() {
               />
             </div>
           </Show>
-          <nav class="primary-nav" aria-label={t("Main navigation")}>
+          {/* One list, so its rows are one height and one distance apart. */}
+          <nav class="primary-nav nav-group" aria-label={t("Main navigation")}>
             <button
               aria-label={t("New chat")}
               class="new-session"
@@ -1650,8 +1658,6 @@ export function App() {
                 )}
               </kbd>
             </button>
-          </nav>
-          <div class="nav-group">
             <button class="nav-row" aria-label={t("Search")} data-search-button onClick={openPalette}>
               <Icon name="search" size="md" />
               {t("Search")}
@@ -1663,7 +1669,7 @@ export function App() {
               </kbd>
             </button>
             <NowEntry />
-          </div>
+          </nav>
           <div
             class="sidebar-lists"
             ref={(element) =>
@@ -2018,42 +2024,45 @@ export function App() {
                   </button>
                   <span class="dock-tabs-rule" aria-hidden="true" />
                 </Show>
-                <For each={(panelTabs.ordered() as Dock[]).filter((tab) => tab !== "browser" || browserHere())}>
-                  {(tab) => (
-                    <div
-                      class="dock-tab"
-                      {...panelTabs.dropProps(
-                        tab,
-                        t("{name} tab", { name: t(dockNames[tab]) }),
-                        "x",
-                      )}
-                      classList={{ active: tab === dock() }}
-                    >
-                      <button
-                        data-cycle-tab={tab}
-                        aria-current={tab === dock() ? "true" : undefined}
-                        aria-label={t("Show {name} panel", { name: t(dockNames[tab]) })}
-                        aria-description={
-                          tab === "browser" && browserMoved()
-                            ? t("The agent opened another page")
-                            : undefined
-                        }
-                        onClick={() => openDock(tab)}
+                <div class="dock-tab-strip" ref={dockStrip}>
+                  <For each={(panelTabs.ordered() as Dock[]).filter((tab) => tab !== "browser" || browserHere())}>
+                    {(tab) => (
+                      <div
+                        class="dock-tab"
+                        {...panelTabs.dropProps(
+                          tab,
+                          t("{name} tab", { name: t(dockNames[tab]) }),
+                          "x",
+                        )}
+                        classList={{ active: tab === dock() }}
                       >
-                        <Icon name={dockIcons[tab]} size="sm" />
-                        {t(dockNames[tab])}
-                        <Show when={tab === "browser" && browserMoved()}>
-                          <span class="dock-tab-dot" aria-hidden="true" />
-                        </Show>
-                      </button>
-                      <Button
-                        icon="close"
-                        label={t("Close {name} panel", { name: t(dockNames[tab]) })}
-                        onClick={() => closeDock(tab)}
-                      />
-                    </div>
-                  )}
-                </For>
+                        <button
+                          data-cycle-tab={tab}
+                          aria-current={tab === dock() ? "true" : undefined}
+                          aria-label={t("Show {name} panel", { name: t(dockNames[tab]) })}
+                          aria-description={
+                            tab === "browser" && browserMoved()
+                              ? t("The agent opened another page")
+                              : undefined
+                          }
+                          title={t(dockNames[tab])}
+                          onClick={() => openDock(tab)}
+                        >
+                          <Icon name={dockIcons[tab]} size="sm" />
+                          <span class="dock-tab-label">{t(dockNames[tab])}</span>
+                          <Show when={tab === "browser" && browserMoved()}>
+                            <span class="dock-tab-dot" aria-hidden="true" />
+                          </Show>
+                        </button>
+                        <Button
+                          icon="close"
+                          label={t("Close {name} panel", { name: t(dockNames[tab]) })}
+                          onClick={() => closeDock(tab)}
+                        />
+                      </div>
+                    )}
+                  </For>
+                </div>
                 <Button
                   icon="plus"
                   label={t("Open panel")}
