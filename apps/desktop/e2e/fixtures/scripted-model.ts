@@ -22,12 +22,13 @@ const words = (message?: Message) =>
 /**
  * A model that plays a script, for the chats a test means to read like chats:
  * the OpenAI chat protocol on a port of this computer. Answers the port.
+ * `more` are ids it lists beside its own, which play the same script.
  */
-export async function scriptedModel(lines: Line[]): Promise<{ server: Server; port: number }> {
+export async function scriptedModel(lines: Line[], more: string[] = []): Promise<{ server: Server; port: number }> {
   const server = createServer(async (request, response) => {
     if (request.method === "GET") {
       response.writeHead(200, { "Content-Type": "application/json" });
-      response.end(JSON.stringify({ data: [{ id: "house-1", supported_parameters: ["tools"] }] }));
+      response.end(JSON.stringify({ data: ["house-1", ...more].map((id) => ({ id, supported_parameters: ["tools"] })) }));
       return;
     }
     const chunks: Buffer[] = [];

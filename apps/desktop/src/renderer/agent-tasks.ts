@@ -120,7 +120,7 @@ const record = (value: unknown) =>
  * from its result once there is one, else from its live report and its call.
  * `known` is the engine a `task` call's agent is set to run on. Undefined for
  * a task of Pengby's own agents. */
-export function engineRun(task: AgentTask, progress?: TaskProgress, known = "") {
+export function engineRun(task: Pick<AgentTask, "call" | "result">, progress?: TaskProgress, known = "") {
   const args = record(task.call?.arguments);
   const settled = record(task.result?.metadata);
   const handed = task.call?.name === DELEGATE_ENGINE || task.result?.name === DELEGATE_ENGINE;

@@ -418,7 +418,7 @@ fn delegated_work(detail: &serde_json::Value, show: Show) -> Option<String> {
     let mut lines = vec![
         std::iter::once(taker)
             .chain(place[0])
-            .chain(crate::state::runs_of(detail))
+            .chain(crate::state::runs_of(detail).into_iter().flatten())
             .chain(place[1])
             .map(show)
             .collect::<Vec<_>>()

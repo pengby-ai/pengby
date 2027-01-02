@@ -17743,6 +17743,102 @@ fn child_lifecycle_lives_in_the_band_and_stays_accurate_at_every_width() {
     );
 }
 
+/// One of Pengby's own subagents: its agent, its model and the effort that
+/// agent is set to, given up in that order of worth as the terminal narrows.
+#[test]
+fn a_child_band_names_its_agent_model_and_effort_by_width() {
+    let (mut app, _, first, _) = child_navigation_fixture();
+    app.thread.agent = "explore".into();
+    app.agents = vec![haarness_protocol::AgentProfile {
+        id: "explore".into(),
+        name: "Explore".into(),
+        description: String::new(),
+        hidden: false,
+        max_subagents: 0,
+        mode: Some("subagent".into()),
+        model: None,
+        effort: Some("high".into()),
+        engine: None,
+    }];
+    let stands = |app: &mut App, state: &str| {
+        let task = app
+            .children
+            .values_mut()
+            .find(|task| task.child_thread_id == first.id)
+            .expect("current child task");
+        task.state = state.into();
+        task.started_at = Some(Utc::now() - chrono::Duration::seconds(8));
+    };
+    let band = |app: &App, width: u32| {
+        let lines = app.lines((width, 24));
+        for line in &lines {
+            assert!(line.width() <= width as usize, "{width}: overflow");
+        }
+        line_text(lines.last().unwrap())
+    };
+    let model = app.model_label("openai/gpt-5.4");
+    app.notice.clear();
+    // Its chat cannot be made one of its own, which the band would offer.
+    app.thread.capabilities = Some(Box::default());
+    stands(&mut app, "running");
+    for width in [120, 80] {
+        let band = band(&app, width);
+        assert!(
+            band.contains(&format!(
+                "child   explore  openai/{model}  high  running 8s"
+            )),
+            "{width}: {band}"
+        );
+    }
+    let narrow = band(&app, 40);
+    assert!(
+        narrow.contains("child") && narrow.contains("running"),
+        "{narrow}"
+    );
+    assert!(!narrow.contains("high"), "{narrow}");
+    // At no width is the state lost or a part cut in the middle.
+    for width in 40..=120 {
+        let band = band(&app, width);
+        assert!(band.contains("running"), "{width}: {band}");
+        if band.contains("explore") {
+            assert!(band.contains(&model), "{width}: {band}");
+        }
+    }
+
+    stands(&mut app, "done");
+    for width in [120, 80] {
+        let band = band(&app, width);
+        assert!(
+            band.contains(&format!("explore  openai/{model}  high  completed")),
+            "{width}: {band}"
+        );
+        assert!(!band.contains("running"), "{band}");
+    }
+
+    // The notice on entering is cut before who works there is given up, and
+    // never displaces how the work stands.
+    app.notice = app.child_notice();
+    for width in 40..=120 {
+        let band = band(&app, width);
+        assert!(band.contains("completed"), "{width}: {band}");
+        assert!(width < 80 || band.contains(&model), "{width}: {band}");
+    }
+    assert!(band(&app, 80).contains("Child agent view"));
+    app.notice.clear();
+
+    // An effort nobody set is not worth a word, and the one this client would
+    // send next is not the child's.
+    app.reasoning_effort = Some("low".into());
+    for effort in [None, Some("default".to_owned()), Some(" ".to_owned())] {
+        app.agents[0].effort = effort;
+        let band = band(&app, 120);
+        assert!(band.contains(&format!("{model}  completed")), "{band}");
+        assert!(!band.contains("low"), "{band}");
+    }
+    app.thread.ultracode = true;
+    assert!(band(&app, 120).contains(&format!("{model}  ultracode  completed")));
+}
+
 #[tokio::test]
 async fn active_turn_requires_two_escapes_and_shift_escape_never_aborts_the_turn() {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};

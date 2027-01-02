@@ -368,7 +368,8 @@ pub struct ChildTask {
 pub struct EngineWork {
     pub name: String,
     /// The model and effort it was given, where someone chose them.
-    pub runs: Vec<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
     /// The calls it made.
     pub steps: u64,
     /// What it is doing now.
@@ -385,14 +386,12 @@ pub(crate) fn hands_off_work(name: &str) -> bool {
 
 /// The model, by its name to show, and the effort `told` has for work an
 /// engine is given: only what was chosen, by a person or in the settings.
-pub(crate) fn runs_of(told: &serde_json::Value) -> impl Iterator<Item = &str> {
+pub(crate) fn runs_of(told: &serde_json::Value) -> [Option<&str>; 2] {
     let text = |key: &str| {
         let text = told[key].as_str().map(str::trim);
         text.filter(|text| !text.is_empty())
     };
     [text("modelName").or_else(|| text("model")), text("effort")]
-        .into_iter()
-        .flatten()
 }
 
 impl ChildTask {
@@ -404,7 +403,7 @@ impl ChildTask {
         };
         let work = self.engine.get_or_insert_default();
         name.clone_into(&mut work.name);
-        work.runs = runs_of(told).map(crate::escapes::spelled_out).collect();
+        [work.model, work.effort] = runs_of(told).map(|word| word.map(crate::escapes::spelled_out));
         if let Some(steps) = told["steps"].as_u64() {
             work.steps = steps;
         }

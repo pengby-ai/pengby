@@ -1,9 +1,7 @@
 import { t } from "./i18n";
 import { ProviderLabel } from "./ProviderIcon";
-import { modelName } from "../model-names";
 import { formatNumber, language } from "./i18n";
-import { focusComposerWhenShown } from "./composer-focus";
-import { ENGINE_CHOICE, engineId } from "./engines";
+import { engineId } from "./engines";
 import { agentEngineId } from "./agent-engines";
 import { EngineMark } from "./EngineMark";
 import { ranFor } from "./shell-commands";
@@ -13,6 +11,8 @@ import { Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { commandsOffered } from "./background-work";
 import type { Turn } from "@haarness/sdk";
 import { useApp } from "./state";
+import { continueAsChat } from "./SubagentView";
+import { delegatedModel } from "./subagent-view";
 import { Icon } from "./ui";
 import {
   agentTaskActiveTurn,
@@ -68,17 +68,13 @@ export function AgentTask(props: { task: Task }) {
   });
   const turn = () =>
     app.state.turns.find((turn) => turn.threadId === childId());
-  const model = () => {
-    const id = child()?.model || turn()?.model;
-    const run = engine();
-    if (run?.model) return run.model;
-    if (run)
-      return id === ENGINE_CHOICE
-        ? ""
-        : (app.engines().find((item) => item.id === run.id)?.models?.find((item) => item.id === id)?.name ?? id);
-    const provider = child()?.provider || turn()?.provider;
-    return modelName(provider, id, app.state.providers);
-  };
+  const model = () =>
+    delegatedModel(
+      engine(),
+      child()?.provider || turn()?.provider,
+      child()?.model || turn()?.model,
+      { engines: app.engines(), providers: app.state.providers },
+    );
   const status = createMemo(() => {
     const base = agentTaskStatus(props.task, progress());
     if (["completed", "failed", "stopped"].includes(base)) return base;
@@ -167,16 +163,9 @@ export function AgentTask(props: { task: Task }) {
   const promote = async () => {
     const id = childId();
     if (!id || promoting()) return;
-    const connection = app.state.connection?.id;
-    const from = document.activeElement;
     setPromoting(true);
     try {
-      await app.api("promoteThread", id, {});
-      if (app.state.connection?.id !== connection) return;
-      await app.refresh();
-      if (app.state.connection?.id !== connection) return;
-      await app.choose(id);
-      focusComposerWhenShown(from);
+      await continueAsChat(app, id);
     } finally {
       setPromoting(false);
     }

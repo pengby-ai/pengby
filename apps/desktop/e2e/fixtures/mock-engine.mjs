@@ -176,6 +176,9 @@ function acp() {
     setting("model", "model", "neon", { neon: "Neon", carbon: "Carbon" }),
     setting("mode", "mode", "default", { default: "Ask first", plan: "Plan" }),
   ];
+  // MOCK_ENGINE_LEVELS ("low high"): the reasoning levels its models take.
+  const levels = (process.env.MOCK_ENGINE_LEVELS ?? "").split(" ").filter(Boolean);
+  if (levels.length) settings.push(setting("effort", "thought_level", levels[0], Object.fromEntries(levels.map((level) => [level, level]))));
 
   let stopped;
   let asked = 0;

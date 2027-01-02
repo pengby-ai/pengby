@@ -1239,7 +1239,8 @@ fn delegated(app: &mut App, state: &str) -> ThreadId {
             call_sequence: Some(2),
             engine: Some(EngineWork {
                 name: "Birch Agent".into(),
-                runs: Vec::new(),
+                model: None,
+                effort: None,
                 steps: 7,
                 step: Some("cargo test -p dates".into()),
                 took_ms: (state == "done").then_some(134_000),
@@ -1310,6 +1311,84 @@ async fn work_an_engine_has_reads_as_a_task_of_that_engine() {
         row_with(&drawn, "└").contains("└ 7 steps · 2m 14s · /promote makes it a chat"),
         "{drawn}"
     );
+}
+
+/// The band of an engine's delegated chat names the engine, its model and the
+/// effort it was given, and gives them up in turn as the terminal narrows.
+#[test]
+fn an_engines_child_chat_says_who_works_on_what_and_how_it_stands() {
+    let mut app = native_app();
+    let child = delegated(&mut app, "running");
+    app.thread = app.threads.last().unwrap().clone();
+    assert_eq!(app.thread.id, child);
+    app.active_turn = Some(haarness_protocol::TurnId::new());
+    let given = |app: &mut App, model: Option<&str>, effort: Option<&str>| {
+        let work = app.children.get_mut("work-1").unwrap();
+        let work = work.engine.as_mut().unwrap();
+        (work.model, work.effort) = (model.map(Into::into), effort.map(Into::into));
+    };
+    let band = |app: &App, width: u32| {
+        let drawn = screen(app, (width, 24));
+        drawn.lines().last().unwrap().trim_end().to_owned()
+    };
+    given(&mut app, Some("Small"), Some("xhigh"));
+    for width in [120, 80] {
+        let band = band(&app, width);
+        assert!(
+            band.contains("child   Birch Agent  Small  xhigh  running 9"),
+            "{width}: {band}"
+        );
+        // It is told once, and Pengby's own provider and model are not its.
+        assert_eq!(band.matches("Birch Agent").count(), 1, "{band}");
+        assert!(!band.contains("openai"), "{band}");
+    }
+    let narrow = band(&app, 40);
+    assert!(narrow.contains("child"), "{narrow}");
+    assert!(narrow.contains("running"), "{narrow}");
+    assert!(!narrow.contains("xhigh"), "{narrow}");
+
+    // Left to the engine, its effort is not made up, nor shown as a default.
+    given(&mut app, Some("Small"), Some("default"));
+    assert!(band(&app, 100).contains("Small  running"));
+    given(&mut app, Some("Small"), None);
+    assert!(band(&app, 100).contains("Small  running"));
+    // The chat's own model stands in until the engine has said.
+    app.thread.model = "large".into();
+    given(&mut app, None, None);
+    assert!(band(&app, 100).contains("Birch Agent  Large  running"));
+
+    // Made for the engine, the person's agent is named before it.
+    app.agents.push(haarness_protocol::AgentProfile {
+        id: "mender".into(),
+        name: "mender".into(),
+        description: String::new(),
+        hidden: false,
+        max_subagents: 0,
+        mode: Some("subagent".into()),
+        model: None,
+        effort: None,
+        engine: Some("birch".into()),
+    });
+    app.thread.agent = "mender".into();
+    let named = band(&app, 100);
+    assert!(named.contains("mender  Birch Agent  Large"), "{named}");
+    // Its own effort is what the engine was given, where none was heard of.
+    app.agents.last_mut().unwrap().effort = Some("medium".into());
+    let set = band(&app, 100);
+    assert!(set.contains("Large  medium  running"), "{set}");
+
+    // Done, it still says who did it.
+    app.active_turn = None;
+    given(&mut app, Some("Small"), Some("low"));
+    for (state, word) in [("done", "completed"), ("failed", "failed")] {
+        app.children.get_mut("work-1").unwrap().state = state.into();
+        let band = band(&app, 120);
+        assert!(
+            band.contains(&format!("mender  Birch Agent  Small  low  {word}")),
+            "{band}"
+        );
+        assert!(!band.contains("running"), "{band}");
+    }
 }
 
 #[tokio::test]

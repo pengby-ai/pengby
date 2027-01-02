@@ -51,6 +51,8 @@ export async function startDesktopApp(
   name: string,
   options: {
     lines?: Line[];
+    /** Ids its model is listed under too. */
+    models?: string[];
     /** The project folder's name. */
     project?: string;
     env?: (temporary: string) => Record<string, string>;
@@ -61,7 +63,7 @@ export async function startDesktopApp(
 ): Promise<DesktopApp> {
   const temporary = await realpath(await mkdtemp(join(process.env.HAARNESS_E2E_DIR ?? tmpdir(), `haarness-${name}-`)));
   const workspace = join(temporary, options.project ?? "workspace");
-  const scripted = options.lines && (await scriptedModel(options.lines));
+  const scripted = options.lines && (await scriptedModel(options.lines, options.models));
   const model = scripted ? { provider: "house", model: "house-1" } : { provider: "echo", model: "echo-1" };
   const files = {
     ".pengby/config.toml":

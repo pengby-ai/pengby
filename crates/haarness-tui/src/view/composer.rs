@@ -473,7 +473,14 @@ fn status_band(app: &App, width: usize) -> Line {
     } else {
         theme.muted
     };
-    let named = identity.len().saturating_sub(1).max(1);
+    // How many of the left sides name the model, and the one a notice may push
+    // the band back to: the chip, or how the work stands in a child's chat.
+    let last = identity.len() - 1;
+    let (named, floor) = if app.is_child_view() && last > CHILD_NAMED {
+        (CHILD_NAMED, last - 1)
+    } else {
+        (last.max(1), last)
+    };
     let fits = |left: &[Span], right: &[Span], reserved: usize| {
         measure(left) + measure(right) + reserved + 3 <= width
     };
@@ -494,16 +501,14 @@ fn status_band(app: &App, width: usize) -> Line {
     // beside the model, or beside the chip alone when that leaves too little
     // to read; `None` when even that is too little.
     let cut_beside = |reserved: usize, any_room: bool| {
-        [named - 1, identity.len() - 1]
-            .into_iter()
-            .find_map(|left_index| {
-                let left = &identity[left_index];
-                let room = width.saturating_sub(measure(left) + reserved + 3);
-                (room >= MIN_NOTICE || (any_room && left_index == identity.len() - 1)).then(|| {
-                    let essential_state = state.get(essential).cloned().unwrap_or_default();
-                    (left.clone(), cut(essential_state, room))
-                })
+        [named - 1, floor, last].into_iter().find_map(|left_index| {
+            let left = &identity[left_index];
+            let room = width.saturating_sub(measure(left) + reserved + 3);
+            (room >= MIN_NOTICE || (any_room && left_index == last)).then(|| {
+                let essential_state = state.get(essential).cloned().unwrap_or_default();
+                (left.clone(), cut(essential_state, room))
             })
+        })
     };
     // Auto keeps its room: the notice is cut first.
     if answering
@@ -536,12 +541,15 @@ fn status_band(app: &App, width: usize) -> Line {
         let whole = measure(&notice);
         let beside = |left: &Vec<Span>| width.saturating_sub(measure(left) + 3);
         let named_left = &identity[named - 1];
-        // A child agent's view names its lifecycle there instead, which a
-        // passing notice never displaces.
-        let left = if app.is_child_view() || beside(named_left) * 3 >= whole * 2 {
+        let left = if beside(named_left) * 3 >= whole * 2 {
             named_left
         } else {
-            &identity[identity.len() - 1]
+            // A passing notice never displaces how a child agent's work
+            // stands, in the longer words where they fit.
+            identity[named..=floor.max(named)]
+                .iter()
+                .find(|left| beside(left) >= whole)
+                .unwrap_or(&identity[floor])
         };
         fitted = Some((left.clone(), cut(notice, beside(left))));
     }
@@ -652,15 +660,7 @@ fn left_variants(app: &App) -> Vec<Vec<Span>> {
         .on(chip_tone(app))
         .with_attributes(attr::BOLD);
     if child {
-        let lifecycle = |compact| {
-            let (text, color) = child_lifecycle(app, compact);
-            vec![
-                chip.clone(),
-                Span::new("  ", theme.muted).on(theme.surface),
-                Span::new(text, color).on(theme.surface),
-            ]
-        };
-        return vec![lifecycle(false), lifecycle(true), vec![chip]];
+        return child_variants(app, &chip);
     }
     // With nothing connected, the configured default is a model nobody can
     // use yet; naming it would read as if the session were ready. An empty
@@ -677,22 +677,9 @@ fn left_variants(app: &App) -> Vec<Vec<Span>> {
         }
         spans
     } else if app.providers.is_empty() || app.any_provider_connected() {
-        vec![
-            chip.clone(),
-            Span::new(
-                format!(
-                    "  {}/",
-                    haarness_protocol::provider_display_id(&app.thread.provider)
-                ),
-                theme.muted,
-            )
-            .on(theme.surface),
-            Span::new(
-                app.model_label(&format!("{}/{}", app.thread.provider, app.thread.model)),
-                theme.text,
-            )
-            .on(theme.surface),
-        ]
+        let mut spans = vec![chip.clone()];
+        spans.extend(native_model(app));
+        spans
     } else {
         vec![
             chip.clone(),
@@ -730,6 +717,122 @@ fn left_variants(app: &App) -> Vec<Vec<Span>> {
         return vec![full, vec![chip]];
     }
     vec![full, model, vec![chip]]
+}
+
+/// The open chat's model on one of Pengby's providers, after its provider.
+fn native_model(app: &App) -> [Span; 2] {
+    let theme = &app.theme;
+    [
+        Span::new(
+            format!(
+                "  {}/",
+                haarness_protocol::provider_display_id(&app.thread.provider)
+            ),
+            theme.muted,
+        )
+        .on(theme.surface),
+        Span::new(
+            app.model_label(&format!("{}/{}", app.thread.provider, app.thread.model)),
+            theme.text,
+        )
+        .on(theme.surface),
+    ]
+}
+
+/// How many of [`child_variants`] say who works there.
+const CHILD_NAMED: usize = 4;
+
+/// The band's left side in a child agent's chat, richest first: who works
+/// there, on which model, at what effort and how it stands. A narrow band
+/// gives up the time, the effort and the agent, then the model, so how the
+/// work stands is the last to go before the chip.
+fn child_variants(app: &App, chip: &Span) -> Vec<Vec<Span>> {
+    let theme = &app.theme;
+    let who = child_identity(app, true);
+    let runs_on = child_identity(app, false);
+    let effort: Vec<Span> = child_effort(app)
+        .map(|(effort, color)| {
+            Span::new(format!("  {effort}"), color)
+                .on(theme.surface)
+                .with_attributes(attr::BOLD)
+        })
+        .into_iter()
+        .collect();
+    let band = |parts: [&[Span]; 2], compact: bool| {
+        let (text, color) = child_lifecycle(app, compact);
+        let mut spans = vec![chip.clone()];
+        spans.extend(parts.into_iter().flatten().cloned());
+        spans.push(Span::new(format!("  {text}"), color).on(theme.surface));
+        spans
+    };
+    vec![
+        band([&who, &effort], false),
+        band([&who, &effort], true),
+        band([&who, &[]], true),
+        band([&runs_on, &[]], true),
+        band([&[], &[]], false),
+        band([&[], &[]], true),
+        vec![chip.clone()],
+    ]
+}
+
+/// Who works in the open child agent's chat, and on which model. An engine
+/// goes by its own name, after that of the person's agent it works as;
+/// without `named`, the agent is left out.
+fn child_identity(app: &App, named: bool) -> Vec<Span> {
+    let theme = &app.theme;
+    let agent = crate::escapes::spelled_out(&app.thread.agent);
+    let quiet = |text: &str| Span::new(format!("  {text}"), theme.muted).on(theme.surface);
+    let Some(engine) = app.chat_engine_name() else {
+        let mut spans = Vec::new();
+        if named && !agent.is_empty() {
+            spans.push(quiet(&agent));
+        }
+        spans.extend(native_model(app));
+        return spans;
+    };
+    let mut spans = Vec::new();
+    if named && app.agent_engine(&app.thread.agent).is_some() && agent != engine {
+        spans.push(quiet(&agent));
+    }
+    spans.push(quiet(&engine));
+    // What the engine was given comes before what its chat is set to.
+    let model = child_work(app)
+        .and_then(|work| work.model.clone())
+        .or_else(|| app.engine_model_name());
+    if let Some(model) = model {
+        spans.push(Span::new(format!("  {model}"), theme.text).on(theme.surface));
+    }
+    spans
+}
+
+/// The effort the open child agent works at, where one was set for it. What
+/// this client would send with its own next message says nothing of it.
+fn child_effort(app: &App) -> Option<(String, Color)> {
+    let theme = &app.theme;
+    if app.thread.ultracode {
+        return Some(("ultracode".to_owned(), theme.accent));
+    }
+    // An agent's own effort counts where the agent is what runs: one of
+    // Pengby's, or one made for the engine.
+    let own = || {
+        let agent = app.agents.iter().find(|it| it.id == app.thread.agent)?;
+        let counts = app.chat_engine_name().is_none() || agent.external_engine().is_some();
+        let effort = agent.effort.as_deref().filter(|_| counts)?;
+        Some(crate::escapes::spelled_out(effort.trim()))
+    };
+    let given = child_work(app).and_then(|work| work.effort.clone());
+    let effort = given.or_else(own)?;
+    (!effort.is_empty() && effort != haarness_protocol::MODEL_DEFAULT_EFFORT)
+        .then_some((effort, theme.muted))
+}
+
+/// What the engine that works in the open child agent's chat said of it.
+fn child_work(app: &App) -> Option<&crate::state::EngineWork> {
+    app.children
+        .values()
+        .filter(|task| task.child_thread_id == app.thread.id)
+        .find_map(|task| task.engine.as_ref())
 }
 
 /// Where this session is working, short enough to live beside the model. The

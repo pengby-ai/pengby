@@ -14,6 +14,7 @@ import { localModelKeys } from "../src/renderer/local-models";
 import { permissionTools } from "../src/renderer/permission-tools";
 import { engineTitles, permissionTitles } from "../src/renderer/approval-title";
 import { swarmKeys } from "../src/renderer/swarm-state";
+import { subagentWords } from "../src/renderer/subagent-view";
 
 test("English is the explicit default and invalid preferences recover to English", () => {
   assert.equal(defaults.language, "en");
@@ -240,6 +241,8 @@ test("keys translated through a variable are in the catalog", () => {
     "Choose up to 20 screenshots from the list.",
     // The badges on a local model, and the row SettingRow shows its engine in.
     ...localModelKeys, "Engine", "The software that runs the models.",
+    // How the work of a subagent stands, in the bar at the foot of its chat.
+    ...Object.values(subagentWords),
     // Browser settings row, handed to SettingRow.
     "Show the agent’s cursor",
     "See where Pengby points, clicks and types while it controls the browser. Turning it off makes browser actions a little faster.",

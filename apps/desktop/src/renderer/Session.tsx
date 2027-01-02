@@ -114,6 +114,8 @@ import {
 import { AskedBecause } from "./AskedBecause";
 import { carriedReasoning } from "./reasoning";
 import { AgentTask } from "./AgentTask";
+import { SubagentBar, SubagentIdentity, createSubagent } from "./SubagentView";
+import { subagentTakesWords } from "./subagent-view";
 import { Shimmer } from "./Shimmer";
 import { agentTasks, agentTaskStatus, taskKey, type AgentTask as Task } from "./agent-tasks";
 import { commandCheckpoints, commandLines, sentOutcome, type CommandCheckpoint } from "./shell-commands";
@@ -365,13 +367,15 @@ export function Session() {
   const forkSourceTitle = () =>
     chatTitle(forkSource()?.title || thread()?.forkOrigin?.title);
   /** The chat shown is a subagent's. It takes messages of its own while it
-   * works; once it is done, its work goes on from its parent chat. A message
-   * begun meanwhile stays in the box, so it is not lost. */
+   * works on something that can take them in; once it is done, its work goes on
+   * from its parent chat. A message begun meanwhile stays in the box, so it is
+   * not lost. */
   const child = () => !!thread()?.isSubagent;
   // A missing snapshot must not briefly expose a composer for a child.
   const editable = () =>
     !state.selected ||
-    (!!thread() && (!child() || !!active() || !!draft().trim()));
+    (!!thread() &&
+      (!child() || subagentTakesWords({ working: !!active(), steer: caps().steer, draft: draft() })));
   const project = app.project;
   const group = app.currentProject;
   const draftProject = app.newDraftScope;
@@ -1220,6 +1224,7 @@ export function Session() {
     persistDraft();
   });
   const active = () => state.turns.find((t) => t.threadId === state.selected);
+  const subagent = createSubagent(() => (child() ? thread() : undefined), active);
   /** The chat whose goal, repeat and workflows the strip above the box shows. */
   const chatWithWork = createMemo(
     () => {
@@ -1299,9 +1304,20 @@ export function Session() {
   onCleanup(
     window.haarness.onEvent((event) => {
       if (event.kind !== "menu" || event.data !== "stop-response") return;
-      if (active() && !stopping() && editable()) void app.run(stop);
+      if (active() && !stopping() && (editable() || child())) void app.run(stop);
     }),
   );
+  /** Esc where a subagent's chat has no message box: as in an empty one, it
+   * stops the work. What is open over the chat, or asks something in it, takes
+   * the key first. */
+  const stopsSubagent = (event: KeyboardEvent, target: Element | null) =>
+    event.key === "Escape" &&
+    !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey &&
+    child() && !editable() && !!active() && !stopping() &&
+    !composing(event) && !isTextEntry(target) && !chatSelection() &&
+    (target === document.body || conversation.contains(target)) &&
+    !target?.closest("[role='dialog'], [role='menu'], .approvals") &&
+    !document.querySelector("dialog[open]");
   const stream = () => {
     const turn = active();
     return turn && state.streams[turn.id];
@@ -1495,6 +1511,9 @@ export function Session() {
       } else if (event.key === "Escape" && findOpen() && !composing(event)) {
         event.preventDefault();
         closeFind();
+      } else if (stopsSubagent(event, target)) {
+        event.preventDefault();
+        if (!event.repeat) void app.run(stop);
       }
     };
     document.addEventListener("keydown", keys);
@@ -3456,7 +3475,7 @@ export function Session() {
           <ChatLoading label={t("Loading chat…")} />
         </Show>
       </div>
-      <Show when={editable() || pending() || !follow() || heldBehind() || todos().length || app.swarm.of(state.selected)}>
+      <Show when={editable() || child() || pending() || !follow() || heldBehind() || todos().length || app.swarm.of(state.selected)}>
         <div class="composer-area">
           <Show when={!follow() || heldBehind()}>
             <button
@@ -3538,6 +3557,20 @@ export function Session() {
               />
             )}
           </Kept>
+          <Show when={child() && !editable()}>
+            {/* Messages queued before, which can still be taken back. */}
+            <InputQueue queue={queue} working={!!active()} steer={caps().steer} />
+            <SubagentBar
+              subagent={subagent}
+              working={!!active()}
+              stopping={stopping()}
+              onStop={() => {
+                // Stop leaves with the work: the keyboard stays in the chat.
+                scrolling.focus({ preventScroll: true });
+                void app.run(stop);
+              }}
+            />
+          </Show>
           <Show when={editable()}>
             <DictationError voice={voice} />
             <Show when={state.commandNotes[commandNoteKey()]} keyed>
@@ -3578,7 +3611,7 @@ export function Session() {
               style={{
                 "--composer-agent": agentColor(selectedAgent()),
               }}
-              classList={{ running: !!active(), waiting: pending() }}
+              classList={{ running: !!active(), waiting: pending(), subagent: child() }}
               onPaste={(event) => {
                 const files = Array.from(event.clipboardData?.files ?? []);
                 if (!files.length) {
@@ -3667,7 +3700,7 @@ export function Session() {
                           // message of its own, not the answer.
                           t("Answer the question above, or send a message…")
                         : child()
-                        ? t("Message this subagent…")
+                        ? t("Steer this subagent…")
                         : active()
                         ? caps().steer
                           ? t("Send a follow-up message…")
@@ -3898,6 +3931,9 @@ export function Session() {
                   <Show when={app.composerShown() && !child()}>
                     <FolderPicker />
                   </Show>
+                  {/* A subagent keeps what it was started with, so that is
+                      told here rather than offered. */}
+                  <Show when={child() && subagent.who()}>{(who) => <SubagentIdentity who={who()} />}</Show>
                   <Show when={empty() && group()?.git && !group()?.remote}>
                     <MenuButton
                       label={t("Choose working location")}
@@ -3978,7 +4014,6 @@ export function Session() {
                   </Show>
                 </div>
                 <div class="composer-trailing">
-                  {/* A subagent keeps the agent, model and approvals it was started with. */}
                   <Show when={app.composerShown() && !child()}>
                     <Show when={!engineHere() || agentChoices().length}>
                       <Select

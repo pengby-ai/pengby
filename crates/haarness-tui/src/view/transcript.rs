@@ -624,9 +624,12 @@ fn delegation_detail_line(app: &App, task: &ChildTask, cut_off: bool, width: usi
     let on_engine = task.engine.as_ref();
     let tools = task.work_done(language);
     // What was chosen for it, where there is room beside what it does.
-    let runs: &[String] = on_engine
+    let runs: Vec<String> = on_engine
         .filter(|_| width >= 60)
-        .map_or(&[], |work| &work.runs);
+        .into_iter()
+        .flat_map(|work| [work.model.clone(), work.effort.clone()])
+        .flatten()
+        .collect();
     let (text, tone) = if task.is_active() {
         // An engine that answers without a call has no steps to count.
         let tools = tools
