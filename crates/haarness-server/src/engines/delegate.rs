@@ -1,4 +1,5 @@
-//! `delegate_harness`: how Pengby's own agent hands work to another engine.
+//! `delegate_harness`: how a chat hands work to another engine, whether it runs
+//! on Pengby's own agent or on an engine itself.
 //!
 //! It works for the person's words, not the model's idea: unless an engine is
 //! set to take work unasked, the message that started the turn has to name it.
@@ -13,7 +14,7 @@ use haarness_core::{
     Tool, ToolContext, ToolDefinition, ToolOutput, Wish, wish_for_engine, words_of_the_person,
 };
 use haarness_harnesses::choice;
-use haarness_protocol::ThreadId;
+use haarness_protocol::{EngineRef, ThreadId};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -37,30 +38,39 @@ impl DelegateTool {
         }
     }
 
-    /// The engines work can go to now.
-    fn takers(&self) -> Vec<ExternalEngine> {
+    /// The engines work can go to now from a chat on `here`, which is not one
+    /// of them: what an engine hands itself it may as well do.
+    fn takers(&self, here: Option<&str>) -> Vec<ExternalEngine> {
         let mut engines = self.engines.engines();
-        engines.retain(ExternalEngine::takes_work);
+        engines.retain(|engine| engine.takes_work() && Some(engine.instance_id.as_str()) != here);
         engines
     }
 
-    /// The engine a call means by `name`.
-    fn meant(&self, name: &str) -> CoreResult<ExternalEngine> {
-        self.engines
-            .named(name)
-            .filter(ExternalEngine::takes_work)
-            .ok_or_else(|| {
-                let able: Vec<String> = self
-                    .takers()
-                    .into_iter()
-                    .map(|engine| engine.instance_id)
-                    .collect();
-                CoreError::Invalid(format!(
-                    "No engine \"{}\" can take work now. These can: {}.",
-                    name.trim(),
-                    able.join(", ")
-                ))
-            })
+    /// The engine a call from a chat on `here` means by `name`.
+    fn meant(&self, name: &str, here: Option<&str>) -> CoreResult<ExternalEngine> {
+        let named = self.engines.named(name);
+        if let Some(own) = named
+            .as_ref()
+            .filter(|engine| Some(engine.instance_id.as_str()) == here)
+        {
+            return Err(own.works_here_already());
+        }
+        named.filter(ExternalEngine::takes_work).ok_or_else(|| {
+            let able: Vec<String> = self
+                .takers(here)
+                .into_iter()
+                .map(|engine| engine.instance_id)
+                .collect();
+            let able = if able.is_empty() {
+                "No other can either.".to_owned()
+            } else {
+                format!("These can: {}.", able.join(", "))
+            };
+            CoreError::Invalid(format!(
+                "No engine \"{}\" can take work now. {able}",
+                name.trim()
+            ))
+        })
     }
 
     /// What the person wrote in the turn that runs in `thread`.
@@ -73,12 +83,9 @@ impl DelegateTool {
     }
 }
 
-#[async_trait]
-impl Tool for DelegateTool {
-    fn definition(&self) -> ToolDefinition {
-        let engines = self.takers();
-        let mut description = String::from(
-            "Hand a piece of work to another coding agent on this computer and get its answer \
+fn describe(engines: Vec<ExternalEngine>) -> ToolDefinition {
+    let mut description = String::from(
+        "Hand a piece of work to another coding agent on this computer and get its answer \
              back. It works in this chat's folder on its own account, with its own model and \
              tools, and sees nothing of this conversation: put everything it has to know into \
              `prompt`.\n\n\
@@ -87,38 +94,48 @@ impl Tool for DelegateTool {
              at once, make the calls together; give each its own files to change.\n\n\
              When the person also names a model or an effort (\"claude with opus xhigh\"), pass \
              them as `model` and `effort`, in their words or as listed here.\n\nAgents:",
-        );
-        for engine in &engines {
-            let others: Vec<String> = engine
-                .names
-                .iter()
-                .filter(|name| **name != engine.instance_id)
-                .map(|name| format!("\"{name}\""))
-                .collect();
-            let _ = write!(description, "\n- {}: {}", engine.instance_id, engine.name);
-            if !others.is_empty() {
-                let _ = write!(description, " (also {})", others.join(", "));
-            }
-            let _ = write!(description, ". {}", engine.description);
-            if !engine.models.is_empty() {
-                let models = choice::summary(&engine.models);
-                let _ = write!(description, " Models [efforts]: {models}.");
-            }
-            if engine.auto_delegate {
-                description
-                    .push_str(" The person also lets you call on it when you judge it useful.");
-            }
+    );
+    for engine in &engines {
+        let others: Vec<String> = engine
+            .names
+            .iter()
+            .filter(|name| **name != engine.instance_id)
+            .map(|name| format!("\"{name}\""))
+            .collect();
+        let _ = write!(description, "\n- {}: {}", engine.instance_id, engine.name);
+        if !others.is_empty() {
+            let _ = write!(description, " (also {})", others.join(", "));
         }
-        ToolDefinition {
-            name: DELEGATE_TOOL.into(),
-            description,
-            input_schema: schema(Some(
-                engines
-                    .into_iter()
-                    .map(|engine| engine.instance_id)
-                    .collect(),
-            )),
+        let _ = write!(description, ". {}", engine.description);
+        if !engine.models.is_empty() {
+            let models = choice::summary(&engine.models);
+            let _ = write!(description, " Models [efforts]: {models}.");
         }
+        if engine.auto_delegate {
+            description.push_str(" The person also lets you call on it when you judge it useful.");
+        }
+    }
+    ToolDefinition {
+        name: DELEGATE_TOOL.into(),
+        description,
+        input_schema: schema(Some(
+            engines
+                .into_iter()
+                .map(|engine| engine.instance_id)
+                .collect(),
+        )),
+    }
+}
+
+#[async_trait]
+impl Tool for DelegateTool {
+    fn definition(&self) -> ToolDefinition {
+        describe(self.takers(None))
+    }
+
+    fn definition_on(&self, engine: &str) -> Option<ToolDefinition> {
+        let engines = self.takers(Some(engine));
+        (!engines.is_empty()).then(|| describe(engines))
     }
 
     /// Also takes the other names of an engine.
@@ -144,19 +161,20 @@ impl Tool for DelegateTool {
         _root: ThreadId,
         _cancel: CancellationToken,
     ) -> CoreResult<Value> {
-        let engine = self.meant(arguments["engine"].as_str().unwrap_or_default())?;
+        let chat = self.repository.get_thread(thread).await?;
+        if chat.is_subagent {
+            return Err(CoreError::PermissionDenied(
+                "Only the chat the person writes in can hand work to another engine.".into(),
+            ));
+        }
+        let here = chat.engine.as_deref().and_then(EngineRef::instance_id);
+        let engine = self.meant(arguments["engine"].as_str().unwrap_or_default(), here)?;
         if arguments["prompt"]
             .as_str()
             .is_none_or(|prompt| prompt.trim().is_empty())
         {
             return Err(CoreError::Invalid(
                 "`prompt` is empty. Say what the agent has to do.".into(),
-            ));
-        }
-        let chat = self.repository.get_thread(thread).await?;
-        if chat.is_subagent {
-            return Err(CoreError::PermissionDenied(
-                "Only the chat the person writes in can hand work to another engine.".into(),
             ));
         }
         let words = self.asked(thread).await?;

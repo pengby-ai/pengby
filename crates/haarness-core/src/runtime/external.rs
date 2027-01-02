@@ -26,16 +26,27 @@ use tokio::sync::oneshot;
 use super::{
     ActiveTurn, AnsweredBy, AskPlan, HookAnswer, PendingPermission, PendingQuestion,
     PermissionResolution, ReviewStage, RunnerTask, STOP_HOOK_FEEDBACK, TurnToolInvoker, ask_plans,
-    brief, clip_hook_text, engine_threads::role_of, hook_block, permission_hook_answer,
-    publish_requested, refusal_message, unconsumed_queued, user_facing_error,
+    brief, clip_hook_text, delegates,
+    engine_agents::Asker,
+    engine_threads::{engine_of, role_of},
+    hook_block,
+    host_calls::HostCalls,
+    is_resource_tool, permission_hook_answer, publish_requested, refusal_message, refusal_metadata,
+    unconsumed_queued, user_facing_error,
 };
 use crate::{
-    CoreError, CoreResult, CustomAgent, EngineChoice, EngineFit, ExternalApproval,
+    CoreError, CoreResult, CustomAgent, DELEGATE_TOOL, EngineChoice, EngineFit, ExternalApproval,
     ExternalApprovalAnswer, ExternalEngine, ExternalEnginePort, ExternalEvent, ExternalInput,
     ExternalQuestion, ExternalQuestions, ExternalResume, ExternalSessionRecord,
     ExternalSessionSetup, ExternalStop, ExternalTurnControl, ExternalTurnHost, ExternalUsage,
-    PermissionDecision, ToolDefinition, ToolOutput,
+    HostCall, PermissionDecision, ToolDefinition, ToolOutput,
 };
+
+/// How long before an engine gives up on a call the agent at work for it goes
+/// on in the background: time for the engine to hear so.
+const GIVE_UP_MARGIN: Duration = Duration::from_secs(30);
+/// How often an agent that started only after that is looked for.
+const GIVE_UP_LOOK: Duration = Duration::from_secs(1);
 
 /// The model of a chat that leaves the choice to its engine.
 pub(super) const ENGINE_DEFAULT_MODEL: &str = "default";
@@ -451,7 +462,15 @@ struct Message {
 
 struct OpenCall {
     tool: String,
+    /// The engine's own name for the tool.
+    raw_tool: String,
     started: Instant,
+}
+
+/// What a live line says of a call, in the engine's words. A title that is
+/// only the tool's name says nothing a client cannot say better.
+fn step_title(title: &str, raw_tool: &str) -> Option<String> {
+    (title != raw_tool).then(|| title.to_owned())
 }
 
 /// One turn of a chat on its engine.
@@ -527,17 +546,33 @@ impl RunnerTask {
         outcome
     }
 
-    /// Whether this turn may hand work to another engine: a chat of a
-    /// person's on Pengby's own agent, in a mode that may change files. What
-    /// an agent may not do itself it does not have done by another.
-    pub(super) fn hands_work_out(&self, agent: &str, rules: &crate::PermissionEngine) -> bool {
-        !self.runs_on_engine() && self.may_delegate(agent, rules)
-    }
-
-    /// [`Self::hands_work_out`] without regard for where the chat itself
-    /// runs, for what the person has done with a command of theirs.
-    pub(super) fn may_delegate(&self, agent: &str, rules: &crate::PermissionEngine) -> bool {
-        self.depth == 0
+    /// Whether `who` may have another engine do work from this turn: in a
+    /// chat of a person's, in a mode that may change files. What an agent may
+    /// not do itself it does not have done by another, and work that was
+    /// handed out is never handed on.
+    pub(super) fn hands_work_out(
+        &self,
+        who: Asker,
+        agent: &str,
+        rules: &crate::PermissionEngine,
+    ) -> bool {
+        let asks_here = match who {
+            Asker::Agent => !self.runs_on_engine(),
+            // Nobody is there to see what an engine on a schedule sets going.
+            Asker::Engine => {
+                self.runs_on_engine()
+                    && !self.unattended
+                    && !self
+                        .agent
+                        .custom
+                        .as_ref()
+                        .is_some_and(CustomAgent::read_only)
+            }
+            // The command is the person's own, wherever the chat runs.
+            Asker::Person => true,
+        };
+        asks_here
+            && self.depth == 0
             && !self.thread.is_subagent
             && !self.workflow_agent
             && self.engines.is_some()
@@ -575,7 +610,7 @@ impl RunnerTask {
         if child.parent_id != Some(self.thread.id) || !child.is_subagent {
             return Err(unknown());
         }
-        if super::engine_threads::engine_of(&child) != Some(engine.instance_id.as_str()) {
+        if engine_of(&child) != Some(engine.instance_id.as_str()) {
             return Err(CoreError::Invalid(format!(
                 "session_id \"{named}\" is not work of {}. Name the engine that did it, or leave session_id out.",
                 engine.name
@@ -624,6 +659,9 @@ impl RunnerTask {
     pub(super) async fn delegation(&self, arguments: &mut Value) -> CoreResult<Delegation> {
         let instance_id = arguments["engine"].as_str().unwrap_or_default();
         let seat = Seat::take(self.engines.as_ref(), instance_id)?;
+        if engine_of(&self.thread) == Some(instance_id) {
+            return Err(seat.engine.works_here_already());
+        }
         if !seat.engine.delegate {
             return Err(CoreError::PermissionDenied(format!(
                 "{} is not set to take work from other chats. The person can allow that in Settings → Engines.",
@@ -766,7 +804,7 @@ impl EngineRun {
         let host = Arc::new(TurnHost {
             task: Arc::clone(&task),
             engine: seat.engine.clone(),
-            host_calls: Mutex::new(Vec::new()),
+            calls: HostCalls::new(),
         });
         let mut run = Self {
             session: task.repository.get_external_session(task.thread.id).await?,
@@ -1350,10 +1388,7 @@ impl EngineRun {
                 self.flush().await?;
                 self.spoke = false;
                 if tool != raw_tool && self.host.offers(&tool) {
-                    self.host
-                        .host_calls
-                        .lock()
-                        .push((call_id.clone(), tool.clone()));
+                    self.host.calls.announce(&call_id, &tool, &input);
                 }
                 let mut about = json!({
                     "engine": self.seat.engine.instance_id,
@@ -1375,7 +1410,9 @@ impl EngineRun {
                 output,
             } => {
                 if let Some(title) = &title {
-                    task.engine_progress.lock().step = Some(title.clone());
+                    let raw_tool = self.calls.get(&call_id).map(|call| call.raw_tool.as_str());
+                    task.engine_progress.lock().step =
+                        step_title(title, raw_tool.unwrap_or_default());
                     task.publish_task_update("running");
                 }
                 self.publish(
@@ -1396,7 +1433,7 @@ impl EngineRun {
                 diffs,
                 metadata,
             } => {
-                self.host.host_calls.lock().retain(|(id, _)| *id != call_id);
+                let noted = self.host.calls.end(&call_id);
                 let mut about = json!({
                     "engine": self.seat.engine.instance_id,
                     "title": title,
@@ -1407,6 +1444,16 @@ impl EngineRun {
                 }
                 if !metadata.is_null() {
                     about["details"] = metadata;
+                }
+                // What Pengby's own tool says of its work goes before what
+                // the engine saw of it.
+                if let Value::Object(noted) = noted {
+                    if let Some(delegated) = noted.get("engineId") {
+                        about["engine"] = delegated.clone();
+                    }
+                    for (key, value) in noted {
+                        about[key] = value;
+                    }
                 }
                 let is_error = error.is_some();
                 let output = match error {
@@ -1555,16 +1602,18 @@ impl EngineRun {
         arguments: Value,
         provider_metadata: Value,
     ) -> CoreResult<()> {
+        let raw_tool = provider_metadata["rawTool"].as_str().unwrap_or(tool);
         self.calls.insert(
             call_id.to_owned(),
             OpenCall {
                 tool: tool.to_owned(),
+                raw_tool: raw_tool.to_owned(),
                 started: Instant::now(),
             },
         );
         {
             let mut progress = self.task.engine_progress.lock();
-            progress.step = Some(title.to_owned());
+            progress.step = step_title(title, raw_tool);
             progress.steps += 1;
         }
         self.task
@@ -1592,8 +1641,11 @@ impl EngineRun {
         if let Some(call) = self.calls.remove(call_id) {
             // The result answers the call under the name it was stored with.
             name = call.tool;
-            metadata["durationMs"] = json!(millis(call.started.elapsed()));
+            if metadata["durationMs"].is_null() {
+                metadata["durationMs"] = json!(millis(call.started.elapsed()));
+            }
         }
+        let delegated = delegates(&name);
         self.task
             .publish_item(ItemData::ToolResult {
                 call_id: call_id.to_owned(),
@@ -1603,6 +1655,9 @@ impl EngineRun {
                 metadata,
             })
             .await?;
+        if delegated {
+            self.task.release_task_delivery(call_id);
+        }
         self.thought_from = Instant::now();
         if self.calls.is_empty() {
             self.task.set_status("thinking", None);
@@ -1864,8 +1919,23 @@ async fn input_of(text: String, attachments: Vec<String>) -> ExternalInput {
 pub(super) struct TurnHost {
     task: Arc<RunnerTask>,
     engine: ExternalEngine,
-    /// The engine's open calls to Pengby's own tools: id and tool.
-    host_calls: Mutex<Vec<(String, String)>>,
+    /// The engine's open calls to Pengby's own tools.
+    calls: HostCalls,
+}
+
+/// A call the engine waits for. When it no longer does (it took the call back,
+/// or went away), the agent the call started has nobody to report to.
+struct AwaitedCall<'a> {
+    task: &'a RunnerTask,
+    call_id: &'a str,
+    name: &'a str,
+}
+
+impl Drop for AwaitedCall<'_> {
+    fn drop(&mut self) {
+        self.task
+            .stop_unawaited_agents(&[(self.call_id.to_owned(), self.name.to_owned())]);
+    }
 }
 
 /// A card for an engine's request. It goes when the request does.
@@ -1911,6 +1981,27 @@ impl Drop for QuestionCard<'_> {
 }
 
 impl TurnHost {
+    /// Waits for `work`, a call the engine gives up on after `limit`. An agent
+    /// it started goes on in the background shortly before: the engine hears
+    /// that now, and the chat its result when there is one.
+    async fn within(
+        &self,
+        limit: Duration,
+        call_id: &str,
+        work: impl Future<Output = CoreResult<ToolOutput>>,
+    ) -> CoreResult<ToolOutput> {
+        let first = tokio::time::Instant::now() + limit.saturating_sub(GIVE_UP_MARGIN);
+        let mut looks = tokio::time::interval_at(first, GIVE_UP_LOOK);
+        tokio::pin!(work);
+        loop {
+            tokio::select! {
+                biased;
+                result = &mut work => return result,
+                _ = looks.tick() => self.task.move_to_background(call_id),
+            }
+        }
+    }
+
     fn offers(&self, tool: &str) -> bool {
         self.task.tools.get(tool).is_some() || tool.starts_with("pengby_")
     }
@@ -2370,30 +2461,100 @@ impl ExternalTurnHost for TurnHost {
     }
 
     fn tools(&self) -> Vec<ToolDefinition> {
-        let rules = self.task.permission_engine(self.agent());
-        self.task
-            .tools
-            .list_for(self.task.thread.id)
+        let task = &self.task;
+        let rules = task.permission_engine(self.agent());
+        let resources = task.reaches_resources(&rules);
+        task.tools
+            .list_for(task.thread.id)
             .into_iter()
-            .filter(|tool| self.task.tool_enabled(&tool.name) && !rules.hides_tool(&tool.name))
+            .filter(|tool| {
+                task.tool_enabled(&tool.name)
+                    && !rules.hides_tool(&tool.name)
+                    && (resources || !is_resource_tool(&tool.name))
+            })
+            .filter_map(|tool| {
+                if tool.name != DELEGATE_TOOL {
+                    return Some(tool);
+                }
+                if !task.hands_work_out(Asker::Engine, self.agent(), &rules) {
+                    return None;
+                }
+                task.tools
+                    .get(DELEGATE_TOOL)?
+                    .definition_on(&self.engine.instance_id)
+            })
             .collect()
     }
 
-    async fn call_tool(&self, name: &str, arguments: Value) -> CoreResult<ToolOutput> {
-        // The card a tool raises points at the engine's call for it.
-        let call_id = self
-            .host_calls
-            .lock()
-            .iter()
-            .rev()
-            .find(|(_, tool)| tool == name)
-            .map_or_else(
-                || format!("host-{}", uuid::Uuid::now_v7()),
-                |(id, _)| id.clone(),
-            );
-        self.task
-            .execute_call_inner(self.agent(), &call_id, name, arguments, false, None)
-            .await
+    fn tool_server(&self, name: &str) -> Option<String> {
+        self.task.tools.tool_server(name)
+    }
+
+    async fn call_tool(
+        &self,
+        made: &HostCall,
+        name: &str,
+        arguments: Value,
+    ) -> CoreResult<ToolOutput> {
+        // The card a tool raises, and the agent it starts, point at the
+        // engine's call for it.
+        let claimed = self.calls.claim(made).await;
+        let told = claimed.is_some();
+        if let (Some(call_id), Some(cut)) = (&claimed, self.cut_short(name, &arguments)) {
+            self.calls.note(call_id, cut);
+        }
+        let call_id = claimed.unwrap_or_else(|| format!("host-{}", uuid::Uuid::now_v7()));
+        let awaited = AwaitedCall {
+            task: &self.task,
+            call_id: &call_id,
+            name,
+        };
+        let work = self.task.execute_call_for(
+            Asker::Engine,
+            self.agent(),
+            &call_id,
+            name,
+            arguments,
+            false,
+            None,
+        );
+        let result = match self.engine.tool_call_limit {
+            Some(limit) if delegates(name) => Box::pin(self.within(limit, &call_id, work)).await,
+            _ => work.await,
+        };
+        drop(awaited);
+        match &result {
+            Ok(output) => self.calls.note(&call_id, output.metadata.clone()),
+            Err(error) => self.calls.note(&call_id, refusal_metadata(error)),
+        }
+        if !told && delegates(name) {
+            // No result of this call will be stored to wait for.
+            self.task.release_task_delivery(&call_id);
+        }
+        result
+    }
+}
+
+impl TurnHost {
+    /// How handed out work reads when the engine's call for it ends before
+    /// the work does, as when the person stops the chat; `None` for every
+    /// other tool.
+    fn cut_short(&self, name: &str, arguments: &Value) -> Option<Value> {
+        if !delegates(name) {
+            return None;
+        }
+        let taker = arguments["engine"].as_str().unwrap_or_default();
+        let engine = Seat::take(self.task.engines.as_ref(), taker).map(|seat| seat.engine);
+        Some(engine.map_or_else(
+            |_| json!({"stopped": true}),
+            |engine| {
+                json!({
+                    "stopped": true,
+                    "engineId": engine.instance_id,
+                    "engineName": engine.name,
+                })
+            },
+        ))
     }
 }
 

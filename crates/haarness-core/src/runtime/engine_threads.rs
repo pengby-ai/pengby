@@ -21,7 +21,7 @@ use super::{
 use crate::{
     CoreError, CoreResult, CustomAgent, EngineChoice, ExternalApproval, ExternalApprovalAnswer,
     ExternalEngine, ExternalEvent, ExternalQuestions, ExternalSessionRecord, ExternalSessionSetup,
-    ExternalStop, ExternalTurnHost, ToolDefinition, ToolOutput,
+    ExternalStop, ExternalTurnHost, HostCall, ToolDefinition, ToolOutput,
 };
 
 /// How much of the account a handoff's divider previews.
@@ -1008,7 +1008,12 @@ impl ExternalTurnHost for Unattended {
         Vec::new()
     }
 
-    async fn call_tool(&self, name: &str, _arguments: Value) -> CoreResult<ToolOutput> {
+    async fn call_tool(
+        &self,
+        _made: &HostCall,
+        name: &str,
+        _arguments: Value,
+    ) -> CoreResult<ToolOutput> {
         Err(CoreError::Invalid(format!("{name} cannot be used now")))
     }
 }

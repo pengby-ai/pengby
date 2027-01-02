@@ -750,6 +750,10 @@ impl Tool for RedefinedTool {
     fn definition(&self) -> ToolDefinition {
         self.definition.clone()
     }
+    /// The tool's own: what it leaves out there, a rewrite would bring back.
+    fn definition_on(&self, engine: &str) -> Option<ToolDefinition> {
+        self.inner.definition_on(engine)
+    }
     fn offered(&self) -> bool {
         self.inner.offered()
     }

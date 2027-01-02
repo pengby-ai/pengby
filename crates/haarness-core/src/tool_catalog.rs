@@ -366,11 +366,16 @@ pub const SKILL_DESCRIPTION_LIMIT: usize = 250;
 
 /// Whether `tool` is the skill tool with at least one skill in its list.
 fn lists_skills(tool: &ToolDefinition) -> bool {
-    tool.name == SKILL_TOOL_NAME
-        && tool
-            .description
-            .split_once(SKILL_LIST_OPENING)
-            .is_some_and(|(_, skills)| !skills.is_empty())
+    listed_skills(tool).is_some()
+}
+
+/// The list the description of `tool` ends with (see [`skill_list`]), when it
+/// is the skill tool and there is a skill to load.
+#[must_use]
+pub fn listed_skills(tool: &ToolDefinition) -> Option<&str> {
+    let start = tool.description.find(SKILL_LIST_OPENING)?;
+    let list = &tool.description[start..];
+    (tool.name == SKILL_TOOL_NAME && list.len() > SKILL_LIST_OPENING.len()).then_some(list)
 }
 
 /// The list of `skills` (each a name and a description, in the order given)

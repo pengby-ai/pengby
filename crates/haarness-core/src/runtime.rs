@@ -11141,7 +11141,8 @@ impl crate::ToolInvoker for TurnToolInvoker {
     fn side_effectful_for(&self, name: &str, arguments: &serde_json::Value) -> CoreResult<bool> {
         let resolved = self.runner.resolve_tool_name(name);
         let name = resolved.as_str();
-        self.runner.check_tool_name(&self.agent, name, false)?;
+        self.runner
+            .check_tool_name(engine_agents::Asker::Agent, &self.agent, name, false)?;
         self.runner
             .tools
             .get(name)
@@ -13081,6 +13082,17 @@ impl RunnerTask {
             .collect::<Vec<_>>();
         for agent in agents {
             agent.cancel_with_parent();
+        }
+    }
+
+    /// Lets the agent call `call_id` of this turn started go on without the
+    /// call waiting for it; its result comes to the chat when it is done.
+    fn move_to_background(&self, call_id: &str) {
+        for entry in self.background_tasks.iter() {
+            let info = entry.value().info();
+            if info.parent_turn_id == self.turn.id && info.call_id == call_id {
+                entry.value().promote();
+            }
         }
     }
 
@@ -15526,28 +15538,17 @@ impl RunnerTask {
                             // structured logs, but do not make the parent model
                             // or transcript parse transport JSON to understand
                             // why its child failed.
-                            // A block by Auto's reviewer says so, so clients
-                            // tell it from a person's reject.
                             // A call Stop reached before it began did not
                             // run, by the rule a shutdown follows: one
                             // started apart (a delegation) or in a group too.
                             let metadata = match &error {
                                 _ if decided_first || cut => crate::not_run_metadata(),
-                                CoreError::ReviewBlocked(review) => json!({ "review": review }),
                                 CoreError::Cancelled
                                     if stopped_first || !self.call_began(&call_id) =>
                                 {
                                     crate::not_run_metadata()
                                 }
-                                CoreError::HookRefused { reason, failed, .. } => {
-                                    let mut refusal =
-                                        json!({ "refusedBy": "hook", "reason": reason });
-                                    if *failed {
-                                        refusal["failed"] = json!(true);
-                                    }
-                                    refusal
-                                }
-                                _ => serde_json::Value::Null,
+                                error => refusal_metadata(error),
                             };
                             self.publish_item(ItemData::ToolResult {
                                 call_id: call_id.clone(),
@@ -15957,12 +15958,7 @@ impl RunnerTask {
         // refused when called, naming the parent's rule.
         let permission_engine = self.permission_engine(agent);
         let catalog = self.request_tools(offer);
-        // The resource tools reach only servers whose tools this
-        // agent may have; with none left they would only fail.
-        let resources_open = self.tools.resource_servers().iter().any(|server| {
-            let tools = mcp_server_tools(server);
-            self.tool_enabled(&tools) && !permission_engine.hides_tool(&tools)
-        });
+        let resources_open = self.reaches_resources(&permission_engine);
         let todowrite = catalog.iter().any(|tool| tool.name == "todowrite")
             && self.tool_enabled("todowrite")
             && !permission_engine.hides_tool("todowrite");
@@ -15974,7 +15970,11 @@ impl RunnerTask {
                     && !(self.depth >= self.config.execution.subagent_depth
                         && delegates(&tool.name))
                     && (tool.name != crate::DELEGATE_TOOL
-                        || self.hands_work_out(agent, &permission_engine))
+                        || self.hands_work_out(
+                            engine_agents::Asker::Agent,
+                            agent,
+                            &permission_engine,
+                        ))
                     && !permission_engine.hides_tool(&tool.name)
                     && (goal || !is_goal_tool(&tool.name))
                     && (resources_open || !is_resource_tool(&tool.name))
@@ -16061,7 +16061,23 @@ impl RunnerTask {
         }))
     }
 
-    fn check_tool_name(&self, agent: &str, name: &str, require_advertised: bool) -> CoreResult<()> {
+    /// Whether the resource tools are of use under `rules`: they reach only
+    /// servers whose tools the agent may have, and with none left they would
+    /// only fail.
+    fn reaches_resources(&self, rules: &crate::PermissionEngine) -> bool {
+        self.tools.resource_servers().iter().any(|server| {
+            let tools = mcp_server_tools(server);
+            self.tool_enabled(&tools) && !rules.hides_tool(&tools)
+        })
+    }
+
+    fn check_tool_name(
+        &self,
+        who: engine_agents::Asker,
+        agent: &str,
+        name: &str,
+        require_advertised: bool,
+    ) -> CoreResult<()> {
         let engine = self.permission_engine(agent);
         if name != LOAD_TOOL_NAME && self.tools.get(name).is_none() {
             let available = self
@@ -16084,7 +16100,7 @@ impl RunnerTask {
         if !self.tool_enabled(name)
             || engine.disables_tool(name)
             || (self.depth >= self.config.execution.subagent_depth && delegates(name))
-            || (name == crate::DELEGATE_TOOL && !self.hands_work_out(agent, &engine))
+            || (name == crate::DELEGATE_TOOL && !self.hands_work_out(who, agent, &engine))
         {
             return Err(CoreError::PermissionDenied(format!(
                 "tool {name} is disabled for this workflow agent turn or by permission policy. Do not retry it or try a different spelling."
@@ -16913,7 +16929,7 @@ impl RunnerTask {
         if self.cancel.is_cancelled() {
             return Err(CoreError::Cancelled);
         }
-        self.check_tool_name(agent, name, require_advertised)?;
+        self.check_tool_name(who, agent, name, require_advertised)?;
         let unused_fields = self.coerce_tool_arguments(name, &mut arguments)?;
         self.validate_tool_arguments(name, &arguments)?;
         if name == LOAD_TOOL_NAME {
@@ -20147,6 +20163,15 @@ fn qualified_agent_model(agent: &str, model: &str) -> CoreResult<(String, String
 /// the wrapper's own name says nothing about the work.
 fn tool_activity_name(name: &str, arguments: &serde_json::Value) -> String {
     match name {
+        // An engine's call through Pengby's own tools is told by the skill
+        // or the MCP tool it is for, as Pengby's own agent's would be.
+        "pengby_skill" => crate::SKILL_TOOL_NAME.to_owned(),
+        "pengby_mcp_call" => arguments
+            .get("tool")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|tool| tool.starts_with("mcp") || tool.starts_with("ext__"))
+            .map_or_else(|| name.to_owned(), |tool| crate::redact::clip(tool, 200)),
         "workflow" => arguments
             .get("action")
             .and_then(serde_json::Value::as_str)
@@ -23481,6 +23506,22 @@ fn ask_plans(name: &str, arguments: &serde_json::Value, workspace: &Path) -> Vec
     plans
 }
 
+/// What a refused call's result says beside its words, so a client tells what
+/// Auto's reviewer or a hook stopped from a person's own no.
+fn refusal_metadata(error: &CoreError) -> serde_json::Value {
+    match error {
+        CoreError::ReviewBlocked(review) => json!({ "review": review }),
+        CoreError::HookRefused { reason, failed, .. } => {
+            let mut refusal = json!({ "refusedBy": "hook", "reason": reason });
+            if *failed {
+                refusal["failed"] = json!(true);
+            }
+            refusal
+        }
+        _ => serde_json::Value::Null,
+    }
+}
+
 /// Whether `name` is one of the model's MCP resource tools.
 fn is_resource_tool(name: &str) -> bool {
     matches!(name, "mcp_resource_list" | "mcp_resource_read")
@@ -23891,6 +23932,7 @@ mod enhance;
 mod external;
 mod failure_kinds;
 mod follow_ups;
+mod host_calls;
 mod left_out_note;
 mod present;
 mod pruning;
@@ -34446,6 +34488,27 @@ mod tests {
             super::tool_activity_name("workflow", &serde_json::json!({"action": "wait"})),
             "workflow wait"
         );
+        // An engine's call through Pengby's tools is told by what it is for.
+        for (name, arguments, told) in [
+            (
+                "pengby_skill",
+                serde_json::json!({"name": "tides"}),
+                "skill",
+            ),
+            (
+                "pengby_mcp_call",
+                serde_json::json!({"tool": " mcp__lab__get "}),
+                "mcp__lab__get",
+            ),
+            (
+                "pengby_mcp_call",
+                serde_json::json!({"tool": "bash"}),
+                "pengby_mcp_call",
+            ),
+            ("pengby_mcp_call", serde_json::json!({}), "pengby_mcp_call"),
+        ] {
+            assert_eq!(super::tool_activity_name(name, &arguments), told);
+        }
         assert_eq!(
             super::tool_activity_name("read", &serde_json::json!({"path": "README.md"})),
             "read"

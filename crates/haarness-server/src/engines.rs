@@ -472,6 +472,7 @@ impl EngineHub {
             delegate: info.delegate_enabled,
             auto_delegate: info.auto_delegate,
             plans: engine.plans(),
+            tool_call_limit: engine.tool_call_limit(),
         }
     }
 

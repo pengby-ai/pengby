@@ -13,7 +13,7 @@ use futures::stream;
 use haarness_core::{
     AgentRuntime, CoreError, CoreResult, EngineChoice, EngineFit, EventBus, ExternalApproval,
     ExternalEngine, ExternalEnginePort, ExternalEvent, ExternalInput, ExternalSessionSetup,
-    ExternalStop, ExternalTurn, ExternalTurnControl, ExternalTurnHost, ExternalUsage,
+    ExternalStop, ExternalTurn, ExternalTurnControl, ExternalTurnHost, ExternalUsage, HostCall,
     ModelProvider, PermissionDecision, PermissionRule, ProviderEvent, ProviderMessage,
     ProviderRequest, ProviderStream, RuntimeConfig, StaticProviderRegistry, ThreadRepository,
 };
@@ -40,6 +40,10 @@ mod engine_agents;
 #[path = "cases/engine_choice.rs"]
 mod engine_choice;
 
+/// Work a chat on one engine hands to another.
+#[path = "cases/engine_peers.rs"]
+mod engine_peers;
+
 // ------------------------------------------------------------- the engines
 
 /// What an engine was sent.
@@ -60,6 +64,8 @@ struct Port {
     stubborn: Mutex<Option<String>>,
     /// Two turns that wait for each other.
     together: Arc<Barrier>,
+    /// What engines do with Pengby's tools, for each `[use]` in turn.
+    uses: Arc<Mutex<VecDeque<Vec<HostCall>>>>,
 }
 
 struct Control {
@@ -107,6 +113,7 @@ fn engine(
         delegate: true,
         auto_delegate: false,
         plans: true,
+        tool_call_limit: None,
     }
 }
 
@@ -172,6 +179,7 @@ impl Port {
             learned: Mutex::default(),
             stubborn: Mutex::default(),
             together: Arc::new(Barrier::new(2)),
+            uses: Arc::default(),
         })
     }
 
@@ -255,6 +263,7 @@ impl ExternalEnginePort for Port {
             steers,
             log: Arc::clone(&self.log),
             together: Arc::clone(&self.together),
+            uses: Arc::clone(&self.uses),
         };
         let told = input.text.lines().last().unwrap_or_default().to_owned();
         tokio::spawn(act.play(told));
@@ -343,6 +352,7 @@ struct Act {
     steers: mpsc::UnboundedReceiver<Option<(String, String)>>,
     log: Arc<Mutex<Vec<String>>>,
     together: Arc<Barrier>,
+    uses: Arc<Mutex<VecDeque<Vec<HostCall>>>>,
 }
 
 impl Act {
@@ -381,6 +391,20 @@ impl Act {
             tools.sort();
             reply = tools.join(" ");
         }
+        if told.contains("[use]") {
+            let calls = self.uses.lock().unwrap().pop_front().unwrap();
+            let using = Self::use_tools(&self.host, &self.events, &calls);
+            tokio::select! {
+                replies = using => reply = replies,
+                // Told to stop, it takes its calls back.
+                _ = self.steers.recv() => stop = ExternalStop::Cancelled,
+            }
+        }
+        if told.contains("[take back]") {
+            let calls = self.uses.lock().unwrap().pop_front().unwrap();
+            let using = Self::use_tools(&self.host, &self.events, &calls);
+            let _ = tokio::time::timeout(Duration::from_millis(500), using).await;
+        }
         if told.contains("[wait]") {
             match self.steers.recv().await {
                 Some(Some((id, text))) => {
@@ -405,6 +429,53 @@ impl Act {
         }
         let turn = (stop == ExternalStop::Completed).then(|| format!("turn-{}", self.number));
         self.tell(done(&reply, Some(&self.session), turn, stop));
+    }
+
+    /// Uses Pengby's tools, all at the same time, and tells of each call as
+    /// an engine does.
+    async fn use_tools(
+        host: &Arc<dyn ExternalTurnHost>,
+        events: &mpsc::UnboundedSender<ExternalEvent>,
+        calls: &[HostCall],
+    ) -> String {
+        for (index, call) in calls.iter().enumerate() {
+            let mut input = call.arguments.clone();
+            input["toolSummary"] = json!("What the engine adds");
+            let _ = events.send(ExternalEvent::CallStarted {
+                call_id: format!("use-{index}"),
+                tool: call.tool.clone(),
+                raw_tool: format!("mcp__pengby__{}", call.tool),
+                title: call.tool.clone(),
+                input,
+                locations: Vec::new(),
+                parent_call_id: None,
+            });
+        }
+        // The last one's request arrives first.
+        let results = (0..calls.len()).rev().map(async |index| {
+            let call = &calls[index];
+            let wait = Duration::from_millis(20) * u32::try_from(calls.len() - index).unwrap();
+            tokio::time::sleep(wait).await;
+            let result = host
+                .call_tool(call, &call.tool, call.arguments.clone())
+                .await;
+            let (output, error) = match result {
+                Ok(output) => (output.text, None),
+                Err(error) => (String::new(), Some(error.to_string())),
+            };
+            let reply = error.clone().unwrap_or_else(|| output.clone());
+            let _ = events.send(ExternalEvent::CallEnded {
+                call_id: format!("use-{index}"),
+                tool: call.tool.clone(),
+                title: call.tool.clone(),
+                output,
+                error,
+                diffs: Vec::new(),
+                metadata: json!({"seen": "by the engine"}),
+            });
+            reply
+        });
+        futures::future::join_all(results).await.join("\n")
     }
 
     async fn edit(&self) {

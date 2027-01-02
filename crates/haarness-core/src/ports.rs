@@ -1107,6 +1107,12 @@ pub trait Tool: Send + Sync {
         false
     }
     fn definition(&self) -> ToolDefinition;
+    /// The definition for a chat that runs on the external engine `engine`, or
+    /// `None` when the tool has nothing to do there.
+    fn definition_on(&self, engine: &str) -> Option<ToolDefinition> {
+        let _ = engine;
+        Some(self.definition())
+    }
     /// Execution contract. A native tool may retain documented legacy inputs
     /// while advertising only the preferred shape to new model calls.
     fn validation_schema(&self) -> Value {
@@ -1796,12 +1802,15 @@ pub struct ExternalEngine {
     pub available: bool,
     /// Chats can run on it.
     pub direct: bool,
-    /// Pengby's agent may hand it work a person asked it to have.
+    /// Another chat may hand it work a person asked it to have.
     pub delegate: bool,
-    /// Pengby's agent may hand it work by its own choice.
+    /// Another chat may hand it work by its own choice.
     pub auto_delegate: bool,
     /// It has a mode that reads and plans without changing anything.
     pub plans: bool,
+    /// How long it waits for a call to one of Pengby's tools; none when it
+    /// waits for the answer, however long that is.
+    pub tool_call_limit: Option<std::time::Duration>,
 }
 
 impl ExternalEngine {
@@ -1813,10 +1822,19 @@ impl ExternalEngine {
         }
     }
 
-    /// Whether Pengby's agent can hand it work now.
+    /// Whether another chat can hand it work now.
     #[must_use]
     pub fn takes_work(&self) -> bool {
         self.enabled && self.available && self.delegate
+    }
+
+    /// The answer to a chat on this engine that would hand work to it.
+    #[must_use]
+    pub fn works_here_already(&self) -> CoreError {
+        CoreError::Invalid(format!(
+            "This chat is already running on {}. Do the work yourself or delegate to a different engine.",
+            self.name
+        ))
     }
 }
 
@@ -2101,8 +2119,18 @@ pub struct ExternalQuestions {
     pub questions: Vec<ExternalQuestion>,
 }
 
+/// A call to one of Pengby's tools as the engine made it. The engine tells of
+/// the same call among its events, and the two are matched by what they say.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostCall {
+    /// The engine's name for the tool, which may stand for another one.
+    pub tool: String,
+    pub arguments: Value,
+}
+
 /// The chat a turn runs in, as its engine reaches it. A request the engine
-/// takes back is a future it drops: its card goes with it.
+/// takes back is a future it drops: its card goes with it, and so does the
+/// work it had another engine do.
 #[async_trait]
 pub trait ExternalTurnHost: Send + Sync + 'static {
     async fn approve(&self, request: ExternalApproval) -> ExternalApprovalAnswer;
@@ -2111,9 +2139,19 @@ pub trait ExternalTurnHost: Send + Sync + 'static {
     /// Pengby's tools this chat may use now. The caller picks those it
     /// offers to engines.
     fn tools(&self) -> Vec<ToolDefinition>;
+    /// The MCP server that offers tool `name`, as the settings name it.
+    fn tool_server(&self, _name: &str) -> Option<String> {
+        None
+    }
     /// Runs one of them for the engine as a call of Pengby's own agent would
-    /// run: under its rules, with its approvals.
-    async fn call_tool(&self, name: &str, arguments: Value) -> CoreResult<ToolOutput>;
+    /// run: under its rules, with its approvals. `made` is the engine's call
+    /// it answers.
+    async fn call_tool(
+        &self,
+        made: &HostCall,
+        name: &str,
+        arguments: Value,
+    ) -> CoreResult<ToolOutput>;
 }
 
 /// A turn an engine is working on.
@@ -2126,7 +2164,7 @@ pub trait ExternalTurnControl: Send + Sync {
     async fn interrupt(&self);
 }
 
-/// The tool Pengby's own agent hands work to an external engine with.
+/// The tool a chat hands work to an external engine with.
 pub const DELEGATE_TOOL: &str = "delegate_harness";
 
 pub type ExternalEvents = tokio::sync::mpsc::UnboundedReceiver<ExternalEvent>;

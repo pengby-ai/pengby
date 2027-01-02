@@ -58,7 +58,7 @@ fn task(agent: &str, prompt: &str) -> (&'static str, Value) {
 }
 
 impl Port {
-    fn change(&self, id: &str, change: impl FnOnce(&mut ExternalEngine)) {
+    pub(super) fn change(&self, id: &str, change: impl FnOnce(&mut ExternalEngine)) {
         let mut engines = self.engines.lock().unwrap();
         change(
             engines

@@ -4,6 +4,8 @@
 //! installed and signed in is [`crate::detect`]'s to find out, and a session
 //! narrows the capabilities to what the running version says it can do.
 
+use std::time::Duration;
+
 use haarness_protocol::{
     ApprovalMode, EngineAuthMethod, EngineAuthMethodKind, EngineModeOption, EngineProtocol,
     PolicyEnforcement, ThreadCapabilities,
@@ -93,6 +95,9 @@ pub struct CatalogEntry {
     pub sign_in_marks: &'static [SignInMark],
     /// What people call it.
     pub aliases: &'static [&'static str],
+    /// How long it waits for a tool of an MCP server, where nothing it can be
+    /// told makes it wait longer.
+    pub tool_call_limit: Option<Duration>,
 }
 
 impl CatalogEntry {
@@ -361,6 +366,7 @@ const ACP_AGENT: CatalogEntry = CatalogEntry {
     config_dir: ConfigDir::Unknown,
     sign_in_marks: &[],
     aliases: &[],
+    tool_call_limit: None,
 };
 
 pub static CATALOG: &[CatalogEntry] = &[
@@ -453,6 +459,7 @@ pub static CATALOG: &[CatalogEntry] = &[
             key: None,
         }],
         aliases: &["antigravity", "agy", "google antigravity"],
+        tool_call_limit: Some(Duration::from_secs(180)),
         ..ACP_AGENT
     },
     CatalogEntry {

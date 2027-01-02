@@ -30,11 +30,13 @@ pub(super) enum Place {
     Work,
 }
 
-/// Who asked for a `task` call.
+/// Who asked for a call that puts another agent to work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Asker {
     /// The model, or a skill it loaded.
     Agent,
+    /// The engine the chat runs on, over Pengby's MCP server.
+    Engine,
     /// The person, with a command that names the agent.
     Person,
 }
@@ -426,19 +428,16 @@ impl RunnerTask {
         };
         let engine = seat.engine.clone();
         let rules = self.permission_engine(calling);
-        let may = match who {
-            Asker::Agent => self.hands_work_out(calling, &rules),
-            // The command is the person's own, so a chat on another engine
-            // may run it too.
-            Asker::Person => self.may_delegate(calling, &rules),
-        };
-        if !may || !self.tool_enabled(DELEGATE_TOOL) || rules.disables_tool(DELEGATE_TOOL) {
+        if !self.hands_work_out(who, calling, &rules)
+            || !self.tool_enabled(DELEGATE_TOOL)
+            || rules.disables_tool(DELEGATE_TOOL)
+        {
             return Err(CoreError::PermissionDenied(format!(
                 "Agent \"{id}\" runs on {}. Only a chat the person writes in, and that may change files and hand out work, can have it do something. Do this yourself.",
                 engine.name
             )));
         }
-        if who == Asker::Agent {
+        if who != Asker::Person {
             self.person_wants(&agent, &engine).await?;
         }
         if let Some(child) = &child

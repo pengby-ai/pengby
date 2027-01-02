@@ -1,5 +1,6 @@
 //! Pengby's own tools for the engine that runs a chat, over MCP at
-//! `POST /v1/threads/{id}/mcp`.
+//! `POST /v1/threads/{id}/mcp`, with a stream at `GET` that tells when they
+//! change.
 //!
 //! Each session of an engine gets a token of its own ([`HostMcpSessionLease`]).
 //! It opens this one route for this one chat, and it is dead the moment the
@@ -9,6 +10,8 @@
 //! A call runs as one of Pengby's own agent would in that chat, under the
 //! chat's rules and with Pengby's own approval cards, and only while a turn
 //! runs there.
+
+mod connected;
 
 use std::{
     collections::HashMap,
@@ -28,10 +31,12 @@ use axum::{
         IntoResponse, Response,
         sse::{Event, KeepAlive, Sse},
     },
-    routing::post,
+    routing::get,
 };
+use connected::{MCP_CALL, MCP_TOOLS};
 use haarness_core::{
-    CoreError, CoreResult, ExternalTurnHost, ThreadRepository, ToolDefinition, ToolOutput,
+    CoreError, CoreResult, DELEGATE_TOOL, ExternalTurnHost, HostCall, SKILL_TOOL_NAME,
+    ThreadRepository, ToolDefinition, ToolOutput,
 };
 use haarness_harnesses::{HostMcp, normalize::HOST_MCP_NAME};
 use haarness_protocol::{Item, ItemData, Thread, ThreadId};
@@ -54,6 +59,14 @@ const PROXY_HEADERS: [&str; 5] = [
     "x-forwarded-host",
     "x-real-ip",
 ];
+
+/// How often an open stream looks whether the chat's tools have changed: a
+/// server connected, a skill written, an engine turned off.
+const CHANGE_WATCH: Duration = Duration::from_secs(3);
+/// How often a call under way says that it is. Some engines give up on one
+/// they hear nothing of for some minutes, and a call may wait for a person or
+/// for another engine's work much longer.
+const PROGRESS_EVERY: Duration = Duration::from_secs(15);
 
 /// The most characters one read of the chat returns.
 const PAGE_CHARS: usize = 24_000;
@@ -100,9 +113,27 @@ struct Lease {
     thread: ThreadId,
     seat: Weak<TurnSeat>,
     /// The tools the engine was last told of.
-    told: Mutex<Option<Vec<String>>>,
+    told: Mutex<Option<Vec<ToolDefinition>>>,
     /// Calls under way, by the engine's id for each.
     calls: Mutex<HashMap<String, CancellationToken>>,
+    /// The session is closed.
+    over: CancellationToken,
+}
+
+impl Lease {
+    fn host(&self) -> Option<Arc<dyn ExternalTurnHost>> {
+        self.seat.upgrade()?.host()
+    }
+
+    /// The chat's tools as they are now, when the engine knows others.
+    fn news(&self) -> Option<Vec<ToolDefinition>> {
+        let host = self.host()?;
+        // Not asked for while the engine has none: what it is told then is
+        // what there is.
+        self.told.lock().as_ref()?;
+        let now = offered(host.as_ref());
+        (self.told.lock().as_ref() != Some(&now)).then_some(now)
+    }
 }
 
 /// Pengby's MCP server for engines.
@@ -135,7 +166,7 @@ impl HostMcpSessionLease {
             .told
             .lock()
             .as_ref()
-            .is_some_and(|told| *told != names(&offered(host)))
+            .is_some_and(|told| *told != offered(host))
     }
 }
 
@@ -144,6 +175,7 @@ impl Drop for HostMcpSessionLease {
         if let Some(bridge) = self.bridge.upgrade() {
             bridge.leases.lock().remove(&self.key);
         }
+        self.lease.over.cancel();
         for (_, call) in self.lease.calls.lock().drain() {
             call.cancel();
         }
@@ -193,6 +225,7 @@ impl HostBridge {
             seat: Arc::downgrade(seat),
             told: Mutex::default(),
             calls: Mutex::default(),
+            over: CancellationToken::new(),
         });
         self.leases.lock().insert(key, Arc::clone(&lease));
         Some(HostMcpSessionLease {
@@ -226,19 +259,24 @@ impl HostBridge {
 pub(crate) fn routes() -> Router<ServerState> {
     Router::new().route(
         "/threads/{id}/mcp",
-        post(receive).layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
+        get(listen)
+            .post(receive)
+            .layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
     )
 }
 
-async fn receive(
-    State(state): State<ServerState>,
-    Path(thread): Path<ThreadId>,
+/// The lease a request comes with, or why it is turned away.
+fn admit(
+    state: &ServerState,
+    thread: ThreadId,
     connection: crate::request_origin::Connection,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
-    let refused =
-        |status: StatusCode, why: &str| (status, axum::Json(json!({"error": why}))).into_response();
+    headers: &HeaderMap,
+) -> Result<(Arc<HostBridge>, Arc<Lease>), Box<Response>> {
+    let refused = |status: StatusCode, why: &str| {
+        Err(Box::new(
+            (status, axum::Json(json!({"error": why}))).into_response(),
+        ))
+    };
     // From a program on this computer, straight to this server: nothing
     // forwarded, and no web page.
     let elsewhere = connection
@@ -248,7 +286,7 @@ async fn receive(
         .chain(&crate::request_origin::FORWARDER_HEADERS)
         .chain(&PROXY_HEADERS)
         .any(|name| headers.contains_key(*name));
-    if elsewhere || forwarded || crate::auth::refuse_browser_request(&headers, true).is_some() {
+    if elsewhere || forwarded || crate::auth::refuse_browser_request(headers, true).is_some() {
         return refused(
             StatusCode::FORBIDDEN,
             "Only an engine on this computer can use this address.",
@@ -257,18 +295,66 @@ async fn receive(
     let Some(bridge) = state.engines.as_ref().map(|engines| engines.bridge()) else {
         return refused(StatusCode::NOT_FOUND, "This server runs no other engines.");
     };
-    let Some(lease) = bridge.admitted(thread, &headers) else {
+    let Some(lease) = bridge.admitted(thread, headers) else {
         return refused(
             StatusCode::UNAUTHORIZED,
             "This token does not open the chat's tools, or its session is over.",
         );
     };
-    let Ok(message) = serde_json::from_slice::<Value>(&body) else {
+    Ok((bridge, lease))
+}
+
+/// Tells an engine that listens when the chat's tools change while it works.
+/// Between turns nothing is told: the next one starts with what there is.
+async fn listen(
+    State(state): State<ServerState>,
+    Path(thread): Path<ThreadId>,
+    connection: crate::request_origin::Connection,
+    headers: HeaderMap,
+) -> Response {
+    let lease = match admit(&state, thread, connection, &headers) {
+        Ok((_, lease)) => lease,
+        Err(refusal) => return *refusal,
+    };
+    let changes = futures::stream::unfold((lease, None), |(lease, mut said)| async move {
+        loop {
+            tokio::select! {
+                biased;
+                () = lease.over.cancelled() => return None,
+                () = tokio::time::sleep(CHANGE_WATCH) => {}
+            }
+            let news = lease.news();
+            // Once for each change, whether the engine asks again or not.
+            if news.is_some() && news != said {
+                said = news;
+                let change = json!({
+                    "jsonrpc": "2.0",
+                    "method": "notifications/tools/list_changed",
+                });
+                return Some((Ok::<_, Infallible>(message(&change)), (lease, said)));
+            }
+        }
+    });
+    Sse::new(changes).keep_alive(awake()).into_response()
+}
+
+async fn receive(
+    State(state): State<ServerState>,
+    Path(thread): Path<ThreadId>,
+    connection: crate::request_origin::Connection,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let (bridge, lease) = match admit(&state, thread, connection, &headers) {
+        Ok(admitted) => admitted,
+        Err(refusal) => return *refusal,
+    };
+    let Ok(request) = serde_json::from_slice::<Value>(&body) else {
         return answer(&failure(&Value::Null, -32700, "This is not JSON."));
     };
-    let Some(method) = message["method"].as_str() else {
+    let Some(method) = request["method"].as_str() else {
         // The client answers something Pengby never asked: it asks nothing here.
-        return if message.is_object() {
+        return if request.is_object() {
             StatusCode::ACCEPTED.into_response()
         } else {
             answer(&failure(
@@ -278,8 +364,8 @@ async fn receive(
             ))
         };
     };
-    let params = &message["params"];
-    let Some(id) = message.get("id").filter(|id| !id.is_null()).cloned() else {
+    let params = &request["params"];
+    let Some(id) = request.get("id").filter(|id| !id.is_null()).cloned() else {
         if method == "notifications/cancelled"
             && let Some(call) = lease.calls.lock().remove(&params["requestId"].to_string())
         {
@@ -298,7 +384,7 @@ async fn receive(
                 &id,
                 &json!({
                     "protocolVersion": version,
-                    "capabilities": {"tools": {}},
+                    "capabilities": {"tools": {"listChanged": true}},
                     "serverInfo": {
                         "name": HOST_MCP_NAME,
                         "title": "Pengby",
@@ -310,22 +396,16 @@ async fn receive(
         }
         "ping" => answer(&success(&id, &json!({}))),
         "tools/list" => {
-            let host = lease.seat.upgrade().and_then(|seat| seat.host());
-            let tools = host.map_or_else(own_tools, |host| {
-                let tools = offered(host.as_ref());
-                *lease.told.lock() = Some(names(&tools));
-                tools
-            });
-            let tools: Vec<Value> = tools
-                .into_iter()
-                .map(|tool| {
-                    json!({
-                        "name": tool.name,
-                        "description": tool.description,
-                        "inputSchema": tool.input_schema,
-                    })
-                })
-                .collect();
+            let tools = match lease.host() {
+                Some(host) => {
+                    let tools = offered(host.as_ref());
+                    *lease.told.lock() = Some(tools.clone());
+                    tools
+                }
+                // Between turns an engine goes on with what it knows.
+                None => lease.told.lock().clone().unwrap_or_else(own_tools),
+            };
+            let tools: Vec<Value> = tools.into_iter().map(listed).collect();
             answer(&success(&id, &json!({"tools": tools})))
         }
         "tools/call" => {
@@ -339,30 +419,86 @@ async fn receive(
                 .iter()
                 .filter_map(|accept| accept.to_str().ok())
                 .any(|accept| accept.contains("text/event-stream"));
+            let heard = params["_meta"]["progressToken"].clone();
             let work = respond(bridge, lease, id, name, arguments);
             if !streams {
                 return answer(&work.await);
             }
             // The answer may wait for a person, longer than an HTTP client
             // waits for one: the stream opens now and stays awake.
-            let events = futures::stream::once(async move {
-                Ok::<_, Infallible>(
-                    Event::default()
-                        .event("message")
-                        .data(work.await.to_string()),
-                )
-            });
-            Sse::new(events)
-                .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+            Sse::new(answering(work, heard))
+                .keep_alive(awake())
                 .into_response()
         }
         _ => answer(&failure(&id, -32601, "Pengby has no such method.")),
     }
 }
 
-const INSTRUCTIONS: &str = "Tools of Pengby, the app this chat runs in: its browser, previews, \
-    project memory, this chat's history, and the person's Mac when they allow it. Pengby asks the \
-    person itself where a call needs their approval.";
+/// The answer `work` comes to, after a sign of life now and then for an engine
+/// that gave a token to `heard` them by.
+fn answering(
+    work: impl Future<Output = Value> + Send + 'static,
+    heard: Value,
+) -> impl futures::Stream<Item = Result<Event, Infallible>> + Send {
+    let state = Some((Box::pin(work), 0_u64));
+    futures::stream::unfold(state, move |state| {
+        let heard = heard.clone();
+        async move {
+            let (mut work, signs) = state?;
+            let next = async {
+                if heard.is_null() {
+                    std::future::pending::<()>().await;
+                }
+                tokio::time::sleep(PROGRESS_EVERY).await;
+            };
+            tokio::select! {
+                biased;
+                result = &mut work => Some((Ok(message(&result)), None)),
+                () = next => {
+                    let signs = signs + 1;
+                    let progress = json!({
+                        "jsonrpc": "2.0",
+                        "method": "notifications/progress",
+                        "params": {"progressToken": heard, "progress": signs},
+                    });
+                    Some((Ok(message(&progress)), Some((work, signs))))
+                }
+            }
+        }
+    })
+}
+
+fn message(message: &Value) -> Event {
+    Event::default().event("message").data(message.to_string())
+}
+
+fn awake() -> KeepAlive {
+    KeepAlive::new().interval(Duration::from_secs(15))
+}
+
+const INSTRUCTIONS: &str = "Tools of Pengby, the app this chat runs in. As far as the chat has \
+    them: its browser, the person's Mac and phones, previews, their skills, their MCP servers and \
+    extensions, project memory, this chat's history, and other coding agents to hand work to when \
+    the person asks for one. A skill or an MCP server you do not find among your own may be one of \
+    these: `pengby_skill` and `pengby_mcp_tools` say which there are. Pengby asks the person \
+    itself where a call needs their approval.";
+
+/// A tool as `tools/list` gives it. Claude Code keeps an MCP server's tools
+/// out of its model's sight until a search finds them, and a skill nobody
+/// sees is never looked for. So the few that stand for what the person set
+/// up ask to be shown from the start; the many that drive a browser or a
+/// phone stay where a search finds them.
+fn listed(tool: ToolDefinition) -> Value {
+    let mut told = json!({
+        "name": tool.name,
+        "description": tool.description,
+        "inputSchema": tool.input_schema,
+    });
+    if [SKILL, MCP_TOOLS, MCP_CALL, DELEGATE_TOOL].contains(&tool.name.as_str()) {
+        told["_meta"] = json!({"anthropic/alwaysLoad": true});
+    }
+    told
+}
 
 fn answer(message: &Value) -> Response {
     axum::Json(message).into_response()
@@ -471,26 +607,32 @@ async fn call(
         .ok_or_else(|| {
             CoreError::Conflict("Pengby's tools work only while a turn runs in the chat.".into())
         })?;
-    let Some((tool, arguments)) = behind(name, arguments) else {
-        return Err(CoreError::Invalid(format!(
-            "Pengby offers no tool called {name}."
-        )));
+    if name == MCP_TOOLS {
+        return connected::look(seated.host.as_ref(), &arguments);
+    }
+    let made = HostCall {
+        tool: name.to_owned(),
+        arguments: arguments.clone(),
     };
+    let (tool, arguments) = behind(name, arguments)?;
     if !seated.host.tools().iter().any(|known| known.name == tool) {
-        return Err(CoreError::Invalid(format!(
-            "{name} cannot be used in this chat now."
-        )));
+        return Err(CoreError::Invalid(if name == MCP_CALL {
+            format!("Pengby has no tool {tool} now. {MCP_TOOLS} lists those it has.")
+        } else {
+            format!("{name} cannot be used in this chat now.")
+        }));
     }
     tokio::select! {
         biased;
         () = seated.over.cancelled() => Err(CoreError::Cancelled),
-        output = seated.host.call_tool(tool, arguments) => output,
+        output = seated.host.call_tool(&made, &tool, arguments) => output,
     }
 }
 
 const MEMORY_READ: &str = "pengby_memory_read";
 const MEMORY_WRITE: &str = "pengby_memory_write";
 const THREAD_READ: &str = "pengby_thread_read";
+const SKILL: &str = "pengby_skill";
 
 /// Whether an engine gets Pengby's tool `name` under its own name.
 fn bridged(name: &str) -> bool {
@@ -499,6 +641,8 @@ fn bridged(name: &str) -> bool {
         || name.starts_with("mobile_")
         || name == "preview"
         || name.starts_with("preview_")
+        // Left out of the chat's tools where it may not be used.
+        || name == DELEGATE_TOOL
         // How a team member on another engine reports, and takes its tasks.
         || matches!(
             name,
@@ -510,31 +654,37 @@ fn bridged(name: &str) -> bool {
 
 /// Whether an engine can be offered a tool of this name here.
 pub(crate) fn is_ours(name: &str) -> bool {
-    matches!(name, MEMORY_READ | MEMORY_WRITE | THREAD_READ) || bridged(name)
+    matches!(
+        name,
+        MEMORY_READ | MEMORY_WRITE | THREAD_READ | SKILL | MCP_TOOLS | MCP_CALL
+    ) || bridged(name)
 }
 
 /// The tool of Pengby's a call by an engine runs, with its arguments.
-fn behind(name: &str, arguments: Value) -> Option<(&str, Value)> {
+fn behind(name: &str, arguments: Value) -> CoreResult<(String, Value)> {
     let given = |key: &str| {
         arguments[key]
             .as_str()
             .map(str::trim)
             .filter(|value| !value.is_empty())
     };
-    match name {
-        MEMORY_READ => Some(match (given("name"), given("query")) {
+    let (tool, arguments) = match name {
+        MEMORY_READ => match (given("name"), given("query")) {
             (Some(entry), _) => ("memory_read", json!({"name": entry})),
             (None, Some(query)) => ("memory_search", json!({"query": query})),
             (None, None) => ("memory_list", json!({})),
-        }),
-        MEMORY_WRITE => Some(("memory_save", arguments)),
-        name if bridged(name) => Some((name, arguments)),
-        _ => None,
-    }
-}
-
-fn names(tools: &[ToolDefinition]) -> Vec<String> {
-    tools.iter().map(|tool| tool.name.clone()).collect()
+        },
+        MEMORY_WRITE => ("memory_save", arguments),
+        SKILL => (SKILL_TOOL_NAME, arguments),
+        MCP_CALL => return connected::meant(&arguments),
+        name if bridged(name) => (name, arguments),
+        _ => {
+            return Err(CoreError::Invalid(format!(
+                "Pengby offers no tool called {name}."
+            )));
+        }
+    };
+    Ok((tool.to_owned(), arguments))
 }
 
 /// The tools an engine is offered while `host`'s turn runs.
@@ -568,6 +718,21 @@ fn offered(host: &dyn ExternalTurnHost) -> Vec<ToolDefinition> {
             input_schema: save.input_schema.clone(),
         });
     }
+    if let Some((skill, list)) = all
+        .iter()
+        .find_map(|tool| Some((tool, haarness_core::listed_skills(tool)?)))
+    {
+        tools.push(ToolDefinition {
+            name: SKILL.into(),
+            description: format!(
+                "Load one of the skills the person keeps in Pengby and get its full instructions. \
+                 Load one by its name when the task is what it is for, or when the person asks for \
+                 it, and follow it from there.{list}"
+            ),
+            input_schema: skill.input_schema.clone(),
+        });
+    }
+    tools.extend(connected::definitions(host, &all).into_iter().flatten());
     let mut more: Vec<ToolDefinition> =
         all.into_iter().filter(|tool| bridged(&tool.name)).collect();
     more.sort_by(|left, right| left.name.cmp(&right.name));
@@ -831,26 +996,299 @@ mod tests {
         assert!(whole_entry(&entries, 62, 0).is_err());
     }
 
+    /// A chat with the given tools, whose calls are noted and answered.
+    #[derive(Default)]
+    struct Chat {
+        tools: Mutex<Vec<ToolDefinition>>,
+        servers: Vec<(&'static str, &'static str)>,
+        calls: Mutex<Vec<(HostCall, String, Value)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ExternalTurnHost for Chat {
+        async fn approve(
+            &self,
+            _request: haarness_core::ExternalApproval,
+        ) -> haarness_core::ExternalApprovalAnswer {
+            haarness_core::ExternalApprovalAnswer::Stop
+        }
+        async fn ask(
+            &self,
+            _request: haarness_core::ExternalQuestions,
+        ) -> Option<std::collections::BTreeMap<String, Vec<String>>> {
+            None
+        }
+        fn tools(&self) -> Vec<ToolDefinition> {
+            self.tools.lock().clone()
+        }
+        fn tool_server(&self, name: &str) -> Option<String> {
+            self.servers
+                .iter()
+                .find(|(tool, _)| *tool == name)
+                .map(|(_, server)| (*server).to_owned())
+        }
+        async fn call_tool(
+            &self,
+            made: &HostCall,
+            name: &str,
+            arguments: Value,
+        ) -> CoreResult<ToolOutput> {
+            self.calls
+                .lock()
+                .push((made.clone(), name.to_owned(), arguments));
+            Ok(ToolOutput {
+                text: format!("{name} ran"),
+                metadata: Value::Null,
+            })
+        }
+    }
+
+    fn tool(name: &str, description: &str) -> ToolDefinition {
+        ToolDefinition {
+            name: name.into(),
+            description: description.into(),
+            input_schema: json!({"type": "object", "properties": {"text": {"type": "string"}}}),
+        }
+    }
+
+    fn chat(tools: &[(&str, &str)]) -> Chat {
+        Chat {
+            tools: Mutex::new(
+                tools
+                    .iter()
+                    .map(|(name, description)| tool(name, description))
+                    .collect(),
+            ),
+            ..Chat::default()
+        }
+    }
+
+    fn names(tools: &[ToolDefinition]) -> Vec<&str> {
+        tools.iter().map(|tool| tool.name.as_str()).collect()
+    }
+
+    /// A session's lease with `host` at work, and one call through it.
+    fn seated(host: &Arc<Chat>) -> (Arc<TurnSeat>, Arc<Lease>) {
+        let seat = Arc::new(TurnSeat::default());
+        seat.seat(host.clone());
+        let lease = Arc::new(Lease {
+            thread: ThreadId::new(),
+            seat: Arc::downgrade(&seat),
+            told: Mutex::default(),
+            calls: Mutex::default(),
+            over: CancellationToken::new(),
+        });
+        (seat, lease)
+    }
+
+    async fn use_tool(host: &Arc<Chat>, name: &str, arguments: Value) -> CoreResult<String> {
+        let (_seat, lease) = seated(host);
+        let store = haarness_store::SqliteStore::in_memory()?;
+        call(&HostBridge::new(Arc::new(store)), &lease, name, arguments)
+            .await
+            .map(|output| output.text)
+    }
+
     #[test]
     fn engines_get_no_other_tool_of_pengbys() {
         for name in [
             "bash",
             "write",
-            "delegate_harness",
+            "edit",
+            "read",
+            "task",
+            "skill",
+            "memory_delete",
+            "schedule",
+            "mcp_manage",
+            "mcp__docs__find",
+        ] {
+            assert!(!is_ours(name), "{name}");
+            assert!(behind(name, json!({})).is_err(), "{name}");
+        }
+        let meant = |name: &str, arguments: Value| behind(name, arguments).unwrap().0;
+        assert_eq!(meant("mac_click", json!({})), "mac_click");
+        assert_eq!(meant("mobile_tap", json!({})), "mobile_tap");
+        assert_eq!(meant(MEMORY_READ, json!({"name": " "})), "memory_list");
+        assert_eq!(meant(MEMORY_READ, json!({"query": "a"})), "memory_search");
+        assert_eq!(meant(SKILL, json!({"name": "release"})), "skill");
+        assert_eq!(meant(DELEGATE_TOOL, json!({})), DELEGATE_TOOL);
+    }
+
+    #[test]
+    fn a_call_to_any_tool_of_pengbys_asks_once() {
+        for name in [
+            SKILL,
+            MCP_TOOLS,
+            MCP_CALL,
+            DELEGATE_TOOL,
+            MEMORY_READ,
+            MEMORY_WRITE,
+            THREAD_READ,
+            "browser_click",
+            "mobile_tap",
+        ] {
+            assert!(is_ours(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_skill_can_be_loaded_only_where_there_is_one() {
+        let none = chat(&[("skill", "Load a skill. Available skills:")]);
+        assert_eq!(names(&offered(&none)), [THREAD_READ]);
+        assert_eq!(names(&offered(&chat(&[]))), [THREAD_READ]);
+
+        let one = chat(&[(
+            "skill",
+            "Load a skill. Available skills: release (Ship a version).",
+        )]);
+        let tools = offered(&one);
+        assert_eq!(names(&tools), [THREAD_READ, SKILL]);
+        assert!(
+            tools[1]
+                .description
+                .ends_with(" Available skills: release (Ship a version)."),
+            "{}",
+            tools[1].description
+        );
+        assert_eq!(tools[1].input_schema, one.tools()[0].input_schema);
+    }
+
+    #[test]
+    fn servers_and_extensions_are_named_and_their_tools_kept_out_of_the_list() {
+        let host = chat(&[
+            ("bash", "Runs a command."),
+            ("mcp__linear__list_issues", "Lists issues."),
+            ("mcp__linear__get_issue", "Shows an issue."),
+            ("ext__notes__add", "Adds a note."),
+            ("mcp_resource_list", "Lists resources."),
+            ("mcp_resource_read", "Reads a resource."),
+        ]);
+        let tools = offered(&host);
+        assert_eq!(names(&tools), [THREAD_READ, MCP_TOOLS, MCP_CALL]);
+        assert!(
+            tools[1].description.ends_with(
+                "Available: linear (2 tools: get_issue, list_issues), notes (1 tool: add), \
+                 resources (mcp_resource_list, mcp_resource_read)."
+            ),
+            "{}",
+            tools[1].description
+        );
+    }
+
+    #[test]
+    fn delegation_keeps_its_own_name_and_place() {
+        let host = chat(&[(DELEGATE_TOOL, "Hands work over."), ("browser_open", "")]);
+        assert_eq!(
+            names(&offered(&host)),
+            [THREAD_READ, "browser_open", DELEGATE_TOOL]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_call_reaches_the_tool_behind_it() {
+        let host = Arc::new(chat(&[
+            ("skill", "Load one. Available skills: release (Ship)."),
+            ("mcp__docs__find", "Finds a page."),
+            ("ext__notes__add", "Adds a note."),
+            ("mcp_resource_read", "Reads a resource."),
+        ]));
+        let text = use_tool(&host, SKILL, json!({"name": "release"})).await;
+        assert_eq!(text.unwrap(), "skill ran");
+        for name in ["mcp__docs__find", "ext__notes__add", "mcp_resource_read"] {
+            let call = json!({"tool": name, "arguments": {"text": "a"}});
+            let text = use_tool(&host, MCP_CALL, call.clone()).await;
+            assert_eq!(text.unwrap(), format!("{name} ran"));
+            let (made, tool, arguments) = host.calls.lock().pop().unwrap();
+            assert_eq!((made.tool.as_str(), made.arguments), (MCP_CALL, call));
+            assert_eq!((tool.as_str(), arguments), (name, json!({"text": "a"})));
+        }
+    }
+
+    #[tokio::test]
+    async fn only_servers_and_extensions_are_reached_by_name() {
+        let own = [
+            "bash",
+            "write",
+            "edit",
+            "read",
             "task",
             "memory_delete",
             "schedule",
-        ] {
-            assert!(behind(name, json!({})).is_none(), "{name}");
+            "mcp_manage",
+            "plugin_manage",
+            "capability_manage",
+            DELEGATE_TOOL,
+            "browser_open",
+            MCP_CALL,
+            "MCP__docs__find",
+            "xmcp__docs__find",
+            "unheard_of",
+        ];
+        // In the chat or not.
+        let tools: Vec<(&str, &str)> = own.iter().map(|name| (*name, "")).collect();
+        for host in [Arc::new(chat(&tools)), Arc::new(chat(&[]))] {
+            for name in own {
+                let error = use_tool(&host, MCP_CALL, json!({"tool": name}))
+                    .await
+                    .unwrap_err();
+                assert!(
+                    matches!(&error, CoreError::PermissionDenied(words) if words.contains(name)),
+                    "{name}: {error}"
+                );
+            }
+            assert!(host.calls.lock().is_empty());
         }
-        assert_eq!(behind("mac_click", json!({})).unwrap().0, "mac_click");
+        // Of a server, but not one this chat has.
+        let host = Arc::new(chat(&[("mcp__docs__find", "")]));
+        for name in ["mcp__docs__drop", "ext__docs__find", "mcp_resource_read"] {
+            let error = use_tool(&host, MCP_CALL, json!({"tool": name}))
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains(MCP_TOOLS), "{name}: {error}");
+        }
+        assert!(host.calls.lock().is_empty());
+    }
+
+    #[test]
+    fn an_engine_is_told_of_every_change_once_it_has_asked() {
+        let host = Arc::new(chat(&[(
+            "skill",
+            "Load one. Available skills: release (Ship).",
+        )]));
+        let (seat, lease) = seated(&host);
+        assert_eq!(lease.news(), None);
+        let known = offered(host.as_ref());
+        *lease.told.lock() = Some(known);
+        assert_eq!(lease.news(), None);
+
+        // A skill more changes only what one tool says.
+        host.tools.lock()[0].description =
+            "Load one. Available skills: release (Ship). tidy (Tidy).".into();
+        let news = lease.news().expect("the skills changed");
+        assert_eq!(names(&news), [THREAD_READ, SKILL]);
+        *lease.told.lock() = Some(news);
+        host.tools.lock().push(tool("mcp__docs__find", ""));
         assert_eq!(
-            behind(MEMORY_READ, json!({"name": " "})).unwrap().0,
-            "memory_list"
+            names(&lease.news().expect("a server came")),
+            [THREAD_READ, SKILL, MCP_TOOLS, MCP_CALL]
         );
-        assert_eq!(
-            behind(MEMORY_READ, json!({"query": "a"})).unwrap().0,
-            "memory_search"
-        );
+        host.tools.lock().clear();
+        assert_eq!(names(&lease.news().expect("both are gone")), [THREAD_READ]);
+        seat.clear();
+        assert_eq!(lease.news(), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_long_call_shows_signs_of_life_to_an_engine_that_asks_for_them() {
+        use futures::StreamExt as _;
+        let work = || async {
+            tokio::time::sleep(PROGRESS_EVERY * 2 + Duration::from_secs(1)).await;
+            json!({"id": 7})
+        };
+        let said = answering(work(), json!("token")).count().await;
+        assert_eq!(said, 3);
+        let said = answering(work(), Value::Null).count().await;
+        assert_eq!(said, 1);
     }
 }

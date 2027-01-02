@@ -75,4 +75,5 @@ haarness-store = { path = "../haarness-store" }
 reqwest.workspace = true
 rusqlite.workspace = true
 tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true

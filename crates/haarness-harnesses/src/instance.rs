@@ -208,6 +208,12 @@ impl EngineInstance {
         plan.is_some_and(|plan| self.config.mode.as_deref().is_none_or(|mode| mode == plan))
     }
 
+    /// See [`CatalogEntry::tool_call_limit`].
+    #[must_use]
+    pub fn tool_call_limit(&self) -> Option<std::time::Duration> {
+        self.entry.and_then(|entry| entry.tool_call_limit)
+    }
+
     /// The engine's mode for a session: the one asked for, the plan mode, or
     /// the one that holds to `approval`.
     pub(crate) fn mode(
