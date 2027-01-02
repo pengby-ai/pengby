@@ -130,6 +130,33 @@ pub(crate) fn takes_agent(engine: &EngineInfo, id: &str) -> bool {
         || (matches!(id, BUILD | PLAN) && engine.modes.iter().any(|mode| mode.id == PLAN))
 }
 
+/// The model of `engine` a chat on `model` runs, as far as it is known: which
+/// one the engine picks itself is not told once the person set another for
+/// new chats.
+fn model_run<'a>(engine: &'a EngineInfo, model: &'a str) -> Option<&'a str> {
+    match (model, &engine.model) {
+        ("" | ENGINE_CHOICE, None) => engine.default_model.as_deref(),
+        ("" | ENGINE_CHOICE, Some(_)) => Some(ENGINE_CHOICE),
+        (model, _) => Some(model),
+    }
+}
+
+/// The efforts `engine` takes with `model`; with none named, every one that
+/// any of its models takes, in the order they are listed.
+fn efforts_of<'a>(engine: &'a EngineInfo, model: Option<&str>) -> Vec<&'a str> {
+    let mut efforts: Vec<&str> = Vec::new();
+    for option in &engine.models {
+        if model.is_none_or(|model| option.id == model) {
+            for effort in &option.reasoning_efforts {
+                if !efforts.contains(&effort.as_str()) {
+                    efforts.push(effort);
+                }
+            }
+        }
+    }
+    efforts
+}
+
 /// The allowance closest to its end.
 fn tightest_quota(engine: &EngineInfo) -> Option<&EngineQuotaWindow> {
     engine
@@ -722,10 +749,7 @@ impl App {
     /// The context window of the open chat's model, where its engine says.
     pub(crate) fn engine_context_window(&self) -> Option<u64> {
         let engine = self.chat_engine()?;
-        let model = match self.thread.model.as_str() {
-            "" | ENGINE_CHOICE => engine.default_model.as_deref()?,
-            model => model,
-        };
+        let model = model_run(engine, &self.thread.model)?;
         engine
             .models
             .iter()
@@ -738,13 +762,19 @@ impl App {
         let Some(engine) = self.chat_engine() else {
             return &[];
         };
-        let model = match self.thread.model.as_str() {
-            "" | ENGINE_CHOICE => engine.default_model.as_deref(),
-            model => Some(model),
-        };
-        model
+        model_run(engine, &self.thread.model)
             .and_then(|model| engine.models.iter().find(|option| option.id == model))
             .map_or(&[], |option| option.reasoning_efforts.as_slice())
+    }
+
+    /// The effort the open chat's engine is set to, where its model takes
+    /// it: what a message that names none runs at.
+    pub(crate) fn engine_effort(&self) -> Option<&str> {
+        let engine = self.chat_engine()?;
+        let effort = engine.effort.as_deref()?;
+        let levels = self.engine_reasoning();
+        (levels.is_empty() && engine.models.is_empty() || levels.iter().any(|own| own == effort))
+            .then_some(effort)
     }
 }
 
@@ -1053,12 +1083,7 @@ impl App {
         let model = Some(self.thread.model.as_str())
             .filter(|model| !matches!(*model, "" | ENGINE_CHOICE))
             // One that only calls its choice the default has not named a model.
-            .or_else(|| {
-                engine?
-                    .default_model
-                    .as_deref()
-                    .filter(|model| *model != ENGINE_CHOICE)
-            })?;
+            .or_else(|| model_run(engine?, ENGINE_CHOICE).filter(|own| *own != ENGINE_CHOICE))?;
         Some(spelled_out(
             engine
                 .and_then(|engine| engine.models.iter().find(|option| option.id == model))
@@ -1140,6 +1165,11 @@ impl App {
                         && from.continuation_group == engine.continuation_group
                 });
         if same_session {
+            // What a new chat would start on.
+            let model = match &engine.model {
+                Some(set) if model == ENGINE_CHOICE => set,
+                _ => model,
+            };
             self.thread = client
                 .update_thread(
                     self.thread.id,
@@ -1572,6 +1602,12 @@ impl App {
                 }
                 return Ok(self.engine_list_page());
             }
+            "models" | "efforts" => {
+                let page = input["action"].as_str().unwrap_or_default();
+                if let Some(page) = self.engine_choices(&id, page) {
+                    return Ok(page);
+                }
+            }
             "inspect" => {
                 // What it said when it was asked last goes stale.
                 if self.engine(&id).is_some_and(usable) {
@@ -1809,12 +1845,93 @@ impl App {
                 ));
             }
         }
+        if engine.enabled {
+            let own = language.text("Engine default");
+            let model = engine.model.as_deref().map(|id| {
+                let listed = engine.models.iter().find(|model| model.id == id);
+                spelled_out(listed.map_or(id, |model| &model.name))
+            });
+            view.entries.push(entry(
+                language.text("Default model"),
+                model.unwrap_or_else(|| own.to_owned()),
+                json!({"action":"models","id":id,"key":"model"}),
+            ));
+            // Nothing to choose where its models have no levels.
+            if engine.effort.is_some() || !efforts_of(engine, engine.model.as_deref()).is_empty() {
+                view.entries.push(entry(
+                    language.text("Default effort"),
+                    engine
+                        .effort
+                        .as_deref()
+                        .map_or_else(|| own.to_owned(), spelled_out),
+                    json!({"action":"efforts","id":id,"key":"effort"}),
+                ));
+            }
+        }
         view.entries.push(entry(
             language.text("Refresh models & status"),
             language.text("Starts the program for a moment to ask it"),
             json!({"action":"ask","id":id,"key":"ask"}),
         ));
         view.entries.extend(later);
+    }
+
+    /// The page that picks engine `id`'s default model (`models`) or effort
+    /// (`efforts`).
+    fn engine_choices(&self, id: &str, page: &str) -> Option<ManagementView> {
+        let engine = self.engine(id)?;
+        let language = self.language;
+        let (title, key, set) = match page {
+            "models" => ("Default model", "model", &engine.model),
+            _ => ("Default effort", "effort", &engine.effort),
+        };
+        let mut rows: Vec<(String, String, &str)> = match page {
+            "models" => engine
+                .models
+                .iter()
+                .filter(|model| model.id != ENGINE_CHOICE)
+                .map(|model| {
+                    let about = (model.name != model.id).then(|| spelled_out(&model.id));
+                    (
+                        spelled_out(&model.name),
+                        about.unwrap_or_default(),
+                        model.id.as_str(),
+                    )
+                })
+                .collect(),
+            _ => efforts_of(engine, engine.model.as_deref())
+                .into_iter()
+                .map(|effort| (spelled_out(effort), String::new(), effort))
+                .collect(),
+        };
+        // One the engine does not list, written in the settings by hand.
+        if let Some(set) = set
+            .as_deref()
+            .filter(|set| rows.iter().all(|row| row.2 != *set))
+        {
+            rows.insert(0, (spelled_out(set), String::new(), set));
+        }
+        let own = language.text("Engine default").to_owned();
+        rows.insert(0, (own, String::new(), ""));
+        Some(ManagementView {
+            title: format!("{} · {}", spelled_out(&engine.name), language.text(title)),
+            data: Some(json!({"page":page,"id":id})),
+            entries: rows
+                .into_iter()
+                .map(|(label, about, value)| {
+                    let checked = set.as_deref().unwrap_or_default() == value;
+                    entry(
+                        label,
+                        about,
+                        json!({
+                            "action":"set","id":id,"key":key,"checked":checked,
+                            "value":value,"change":{key:value},
+                        }),
+                    )
+                })
+                .collect(),
+            ..ManagementView::default()
+        })
     }
 
     fn engine_form(&self, name: &str, command: &str) -> ManagementView {
@@ -1961,6 +2078,9 @@ impl App {
         let view = match data["page"].as_str() {
             Some("list") => Some(self.engine_list_page()),
             Some("engine") => self.engine_page(data["id"].as_str().unwrap_or_default()),
+            Some(page @ ("models" | "efforts")) => {
+                self.engine_choices(data["id"].as_str().unwrap_or_default(), page)
+            }
             _ => return,
         };
         let Some(view) = view else {
@@ -2013,16 +2133,23 @@ impl App {
     /// After a switch on an engine's page was flipped: the cursor stays on
     /// it.
     pub(crate) fn stay_on_engine_control(&mut self, request: &Value) {
-        if self.management.resource == RESOURCE && request["key"].is_string() {
-            self.return_to_place(Some(place_of(request)));
+        if self.management.resource != RESOURCE || !request["key"].is_string() {
+            return;
         }
+        let mut place = request.clone();
+        if let Some(place) = place.as_object_mut() {
+            place.remove("value");
+        }
+        self.return_to_place(Some(place_of(&place)));
     }
 }
 
-/// What tells one entry of a page from the others: which engine and which of
-/// its controls, whatever the control is set to now.
+/// What tells one entry of a page from the others: which engine, which of
+/// its controls, whatever the control is set to now, and which value of a
+/// list of them.
 fn place_of(request: &Value) -> Value {
-    json!([request["id"], request["key"], request["action"]])
+    let what = request.get("key").unwrap_or(&request["action"]);
+    json!([request["id"], what, request["value"]])
 }
 
 #[cfg(test)]

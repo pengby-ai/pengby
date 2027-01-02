@@ -784,6 +784,11 @@ fn badges(app: &App) -> Vec<(String, Color)> {
         .filter(|effort| *effort != haarness_protocol::MODEL_DEFAULT_EFFORT)
     {
         badges.push((effort.clone(), theme.muted));
+    } else if app.reasoning_effort.is_none()
+        && let Some(effort) = app.engine_effort()
+    {
+        // Set for this engine alone, so it is no default one knows by heart.
+        badges.push((effort.to_owned(), theme.muted));
     }
     if app.thinking == crate::state::ThinkingMode::Hide {
         badges.push((app.language.text("thinking_hidden").to_owned(), theme.muted));

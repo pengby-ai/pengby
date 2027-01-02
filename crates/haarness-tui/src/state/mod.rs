@@ -367,6 +367,8 @@ pub struct ChildTask {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EngineWork {
     pub name: String,
+    /// The model and effort it was given, where someone chose them.
+    pub runs: Vec<String>,
     /// The calls it made.
     pub steps: u64,
     /// What it is doing now.
@@ -381,6 +383,18 @@ pub(crate) fn hands_off_work(name: &str) -> bool {
     matches!(name, "task" | "delegate_harness")
 }
 
+/// The model, by its name to show, and the effort `told` has for work an
+/// engine is given: only what was chosen, by a person or in the settings.
+pub(crate) fn runs_of(told: &serde_json::Value) -> impl Iterator<Item = &str> {
+    let text = |key: &str| {
+        let text = told[key].as_str().map(str::trim);
+        text.filter(|text| !text.is_empty())
+    };
+    [text("modelName").or_else(|| text("model")), text("effort")]
+        .into_iter()
+        .flatten()
+}
+
 impl ChildTask {
     /// Take in what `told`, a progress event or a result's metadata, says of
     /// the engine that does the work.
@@ -390,6 +404,7 @@ impl ChildTask {
         };
         let work = self.engine.get_or_insert_default();
         name.clone_into(&mut work.name);
+        work.runs = runs_of(told).map(crate::escapes::spelled_out).collect();
         if let Some(steps) = told["steps"].as_u64() {
             work.steps = steps;
         }
@@ -3870,8 +3885,12 @@ impl App {
     }
 
     /// The level the server's `defaults.reasoning_effort` names, which a turn
-    /// that names no effort runs at.
+    /// that names no effort runs at. In a chat on another engine, the one
+    /// that engine is set to.
     pub fn configured_reasoning(&self) -> Option<&str> {
+        if crate::engines::engine_of(&self.thread).is_some() {
+            return self.engine_effort();
+        }
         self.server_info
             .as_ref()?
             .default_reasoning_effort

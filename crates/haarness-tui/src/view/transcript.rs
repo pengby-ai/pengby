@@ -526,6 +526,10 @@ fn delegation_detail_line(app: &App, task: &ChildTask, cut_off: bool, width: usi
     let promotable = task.engine.is_some() && app.can_promote_child(task.child_thread_id);
     let on_engine = task.engine.as_ref();
     let tools = task.work_done(language);
+    // What was chosen for it, where there is room beside what it does.
+    let runs: &[String] = on_engine
+        .filter(|_| width >= 60)
+        .map_or(&[], |work| &work.runs);
     let (text, tone) = if task.is_active() {
         // An engine that answers without a call has no steps to count.
         let tools = tools
@@ -535,10 +539,12 @@ fn delegation_detail_line(app: &App, task: &ChildTask, cut_off: bool, width: usi
                     .then(|| language.text("no tools yet").to_owned())
             })
             .map_or_else(String::new, |tools| format!(" · {tools}"));
-        let doing = task
-            .doing()
-            .unwrap_or_else(|| language.text("starting"))
-            .to_owned();
+        let doing = task.doing().unwrap_or_else(|| language.text("starting"));
+        let doing: String = runs
+            .iter()
+            .flat_map(|chosen| [chosen, " · "])
+            .chain([doing])
+            .collect();
         // An engine works for minutes at a time.
         let elapsed = task.elapsed_seconds().map_or_else(String::new, |seconds| {
             if on_engine.is_some() {
@@ -582,19 +588,15 @@ fn delegation_detail_line(app: &App, task: &ChildTask, cut_off: bool, width: usi
         let own_chat = on_engine
             .filter(|_| promotable)
             .map(|_| language.text("/promote makes it a chat").to_owned());
+        let did: Vec<String> = tools.into_iter().chain(took).chain(own_chat).collect();
+        let ended = ended.or_else(|| did.is_empty().then(|| language.text("completed")));
         let parts = ended
             .map(str::to_owned)
             .into_iter()
-            .chain(tools)
-            .chain(took)
-            .chain(own_chat)
+            .chain(runs.iter().cloned())
+            .chain(did)
             .collect::<Vec<_>>();
-        let summary = if parts.is_empty() {
-            language.text("completed").to_owned()
-        } else {
-            parts.join(" · ")
-        };
-        (format!("└ {summary}"), tone)
+        (format!("└ {}", parts.join(" · ")), tone)
     };
     // An engine's step is whatever it says it does, which can be a long
     // command: the row stays one row.

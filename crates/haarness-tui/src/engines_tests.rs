@@ -710,6 +710,152 @@ async fn the_engines_menu_lists_flips_asks_and_removes() {
     assert!(app.engine("mine").is_none());
 }
 
+/// [`engine`], with levels its models take and no others.
+fn levelled(id: &str, name: &str) -> EngineInfo {
+    let mut engine = engine(id, name);
+    engine.models[0].reasoning_efforts = ["low", "high", "xhigh"].map(str::to_owned).to_vec();
+    engine.models[1].reasoning_efforts = ["low", "high"].map(str::to_owned).to_vec();
+    engine
+}
+
+#[tokio::test]
+async fn an_engines_default_model_and_effort_are_picked_on_its_page() {
+    let birch = Arc::new(Mutex::new(levelled("birch", "Birch Agent")));
+    let kept = birch.clone();
+    let (client, asked) = serving(move |line, body| {
+        let mut birch = kept.lock().unwrap();
+        match line {
+            "GET /v1/engines" | "GET /v1/engines?versions=true" => Some(json!([*birch])),
+            "PATCH /v1/engines/birch" => {
+                let set = |value: &Value| {
+                    let text = value.as_str()?;
+                    (!text.is_empty()).then(|| text.to_owned())
+                };
+                if body.get("model").is_some() {
+                    birch.model = set(&body["model"]);
+                }
+                if body.get("effort").is_some() {
+                    birch.effort = set(&body["effort"]);
+                }
+                Some(json!(*birch))
+            }
+            _ => None,
+        }
+    })
+    .await;
+    let mut app = selector_fixture();
+    knows_engines(&mut app, Vec::new());
+    app.execute_command("/engines", &client).await.unwrap();
+    app.selection = 0;
+    press(&mut app, &client, KeyCode::Enter).await;
+    let size = (110, 40);
+    for words in ["Default model", "Default effort"] {
+        let drawn = screen(&app, size);
+        assert!(
+            row_with(&drawn, words).contains("Engine default"),
+            "{drawn}"
+        );
+    }
+    let on_row = |app: &App, words: &str| {
+        let Overlay::Options { entries, .. } = &app.overlay else {
+            panic!("no page is open");
+        };
+        entries
+            .iter()
+            .position(|entry| entry.label.contains(words))
+            .unwrap_or_else(|| panic!("no {words:?} in {}", screen(app, size)))
+    };
+
+    // With the keyboard alone: into the list, onto a model, and back.
+    app.selection = on_row(&app, "Default model");
+    press(&mut app, &client, KeyCode::Enter).await;
+    let drawn = screen(&app, size);
+    assert!(drawn.contains("Birch Agent · Default model"), "{drawn}");
+    for row in ["Engine default", "Large", "Small"] {
+        assert!(drawn.contains(row), "{row:?} is not in\n{drawn}");
+    }
+    app.selection = on_row(&app, "Small");
+    press(&mut app, &client, KeyCode::Enter).await;
+    let drawn = screen(&app, size);
+    assert!(
+        row_with(&drawn, "Default model").contains("Small"),
+        "{drawn}"
+    );
+    assert_eq!(app.selection, on_row(&app, "Default model"));
+
+    // The efforts are those of that model.
+    app.selection = on_row(&app, "Default effort");
+    press(&mut app, &client, KeyCode::Enter).await;
+    let drawn = screen(&app, size);
+    assert!(
+        drawn.contains("high") && !drawn.contains("xhigh"),
+        "{drawn}"
+    );
+    app.selection = on_row(&app, "high");
+    press(&mut app, &client, KeyCode::Enter).await;
+    let drawn = screen(&app, size);
+    assert!(
+        row_with(&drawn, "Default effort").contains("high"),
+        "{drawn}"
+    );
+
+    app.selection = on_row(&app, "Default model");
+    press(&mut app, &client, KeyCode::Enter).await;
+    app.selection = on_row(&app, "Engine default");
+    press(&mut app, &client, KeyCode::Enter).await;
+    assert_eq!(
+        asked_for(&asked, "PATCH /v1/engines/birch"),
+        [
+            json!({"model": "small"}),
+            json!({"effort": "high"}),
+            json!({"model": ""}),
+        ]
+    );
+
+    // Nothing is offered where there is nothing to choose.
+    app.engines.list[0] = engine("birch", "Birch Agent");
+    let page = app
+        .engines_view(&json!({"action":"inspect","id":"birch"}), &client)
+        .await
+        .unwrap();
+    assert!(page.entries.iter().any(|row| row.label == "Default model"));
+    assert!(page.entries.iter().all(|row| row.label != "Default effort"));
+}
+
+#[test]
+fn a_chat_shows_and_overrides_the_effort_its_engine_is_set_to() {
+    let mut app = engine_app(ThreadCapabilities::default());
+    let able = app.engines.list[0].capabilities.clone();
+    app.engines.list[0] = EngineInfo {
+        capabilities: able,
+        model: Some("large".into()),
+        effort: Some("xhigh".into()),
+        ..levelled("birch", "Birch Agent")
+    };
+    let band = |app: &App| {
+        let drawn = screen(app, (110, 30));
+        drawn.trim_end().lines().last().unwrap().to_owned()
+    };
+    assert_eq!(app.reasoning_choice(), "xhigh");
+    assert!(band(&app).contains("xhigh"), "{}", band(&app));
+    // It is the engine's to add, so nothing is asked for by name.
+    assert_eq!(app.requested_effort(), None);
+    app.apply_option(OptionsKind::ReasoningEffort, "low");
+    assert_eq!(app.requested_effort().as_deref(), Some("low"));
+    app.apply_option(OptionsKind::ReasoningEffort, "off");
+    assert_eq!(app.requested_effort().as_deref(), Some("default"));
+    assert!(!band(&app).contains("xhigh"), "{}", band(&app));
+
+    // A model without that level runs at its own.
+    app.reasoning_effort = None;
+    app.thread.model = "small".into();
+    assert_eq!(app.reasoning_choice(), "off");
+    assert!(!band(&app).contains("xhigh"), "{}", band(&app));
+    // Which model the engine picks itself is not known once another is set.
+    app.thread.model = "default".into();
+    assert_eq!(app.engine_model_name(), None);
+}
+
 #[tokio::test]
 async fn an_agent_of_the_persons_own_is_added_from_one_line() {
     let (client, asked) = serving(|line, body| {
@@ -1020,6 +1166,7 @@ fn delegated(app: &mut App, state: &str) -> ThreadId {
             call_sequence: Some(2),
             engine: Some(EngineWork {
                 name: "Birch Agent".into(),
+                runs: Vec::new(),
                 steps: 7,
                 step: Some("cargo test -p dates".into()),
                 took_ms: (state == "done").then_some(134_000),
@@ -1057,6 +1204,7 @@ async fn work_an_engine_has_reads_as_a_task_of_that_engine() {
             json!({
                 "callId":"work-1","childThreadId":child,"state":"running","engineId":"birch",
                 "engineName":"Birch Agent","steps":8,"currentStep":"Reading\u{202e} lib.rs",
+                "model":"large","modelName":"Large","effort":"xhigh",
             }),
         ),
         &client,
@@ -1065,9 +1213,12 @@ async fn work_an_engine_has_reads_as_a_task_of_that_engine() {
     .unwrap();
     let drawn = screen(&app, (100, 24));
     assert!(
-        row_with(&drawn, "↳").contains("Reading[U+202E RLO] lib.rs · 8 steps"),
+        row_with(&drawn, "↳").contains("↳ Large · xhigh · Reading[U+202E RLO] lib.rs · 8 steps"),
         "{drawn}"
     );
+    // Too narrow for all of it, what it does comes first.
+    let narrow = screen(&app, (50, 24));
+    assert!(row_with(&narrow, "↳").contains("↳ Reading"), "{narrow}");
     // Wide enough for the sidebar, the engine is named there too.
     app.sidebar_open = true;
     let wide = screen(&app, (150, 40));

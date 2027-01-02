@@ -417,7 +417,9 @@ fn delegated_work(detail: &serde_json::Value, show: Show) -> Option<String> {
     let place = [engine.filter(|engine| *engine != taker), text("folder")];
     let mut lines = vec![
         std::iter::once(taker)
-            .chain(place.into_iter().flatten())
+            .chain(place[0])
+            .chain(crate::state::runs_of(detail))
+            .chain(place[1])
             .map(show)
             .collect::<Vec<_>>()
             .join(" · "),
