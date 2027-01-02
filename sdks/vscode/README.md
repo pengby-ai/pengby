@@ -16,8 +16,13 @@ Needs the `pengby` program. If you have it, `pengby ide install` sets this exten
 | **Pengby: Open in Pengby Desktop** | Opens this folder, and the open chat, in Desktop |
 
 In the side bar you see answers as they are written and each step with the change it made, and you approve
-or reject what needs your say. A message sent while Pengby works steers it. Above the message box is the
-file and selection the chat is told about; click it to leave it out.
+or reject what needs your say. A message sent while Pengby works steers it; until the agent has read it,
+**Edit** and **Remove** under the message change it or take it back. Above the message box is the file and
+selection the chat is told about; click it to leave it out.
+
+The top of the chat names the model that answers, or the coding agent and its model in a chat that runs on
+one. Work handed to another agent shows who does it, and stays marked as running while it goes on in the
+background.
 
 ## Settings
 

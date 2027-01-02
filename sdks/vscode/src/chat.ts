@@ -7,12 +7,14 @@ import { randomUUID } from "node:crypto";
 import { ApiError } from "../../typescript/src/transport.js";
 import type { Api } from "../../typescript/src/api.js";
 import type {
+  EngineInfo,
   EventEnvelope,
   FileDiff,
   Item,
   PendingPermissionInfo,
   PendingQuestionInfo,
   PermissionReply,
+  ProviderInfo,
   Thread,
   Turn,
 } from "../../typescript/src/types.js";
@@ -30,12 +32,30 @@ export interface Host {
   retryMs?: number;
 }
 
+/** What a server says it can do: chats on other engines, and changing a message the agent has not read. */
+const ENGINES = "engines.v1";
+const STEER_EDIT = "steer-edit.v1";
+/** The model a chat names while its engine picks one itself. */
+const ENGINE_CHOICE = "default";
+
+/** Why a waiting message could not be changed, by what the server answers. */
+function late(answer: string): string {
+  if (/already read/i.test(answer)) return "This message was already read by the agent.";
+  if (/already removed/i.test(answer)) return "This message was already removed or moved to the queue.";
+  return "It is too late to change this message.";
+}
+
 /** How long text is gathered before the view gets it: a fast model writes many times in a frame. */
 const GATHER = 40;
 
 export class Chat {
   private thread?: Thread;
   private turn?: string;
+  private capabilities: readonly string[] = [];
+  /** What engines and models are called, and the chat's engine and model it was asked for last. */
+  private names: { engines: EngineInfo[]; providers: ProviderInfo[] } = { engines: [], providers: [] };
+  private named?: string;
+  private learning = false;
   private readonly rows = new Rows();
   private readonly approvals = new Map<string, PendingPermissionInfo>();
   private readonly questions = new Map<string, PendingQuestionInfo>();
@@ -60,15 +80,46 @@ export class Chat {
     return {
       connection: this.connection.state,
       detail: this.connection.detail,
-      chat: this.thread && { id: this.thread.id, title: this.thread.title, model: this.thread.model },
+      chat: this.thread && { id: this.thread.id, title: this.thread.title, ...this.runs(this.thread) },
       rows: this.rows.all,
       running: this.turn !== undefined,
+      changeable: this.changeable,
       text: this.text,
       approvals: [...this.approvals.values()].map(approval),
       questions: [...this.questions.values()].map(question),
       attachments: this.attachments.map(({ id, label }) => ({ id, label })),
       editor: this.shownEditor?.label,
     };
+  }
+
+  /** The engine of `thread`. None for Pengby itself. */
+  private engine(thread: Thread): string | undefined {
+    return thread.engine?.type === "external" ? thread.engine.instanceId : undefined;
+  }
+
+  /** What answers in the chat. No server tells a chat's effort, except that it is Ultracode. */
+  private runs(thread: Thread): { engine?: string; model?: string; effort?: string } {
+    const id = this.engine(thread);
+    const engine = this.names.engines.find((engine) => engine.id === id);
+    const provider = this.names.providers.find((provider) => provider.id === thread.provider);
+    const model = id
+      ? engine?.models?.find((model) => model.id === thread.model)?.name
+      : provider?.models.find((model) => model.id === thread.model)?.displayName;
+    // An id only says something where no name is to come.
+    const named = (name: string | undefined, id: string) => name || (this.learning ? undefined : id);
+    return {
+      engine: id && named(engine?.name, id),
+      model: id && thread.model === ENGINE_CHOICE ? undefined : named(model, thread.model),
+      effort: thread.ultracode ? "Ultracode" : undefined,
+    };
+  }
+
+  /**
+   * Whether a message the agent has not read can be taken back or rewritten. Not in a chat on an engine, which is handed
+   * each message as it comes.
+   */
+  private get changeable(): boolean {
+    return !!this.connection.api && !!this.thread && !this.engine(this.thread) && this.turn !== undefined && this.capabilities.includes(STEER_EDIT);
   }
 
   /** Sends the view everything, as when it opens. */
@@ -133,6 +184,7 @@ export class Chat {
     if (!this.thread) {
       this.thread = await api.createThread({});
       this.host.remember(this.thread.id);
+      void this.learn(api);
       this.update({ chat: this.state.chat });
     }
     const chat = this.thread.id;
@@ -157,6 +209,58 @@ export class Chat {
 
   async stop(): Promise<void> {
     if (this.turn) await this.need().interruptTurn(this.turn);
+  }
+
+  /** Rewrites a message the agent has not read yet, where it stands. */
+  async edit(row: string, text: string): Promise<void> {
+    await this.rework(row, async (api, chat) => {
+      const item = await api.editSteeredInput(chat, row, { text });
+      // It may have been read since, which the events told first.
+      const now = this.thread?.id === chat && this.rows.has(row) ? this.rows.add(item) : undefined;
+      if (now) this.host.post({ type: "row", row: now });
+    });
+  }
+
+  /** Takes a message back before the agent reads it. */
+  async remove(row: string): Promise<void> {
+    await this.rework(row, async (api, chat) => {
+      await api.removeSteeredInput(chat, row);
+      if (this.thread?.id === chat) this.gone(row);
+    });
+  }
+
+  /** Changes a waiting message, and tells the view what became of that. The agent may be the quicker one: that is no failure. */
+  private async rework(row: string, change: (api: Api, chat: string) => Promise<void>): Promise<void> {
+    let problem: string | undefined;
+    const chat = this.thread?.id;
+    try {
+      const api = this.need();
+      if (!chat || !this.changeable || !this.rows.waits(row)) problem = late("");
+      else
+        await change(api, chat).catch(async (error: unknown) => {
+          if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 409)) throw error;
+          problem = late(error.message);
+          await this.recheck(api, chat, row);
+        });
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    }
+    this.host.post({ type: "changed", row, ...(problem ? { problem } : {}) });
+  }
+
+  /** Shows a message the server would not change as it is there: read, or gone. */
+  private async recheck(api: Api, chat: string, row: string): Promise<void> {
+    const items = await api.listItems(chat).catch(() => undefined);
+    if (this.thread?.id !== chat) return;
+    const item = items?.find(({ id }) => id === row);
+    if (items && !item) return this.gone(row);
+    if (item) this.rows.add(item);
+    const read = this.rows.read(row);
+    if (read) this.host.post({ type: "row", row: read });
+  }
+
+  private gone(row: string): void {
+    if (this.rows.drop(row)) this.host.post({ type: "gone", row });
   }
 
   /** Answers an approval with one of the choices it was shown with. */
@@ -252,9 +356,10 @@ export class Chat {
       this.thread = thread;
       for (const item of items) this.rows.add(item);
       this.turn = turn?.id;
-      if (!turn) this.rows.settle();
+      this.rows.settle(turn?.id);
       for (const pending of approvals) if (this.concerns(pending)) this.approvals.set(pending.permissionId, pending);
       for (const pending of questions) if (this.concerns(pending)) this.questions.set(pending.questionId, pending);
+      void this.learn(api);
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 404) throw error;
       // Deleted since: start from an empty page.
@@ -262,6 +367,26 @@ export class Chat {
       this.forget();
       this.host.remember(undefined);
     }
+  }
+
+  /** Asks what the chat's engine and model are called, once for each. The chat is shown without waiting for it. */
+  private async learn(api: Api): Promise<void> {
+    const { thread } = this;
+    if (!thread) return;
+    const engine = this.engine(thread);
+    const asked = JSON.stringify([engine, thread.provider, thread.model]);
+    if (this.named === asked) return;
+    this.named = asked;
+    this.learning = true;
+    const [engines, providers] = await Promise.all([
+      this.capabilities.includes(ENGINES) ? api.listEngines().catch(() => []) : [],
+      engine ? this.names.providers : api.providers().catch(() => []),
+    ]);
+    if (this.named !== asked) return;
+    this.learning = false;
+    this.names = { engines, providers };
+    for (const row of this.rows.name(engines)) this.host.post({ type: "row", row });
+    this.update({ chat: this.state.chat });
   }
 
   /** An approval or question of this chat, or of an agent working for it. */
@@ -287,7 +412,9 @@ export class Chat {
 
   /** Reads the server's place in its events first, so what happens during the reads is not missed. */
   private async hydrate(api: Api): Promise<number | undefined> {
-    const { eventCursor } = await api.info();
+    const { eventCursor, capabilities } = await api.info();
+    this.capabilities = capabilities;
+    this.named = undefined;
     const id = this.thread?.id ?? this.host.remembered();
     if (id) await this.read(api, id);
     this.show();
@@ -364,13 +491,14 @@ export class Chat {
       case "item.updated": {
         if (!own) break;
         const item = event.payload as unknown as Item;
-        if (item.data?.type === "assistant_message") this.wrote();
-        const row = item.data ? this.rows.add(item) : undefined;
-        if (row) this.host.post({ type: "row", row });
+        if (!item.data) break;
+        // A change to an earlier answer does not end the one being written.
+        if (item.data.type === "assistant_message" && !this.rows.has(item.id)) this.wrote();
+        for (const row of this.rows.take(item)) this.host.post({ type: "row", row });
         break;
       }
       case "item.deleted":
-        if (own && this.rows.drop(String(payload.itemId))) this.host.post({ type: "gone", row: String(payload.itemId) });
+        if (own) this.gone(String(payload.itemId));
         break;
       case "turn.started":
         if (own) this.started(event.payload as unknown as Turn);
@@ -399,7 +527,8 @@ export class Chat {
       case "thread.updated":
         if (own && payload.id === chat) {
           this.thread = event.payload as unknown as Thread;
-          this.update({ chat: this.state.chat });
+          if (this.connection.api) void this.learn(this.connection.api);
+          this.update({ chat: this.state.chat, changeable: this.changeable });
         }
         break;
       default:
@@ -411,7 +540,7 @@ export class Chat {
     if (turn.status !== "running" && turn.status !== "queued") return;
     if (this.turn === turn.id || this.over === turn.id) return;
     this.turn = turn.id;
-    this.update({ running: true });
+    this.update({ running: true, changeable: this.changeable });
   }
 
   private over?: string;
@@ -421,7 +550,7 @@ export class Chat {
     this.wrote();
     this.turn = undefined;
     for (const row of this.rows.settle()) this.host.post({ type: "row", row });
-    this.update({ running: false });
+    this.update({ running: false, changeable: false });
   }
 
   /** Adds to the answer being written, or with nothing ends it: its item has come, or its turn is over. */

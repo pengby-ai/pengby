@@ -97,6 +97,32 @@ async function main(): Promise<void> {
   await until("the stop", idle);
   passed("a running turn is stopped");
 
+  await chat.send(`!tool bash ${JSON.stringify({ command: "sleep 20", description: "Work" })}`, false);
+  const works = await until("the work", () => chat.state.approvals[0] ?? (chat.state.rows.at(-1)?.kind === "tool" && ("ran" as const)));
+  if (works !== "ran") await chat.approve(works.id, "once");
+  await until("the work to run", () => chat.state.running);
+  const unread = (one: Chat, text: string) => one.state.rows.find((row) => row.kind === "user" && row.waiting && row.text === text);
+  for (const text of ["use tabs", "never mind this"]) await chat.send(text, false);
+  const [kept, dropped] = await until("both messages to wait", () => {
+    const [first, second] = [unread(chat, "use tabs"), unread(chat, "never mind this")];
+    return first && second && ([first, second] as const);
+  });
+  assert.equal(chat.state.changeable, true);
+  await chat.edit(kept.id, "use spaces");
+  assert.ok(unread(chat, "use spaces"), JSON.stringify(posted.at(-1)));
+  await chat.remove(dropped.id);
+  await until("the other client to follow", () => unread(other, "use spaces") && !other.state.rows.some((row) => row.id === dropped.id));
+  // The agent answers what it had not read when it is stopped.
+  await chat.stop();
+  await until("the message to be read", () => idle() && !unread(chat, "use spaces"));
+  posted.length = 0;
+  await chat.edit(kept.id, "too late");
+  assert.deepEqual(posted.map((message) => message.type), ["changed"]);
+  assert.ok(posted[0]?.type === "changed" && posted[0].problem);
+  const said = chat.state.rows.flatMap((row) => (row.kind === "user" ? [row.text] : []));
+  assert.ok(said.includes("use spaces") && !said.includes("use tabs") && !said.includes("never mind this"), JSON.stringify(said));
+  passed("a message the agent has not read is rewritten and taken back, in both clients");
+
   assert.ok((await chat.chats()).some((thread) => thread.id === chat.id));
   chat.dispose();
   other.dispose();

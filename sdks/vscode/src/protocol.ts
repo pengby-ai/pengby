@@ -12,6 +12,7 @@ export interface ChangedFile {
 }
 
 export type Row =
+  /** `waiting`: sent into the work under way, and not read by the agent yet. */
   | { id: string; kind: "user"; text: string; waiting?: boolean }
   | { id: string; kind: "assistant"; text: string }
   | { id: string; kind: "error" | "note"; text: string }
@@ -20,7 +21,11 @@ export type Row =
       kind: "tool";
       name: string;
       target: string;
+      /** The model and effort of an agent that does the step, and its engine where the target does not say it. */
+      about?: string;
       state: "running" | "done" | "failed";
+      /** The agent works on beside the chat: the call was answered, and the work is not over. */
+      background?: boolean;
       output: string;
       files: ChangedFile[];
     };
@@ -56,9 +61,12 @@ export interface Question {
 export interface ViewState {
   connection: ConnectionState;
   detail?: string;
-  chat?: { id: string; title: string; model: string };
+  /** What answers in the chat is told by the names a person knows, and left out while those are not known. */
+  chat?: { id: string; title: string; engine?: string; model?: string; effort?: string };
   rows: Row[];
   running: boolean;
+  /** A waiting message can still be edited and removed. */
+  changeable?: boolean;
   /** The answer being written. */
   text: string;
   approvals: Approval[];
@@ -73,6 +81,8 @@ export type ToView =
   | { type: "row"; row: Row }
   /** A message taken back before the agent read it. */
   | { type: "gone"; row: string }
+  /** What became of an edit or a removal of a waiting message: done, or why not. */
+  | { type: "changed"; row: string; problem?: string }
   | { type: "delta"; text: string }
   | { type: "update"; change: Partial<Omit<ViewState, "rows" | "text">> }
   | { type: "notice"; text: string }
@@ -100,6 +110,8 @@ export type FromView =
   | { type: "approve"; id: string; choice: string }
   | { type: "answer"; id: string; text: string }
   | { type: "detach"; id: string }
+  | { type: "edit"; row: string; text: string }
+  | { type: "remove"; row: string }
   | { type: "open"; path: string; line?: number }
   | { type: "diff"; row: string; file: string }
   | { type: "link"; url: string };
@@ -122,6 +134,10 @@ export function fromView(value: unknown): FromView | undefined {
       return text("id") && text("text") ? (message as FromView) : undefined;
     case "detach":
       return text("id") ? (message as FromView) : undefined;
+    case "edit":
+      return text("row") && text("text") ? (message as FromView) : undefined;
+    case "remove":
+      return text("row") ? (message as FromView) : undefined;
     case "open":
       return text("path") && (message.line === undefined || Number.isInteger(message.line)) ? (message as FromView) : undefined;
     case "diff":

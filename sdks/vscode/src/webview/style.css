@@ -82,11 +82,28 @@ header {
   border-bottom: 1px solid var(--line);
 }
 
-#title {
-  font-weight: 600;
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+#title,
+#about {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+#title {
+  flex: 1;
+  font-weight: 600;
+}
+
+#about {
+  max-width: 60%;
+  margin: 0;
 }
 
 #status {
@@ -127,6 +144,39 @@ header {
   border-radius: var(--radius);
   background: var(--vscode-input-background);
   border: 1px solid var(--line);
+}
+
+.waiting {
+  display: flex;
+  gap: 10px;
+}
+
+.waiting .actions {
+  display: none;
+  gap: 10px;
+  margin: 0 0 0 auto;
+}
+
+.changeable .waiting .actions {
+  display: flex;
+}
+
+.waiting button:not(:disabled):hover {
+  color: var(--vscode-foreground);
+}
+
+/* As high as the message it takes the place of. */
+.editing textarea {
+  min-height: 0;
+  padding: 7px 10px;
+}
+
+.editing .buttons {
+  justify-content: flex-end;
+}
+
+.problem {
+  color: var(--vscode-errorForeground);
 }
 
 .assistant > :first-child {
@@ -268,7 +318,8 @@ td {
 
 .tool summary {
   display: flex;
-  gap: 7px;
+  flex-wrap: wrap;
+  column-gap: 7px;
   list-style: none;
   cursor: pointer;
   color: var(--quiet);
@@ -276,6 +327,12 @@ td {
 
 .tool summary::-webkit-details-marker {
   display: none;
+}
+
+.tool .mark {
+  flex: none;
+  width: 1em;
+  text-align: center;
 }
 
 .tool .name {
@@ -289,6 +346,17 @@ td {
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--vscode-editor-font-family, monospace);
+}
+
+/* Under the name, where the whole line is free for it. */
+.tool .about {
+  flex-basis: 100%;
+  min-width: 0;
+  padding-left: calc(1em / 0.92 + 7px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.92em;
 }
 
 .tool.failed .mark,

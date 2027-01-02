@@ -23,7 +23,7 @@ export function page(script: string, style: string, source: string, nonce: strin
 <title>Pengby</title>
 </head>
 <body class="empty">
-<header><div id="title">New chat</div><div id="status" role="status" hidden></div></header>
+<header><div class="heading"><div id="title">New chat</div><div id="about" class="quiet" hidden></div></div><div id="status" role="status" hidden></div></header>
 <main id="log" tabindex="-1" aria-label="Chat"></main>
 <div id="welcome">Ask about this project, or hand over a change to make. Select code and press the Send Selection keys to bring it along.</div>
 <div id="asks" aria-live="polite"></div>

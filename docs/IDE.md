@@ -37,7 +37,9 @@ The extension is not in a marketplace. `pengby ide install` takes the first of t
 | Pengby: Open in Pengby Desktop | | Opens this folder, and the open chat, in Desktop |
 | Pengby: Reconnect | | Looks for the server again, and starts it when there is none |
 
-They are also in the editor's right-click menu or at the top of the chat. The chat streams answers and steps, shows the diff of each edit, and has buttons for approvals. **Always in this session** remembers an approval as it does elsewhere ([what an approval remembers](PERMISSIONS-AND-EXECUTION.md#choose-what-an-approval-remembers)). A message sent while a turn runs steers it.
+They are also in the editor's right-click menu or at the top of the chat. The chat streams answers and steps, shows the diff of each edit, and has buttons for approvals. **Always in this session** remembers an approval as it does elsewhere ([what an approval remembers](PERMISSIONS-AND-EXECUTION.md#choose-what-an-approval-remembers)). A message sent while a turn runs steers it. Until the agent has read it, **Edit** and **Remove** under it change it or take it back, on a server with `steer-edit.v1` and in a chat Pengby's own agent answers (see [unread steering](INPUT-QUEUE.md#unread-steering)). A change that comes too late says so and keeps what you typed.
+
+Beside the chat's title are its model and, in a chat on another [engine](ENGINES.md), the engine. Work handed to an engine or a subagent shows its description, and its engine, model and effort where the server tells them; one left in the background stays marked as running after the turn, until its result is in.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

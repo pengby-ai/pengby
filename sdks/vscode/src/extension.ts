@@ -421,6 +421,12 @@ class Pengby implements vscode.Disposable {
       case "detach":
         chat.detach(message.id);
         break;
+      case "edit":
+        await chat.edit(message.row, message.text);
+        break;
+      case "remove":
+        await chat.remove(message.row);
+        break;
       case "open":
         await this.openFile(chat.connection.folder, message.path, message.line);
         break;

@@ -128,6 +128,198 @@ test("steering taken back from another client leaves the view", async () => {
   assert.deepEqual(posted.filter((message) => message.type === "gone"), [{ type: "gone", row: steered.id }]);
 });
 
+const STEERS = `/v1/threads/${CHAT}/steers`;
+const conflict = (message: string) => [409, { error: { code: "conflict", message: `conflict: ${message}` } }];
+
+/** A chat at work, with a message in it that the agent has not read. */
+async function steered(more: Record<string, unknown> = {}, capabilities = ["steer-edit.v1"]) {
+  const one = await lab(CHAT);
+  const message = item({ type: "user_message", text: "use tabs", queued: true });
+  one.server.capabilities = capabilities;
+  one.server.chat(CHAT, [message], turn("running"), more);
+  await one.chat.open(false);
+  await listening(one);
+  one.posted.length = 0;
+  return { one, chat: one.chat, server: one.server, posted: one.posted, message, path: `${STEERS}/${message.id}` };
+}
+const shownRow = (chat: Chat) => chat.state.rows[0];
+
+test("a message the agent has not read is rewritten where it stands", async () => {
+  const { one, chat, server, posted, message, path } = await steered();
+  await using _ = one;
+  assert.equal(chat.state.changeable, true);
+  const now = { ...message, data: { ...message.data, text: "use spaces" } };
+  server.routes.set(`PATCH ${path}`, now);
+  await chat.edit(message.id, "use spaces");
+  assert.deepEqual(server.sent("PATCH", path)[0]!.body, { text: "use spaces" }, "its files are left as they are");
+  const row = { id: message.id, kind: "user", text: "use spaces", waiting: true };
+  assert.deepEqual(posted, [{ type: "row", row }, { type: "changed", row: message.id }]);
+  // Changed by another client.
+  server.emit("item.updated", CHAT, { ...message, data: { ...message.data, text: "use both" } });
+  await until(() => (shownRow(chat) as { text: string }).text === "use both");
+  assert.deepEqual(posted.at(-1), { type: "row", row: { ...row, text: "use both" } });
+  server.emit("turn.finished", CHAT, turn("completed"));
+  await until(() => !chat.state.running);
+  assert.deepEqual([chat.state.changeable, shownRow(chat)], [false, { id: message.id, kind: "user", text: "use both" }]);
+});
+
+test("a message the agent has not read is taken back", async () => {
+  const { one, chat, server, posted, message, path } = await steered();
+  await using _ = one;
+  server.routes.set(`DELETE ${path}`, { removed: true, itemId: message.id });
+  await chat.remove(message.id);
+  assert.deepEqual(chat.state.rows, []);
+  server.emit("item.deleted", CHAT, { itemId: message.id, threadId: CHAT, turnId: "turn-1" });
+  server.emit("turn.finished", CHAT, turn("completed"));
+  await until(() => !chat.state.running);
+  assert.deepEqual(posted.filter(({ type }) => type === "gone" || type === "changed"), [{ type: "gone", row: message.id }, { type: "changed", row: message.id }]);
+});
+
+test("a change that comes too late says why, and shows the message as it is", async () => {
+  {
+    const { one, chat, server, posted, message, path } = await steered();
+    await using _ = one;
+    server.routes.set(`PATCH ${path}`, () => conflict("This message was already read by the agent"));
+    server.chat(CHAT, [message, item({ type: "queue_consumed", item_id: message.id })], turn("running"));
+    await chat.edit(message.id, "use spaces");
+    assert.deepEqual(posted, [
+      { type: "row", row: { id: message.id, kind: "user", text: "use tabs" } },
+      { type: "changed", row: message.id, problem: "This message was already read by the agent." },
+    ]);
+    await chat.remove(message.id);
+    assert.equal(server.sent("DELETE", path).length, 0, "what is known to be read is not asked for again");
+    assert.deepEqual(posted.at(-1), { type: "changed", row: message.id, problem: "It is too late to change this message." });
+  }
+  {
+    const { one, chat, server, posted, message, path } = await steered();
+    await using _ = one;
+    server.routes.set(`DELETE ${path}`, () => conflict("This message was already removed or moved to the queue"));
+    server.chat(CHAT, [], turn("running"));
+    await chat.remove(message.id);
+    assert.deepEqual(posted, [
+      { type: "gone", row: message.id },
+      { type: "changed", row: message.id, problem: "This message was already removed or moved to the queue." },
+    ]);
+  }
+  {
+    // The chat cannot be read again either: the refusal is enough.
+    const { one, chat, server, message, path } = await steered();
+    await using _ = one;
+    server.routes.set(`DELETE ${path}`, () => conflict("This message was already processed"));
+    server.routes.set(`GET /v1/threads/${CHAT}/items`, () => [500, { error: { code: "x", message: "broken" } }]);
+    await chat.remove(message.id);
+    assert.deepEqual(shownRow(chat), { id: message.id, kind: "user", text: "use tabs" });
+  }
+});
+
+test("a change that failed leaves the message waiting, to try again", async () => {
+  const { one, chat, server, posted, message, path } = await steered();
+  await using _ = one;
+  server.routes.set(`PATCH ${path}`, () => [400, { error: { code: "invalid", message: "The message is empty" } }]);
+  await chat.edit(message.id, " ");
+  assert.deepEqual(posted, [{ type: "changed", row: message.id, problem: "The message is empty" }]);
+  assert.equal(chat.state.rows[0]?.kind === "user" && chat.state.rows[0].waiting, true);
+});
+
+test("an answer that is late does not make a message wait again that was read", async () => {
+  const { one, chat, server, message, path } = await steered();
+  await using _ = one;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  server.routes.set(`PATCH ${path}`, () => held.then(() => message));
+  const edit = chat.edit(message.id, "use tabs!");
+  await until(() => server.sent("PATCH", path).length === 1);
+  server.emit("item.created", CHAT, item({ type: "queue_consumed", item_id: message.id }));
+  await until(() => shownRow(chat)?.kind === "user" && !(shownRow(chat) as { waiting?: boolean }).waiting);
+  release();
+  await edit;
+  assert.deepEqual(shownRow(chat), { id: message.id, kind: "user", text: "use tabs" });
+});
+
+test("steering is fixed on an engine, and on a server that cannot change it", async () => {
+  const engine = { type: "external", driverId: "claude", instanceId: "claude-work" };
+  for (const [more, capabilities] of [
+    [{ engine }, ["steer-edit.v1"]],
+    [{}, []],
+  ] as const) {
+    const { one, chat, server, message, path } = await steered(more, [...capabilities]);
+    await using _ = one;
+    assert.equal(chat.state.changeable, false);
+    await chat.remove(message.id);
+    assert.equal(server.sent("DELETE", path).length, 0);
+    assert.equal(chat.state.rows.length, 1);
+  }
+});
+
+test("a chat says what answers in it, by name", async () => {
+  await using one = await lab(CHAT);
+  const { chat, server } = one;
+  const engine = { type: "external", driverId: "claude", instanceId: "claude-work" };
+  const says = () => [chat.state.chat?.engine, chat.state.chat?.model, chat.state.chat?.effort];
+  server.capabilities = ["engines.v1"];
+  server.chat(CHAT, [item({ type: "tool_call", call_id: "c1", name: "delegate_harness", arguments: { engine: "codex", description: "Check" } })], turn("running"), { engine, model: "opus-5" });
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  server.routes.set("GET /v1/engines", () =>
+    asked.then(() => [
+      { id: "claude-work", name: "Claude Code", models: [{ id: "opus-5", name: "Opus 5" }] },
+      { id: "codex", name: "Codex" },
+    ]),
+  );
+  server.routes.set("GET /v1/providers", [{ id: "acme", name: "Acme", models: [{ id: "acme/large-4", displayName: "Large 4" }] }]);
+  await chat.open(false);
+  await listening(one);
+  assert.deepEqual(says(), [undefined, undefined, undefined], "the chat is there before the names, and shows no ids meanwhile");
+  answer();
+  await until(() => chat.state.chat?.engine);
+  assert.deepEqual(says(), ["Claude Code", "Opus 5", undefined]);
+  assert.equal(chat.state.rows[0]?.kind === "tool" && chat.state.rows[0].target, "Codex · Check");
+  const thread = { id: CHAT, title: "Chat", provider: "acme", model: "default" };
+  // The engine picks the model itself.
+  server.emit("thread.updated", CHAT, { ...thread, engine });
+  await until(() => chat.state.chat?.title === "Chat" && !chat.state.chat.model);
+  assert.equal(chat.state.chat?.engine, "Claude Code");
+  server.emit("thread.updated", CHAT, { ...thread, model: "acme/large-4", ultracode: true });
+  await until(() => chat.state.chat?.model);
+  assert.deepEqual(says(), [undefined, "Large 4", "Ultracode"]);
+  // Of one that no list has, the id is all there is.
+  server.emit("thread.updated", CHAT, { ...thread, model: "acme/new-5" });
+  await until(() => chat.state.chat?.model === "acme/new-5");
+});
+
+test("work in the background outlives its turn, and is told when it ends", async () => {
+  await using one = await lab(CHAT);
+  const { chat, server, posted } = one;
+  server.chat(CHAT, [], turn("running"));
+  await chat.open(false);
+  await listening(one);
+  const state = (state: string) => item({ type: "task_state", call_id: "c1", child_thread_id: "child", child_turn_id: "child-turn", state });
+  server.emit("item.created", CHAT, item({ type: "tool_call", call_id: "c1", name: "delegate_harness", arguments: { engine: "codex", description: "Check", background: true } }));
+  server.emit("item.created", CHAT, state("background"));
+  server.emit("item.created", CHAT, item({ type: "tool_result", call_id: "c1", name: "delegate_harness", output: "It works on.", is_error: false, metadata: { state: "running", background: true, engineName: "Codex" } }));
+  server.emit("turn.finished", CHAT, turn("completed"));
+  await until(() => posted.some((message) => message.type === "update" && message.change.running === false));
+  const row = () => chat.state.rows[0] as { state: string; background?: boolean };
+  assert.deepEqual([row().state, row().background], ["running", true]);
+  server.emit("item.created", CHAT, state("done"));
+  await until(() => row().state === "done");
+  const last = posted.findLast((message) => message.type === "row");
+  assert.equal(last?.row.kind === "tool" && last.row.state, "done");
+});
+
+test("a change to an earlier answer leaves the one being written", async () => {
+  await using one = await lab(CHAT);
+  const { chat, server } = one;
+  const answer = item({ type: "assistant_message", text: "First." });
+  server.chat(CHAT, [answer], turn("running"));
+  await chat.open(false);
+  await listening(one);
+  server.emit("turn.text_delta", CHAT, { delta: "Second" });
+  server.emit("item.updated", CHAT, { ...answer, data: { ...answer.data, text: "First!" } });
+  await until(() => (chat.state.rows[0] as { text: string }).text === "First!");
+  assert.equal(chat.state.text, "Second");
+});
+
 test("a message sent while the agent works steers it, also when another client was first", async () => {
   await using one = await lab(CHAT);
   const { chat, server } = one;

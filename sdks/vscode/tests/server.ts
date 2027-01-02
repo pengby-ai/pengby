@@ -18,13 +18,14 @@ export class FakeServer {
   private readonly server = createServer((request, response) => void this.handle(request, response));
   private event = 0;
   instance = "instance-1";
+  capabilities: string[] = [];
 
   constructor(readonly workspace: string) {
     this.routes.set("GET /v1/info", () => ({
       name: "Pengby",
       version: "0.1.30",
       schemaVersion: "1",
-      capabilities: [],
+      capabilities: this.capabilities,
       serverInstanceId: this.instance,
       eventCursor: this.event,
       workspace,
@@ -51,8 +52,8 @@ export class FakeServer {
   }
 
   /** The chat `id` with its items, and no turn. */
-  chat(id: string, items: unknown[] = [], turn: unknown = null): void {
-    this.routes.set(`GET /v1/threads/${id}`, { id, title: `Chat ${id}`, model: "a/model", archived: false, updatedAt: "2026-12-31T00:00:00Z" });
+  chat(id: string, items: unknown[] = [], turn: unknown = null, more: Record<string, unknown> = {}): void {
+    this.routes.set(`GET /v1/threads/${id}`, { id, title: `Chat ${id}`, model: "a/model", archived: false, updatedAt: "2026-12-31T00:00:00Z", ...more });
     this.routes.set(`GET /v1/threads/${id}/items`, items);
     this.routes.set(`GET /v1/threads/${id}/active`, turn);
   }
@@ -103,7 +104,7 @@ export class FakeServer {
       response.writeHead(404, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { code: "not_found", message: "not found" } }));
       return;
     }
-    const answer = typeof route === "function" ? (route as (request: Request) => unknown)(seen) : route;
+    const answer = typeof route === "function" ? await (route as (request: Request) => unknown)(seen) : route;
     const [status, body] = Array.isArray(answer) && typeof answer[0] === "number" ? answer : [200, answer];
     response.writeHead(status as number, { "Content-Type": "application/json" }).end(body === undefined ? "" : JSON.stringify(body));
   }
