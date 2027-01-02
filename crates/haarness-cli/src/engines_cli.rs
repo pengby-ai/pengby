@@ -7,8 +7,8 @@ use anyhow::{Context as _, Result, bail};
 use clap::{Args, Subcommand};
 use haarness_core::CustomAgent;
 use haarness_protocol::{
-    CreateEngineRequest, EngineAuthStatus, EngineInfo, EngineInstanceConfig, EngineProtocol,
-    EngineRef, InstallRegistryEngineRequest, UpdateEngineRequest,
+    CreateEngineRequest, EngineAuthStatus, EngineInfo, EngineInstanceConfig, EngineModelOption,
+    EngineProtocol, EngineRef, InstallRegistryEngineRequest, UpdateEngineRequest,
 };
 use haarness_server::engines::EngineHub;
 
@@ -48,6 +48,9 @@ pub enum EnginesCommand {
         #[arg(value_name = "ENGINE")]
         chosen: String,
     },
+    /// Choose the model and effort an engine works with unless a chat, an
+    /// agent or a message names others.
+    Set(SetArgs),
     /// Add an engine: another account of one Pengby knows, or any program that speaks ACP.
     Add(AddArgs),
     /// Take out an engine you added.
@@ -82,6 +85,48 @@ pub enum EnginesCommand {
 }
 
 #[derive(Args)]
+#[group(required = true, multiple = true)]
+pub struct Defaults {
+    /// Its default model, by id or name (gemini-4-neon, "Gemini Neon", neon).
+    #[arg(long, conflicts_with = "clear_model")]
+    model: Option<String>,
+    /// Its default effort, one the model has (low, high).
+    #[arg(
+        long,
+        visible_alias = "reasoning-effort",
+        conflicts_with = "clear_effort"
+    )]
+    effort: Option<String>,
+    /// Leave the model to the engine again.
+    #[arg(long)]
+    clear_model: bool,
+    /// Leave the effort to the engine again.
+    #[arg(long)]
+    clear_effort: bool,
+}
+
+#[derive(Args)]
+pub struct SetArgs {
+    /// The engine's id or name.
+    #[arg(value_name = "ENGINE")]
+    chosen: String,
+    #[command(flatten)]
+    defaults: Defaults,
+}
+
+impl Defaults {
+    fn request(self) -> UpdateEngineRequest {
+        // An empty text takes a setting away.
+        let change = |clear: bool, value: Option<String>| clear.then(String::new).or(value);
+        UpdateEngineRequest {
+            model: change(self.clear_model, self.model),
+            effort: change(self.clear_effort, self.effort),
+            ..UpdateEngineRequest::default()
+        }
+    }
+}
+
+#[derive(Args)]
 pub struct AddArgs {
     /// A new id: lowercase letters, digits and dashes (claude-work).
     id: String,
@@ -106,6 +151,9 @@ pub struct AddArgs {
     /// The model it uses unless a chat chooses another.
     #[arg(long)]
     model: Option<String>,
+    /// The effort it uses unless a chat chooses another.
+    #[arg(long, visible_alias = "reasoning-effort")]
+    effort: Option<String>,
     /// Turn it on right away.
     #[arg(long)]
     enable: bool,
@@ -135,6 +183,7 @@ impl AddArgs {
                 config_dir: self.config_dir,
                 name: self.name,
                 model: self.model,
+                effort: self.effort,
                 ..EngineInstanceConfig::default()
             },
         })
@@ -233,6 +282,19 @@ pub async fn run(paths: &Paths, command: EnginesCommand) -> Result<()> {
             let engine = hub.update(&hub.resolve(&chosen)?, change).await?;
             println!("{} is off.", engine.name);
         }
+        EnginesCommand::Set(SetArgs { chosen, defaults }) => {
+            let id = hub.resolve(&chosen)?;
+            let before = hub.list().into_iter().find(|engine| engine.id == id);
+            let kept_effort = defaults.effort.is_none() && !defaults.clear_effort;
+            let engine = hub.update(&id, defaults.request()).await?;
+            println!("{}", defaults_of(&engine));
+            if kept_effort
+                && engine.effort.is_none()
+                && let Some(effort) = before.and_then(|engine| engine.effort)
+            {
+                println!("This model has no {effort} effort, so that default is gone.");
+            }
+        }
         EnginesCommand::Add(args) => {
             let engine = hub.create(args.request()?).await?;
             println!("Added {}.", engine.name);
@@ -327,8 +389,28 @@ fn line(engine: &EngineInfo) -> String {
     if engine.enabled && engine.auto_delegate {
         facts.push("takes work unasked".into());
     }
+    facts.extend(engine.model.as_ref().map(|model| format!("model {model}")));
+    facts.extend(
+        engine
+            .effort
+            .as_ref()
+            .map(|effort| format!("{effort} effort")),
+    );
     facts.retain(|fact| !fact.is_empty());
     format!("{:<16} {state:<10} {}", engine.id, facts.join(", "))
+}
+
+/// What an engine works with when nobody says, in one sentence.
+fn defaults_of(engine: &EngineInfo) -> String {
+    let name = &engine.name;
+    match (&engine.model, &engine.effort) {
+        (Some(model), Some(effort)) => {
+            format!("{name} uses {model} at {effort} effort by default.")
+        }
+        (Some(model), None) => format!("{name} uses {model} by default."),
+        (None, Some(effort)) => format!("{name} uses {effort} effort by default."),
+        (None, None) => format!("{name} chooses its model and effort itself."),
+    }
 }
 
 fn details(engine: &EngineInfo) -> String {
@@ -338,12 +420,24 @@ fn details(engine: &EngineInfo) -> String {
     }
     lines.push(format!("  protection: {}", engine.sandbox_description));
     if !engine.models.is_empty() {
-        let models: Vec<&str> = engine
-            .models
-            .iter()
-            .map(|model| model.id.as_str())
-            .collect();
-        lines.push(format!("  models: {}", models.join(", ")));
+        lines.push("  models:".into());
+        let wide = |text: fn(&EngineModelOption) -> &str| {
+            let widths = engine
+                .models
+                .iter()
+                .map(|model| text(model).chars().count());
+            widths.max().unwrap_or_default()
+        };
+        let (ids, names) = (wide(|model| &model.id), wide(|model| &model.name));
+        for model in &engine.models {
+            let row = format!(
+                "    {:<ids$}  {:<names$}  {}",
+                model.id,
+                model.name,
+                model.reasoning_efforts.join(", ")
+            );
+            lines.push(row.trim_end().to_owned());
+        }
     }
     for quota in &engine.quotas {
         lines.push(format!(
@@ -504,4 +598,105 @@ pub async fn chosen(client: &haarness_tui::api::ApiClient, name: &str) -> Result
         instance_id: engine.id.clone(),
         driver_id: engine.driver_id.clone(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EngineInfo, EnginesCommand, defaults_of, details, line};
+    use clap::Parser;
+    use haarness_protocol::UpdateEngineRequest;
+
+    #[derive(Parser)]
+    struct Cli {
+        #[command(subcommand)]
+        command: EnginesCommand,
+    }
+
+    fn change(words: &[&str]) -> Result<UpdateEngineRequest, clap::error::ErrorKind> {
+        let command = Cli::try_parse_from(["engines", "set", "birch"].iter().chain(words))
+            .map_err(|error| error.kind())?
+            .command;
+        let EnginesCommand::Set(args) = command else {
+            panic!("`engines set` is another command");
+        };
+        assert_eq!(args.chosen, "birch");
+        Ok(args.defaults.request())
+    }
+
+    #[test]
+    fn set_changes_what_it_names_and_clears_what_it_is_told_to() {
+        for effort in ["--effort", "--reasoning-effort"] {
+            assert_eq!(
+                change(&["--model", "neon", effort, "xhigh"]).unwrap(),
+                UpdateEngineRequest {
+                    model: Some("neon".into()),
+                    effort: Some("xhigh".into()),
+                    ..UpdateEngineRequest::default()
+                }
+            );
+        }
+        assert_eq!(
+            change(&["--model", "carbon"]).unwrap(),
+            UpdateEngineRequest {
+                model: Some("carbon".into()),
+                ..UpdateEngineRequest::default()
+            }
+        );
+        // An empty text takes a setting away.
+        assert_eq!(
+            change(&["--clear-model", "--clear-effort"]).unwrap(),
+            UpdateEngineRequest {
+                model: Some(String::new()),
+                effort: Some(String::new()),
+                ..UpdateEngineRequest::default()
+            }
+        );
+        assert!(change(&["--clear-effort", "--model", "carbon"]).is_ok());
+        for wrong in [
+            &[][..],
+            &["--model", "neon", "--clear-model"],
+            &["--effort", "high", "--clear-effort"],
+        ] {
+            assert!(change(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn an_engines_line_names_its_defaults_only_where_they_are_set() {
+        let mut engine: EngineInfo = serde_json::from_value(serde_json::json!({
+            "id": "birch", "driverId": "birch", "name": "Birch Agent", "description": "",
+            "protocol": "acp", "builtin": true, "available": true, "enabled": true,
+            "autoDelegate": false, "directEnabled": true, "delegateEnabled": true, "hostMcp": true,
+            "aliases": ["birch"], "version": "1.4.2", "sandboxDescription": "",
+            "continuationGroup": "birch", "authStatus": "authenticated",
+            "models": [
+                {"id": "birch-large", "name": "Birch Large", "reasoningEfforts": ["low", "high"]},
+                {"id": "birch-s", "name": "Birch S"},
+            ],
+        }))
+        .unwrap();
+        let unset = line(&engine);
+        assert!(!unset.contains("model"), "{unset}");
+        assert!(!unset.contains("effort"), "{unset}");
+        assert_eq!(
+            defaults_of(&engine),
+            "Birch Agent chooses its model and effort itself."
+        );
+        assert!(
+            details(&engine).contains(
+                "\n  models:\n    birch-large  Birch Large  low, high\n    birch-s      Birch S"
+            ),
+            "{}",
+            details(&engine)
+        );
+
+        engine.model = Some("birch-large".into());
+        engine.effort = Some("high".into());
+        let set = line(&engine);
+        assert!(set.ends_with("model birch-large, high effort"), "{set}");
+        assert_eq!(
+            defaults_of(&engine),
+            "Birch Agent uses birch-large at high effort by default."
+        );
+    }
 }

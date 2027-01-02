@@ -2683,6 +2683,15 @@ pub(crate) fn validate_agent_engine(
     Ok(())
 }
 
+/// Checks the word an agent's file is to name its effort with. Which levels
+/// there are is the model's to say, when the agent runs.
+pub(crate) fn validate_agent_effort(effort: Option<&str>) -> Result<()> {
+    if effort.is_some_and(|effort| effort.chars().any(char::is_control) || effort.len() > 64) {
+        bail!("agent effort must be a level of its model, such as high");
+    }
+    Ok(())
+}
+
 /// `before`: the engine the agent's file names already.
 fn validate_agent_fields(name: &str, input: &Value, before: Option<&str>) -> Result<()> {
     if let Some(mode) = optional_string(input, "mode")
@@ -2696,6 +2705,7 @@ fn validate_agent_fields(name: &str, input: &Value, before: Option<&str>) -> Res
         before
     };
     validate_agent_engine(name, engine, optional_string(input, "model"))?;
+    validate_agent_effort(optional_string(input, "effort"))?;
     if let Some(tools) = input.get("tools")
         && !tools.is_object()
     {
@@ -2715,14 +2725,24 @@ fn agent_frontmatter(
     if !description.is_empty() {
         front.insert("description".into(), description.into());
     }
-    // A model of the engine it leaves would mean nothing to the next.
+    // A model of the engine it leaves, and its effort, would mean nothing to
+    // the next.
     if input.get("engine").is_some()
-        && input.get("model").is_none()
         && front.get("engine").map(String::as_str) != optional_string(input, "engine")
     {
-        front.remove("model");
+        if input.get("model").is_none() {
+            front.remove("model");
+        }
+        if input.get("effort").is_none() {
+            front.remove("effort");
+            front.remove("variant");
+        }
     }
-    for field in ["mode", "model", "engine"] {
+    // Two words for one setting: the one written here counts.
+    if input.get("effort").is_some() {
+        front.remove("variant");
+    }
+    for field in ["mode", "model", "effort", "engine"] {
         if input.get(field).is_some() {
             set_optional_frontmatter(&mut front, field, optional_string(input, field));
         }
@@ -2772,7 +2792,8 @@ fn agent_detail(name: &str, target: &Path, scope: Option<Scope>, managed: bool) 
     Ok(json!({
         "name":front.get("name").map(String::as_str).unwrap_or(name),
         "description":front.get("description"),"mode":front.get("mode"),
-        "model":front.get("model"),"engine":front.get("engine"),"tools":json_front(&front,"tools"),
+        "model":front.get("model"),"effort":front.get("effort").or_else(|| front.get("variant")),
+        "engine":front.get("engine"),"tools":json_front(&front,"tools"),
         "permissions":json_front(&front,"permissions"),"prompt":body.trim(),
         "scope":scope.map(Scope::name),"file":target,"managed":managed,"readOnly":!managed,
         "customized":front.get("haarness-customized").is_some_and(|value| value == "true")
@@ -3917,6 +3938,27 @@ mod tests {
         );
         edit(json!({"engine":null})).unwrap();
         assert_eq!(engine_and_model(), (Value::Null, Value::Null));
+        // The effort is one setting under two words, and leaves with the
+        // engine whose level it is.
+        let effort = || {
+            let agent = service.agent(&json!({"action":"get","name":"deep"}));
+            agent.unwrap()["effort"].clone()
+        };
+        let file = workspace.join(".pengby/agents/deep.md");
+        edit(json!({"engine":"codex","effort":"high"})).unwrap();
+        assert_eq!(effort(), "high");
+        let text = fs::read_to_string(&file).unwrap();
+        fs::write(&file, text.replace("effort: high", "variant: low")).unwrap();
+        assert_eq!(effort(), "low");
+        edit(json!({"effort":"xhigh"})).unwrap();
+        assert_eq!(effort(), "xhigh");
+        assert!(!fs::read_to_string(&file).unwrap().contains("variant"));
+        edit(json!({"prompt":"Look."})).unwrap();
+        assert_eq!(effort(), "xhigh");
+        edit(json!({"engine":"claude-code"})).unwrap();
+        assert_eq!(effort(), Value::Null);
+        assert!(edit(json!({"effort":"hi\ngh"})).is_err());
+        edit(json!({"engine":null})).unwrap();
 
         // One another tool's folder brings keeps its engine when made one's own.
         fs::write(

@@ -1780,10 +1780,7 @@ fn apply_json_layer(layers: &mut JsonLayers, path: &Path, trusted: bool, base: b
                     .filter(|value| *value > 0),
                 temperature: number("temperature"),
                 top_p: number("top_p"),
-                variant: entry
-                    .get("variant")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
+                variant: agent_effort(|key| entry.get(key).and_then(Value::as_str)),
                 project: layers.project,
                 plugin: None,
                 ceiling: Vec::new(),
@@ -2702,7 +2699,7 @@ fn discover_agents_with(
                 .filter(|value| *value > 0),
             temperature: number("temperature"),
             top_p: number("top_p"),
-            variant: front.get("variant").cloned(),
+            variant: agent_effort(|key| front.get(key).map(String::as_str)),
             project,
             plugin: plugin.map(str::to_owned),
             ceiling: markdown_agent_ceiling(&front, &path, notices),
@@ -2726,6 +2723,17 @@ fn agent_engine(raw: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The reasoning effort an agent's definition names: `effort`, or `variant`,
+/// which says the same.
+fn agent_effort<'a>(named: impl Fn(&str) -> Option<&'a str>) -> Option<String> {
+    ["effort", "variant"]
+        .into_iter()
+        .filter_map(named)
+        .map(str::trim)
+        .find(|effort| !effort.is_empty())
+        .map(str::to_owned)
+}
+
 /// Whether an agent's `permissionMode` keeps it to planning.
 fn plans_only(mode: Option<&str>) -> bool {
     mode.is_some_and(|mode| mode.trim().eq_ignore_ascii_case("plan"))
@@ -2744,7 +2752,6 @@ const PENGBY_ONLY: &[&str] = &[
     "maxTurns",
     "temperature",
     "top_p",
-    "variant",
 ];
 
 /// Says what of the definition of `agent`, read from `place`, does not hold
@@ -5860,7 +5867,7 @@ mod tests {
         fs::create_dir_all(workspace.join(".haarness/agents")).unwrap();
         fs::write(
             config.join("agents/quiet.md"),
-            "---\ndescription: Quiet helper\nmode: subagent\nhidden: true\ncolor: Purple\ntemperature: 0.2\ntop_p: 0.9\nmaxSteps: 12\nvariant: fast\n---\nHelp quietly.",
+            "---\ndescription: Quiet helper\nmode: subagent\nhidden: true\ncolor: Purple\ntemperature: 0.2\ntop_p: 0.9\nmaxSteps: 12\nvariant: slow\neffort: fast\n---\nHelp quietly.",
         )
         .unwrap();
         fs::write(
@@ -5944,7 +5951,7 @@ mod tests {
         for (path, text) in [
             (
                 config.join("agents/deep.md"),
-                "---\ndescription: Deep\nengine: Codex\nmodel: gpt-5.5\n---\nLook closely.",
+                "---\ndescription: Deep\nengine: Codex\nmodel: gpt-5.5\neffort: high\n---\nLook closely.",
             ),
             (
                 workspace.join(".pengby/agents/limited.md"),
@@ -5974,7 +5981,7 @@ mod tests {
             ),
             (
                 workspace.join("pengby.json"),
-                r#"{"agent":{"from-json":{"description":"J","prompt":"Go","engine":"agy",
+                r#"{"agent":{"from-json":{"description":"J","prompt":"Go","engine":"agy","effort":"low",
                     "permission":{"edit":"deny","bash":"deny"}}}}"#,
             ),
         ] {
@@ -5998,6 +6005,9 @@ mod tests {
             assert_eq!(agent(id).project, project, "{id}");
         }
         assert_eq!(agent("deep").model.as_deref(), Some("gpt-5.5"));
+        // Its engine goes by the effort too, so nothing is said of it.
+        assert_eq!(agent("deep").variant.as_deref(), Some("high"));
+        assert_eq!(agent("from-json").variant.as_deref(), Some("low"));
         assert!(agent("ours").wants_native());
         assert!(agent("planner").read_only() && agent("from-json").read_only());
 

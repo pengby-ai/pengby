@@ -170,6 +170,8 @@ pengby engines list                   # Claude Code, Codex and other coding agen
 pengby engines enable gemini          # turn one on; Claude Code, Codex and Antigravity are on once signed in
 pengby --engine claude                # a new chat on Claude Code
 pengby run --engine codex "Why does the parser reject tabs?"
+pengby run --engine antigravity --model neon --effort xhigh "List the workspace members"
+pengby engines set antigravity --model carbon --effort high  # what it uses by default; --clear-model, --clear-effort
 pengby run --agent reviewer "Review the last commit"  # on the agent's own engine, when it names one
 pengby doctor                         # install check, where files live, configuration warnings
 pengby providers

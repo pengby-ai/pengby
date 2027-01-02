@@ -819,9 +819,10 @@ struct RunArgs {
     /// Provider for a model id given without one.
     #[arg(long)]
     provider: Option<String>,
-    /// Model as provider/model, or a model id. Without it, a new chat uses
-    /// your default model (the configured one, else a connected provider's)
-    /// and a continued chat keeps its own.
+    /// Model as provider/model, or a model id. In a chat on another engine,
+    /// one of that engine's own. Without it, a new chat uses your default
+    /// model (the configured one, else a connected provider's) and a
+    /// continued chat keeps its own.
     #[arg(short = 'm', long)]
     model: Option<String>,
     /// Agent profile. Without it, a new chat uses your default agent and a
@@ -836,9 +837,15 @@ struct RunArgs {
     /// pursue it across turns until the goal reaches a terminal state.
     #[arg(long, conflicts_with_all = ["ultracode", "workflow"])]
     goal: bool,
-    /// Reasoning/model variant for a normal turn or workflow-wide child-agent
-    /// default. `--ultracode` is shorthand for the ultracode variant.
-    #[arg(long, conflicts_with = "ultracode")]
+    /// Reasoning effort for the answer, such as low or high: one the model
+    /// has. With --workflow, its agents' default. `--ultracode` is shorthand
+    /// for the ultracode effort.
+    #[arg(
+        long = "effort",
+        value_name = "EFFORT",
+        visible_aliases = ["reasoning-effort", "variant"],
+        conflicts_with = "ultracode"
+    )]
     variant: Option<String>,
     /// Execute one discovered workflow directly instead of starting a model
     /// turn. The prompt becomes its `input` argument.
@@ -1191,6 +1198,7 @@ enum McpSecretCommand {
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)] // one is made per run, and clap fills in its flags
 enum AgentManageCommand {
     /// List built-in and custom agents.
     #[command(alias = "ls")]
@@ -1227,6 +1235,10 @@ enum AgentManageCommand {
         /// of that engine's own.
         #[arg(long)]
         model: Option<String>,
+        /// Reasoning effort it works with, one its model has (default: the
+        /// chat's).
+        #[arg(long, visible_alias = "reasoning-effort")]
+        effort: Option<String>,
         /// The engine it runs on, such as codex (see `pengby engines list`).
         /// Without it, Pengby's own.
         // Not `engine`: that is the `--engine` every command has.
@@ -3199,6 +3211,7 @@ fn agents_command(
                 profile.mode = agent.mode;
             }
             profile.model = agent.model;
+            profile.effort = agent.variant;
         } else {
             profiles.push(haarness_protocol::AgentProfile {
                 id: agent.id.clone(),
@@ -3239,6 +3252,9 @@ fn agents_command(
         }
         if let Some(model) = profile.model {
             details.push(format!("model={model}"));
+        }
+        if let Some(effort) = profile.effort {
+            details.push(format!("effort={effort}"));
         }
         let suffix = if details.is_empty() {
             String::new()
@@ -3290,6 +3306,7 @@ fn agent_manage_command(
                     "description": agent.description,
                     "mode": agent.mode,
                     "model": agent.model,
+                    "effort": agent.variant,
                     "engine": agent.engine,
                     "tools": agent.tools,
                     "permissions": agent.permissions,
@@ -3305,6 +3322,7 @@ fn agent_manage_command(
             file,
             mode,
             model,
+            effort,
             runs_on,
             tools,
             permissions,
@@ -3318,6 +3336,7 @@ fn agent_manage_command(
                 anyhow::bail!("agent mode must be primary, subagent, or all");
             }
             management::validate_agent_engine(&name, runs_on.as_deref(), model.as_deref())?;
+            management::validate_agent_effort(effort.as_deref())?;
             let tools = parse_agent_tools(&tools)?;
             let permissions = parse_agent_permissions(&permissions)?;
             let tools_json = if tools.is_empty() {
@@ -3337,6 +3356,7 @@ fn agent_manage_command(
                 ("description", Some(description.as_str())),
                 ("mode", mode.as_deref()),
                 ("model", model.as_deref()),
+                ("effort", effort.as_deref()),
                 ("engine", runs_on.as_deref()),
                 ("tools", tools_json.as_deref()),
                 ("permissions", permissions_json.as_deref()),
@@ -6514,6 +6534,9 @@ async fn serve_command(
     // Installs that follow new versions, and Git plugin marketplaces that
     // follow their repository, kept current in the background.
     auto_update::spawn(hot_reload.management.clone(), handle.shutdown_signal());
+    if let Some(engines) = &hot_reload.engines {
+        engines.learn_all();
+    }
     tokio::spawn(hot_reload.run(handle.shutdown_signal()));
     write_runtime(
         paths,
@@ -7201,7 +7224,18 @@ async fn run_command(
                 );
             }
         }
+        let continued = run_thread_client(&client, requested_thread, continue_last, args.fork).await?;
+        let goes_on_there = continued
+            .as_ref()
+            .and_then(|thread| thread.engine.as_deref())
+            .is_some_and(|engine| !engine.is_native());
+        if goes_on_there && args.provider.is_some() {
+            anyhow::bail!(
+                "This chat runs on another engine, which brings its own models: name one with --model, without --provider"
+            );
+        }
         let on_engine = agent_engine.is_some()
+            || goes_on_there
             || engine.as_ref().is_some_and(|engine| !engine.is_native());
         // Checked before a chat exists, so a typo leaves no empty chat behind.
         // An engine knows its models itself.
@@ -7233,9 +7267,7 @@ async fn run_command(
             },
         );
         let (thread, created) =
-            match select_run_thread_client(&client, requested_thread, continue_last, args.fork)
-                .await?
-            {
+            match forked_run_thread_client(&client, continued, args.fork).await? {
                 Some(thread) => (thread, args.fork),
                 None => {
                     let (provider, model) = match requested_model.clone() {
@@ -7283,7 +7315,12 @@ async fn run_command(
                 discard_refused_chat(&client, &thread, created, set).await?;
             }
         }
-        let (provider, model) = requested_model.unzip();
+        let (provider, mut model) = requested_model.unzip();
+        if on_engine {
+            // As it was typed: the chat's engine knows what it means, an
+            // effort after the model's name ("neon xhigh") included.
+            model.clone_from(&args.model);
+        }
         let goal = args.goal;
         let waits_for_background = args.wait_background || args.background_timeout_ms.is_some();
         // The run's own turn: what it waits for and stops started there or
@@ -8077,9 +8114,9 @@ fn run_title(requested: Option<&str>, prompt: &str) -> String {
     haarness_core::shorten_title(&one_line_metadata(prompt), 50)
 }
 
-/// The chat a run continues (`--thread`, `--continue`), forked first with
-/// `--fork`; `None` when the run starts a new one.
-async fn select_run_thread_client(
+/// The chat a run continues (`--thread`, `--continue`), as it is before
+/// `--fork` copies it; `None` when the run starts a new one.
+async fn run_thread_client(
     client: &haarness_tui::api::ApiClient,
     requested_thread: Option<Uuid>,
     continue_last: bool,
@@ -8088,7 +8125,7 @@ async fn select_run_thread_client(
     if fork && requested_thread.is_none() && !continue_last {
         anyhow::bail!("--fork requires --session/--thread or --continue");
     }
-    let base = if let Some(id) = requested_thread {
+    Ok(if let Some(id) = requested_thread {
         Some(client.thread(ThreadId(id)).await?)
     } else if continue_last {
         client
@@ -8098,10 +8135,18 @@ async fn select_run_thread_client(
             .find(|thread| thread.parent_id.is_none() && !thread.archived)
     } else {
         None
-    };
-    match base {
+    })
+}
+
+/// `continued`, or the copy `--fork` makes of it.
+async fn forked_run_thread_client(
+    client: &haarness_tui::api::ApiClient,
+    continued: Option<Thread>,
+    fork: bool,
+) -> Result<Option<Thread>> {
+    match continued {
         Some(thread) if fork => client.fork_thread(thread.id).await.map(Some),
-        base => Ok(base),
+        continued => Ok(continued),
     }
 }
 
@@ -17298,6 +17343,34 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_runs_effort_has_one_meaning_under_each_of_its_names() {
+        for flag in ["--effort", "--reasoning-effort", "--variant"] {
+            let run = super::Cli::try_parse_from([
+                "haarness",
+                "run",
+                "--engine",
+                "antigravity",
+                "--model",
+                "neon",
+                flag,
+                "xhigh",
+                "hello",
+            ])
+            .unwrap();
+            let Some(super::Command::Run(args)) = run.command else {
+                panic!("{flag} opens another command");
+            };
+            assert_eq!(args.variant.as_deref(), Some("xhigh"), "{flag}");
+            assert_eq!(args.model.as_deref(), Some("neon"));
+            assert!(
+                super::Cli::try_parse_from(["haarness", "run", "--ultracode", flag, "low", "x"])
+                    .is_err(),
+                "{flag}"
+            );
+        }
+    }
+
     /// `--auto` belongs to the commands that open a chat, and says something
     /// different from `--yolo`, so the two are not combined.
     #[test]
@@ -17521,15 +17594,16 @@ mod tests {
         AgentRuntime, AuthCommand, BTreeMap, Cli, Command, Credential, FileConfig,
         LiveWorkspaceServer, McpCommand, McpConfigureRequest, McpOAuthCallback, Paths,
         ProviderSection, RunFormat, RuntimeDiscovery, SessionCommand, StartLog, TurnOutput,
-        configured_mcp, current_executable_fingerprint, finish_goal_run, goal_idle_timeout_from,
-        hook_line, load_output_style, loaded_mcp_entry, local_server_compatibility_error,
-        mcp_config_for_display, mcp_oauth_callback, migrate_legacy_workspace_database,
-        normalize_natural_language_args, normalized_provider_url, output_for_turn,
-        parse_mcp_key_values, prepare_start_log, provider_url_problem, read_mcp_entry,
-        receive_oauth_callback, replace_incompatible_workspace_server, resolved_credentials,
-        select_run_thread_client, server_compatibility_error, set_goal_for_run_client,
-        start_failure, valid_provider_url, wait_for_goal_client, write_entry_fields,
-        write_mcp_entry, write_provider_entry, write_runtime,
+        configured_mcp, current_executable_fingerprint, finish_goal_run, forked_run_thread_client,
+        goal_idle_timeout_from, hook_line, load_output_style, loaded_mcp_entry,
+        local_server_compatibility_error, mcp_config_for_display, mcp_oauth_callback,
+        migrate_legacy_workspace_database, normalize_natural_language_args,
+        normalized_provider_url, output_for_turn, parse_mcp_key_values, prepare_start_log,
+        provider_url_problem, read_mcp_entry, receive_oauth_callback,
+        replace_incompatible_workspace_server, resolved_credentials, run_thread_client,
+        server_compatibility_error, set_goal_for_run_client, start_failure, valid_provider_url,
+        wait_for_goal_client, write_entry_fields, write_mcp_entry, write_provider_entry,
+        write_runtime,
     };
     use super::{
         Approver, NO_MODEL_CONNECTED, Refusals, RunWatch, TurnStatus, allow_rule_example,
@@ -21172,17 +21246,17 @@ request_timeout = 0
         let (runtime, thread_id, root) = goal_test_runtime().await;
         let (client, server) = run_client(&runtime, &root).await;
 
-        let explicit = select_run_thread_client(&client, Some(thread_id.0), false, false)
-            .await
-            .unwrap();
+        let select = async |thread, last, fork| {
+            let continued = run_thread_client(&client, thread, last, fork).await?;
+            forked_run_thread_client(&client, continued, fork).await
+        };
+        let explicit = select(Some(thread_id.0), false, false).await.unwrap();
         assert_eq!(explicit.map(|thread| thread.id), Some(thread_id));
 
-        let continued = select_run_thread_client(&client, None, true, false)
-            .await
-            .unwrap();
+        let continued = select(None, true, false).await.unwrap();
         assert_eq!(continued.map(|thread| thread.id), Some(thread_id));
 
-        let forked = select_run_thread_client(&client, Some(thread_id.0), false, true)
+        let forked = select(Some(thread_id.0), false, true)
             .await
             .unwrap()
             .unwrap();
@@ -21190,14 +21264,10 @@ request_timeout = 0
         assert_eq!(forked.parent_id, Some(thread_id));
 
         // A run with neither starts a chat of its own.
-        let fresh = select_run_thread_client(&client, None, false, false)
-            .await
-            .unwrap();
+        let fresh = select(None, false, false).await.unwrap();
         assert!(fresh.is_none());
 
-        let error = select_run_thread_client(&client, None, false, true)
-            .await
-            .unwrap_err();
+        let error = select(None, false, true).await.unwrap_err();
         assert!(error.to_string().contains("--fork requires"));
         server.shutdown().await.unwrap();
         drop(runtime);
