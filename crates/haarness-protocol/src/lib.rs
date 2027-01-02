@@ -1326,6 +1326,9 @@ pub struct AgentProfile {
     /// Pinned `provider/model` override for this agent.
     #[serde(default)]
     pub model: Option<String>,
+    /// The reasoning effort it uses unless a message names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     /// What the agent runs on, when its definition says: the id of an entry
     /// of `/v1/engines`, or `native` for Pengby itself. A name the server
     /// has no engine for is sent as it was written. Without it the agent is

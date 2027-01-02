@@ -12,6 +12,7 @@ use haarness_core::{
     CoreError, CoreResult, DELEGATE_TOOL, ExternalEngine, ExternalEnginePort, ThreadRepository,
     Tool, ToolContext, ToolDefinition, ToolOutput, Wish, wish_for_engine, words_of_the_person,
 };
+use haarness_harnesses::choice;
 use haarness_protocol::ThreadId;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -83,7 +84,9 @@ impl Tool for DelegateTool {
              `prompt`.\n\n\
              Call it when the person wants one of these agents for something, by name (\"let \
              codex check this\") or with @. Do the work yourself otherwise. For several agents \
-             at once, make the calls together; give each its own files to change.\n\nAgents:",
+             at once, make the calls together; give each its own files to change.\n\n\
+             When the person also names a model or an effort (\"claude with opus xhigh\"), pass \
+             them as `model` and `effort`, in their words or as listed here.\n\nAgents:",
         );
         for engine in &engines {
             let others: Vec<String> = engine
@@ -97,6 +100,10 @@ impl Tool for DelegateTool {
                 let _ = write!(description, " (also {})", others.join(", "));
             }
             let _ = write!(description, ". {}", engine.description);
+            if !engine.models.is_empty() {
+                let models = choice::summary(&engine.models);
+                let _ = write!(description, " Models [efforts]: {models}.");
+            }
             if engine.auto_delegate {
                 description
                     .push_str(" The person also lets you call on it when you judge it useful.");
@@ -214,6 +221,10 @@ fn schema(engines: Option<Vec<String>>) -> Value {
             "model": {
                 "type": "string",
                 "description": "One of the agent's own models, only when the person named it.",
+            },
+            "effort": {
+                "type": "string",
+                "description": "Optional reasoning/thinking effort level for that engine/model (e.g. low, medium, high, xhigh), only when the person named it.",
             },
             "session_id": {
                 "type": "string",

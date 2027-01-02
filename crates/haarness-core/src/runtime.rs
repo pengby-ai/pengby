@@ -9478,6 +9478,7 @@ impl AgentRuntime {
                     profile.mode.clone_from(&custom.mode);
                 }
                 profile.model.clone_from(&custom.model);
+                profile.effort.clone_from(&custom.variant);
                 profile.hidden |= custom.hidden;
                 continue;
             }
@@ -9491,6 +9492,7 @@ impl AgentRuntime {
                 // validate_custom_agent_mode); Claude Code agents never set one.
                 mode: Some(custom.mode.clone().unwrap_or_else(|| "all".into())),
                 model: custom.model.clone(),
+                effort: custom.variant.clone(),
                 engine: self.engine_label(custom),
             });
         }
@@ -9625,11 +9627,25 @@ impl AgentRuntime {
             settings.recorded = true;
             changed = true;
         }
-        if !changed {
-            return;
+        if changed {
+            self.save_chat_turn_settings(thread_id, &settings).await;
         }
+    }
+
+    /// Records the effort work handed to an engine runs at, for what goes on
+    /// with it later.
+    async fn note_chat_effort(&self, thread_id: ThreadId, effort: Option<String>) {
+        let mut settings = self.chat_turn_settings(thread_id).await;
+        if settings.reasoning_effort != effort {
+            settings.reasoning_effort = effort;
+            settings.recorded = true;
+            self.save_chat_turn_settings(thread_id, &settings).await;
+        }
+    }
+
+    async fn save_chat_turn_settings(&self, thread_id: ThreadId, settings: &ChatTurnSettings) {
         let key = format!("chat.{thread_id}.turn");
-        let value = serde_json::to_value(&settings).ok();
+        let value = serde_json::to_value(settings).ok();
         if let Err(error) = self
             .repository
             .save_runtime_setting(&self.workspace.display().to_string(), &key, value)
@@ -9796,9 +9812,14 @@ impl AgentRuntime {
                 .admitted_attachments(thread_id, std::mem::take(&mut request.attachments))
                 .await?;
         }
-        self.apply_chat_turn_settings(thread_id, &mut request).await;
         let target = self.repository.get_thread(thread_id).await?;
         self.settle_turn(&target, &mut request)?;
+        // A queued message that asks for what there is not fails as a turn, so
+        // the queue moves on.
+        if queue_revision.is_none() {
+            self.settle_turn_choice(&target, &mut request)?;
+        }
+        self.apply_chat_turn_settings(thread_id, &mut request).await;
         inherited_ceilings.extend(self.team_ceilings(thread_id).await?);
         // An engine's models are its own: no definition chooses one for it,
         // and Pengby's ways of working do not apply.
@@ -17031,6 +17052,9 @@ impl RunnerTask {
                     self.cancel.clone(),
                 )
                 .await?;
+            if name == crate::DELEGATE_TOOL {
+                delegation = Some(self.delegation(&mut arguments).await?);
+            }
         }
         if is_resource_tool(name) {
             let engine = self.permission_engine(agent);
@@ -17325,8 +17349,6 @@ impl RunnerTask {
             self.team_call(name, &arguments).await
         } else if let Some(to) = delegation {
             self.run_delegation(call_id, &arguments, to).await
-        } else if name == crate::DELEGATE_TOOL {
-            self.delegate_to_engine(call_id, &arguments).await
         } else if name == "todoread" {
             let thread = self.repository.get_thread(self.thread.id).await?;
             let items = self.repository.list_items(self.thread.id, None).await?;
@@ -18487,7 +18509,7 @@ impl RunnerTask {
             None
         };
         let resumed_child = match delegation {
-            Some(to) => self.delegated_child(to, arguments).await?,
+            Some(to) => self.delegated_child(&to.seat.engine, arguments).await?,
             None => resumed_child,
         };
         let named_agent = arguments
@@ -18559,7 +18581,7 @@ impl RunnerTask {
             _ => None,
         };
         let recorded = match delegation {
-            Some(to) => Some(to.model(explicit_model, resumed_child.as_ref())),
+            Some(to) => Some(to.model()),
             None => recorded,
         };
         let ((provider, model), notice) = match recorded {
@@ -18749,6 +18771,9 @@ impl RunnerTask {
         .await?;
         if let Some(to) = delegation {
             to.report.lock().child = Some(child.id);
+            self.runtime_handle()
+                .note_chat_effort(child.id, to.effort())
+                .await;
         }
         let mut tools = self.request.tools.clone();
         if let Some(custom) = &definition.custom {
@@ -18764,9 +18789,8 @@ impl RunnerTask {
             agent: Some(agent.clone()),
             provider: Some(provider),
             model: Some(model),
-            reasoning_effort: if delegation.is_some() {
-                // The levels are another vendor's: it runs at its own.
-                None
+            reasoning_effort: if let Some(to) = delegation {
+                to.effort()
             } else if self.turn.ultracode {
                 Some("ultracode".into())
             } else {
@@ -21593,7 +21617,7 @@ fn configured_reasoning_effort(configured: Option<&str>) -> Option<&str> {
     })
 }
 
-/// The effort an agent's definition names (`variant`), if it does.
+/// The effort an agent's definition names, if it does.
 fn agent_effort(agent: Option<&crate::CustomAgent>) -> Option<&str> {
     agent?
         .variant

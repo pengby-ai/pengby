@@ -32,6 +32,7 @@ use super::{
     SessionOptions, TurnEvents, TurnInput, UsageSum, override_reason, permission_option, stop_turn,
 };
 use crate::{
+    choice::{Miss, Offer, effort_named, is_default, no_model},
     diff,
     error::{HarnessError, HarnessResult},
     instance::EngineInstance,
@@ -47,6 +48,8 @@ use crate::{
 /// servers of the person's own settings load in this time.
 const START_LIMIT: Duration = Duration::from_secs(60);
 const CONTROL_LIMIT: Duration = Duration::from_secs(10);
+/// For a question the session can do without.
+const ASIDE_LIMIT: Duration = Duration::from_secs(2);
 
 const STREAM_ARGS: &[&str] = &[
     "-p",
@@ -93,13 +96,13 @@ impl HarnessDriver for ClaudeStreamDriver {
         if let Some(resume) = &options.resume {
             with("--resume", &resume.session_id);
         }
-        let model = options
-            .model
-            .clone()
-            .or_else(|| instance.config.model.clone());
+        let given = Given {
+            model: options.model.clone(),
+            effort: options.effort.as_deref().map(effort_named),
+        };
         for (flag, value) in [
-            ("--model", model.as_deref()),
-            ("--effort", options.effort.as_deref()),
+            ("--model", given.model.as_deref()),
+            ("--effort", given.effort.as_deref()),
             (
                 "--permission-mode",
                 mode.as_ref().map(|mode| mode.id.as_str()),
@@ -154,7 +157,8 @@ impl HarnessDriver for ClaudeStreamDriver {
                 // What a resumed session had cost before is not told.
                 cost_before: options.resume.is_none().then_some(0.0),
                 approval: options.approval_mode,
-                model,
+                model: given.model.clone(),
+                given,
                 mode: mode.map(|mode| mode.id),
                 ..State::default()
             }),
@@ -166,12 +170,16 @@ impl HarnessDriver for ClaudeStreamDriver {
         let ready = session
             .control(json!({"subtype": "initialize"}), START_LIMIT)
             .await;
-        match ready {
-            Ok(ready) => session.initialized(&ready),
-            Err(error) => {
-                session.process.terminate().await;
-                return Err(error);
+        let settled = match ready {
+            Ok(ready) => {
+                session.initialized(&ready);
+                session.settle(&session.options).await
             }
+            Err(error) => Err(error),
+        };
+        if let Err(error) = settled {
+            session.process.terminate().await;
+            return Err(error);
         }
         Ok(session)
     }
@@ -210,11 +218,22 @@ struct Session {
     _mcp_file: Option<tempfile::NamedTempFile>,
 }
 
+/// The model and effort Claude Code was told to run with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Given {
+    model: Option<String>,
+    effort: Option<String>,
+}
+
 #[derive(Default)]
 struct State {
     session_id: Option<String>,
     models: Vec<EngineModelOption>,
+    /// The model as Claude Code names it in its reports.
     model: Option<String>,
+    given: Given,
+    /// The effort it says it runs at.
+    effort: Option<String>,
     mode: Option<String>,
     approval: ApprovalMode,
     billing: UsageBillingKind,
@@ -307,6 +326,85 @@ impl Session {
                 .as_str()
                 .is_none_or(|provider| provider == "firstParty");
         state.billing = UsageBillingKind::Unknown;
+    }
+
+    /// Has Claude Code run with what `options` ask for, which it knows by
+    /// its own list only once it runs. It passes over an effort it does not
+    /// take without a word, so it is asked what it made of it.
+    async fn settle(&self, options: &SessionOptions) -> HarnessResult<()> {
+        let (models, given) = {
+            let state = self.state.lock();
+            (state.models.clone(), state.given.clone())
+        };
+        let offer = Offer {
+            engine: &self.engine,
+            models: &models,
+            default_model: models.first().map(|model| model.id.as_str()),
+            levels_guessed: false,
+            takes_unlisted: true,
+        };
+        let fit = options.fit(offer, true)?;
+        // A model it does not list may be one all the same.
+        let unlisted = fit.model.is_some() && fit.model_name.is_none() && !models.is_empty();
+        // Its own choice has a name too, for a session that ran another.
+        let own = options
+            .model
+            .as_ref()
+            .filter(|model| is_default(model) && given.model.is_some());
+        if let Some(model) = fit.model.as_ref().or(own)
+            && (unlisted || given.model.as_ref() != Some(model))
+        {
+            let set = json!({"subtype": "set_model", "model": model});
+            match self.control(set, CONTROL_LIMIT).await {
+                Err(HarnessError::Refused { .. }) => {
+                    return Err(no_model(offer, model, &Miss::Unknown));
+                }
+                answer => answer?,
+            };
+            self.state.lock().model = Some(model.clone());
+        }
+        if fit.effort != given.effort {
+            let set = json!({
+                "subtype": "apply_flag_settings",
+                "settings": {"effortLevel": fit.effort},
+            });
+            match self.control(set, CONTROL_LIMIT).await {
+                // One too old to be told so has the effort it started with.
+                Err(HarnessError::Refused { .. }) if fit.effort.is_none() => {}
+                answer => drop(answer?),
+            }
+        }
+        let now = self
+            .control(json!({"subtype": "get_settings"}), ASIDE_LIMIT)
+            .await
+            .unwrap_or_default();
+        // One too old to tell is taken at its word.
+        let runs = match &now["applied"] {
+            Value::Object(applied) => applied
+                .get("effort")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned),
+            _ => fit.effort.clone(),
+        };
+        if let Some(effort) = &fit.effort
+            && !fit.effort_yields
+            && runs.as_ref() != Some(effort)
+        {
+            return Err(HarnessError::Settings(format!(
+                "{} did not take the reasoning effort \"{effort}\"{}. Name another one, or leave \
+                 it out.",
+                self.engine,
+                runs.map(|runs| format!(" and would run at \"{runs}\""))
+                    .unwrap_or_default()
+            )));
+        }
+        let mut state = self.state.lock();
+        state.given = Given {
+            model: fit.model,
+            effort: fit.effort,
+        };
+        state.effort = runs;
+        Ok(())
     }
 
     fn user_message(uuid: &str, input: &TurnInput) -> Value {
@@ -411,11 +509,15 @@ impl Session {
                 };
                 state.session_id = Some(id.to_owned());
                 let models = state.models.clone();
+                let model = state.given.model.clone().or_else(|| state.model.clone());
+                let effort = state.effort.clone();
                 drop(state);
                 self.turn.emit(HarnessEvent::SessionReady {
                     external_session_id: id.to_owned(),
                     models,
                     modes: modes(),
+                    model,
+                    effort,
                 });
             }
             // Commands that run on are tasks as well; only agents are
@@ -973,7 +1075,9 @@ impl HarnessSession for Session {
     }
 
     async fn adopt(&self, options: &SessionOptions) -> HarnessResult<bool> {
-        if options.effort != self.options.effort
+        let given = self.state.lock().given.clone();
+        // Only a session opened anew goes back to Claude Code's own model.
+        if (options.model.is_none() && given.model.is_some())
             || options.instructions != self.options.instructions
             || options.cwd != self.options.cwd
             || options.host_mcp != self.options.host_mcp
@@ -986,11 +1090,7 @@ impl HarnessSession for Session {
             options.plan,
             options.approval_mode,
         )?;
-        let model = options.model.as_ref().or(config.model.as_ref());
-        let (current_mode, current_model) = {
-            let state = self.state.lock();
-            (state.mode.clone(), state.model.clone())
-        };
+        let current_mode = self.state.lock().mode.clone();
         if let Some(mode) = mode.filter(|mode| current_mode.as_ref() != Some(&mode.id)) {
             // Refused for full access when the session did not start with it.
             let set = json!({"subtype": "set_permission_mode", "mode": mode.id});
@@ -1000,14 +1100,11 @@ impl HarnessSession for Session {
             self.state.lock().mode = Some(mode.id);
         }
         self.state.lock().approval = options.approval_mode;
-        if let Some(model) = model.filter(|model| current_model.as_ref() != Some(model)) {
-            let set = json!({"subtype": "set_model", "model": model});
-            if self.control(set, CONTROL_LIMIT).await.is_err() {
-                return Ok(false);
-            }
-            self.state.lock().model = Some(model.clone());
+        match self.settle(options).await {
+            Err(HarnessError::Settings(wrong)) => Err(HarnessError::Settings(wrong)),
+            // A new session may be told what this one cannot.
+            settled => Ok(settled.is_ok()),
         }
-        Ok(true)
     }
 
     async fn shutdown(&self) {
@@ -1336,6 +1433,11 @@ pub(crate) async fn probe(
         },
         default_model: ready["models"][0]["value"].as_str().map(ToOwned::to_owned),
         models: models(&ready["models"]),
+        levels_guessed: false,
+        // A cloud provider names models in its own way.
+        takes_unlisted: account["apiProvider"]
+            .as_str()
+            .is_some_and(|provider| provider != "firstParty"),
         modes: modes(),
         default_mode: ready["current_permission_mode"]
             .as_str()

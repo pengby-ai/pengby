@@ -13,14 +13,16 @@ use std::{
 };
 
 use chrono::Utc;
+use haarness_core::{EngineChoice, EngineFit};
 use haarness_protocol::{
-    EngineAuthInfo, EngineAuthStatus, EngineInfo, EngineProtocol, EngineQuotaWindow, EngineStatus,
-    EngineSwitch, UsageBillingKind,
+    EngineAuthInfo, EngineAuthStatus, EngineInfo, EngineInstanceConfig, EngineProtocol,
+    EngineQuotaWindow, EngineStatus, EngineSwitch, UsageBillingKind,
 };
 use parking_lot::Mutex;
 
 use crate::{
     catalog::{self, CatalogEntry, SignInMark},
+    choice::{self, Offer},
     driver::{self, Probed, parse_antigravity_usage},
     env,
     error::{HarnessError, HarnessResult},
@@ -242,6 +244,34 @@ struct Seen {
 
 type ProbeResult = Result<Arc<Probed>, String>;
 
+fn offer<'a>(instance: &'a EngineInstance, probed: Option<&'a Probed>) -> Offer<'a> {
+    Offer {
+        engine: &instance.name,
+        models: probed.map_or(&[], |probed| &probed.models),
+        default_model: probed.and_then(|probed| probed.default_model.as_deref()),
+        levels_guessed: probed.is_some_and(|probed| probed.levels_guessed),
+        takes_unlisted: probed.is_some_and(|probed| probed.takes_unlisted),
+    }
+}
+
+/// Whether what was learned of an engine set up as `one` holds for `other`:
+/// which model it is to run, and who may use it, changes nothing about it.
+fn same_program(one: &EngineInstanceConfig, other: &EngineInstanceConfig) -> bool {
+    let about = |config: &EngineInstanceConfig| EngineInstanceConfig {
+        enabled: None,
+        direct: None,
+        delegate: None,
+        auto_delegate: None,
+        name: None,
+        model: None,
+        effort: None,
+        mode: None,
+        host_mcp: None,
+        ..config.clone()
+    };
+    about(one) == about(other)
+}
+
 /// Finds engines and remembers what it found.
 #[derive(Default)]
 pub struct Detector {
@@ -351,7 +381,48 @@ impl Detector {
     fn last_probe(&self, instance: &EngineInstance) -> Option<ProbeResult> {
         let probed = self.probed.lock();
         let (as_set_up, result) = probed.get(&instance.id)?;
-        (as_set_up.config == instance.config).then(|| result.clone())
+        same_program(&as_set_up.config, &instance.config).then(|| result.clone())
+    }
+
+    /// The model `instance` runs when neither a chat nor its settings name
+    /// one, as its last probe told.
+    pub fn own_model(&self, instance: &EngineInstance) -> Option<String> {
+        let probed = self.last_probe(instance)?.ok()?;
+        probed.default_model.clone()
+    }
+
+    /// The model and effort `instance` runs with when `asked` ask for them
+    /// before its settings do (see [`choice::settle`]), going by its last
+    /// probe.
+    pub fn settle(
+        &self,
+        instance: &EngineInstance,
+        asked: &[EngineChoice],
+    ) -> HarnessResult<EngineFit> {
+        let probed = self.last_probe(instance).and_then(Result::ok);
+        let config = &instance.config;
+        let set = EngineChoice::new(config.model.as_deref(), config.effort.as_deref());
+        choice::settle(offer(instance, probed.as_deref()), asked, &set)
+    }
+
+    /// `effort` as `instance` spells it, where one of its models takes it:
+    /// one to go with whatever model runs.
+    pub fn settle_effort(
+        &self,
+        instance: &EngineInstance,
+        effort: &str,
+    ) -> HarnessResult<EngineFit> {
+        let probed = self.last_probe(instance).and_then(Result::ok);
+        let effort = choice::any_effort(offer(instance, probed.as_deref()), effort)?;
+        Ok(EngineFit {
+            effort: Some(effort),
+            ..EngineFit::default()
+        })
+    }
+
+    /// Whether `instance` has told its models, as it is set up now.
+    pub fn knows_models(&self, instance: &EngineInstance) -> bool {
+        matches!(self.last_probe(instance), Some(Ok(probed)) if !probed.models.is_empty())
     }
 
     /// Asks the programs whose version is not known for it (`--version`),
@@ -445,6 +516,8 @@ impl Detector {
             models: probed
                 .map(|probed| probed.models.clone())
                 .unwrap_or_default(),
+            model: instance.config.model.clone(),
+            effort: instance.config.effort.clone(),
             default_model: instance
                 .config
                 .model

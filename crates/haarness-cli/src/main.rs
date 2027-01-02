@@ -3208,6 +3208,7 @@ fn agents_command(
                 max_subagents: 4,
                 mode: Some(agent.mode.unwrap_or_else(|| "all".into())),
                 model: agent.model,
+                effort: agent.variant,
                 engine,
             });
         }

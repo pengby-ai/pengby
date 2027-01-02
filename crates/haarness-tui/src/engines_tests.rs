@@ -1299,6 +1299,7 @@ fn agents_app() -> App {
             max_subagents: 4,
             mode: Some("all".into()),
             model: None,
+            effort: None,
             engine: Some(engine.into()),
         });
     }

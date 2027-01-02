@@ -6,6 +6,13 @@
           "description": {
             "type": "string"
           },
+          "effort": {
+            "description": "The reasoning effort it uses unless a message names one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "engine": {
             "description": "What the agent runs on, when its definition says: the id of an entry\nof `/v1/engines`, or `native` for Pengby itself. A name the server\nhas no engine for is sent as it was written. Without it the agent is\none of Pengby's own.",
             "type": [
@@ -2022,6 +2029,7 @@
             ]
           },
           "defaultModel": {
+            "description": "The model it runs when a chat names none: `model`, or the engine's own\nwhere it told one.",
             "type": [
               "string",
               "null"
@@ -2040,6 +2048,13 @@
           },
           "driverId": {
             "type": "string"
+          },
+          "effort": {
+            "description": "The reasoning effort the person set for it; absent leaves the\nengine's own.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "enabled": {
             "type": "boolean"
@@ -2060,6 +2075,13 @@
             "type": "string"
           },
           "installHint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "description": "The model the person set for it; absent leaves the engine's own.",
             "type": [
               "string",
               "null"
@@ -2174,6 +2196,13 @@
               "null"
             ]
           },
+          "effort": {
+            "description": "The reasoning effort to go with it, where the model takes it. Left\nout, the engine chooses.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "enabled": {
             "description": "Left out, an engine that comes with Pengby is on while it is installed\nand signed in, and any other is off.",
             "type": [
@@ -2207,6 +2236,7 @@
             ]
           },
           "model": {
+            "description": "The model chats and handed out work run on when they name none. Left\nout, the engine chooses.",
             "type": [
               "string",
               "null"
@@ -10252,6 +10282,13 @@
               "null"
             ]
           },
+          "effort": {
+            "description": "Refused where `model` does not take it. A new `model` clears one it\ndoes not take.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "enabled": {
             "type": [
               "boolean",
@@ -10287,6 +10324,7 @@
             ]
           },
           "model": {
+            "description": "By id or name. One the engine does not have is refused, where it has\ntold its models.",
             "type": [
               "string",
               "null"

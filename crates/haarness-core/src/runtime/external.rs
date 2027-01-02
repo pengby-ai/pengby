@@ -30,10 +30,11 @@ use super::{
     publish_requested, refusal_message, unconsumed_queued, user_facing_error,
 };
 use crate::{
-    CoreError, CoreResult, CustomAgent, ExternalApproval, ExternalApprovalAnswer, ExternalEngine,
-    ExternalEnginePort, ExternalEvent, ExternalInput, ExternalQuestion, ExternalQuestions,
-    ExternalResume, ExternalSessionRecord, ExternalSessionSetup, ExternalStop, ExternalTurnControl,
-    ExternalTurnHost, ExternalUsage, PermissionDecision, ToolDefinition, ToolOutput,
+    CoreError, CoreResult, CustomAgent, EngineChoice, EngineFit, ExternalApproval,
+    ExternalApprovalAnswer, ExternalEngine, ExternalEnginePort, ExternalEvent, ExternalInput,
+    ExternalQuestion, ExternalQuestions, ExternalResume, ExternalSessionRecord,
+    ExternalSessionSetup, ExternalStop, ExternalTurnControl, ExternalTurnHost, ExternalUsage,
+    PermissionDecision, ToolDefinition, ToolOutput,
 };
 
 /// The model of a chat that leaves the choice to its engine.
@@ -97,6 +98,11 @@ impl Seat {
         })
     }
 
+    /// See [`ExternalEnginePort::settle`].
+    pub fn settle(&self, asked: &[EngineChoice]) -> CoreResult<EngineFit> {
+        self.port.settle(&self.engine.instance_id, asked)
+    }
+
     /// Whether the engine can hold itself, or be held, to `mode`.
     pub fn works_in(&self, mode: ApprovalMode) -> CoreResult<()> {
         let modes = &self.engine.capabilities.approval_modes;
@@ -141,6 +147,10 @@ pub(super) struct EngineProgress {
     pub steps: u64,
     /// The chat the work is done in, once there is one.
     pub child: Option<ThreadId>,
+    /// What handed out work runs with, settled before it was asked about.
+    pub fit: Option<EngineFit>,
+    /// The model and effort the engine says it runs with.
+    pub runs: (Option<String>, Option<String>),
 }
 
 impl EngineProgress {
@@ -156,6 +166,44 @@ impl EngineProgress {
         payload["steps"] = json!(self.steps);
         payload["currentStep"] = json!(self.step);
         payload["durationMs"] = json!((Utc::now() - started_at).num_milliseconds().max(0));
+        if let Some(fit) = &self.fit {
+            tell_fit(fit, payload);
+        }
+    }
+
+    /// The model and effort the work ran with, as facts for the agent that
+    /// handed it out.
+    fn facts(&self) -> Vec<String> {
+        let (model, effort) = &self.runs;
+        let fact = |what: &str, chosen: Option<&String>, own: &Option<String>| match (chosen, own) {
+            (Some(chosen), _) => Some(format!("{what}: {chosen}")),
+            (None, Some(own)) => Some(format!("{what}: {own} (the engine's default)")),
+            (None, None) => None,
+        };
+        let fit = self.fit.as_ref();
+        [
+            fact("model", fit.and_then(|fit| fit.model.as_ref()), model),
+            fact("effort", fit.and_then(|fit| fit.effort.as_ref()), effort),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
+/// Adds what was chosen of `fit`, and the model's name to show, to what a
+/// card reads. What is left to the engine is left out.
+pub(super) fn tell_fit(fit: &EngineFit, payload: &mut Value) {
+    for (key, value) in [
+        ("model", &fit.model),
+        ("modelName", &fit.model_name),
+        ("effort", &fit.effort),
+    ] {
+        match (value, payload.as_object_mut()) {
+            (Some(value), _) => payload[key] = json!(value),
+            (None, Some(payload)) => drop(payload.remove(key)),
+            (None, None) => {}
+        }
     }
 }
 
@@ -172,16 +220,29 @@ pub(super) struct Delegation {
 }
 
 impl Delegation {
-    /// Whose models the work runs on, and which: the one asked for, else the
-    /// one the session ran on before, else the engine's default.
-    pub fn model(&self, asked: Option<&str>, before: Option<&Thread>) -> (String, String) {
-        let engine = &self.seat.engine;
-        let model = asked
-            .and_then(engine_model)
-            .or_else(|| before.and_then(|child| engine_model(&child.model)))
-            .or_else(|| engine.default_model.clone())
-            .unwrap_or_else(|| ENGINE_DEFAULT_MODEL.into());
-        (engine.instance_id.clone(), model)
+    pub fn new(seat: Seat, fit: EngineFit) -> Self {
+        Self {
+            seat,
+            report: Arc::new(Mutex::new(EngineProgress {
+                fit: Some(fit),
+                ..EngineProgress::default()
+            })),
+            agent: None,
+            note: None,
+        }
+    }
+
+    /// Whose models the work runs on, and which.
+    pub fn model(&self) -> (String, String) {
+        let fit = self.report.lock().fit.clone().unwrap_or_default();
+        (self.seat.engine.instance_id.clone(), model_or_own(&fit))
+    }
+
+    /// The effort asked for with this work, to go on with later.
+    pub fn effort(&self) -> Option<String> {
+        let report = self.report.lock();
+        let fit = report.fit.as_ref().filter(|fit| !fit.effort_yields)?;
+        fit.effort.clone()
     }
 }
 
@@ -208,6 +269,21 @@ pub(super) struct SessionNotes {
     /// The agent of the person's own it last worked as.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// What the engine ran with here before anything else was named.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_effort: Option<String>,
+    /// A model, or an effort, was named in this session once.
+    #[serde(skip_serializing_if = "is_false")]
+    pub named_model: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub named_effort: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // as serde calls it
+fn is_false(flag: &bool) -> bool {
+    !flag
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -256,6 +332,57 @@ impl SessionNotes {
             session_id: session_id.to_owned(),
             fork: self.fork.is_some(),
             fork_after_turn: self.fork.as_ref().and_then(|fork| fork.after_turn.clone()),
+        }
+    }
+
+    /// `fit` with the engine's own model and effort by name where nothing
+    /// asks for others any more. Left out, a session taken up again would go
+    /// on with those it last ran.
+    pub fn back_to_own(
+        &self,
+        port: &dyn ExternalEnginePort,
+        engine: &ExternalEngine,
+        mut fit: EngineFit,
+    ) -> EngineFit {
+        let model_left = self.named_model && fit.model.is_none();
+        if model_left {
+            // The engine may have dropped the model it ran here since.
+            let known = |own: &String| {
+                let asked = [EngineChoice::new(Some(own), None)];
+                port.settle(&engine.instance_id, &asked).ok()?.model
+            };
+            let own = self.own_model.as_ref().and_then(known);
+            fit.model = own.or_else(|| engine.own_model.clone());
+        }
+        if fit.effort.is_none() && (self.named_effort || model_left) {
+            let runs = engine
+                .models
+                .iter()
+                .find(|model| fit.model.as_ref() == Some(&model.id));
+            let takes = |effort: &&String| {
+                runs.is_none_or(|model| {
+                    model.reasoning_efforts.is_empty() || model.reasoning_efforts.contains(effort)
+                })
+            };
+            let usual = runs.and_then(|model| model.default_reasoning_effort.as_ref());
+            fit.effort = [self.own_effort.as_ref(), usual]
+                .into_iter()
+                .flatten()
+                .find(takes)
+                .cloned();
+            fit.effort_yields = fit.effort.is_some();
+        }
+        fit
+    }
+
+    /// Notes what the engine runs with while that is still its own choice.
+    fn runs_with(&mut self, model: Option<&String>, effort: Option<&String>) {
+        if self.named_model {
+            return;
+        }
+        self.own_model = model.or(self.own_model.as_ref()).cloned();
+        if !self.named_effort {
+            self.own_effort = effort.cloned();
         }
     }
 }
@@ -422,7 +549,7 @@ impl RunnerTask {
     /// this chat handed to the same engine.
     pub(super) async fn delegated_child(
         &self,
-        to: &Delegation,
+        engine: &ExternalEngine,
         arguments: &Value,
     ) -> CoreResult<Option<Thread>> {
         let Some(named) = arguments["session_id"]
@@ -448,7 +575,6 @@ impl RunnerTask {
         if child.parent_id != Some(self.thread.id) || !child.is_subagent {
             return Err(unknown());
         }
-        let engine = &to.seat.engine;
         if super::engine_threads::engine_of(&child) != Some(engine.instance_id.as_str()) {
             return Err(CoreError::Invalid(format!(
                 "session_id \"{named}\" is not work of {}. Name the engine that did it, or leave session_id out.",
@@ -458,13 +584,44 @@ impl RunnerTask {
         Ok(Some(child))
     }
 
-    /// Runs one `delegate_harness` call, whose engine the tool has checked
-    /// and whose permission has been given.
-    pub(super) async fn delegate_to_engine(
+    /// What work on `seat`'s engine runs with, when `asked` ask for it and it
+    /// goes on with `before`. Asked before the person is, so a model the
+    /// engine does not have is answered at once, and the card tells what
+    /// will run.
+    pub(super) async fn fit_work(
         &self,
-        call_id: &str,
-        arguments: &Value,
-    ) -> CoreResult<ToolOutput> {
+        seat: &Seat,
+        mut asked: Vec<EngineChoice>,
+        before: Option<&Thread>,
+    ) -> CoreResult<EngineFit> {
+        let id = &seat.engine.instance_id;
+        if asked.iter().any(|choice| !choice.is_open()) {
+            seat.port.learn(id, false).await;
+        }
+        if let Some(child) = before {
+            // As it last worked.
+            let last = self.repository.last_turn(child.id).await?;
+            let model = last.as_ref().map_or(&child.model, |turn| &turn.model);
+            let effort = self.runtime_handle().chat_reasoning_effort(child.id).await;
+            asked.push(EngineChoice::kept(
+                engine_model(model).as_deref(),
+                effort.as_deref(),
+            ));
+        }
+        match seat.settle(&asked) {
+            // It may have been given new models since it was asked.
+            Err(CoreError::Invalid(_)) => {
+                seat.port.learn(id, true).await;
+                seat.settle(&asked)
+            }
+            settled => settled,
+        }
+    }
+
+    /// The delegation a `delegate_harness` call asks for, whose engine the
+    /// tool has checked. `arguments` take on the engine's own words for what
+    /// was asked.
+    pub(super) async fn delegation(&self, arguments: &mut Value) -> CoreResult<Delegation> {
         let instance_id = arguments["engine"].as_str().unwrap_or_default();
         let seat = Seat::take(self.engines.as_ref(), instance_id)?;
         if !seat.engine.delegate {
@@ -473,13 +630,11 @@ impl RunnerTask {
                 seat.engine.name
             )));
         }
-        let delegation = Delegation {
-            seat,
-            report: Arc::default(),
-            agent: None,
-            note: None,
-        };
-        self.run_delegation(call_id, arguments, delegation).await
+        let before = self.delegated_child(&seat.engine, arguments).await?;
+        let asked = EngineChoice::new(arguments["model"].as_str(), arguments["effort"].as_str());
+        let fit = self.fit_work(&seat, vec![asked], before.as_ref()).await?;
+        tell_fit(&fit, arguments);
+        Ok(Delegation::new(seat, fit))
     }
 
     /// Has another engine do the work `arguments` describe, and waits for it.
@@ -536,6 +691,7 @@ impl RunnerTask {
         if let Some(agent) = &delegation.agent {
             facts.insert(0, format!("agent: {}", agent.id));
         }
+        facts.extend(report.facts());
         facts.extend(delegation.note.clone());
         if let Some(session) = &report.session_id {
             facts.push(format!("externalSessionId: {session}"));
@@ -879,8 +1035,14 @@ impl EngineRun {
             task.approval_modes.mode(task.thread.id).await
         };
         self.seat.works_in(approval_mode)?;
-        let model = task.request.model.as_ref().unwrap_or(&task.thread.model);
         let role = task.engine_role();
+        let fit = match task.engine_progress.lock().fit.clone() {
+            Some(fit) => fit,
+            None => self.seat.settle(&self.asked())?,
+        };
+        let fit = self
+            .notes
+            .back_to_own(&*self.seat.port, &self.seat.engine, fit);
         let folder = task.workspace.to_string_lossy();
         let instructions: Vec<String> = role
             .and_then(|agent| role_of(agent, task.thread.id, &folder))
@@ -895,17 +1057,42 @@ impl EngineRun {
                 .session
                 .as_ref()
                 .map(|session| self.notes.resume(&session.external_session_id)),
-            model: engine_model(model),
-            // Ultracode is a way of working of Pengby's own agent.
-            effort: task
-                .request
-                .reasoning_effort
-                .clone()
-                .filter(|effort| !effort.is_empty() && effort != "ultracode"),
+            model: fit.model,
+            effort: fit.effort,
+            effort_yields: fit.effort_yields,
             plan: self.agent() == "plan" || role.is_some_and(CustomAgent::read_only),
             approval_mode,
             instructions: (!instructions.is_empty()).then(|| instructions.join("\n\n")),
         })
+    }
+
+    /// Who asks for a model or an effort in this chat: the message, then the
+    /// chat's agent.
+    fn asked(&self) -> Vec<EngineChoice> {
+        let task = &self.task;
+        let chats = task.thread.model.as_str();
+        let model = task.request.model.as_deref().unwrap_or(chats);
+        // Ultracode is a way of working of Pengby's own agent.
+        let effort = task
+            .request
+            .reasoning_effort
+            .as_deref()
+            .filter(|effort| *effort != "ultracode");
+        let mut asked = vec![EngineChoice {
+            kept: model == chats,
+            ..EngineChoice::new(Some(model), effort)
+        }];
+        if task.request.synthetic {
+            // It repeats the effort of an earlier message, whose model the
+            // chat may have left since.
+            let effort = asked[0].effort.take();
+            asked.push(EngineChoice::new(None, effort.as_deref()));
+        }
+        asked.push(EngineChoice::new(
+            None,
+            super::agent_effort(task.engine_role()),
+        ));
+        asked
     }
 
     /// `message` with what the engine has to know first: the whole chat in
@@ -989,6 +1176,7 @@ impl EngineRun {
         let mut turn = loop {
             let setup = self.setup().await?;
             let resumed = setup.resume.is_some();
+            self.names(&setup).await;
             let input = self.told(message).await?;
             let started = tokio::select! {
                 biased;
@@ -1132,7 +1320,10 @@ impl EngineRun {
     async fn take(&mut self, event: ExternalEvent) -> CoreResult<Option<ExternalStop>> {
         let task = Arc::clone(&self.task);
         match event {
-            ExternalEvent::Session { id } => self.session_opened(id).await,
+            ExternalEvent::Session { id, model, effort } => {
+                self.runs_with(model, effort).await;
+                self.session_opened(id).await;
+            }
             ExternalEvent::Text(delta) => {
                 self.flush_reasoning().await?;
                 self.thought_from = Instant::now();
@@ -1447,6 +1638,58 @@ impl EngineRun {
         self.flush_text().await
     }
 
+    /// Notes that the session is told what to run with, before it is: it goes
+    /// on with that even if Pengby stops during the turn.
+    async fn names(&mut self, setup: &ExternalSessionSetup) {
+        let model = self.notes.named_model || setup.model.is_some();
+        let effort = self.notes.named_effort || setup.effort.is_some();
+        if (model, effort) != (self.notes.named_model, self.notes.named_effort) {
+            self.notes.named_model = model;
+            self.notes.named_effort = effort;
+            self.store_session().await;
+        }
+    }
+
+    /// Notes the model and effort the engine says it runs with.
+    async fn runs_with(&mut self, model: Option<String>, effort: Option<String>) {
+        self.notes.runs_with(model.as_ref(), effort.as_ref());
+        let task = Arc::clone(&self.task);
+        let chats = &task.thread.model;
+        // A name the chat was given before the engine told its models.
+        let named = model.as_ref().filter(|model| {
+            engine_model(chats).is_some()
+                && *model != chats
+                && task
+                    .request
+                    .model
+                    .as_ref()
+                    .is_none_or(|asked| asked == chats)
+        });
+        if let Some(model) = named {
+            let update = haarness_protocol::UpdateThreadRequest {
+                model: Some(model.clone()),
+                ..haarness_protocol::UpdateThreadRequest::default()
+            };
+            match task.repository.update_thread(task.thread.id, update).await {
+                Ok(thread) => {
+                    let thread = task.runtime_handle().described(thread);
+                    self.publish("thread.updated", json!(thread));
+                }
+                Err(error) => {
+                    tracing::debug!(%error, "could not note the model an engine's chat runs on");
+                }
+            }
+        }
+        let mut progress = task.engine_progress.lock();
+        if let Some(fit) = &mut progress.fit
+            && fit.effort_yields
+        {
+            // The engine's own took its place.
+            fit.effort = fit.effort.take().filter(|own| effort.as_ref() == Some(own));
+        }
+        progress.runs = (model, effort);
+    }
+
     /// Remembers the session at once: should Pengby stop during the turn,
     /// the chat goes on with it.
     async fn session_opened(&mut self, id: String) {
@@ -1554,6 +1797,13 @@ async fn steer_arrives(active: Option<&ActiveTurn>) {
 pub(super) fn engine_model(model: &str) -> Option<String> {
     let model = model.trim();
     (!model.is_empty() && model != ENGINE_DEFAULT_MODEL).then(|| model.to_owned())
+}
+
+/// What a chat notes as its model.
+pub(super) fn model_or_own(fit: &EngineFit) -> String {
+    fit.model
+        .clone()
+        .unwrap_or_else(|| ENGINE_DEFAULT_MODEL.into())
 }
 
 fn millis(duration: Duration) -> u64 {
@@ -2324,6 +2574,8 @@ mod tests {
                     id: None,
                 },
             ],
+            own_model: Some("gpt-5.5".into()),
+            named_model: true,
             ..SessionNotes::default()
         };
         notes.write_to(&mut record);

@@ -9,11 +9,11 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use futures::Stream;
 use haarness_protocol::{
-    ApprovalMode, CompactRequest, CreateThreadRequest, EngineRef, FileDiff, GoalState, Item,
-    ItemData, ItemId, McpConfigureRequest, McpServerInfo, ModelInfo, PermissionOptionInfo,
-    ProviderInfo, SessionArchive, SessionArchiveImportResult, SkillInfo, StartTurnRequest, Thread,
-    ThreadCapabilities, ThreadId, TodoEntry, Turn, TurnId, TurnStatus, UnrestoredFile,
-    UnrestoredReason, UpdateThreadRequest, UsageBillingKind,
+    ApprovalMode, CompactRequest, CreateThreadRequest, EngineModelOption, EngineRef, FileDiff,
+    GoalState, Item, ItemData, ItemId, McpConfigureRequest, McpServerInfo, ModelInfo,
+    PermissionOptionInfo, ProviderInfo, SessionArchive, SessionArchiveImportResult, SkillInfo,
+    StartTurnRequest, Thread, ThreadCapabilities, ThreadId, TodoEntry, Turn, TurnId, TurnStatus,
+    UnrestoredFile, UnrestoredReason, UpdateThreadRequest, UsageBillingKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1783,7 +1783,14 @@ pub struct ExternalEngine {
     pub capabilities: ThreadCapabilities,
     /// Engines sharing this value can go on with each other's sessions.
     pub continuation_group: String,
+    /// The model and reasoning effort the person set for it; none leaves the
+    /// engine's own.
     pub default_model: Option<String>,
+    pub default_effort: Option<String>,
+    /// The model the engine runs when nobody names one, once it has told it.
+    pub own_model: Option<String>,
+    /// Its models, once it has told them.
+    pub models: Arc<[EngineModelOption]>,
     pub enabled: bool,
     /// Its program is on this computer.
     pub available: bool,
@@ -1813,6 +1820,64 @@ impl ExternalEngine {
     }
 }
 
+/// The model and reasoning effort one source asks of an engine: a call, an
+/// agent's definition, the settings. What it leaves open is for the next
+/// source to say; `default` asks for the engine's own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EngineChoice {
+    /// As a person writes it: an id, a name or part of one, and perhaps an
+    /// effort after it (`neon xhigh`).
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The model was settled before, as a chat's is, so one the engine does
+    /// not list now is handed on for it to judge.
+    pub kept: bool,
+}
+
+impl EngineChoice {
+    #[must_use]
+    pub fn new(model: Option<&str>, effort: Option<&str>) -> Self {
+        let said = |text: Option<&str>| {
+            text.map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(ToOwned::to_owned)
+        };
+        Self {
+            model: said(model),
+            effort: said(effort),
+            kept: false,
+        }
+    }
+
+    /// A choice that was settled before.
+    #[must_use]
+    pub fn kept(model: Option<&str>, effort: Option<&str>) -> Self {
+        Self {
+            kept: true,
+            ..Self::new(model, effort)
+        }
+    }
+
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.model.is_none() && self.effort.is_none()
+    }
+}
+
+/// What an engine runs with once every source was heard.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EngineFit {
+    /// The engine's id for the model; none leaves its own default.
+    pub model: Option<String>,
+    /// The model's name to show.
+    pub model_name: Option<String>,
+    /// As the engine spells it; none leaves its own default.
+    pub effort: Option<String>,
+    /// Nobody asked for `effort` with this model, so the engine's own will do
+    /// where the model does not take it.
+    pub effort_yields: bool,
+}
+
 /// An earlier session of an engine to go on from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExternalResume {
@@ -1833,6 +1898,8 @@ pub struct ExternalSessionSetup {
     /// None leaves the engine's own default.
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// See [`EngineFit::effort_yields`].
+    pub effort_yields: bool,
     /// The engine only reads and plans.
     pub plan: bool,
     pub approval_mode: ApprovalMode,
@@ -1887,6 +1954,9 @@ pub enum ExternalEvent {
     /// The session is open under this id of the engine's.
     Session {
         id: String,
+        /// The model and effort it runs with, where the engine says.
+        model: Option<String>,
+        effort: Option<String>,
     },
     Text(String),
     Reasoning(String),
@@ -2095,6 +2165,15 @@ pub trait ExternalEnginePort: Send + Sync {
         named.next().is_none().then_some(first)
     }
 
+    /// What the engine runs with when `asked` are the sources that ask it for
+    /// a model or an effort, the one that counts most first. The person's
+    /// settings for it come last. What cannot be had is an error that says
+    /// what can. It goes by what the engine has told so far ([`Self::learn`])
+    /// and waits for nothing.
+    fn settle(&self, instance_id: &str, asked: &[EngineChoice]) -> CoreResult<EngineFit>;
+    /// Waits for the engine to tell its models, unless it has. With `again`
+    /// it is asked once more, if what it told is not of just now.
+    async fn learn(&self, instance_id: &str, again: bool);
     /// Opens or takes up the chat's session and gives it `input`.
     /// [`CoreError::NotFound`] when the engine no longer has the session to
     /// resume.

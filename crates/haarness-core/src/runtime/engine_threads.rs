@@ -14,14 +14,14 @@ use serde_json::{Value, json};
 use super::{
     AgentRuntime, CompactionStop, ContextUsage, FolderAccess, already_compacting, brief,
     catalog_default_model,
-    engine_agents::model_of,
-    external::{ENGINE_DEFAULT_MODEL, PendingFork, Seat, SessionNotes, engine_model},
+    engine_agents::choice_of,
+    external::{ENGINE_DEFAULT_MODEL, PendingFork, Seat, SessionNotes, model_or_own},
     resolve_definition_model, turn_admission_lock,
 };
 use crate::{
-    CoreError, CoreResult, CustomAgent, ExternalApproval, ExternalApprovalAnswer, ExternalEngine,
-    ExternalEvent, ExternalQuestions, ExternalSessionRecord, ExternalSessionSetup, ExternalStop,
-    ExternalTurnHost, ToolDefinition, ToolOutput,
+    CoreError, CoreResult, CustomAgent, EngineChoice, ExternalApproval, ExternalApprovalAnswer,
+    ExternalEngine, ExternalEvent, ExternalQuestions, ExternalSessionRecord, ExternalSessionSetup,
+    ExternalStop, ExternalTurnHost, ToolDefinition, ToolOutput,
 };
 
 /// How much of the account a handoff's divider previews.
@@ -110,7 +110,8 @@ impl AgentRuntime {
             request.engine = None;
             return Ok(false);
         };
-        let engine = self.chat_engine(instance_id)?.engine;
+        let seat = self.chat_engine(instance_id)?;
+        let engine = &seat.engine;
         if let Some(provider) = &request.provider
             && *provider != engine.instance_id
         {
@@ -134,7 +135,8 @@ impl AgentRuntime {
                     .filter(|agent| self.custom_agent(agent).is_none());
             }
         }
-        request.model = Some(model_on(&engine, request.model.take()));
+        let asked = EngineChoice::new(request.model.as_deref(), None);
+        request.model = Some(model_or_own(&seat.settle(&[asked])?));
         request.provider = Some(engine.instance_id.clone());
         request.engine = Some(Box::new(engine.reference()));
         request.ultracode = Some(false);
@@ -198,7 +200,17 @@ impl AgentRuntime {
         self.settle_new_agent(thread, request.agent.as_deref())?;
         request.provider = (target != current).then_some(target);
         if let Some(model) = request.model.take() {
-            request.model = Some(engine_model(&model).unwrap_or(ENGINE_DEFAULT_MODEL.into()));
+            let on = engine
+                .as_ref()
+                .map_or(current, |engine| &engine.instance_id);
+            let asked = EngineChoice {
+                kept: model == thread.model,
+                ..EngineChoice::new(Some(&model), None)
+            };
+            request.model = Some(match port {
+                Some(port) => model_or_own(&port.settle(on, &[asked])?),
+                None => model,
+            });
         }
         Ok(())
     }
@@ -224,6 +236,38 @@ impl AgentRuntime {
                 "{} is not set to run chats. Allow that in Settings → Engines, or hand the chat over to another engine.",
                 seat.engine.name
             )));
+        }
+        Ok(())
+    }
+
+    /// Puts the model and effort a person's message asks for in the words of
+    /// its chat's engine, or refuses them as far as the engine has told what
+    /// it has.
+    pub(super) fn settle_turn_choice(
+        &self,
+        thread: &Thread,
+        request: &mut StartTurnRequest,
+    ) -> CoreResult<()> {
+        let effort = request.reasoning_effort.as_deref();
+        let effort = effort.filter(|effort| *effort != "ultracode");
+        let named = request.model.as_deref().filter(|m| *m != thread.model);
+        let (Some(current), Some(port)) = (engine_of(thread), &self.engines) else {
+            return Ok(());
+        };
+        if request.synthetic || (named.is_none() && effort.is_none()) {
+            return Ok(());
+        }
+        let asked = EngineChoice {
+            kept: named.is_none(),
+            ..EngineChoice::new(Some(named.unwrap_or(&thread.model)), effort)
+        };
+        let fit = port.settle(current, &[asked])?;
+        if named.is_some() {
+            request.model = Some(model_or_own(&fit));
+        }
+        // Left to the engine, or its settings' own: not this message's.
+        if let Some(effort) = fit.effort.filter(|_| !fit.effort_yields) {
+            request.reasoning_effort = Some(effort);
         }
         Ok(())
     }
@@ -321,12 +365,29 @@ impl AgentRuntime {
         let agent = self
             .custom_agent(&thread.agent)
             .filter(|agent| agent.external_engine().is_some());
+        // As the chat's last turn ran, so the session kept open for it does.
+        let effort = self.chat_reasoning_effort(thread.id).await;
+        let fit = self.engines.as_ref().map(|port| {
+            port.settle(
+                &engine.instance_id,
+                &[
+                    EngineChoice::kept(Some(&thread.model), None),
+                    EngineChoice::new(None, effort.as_deref().filter(|e| *e != "ultracode")),
+                    EngineChoice::new(None, super::agent_effort(agent.as_ref())),
+                ],
+            )
+        });
+        let mut fit = fit.transpose()?.unwrap_or_default();
+        if let Some(port) = &self.engines {
+            fit = notes.back_to_own(&**port, engine, fit);
+        }
         Ok(ExternalSessionSetup {
             thread_id: thread.id,
             instance_id: engine.instance_id.clone(),
             resume: Some(notes.resume(&record.external_session_id)),
-            model: engine_model(&thread.model),
-            effort: None,
+            model: fit.model,
+            effort: fit.effort,
+            effort_yields: fit.effort_yields,
             plan: thread.agent == "plan" || agent.as_ref().is_some_and(CustomAgent::read_only),
             approval_mode: self.approval_modes.mode(thread.id).await,
             instructions: agent
@@ -569,17 +630,20 @@ impl AgentRuntime {
     ) -> CoreResult<Destination> {
         let asked = request.target_agent.as_deref();
         if let Some(instance_id) = request.target_engine.instance_id() {
-            let engine = self.chat_engine(instance_id)?.engine;
-            let agent = self.agent_after_handoff(asked, &thread.agent, Some(&engine))?;
-            let model = request.target_model.clone().or_else(|| {
+            let seat = self.chat_engine(instance_id)?;
+            let agent = self.agent_after_handoff(asked, &thread.agent, Some(&seat.engine))?;
+            let mut sources = vec![EngineChoice::new(request.target_model.as_deref(), None)];
+            sources.extend(
                 self.custom_agent(&agent)
                     .filter(|agent| agent.external_engine().is_some())
-                    .and_then(|agent| model_of(&agent))
-            });
+                    .map(|agent| choice_of(&agent)),
+            );
+            let fit = seat.settle(&sources)?;
+            let engine = seat.engine;
             return Ok(Destination {
                 engine: engine.reference(),
                 provider: engine.instance_id.clone(),
-                model: model_on(&engine, model),
+                model: model_or_own(&fit),
                 agent,
                 thread_read: engine.capabilities.host_mcp_bridge,
                 name: engine.name,
@@ -834,7 +898,7 @@ impl AgentRuntime {
                 () = give_up => break None,
                 event = turn.events.recv() => match event {
                     None => break None,
-                    Some(ExternalEvent::Session { id }) => record.external_session_id = id,
+                    Some(ExternalEvent::Session { id, .. }) => record.external_session_id = id,
                     Some(ExternalEvent::Text(text)) => said.push_str(&text),
                     Some(ExternalEvent::Usage(used)) => usage = Some(used),
                     Some(ExternalEvent::Limit { message, .. }) => problem = Some(message),
@@ -913,14 +977,6 @@ impl AgentRuntime {
         }
         Ok(item)
     }
-}
-
-pub(super) fn model_on(engine: &ExternalEngine, asked: Option<String>) -> String {
-    asked
-        .as_deref()
-        .and_then(engine_model)
-        .or_else(|| engine.default_model.clone())
-        .unwrap_or_else(|| ENGINE_DEFAULT_MODEL.into())
 }
 
 /// What an engine is told to be: the agent's prompt and the skills it starts

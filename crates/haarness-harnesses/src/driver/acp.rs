@@ -38,6 +38,7 @@ use super::{
     override_reason, stop_turn,
 };
 use crate::{
+    choice::{Asked, Offer, fit, no_effort, resolve_effort},
     diff,
     error::{HarnessError, HarnessResult},
     instance::EngineInstance,
@@ -225,11 +226,9 @@ impl HarnessDriver for AcpClientDriver {
                 // A mode chosen at the start is not one it can be set to.
                 mode: mode.map(|mode| mode.id).filter(|_| launch_args.is_empty()),
                 launch_args,
-                model: options
-                    .model
-                    .clone()
-                    .or_else(|| instance.config.model.clone()),
+                model: options.model.clone(),
                 effort: options.effort.clone(),
+                effort_yields: options.effort_yields,
                 ..State::default()
             }),
             instance: instance.clone(),
@@ -258,12 +257,14 @@ struct Session {
 }
 
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)] // independent facts about one session
 struct State {
     session: String,
     agent: Agent,
     approval: ApprovalMode,
     model: Option<String>,
     effort: Option<String>,
+    effort_yields: bool,
     mode: Option<String>,
     launch_args: Vec<String>,
     /// Settings the agent offers, as it last described them.
@@ -462,61 +463,95 @@ impl Session {
         (!own.is_empty()).then(|| Map::from_iter([("antigravity".to_owned(), Value::Object(own))]))
     }
 
-    /// Sets the model, then the effort, then the mode: a new model resets
-    /// the effort to that model's own.
+    /// Sets the model, then the effort, then the mode: a new model brings
+    /// levels of its own and resets the effort to one of them.
     async fn apply_settings(&self) -> HarnessResult<()> {
-        let (model, effort, mode) = {
+        let (fit, mode) = {
             let state = self.state.lock();
-            (
-                state.model.clone(),
-                state.effort.clone(),
-                state.mode.clone(),
-            )
+            let offered = models(&state.settings, &state.legacy);
+            // The levels told are those of the model that is set.
+            let now = find_setting(&state.settings, "model")
+                .and_then(|setting| setting["currentValue"].as_str());
+            let offer = Offer {
+                engine: &self.engine,
+                models: &offered,
+                default_model: now,
+                levels_guessed: true,
+                takes_unlisted: false,
+            };
+            let asked = Asked {
+                model: state.model.as_deref(),
+                effort: state.effort.as_deref(),
+                effort_yields: state.effort_yields,
+                ..Asked::default()
+            };
+            (fit(offer, asked)?, state.mode.clone())
         };
-        // Antigravity takes a model as chosen only once it has been sent.
-        let resend = is_antigravity(&self.instance);
-        for (category, value) in [("model", model), ("thought_level", effort), ("mode", mode)] {
-            let Some(value) = value else { continue };
-            let setting = {
-                let state = self.state.lock();
-                find_setting(&state.settings, category).cloned()
-            };
-            let Some(setting) = setting else {
-                self.set_the_old_way(category, &value).await?;
-                continue;
-            };
-            let offered = choices(&setting);
-            if !offered.iter().any(|(id, ..)| *id == value) {
-                // An effort is a wish; a wrong model or mode is a mistake.
-                if category == "thought_level" {
-                    continue;
+        if let Some(model) = &fit.model {
+            self.set("model", model).await?;
+        }
+        if let Some(effort) = &fit.effort {
+            let (levels, _) = levels(&self.state.lock().settings);
+            match resolve_effort(&levels, effort) {
+                Some(level) => self.set("thought_level", level).await?,
+                None if fit.effort_yields => {}
+                None => {
+                    let name = self.current_model().map(|(_, name)| name);
+                    return Err(no_effort(&self.engine, name.as_deref(), &levels, effort));
                 }
-                let what = if category == "mode" { "mode" } else { "model" };
-                return Err(HarnessError::Settings(format!(
-                    "{} has no {what} \"{value}\".",
-                    self.engine
-                )));
             }
-            let current = setting["currentValue"] == value.as_str();
-            if current && !(resend && category == "model") {
-                continue;
-            }
-            let request = SetSessionConfigOptionRequest::new(
-                self.session_id(),
-                setting["id"].as_str().unwrap_or(category).to_owned(),
-                SessionConfigOptionValue::value_id(value),
-            );
-            let answer = self
-                .peer
-                .call_within(
-                    CALL_LIMIT,
-                    "session/set_config_option",
-                    wire(&self.engine, request)?,
-                )
-                .await?;
-            if let Some(settings) = answer["configOptions"].as_array() {
-                self.state.lock().settings.clone_from(settings);
-            }
+        }
+        if let Some(mode) = &mode {
+            self.set("mode", mode).await?;
+        }
+        Ok(())
+    }
+
+    /// The id and name of the model the agent says is set.
+    fn current_model(&self) -> Option<(String, String)> {
+        let state = self.state.lock();
+        let setting = find_setting(&state.settings, "model")?;
+        let current = setting["currentValue"].as_str()?;
+        let (id, name, _) = choices(setting)
+            .into_iter()
+            .find(|(id, ..)| id == current)?;
+        Some((id, name))
+    }
+
+    async fn set(&self, category: &str, value: &str) -> HarnessResult<()> {
+        let setting = {
+            let state = self.state.lock();
+            find_setting(&state.settings, category).cloned()
+        };
+        let Some(setting) = setting else {
+            return self.set_the_old_way(category, value).await;
+        };
+        if !choices(&setting).iter().any(|(id, ..)| id == value) {
+            return Err(HarnessError::Settings(format!(
+                "{} has no {category} \"{value}\".",
+                self.engine
+            )));
+        }
+        // Antigravity takes a model as chosen only once it has been sent.
+        let resend = category == "model" && is_antigravity(&self.instance);
+        if setting["currentValue"] == value && !resend {
+            return Ok(());
+        }
+        let request = SetSessionConfigOptionRequest::new(
+            self.session_id(),
+            setting["id"].as_str().unwrap_or(category).to_owned(),
+            SessionConfigOptionValue::value_id(value.to_owned()),
+        );
+        let answer = self
+            .peer
+            .call_within(
+                CALL_LIMIT,
+                "session/set_config_option",
+                wire(&self.engine, request)?,
+            )
+            .await?;
+        if let Some(settings) = answer["configOptions"].as_array() {
+            self.state.lock().settings.clone_from(settings);
         }
         Ok(())
     }
@@ -586,10 +621,13 @@ impl Session {
             state.speaking = false;
             state.cost.0 = state.cost.1.or(state.cost.0);
         }
+        let (_, effort) = levels(&self.state.lock().settings);
         turn.emit(HarnessEvent::SessionReady {
             external_session_id: session,
             models: offered,
             modes,
+            model: self.current_model().map(|(id, _)| id),
+            effort,
         });
         Ok((turn, events))
     }
@@ -1078,16 +1116,17 @@ impl HarnessSession for Session {
                 || options.instructions != self.options.instructions
                 || options.cwd != self.options.cwd
                 || options.host_mcp != self.options.host_mcp
+                // Only a session opened anew goes back to the agent's own.
                 || (options.effort.is_none() && state.effort.is_some())
+                || (options.model.is_none() && state.model.is_some())
             {
                 return Ok(false);
             }
             state.approval = options.approval_mode;
             state.mode = mode.map(|mode| mode.id).filter(|_| launch_args.is_empty());
-            if let Some(model) = options.model.as_ref().or(config.model.as_ref()) {
-                state.model = Some(model.clone());
-            }
+            state.model.clone_from(&options.model);
             state.effort.clone_from(&options.effort);
+            state.effort_yields = options.effort_yields;
         }
         self.apply_settings().await.map(|()| true)
     }
@@ -1230,23 +1269,31 @@ fn choices(setting: &Value) -> Vec<(String, String, Option<String>)> {
         .collect()
 }
 
+/// The reasoning levels of the current model, and the one that is set.
+fn levels(settings: &[Value]) -> (Vec<String>, Option<String>) {
+    let Some(setting) = find_setting(settings, "thought_level") else {
+        return (Vec::new(), None);
+    };
+    (
+        choices(setting).into_iter().map(|(id, ..)| id).collect(),
+        setting["currentValue"].as_str().map(ToOwned::to_owned),
+    )
+}
+
 fn models(settings: &[Value], legacy: &Value) -> Vec<EngineModelOption> {
     let text = |value: &Value| value.as_str().map(ToOwned::to_owned);
     if let Some(setting) = find_setting(settings, "model") {
-        let effort = find_setting(settings, "thought_level");
-        let efforts: Vec<_> = effort
-            .map(choices)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(id, ..)| id)
-            .collect();
+        let (efforts, effort) = levels(settings);
         return choices(setting)
             .into_iter()
             .map(|(id, name, description)| EngineModelOption {
+                reasoning_efforts: efforts.clone(),
+                default_reasoning_effort: effort
+                    .clone()
+                    .filter(|_| setting["currentValue"] == id.as_str()),
                 id,
                 name,
                 description,
-                reasoning_efforts: efforts.clone(),
                 ..EngineModelOption::default()
             })
             .collect();
@@ -1412,6 +1459,50 @@ async fn open_to_look(
     Ok(opened)
 }
 
+/// The levels of each of `models`. An agent tells those of the current one
+/// only, so the session is set to each in turn and back. Without a message,
+/// Antigravity keeps nothing of that.
+async fn read_levels(
+    peer: &Peer,
+    instance: &EngineInstance,
+    session: &str,
+    settings: &[Value],
+    mut models: Vec<EngineModelOption>,
+) -> HarnessResult<Vec<EngineModelOption>> {
+    let Some(setting) = find_setting(settings, "model") else {
+        return Ok(models);
+    };
+    let Some(current) = setting["currentValue"].as_str() else {
+        return Ok(models);
+    };
+    let id = setting["id"].as_str().unwrap_or("model");
+    let select = async |model: &str| {
+        let request = SetSessionConfigOptionRequest::new(
+            SessionId::new(session),
+            id.to_owned(),
+            SessionConfigOptionValue::value_id(model.to_owned()),
+        );
+        peer.call("session/set_config_option", wire(&instance.name, request)?)
+            .await
+    };
+    let mut read = Ok(());
+    for model in models.iter_mut().filter(|model| model.id != current) {
+        match select(&model.id).await {
+            Ok(answer) => {
+                let told = answer["configOptions"].as_array();
+                (model.reasoning_efforts, model.default_reasoning_effort) =
+                    levels(told.map_or(&[], Vec::as_slice));
+            }
+            Err(error) => {
+                read = Err(error);
+                break;
+            }
+        }
+    }
+    select(current).await?;
+    read.map(|()| models)
+}
+
 /// Reads models, modes and sign-in from a session in an empty folder that is
 /// given nothing to do and closed again. Every probe of an engine uses the
 /// same one ([`open_to_look`]).
@@ -1450,6 +1541,21 @@ pub(crate) async fn probe(
             return Err(error);
         }
     };
+    let settings = opened["configOptions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let mut offered = models(&settings, &opened);
+    let mut levels_guessed = offered
+        .iter()
+        .any(|model| !model.reasoning_efforts.is_empty());
+    if is_antigravity(instance)
+        && let Some(id) = opened["sessionId"].as_str()
+        && let Ok(told) = read_levels(&peer, instance, id, &settings, offered.clone()).await
+    {
+        offered = told;
+        levels_guessed = false;
+    }
     if let Some(id) = opened["sessionId"].as_str().filter(|_| agent.close) {
         let close = CloseSessionRequest::new(SessionId::new(id));
         let _ = peer
@@ -1457,10 +1563,6 @@ pub(crate) async fn probe(
             .await;
     }
     peer.process.shutdown().await;
-    let settings = opened["configOptions"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
     let current = |category: &str| {
         find_setting(&settings, category)
             .and_then(|setting| setting["currentValue"].as_str())
@@ -1481,7 +1583,9 @@ pub(crate) async fn probe(
             methods: agent.auth_methods(),
             ..EngineAuthInfo::default()
         },
-        models: models(&settings, &opened),
+        models: offered,
+        levels_guessed,
+        takes_unlisted: false,
         default_model: current("model").or_else(|| {
             opened["models"]["currentModelId"]
                 .as_str()

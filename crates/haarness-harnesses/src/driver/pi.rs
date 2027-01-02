@@ -25,6 +25,7 @@ use super::{
     TurnEvents, TurnInput, UsageSum, permission_option, stop_turn,
 };
 use crate::{
+    choice::{Offer, no_effort},
     diff,
     error::{HarnessError, HarnessResult},
     instance::EngineInstance,
@@ -180,7 +181,9 @@ struct State {
     session: Option<String>,
     models: Vec<EngineModelOption>,
     model: Option<String>,
+    /// The effort it was told to run at, and the one it says it does.
     effort: Option<String>,
+    runs_at: Option<String>,
     context_window: Option<u64>,
     usage: UsageSum,
     /// The error of the last reply, unless a later one worked.
@@ -257,19 +260,29 @@ impl Session {
             .call(json!({"type": "get_available_models"}), START_LIMIT)
             .await?;
         self.state.lock().models = model_options(&models);
-        self.apply(
-            self.options
-                .model
-                .as_deref()
-                .or(self.instance.config.model.as_deref()),
-            self.options.effort.as_deref(),
-        )
-        .await?;
-        self.read_state().await
+        self.apply(&self.options).await
     }
 
-    async fn apply(&self, model: Option<&str>, effort: Option<&str>) -> HarnessResult<()> {
-        if let Some(model) = model {
+    /// Sets the model and the effort `options` ask for, and reads what came
+    /// of it: Pi takes any effort and runs at the nearest its model has.
+    async fn apply(&self, options: &SessionOptions) -> HarnessResult<()> {
+        let (models, current) = {
+            let state = self.state.lock();
+            (state.models.clone(), state.model.clone())
+        };
+        let offer = Offer {
+            engine: &self.engine,
+            models: &models,
+            default_model: None,
+            levels_guessed: false,
+            takes_unlisted: false,
+        };
+        let fit = options.fit(offer, false)?;
+        if let Some(model) = fit
+            .model
+            .as_ref()
+            .filter(|model| current != Some((*model).clone()))
+        {
             let Some((provider, id)) = model.split_once('/') else {
                 return Err(HarnessError::Settings(format!(
                     "A model for {} is written as provider/model, not \"{model}\".",
@@ -278,13 +291,25 @@ impl Session {
             };
             let set = json!({"type": "set_model", "provider": provider, "modelId": id});
             self.link.call(set, CALL_LIMIT).await?;
-            self.state.lock().model = Some(model.to_owned());
         }
-        if let Some(effort) = effort {
+        if let Some(effort) = &fit.effort {
             let set = json!({"type": "set_thinking_level", "level": effort});
             self.link.call(set, CALL_LIMIT).await?;
         }
-        self.state.lock().effort = effort.map(ToOwned::to_owned);
+        self.read_state().await?;
+        let mut state = self.state.lock();
+        if let (Some(effort), Some(runs)) = (&fit.effort, &state.runs_at)
+            && effort != runs
+            && !fit.effort_yields
+        {
+            return Err(no_effort(
+                &self.engine,
+                fit.model_name.as_deref().or(state.model.as_deref()),
+                std::slice::from_ref(runs),
+                effort,
+            ));
+        }
+        state.effort = fit.effort;
         Ok(())
     }
 
@@ -302,13 +327,19 @@ impl Session {
         if let Some(model) = model_id(&now["model"]) {
             state.model = Some(model);
         }
+        state.runs_at = now["thinkingLevel"].as_str().map(ToOwned::to_owned);
         Ok(())
     }
 
     fn begin(&self) -> HarnessResult<TurnEvents> {
-        let (session, models) = {
+        let (session, models, model, effort) = {
             let state = self.state.lock();
-            (state.session.clone(), state.models.clone())
+            (
+                state.session.clone(),
+                state.models.clone(),
+                state.model.clone(),
+                state.runs_at.clone().or_else(|| state.effort.clone()),
+            )
         };
         let (turn, events) = self.turn.begin(&self.engine, session.clone())?;
         {
@@ -324,6 +355,8 @@ impl Session {
                 external_session_id: session,
                 models,
                 modes: Vec::new(),
+                model,
+                effort,
             });
         }
         Ok(events)
@@ -693,25 +726,14 @@ impl HarnessSession for Session {
     }
 
     async fn adopt(&self, options: &SessionOptions) -> HarnessResult<bool> {
-        let model = options
-            .model
-            .as_deref()
-            .or(self.instance.config.model.as_deref());
-        let (current_model, current_effort) = {
-            let state = self.state.lock();
-            (state.model.clone(), state.effort.clone())
-        };
+        let current_effort = self.state.lock().effort.clone();
         if options.instructions != self.options.instructions
             || options.cwd != self.options.cwd
             || (options.effort.is_none() && current_effort.is_some())
         {
             return Ok(false);
         }
-        self.apply(
-            model.filter(|model| current_model.as_deref() != Some(model)),
-            options.effort.as_deref(),
-        )
-        .await?;
+        self.apply(options).await?;
         Ok(true)
     }
 

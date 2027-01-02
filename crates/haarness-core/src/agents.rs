@@ -90,6 +90,7 @@ fn profile(
         max_subagents,
         mode: None,
         model: None,
+        effort: None,
         engine: None,
     }
 }

@@ -7,6 +7,7 @@
 //! that does brings its own.
 //!
 //! - [`catalog`] knows the engines and what each can do.
+//! - [`choice`] reads which model and effort a person means.
 //! - [`instance`] turns the person's settings into engines to run.
 //! - [`detect`] finds their programs, and asks them for models and limits.
 //! - [`registry`] installs engines from the public ACP registry.
@@ -15,6 +16,7 @@
 //! - [`supervisor`] owns the processes and keeps idle sessions warm.
 
 pub mod catalog;
+pub mod choice;
 pub mod detect;
 pub mod diff;
 pub mod driver;

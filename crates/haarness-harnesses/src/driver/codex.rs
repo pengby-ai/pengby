@@ -23,6 +23,7 @@ use super::{
     permission_option, stop_turn,
 };
 use crate::{
+    choice::Offer,
     diff,
     error::{HarnessError, HarnessResult},
     instance::EngineInstance,
@@ -134,11 +135,6 @@ impl HarnessDriver for CodexAppServerDriver {
             capabilities: instance.capabilities(),
             state: Mutex::new(State {
                 approval: options.approval_mode,
-                model: options
-                    .model
-                    .clone()
-                    .or_else(|| instance.config.model.clone()),
-                effort: options.effort.clone(),
                 ..State::default()
             }),
             instance: instance.clone(),
@@ -170,8 +166,13 @@ struct Session {
 #[derive(Default)]
 struct State {
     thread: String,
+    /// What every turn names.
     model: Option<String>,
+    /// The model was asked for, and is not just the thread's.
+    chosen: bool,
     effort: Option<String>,
+    /// What the thread said it runs with when it was opened.
+    own: (Option<String>, Option<String>),
     approval: ApprovalMode,
     models: Vec<EngineModelOption>,
     billing: UsageBillingKind,
@@ -198,11 +199,23 @@ struct State {
 impl Session {
     async fn connect(&self, rules: &Rules) -> HarnessResult<()> {
         initialize(&self.peer, START_LIMIT).await?;
-        let (account, models, thread) = tokio::join!(
+        let ready = async {
+            // Its own names are needed first: it takes any model and effort
+            // without a word, and fails at the first message.
+            let models = self
+                .peer
+                .call_within(EXTRA_LIMIT, "model/list", json!({}))
+                .await;
+            self.state.lock().models = models
+                .map(|models| model_options(&models))
+                .unwrap_or_default();
+            self.settle(&self.options).await?;
+            self.open_thread(rules).await
+        };
+        let (account, thread) = tokio::join!(
             self.peer
                 .call_within(EXTRA_LIMIT, "account/read", json!({})),
-            self.peer.call_within(EXTRA_LIMIT, "model/list", json!({})),
-            self.open_thread(rules),
+            ready,
         );
         let account = account.unwrap_or_default();
         if account["account"].is_null() && account["requiresOpenaiAuth"] == true {
@@ -214,9 +227,6 @@ impl Session {
         let thread = thread?;
         let mut state = self.state.lock();
         state.billing = billing(&account["account"]);
-        state.models = models
-            .map(|models| model_options(&models))
-            .unwrap_or_default();
         let id = thread["thread"]["id"].as_str().unwrap_or_default();
         if id.is_empty() {
             return Err(HarnessError::Protocol {
@@ -225,9 +235,45 @@ impl Session {
             });
         }
         id.clone_into(&mut state.thread);
-        if state.model.is_none() {
-            state.model = thread["model"].as_str().map(ToOwned::to_owned);
+        let own = |key: &str| thread[key].as_str().map(ToOwned::to_owned);
+        let model = own("model");
+        state.model = state.model.take().or_else(|| model.clone());
+        state.own = (model, own("reasoningEffort"));
+        Ok(())
+    }
+
+    /// Settles what the next turns name of what `options` ask for.
+    async fn settle(&self, options: &SessionOptions) -> HarnessResult<()> {
+        let models = self.state.lock().models.clone();
+        let mut offer = Offer {
+            engine: &self.engine,
+            models: &models,
+            default_model: None,
+            levels_guessed: false,
+            takes_unlisted: false,
+        };
+        let fit = match options.fit(offer, false) {
+            Err(error) => {
+                let config = self
+                    .peer
+                    .call_within(EXTRA_LIMIT, "config/read", json!({}))
+                    .await
+                    .unwrap_or_default();
+                offer.takes_unlisted = has_own_provider(&config)
+                    || config["config"]["model"].as_str() == options.model.as_deref();
+                if !offer.takes_unlisted {
+                    return Err(error);
+                }
+                options.fit(offer, false)?
+            }
+            fit => fit?,
+        };
+        let mut state = self.state.lock();
+        state.chosen = fit.model.is_some();
+        if fit.model.is_some() {
+            state.model = fit.model;
         }
+        state.effort = fit.effort;
         Ok(())
     }
 
@@ -276,9 +322,13 @@ impl Session {
     }
 
     fn begin(&self) -> HarnessResult<(Arc<Turn>, TurnEvents)> {
-        let (thread, models) = {
+        let (thread, models, model, effort) = {
             let state = self.state.lock();
-            (state.thread.clone(), state.models.clone())
+            let model = state.model.clone();
+            // Codex's own effort is known for its own model only.
+            let own = || state.own.1.clone().filter(|_| model == state.own.0);
+            let effort = state.effort.clone().or_else(own);
+            (state.thread.clone(), state.models.clone(), model, effort)
         };
         let (turn, events) = self.turn.begin(&self.engine, Some(thread.clone()))?;
         {
@@ -301,6 +351,8 @@ impl Session {
                 .flat_map(|entry| entry.default_modes)
                 .map(crate::catalog::Mode::option)
                 .collect(),
+            model,
+            effort,
         });
         Ok((turn, events))
     }
@@ -1190,17 +1242,18 @@ impl HarnessSession for Session {
         {
             return Ok(false);
         }
-        let mut state = self.state.lock();
-        state.approval = options.approval_mode;
-        if let Some(model) = options.model.as_ref().or(config.model.as_ref()) {
-            state.model = Some(model.clone());
-        }
-        // Left out, a thread keeps the effort it had, so going back to the
-        // model's own needs a new session.
-        if options.effort.is_none() && state.effort.is_some() {
+        // Left out, a thread keeps the model and effort it had, so going back
+        // to Codex's own needs a new session.
+        let back = {
+            let state = self.state.lock();
+            (options.effort.is_none() && state.effort.is_some())
+                || (options.model.is_none() && state.chosen)
+        };
+        if back {
             return Ok(false);
         }
-        state.effort.clone_from(&options.effort);
+        self.settle(options).await?;
+        self.state.lock().approval = options.approval_mode;
         Ok(true)
     }
 
@@ -1489,6 +1542,14 @@ fn model_options(listed: &Value) -> Vec<EngineModelOption> {
         .collect()
 }
 
+/// Whether Codex gets its models from somewhere of the person's own, whose
+/// names it does not list.
+fn has_own_provider(config: &Value) -> bool {
+    config["config"]["model_provider"]
+        .as_str()
+        .is_some_and(|provider| provider != "openai")
+}
+
 fn window_name(minutes: u64) -> String {
     match minutes {
         300 => "Five-hour".to_owned(),
@@ -1548,6 +1609,19 @@ pub(crate) async fn probe(
     let account = account?;
     let models = models?;
     let known = &account["account"];
+    let mut options = model_options(&models);
+    // The person's own choice comes before Codex's.
+    let effort = config
+        .as_ref()
+        .ok()
+        .and_then(|config| config["config"]["model_reasoning_effort"].as_str());
+    if let Some(effort) = effort {
+        for model in &mut options {
+            if model.reasoning_efforts.iter().any(|level| level == effort) {
+                model.default_reasoning_effort = Some(effort.to_owned());
+            }
+        }
+    }
     Ok(Probed {
         version: None,
         auth: EngineAuthInfo {
@@ -1560,7 +1634,8 @@ pub(crate) async fn probe(
             billing_kind: Some(billing(known)),
             ..EngineAuthInfo::default()
         },
-        // The person's own choice comes before Codex's.
+        levels_guessed: false,
+        takes_unlisted: config.as_ref().is_ok_and(has_own_provider),
         default_model: config
             .ok()
             .and_then(|config| config["config"]["model"].as_str().map(ToOwned::to_owned))
@@ -1569,7 +1644,7 @@ pub(crate) async fn probe(
                 let usual = listed.find(|model| model["isDefault"] == true)?;
                 usual["model"].as_str().map(ToOwned::to_owned)
             }),
-        models: model_options(&models),
+        models: options,
         modes: instance
             .entry
             .into_iter()

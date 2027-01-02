@@ -13,6 +13,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use haarness_core::EngineChoice;
 use haarness_harnesses::{
     ApprovalDecision, ApprovalOutcome, ApprovalRequest, EngineInstance, HarnessError, HarnessEvent,
     HarnessHost, HarnessSession, HostMcp, QuestionReply, QuestionRequest, Resume, SessionOptions,
@@ -671,6 +672,228 @@ async fn antigravity_gets_its_settings_in_order() {
     assert!(refused.contains("unknown"), "{refused}");
 }
 
+/// The model and effort a turn is said to run with.
+fn runs_with(events: &[HarnessEvent]) -> (Option<&str>, Option<&str>) {
+    let told = events.iter().find_map(|event| match event {
+        HarnessEvent::SessionReady { model, effort, .. } => {
+            Some((model.as_deref(), effort.as_deref()))
+        }
+        _ => None,
+    });
+    told.unwrap()
+}
+
+/// A model and an effort of each engine, in words, and as the engine has them.
+const CHOICES: [(&str, [&str; 2], [&str; 2]); 4] = [
+    ("claude-code", ["Opus 5.6", "x-high"], ["opus", "xhigh"]),
+    ("codex", ["gpt sol", "Extra High"], ["sol", "xhigh"]),
+    ("antigravity", ["neon xhigh", ""], ["neon", "xhigh"]),
+    ("pi", ["large", "HIGH"], ["local/large", "high"]),
+];
+
+#[tokio::test]
+async fn sessions_run_with_the_model_and_effort_asked_for() {
+    for (driver, [model, effort], [id, level]) in CHOICES {
+        let stage = Stage::new(driver);
+        let host = Host::with(ApprovalOutcome::AllowOnce);
+        let some = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
+        for resume in [None, Some("earlier")] {
+            let options = SessionOptions {
+                model: some(model),
+                effort: some(effort),
+                resume: resume.map(|id| Resume {
+                    session_id: id.into(),
+                    ..Resume::default()
+                }),
+                ..stage.options()
+            };
+            let session = stage.open(options.clone(), &host).await;
+            let events = all(session.prompt("work".into()).await.unwrap()).await;
+            assert_eq!(runs_with(&events), (Some(id), Some(level)), "{driver}");
+            // The next turn of the same session keeps both, or changes them.
+            assert!(session.adopt(&options).await.unwrap(), "{driver}");
+            let lower = SessionOptions {
+                model: some(id),
+                effort: some("low"),
+                ..options
+            };
+            assert!(session.adopt(&lower).await.unwrap(), "{driver}");
+            let events = all(session.prompt("work".into()).await.unwrap()).await;
+            assert_eq!(runs_with(&events), (Some(id), Some("low")), "{driver}");
+            // Back to the engine's own takes a new session, or its name.
+            let own = SessionOptions {
+                model: None,
+                effort: None,
+                ..lower
+            };
+            assert!(!session.adopt(&own).await.unwrap(), "{driver}");
+            if driver == "claude-code" {
+                let named = SessionOptions {
+                    model: some("default"),
+                    ..own
+                };
+                assert!(session.adopt(&named).await.unwrap());
+                let events = all(session.prompt("work".into()).await.unwrap()).await;
+                assert_eq!(runs_with(&events), (Some("claude-haiku-5-5"), Some("high")));
+                let sent = stage.received();
+                let mut models = sent.iter().filter_map(|message| {
+                    let request = &message["request"];
+                    (request["subtype"] == "set_model").then(|| request["model"].clone())
+                });
+                assert_eq!(models.next_back(), Some(json!("default")));
+            }
+            session.shutdown().await;
+        }
+    }
+    // Codex hears of both with every message, not only as the thread opens.
+    let stage = Stage::new("codex");
+    let host = Host::with(ApprovalOutcome::AllowOnce);
+    let options = SessionOptions {
+        model: Some("luna".into()),
+        effort: Some("high".into()),
+        ..stage.options()
+    };
+    let session = stage.open(options, &host).await;
+    all(session.prompt("work".into()).await.unwrap()).await;
+    session.shutdown().await;
+    let sent = stage.received();
+    let params = |method: &str| {
+        let message = sent.iter().find(|message| message["method"] == method);
+        message.unwrap()["params"].clone()
+    };
+    assert_eq!(params("thread/start")["model"], "luna");
+    assert_eq!(params("turn/start")["model"], "luna");
+    assert_eq!(params("turn/start")["effort"], "high");
+}
+
+#[tokio::test]
+async fn an_effort_the_model_has_not_is_an_error_unless_it_yields() {
+    for (driver, model, effort) in [
+        ("claude-code", "haiku", "xhigh"),
+        ("claude-code", "old", "low"),
+        ("codex", "luna", "xhigh"),
+        ("antigravity", "carbon", "xhigh"),
+        ("antigravity", "conductor", "low"),
+        ("pi", "local/small", "xhigh"),
+    ] {
+        let stage = Stage::new(driver);
+        let host = Host::with(ApprovalOutcome::AllowOnce);
+        let mut options = SessionOptions {
+            model: Some(model.into()),
+            effort: Some(effort.into()),
+            ..stage.options()
+        };
+        let detector = Detector::new();
+        let open = open_session(&detector, &stage.instance, options.clone(), host.clone());
+        let Err(HarnessError::Settings(error)) = open.await else {
+            panic!("{driver} took {effort} for {model}");
+        };
+        assert!(error.contains(effort), "{driver}: {error}");
+        assert!(error.contains("no reasoning effort"), "{driver}: {error}");
+        options.effort_yields = true;
+        let session = stage.open(options, &host).await;
+        let events = all(session.prompt("work".into()).await.unwrap()).await;
+        assert_ne!(runs_with(&events).1, Some(effort), "{driver}");
+        session.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_model_is_answered_with_those_there_are() {
+    for (driver, known) in [
+        ("claude-code", "opus (Opus 5.6) [low, high, xhigh]"),
+        ("codex", "sol (GPT Sol) [low, high, xhigh]"),
+        ("antigravity", "carbon"),
+        ("pi", "local/large (Large)"),
+    ] {
+        let stage = Stage::new(driver);
+        let host = Host::with(ApprovalOutcome::AllowOnce);
+        let options = SessionOptions {
+            model: Some("nonexistent-model".into()),
+            ..stage.options()
+        };
+        let refused = open_session(&Detector::new(), &stage.instance, options, host.clone()).await;
+        let error = refused.err().unwrap().to_string();
+        assert!(
+            error.contains("has no model \"nonexistent-model\"") && error.contains(known),
+            "{driver}: {error}"
+        );
+    }
+    // Claude Code takes some it does not list, and says which.
+    let stage = Stage::new("claude-code");
+    let options = SessionOptions {
+        model: Some("unlisted".into()),
+        ..stage.options()
+    };
+    let session = stage
+        .open(options, &Host::with(ApprovalOutcome::AllowOnce))
+        .await;
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn antigravitys_levels_are_read_for_each_model() {
+    let stage = Stage::new("antigravity");
+    let observer: Arc<dyn ProcessObserver> = Host::with(ApprovalOutcome::AllowOnce);
+    let detector = Detector::new();
+    let info = within(detector.probe(&stage.instance, &observer)).await;
+    let levels: Vec<_> = info
+        .models
+        .iter()
+        .map(|model| (model.id.as_str(), model.reasoning_efforts.join(" ")))
+        .collect();
+    let expected = [
+        ("neon", "low high xhigh"),
+        ("carbon", "low high"),
+        ("conductor", ""),
+    ];
+    assert_eq!(levels, expected.map(|(id, levels)| (id, levels.to_owned())));
+    assert_eq!(
+        info.models[1].default_reasoning_effort.as_deref(),
+        Some("high")
+    );
+    // The session is left as it was found, with nothing said in it.
+    let set: Vec<_> = stage
+        .received()
+        .into_iter()
+        .filter(|message| message["method"] == "session/set_config_option")
+        .map(|message| message["params"]["value"].clone())
+        .collect();
+    assert_eq!(set, ["carbon", "conductor", "neon"]);
+
+    // What was learned of it holds when the person sets a default.
+    let mut config = stage.instance.config.clone();
+    config.model = Some("carbon".into());
+    config.effort = Some("high".into());
+    let set = EngineInstance::new("antigravity", config).unwrap();
+    let info = detector.info(&set);
+    assert_eq!(
+        (info.model.as_deref(), info.effort.as_deref()),
+        (Some("carbon"), Some("high"))
+    );
+    assert_eq!(info.models.len(), 3);
+    let fit = detector.settle(&set, &[]).unwrap();
+    assert_eq!(
+        (fit.model.as_deref(), fit.effort.as_deref()),
+        (Some("carbon"), Some("high"))
+    );
+
+    // Another agent may keep what it is set to, so it is only looked at, and
+    // the levels of its other models are for it to judge.
+    let mine = EngineInstance::new("mine", stage.instance.config.clone()).unwrap();
+    within(detector.probe(&mine, &observer)).await;
+    assert!(
+        detector
+            .settle(&mine, &[EngineChoice::new(Some("carbon"), Some("max"))])
+            .is_ok()
+    );
+    assert!(
+        detector
+            .settle(&mine, &[EngineChoice::new(Some("neon"), Some("max"))])
+            .is_err()
+    );
+}
+
 #[tokio::test]
 async fn an_agent_that_wants_a_sign_in_gets_one_or_says_so() {
     let host = Host::with(ApprovalOutcome::AllowOnce);
@@ -841,6 +1064,8 @@ async fn a_probe_learns_models_and_sign_in_and_leaves_nothing_running() {
         if driver == "codex" {
             // What the person set, not what Codex would take.
             assert_eq!(info.default_model.as_deref(), Some("luna"));
+            let usual = |at: usize| info.models[at].default_reasoning_effort.as_deref();
+            assert_eq!((usual(0), usual(1)), (Some("xhigh"), None));
         }
         // What a probe learned is there without another.
         assert_eq!(detector.info(&stage.instance), info, "{driver}");
@@ -1135,26 +1360,65 @@ fn claude(fake: &mut Fake, args: &str) {
         (true, false) => "earlier",
         _ => "new",
     };
+    let given = |flag: &str| args.lines().skip_while(|arg| *arg != flag).nth(1);
+    let mut runs = (
+        given("--model").unwrap_or("default").to_owned(),
+        given("--effort").map(str::to_owned),
+    );
     loop {
         let message = fake.read();
         match message["type"].as_str().unwrap() {
-            "control_request" => claude_control(fake, &message),
+            "control_request" => claude_control(fake, &message, &mut runs),
             "user" => claude_turn(fake, session, &message),
             other => panic!("{other}"),
         }
     }
 }
 
-fn claude_control(fake: &Fake, message: &Value) {
-    let answer = if message["request"]["subtype"] == "initialize" {
-        json!({
-            "models": [{"value": "default", "displayName": "Default", "description": "The usual",
-                        "supportedEffortLevels": ["low", "high"]}],
-            "account": {"subscriptionType": "max", "apiProvider": "firstParty"},
-            "current_permission_mode": "default",
-        })
-    } else {
-        json!({})
+fn claude_control(fake: &Fake, message: &Value, runs: &mut (String, Option<String>)) {
+    let request = &message["request"];
+    let levels = |model: &str| match model {
+        "haiku" => &["low", "high"][..],
+        "old" => &[],
+        _ => &["low", "high", "xhigh"],
+    };
+    let answer = match request["subtype"].as_str().unwrap() {
+        "initialize" => {
+            let model = |id: &str, name: &str| {
+                json!({"value": id, "displayName": name, "description": "The usual",
+                       "supportedEffortLevels": levels(id)})
+            };
+            json!({
+                "models": [model("default", "Default"), model("opus", "Opus 5.6"),
+                           model("haiku", "Haiku 5.5"), model("old", "Haiku 4.5")],
+                "account": {"subscriptionType": "max", "apiProvider": "firstParty"},
+                "current_permission_mode": "default",
+            })
+        }
+        "set_model" => {
+            let model = request["model"].as_str().unwrap();
+            if !["default", "opus", "haiku", "old", "unlisted"].contains(&model) {
+                return fake.say(&json!({"type": "control_response", "response": {
+                    "subtype": "error", "request_id": message["request_id"],
+                    "error": format!("Model '{model}' not found")}}));
+            }
+            model.clone_into(&mut runs.0);
+            json!({})
+        }
+        "apply_flag_settings" => {
+            runs.1 = request["settings"]["effortLevel"]
+                .as_str()
+                .map(str::to_owned);
+            json!({})
+        }
+        // What it does not take, it passes over.
+        "get_settings" => {
+            let levels = levels(&runs.0);
+            let asked = runs.1.as_deref().filter(|effort| levels.contains(effort));
+            let effort = asked.or(levels.contains(&"high").then_some("high"));
+            json!({"applied": {"model": runs.0, "effort": effort}})
+        }
+        _ => json!({}),
     };
     fake.say(&json!({"type": "control_response", "response": {
         "subtype": "success", "request_id": message["request_id"], "response": answer}}));
@@ -1217,7 +1481,7 @@ fn claude_turn(fake: &mut Fake, session: &str, message: &Value) {
                 fake.say(&message);
                 return message["response"]["response"].clone();
             }
-            claude_control(fake, &message);
+            claude_control(fake, &message, &mut Default::default());
         }
     };
     let mut reply = "All done.".to_owned();
@@ -1283,7 +1547,7 @@ fn claude_turn(fake: &mut Fake, session: &str, message: &Value) {
                     fake.say(&progress("completed"));
                     break;
                 }
-                claude_control(fake, &message);
+                claude_control(fake, &message, &mut Default::default());
                 if message["request"]["subtype"] == "interrupt" {
                     returned(fake, "Interrupted by user", true, Value::Null);
                     stopped = true;
@@ -1355,9 +1619,20 @@ fn codex(fake: &mut Fake) {
                                      "requiresOpenaiAuth": true}),
             "account/rateLimits/read" => json!({"rateLimits": {"limitId": "codex", "primary":
                 {"usedPercent": 7, "windowDurationMins": 10080, "resetsAt": 1_799_112_957}}}),
-            "config/read" => json!({"config": {"model": "luna"}, "origins": {}}),
-            "model/list" => json!({"data": [{"id": "sol", "model": "sol", "displayName": "Sol",
-                "isDefault": true, "supportedReasoningEfforts": []}]}),
+            "config/read" => json!({"config": {
+                "model": "luna", "model_reasoning_effort": "xhigh"}, "origins": {}}),
+            "model/list" => {
+                let model = |id: &str, name: &str, efforts: &[&str]| {
+                    let efforts: Vec<_> = efforts
+                        .iter()
+                        .map(|effort| json!({"reasoningEffort": effort}))
+                        .collect();
+                    json!({"id": id, "model": id, "displayName": name, "isDefault": id == "sol",
+                           "supportedReasoningEfforts": efforts})
+                };
+                json!({"data": [model("sol", "GPT Sol", &["low", "high", "xhigh"]),
+                                model("luna", "GPT Luna", &["low", "high"])]})
+            }
             "thread/start" | "thread/resume" | "thread/fork" => {
                 thread = match message["method"].as_str().unwrap() {
                     "thread/start" => "new",
@@ -1365,7 +1640,8 @@ fn codex(fake: &mut Fake) {
                     _ => "earlier",
                 }
                 .into();
-                json!({"thread": {"id": thread}, "model": "sol"})
+                json!({"thread": {"id": thread}, "model": params["model"].as_str().unwrap_or("sol"),
+                       "reasoningEffort": "low"})
             }
             method @ ("turn/start" | "thread/compact/start") => {
                 turns += 1;
@@ -1549,7 +1825,7 @@ fn codex_turn(fake: &mut Fake, thread: &str, turn: &str, text: &str) {
 // Antigravity, as an ACP agent
 
 fn acp(fake: &mut Fake) {
-    let mut settings = acp_settings();
+    let mut settings = acp_settings("neon");
     let mut sign_in = std::env::var("FAKE_SIGN_IN").unwrap_or_default();
     let mut session = "new".to_owned();
     // A session the agent has no more, and one that tells nothing again.
@@ -1612,12 +1888,14 @@ fn acp(fake: &mut Fake) {
                 opened(&settings, Some("forked"))
             }
             "session/set_config_option" => {
-                for setting in settings.as_array_mut().unwrap() {
-                    if setting["id"] == params["configId"] {
-                        setting["currentValue"] = params["value"].clone();
-                    } else if setting["id"] == "effort" && params["configId"] == "model" {
-                        setting["currentValue"] = json!("high");
-                    }
+                let value = params["value"].as_str().unwrap();
+                if params["configId"] == "model" {
+                    // Its levels are the model's.
+                    settings = acp_settings(value);
+                } else {
+                    let setting = settings.as_array_mut().unwrap().iter_mut();
+                    let mut setting = setting.filter(|one| one["id"] == params["configId"]);
+                    setting.next().unwrap()["currentValue"] = json!(value);
                 }
                 opened(&settings, None)
             }
@@ -1635,7 +1913,7 @@ fn acp(fake: &mut Fake) {
     }
 }
 
-fn acp_settings() -> Value {
+fn acp_settings(model: &str) -> Value {
     let one = |id: &str, category: &str, current: &str, values: &[&str]| {
         let options: Vec<_> = values
             .iter()
@@ -1644,16 +1922,22 @@ fn acp_settings() -> Value {
         json!({"id": id, "name": id, "category": category, "type": "select",
                "currentValue": current, "options": options})
     };
-    json!([
-        one("model", "model", "neon", &["neon", "carbon"]),
-        one("effort", "thought_level", "high", &["low", "high"]),
-        one(
-            "mode",
-            "mode",
-            "default",
-            &["default", "accept-edits", "auto", "plan"]
-        ),
-    ])
+    let effort = match model {
+        "neon" => Some(&["low", "high", "xhigh"][..]),
+        "carbon" => Some(&["low", "high"][..]),
+        _ => None,
+    };
+    let models = one("model", "model", model, &["neon", "carbon", "conductor"]);
+    let effort = effort.map(|levels| one("effort", "thought_level", "high", levels));
+    let working = ["default", "accept-edits", "auto", "plan"];
+    let working = one("mode", "mode", "default", &working);
+    Value::Array(
+        [models]
+            .into_iter()
+            .chain(effort)
+            .chain([working])
+            .collect(),
+    )
 }
 
 fn acp_turn(fake: &mut Fake, session: &str, prompt: &Value, text: &str) {
@@ -1771,14 +2055,27 @@ fn acp_turn(fake: &mut Fake, session: &str, prompt: &Value, text: &str) {
 
 fn pi(fake: &mut Fake) {
     let mut session = "new".to_owned();
+    let mut runs = ("small".to_owned(), "low".to_owned());
     loop {
         let message = fake.read();
         let command = message["type"].as_str().unwrap().to_owned();
         let data = match command.as_str() {
             "get_available_models" => json!({"models": [{"id": "small", "name": "Small",
-                "provider": "local", "contextWindow": 1000}]}),
-            "get_state" => json!({"model": {"id": "small", "provider": "local",
-                "contextWindow": 1000}, "sessionId": "x", "sessionFile": session}),
+                "provider": "local", "contextWindow": 1000},
+                {"id": "large", "name": "Large", "provider": "local"}]}),
+            "get_state" => json!({"model": {"id": runs.0, "provider": "local",
+                "contextWindow": 1000}, "thinkingLevel": runs.1, "sessionId": "x",
+                "sessionFile": session}),
+            "set_model" => {
+                message["modelId"].as_str().unwrap().clone_into(&mut runs.0);
+                json!({})
+            }
+            "set_thinking_level" => {
+                let level = message["level"].as_str().unwrap();
+                let near = if level == "xhigh" { "high" } else { level };
+                near.clone_into(&mut runs.1);
+                json!({})
+            }
             "switch_session" => {
                 session = message["sessionPath"].as_str().unwrap().into();
                 json!({"cancelled": false})

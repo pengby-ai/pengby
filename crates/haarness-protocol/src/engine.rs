@@ -396,6 +396,15 @@ pub struct EngineInfo {
     pub capabilities: ThreadCapabilities,
     #[serde(default)]
     pub models: Vec<EngineModelOption>,
+    /// The model the person set for it; absent leaves the engine's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The reasoning effort the person set for it; absent leaves the
+    /// engine's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// The model it runs when a chat names none: `model`, or the engine's own
+    /// where it told one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
     #[serde(default)]
@@ -469,8 +478,14 @@ pub struct EngineInstanceConfig {
     /// The folder the engine keeps this account's sign-in and settings in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_dir: Option<String>,
+    /// The model chats and handed out work run on when they name none. Left
+    /// out, the engine chooses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The reasoning effort to go with it, where the model takes it. Left
+    /// out, the engine chooses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
     /// Offer Pengby's own tools to the engine. On unless set to false.
@@ -543,6 +558,7 @@ impl fmt::Debug for EngineInstanceConfig {
             )
             .field("config_dir", &self.config_dir)
             .field("model", &self.model)
+            .field("effort", &self.effort)
             .field("mode", &self.mode)
             .field("host_mcp", &self.host_mcp)
             .finish()
@@ -611,8 +627,14 @@ pub struct UpdateEngineRequest {
     pub host_mcp: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// By id or name. One the engine does not have is refused, where it has
+    /// told its models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Refused where `model` does not take it. A new `model` clears one it
+    /// does not take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
     /// The program to run instead of the one found on this machine.
@@ -652,6 +674,7 @@ impl UpdateEngineRequest {
         }
         text(self.name.as_ref(), &mut config.name);
         text(self.model.as_ref(), &mut config.model);
+        text(self.effort.as_ref(), &mut config.effort);
         text(self.mode.as_ref(), &mut config.mode);
         text(self.command.as_ref(), &mut config.command);
         text(self.config_dir.as_ref(), &mut config.config_dir);
@@ -683,6 +706,7 @@ impl fmt::Debug for UpdateEngineRequest {
             .field("host_mcp", &self.host_mcp)
             .field("name", &self.name)
             .field("model", &self.model)
+            .field("effort", &self.effort)
             .field("mode", &self.mode)
             .field("command", &self.command)
             .field("args", &self.args.as_ref().map(Vec::len))

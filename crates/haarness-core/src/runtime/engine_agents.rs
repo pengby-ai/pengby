@@ -11,14 +11,14 @@ use haarness_protocol::{CreateThreadRequest, EngineRef, Thread, ThreadId};
 use serde_json::{Value, json};
 
 use super::{
-    AgentRuntime, RunnerTask,
-    engine_threads::{agents_are_native, engine_of, model_on},
-    external::{Delegation, ENGINE_DEFAULT_MODEL, Seat, engine_model},
+    AgentRuntime, RunnerTask, agent_effort,
+    engine_threads::{agents_are_native, engine_of},
+    external::{Delegation, Seat, engine_model, model_or_own, tell_fit},
     validate_custom_agent_mode,
 };
 use crate::{
-    CoreError, CoreResult, CustomAgent, DELEGATE_TOOL, ExternalEngine, ExternalEnginePort, Wish,
-    wish_for_agent, wish_for_engine, words_of_the_person,
+    CoreError, CoreResult, CustomAgent, DELEGATE_TOOL, EngineChoice, ExternalEngine,
+    ExternalEnginePort, Wish, wish_for_agent, wish_for_engine, words_of_the_person,
 };
 
 /// What an agent's engine is asked to run.
@@ -104,6 +104,11 @@ pub(super) fn model_of(agent: &CustomAgent) -> Option<String> {
         .as_deref()
         .filter(|model| !model.trim().eq_ignore_ascii_case("inherit"))
         .and_then(engine_model)
+}
+
+/// The model and effort an agent's file asks its engine for.
+pub(super) fn choice_of(agent: &CustomAgent) -> EngineChoice {
+    EngineChoice::new(model_of(agent).as_deref(), agent_effort(Some(agent)))
 }
 
 /// Whether `agent` is one of the person's own that works on another engine.
@@ -196,11 +201,9 @@ impl AgentRuntime {
             )));
         }
         // Asking for "default" leaves the model to the engine, not the agent.
-        let model = match request.model.take() {
-            Some(asked) => engine_model(&asked),
-            None => model_of(&custom),
-        };
-        request.model = Some(model_on(engine, model));
+        let asked = EngineChoice::new(request.model.as_deref(), None);
+        let fit = seat.settle(&[asked, choice_of(&custom)])?;
+        request.model = Some(model_or_own(&fit));
         request.provider = Some(engine.instance_id.clone());
         request.engine = Some(Box::new(engine.reference()));
         request.ultracode = Some(false);
@@ -450,26 +453,19 @@ impl RunnerTask {
             .as_str()
             .map(str::trim)
             .filter(|model| !model.is_empty() && !model.eq_ignore_ascii_case("inherit"));
-        // The agent's own model comes first, then one the person's command
-        // names. Any other is one of Pengby's, which mean nothing there.
+        // A model the person's command names comes before the agent's own.
+        // Any other is one of Pengby's, which mean nothing there.
         let ours = |model: &str| {
             model
                 .split_once('/')
                 .is_some_and(|(provider, _)| self.providers.get(provider).is_some())
         };
-        let model = model_of(&agent).or_else(|| {
-            asked
-                .filter(|model| who == Asker::Person && !ours(model))
-                .and_then(engine_model)
+        let named = asked.filter(|model| who == Asker::Person && !ours(model));
+        let note = asked.filter(|_| named.is_none()).map(|asked| {
+            format!("note: {asked} was not used, this agent and its engine choose the model")
         });
-        let note = asked
-            .filter(|asked| model.as_deref() != Some(asked))
-            .map(|asked| {
-                format!(
-                    "model: {} ({asked} was not used: this agent and its engine choose the model)",
-                    model.as_deref().unwrap_or(ENGINE_DEFAULT_MODEL)
-                )
-            });
+        let sources = vec![EngineChoice::new(named, None), choice_of(&agent)];
+        let fit = self.fit_work(&seat, sources, child.as_ref()).await?;
         let mut work = json!({
             "agent": id,
             "prompt": arguments["prompt"],
@@ -479,19 +475,16 @@ impl RunnerTask {
             "sandbox": engine.sandbox,
             "folder": self.workspace.display().to_string(),
         });
-        if let Some(model) = model {
-            work["model"] = json!(model);
-        }
+        tell_fit(&fit, &mut work);
         if let Some(child) = &child {
             work["session_id"] = json!(child.id);
         }
         Ok((
             work,
             Delegation {
-                seat,
-                report: Arc::default(),
                 agent: Some(agent),
                 note,
+                ..Delegation::new(seat, fit)
             },
         ))
     }

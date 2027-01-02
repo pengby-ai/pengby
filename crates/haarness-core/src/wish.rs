@@ -71,8 +71,8 @@ const HANDS: &[&str] = &[
     "work",
 ];
 const AFTER_USE: &[&str] = &[
-    "to", "for", "on", "and", "or", "as", "instead", "please", "here", "now", "this", "that",
-    "too", "again",
+    "to", "for", "on", "with", "and", "or", "as", "instead", "please", "here", "now", "this",
+    "that", "too", "again",
 ];
 const NEGATIONS: &[&str] = &[
     "don't",
@@ -433,6 +433,38 @@ mod tests {
             wish_for_engine("Don't use claude, ask codex", &codex),
             Wish::Wanted
         );
+    }
+
+    #[test]
+    fn an_engine_asked_for_with_a_model_and_an_effort_is_wanted() {
+        let claude: &[&str] = &["claude-code", "claude", "claude code"];
+        let codex: &[&str] = &["codex", "openai codex"];
+        let antigravity: &[&str] = &["antigravity", "agy"];
+        let cursor: &[&str] = &["cursor", "cursor agent"];
+        for (text, engine) in [
+            (
+                "use antigravity with neon xhigh to tell me what Cargo.toml defines",
+                antigravity,
+            ),
+            ("use agy neon extra-high for this", antigravity),
+            ("ask @antigravity (carbon, high) to look", antigravity),
+            ("ask claude code with opus high to review this", claude),
+            ("use claude code with opus xhigh", claude),
+            (
+                "have codex run with gpt-6.2-sol xhigh and fix the parser",
+                codex,
+            ),
+            ("use codex with gpt-6.2-sol high to explain it", codex),
+            ("on codex at high effort, write the tests", codex),
+            ("use cursor with sonnet high to fix it", cursor),
+        ] {
+            let wish = wish_for_engine(text, &names(engine));
+            assert_eq!(wish, Wish::Wanted, "{text}");
+        }
+        // The model of another engine is no wish for the one it is named after.
+        let text = "use antigravity with claude-opus-5-5 high to look";
+        assert_eq!(wish_for_engine(text, &names(antigravity)), Wish::Wanted);
+        assert_ne!(wish_for_engine(text, &names(claude)), Wish::Wanted);
     }
 
     #[test]

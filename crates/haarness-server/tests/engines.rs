@@ -11,19 +11,20 @@ use std::{
 use async_trait::async_trait;
 use futures::stream;
 use haarness_core::{
-    AgentRuntime, CoreError, CoreResult, EventBus, ExternalApproval, ExternalEngine,
-    ExternalEnginePort, ExternalEvent, ExternalInput, ExternalSessionSetup, ExternalStop,
-    ExternalTurn, ExternalTurnControl, ExternalTurnHost, ExternalUsage, ModelProvider,
-    PermissionDecision, PermissionRule, ProviderEvent, ProviderMessage, ProviderRequest,
-    ProviderStream, RuntimeConfig, StaticProviderRegistry, ThreadRepository,
+    AgentRuntime, CoreError, CoreResult, EngineChoice, EngineFit, EventBus, ExternalApproval,
+    ExternalEngine, ExternalEnginePort, ExternalEvent, ExternalInput, ExternalSessionSetup,
+    ExternalStop, ExternalTurn, ExternalTurnControl, ExternalTurnHost, ExternalUsage,
+    ModelProvider, PermissionDecision, PermissionRule, ProviderEvent, ProviderMessage,
+    ProviderRequest, ProviderStream, RuntimeConfig, StaticProviderRegistry, ThreadRepository,
 };
+use haarness_harnesses::choice;
 use haarness_protocol::{
-    ApprovalMode, ApprovalModeSetting, CompactRequest, CreateThreadRequest, EngineRef, FileDiff,
-    FileDiffStatus, HandoffMode, HandoffThreadRequest, InputDelivery, Item, ItemData, ModelInfo,
-    PendingPermissionInfo, PermissionOptionInfo, PermissionOptionKind, PermissionReply,
-    PermissionReplyDecision, PromoteThreadRequest, ProviderInfo, QueueInputRequest, ScheduleOrigin,
-    SetApprovalModeRequest, StartTurnRequest, Thread, ThreadCapabilities, ThreadId, TurnStatus,
-    UpdateThreadRequest, UsageBillingKind,
+    ApprovalMode, ApprovalModeSetting, CompactRequest, CreateThreadRequest, EngineModelOption,
+    EngineRef, FileDiff, FileDiffStatus, HandoffMode, HandoffThreadRequest, InputDelivery, Item,
+    ItemData, ModelInfo, PendingPermissionInfo, PermissionOptionInfo, PermissionOptionKind,
+    PermissionReply, PermissionReplyDecision, PromoteThreadRequest, ProviderInfo,
+    QueueInputRequest, ScheduleOrigin, SetApprovalModeRequest, StartTurnRequest, Thread,
+    ThreadCapabilities, ThreadId, TurnStatus, UpdateThreadRequest, UsageBillingKind,
 };
 use haarness_server::{NativeToolRegistry, engines::DelegateTool};
 use haarness_store::{SqliteSnapshotStore, SqliteStore};
@@ -34,6 +35,10 @@ use tokio_util::sync::CancellationToken;
 /// Agents whose files name an engine.
 #[path = "cases/engine_agents.rs"]
 mod engine_agents;
+
+/// The model and effort an engine runs with.
+#[path = "cases/engine_choice.rs"]
+mod engine_choice;
 
 // ------------------------------------------------------------- the engines
 
@@ -49,6 +54,8 @@ struct Port {
     sent: Mutex<Vec<Sent>>,
     /// Undo, closing and answers, in order.
     log: Arc<Mutex<Vec<String>>>,
+    /// Which engines' models were waited for, in order.
+    learned: Mutex<Vec<String>>,
     /// Why the engine refuses to undo.
     stubborn: Mutex<Option<String>>,
     /// Two turns that wait for each other.
@@ -91,6 +98,9 @@ fn engine(
         capabilities,
         continuation_group: format!("{id}:home"),
         default_model: None,
+        default_effort: None,
+        own_model: Some("gem-4-neon".into()),
+        models: models(),
         enabled: true,
         available: true,
         direct: true,
@@ -98,6 +108,24 @@ fn engine(
         auto_delegate: false,
         plans: true,
     }
+}
+
+/// Every engine here has the same ones.
+fn models() -> Arc<[EngineModelOption]> {
+    let model = |id: &str, name: &str, efforts: &[&str]| EngineModelOption {
+        id: id.into(),
+        name: name.into(),
+        reasoning_efforts: efforts.iter().map(ToString::to_string).collect(),
+        ..EngineModelOption::default()
+    };
+    Arc::new([
+        model("gem-4-neon", "Gem Neon", &["low", "high", "xhigh"]),
+        model("gem-4-carbon", "Gem Carbon", &["low", "high"]),
+        model("opus", "Opus 5.6", &["low", "high", "xhigh"]),
+        model("gpt-5.5", "GPT-5.5", &["low", "high"]),
+        model("gpt-5.5-codex", "GPT-5.5 Codex", &["low", "high"]),
+        model("echo-1", "Echo", &[]),
+    ])
 }
 
 impl Port {
@@ -141,6 +169,7 @@ impl Port {
             ]),
             sent: Mutex::default(),
             log: Arc::default(),
+            learned: Mutex::default(),
             stubborn: Mutex::default(),
             together: Arc::new(Barrier::new(2)),
         })
@@ -163,6 +192,30 @@ impl Port {
 impl ExternalEnginePort for Port {
     fn engines(&self) -> Vec<ExternalEngine> {
         self.engines.lock().unwrap().clone()
+    }
+
+    fn settle(&self, instance_id: &str, asked: &[EngineChoice]) -> CoreResult<EngineFit> {
+        let engine = self.engine(instance_id).unwrap();
+        let offer = choice::Offer {
+            engine: &engine.name,
+            models: &engine.models,
+            default_model: Some("gem-4-neon"),
+            levels_guessed: false,
+            takes_unlisted: false,
+        };
+        let set = EngineChoice::new(
+            engine.default_model.as_deref(),
+            engine.default_effort.as_deref(),
+        );
+        choice::settle(offer, asked, &set).map_err(|error| CoreError::Invalid(error.to_string()))
+    }
+
+    async fn learn(&self, instance_id: &str, again: bool) {
+        let what = if again { "learn again" } else { "learn" };
+        self.learned
+            .lock()
+            .unwrap()
+            .push(format!("{what} {instance_id}"));
     }
 
     async fn start_turn(
@@ -193,6 +246,10 @@ impl ExternalEnginePort for Port {
             number,
             session,
             folder: setup.folder,
+            runs: (
+                setup.model.or_else(|| Some("gem-4-neon".into())),
+                setup.effort.or_else(|| Some("high".into())),
+            ),
             host,
             events,
             steers,
@@ -280,6 +337,7 @@ struct Act {
     number: usize,
     session: String,
     folder: PathBuf,
+    runs: (Option<String>, Option<String>),
     host: Arc<dyn ExternalTurnHost>,
     events: mpsc::UnboundedSender<ExternalEvent>,
     steers: mpsc::UnboundedReceiver<Option<(String, String)>>,
@@ -295,6 +353,8 @@ impl Act {
     async fn play(mut self, told: String) {
         self.tell(ExternalEvent::Session {
             id: self.session.clone(),
+            model: self.runs.0.clone(),
+            effort: self.runs.1.clone(),
         });
         let mut stop = ExternalStop::Completed;
         let mut reply = "All done.".to_owned();

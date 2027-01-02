@@ -383,6 +383,7 @@ mod tests {
             max_subagents: 0,
             mode: Some(mode.into()),
             model: None,
+            effort: None,
             engine: None,
         };
         let mut app = App::new(

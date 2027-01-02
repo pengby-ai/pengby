@@ -15,15 +15,16 @@ use std::{
 
 use async_trait::async_trait;
 use haarness_core::{
-    CoreError, CoreResult, EventBus, ExternalApproval, ExternalApprovalAnswer, ExternalEngine,
-    ExternalEnginePort, ExternalEvent, ExternalInput, ExternalQuestion, ExternalQuestions,
-    ExternalSessionSetup, ExternalStop, ExternalTurn, ExternalTurnControl, ExternalTurnHost,
-    ExternalUsage, ThreadRepository, process_tree,
+    CoreError, CoreResult, EngineChoice, EngineFit, EventBus, ExternalApproval,
+    ExternalApprovalAnswer, ExternalEngine, ExternalEnginePort, ExternalEvent, ExternalInput,
+    ExternalQuestion, ExternalQuestions, ExternalSessionSetup, ExternalStop, ExternalTurn,
+    ExternalTurnControl, ExternalTurnHost, ExternalUsage, ThreadRepository, process_tree,
 };
 use haarness_harnesses::{
     ApprovalDecision, ApprovalOutcome, ApprovalRequest, EngineInstance, HarnessError, HarnessEvent,
     HarnessHost, HarnessSession, HarnessUsage, ImageInput, QuestionReply, QuestionRequest, Resume,
     SessionOptions, TurnEvents, TurnInput,
+    choice::is_default,
     detect::Detector,
     normalize::{ErrorKind, PlanStepStatus, StopReason, host_tool},
     open_session,
@@ -49,6 +50,8 @@ use crate::host_mcp::{HostBridge, HostMcpSessionLease, TurnSeat};
 const VERSION_WAIT: Duration = Duration::from_secs(4);
 /// How long an engine's last probe answers for another one.
 const PROBE_KEEPS: Duration = Duration::from_secs(60);
+/// How long a server that just started leaves the engines alone.
+const LEARN_AFTER: Duration = Duration::from_millis(1500);
 
 /// Where the person's engine settings are kept: their own global
 /// configuration, never a project's.
@@ -72,6 +75,9 @@ pub struct EngineHub {
     set_up: RwLock<SetUp>,
     detector: Detector,
     probed: Mutex<HashMap<String, Instant>>,
+    /// One look at each engine at a time: who comes second finds what the
+    /// first learned.
+    learning: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     registry: Result<Registry, HarnessError>,
     observer: Arc<dyn ProcessObserver>,
     bridge: Arc<HostBridge>,
@@ -112,6 +118,7 @@ impl EngineHub {
             set_up: RwLock::default(),
             detector: Detector::keeping_sessions_in(data.join("engine-probe-sessions.json")),
             probed: Mutex::default(),
+            learning: Mutex::default(),
             registry: Registry::new(data),
             observer: Arc::new(Processes),
             bridge: HostBridge::new(repository),
@@ -133,6 +140,34 @@ impl EngineHub {
     /// The server answers at `address`; engines reach Pengby's tools there.
     pub(crate) fn listening_on(&self, address: SocketAddr) {
         self.bridge.listening_on(address);
+    }
+
+    /// Asks the engines that are on for their models, one after another and
+    /// behind everything else, so that a person who names one of them is
+    /// understood at once.
+    pub fn learn_all(self: &Arc<Self>) {
+        let hub = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(LEARN_AFTER).await;
+            let ids: Vec<String> = match hub.upgrade() {
+                Some(hub) => hub
+                    .engines()
+                    .into_iter()
+                    .filter(|engine| {
+                        engine.enabled && engine.available && (engine.direct || engine.delegate)
+                    })
+                    .map(|engine| engine.instance_id)
+                    .collect(),
+                None => return,
+            };
+            for id in ids {
+                let Some(hub) = hub.upgrade() else { return };
+                tokio::select! {
+                    () = hub.closed.cancelled() => return,
+                    () = hub.learn(&id, false) => {}
+                }
+            }
+        });
     }
 
     fn take_settings(&self) -> bool {
@@ -250,7 +285,52 @@ impl EngineHub {
         }
         let info = self.detector.probe(&engine, &self.observer).await;
         self.probed.lock().insert(id.to_owned(), Instant::now());
-        Ok(info)
+        // Its settings may have changed while it was asked.
+        Ok(self
+            .known(id)
+            .map_or(info, |engine| self.detector.info(&engine)))
+    }
+
+    /// `config` with its model and effort as engine `id` calls them, when the
+    /// person just `named` one: what it does not have is refused, as far as
+    /// it has told. An effort set before gives way to a new model that does
+    /// not take it.
+    async fn with_defaults(
+        &self,
+        id: &str,
+        mut config: EngineInstanceConfig,
+        named: EngineChoice,
+    ) -> CoreResult<EngineInstanceConfig> {
+        let (mut model, mut effort) = (config.model.take(), config.effort.take());
+        // The engine's own is what it runs with when nothing is set.
+        model.take_if(|text| is_default(text));
+        effort.take_if(|text| is_default(text));
+        if named.is_open() || (model.is_none() && effort.is_none()) {
+            config.model = model;
+            config.effort = effort;
+            return Ok(config);
+        }
+        let engine = EngineInstance::new(id, config.clone()).map_err(from_harness)?;
+        if self.instance(id).is_some() {
+            self.learn(id, false).await;
+        }
+        let set = EngineChoice::new(model.as_deref(), effort.as_deref());
+        let asked = match (&named.model, &named.effort) {
+            (Some(_), None) => vec![EngineChoice::new(model.as_deref(), None), set],
+            (Some(_), Some(_)) => vec![set],
+            // The model stays as it is, listed or not.
+            _ => vec![EngineChoice { kept: true, ..set }],
+        };
+        let fit = if model.is_some() {
+            self.detector.settle(&engine, &asked)
+        } else {
+            self.detector
+                .settle_effort(&engine, effort.as_deref().unwrap_or_default())
+        };
+        let fit = fit.map_err(from_harness)?;
+        config.model = fit.model;
+        config.effort = fit.effort;
+        Ok(config)
     }
 
     /// Writes `config` as engine `id`'s settings, once they can work.
@@ -261,9 +341,12 @@ impl EngineHub {
             move |settings| settings.save(&id, &config)
         })
         .await?;
-        self.probed.lock().remove(id);
         self.reload().await;
-        self.known(id).map(|engine| self.detector.info(&engine))
+        let engine = self.known(id)?;
+        if !self.detector.knows_models(&engine) {
+            self.probed.lock().remove(id);
+        }
+        Ok(self.detector.info(&engine))
     }
 
     async fn blocking<T: Send + 'static>(
@@ -287,7 +370,10 @@ impl EngineHub {
                 request.id
             )));
         }
-        self.write(&request.id, request.config).await
+        let CreateEngineRequest { id, config } = request;
+        let named = EngineChoice::new(config.model.as_deref(), config.effort.as_deref());
+        let config = self.with_defaults(&id, config, named).await?;
+        self.write(&id, config).await
     }
 
     pub async fn update(&self, id: &str, request: UpdateEngineRequest) -> CoreResult<EngineInfo> {
@@ -298,8 +384,10 @@ impl EngineHub {
         if current.is_none() {
             self.known(id)?;
         }
-        self.write(id, request.applied_to(current.unwrap_or_default()))
-            .await
+        let named = EngineChoice::new(request.model.as_deref(), request.effort.as_deref());
+        let config = request.applied_to(current.unwrap_or_default());
+        let config = self.with_defaults(id, config, named).await?;
+        self.write(id, config).await
     }
 
     pub async fn delete(&self, id: &str) -> CoreResult<()> {
@@ -374,7 +462,10 @@ impl EngineHub {
             sandbox: info.sandbox_description,
             capabilities: info.capabilities,
             continuation_group: info.continuation_group,
-            default_model: info.default_model,
+            default_model: info.model,
+            default_effort: info.effort,
+            own_model: self.detector.own_model(engine),
+            models: info.models.into(),
             enabled: info.enabled,
             available: info.available,
             direct: info.direct_enabled,
@@ -526,6 +617,31 @@ impl ExternalEnginePort for EngineHub {
     fn engine(&self, instance_id: &str) -> Option<ExternalEngine> {
         self.instance(instance_id)
             .map(|engine| self.described(&engine))
+    }
+
+    fn settle(&self, instance_id: &str, asked: &[EngineChoice]) -> CoreResult<EngineFit> {
+        let engine = self.known(instance_id)?;
+        self.detector.settle(&engine, asked).map_err(from_harness)
+    }
+
+    async fn learn(&self, instance_id: &str, again: bool) {
+        let Some(engine) = self.instance(instance_id) else {
+            return;
+        };
+        let turn = Arc::clone(
+            self.learning
+                .lock()
+                .entry(instance_id.to_owned())
+                .or_default(),
+        );
+        let _turn = turn.lock().await;
+        if again || !self.detector.knows_models(&engine) {
+            // One that just could not tell is not asked again at once.
+            let told = self.probe(instance_id, false).await;
+            if let Err(error) = told {
+                tracing::debug!(%error, engine = instance_id, "could not ask an engine for its models");
+            }
+        }
     }
 
     async fn start_turn(
@@ -803,6 +919,7 @@ fn options(
         }),
         model: setup.model.clone(),
         effort: setup.effort.clone(),
+        effort_yields: setup.effort_yields,
         mode: None,
         plan: setup.plan,
         approval_mode: setup.approval_mode,
@@ -882,9 +999,13 @@ fn told(event: HarnessEvent) -> ExternalEvent {
     match event {
         HarnessEvent::SessionReady {
             external_session_id,
+            model,
+            effort,
             ..
         } => ExternalEvent::Session {
             id: external_session_id,
+            model,
+            effort,
         },
         HarnessEvent::TextDelta(text) => ExternalEvent::Text(text),
         HarnessEvent::ReasoningDelta(text) => ExternalEvent::Reasoning(text),

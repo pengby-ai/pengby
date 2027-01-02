@@ -125,7 +125,8 @@ async fn stage(mode: ApprovalMode, extra: Value) -> Stage {
     let work = dunce::canonicalize(work).unwrap();
     let program = root.path().join("engine");
     let script = format!(
-        "#!/bin/sh\nFAKE_ARGS=$(printf '%s\\n' \"$@\") FAKE_ENGINE=1 exec '{}' \
+        "#!/bin/sh\nwhile [ -e \"$0.hold\" ]; do : > \"$0.held\"; sleep 0.05; done\n\
+         FAKE_ARGS=$(printf '%s\\n' \"$@\") FAKE_ENGINE=1 exec '{}' \
          --ignored --exact fake_engine --nocapture\n",
         std::env::current_exe().unwrap().display(),
     );
@@ -615,6 +616,36 @@ async fn engines_are_set_up_over_the_server() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(probed["error"], Value::Null, "{probed}");
     assert_eq!(probed["models"][0]["id"], "neon", "{probed}");
+
+    // What it uses by default, in its own words, changed while it is asked.
+    let set = async |change: Value| stage.send(Method::PATCH, "/v1/engines/mine", &change).await;
+    let ask = json!({"refresh": true});
+    let held = |what: &str| stage.root.path().join(format!("engine.{what}"));
+    std::fs::write(held("hold"), "").unwrap();
+    let ((_, probed), (status, changed)) = tokio::join!(
+        stage.send(Method::POST, "/v1/engines/mine/probe", &ask),
+        async {
+            while !held("held").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let changed = set(json!({"model": "Neon", "effort": "extra high"})).await;
+            std::fs::remove_file(held("hold")).unwrap();
+            changed
+        }
+    );
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    for told in [&changed, &probed] {
+        assert_eq!(told["model"], "neon", "{told}");
+        assert_eq!(told["effort"], "xhigh", "{told}");
+        assert_eq!(told["defaultModel"], "neon", "{told}");
+    }
+    let (status, refused) = set(json!({"model": "argon"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(refused.to_string().contains("neon"), "{refused}");
+    assert_eq!(stage.engine("mine").await.model.as_deref(), Some("neon"));
+    let (_, cleared) = set(json!({"model": "", "effort": ""})).await;
+    assert_eq!(cleared["model"], Value::Null, "{cleared}");
+    assert_eq!(cleared["effort"], Value::Null, "{cleared}");
 
     let (status, _) = stage
         .send(Method::DELETE, "/v1/engines/antigravity", &Value::Null)

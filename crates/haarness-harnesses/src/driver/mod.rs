@@ -14,6 +14,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use haarness_core::EngineFit;
 use haarness_protocol::{
     ApprovalMode, EngineProtocol, FileDiff, PermissionOptionInfo, PermissionOptionKind,
     ThreadCapabilities,
@@ -34,6 +35,7 @@ pub(crate) use codex::probe as probe_codex;
 pub(crate) use pi::probe as probe_pi;
 
 use crate::{
+    choice::{self, Asked, Offer},
     detect::{self, Detector},
     error::{HarnessError, HarnessResult},
     instance::EngineInstance,
@@ -180,8 +182,12 @@ pub struct Resume {
 pub struct SessionOptions {
     pub cwd: PathBuf,
     pub resume: Option<Resume>,
+    /// None leaves the engine's own, whatever its settings in Pengby say.
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// The engine's own effort will do where the model does not take
+    /// `effort`; otherwise that is an error.
+    pub effort_yields: bool,
     /// One of the engine's own modes. Omitted, `plan` and `approval_mode`
     /// choose it.
     pub mode: Option<String>,
@@ -192,6 +198,22 @@ pub struct SessionOptions {
     pub host_mcp: Option<HostMcp>,
     /// Requests over ACP that Pengby may answer without asking.
     pub boundary: Option<BoundaryPolicy>,
+}
+
+impl SessionOptions {
+    /// The model and effort asked for, as the engine with this `offer` knows
+    /// them.
+    fn fit(&self, offer: Offer<'_>, unlisted: bool) -> HarnessResult<EngineFit> {
+        choice::fit(
+            offer,
+            Asked {
+                model: self.model.as_deref(),
+                unlisted,
+                effort: self.effort.as_deref(),
+                effort_yields: self.effort_yields,
+            },
+        )
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -446,6 +468,10 @@ pub(crate) struct Probed {
     pub auth: haarness_protocol::EngineAuthInfo,
     pub models: Vec<haarness_protocol::EngineModelOption>,
     pub default_model: Option<String>,
+    /// See [`Offer::levels_guessed`].
+    pub levels_guessed: bool,
+    /// See [`Offer::takes_unlisted`].
+    pub takes_unlisted: bool,
     pub modes: Vec<haarness_protocol::EngineModeOption>,
     pub default_mode: Option<String>,
     pub quotas: Vec<haarness_protocol::EngineQuotaWindow>,

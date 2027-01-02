@@ -16,6 +16,9 @@ pub enum HarnessEvent {
         external_session_id: String,
         models: Vec<EngineModelOption>,
         modes: Vec<EngineModeOption>,
+        /// The model and effort it runs with, where the engine tells them.
+        model: Option<String>,
+        effort: Option<String>,
     },
     TextDelta(String),
     ReasoningDelta(String),
