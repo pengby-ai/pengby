@@ -17,10 +17,10 @@ use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 
 use super::{
-    ApprovalDecision, ApprovalOutcome, ApprovalRequest, CurrentTurn, HarnessDriver, HarnessHost,
-    HarnessSession, OpenAsks, Probed, Question, QuestionOption, QuestionReply, QuestionRequest,
-    SessionOptions, TurnEvents, TurnInput, UsageSum, elicitation, override_reason,
-    permission_option, stop_turn,
+    ApprovalDecision, ApprovalOutcome, ApprovalRequest, CurrentTurn, HOST_TOOL_LIMIT,
+    HarnessDriver, HarnessHost, HarnessSession, OpenAsks, Probed, Question, QuestionOption,
+    QuestionReply, QuestionRequest, SessionOptions, TurnEvents, TurnInput, UsageSum, elicitation,
+    override_reason, permission_option, stop_turn,
 };
 use crate::{
     choice::Offer,
@@ -44,9 +44,6 @@ const EXTRA_LIMIT: Duration = Duration::from_secs(5);
 /// kept for its end.
 const OUTPUT_SHOWN: usize = 16 * 1024;
 const OUTPUT_KEPT: usize = 1024 * 1024;
-
-/// How long Codex waits for one of Pengby's own tools; its default is a minute.
-const HOST_TOOL_SECONDS: u64 = 60 * 60;
 
 pub struct CodexAppServerDriver;
 
@@ -300,7 +297,7 @@ impl Session {
                     "Authorization": format!("Bearer {}", server.token),
                 },
                 // A call may wait for the person to approve it.
-                format!("mcp_servers.{HOST_MCP_NAME}.tool_timeout_sec"): HOST_TOOL_SECONDS,
+                format!("mcp_servers.{HOST_MCP_NAME}.tool_timeout_sec"): HOST_TOOL_LIMIT.as_secs(),
             });
         }
         let method = match &self.options.resume {

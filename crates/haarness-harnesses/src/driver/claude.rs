@@ -27,9 +27,10 @@ use serde_json::{Value, json};
 use tokio::{process::ChildStdout, sync::oneshot};
 
 use super::{
-    ApprovalDecision, ApprovalOutcome, ApprovalRequest, CurrentTurn, HarnessDriver, HarnessHost,
-    HarnessSession, OpenAsks, Probed, Question, QuestionOption, QuestionReply, QuestionRequest,
-    SessionOptions, TurnEvents, TurnInput, UsageSum, override_reason, permission_option, stop_turn,
+    ApprovalDecision, ApprovalOutcome, ApprovalRequest, CurrentTurn, HOST_TOOL_LIMIT,
+    HarnessDriver, HarnessHost, HarnessSession, OpenAsks, Probed, Question, QuestionOption,
+    QuestionReply, QuestionRequest, SessionOptions, TurnEvents, TurnInput, UsageSum,
+    override_reason, permission_option, stop_turn,
 };
 use crate::{
     choice::{Miss, Offer, effort_named, is_default, no_model},
@@ -195,6 +196,7 @@ fn write_mcp_config(url: &str, token: &str) -> std::io::Result<tempfile::NamedTe
         "type": "http",
         "url": url,
         "headers": {"Authorization": format!("Bearer {token}")},
+        "timeout": u64::try_from(HOST_TOOL_LIMIT.as_millis()).unwrap_or(u64::MAX),
     }}});
     file.write_all(config.to_string().as_bytes())?;
     file.flush()?;

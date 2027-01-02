@@ -11,6 +11,7 @@ use std::{
     fmt,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use async_trait::async_trait;
@@ -44,6 +45,11 @@ use crate::{
     supervisor::{INTERRUPT_GRACE, ProcessObserver, Supervised, Warm},
     turn::Turn,
 };
+
+/// How long an engine that can be told waits for one of Pengby's own tools,
+/// which may need a person, or another engine, to finish. Codex waits a minute
+/// by itself, Claude Code five while it hears nothing.
+const HOST_TOOL_LIMIT: Duration = Duration::from_secs(60 * 60);
 
 /// The events of one turn, ending with [`HarnessEvent::Done`].
 pub type TurnEvents = mpsc::UnboundedReceiver<HarnessEvent>;

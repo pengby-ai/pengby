@@ -600,7 +600,12 @@ async fn pengbys_tools_are_offered_without_showing_the_token() {
                 .unwrap();
             let mode = std::fs::metadata(file).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
-            std::fs::read_to_string(file).unwrap()
+            let config = std::fs::read_to_string(file).unwrap();
+            // Claude Code gives a quiet call up after five minutes, which
+            // delegated work and an unanswered card can both outlast.
+            let server = &serde_json::from_str::<Value>(&config).unwrap()["mcpServers"]["pengby"];
+            assert_eq!(server["timeout"], 3_600_000);
+            config
         } else {
             stage.read("received")
         };
