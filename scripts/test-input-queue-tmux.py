@@ -47,6 +47,36 @@ with tempfile.TemporaryDirectory(prefix='haarness-input-tmux-') as directory:
         # Steer is the default: a plain message joins the running work.
         send('steer while sleeping')
         until(lambda:'Steering · 1 — joins at the next step' in pane(),'steering strip missing')
+        # Until it is read, a click on its row offers to remove it, move it to
+        # the queue or edit it in the prompt.
+        steered=lambda:[item['data']['text'].strip() for item in api(f'/threads/{tid}/items') if item['data'].get('queued')]
+        send('steer by mistake')
+        click('▎ 2. steer by mistake')
+        until(lambda:'Move to the queue' in pane(),'clicking a steering row did not open its actions')
+        evidence.append('STEERING\n'+pane())
+        keys('Down','Down','Enter')
+        until(lambda:steered()==['steer while sleeping'],'removed steering is still there')
+        until(lambda:row('▎ 2. steer by mistake') is None,'removed steering is still shown')
+        send('steer for later')
+        click('▎ 2. steer for later')
+        until(lambda:'Move to the queue' in pane(),'second steering row did not open its actions')
+        keys('Down','Enter')
+        until(lambda:[item['text'].strip() for item in queue()['items']]==['steer for later'],'steering did not move to the queue')
+        until(lambda:'▎ Queued · 1' in pane() and 'Steering · 1' in pane(),'moved steering is not in the queue strip')
+        assert steered()==['steer while sleeping'],steered()
+        moved=queue()
+        api(f'/threads/{tid}/input/queue',{'action':'remove','revision':moved['revision'],'id':moved['items'][0]['id']})
+        until(lambda:'▎ Queued' not in pane(),'queue strip did not empty')
+        text(' kept draft')
+        click('▎ 1. steer while sleeping')
+        until(lambda:'Move to the queue' in pane(),'steering row did not open its actions again')
+        keys('Enter')
+        until(lambda:'Editing · Enter saves your changes' in pane(),'steering did not load into the prompt')
+        evidence.append('EDITING STEERING\n'+pane())
+        text(' soundly');keys('Enter')
+        until(lambda:steered()==['steer while sleeping soundly'],'edited steering did not persist')
+        until(lambda:'kept draft' in pane() and 'Editing' not in pane(),'draft was not restored after saving steering')
+        keys('C-u')
         text('deferred one');keys('M-Enter')
         until(lambda:len(queue()['items'])==1,'Alt+Enter did not queue')
         text('deferred two');keys('M-Enter')
@@ -69,24 +99,26 @@ with tempfile.TemporaryDirectory(prefix='haarness-input-tmux-') as directory:
         until(lambda:'my draft' in pane() and 'Editing' not in pane(),'draft was not restored after saving')
         assert [item['text'] for item in queue()['items']]==['deferred one edited','deferred two']
         keys('C-u')
-        # /queue still lists everything; a listed action returns to the list.
-        send('/queue');until(lambda:'Queued messages' in pane(),'queue menu missing')
-        keys('Down','Enter');until(lambda:'Move up' in pane(),'second message has no Move up')
+        # /queue still lists everything, steering first; a listed action
+        # returns to the list.
+        send('/queue');until(lambda:'Waiting messages' in pane(),'queue menu missing')
+        assert 'Steering 1. steer while' in pane(), pane()
+        keys('Down','Down','Enter');until(lambda:'Move up' in pane(),'second message has no Move up')
         keys('Down','Down','Down','Enter')
         until(lambda:queue()['items'][0]['text']=='deferred two','reorder did not persist')
-        until(lambda:'Queued messages' in pane(),'reorder did not return to the list')
-        keys('Enter');until(lambda:'discard it' in pane(),'remove action missing')
+        until(lambda:'Waiting messages' in pane(),'reorder did not return to the list')
+        keys('Down','Enter');until(lambda:'Steer now' in pane() and 'discard it' in pane(),'remove action missing')
         keys('Down','Down','Enter')
         until(lambda:len(queue()['items'])==1,'remove did not persist')
         keys('Escape')
-        until(lambda:'Queued messages' not in pane(),'queue list did not close')
+        until(lambda:'Waiting messages' not in pane(),'queue list did not close')
         # Stop from the terminal (Esc twice): the queue pauses, and the unread
         # steering is answered instead of dropped.
         keys('Escape');until(lambda:'esc to stop' in pane(),'first Esc did not arm Stop')
         keys('Escape')
         def steer_answered():
             items=api(f'/threads/{tid}/items')
-            steer=next((i for i,item in enumerate(items) if (item['data'].get('text') or '').strip()=='steer while sleeping'),None)
+            steer=next((i for i,item in enumerate(items) if (item['data'].get('text') or '').strip()=='steer while sleeping soundly'),None)
             return steer is not None and any(item['data'].get('type')=='assistant_message' for item in items[steer+1:])
         # The answer is a continuation turn that starts once the stopped one
         # closes; give it time rather than racing the gap between them.
@@ -107,7 +139,7 @@ with tempfile.TemporaryDirectory(prefix='haarness-input-tmux-') as directory:
         evidence.append('DELIVERED\n'+pane())
         Path('/tmp/haarness-input-queue-tmux.txt').write_text('\n\n'.join(evidence))
         assert answered, 'Stop (resume=true) did not answer the unread steering message'
-        print('PASS: TUI steer, queue strip, click/edit in prompt, reorder, remove, Stop/park and Send; /tmp/haarness-input-queue-tmux.txt')
+        print('PASS: TUI steer, unread steering removed/moved to the queue/edited, queue strip, click/edit in prompt, reorder, remove, Stop/park and Send; /tmp/haarness-input-queue-tmux.txt')
     except BaseException:
         try:Path('/tmp/haarness-input-queue-tmux-failure.txt').write_text(pane())
         except Exception:pass

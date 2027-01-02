@@ -1063,6 +1063,45 @@
     }
   },
   {
+    "name": "edit_steered_input",
+    "method": "PATCH",
+    "path": "/v1/threads/{id}/steers/{item_id}",
+    "pathParams": [
+      "id",
+      "item_id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/Item"
+    },
+    "body": {
+      "$ref": "#/components/schemas/EditSteeredInputRequest"
+    }
+  },
+  {
+    "name": "remove_steered_input",
+    "method": "DELETE",
+    "path": "/v1/threads/{id}/steers/{item_id}",
+    "pathParams": [
+      "id",
+      "item_id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/RemoveSteeredInputResponse"
+    }
+  },
+  {
+    "name": "defer_steered_input",
+    "method": "POST",
+    "path": "/v1/threads/{id}/steers/{item_id}/defer",
+    "pathParams": [
+      "id",
+      "item_id"
+    ],
+    "response": {
+      "$ref": "#/components/schemas/DeferSteeredInputResponse"
+    }
+  },
+  {
     "name": "btw",
     "method": "POST",
     "path": "/v1/threads/{id}/btw",

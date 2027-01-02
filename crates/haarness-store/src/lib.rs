@@ -1631,6 +1631,43 @@ impl ThreadRepository for SqliteStore {
         tx.commit().map_err(storage)?;
         Ok(Some(item))
     }
+    async fn consume_steered_inputs(&self, id: ThreadId, turn: TurnId) -> CoreResult<Vec<Item>> {
+        input::consume_steers(&mut self.connection.lock(), id, turn)
+    }
+    async fn edit_steered_input(
+        &self,
+        id: ThreadId,
+        turn: TurnId,
+        item: ItemId,
+        text: String,
+        attachments: Option<Vec<String>>,
+    ) -> CoreResult<Item> {
+        input::edit_steer(
+            &mut self.connection.lock(),
+            id,
+            turn,
+            item,
+            text,
+            attachments,
+        )
+    }
+    async fn remove_steered_input(
+        &self,
+        id: ThreadId,
+        turn: TurnId,
+        item: ItemId,
+    ) -> CoreResult<Item> {
+        input::remove_steer(&mut self.connection.lock(), id, turn, item)
+    }
+    async fn defer_steered_input(
+        &self,
+        id: ThreadId,
+        turn: TurnId,
+        item: ItemId,
+        input: haarness_protocol::PendingInput,
+    ) -> CoreResult<(Item, haarness_protocol::InputQueue)> {
+        input::defer_steer(&mut self.connection.lock(), id, turn, item, input)
+    }
     async fn change_input_queue(
         &self,
         id: ThreadId,

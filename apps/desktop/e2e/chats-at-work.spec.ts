@@ -21,7 +21,7 @@ test.beforeAll(async () => {
     project: "harbour",
     config: '\n[permissions]\nbash="ask"\n',
     lines: [
-      { when: /^Check the buoys/, title: "Buoys", say: "All buoys answer.", until: () => held },
+      { when: /Check the buoys one by one/, title: "Buoys", say: "All buoys answer.", until: () => held },
       {
         when: /ask a helper/i,
         title: "Helper",

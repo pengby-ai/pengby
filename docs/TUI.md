@@ -54,7 +54,7 @@ shows comes from that server over REST and SSE, and quitting it never stops the 
 - Feature modules: `connect.rs` (`/connect`), `chrome.rs` (`/chrome`), `management.rs` (server-authored views such as `/mac`), `pty_view.rs` (`/terminal`
   over server-owned PTYs), `diffview.rs` (`/diff`), `messages.rs` (`/messages`), `side_chat.rs`
   (`/btw`), `swarm.rs` (`/swarm`: the chat's team as a pane, drawn by `view/swarm.rs`, kept current
-  by the `team.*` events), `input_queue.rs` (steer and queue), `background.rs` (the agents' shell commands in the
+  by the `team.*` events), `input_queue.rs` (the queue, and editing a waiting message), `steering.rs` (steering the agent has not read yet), `background.rs` (the agents' shell commands in the
   background, `/background` and a command's output view), `compaction.rs` (`/compact` off the key
   path: the band says `compacting` until the summary lands, a refusal is said as the server words it,
   and a request whose answer was lost on its way from another computer (or another compaction

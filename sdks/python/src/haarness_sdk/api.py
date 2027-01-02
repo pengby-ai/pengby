@@ -335,6 +335,18 @@ class Api(Transport):
         """POST /v1/threads/{id}/input/queue."""
         return cast("T.InputQueue", self.request('POST', f'/v1/threads/{self.segment(id)}/input/queue', body=body, binary_body=False, binary_response=False, options=options))
 
+    def edit_steered_input(self, id: str, item_id: str, body: T.EditSteeredInputRequest, *, options: RequestOptions | None = None) -> T.Item:
+        """PATCH /v1/threads/{id}/steers/{item_id}."""
+        return cast("T.Item", self.request('PATCH', f'/v1/threads/{self.segment(id)}/steers/{self.segment(item_id)}', body=body, binary_body=False, binary_response=False, options=options))
+
+    def remove_steered_input(self, id: str, item_id: str, *, options: RequestOptions | None = None) -> T.RemoveSteeredInputResponse:
+        """DELETE /v1/threads/{id}/steers/{item_id}."""
+        return cast("T.RemoveSteeredInputResponse", self.request('DELETE', f'/v1/threads/{self.segment(id)}/steers/{self.segment(item_id)}', binary_body=False, binary_response=False, options=options))
+
+    def defer_steered_input(self, id: str, item_id: str, *, options: RequestOptions | None = None) -> T.DeferSteeredInputResponse:
+        """POST /v1/threads/{id}/steers/{item_id}/defer."""
+        return cast("T.DeferSteeredInputResponse", self.request('POST', f'/v1/threads/{self.segment(id)}/steers/{self.segment(item_id)}/defer', binary_body=False, binary_response=False, options=options))
+
     def btw(self, id: str, body: T.BtwRequest, *, options: RequestOptions | None = None) -> T.BtwResponse:
         """POST /v1/threads/{id}/btw."""
         return cast("T.BtwResponse", self.request('POST', f'/v1/threads/{self.segment(id)}/btw', body=body, binary_body=False, binary_response=False, options=options))
@@ -1035,6 +1047,18 @@ class AsyncApi(AsyncTransport):
     async def change_input_queue(self, id: str, body: T.InputQueueAction, *, options: RequestOptions | None = None) -> T.InputQueue:
         """POST /v1/threads/{id}/input/queue."""
         return cast("T.InputQueue", await self.request('POST', f'/v1/threads/{self.segment(id)}/input/queue', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def edit_steered_input(self, id: str, item_id: str, body: T.EditSteeredInputRequest, *, options: RequestOptions | None = None) -> T.Item:
+        """PATCH /v1/threads/{id}/steers/{item_id}."""
+        return cast("T.Item", await self.request('PATCH', f'/v1/threads/{self.segment(id)}/steers/{self.segment(item_id)}', body=body, binary_body=False, binary_response=False, options=options))
+
+    async def remove_steered_input(self, id: str, item_id: str, *, options: RequestOptions | None = None) -> T.RemoveSteeredInputResponse:
+        """DELETE /v1/threads/{id}/steers/{item_id}."""
+        return cast("T.RemoveSteeredInputResponse", await self.request('DELETE', f'/v1/threads/{self.segment(id)}/steers/{self.segment(item_id)}', binary_body=False, binary_response=False, options=options))
+
+    async def defer_steered_input(self, id: str, item_id: str, *, options: RequestOptions | None = None) -> T.DeferSteeredInputResponse:
+        """POST /v1/threads/{id}/steers/{item_id}/defer."""
+        return cast("T.DeferSteeredInputResponse", await self.request('POST', f'/v1/threads/{self.segment(id)}/steers/{self.segment(item_id)}/defer', binary_body=False, binary_response=False, options=options))
 
     async def btw(self, id: str, body: T.BtwRequest, *, options: RequestOptions | None = None) -> T.BtwResponse:
         """POST /v1/threads/{id}/btw."""

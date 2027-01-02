@@ -23,10 +23,12 @@ const words = (message?: Message) =>
 
 /**
  * A model that plays a script, for the chats a test means to read like chats:
- * the OpenAI chat protocol on a port of this computer. Answers the port.
+ * the OpenAI chat protocol on a port of this computer. Answers the port, and
+ * in `asked` what each request held, oldest first.
  * `more` are ids it lists beside its own, which play the same script.
  */
-export async function scriptedModel(lines: Line[], more: string[] = []): Promise<{ server: Server; port: number }> {
+export async function scriptedModel(lines: Line[], more: string[] = []): Promise<{ server: Server; port: number; asked: string[] }> {
+  const asked: string[] = [];
   const server = createServer(async (request, response) => {
     if (request.method === "GET") {
       response.writeHead(200, { "Content-Type": "application/json" });
@@ -36,6 +38,7 @@ export async function scriptedModel(lines: Line[], more: string[] = []): Promise
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const messages: Message[] = JSON.parse(Buffer.concat(chunks).toString()).messages;
+    asked.push(messages.map(words).join("\n"));
     const latest = messages.findLastIndex((message) => message.role === "user" && lines.some((line) => line.when.test(words(message))));
     const line = lines.find((item) => item.when.test(words(messages[latest])));
     const titling = messages.some((message) => words(message).includes("Write a title"));
@@ -70,5 +73,5 @@ export async function scriptedModel(lines: Line[], more: string[] = []): Promise
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("The scripted model has no port");
-  return { server, port: address.port };
+  return { server, port: address.port, asked };
 }

@@ -11,6 +11,8 @@ For example, while the agent is fixing a bug:
 - Send “use the existing helper” normally to steer the next model step. It does not cancel a tool already running (see [a message while the agent waits](#a-message-while-the-agent-waits)).
 - Queue “then update the documentation” to wait until the bug fix is finished, including its tool steps and automatic goal continuations.
 
+Until the agent reads it, steering waits above the message box and can still be edited, moved to the queue or removed. Once it has been read, it takes its place in the conversation and stays as it was sent.
+
 Queued prompts remain outside the conversation transcript until delivery. They run one at a time in the displayed order, and each runs as its own turn: the agent reads it as a new request, not as a mid-task interruption. A Queue submission while idle starts that prompt immediately.
 
 ## A message while the agent waits
@@ -66,6 +68,8 @@ The clients resolve the setting when submitting, so changes from another client 
 
 Normal **Send** or **Enter** uses the configured mode. While work runs, the send button's tooltip reads **Steer message** or **Queue message**, so you can see what sending does before you send. **Alt+Enter** explicitly defers a normal message. **Shift+Enter** still inserts a newline.
 
+Steering the agent has not read yet sits in a tray of its own on top of the composer, under **Steering · joins at the next step** and a count, and moves into the conversation the moment it is read. Each message has three buttons: **Edit**, **Move to the queue** (it then runs after the current work, last in the queue) and **Remove** (the message is dropped before the agent reads it). Editing works as it does for queued messages, below; should the agent read the message while it is open, the tray says so at once, the edit stays in the composer to copy, and **Esc** brings the draft back. A subagent's chat has no queue, so nothing moves there. On a server without `steer-edit.v1`, and in a chat answered by another coding agent, which is handed each message as it comes, the tray only shows what was sent.
+
 Queued messages appear in a tray joined to the top of the composer. It is visible only while messages wait. Its header shows the queue's state:
 
 | Header | Meaning |
@@ -78,11 +82,17 @@ Each message has icon buttons: **Edit**, **Send now** (**Steer now** while work 
 
 **Edit** loads the message's text and attachments into the composer and sets your draft aside. The send button becomes **Save queued message**. Sending saves the message in place: it keeps its position, and a paused queue stays paused. **Esc** or the ✕ in the tray header cancels the edit and restores your draft; it never stops running work. If another client changes, sends or removes that message first, the save is refused and your edit stays in the composer. The tray refreshes after reconnecting and follows the selected server and conversation.
 
+### Your latest message
+
+With no work running, pointing at the latest message you sent shows two more buttons beside **Copy**. **Edit & resend** undoes that message and everything after it, as `/undo` does, and puts it in the composer. **Retry turn** undoes the same and sends the message again just as it was, with its attachments, on the model the composer shows; what you were typing stays. A slash command runs again from the line you typed. A message that joined a running turn is undone from where it was sent, so the turn's earlier steps stay. In a folder where Undo is off, the message is edited or sent again all the same, the earlier turn stays in the chat, and a note says so.
+
 ## TUI
 
 **Enter** uses the configured mode; **Alt+Enter** explicitly queues. While work runs, the empty prompt says which: `Enter steers · alt+enter queues`, or `Enter queues` in Queue mode. Use `/queue <message>` to defer text, or `/queue` to open the pending list.
 
 Above the prompt, steering the agent has not read yet appears under **Steering · N**. Queued messages appear under **Queued · N**, or **Queue on hold · send when you're ready** when idle. The strip shows the first three messages numbered in order, then a `+N more` line.
+
+Click a steering row, or pick it from `/queue`, which lists steering first, to **Edit** it, **Move to the queue** or **Remove** it. What cannot be changed (see the Desktop tray above) is not clickable.
 
 Click a queued row, or pick it from `/queue`, for its actions:
 
@@ -91,7 +101,7 @@ Click a queued row, or pick it from `/queue`, for its actions:
 - **Remove**
 - **Move up** or **Move down**
 
-**Edit** loads the message into the prompt and sets your draft aside. The queue's header reads `Editing · Enter saves your changes`, and the line `Esc or click cancels and restores your draft` appears under the queue. Enter saves in place; Esc or a click cancels and restores the draft, and never interrupts running work. Esc Esc, Ctrl+C twice and `/stop` stop work the same way as Desktop's Stop.
+**Edit** loads the message into the prompt and sets your draft aside. The queue's header reads `Editing · Enter saves your changes`, and the line `Esc or click cancels and restores your draft` appears under the queue. Enter saves in place; Esc or a click cancels and restores the draft, and never interrupts running work. Steering is edited the same way; if the agent reads it first, that line says so and the edit stays in the prompt. Esc Esc, Ctrl+C twice and `/stop` stop work the same way as Desktop's Stop.
 
 Slash commands and shell-mode commands are not deferred. Deferred-message actions require a server advertising `input-queue.v1`; older servers retain ordinary steering support.
 
@@ -125,7 +135,19 @@ A deferred admission while busy returns `queued: true`, with no transcript item 
 
 `edit` may also carry `attachments` to replace the message's attachments; omitting it keeps them. Those it adds are checked the same way and must fit beside those it keeps; those the message already had are not checked again, so an edit that sends them back unchanged is never refused for a file that changed since. Other actions are `remove` with `id`, `steer` with `id`, and `reorder` with `ids` containing every pending ID exactly once. Mutations return the new snapshot. A stale revision or unavailable ID returns HTTP 409; invalid input returns 400. These routes use the same authentication as the conversation APIs. The `input.queue.updated` event carries a complete snapshot; clients should ignore older revisions and refresh after reconnecting.
 
-TypeScript SDK methods are `queueInput`, `inputQueue`, and `changeInputQueue`; Python provides `queue_input`, `input_queue`, and `change_input_queue` in synchronous and asynchronous clients.
+### Unread steering
+
+Steering is a `user_message` item with `queued: true` in the running turn. It is unread until a `queue_consumed` item names it in `item_id`. Servers advertising `steer-edit.v1` change it until then:
+
+| Request | Answer | Events |
+| --- | --- | --- |
+| `PATCH /v1/threads/{threadId}/steers/{itemId}` with `{text, attachments?}` | The item, in the same place | `item.updated` |
+| `DELETE /v1/threads/{threadId}/steers/{itemId}` | `{removed: true, itemId}` | `item.deleted` |
+| `POST /v1/threads/{threadId}/steers/{itemId}/defer` | `{item, queue}`: what left the turn, and the queue with the message last in it, under a new request ID | `item.deleted`, `input.queue.updated` |
+
+Attachments follow the rules of the queue's `edit`. Reading and changing exclude each other: the model is sent exactly the messages that were marked read for that request, so a removed message reaches no provider and an edited one reaches it only in its last wording. When the change comes too late the answer is HTTP 409 and nothing changes. Its message says which it was: the agent had read the message, a person had already taken it back, its turn was over, or another coding agent had been handed it, from which point Pengby cannot know that it was not acted on. An item of another chat, or none at all, is 404. Sending the original request again after a removal or a move does not bring the message back. `defer` is refused with 400 in a subagent's chat, whose queue nothing would run.
+
+TypeScript SDK methods are `queueInput`, `inputQueue`, `changeInputQueue`, `editSteeredInput`, `removeSteeredInput` and `deferSteeredInput`; Python provides the same in snake case (`edit_steered_input` and so on) in synchronous and asynchronous clients.
 
 Pending prompts and admission tombstones are stored in SQLite. Promotion into the transcript and removal from the pending list happen in one transaction. Each deferred prompt starts its own durable turn after the previous one closes, so it never inherits that turn's step count, permissions or waiting callers.
 
@@ -144,6 +166,7 @@ HAARNESS_BIN="$PWD/target/debug/pengby" sh scripts/test-sdks.sh
 npm --prefix apps/desktop test
 npm --prefix apps/desktop run build
 HAARNESS_BIN="$PWD/target/debug/pengby" npm --prefix apps/desktop run test:e2e -- --grep 'deferred input queue|Stop answers steering|SSE chat fabric'
+HAARNESS_BIN="$PWD/target/debug/pengby" npm --prefix apps/desktop run test:e2e -- pending-steer.spec.ts
 ```
 
 The HTTP test kills and restarts its own daemon with persisted data. The tmux and Electron tests exercise actual client controls against isolated daemons. Tests use deterministic providers and do not require external model credentials.

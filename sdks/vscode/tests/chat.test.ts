@@ -113,6 +113,21 @@ test("the first message starts a server and a chat, with what is attached and sh
   assert.equal(one.posted.at(-1)!.type, "sent");
 });
 
+test("steering taken back from another client leaves the view", async () => {
+  await using one = await lab(CHAT);
+  const { chat, server, posted } = one;
+  server.chat(CHAT);
+  await chat.open(false);
+  await listening(one);
+  const steered = item({ type: "user_message", text: "use tabs", queued: true });
+  server.emit("item.created", CHAT, steered);
+  await until(() => chat.state.rows.length === 1);
+  server.emit("item.deleted", "another-chat", { itemId: steered.id, threadId: "another-chat" });
+  server.emit("item.deleted", CHAT, { itemId: steered.id, threadId: CHAT, turnId: "turn-1" });
+  await until(() => chat.state.rows.length === 0);
+  assert.deepEqual(posted.filter((message) => message.type === "gone"), [{ type: "gone", row: steered.id }]);
+});
+
 test("a message sent while the agent works steers it, also when another client was first", async () => {
   await using one = await lab(CHAT);
   const { chat, server } = one;

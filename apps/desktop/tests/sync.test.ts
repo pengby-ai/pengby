@@ -181,6 +181,55 @@ test("a slash command's message shows what the command expanded to, live and aft
   assert.equal(landed[0].data.type === "user_message" && landed[0].data.text, "Review src carefully.");
 });
 
+test("steering taken back before the agent read it leaves the open chat, live and after a read", () => {
+  const [state, set] = createStore<Live>({
+    selected: "thread",
+    threads: [],
+    items: [],
+    turns: [],
+    streams: {},
+    permissions: [],
+    questions: [],
+    elicitations: [],
+    planReviews: [],
+  });
+  const message = (id: string, sequence: number, text = id): Item => ({
+    id,
+    threadId: "thread",
+    turnId: "turn",
+    sequence,
+    createdAt: "2026-10-16T00:00:00Z",
+    data: { type: "user_message", text, queued: true },
+  });
+  const event = (type: string, payload: unknown) =>
+    ({ eventId: 1, type, payload, serverInstanceId: "instance" }) as EventEnvelope;
+  const gone = (itemId: string, threadId = "thread") => event("item.deleted", { itemId, threadId, turnId: "turn" });
+  const shown = (items: Item[]) => items.map((item) => item.data.type === "user_message" && item.data.text);
+  reduceEvent(state, set, event("item.created", message("one", 1)));
+  reduceEvent(state, set, event("item.created", message("two", 2)));
+  reduceEvent(state, set, event("item.updated", message("two", 2, "two, reworded")));
+  assert.deepEqual(shown(state.items), ["one", "two, reworded"]);
+  // Another chat's, and one this chat does not hold, change nothing.
+  reduceEvent(state, set, gone("one", "other"));
+  reduceEvent(state, set, gone("three"));
+  assert.deepEqual(shown(state.items), ["one", "two, reworded"]);
+  reduceEvent(state, set, gone("one"));
+  assert.deepEqual(shown(state.items), ["two, reworded"]);
+  // A read the server answered before they left lands without them, and with
+  // one that came and went in the meantime neither.
+  const landed = landItems(
+    [message("one", 1), message("two", 2)],
+    [
+      gone("one"),
+      event("item.updated", message("two", 2, "two, reworded")),
+      event("item.created", message("three", 3)),
+      gone("three"),
+    ],
+    "thread",
+  );
+  assert.deepEqual(shown(landed), ["two, reworded"]);
+});
+
 test("a review runs from its reviewing status until any other status or the turn's end", () => {
   const [state, set] = createStore<Live>({
     selected: "thread",

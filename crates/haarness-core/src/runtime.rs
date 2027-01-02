@@ -12,8 +12,8 @@ use dashmap::DashMap;
 use futures::StreamExt;
 use haarness_protocol::tokens::{self, Tokenizer};
 use haarness_protocol::{
-    ApprovalMode, BackgroundTaskInfo, BtwEvent, BtwRequest, BtwResponse, CompactRequest,
-    CreateThreadRequest, ElicitationReply, ForkThreadRequest, GoalActionRequest,
+    ApprovalMode, BackgroundTaskInfo, BtwEvent, BtwRequest, BtwResponse, ClientSurface,
+    CompactRequest, CreateThreadRequest, ElicitationReply, ForkThreadRequest, GoalActionRequest,
     GoalActionResponse, GoalCompletion, GoalLogicalTurnEvent, GoalLogicalTurnPhase, GoalState,
     GoalStatus, GoalUpdateRequest, GoalUpdatedEvent, GoalVerdict, Item, ItemData, ItemId,
     PendingElicitationInfo, PendingPermissionInfo, PendingPlanReview, PendingQuestionInfo,
@@ -316,6 +316,36 @@ struct ActiveTurn {
     /// Whether the turn can read a message sent while it works. On an engine
     /// that cannot, the message waits in the queue instead.
     takes_steers: bool,
+    /// Steered messages already on their way to what runs the turn: handed to
+    /// its engine, or what Pengby's own agent goes on for. Noted under
+    /// `accepting`, before they are sent, so a person is never told a message
+    /// was changed or taken back that is acted on all the same.
+    offered_steers: Mutex<HashSet<ItemId>>,
+    /// How the turn's own message was sent ([`StartTurnRequest::attended`],
+    /// [`StartTurnRequest::follows_background`]), for a steered message that
+    /// is queued instead and runs as a turn of its own.
+    attended: bool,
+    follows_background: bool,
+}
+
+impl ActiveTurn {
+    /// Notes `unread` as on its way. True when there is any. Callers hold
+    /// `accepting`.
+    fn claim_steers(&self, unread: Vec<ItemId>) -> bool {
+        let any = !unread.is_empty();
+        self.offered_steers.lock().extend(unread);
+        any
+    }
+}
+
+/// What a person does with a steered message the agent has not read.
+enum SteerChange {
+    Edit {
+        text: String,
+        attachments: Option<Vec<String>>,
+    },
+    Remove,
+    Defer(Option<ClientSurface>),
 }
 
 /// Model-facing prompt for the turn that answers steering the user sent
@@ -1050,7 +1080,7 @@ fn delegates(name: &str) -> bool {
     name == "task" || name == crate::DELEGATE_TOOL
 }
 
-fn unconsumed_queued(items: &[Item], turn_id: TurnId) -> Vec<ItemId> {
+pub(crate) fn unconsumed_queued(items: &[Item], turn_id: TurnId) -> Vec<ItemId> {
     let consumed: HashSet<ItemId> = items
         .iter()
         .filter_map(|item| match item.data {
@@ -1073,8 +1103,26 @@ fn unconsumed_queued(items: &[Item], turn_id: TurnId) -> Vec<ItemId> {
 /// read. What Pengby steers in itself (a background result) does not count.
 fn has_unconsumed_human_steer(items: &[Item], turn_id: TurnId) -> bool {
     let waiting = unconsumed_queued(items, turn_id);
+    persons_steer(items, &waiting)
+}
+
+/// The messages that `markers`, as `consume_steered_inputs` returns them,
+/// record as read.
+fn steers_read(markers: &[Item]) -> Vec<ItemId> {
+    markers
+        .iter()
+        .filter_map(|marker| match marker.data {
+            ItemData::QueueConsumed { item_id } => Some(item_id),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether one of the steered messages `ids` is the person's, not one Pengby
+/// steered in (a background result, a stop's continuation).
+fn persons_steer(items: &[Item], ids: &[ItemId]) -> bool {
     items.iter().any(|item| {
-        waiting.contains(&item.id)
+        ids.contains(&item.id)
             && matches!(
                 item.data,
                 ItemData::UserMessage {
@@ -5431,16 +5479,186 @@ impl AgentRuntime {
         }
     }
 
+    /// The attachments of a waiting message a person edited, which `had`
+    /// some. Its new ones are checked as a new message's are. Those it has
+    /// already were checked when it arrived: a client sends them back with
+    /// every edit, and one whose file has changed since must not keep its
+    /// text from being edited.
+    async fn edited_attachments(
+        &self,
+        id: ThreadId,
+        had: &[String],
+        attachments: Vec<String>,
+    ) -> CoreResult<Vec<String>> {
+        let (kept, new): (Vec<_>, Vec<_>) = attachments
+            .into_iter()
+            .enumerate()
+            .partition(|(_, source)| had.contains(source));
+        let (places, sources): (Vec<_>, Vec<_>) = new.into_iter().unzip();
+        let admitted = self.admitted_attachments(id, sources).await?;
+        let mut merged = kept;
+        merged.extend(places.into_iter().zip(admitted));
+        merged.sort_by_key(|(place, _)| *place);
+        let attachments: Vec<String> = merged.into_iter().map(|(_, source)| source).collect();
+        // Unless it keeps them exactly, they must fit together.
+        if attachments != had {
+            crate::attachments::within_limit(&attachments)?;
+        }
+        Ok(attachments)
+    }
+
+    /// Gives a message steered into the running turn of chat `id` new words,
+    /// where it stands, while the agent has not read it.
+    pub async fn edit_steered_input(
+        &self,
+        id: ThreadId,
+        item: ItemId,
+        request: haarness_protocol::EditSteeredInputRequest,
+    ) -> CoreResult<Item> {
+        let change = SteerChange::Edit {
+            text: request.text,
+            attachments: request.attachments,
+        };
+        Ok(self.change_steered_input(id, item, change).await?.0)
+    }
+
+    /// Takes a steered message back before the agent reads it: no model and
+    /// no engine is ever sent it.
+    pub async fn remove_steered_input(&self, id: ThreadId, item: ItemId) -> CoreResult<Item> {
+        Ok(self
+            .change_steered_input(id, item, SteerChange::Remove)
+            .await?
+            .0)
+    }
+
+    /// Moves a steered message the agent has not read to the end of the
+    /// chat's queue, where it waits for the current work to finish and then
+    /// runs as a turn of its own.
+    pub async fn defer_steered_input(
+        &self,
+        id: ThreadId,
+        item: ItemId,
+        surface: Option<ClientSurface>,
+    ) -> CoreResult<(Item, haarness_protocol::InputQueue)> {
+        self.change_steered_input(id, item, SteerChange::Defer(surface))
+            .await
+    }
+
+    /// Carries out `change` on the steered message `item_id` of chat `id`, or
+    /// refuses it with a conflict once the message is past changing. The
+    /// queue is the chat's as the change left it; only a deferral fills it.
+    async fn change_steered_input(
+        &self,
+        id: ThreadId,
+        item_id: ItemId,
+        mut change: SteerChange,
+    ) -> CoreResult<(Item, haarness_protocol::InputQueue)> {
+        let thread = self.repository.get_thread(id).await?;
+        if matches!(change, SteerChange::Defer(_)) && thread.is_subagent {
+            return Err(CoreError::Invalid(
+                "A subagent has no queue: its work ends with its reply to the chat that started it"
+                    .into(),
+            ));
+        }
+        let active = self
+            .active
+            .get(&id)
+            .map(|entry| Arc::clone(entry.value()))
+            .ok_or_else(|| CoreError::Conflict(crate::STEER_TURN_OVER.into()))?;
+        // Read before the gate: a large file must not hold the turn up. A
+        // message that is gone is refused by the store below.
+        if let SteerChange::Edit {
+            attachments: Some(attachments),
+            ..
+        } = &mut change
+            && let Some(ItemData::UserMessage {
+                attachments: had, ..
+            }) = self
+                .repository
+                .list_items(id, None)
+                .await?
+                .into_iter()
+                .find(|item| item.id == item_id)
+                .map(|item| item.data)
+        {
+            *attachments = self
+                .edited_attachments(id, &had, std::mem::take(attachments))
+                .await?;
+        }
+        // The turn hands messages over, and decides that it has none left to
+        // read, under this same gate.
+        let accepting = active.accepting.lock().await;
+        if !*accepting {
+            return Err(CoreError::Conflict(crate::STEER_TURN_OVER.into()));
+        }
+        if active.offered_steers.lock().contains(&item_id) {
+            let on_engine = thread.engine.as_deref().is_some_and(|e| !e.is_native());
+            return Err(CoreError::Conflict(
+                if on_engine {
+                    crate::STEER_HANDED_OVER
+                } else {
+                    crate::STEER_ALREADY_READ
+                }
+                .into(),
+            ));
+        }
+        let root = self.resolve_root(&thread).await;
+        let publish = |event: &str, payload: serde_json::Value| {
+            self.events.publish_scoped(
+                event,
+                Some(id),
+                Some(root),
+                Some(active.id),
+                Some(item_id),
+                payload,
+            );
+        };
+        let gone = json!({"itemId": item_id, "threadId": id, "turnId": active.id});
+        match change {
+            SteerChange::Edit { text, attachments } => {
+                let item = self
+                    .repository
+                    .edit_steered_input(id, active.id, item_id, text, attachments)
+                    .await?;
+                publish("item.updated", json!(item));
+                Ok((item, haarness_protocol::InputQueue::default()))
+            }
+            SteerChange::Remove => {
+                let item = self
+                    .repository
+                    .remove_steered_input(id, active.id, item_id)
+                    .await?;
+                publish("item.deleted", gone);
+                Ok((item, haarness_protocol::InputQueue::default()))
+            }
+            SteerChange::Defer(surface) => {
+                // It runs as a message of the turn it was sent into would:
+                // at the chat's effort, and as interactive as that turn is.
+                let input = haarness_protocol::PendingInput {
+                    id: RequestId::new(),
+                    attended: active.attended,
+                    follows_background: active.follows_background,
+                    surface,
+                    ..Default::default()
+                };
+                let (item, queue) = self
+                    .repository
+                    .defer_steered_input(id, active.id, item_id, input)
+                    .await?;
+                publish("item.deleted", gone);
+                self.events
+                    .publish("input.queue.updated", Some(id), None, None, json!(queue));
+                Ok((item, queue))
+            }
+        }
+    }
+
     pub async fn change_input_queue(
         &self,
         id: ThreadId,
         mut action: haarness_protocol::InputQueueAction,
     ) -> CoreResult<haarness_protocol::InputQueue> {
         self.repository.get_thread(id).await?;
-        // An edit's new attachments are checked as a queued message's are.
-        // Those the message has already were checked when it arrived: a
-        // client sends them back with every edit, and one whose file has
-        // changed since must not keep its text from being edited.
         if let haarness_protocol::InputQueueAction::Edit {
             id: key,
             attachments: Some(attachments),
@@ -5454,20 +5672,9 @@ impl AgentRuntime {
                 .find(|item| item.id == *key)
                 .map(|item| item.attachments.clone())
                 .unwrap_or_default();
-            let (kept, new): (Vec<_>, Vec<_>) = std::mem::take(attachments)
-                .into_iter()
-                .enumerate()
-                .partition(|(_, source)| had.contains(source));
-            let (places, sources): (Vec<_>, Vec<_>) = new.into_iter().unzip();
-            let admitted = self.admitted_attachments(id, sources).await?;
-            let mut merged = kept;
-            merged.extend(places.into_iter().zip(admitted));
-            merged.sort_by_key(|(place, _)| *place);
-            *attachments = merged.into_iter().map(|(_, source)| source).collect();
-            // Unless it keeps them exactly, they must fit together.
-            if *attachments != had {
-                crate::attachments::within_limit(attachments)?;
-            }
+            *attachments = self
+                .edited_attachments(id, &had, std::mem::take(attachments))
+                .await?;
         }
         if let haarness_protocol::InputQueueAction::Steer { revision, id: key } = action {
             loop {
@@ -10147,6 +10354,9 @@ impl AgentRuntime {
             steered: Notify::new(),
             person_wrote: watch::Sender::new(0),
             takes_steers: self.takes_steers(&thread),
+            offered_steers: Mutex::new(HashSet::new()),
+            attended: request.attended,
+            follows_background: request.follows_background,
         });
         self.active.insert(thread_id, active.clone());
         // A shutdown that began after the check above may not have found
@@ -10735,44 +10945,40 @@ impl AgentRuntime {
             // person's again. Nothing runs it.
             let mut unread = false;
             if let Ok(items) = self.repository.list_items(*thread_id, None).await {
-                let pending = unconsumed_queued(&items, active_turn.id);
-                unread = items.iter().any(|item| {
-                    pending.contains(&item.id)
-                        && matches!(
-                            item.data,
-                            ItemData::UserMessage {
-                                synthetic: false,
-                                ..
-                            }
-                        )
-                });
                 // The runner noted the calls that began; the others never ran.
                 let started = active_turn.started_calls.lock().clone();
-                let ended = open_calls(&items, active_turn.id)
-                    .into_iter()
-                    .map(|(call_id, name)| {
-                        let began = started.contains(&call_id);
-                        crate::unfinished_call_result(&call_id, &name, began)
-                    })
-                    .chain(
-                        pending
-                            .into_iter()
-                            .map(|item_id| ItemData::QueueConsumed { item_id }),
-                    );
+                let ended =
+                    open_calls(&items, active_turn.id)
+                        .into_iter()
+                        .map(|(call_id, name)| {
+                            let began = started.contains(&call_id);
+                            crate::unfinished_call_result(&call_id, &name, began)
+                        });
+                let mut settled = Vec::new();
                 for data in ended {
                     if let Ok(item) = self
                         .repository
                         .append_item(*thread_id, Some(active_turn.id), data)
                         .await
                     {
-                        self.events.publish(
-                            "item.created",
-                            Some(*thread_id),
-                            Some(active_turn.id),
-                            Some(item.id),
-                            json!(item),
-                        );
+                        settled.push(item);
                     }
+                }
+                let markers = self
+                    .repository
+                    .consume_steered_inputs(*thread_id, active_turn.id)
+                    .await
+                    .unwrap_or_default();
+                unread = persons_steer(&items, &steers_read(&markers));
+                settled.extend(markers);
+                for item in settled {
+                    self.events.publish(
+                        "item.created",
+                        Some(*thread_id),
+                        Some(active_turn.id),
+                        Some(item.id),
+                        json!(item),
+                    );
                 }
             }
             let message = stopped_turn_message(reason, unread);
@@ -12966,6 +13172,27 @@ impl RunnerTask {
             .is_ok_and(|items| !unconsumed_queued(&items, self.turn.id).is_empty())
     }
 
+    /// Gives every steered message of this turn that no request has received
+    /// its place in the history, as read, and returns which those are. From
+    /// here on a person can no longer change or take them back.
+    async fn read_steers(&self) -> CoreResult<Vec<ItemId>> {
+        let markers = self
+            .repository
+            .consume_steered_inputs(self.thread.id, self.turn.id)
+            .await?;
+        for marker in &markers {
+            self.events.publish_scoped(
+                "item.created",
+                Some(self.thread.id),
+                Some(self.root_thread_id),
+                Some(self.turn.id),
+                Some(marker.id),
+                json!(marker),
+            );
+        }
+        Ok(steers_read(&markers))
+    }
+
     fn steer_answer_requested(&self) -> bool {
         self.depth == 0
             && self.active.get(&self.thread.id).is_some_and(|active| {
@@ -12976,18 +13203,19 @@ impl RunnerTask {
     /// Stop with unanswered steering: record it in the history where the
     /// work stopped, so the continuation that follows this turn answers it.
     async fn keep_unanswered_steering(&self) {
-        let Ok(items) = self.repository.list_items(self.thread.id, None).await else {
+        let Ok(mut items) = self.repository.list_items(self.thread.id, None).await else {
             return;
         };
+        let unread = unconsumed_queued(&items, self.turn.id);
+        let read = self.read_steers().await.unwrap_or_default();
+        // One the person took back in the meantime is owed no answer.
+        items.retain(|item| !unread.contains(&item.id) || read.contains(&item.id));
         let unanswered = unanswered_steering(&items, self.turn.id);
         // Its steering is taken until the continuation that answers it starts
         // (see `AgentRuntime::steered_input`), so a retry of it meanwhile does
         // not run it a second time.
         if unanswered {
             self.answers_owed.insert(self.thread.id, self.turn.id);
-        }
-        for item_id in unconsumed_queued(&items, self.turn.id) {
-            let _ = self.publish_item(ItemData::QueueConsumed { item_id }).await;
         }
         self.answer_steer.store(unanswered, Ordering::SeqCst);
     }
@@ -13020,18 +13248,14 @@ impl RunnerTask {
     /// runtime stopped the turn and the notice of that stop is to ask
     /// instead, so nothing is said twice.
     async fn mark_unconsumed_queue_failed(&self, error_value: &CoreError) -> bool {
+        let read = self.read_steers().await.unwrap_or_default();
         let Ok(items) = self.repository.list_items(self.thread.id, None).await else {
             return false;
         };
-        let pending = unconsumed_queued(&items, self.turn.id);
         // A message Pengby steered in (a background result, a stop's
         // continuation) takes its place too, but there is nothing a person
         // could send again: the notice is only for theirs.
-        let person = has_unconsumed_human_steer(&items, self.turn.id);
-        for item_id in pending {
-            let _ = self.publish_item(ItemData::QueueConsumed { item_id }).await;
-        }
-        if !person {
+        if !persons_steer(&items, &read) {
             return false;
         }
         if self.runtime_stop_reason(error_value).is_some() {
@@ -13787,7 +14011,12 @@ impl RunnerTask {
                     self.run_forked_command(agent, command, text).await?;
                     let active = self.active_turn()?;
                     let mut accepting = active.accepting.lock().await;
-                    if !self.has_unconsumed_queued().await {
+                    let items = self
+                        .repository
+                        .list_items(self.thread.id, None)
+                        .await
+                        .unwrap_or_default();
+                    if !active.claim_steers(unconsumed_queued(&items, self.turn.id)) {
                         *accepting = false;
                         let turn = self
                             .repository
@@ -14085,12 +14314,15 @@ impl RunnerTask {
                         self.set_status("thinking", None);
                     }
                 }
-                // Snapshot exactly which current-turn queued messages enter
-                // this provider round. Persist acknowledgements before the
-                // stream begins so QUEUED disappears at processing start and
-                // reconnects recover the same state.
-                let consumed_now = unconsumed_queued(&items, self.turn.id);
+                // The current-turn queued messages that enter this provider
+                // round are marked as read before the stream begins, so QUEUED
+                // disappears at processing start and reconnects recover the
+                // same state. The request is then built from the history read
+                // back: a message changed or taken back until this moment goes
+                // out as it was left, and none can be after it.
+                let consumed_now = self.read_steers().await?;
                 if !consumed_now.is_empty() {
+                    items = self.repository.list_items(self.thread.id, None).await?;
                     self.skill_rules.lock().clear();
                     tool_rounds = 0;
                     // The person's new words come last, without a request to
@@ -14101,16 +14333,7 @@ impl RunnerTask {
                     // notice of the runtime's own leaves that request in
                     // place, and why a call was refused stays said until the
                     // model answers, whoever wrote meanwhile.
-                    if items.iter().any(|item| {
-                        consumed_now.contains(&item.id)
-                            && matches!(
-                                item.data,
-                                ItemData::UserMessage {
-                                    synthetic: false,
-                                    ..
-                                }
-                            )
-                    }) {
+                    if persons_steer(&items, &consumed_now) {
                         recovering = false;
                     }
                 }
@@ -14213,10 +14436,6 @@ impl RunnerTask {
                     let anchor = goal_anchor(&source_messages, &origins, state.created_at);
                     inject_goal_doctrine(&mut messages, &doctrine, anchor);
                     goal_shown = Some(state.goal_id.clone());
-                }
-                for item_id in consumed_now {
-                    self.publish_item(ItemData::QueueConsumed { item_id })
-                        .await?;
                 }
                 let git_repository =
                     thread_is_git_repository(&self.git_folders, &self.thread, &self.workspace);
@@ -15249,7 +15468,9 @@ impl RunnerTask {
                     };
                     let mut accepting = active.accepting.lock().await;
                     let items = self.repository.list_items(self.thread.id, None).await?;
-                    let mut queued = !unconsumed_queued(&items, self.turn.id).is_empty();
+                    // Going on for them is settled here: taken back after
+                    // this, the next request would have nothing to answer.
+                    let mut queued = active.claim_steers(unconsumed_queued(&items, self.turn.id));
                     let mut goal_continues = false;
                     if self.depth == 0 && self.output_schema.is_none() {
                         let goal_lock = goal_mutation_lock(&self.goal_mutations, self.thread.id);
@@ -15367,7 +15588,7 @@ impl RunnerTask {
                         accepting = active.accepting.lock().await;
                         let seen = items.last().map(|item| item.sequence);
                         let newer = self.repository.list_items(self.thread.id, seen).await?;
-                        queued = !unconsumed_queued(&newer, self.turn.id).is_empty();
+                        queued = active.claim_steers(unconsumed_queued(&newer, self.turn.id));
                         if queued && stop_feedback.take().is_some() {
                             tracing::info!(thread = %self.thread.id, turn = %self.turn.id, reason = "the person sent a message meanwhile", "Stop hook feedback not sent to the model");
                         }
@@ -18909,6 +19130,9 @@ impl RunnerTask {
             // What the parent adds to its work has no queue to wait in: an
             // engine that cannot read it now is sent it when it is done.
             takes_steers: true,
+            offered_steers: Mutex::new(HashSet::new()),
+            attended: request.attended,
+            follows_background: request.follows_background,
         });
         self.active.insert(child.id, active.clone());
         let mut accepting = active.accepting.lock().await;

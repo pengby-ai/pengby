@@ -88,6 +88,12 @@ export class Rows {
     return row;
   }
 
+  /** Forgets an item the server deleted, and says whether it showed as a row. */
+  drop(id: string): boolean {
+    this.changes.delete(id);
+    return this.rows.delete(id);
+  }
+
   /** Marks what still runs as over: the turn ended, and no result will come. */
   settle(): Row[] {
     const settled: Row[] = [];

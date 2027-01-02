@@ -22,6 +22,8 @@ export interface DesktopApp {
   workspace: string;
   /** Errors the page threw. */
   errors: string[];
+  /** What the scripted model was asked: the messages of each request. */
+  asked: string[];
   open(title: string): Promise<string>;
   /** Sends a message and waits for its reply to end. */
   send(text: string): Promise<void>;
@@ -125,6 +127,7 @@ export async function startDesktopApp(
     });
   return {
     app, page, client, api, env, temporary, workspace, errors,
+    asked: scripted?.asked ?? [],
     async open(title) {
       const { id } = await client.createThread({ title, ...model });
       await page.locator(".sessions").getByRole("button", { name: title, exact: true }).click();

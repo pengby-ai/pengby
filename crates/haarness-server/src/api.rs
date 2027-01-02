@@ -13,7 +13,7 @@ use axum::{
         IntoResponse, Response,
         sse::{Event, KeepAlive, Sse},
     },
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use futures::Stream;
 use haarness_core::{AgentRuntime, CoreError, McpRegistry, SkillRegistry};
@@ -24,7 +24,7 @@ use haarness_protocol::{
     CloudWorkspaceInput, CommandExecutionResponse, CompactRequest, CreateThreadRequest,
     DictationPolishRequest, DictationPolishResponse, ElicitationReply, EventEnvelope,
     ExecuteCommandRequest, FileDiff, ForkThreadRequest, GoalActionRequest, GoalActionResponse,
-    LazyToolSettingsUpdate, McpConfigureRequest, McpServerInfo, ModelPreference,
+    Item, ItemId, LazyToolSettingsUpdate, McpConfigureRequest, McpServerInfo, ModelPreference,
     ModelPreferenceResponse, PTY_CAPABILITY, PendingElicitationInfo, PendingPermissionInfo,
     PendingPlanReview, PendingQuestionInfo, PermissionReply, PlanReviewReply, PluginActionRequest,
     PluginInfo, PromptEnhanceRequest, PromptEnhanceResponse, ProviderInfo, PtyCreateRequest, PtyId,
@@ -339,6 +339,16 @@ pub async fn serve_with_access(
         .route(
             "/threads/{id}/input/queue",
             get(input_queue).post(change_input_queue),
+        )
+        .route(
+            "/threads/{id}/steers/{item_id}",
+            patch(edit_steered_input)
+                .delete(remove_steered_input)
+                .layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
+        )
+        .route(
+            "/threads/{id}/steers/{item_id}/defer",
+            post(defer_steered_input),
         )
         // Room for a side chat's whole thread, its images included, so one that
         // has grown too long is refused with a reason (400) rather than for its
@@ -931,6 +941,7 @@ async fn info(State(state): State<ServerState>) -> Json<ServerInfo> {
             "configuration-hot-reload.v1".into(),
             WORKSPACE_HISTORY_CAPABILITY.into(),
             haarness_protocol::INPUT_QUEUE_CAPABILITY.into(),
+            haarness_protocol::STEER_EDIT_CAPABILITY.into(),
             haarness_protocol::APPROVAL_MODE_CAPABILITY.into(),
             haarness_protocol::APPROVAL_YOLO_CAPABILITY.into(),
             haarness_protocol::THREAD_CREATE_ID_CAPABILITY.into(),
@@ -3672,6 +3683,49 @@ async fn change_input_queue(
     Json(request): Json<haarness_protocol::InputQueueAction>,
 ) -> ApiResult<Json<haarness_protocol::InputQueue>> {
     Ok(Json(state.runtime.change_input_queue(id, request).await?))
+}
+/// New words for a message steered into the running turn, which the agent
+/// reads in their place. Only a person writes to a chat another engine runs,
+/// as when the message was first sent.
+async fn edit_steered_input(
+    State(state): State<ServerState>,
+    Path((id, item_id)): Path<(ThreadId, ItemId)>,
+    headers: HeaderMap,
+    connection: crate::request_origin::Connection,
+    Json(request): Json<haarness_protocol::EditSteeredInputRequest>,
+) -> ApiResult<Json<Item>> {
+    guard_engine_chat(&state, id, (None, None), &headers, &connection).await?;
+    Ok(Json(
+        state
+            .runtime
+            .edit_steered_input(id, item_id, request)
+            .await?,
+    ))
+}
+async fn remove_steered_input(
+    State(state): State<ServerState>,
+    Path((id, item_id)): Path<(ThreadId, ItemId)>,
+) -> ApiResult<Json<haarness_protocol::RemoveSteeredInputResponse>> {
+    let item = state.runtime.remove_steered_input(id, item_id).await?;
+    Ok(Json(haarness_protocol::RemoveSteeredInputResponse {
+        removed: true,
+        item_id: item.id,
+    }))
+}
+/// A steered message waits for the current work to finish after all.
+async fn defer_steered_input(
+    State(state): State<ServerState>,
+    Path((id, item_id)): Path<(ThreadId, ItemId)>,
+    headers: HeaderMap,
+) -> ApiResult<Json<haarness_protocol::DeferSteeredInputResponse>> {
+    let (item, queue) = state
+        .runtime
+        .defer_steered_input(id, item_id, Some(crate::surface::of(&headers)))
+        .await?;
+    Ok(Json(haarness_protocol::DeferSteeredInputResponse {
+        item,
+        queue,
+    }))
 }
 
 async fn reply_permission(

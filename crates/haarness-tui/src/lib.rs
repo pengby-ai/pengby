@@ -38,6 +38,7 @@ mod servers;
 mod side_chat;
 mod state;
 mod statusline;
+mod steering;
 mod swarm;
 mod terminal;
 mod theme;

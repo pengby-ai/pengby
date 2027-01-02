@@ -58,7 +58,8 @@ function merge<V extends { id: string }>(items: V[], value: V) {
  * their rewrites. The read is the server's copy of everything it holds; an
  * item created after the server answered is not in it, and setting the read
  * alone would drop that item, and with it a reply whose streamed text it had
- * replaced. A rewrite is the item's final form, so it wins either way.
+ * replaced. A rewrite is the item's final form, so it wins either way, and an
+ * item deleted meanwhile stays gone.
  */
 /** The undo a message sent in the open chat just replaced, which the server
  * dropped with the undone turns: a `thread.updated` of that chat, made by
@@ -76,6 +77,10 @@ export function withoutUndone(items: T.Item[], undo: T.RevertState, turn: string
 export function landItems(read: T.Item[], events: T.EventEnvelope[], thread: string) {
   const items = new Map(read.map((item) => [item.id, item]));
   for (const event of events) {
+    if (event.type === "item.deleted") {
+      items.delete(String((event.payload as { itemId?: unknown })?.itemId));
+      continue;
+    }
     const item = event.payload as T.Item;
     if (!item?.id || item.threadId !== thread) continue;
     if (event.type === "item.updated" || (event.type === "item.created" && !items.has(item.id)))
@@ -195,7 +200,8 @@ export function reduceEvent<S extends Live>(
     );
   }
   // A slash command's message is rewritten to what the command expanded to
-  // once it runs; the open chat shows that, as it does after a reopen.
+  // once it runs, and steering the agent has not read when it is edited; the
+  // open chat shows that, as it does after a reopen.
   if (event.type === "item.updated" && payload.id) {
     const item = payload as T.Item;
     if (item.threadId === state.selected)
@@ -203,6 +209,9 @@ export function reduceEvent<S extends Live>(
         merge(items, item).sort((a, b) => a.sequence - b.sequence),
       );
   }
+  // Steering taken back, or moved to the queue, before the agent read it.
+  if (event.type === "item.deleted" && typeof payload.itemId === "string" && payload.threadId === state.selected)
+    update("items", (items) => items.filter((item) => item.id !== payload.itemId));
   if (event.type === "item.created" && payload.id) {
     const item = payload as T.Item;
     if (item.threadId === state.selected)

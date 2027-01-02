@@ -861,6 +861,103 @@ mod tests {
         }
     }
 
+    /// A guest who may write in the published chat may change what was
+    /// steered into it, as they may its queue. A message of another chat is
+    /// out of reach, asked for through that chat or through their own.
+    #[tokio::test]
+    async fn a_published_chat_changes_only_its_own_unread_steering() {
+        let server = Published::new().await;
+        let mut steered = Vec::new();
+        for chat in [server.shared, server.private] {
+            server.asked_in(chat).await;
+            let request = haarness_protocol::QueueInputRequest {
+                request_id: haarness_protocol::RequestId::new(),
+                text: "use the helper".into(),
+                ..Default::default()
+            };
+            let item = server.runtime.queue_input(chat, request).await.unwrap();
+            steered.push(item.item.unwrap().id);
+        }
+        let [own, others] = steered[..] else {
+            panic!("two messages");
+        };
+        let steers = format!("/threads/{}/steers", server.shared);
+        let ask = |method: Method, path: String, body: Value| {
+            let request = server.request(&method, &path).json(&body);
+            server.answer(server.shared, request)
+        };
+        // Through its own chat, the other chat's message does not exist.
+        for (method, path) in [
+            (Method::PATCH, format!("{steers}/{others}")),
+            (Method::DELETE, format!("{steers}/{others}")),
+            (Method::POST, format!("{steers}/{others}/defer")),
+        ] {
+            let (status, body) = ask(method, path, json!({"text": "mine now"})).await;
+            assert_eq!(status, 404, "{body}");
+        }
+        for (method, path) in [
+            (
+                Method::PATCH,
+                format!("/threads/{}/steers/{others}", server.private),
+            ),
+            (
+                Method::DELETE,
+                format!("/threads/{}/steers/{others}", server.private),
+            ),
+            (
+                Method::POST,
+                format!("/threads/{}/steers/{others}/defer", server.private),
+            ),
+        ] {
+            server.refuses(&method, &path).await;
+        }
+        let kept = server.runtime.items(server.private, None).await.unwrap();
+        assert!(kept.iter().any(|item| item.id == others
+            && matches!(&item.data, haarness_protocol::ItemData::UserMessage { text, .. } if text == "use the helper")));
+        // Its own it edits, queues and, once it is gone, is told so.
+        let (status, body) = ask(
+            Method::PATCH,
+            format!("{steers}/{own}"),
+            json!({"text": "use the new helper"}),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["data"]["text"], "use the new helper");
+        let (status, body) = ask(
+            Method::PATCH,
+            format!("{steers}/{own}"),
+            json!({"text": " "}),
+        )
+        .await;
+        assert_eq!(status, 400, "{body}");
+        let (status, body) = ask(Method::POST, format!("{steers}/{own}/defer"), json!({})).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["item"]["id"], json!(own));
+        assert_eq!(body["queue"]["items"][0]["text"], "use the new helper");
+        let (status, body) = ask(Method::DELETE, format!("{steers}/{own}"), json!({})).await;
+        assert_eq!(status, 409, "{body}");
+        // One more, which it takes back.
+        let (_, body) = ask(
+            Method::POST,
+            format!("/threads/{}/input", server.shared),
+            json!({"requestId": Uuid::now_v7(), "text": "never mind"}),
+        )
+        .await;
+        let id = body["item"]["id"].as_str().unwrap().to_owned();
+        let (status, body) = ask(Method::DELETE, format!("{steers}/{id}"), json!({})).await;
+        assert_eq!(
+            (status, body),
+            (200, json!({"removed": true, "itemId": id}))
+        );
+        let (_, info) = server.get("/info").await;
+        assert!(
+            info["capabilities"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(haarness_protocol::STEER_EDIT_CAPABILITY))
+        );
+    }
+
     #[tokio::test]
     async fn a_published_chat_cannot_become_another_chat() {
         let server = Published::new().await;
@@ -885,6 +982,11 @@ mod tests {
         for chat in [server.private, ThreadId::new()] {
             let chat = format!("/threads/{chat}");
             server.refuses(&Method::PATCH, &chat).await;
+            for method in [Method::PATCH, Method::DELETE] {
+                server
+                    .refuses(&method, &format!("{chat}/steers/{}", Uuid::now_v7()))
+                    .await;
+            }
             server.refuses(&Method::GET, &chat).await;
             server
                 .refuses(&Method::PUT, &format!("{chat}/approval-mode"))
@@ -924,6 +1026,7 @@ mod tests {
                 "btw",
                 "btw/stream",
                 "compact",
+                "steers/00000000-0000-7000-8000-000000000000/defer",
                 "goal",
                 "loop",
                 "shell",

@@ -1,7 +1,7 @@
 import { keepsRowsAbove, measureRow } from "./measure-row";
 import { t, splitAround, parseLanguage, formatNumber, language } from "./i18n";
 import { isOpen, setOpen } from "./disclosure";
-import { InputQueue, createInputQueue } from "./InputQueue";
+import { InputQueue, SteeringTray, createInputQueue } from "./InputQueue";
 import { ModelPicker } from "./ModelPicker";
 import {
   canRecall,
@@ -17,7 +17,7 @@ import {
   createConversationControls,
   historyCommands,
 } from "./conversation-controls";
-import { editableStop, retainedItems, unrestoredFiles } from "./conversation-history";
+import { editableStop, lastSentMessage, pendingSteers, retainedItems, unrestoredFiles } from "./conversation-history";
 import { hookNote } from "./hook-note";
 import { UnrestoredFiles } from "./UnrestoredFiles";
 import { PromptContextControls, pasteLabel } from "./PromptContext";
@@ -1237,9 +1237,13 @@ export function Session() {
   /** Page elements picked into this draft: the box then asks what to do with them. */
   const pickedElements = () =>
     app.promptContext().filter((item) => item.kind === "element").length;
+  /** Steering the agent has not read yet: it waits above the message box, not
+   * in the conversation. */
+  const steers = createMemo(() => pendingSteers(state.items, active()?.id));
   const queue = createInputQueue({
     owner,
     working: () => !!active(),
+    steers,
     read: () => ({ text: draft(), attachments: attachments(), context: app.promptContext() }),
     write: (value) => {
       change(value.text);
@@ -1278,7 +1282,9 @@ export function Session() {
     !app.promptContext().length;
   const sendLabel = () =>
     queue.editing()
-      ? t("Save queued message")
+      ? queue.editingSteer()
+        ? t("Save steering message")
+        : t("Save queued message")
       : showStop()
         ? t("Stop response")
         : t("Send message");
@@ -1437,6 +1443,24 @@ export function Session() {
       persistDraft();
       setFollow(true);
       composer?.focus();
+    },
+    resend: async (item) => {
+      if (item.data.type !== "user_message") return;
+      const connection = project()?.id;
+      resumeFollowing();
+      if (connection && archived()) await restore(connection, item.threadId);
+      // A slash command goes as the line typed, so it runs again.
+      await app.send(
+        item.data.command_line || item.data.text,
+        // Of its own: what the chat holds cannot leave this window as it is.
+        [...(item.data.attachments ?? [])],
+        effort(),
+        answeredBy(),
+        undefined,
+        [],
+        "steer",
+        true,
+      );
     },
     redone: () => {
       const pristine = pristineUndoDraft();
@@ -1737,9 +1761,11 @@ export function Session() {
   );
   const plan = createMemo(() => currentPlan(state.items, thread()));
   const todos = () => plan()?.items ?? [];
-  const rows = createMemo(() =>
-    retainedItems(state.items, thread()).filter(
+  const rows = createMemo(() => {
+    const waiting = new Set(steers().map((item) => item.id));
+    return retainedItems(state.items, thread()).filter(
       (item) =>
+        !waiting.has(item.id) &&
         ![
           "usage",
           "snapshot",
@@ -1787,7 +1813,14 @@ export function Session() {
           !tasks().has(taskKey(item.turnId, item.data.call_id)) ||
           tasks().get(taskKey(item.turnId, item.data.call_id))?.item.id ===
             item.id),
-    ),
+    );
+  });
+  /** The latest message sent, once its work is over: it can be taken back to
+   * edit, or sent again. */
+  const lastSent = createMemo(() =>
+    active() || !editable() || queue.editing() || controls.disabled("undo")
+      ? undefined
+      : lastSentMessage(state.items, thread()?.revert?.sequence)?.id,
   );
   let listSize = 0;
   const virtual = createVirtualizer({
@@ -2390,6 +2423,28 @@ export function Session() {
   /** The send under way in each chat, which a second Enter there waits for. */
   const inFlight = new Map<string, Promise<boolean>>();
   const waitingForSend = new Set<string>();
+  /** The agent and the model, or the engine, that answer a message sent now. */
+  function answeredBy() {
+    const starts = draftEngine();
+    const place = placeOf(selectedAgent());
+    // A default agent nobody chose: the server, which knows whose it is,
+    // says whether a chat may start with it. A subagent goes on as it is.
+    if (child() || (starts && place && !choice().agent)) return {};
+    // Its agent brings the model a new chat has there, unless one was picked.
+    const engineChoice = starts && place ? draftEngineModel() : selectedModel()?.model;
+    return engineHere()
+      ? {
+          agent: selectedAgent(),
+          ...(starts ? { engine: engineRef(starts) } : {}),
+          ...(engineChoice && (engineChoice !== ENGINE_CHOICE || place) ? { model: engineChoice } : {}),
+        }
+      : {
+          provider: choice().provider,
+          model: choice().model,
+          ...selectedModel(),
+          agent: selectedAgent(),
+        };
+  }
   async function send(delivery?: T.InputDelivery): Promise<void> {
     // What Enter was pressed on is what goes: dictated words still being
     // tidied stay as they were heard.
@@ -2634,24 +2689,7 @@ export function Session() {
     voice.cancel();
     const asked = project()?.id;
     let createdOwner = "";
-    // Its agent brings the model a new chat has there, unless one was picked.
-    const engineChoice = starts && place ? draftEngineModel() : selectedModel()?.model;
-    const options = child() || (starts && place && !choice().agent)
-      ? // A default agent nobody chose: the server, which knows whose it is,
-        // says whether a chat may start with it. A subagent goes on as it is.
-        {}
-      : engineHere()
-      ? {
-          agent: selectedAgent(),
-          ...(starts ? { engine: engineRef(starts) } : {}),
-          ...(engineChoice && (engineChoice !== ENGINE_CHOICE || place) ? { model: engineChoice } : {}),
-        }
-      : {
-          provider: choice().provider,
-          model: choice().model,
-          ...selectedModel(),
-          agent: selectedAgent(),
-        };
+    const options = answeredBy();
     const selected = state.selected;
     const wasArchived = archived();
     const origin = owner();
@@ -3183,7 +3221,7 @@ export function Session() {
           close={closeFind}
         />
       </Show>
-      <Show when={thread()?.revert && editable()}>
+      <Show when={thread()?.revert && editable() && !controls.resending()}>
         <div
           class="conversation-history-notice"
           classList={{ "with-unrestored": unrestored().count > 0 }}
@@ -3377,6 +3415,14 @@ export function Session() {
                     edit={
                       rows()[row.index]?.id === stopToEdit() && !controls.disabled("undo")
                         ? () => app.run(controls.editStopped)
+                        : undefined
+                    }
+                    again={
+                      rows()[row.index]?.id === lastSent()
+                        ? {
+                            edit: () => app.run(controls.editLast),
+                            retry: () => app.run(controls.retry),
+                          }
                         : undefined
                     }
                   />
@@ -3604,6 +3650,7 @@ export function Session() {
               )}
             </Show>
             <EngineLimitBanner native={nativeModel()} />
+            <SteeringTray queue={queue} queues={!child()} />
             <InputQueue queue={queue} working={!!active()} steer={caps().steer} />
             <div
               class="composer"
@@ -3764,7 +3811,7 @@ export function Session() {
                     voice.cancel();
                     return;
                   }
-                  // Leaving a queued-message edit never stops the running work.
+                  // Leaving the edit of a waiting message never stops the running work.
                   if (event.key === "Escape" && queue.editing()) {
                     event.preventDefault();
                     event.stopPropagation();
@@ -4222,6 +4269,9 @@ function Message(props: {
   /** For the safety stop that ended the latest turn, while Undo can take
    * that turn back: puts its message back in the composer to edit. */
   edit?: () => void;
+  /** For the latest message sent, while Undo can take it back: into the
+   * composer to edit, or sent again as it was. */
+  again?: { edit: () => void; retry: () => void };
 }) {
   const app = useApp();
   const content = () => props.item?.data;
@@ -4288,9 +4338,10 @@ function Message(props: {
     copiedTimer = setTimeout(() => setCopied(false), 1600);
   }
   /**
-   * Copy and Fork stay out of the reading rhythm until the pointer or the
-   * keyboard reaches this message. Their row keeps its height either way, so
-   * revealing them never moves the transcript.
+   * Copy, Fork and what the latest message sent offers stay out of the
+   * reading rhythm until the pointer or the keyboard reaches this message.
+   * Their row keeps its height either way, so revealing them never moves the
+   * transcript.
    */
   const MessageTools = () => (
     <div class="message-tools">
@@ -4313,6 +4364,28 @@ function Message(props: {
       >
         <Icon name={copied() ? "check" : "copy"} size="sm" />
       </button>
+      <Show when={props.again}>
+        {(again) => (
+          <>
+            <button
+              class="icon-button"
+              aria-label={t("Edit & resend")}
+              title={t("Edit & resend")}
+              onClick={() => again().edit()}
+            >
+              <Icon name="edit" size="sm" />
+            </button>
+            <button
+              class="icon-button"
+              aria-label={t("Retry turn")}
+              title={t("Retry turn")}
+              onClick={() => again().retry()}
+            >
+              <Icon name="redo" size="sm" />
+            </button>
+          </>
+        )}
+      </Show>
       <Show when={content().type === "assistant_message"}>
         <button
           class="icon-button"

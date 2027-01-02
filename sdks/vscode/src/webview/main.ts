@@ -352,6 +352,11 @@ window.addEventListener("message", (event: MessageEvent<ToView>) => {
       });
       drawState();
       break;
+    case "gone":
+      drawn.get(message.row)?.remove();
+      drawn.delete(message.row);
+      drawState();
+      break;
     case "delta":
       write(message.text);
       document.body.classList.remove("empty");

@@ -337,6 +337,18 @@ export class Api extends Transport {
   changeInputQueue(id: string, body: T.InputQueueAction, options: RequestOptions = {}): Promise<T.InputQueue> {
     return this.request("POST", `/v1/threads/${this.segment(id)}/input/queue`, { body, binaryBody: false, binaryResponse: false, ...options });
   }
+  /** PATCH /v1/threads/{id}/steers/{item_id} */
+  editSteeredInput(id: string, itemId: string, body: T.EditSteeredInputRequest, options: RequestOptions = {}): Promise<T.Item> {
+    return this.request("PATCH", `/v1/threads/${this.segment(id)}/steers/${this.segment(itemId)}`, { body, binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** DELETE /v1/threads/{id}/steers/{item_id} */
+  removeSteeredInput(id: string, itemId: string, options: RequestOptions = {}): Promise<T.RemoveSteeredInputResponse> {
+    return this.request("DELETE", `/v1/threads/${this.segment(id)}/steers/${this.segment(itemId)}`, { binaryBody: false, binaryResponse: false, ...options });
+  }
+  /** POST /v1/threads/{id}/steers/{item_id}/defer */
+  deferSteeredInput(id: string, itemId: string, options: RequestOptions = {}): Promise<T.DeferSteeredInputResponse> {
+    return this.request("POST", `/v1/threads/${this.segment(id)}/steers/${this.segment(itemId)}/defer`, { binaryBody: false, binaryResponse: false, ...options });
+  }
   /** POST /v1/threads/{id}/btw */
   btw(id: string, body: T.BtwRequest, options: RequestOptions = {}): Promise<T.BtwResponse> {
     return this.request("POST", `/v1/threads/${this.segment(id)}/btw`, { body, binaryBody: false, binaryResponse: false, ...options });

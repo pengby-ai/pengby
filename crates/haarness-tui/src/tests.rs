@@ -23447,11 +23447,12 @@ async fn click_hit(
 fn option_labels(app: &App) -> Vec<String> {
     match &app.overlay {
         crate::state::Overlay::Options {
-            kind: crate::state::OptionsKind::InputQueueActions,
+            kind:
+                crate::state::OptionsKind::InputQueueActions | crate::state::OptionsKind::SteerActions,
             entries,
             ..
         } => entries.iter().map(|entry| entry.label.clone()).collect(),
-        _ => panic!("the queued message's actions are not open"),
+        _ => panic!("the waiting message's actions are not open"),
     }
 }
 
@@ -23520,9 +23521,13 @@ fn queue_strip_numbers_three_messages_and_counts_the_rest() {
             hook: None,
         },
     );
+    let steer = steering.id;
     let mut app = queue_fixture(&["one\nstill one", "two", "three", "four", "five"]);
     app.items = vec![steering];
     app.active_turn = Some(running);
+    app.server_info = Some(side_server_info(vec![
+        haarness_protocol::STEER_EDIT_CAPABILITY.into(),
+    ]));
 
     let (steer_header, _) = strip_row(&app, "▎ Steering · 1 — joins at the next step");
     let (steer_row, _) = strip_row(&app, "▎ 1. keep the public names");
@@ -23536,8 +23541,8 @@ fn queue_strip_numbers_three_messages_and_counts_the_rest() {
     let text = frame_text(&app, (100, 30));
     assert!(!text.contains("4. four"), "{text}");
 
-    // Steering is already with the agent: its rows are not controls. Queued
-    // rows, the header, and the overflow line are.
+    // Steering the agent has not read and queued messages are controls alike,
+    // as are their headers and the overflow line.
     app.lines((100, 30));
     let targets = app
         .hit_rows
@@ -23551,7 +23556,14 @@ fn queue_strip_numbers_three_messages_and_counts_the_rest() {
             .find(|(r, _)| *r == row)
             .map(|(_, t)| t.clone())
     };
-    assert_eq!(at(steer_row), None);
+    assert_eq!(
+        at(steer_header),
+        Some(crate::view::frame::HitTarget::SteerList)
+    );
+    assert_eq!(
+        at(steer_row),
+        Some(crate::view::frame::HitTarget::SteerItem(steer))
+    );
     assert_eq!(
         at(queue_header),
         Some(crate::view::frame::HitTarget::QueueList)
@@ -23598,7 +23610,7 @@ async fn clicking_a_queued_row_opens_its_actions() {
     app.input_queue_action("edit", &client).await.unwrap();
     assert!(matches!(app.overlay, crate::state::Overlay::None));
     assert_eq!(app.composer.text(), "first");
-    assert_eq!(app.queue_edit.as_ref().map(|edit| edit.id), Some(first));
+    assert!(app.is_editing(crate::state::WaitingMessage::Queued(first)));
 
     // The editing line cancels on click and brings the draft back.
     click_hit(&mut app, &HitTarget::QueueEditCancel, &client).await;
@@ -23754,8 +23766,7 @@ async fn a_conflicting_queued_edit_keeps_the_text_in_the_prompt() {
         "{}",
         app.notice
     );
-    let edit = app.queue_edit.as_ref().expect("still editing");
-    assert_eq!(edit.id, second);
+    assert!(app.is_editing(crate::state::WaitingMessage::Queued(second)));
     assert_eq!(app.input_queue.revision, 9);
     let text = frame_text(&app, (100, 30));
     assert!(
@@ -23793,9 +23804,373 @@ async fn a_queued_edit_never_overwrites_a_version_changed_elsewhere() {
     assert!(server.await.unwrap().is_empty());
     assert_eq!(app.composer.text(), "second, reworded");
     assert!(app.notice.contains("Changed elsewhere"), "{}", app.notice);
-    assert_eq!(app.queue_edit.as_ref().map(|edit| edit.id), Some(second));
+    assert!(app.is_editing(crate::state::WaitingMessage::Queued(second)));
     press_key(&mut app, KeyCode::Esc).await;
     assert_eq!(app.composer.text(), "my draft");
+}
+
+/// A chat at work with `texts` steered into it and not read, on a server that
+/// lets them be changed.
+fn steer_fixture(texts: &[&str]) -> (App, Vec<haarness_protocol::ItemId>) {
+    let thread = fixture_thread();
+    let running = TurnId::new();
+    let items: Vec<Item> = texts
+        .iter()
+        .zip(1..)
+        .map(|(text, sequence)| {
+            message_item_for_turn(
+                sequence,
+                &thread,
+                running,
+                ItemData::UserMessage {
+                    text: (*text).into(),
+                    attachments: vec![],
+                    queued: true,
+                    synthetic: false,
+                    command_line: None,
+                    hook: None,
+                },
+            )
+        })
+        .collect();
+    let ids = items.iter().map(|item| item.id).collect();
+    let mut app = App::new(thread.clone(), vec![thread], items, vec![], vec![]);
+    app.active_turn = Some(running);
+    app.server_info = Some(side_server_info(vec![
+        haarness_protocol::STEER_EDIT_CAPABILITY.into(),
+    ]));
+    (app, ids)
+}
+
+/// `item` with other words, as the server answers an edit.
+fn reworded(item: &Item, text: &str) -> Item {
+    let mut item = item.clone();
+    let ItemData::UserMessage { text: words, .. } = &mut item.data else {
+        panic!("not a message");
+    };
+    *words = text.into();
+    item
+}
+
+fn request_body(request: &str) -> serde_json::Value {
+    serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap()
+}
+
+async fn press_enter(app: &mut App, client: &crate::api::ApiClient) {
+    crate::input::handle_key(
+        app,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        client,
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn unread_steering_is_edited_in_the_prompt_and_saved_where_it_stands() {
+    use crate::state::WaitingMessage;
+    use crate::view::frame::HitTarget;
+
+    let (mut app, ids) = steer_fixture(&["use tabs", "keep the public names"]);
+    let saved = reworded(&app.items[0], "use spaces");
+    let (client, server) =
+        workspace_http_status_client(vec![(200, serde_json::to_string(&saved).unwrap())], false)
+            .await;
+    app.composer.set_text("my draft".into());
+    app.attachments = vec!["/tmp/draft.png".into()];
+
+    click_hit(&mut app, &HitTarget::SteerItem(ids[0]), &client).await;
+    assert_eq!(option_labels(&app), ["Edit", "Move to the queue", "Remove"]);
+    app.steer_action("edit", &client).await.unwrap();
+    assert!(matches!(app.overlay, crate::state::Overlay::None));
+    assert!(app.is_editing(WaitingMessage::Steer(ids[0])));
+    assert_eq!(app.composer.text(), "use tabs");
+    assert!(app.attachments.is_empty());
+    let editing = frame_text(&app, (100, 30));
+    assert!(
+        editing.contains("▎ Editing · Enter saves your changes"),
+        "{editing}"
+    );
+    assert!(
+        editing.contains("▎ Esc or click cancels and restores your draft"),
+        "{editing}"
+    );
+    // The click left the pointer on the row, which paints it as hovered.
+    app.hovered_cell = None;
+    let (_, edited) = strip_row(&app, "▎ 1. use tabs");
+    assert_eq!(cell_style(&edited, 2).unwrap().1, Some(app.theme.selected));
+
+    // Switching to the other message keeps the draft first set aside.
+    app.edit_steer(ids[1]).unwrap();
+    assert_eq!(app.composer.text(), "keep the public names");
+    app.edit_steer(ids[0]).unwrap();
+
+    app.composer.set_text("use spaces".into());
+    press_enter(&mut app, &client).await;
+    let requests = server.await.unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(
+        requests[0].starts_with(&format!(
+            "PATCH /v1/threads/{}/steers/{} ",
+            app.thread.id, ids[0]
+        )),
+        "{}",
+        requests[0]
+    );
+    assert_eq!(
+        request_body(&requests[0]),
+        serde_json::json!({"text": "use spaces", "attachments": []})
+    );
+    assert!(app.queue_edit.is_none());
+    assert_eq!(app.composer.text(), "my draft");
+    assert_eq!(app.attachments, ["/tmp/draft.png"]);
+    assert_eq!(app.notice, "Steering message saved");
+    let text = frame_text(&app, (100, 30));
+    assert!(
+        text.contains("▎ Steering · 2 — joins at the next step"),
+        "{text}"
+    );
+    assert!(text.contains("▎ 1. use spaces"), "{text}");
+}
+
+#[tokio::test]
+async fn unread_steering_moves_to_the_queue_or_goes_for_good() {
+    use crate::view::frame::HitTarget;
+
+    let (mut app, ids) = steer_fixture(&["update the docs", "never mind"]);
+    let queue = haarness_protocol::InputQueue {
+        revision: 3,
+        items: vec![queued_input("update the docs", &[])],
+    };
+    let (client, server) = workspace_http_status_client(
+        vec![
+            (
+                200,
+                serde_json::json!({"item": app.items[0], "queue": queue}).to_string(),
+            ),
+            (
+                200,
+                serde_json::json!({"removed": true, "itemId": ids[1]}).to_string(),
+            ),
+        ],
+        false,
+    )
+    .await;
+    app.composer.set_text("my draft".into());
+
+    click_hit(&mut app, &HitTarget::SteerItem(ids[0]), &client).await;
+    app.steer_action("queue", &client).await.unwrap();
+    let text = frame_text(&app, (100, 30));
+    assert!(
+        text.contains("▎ Steering · 1 — joins at the next step"),
+        "{text}"
+    );
+    assert!(text.contains("▎ 1. never mind"), "{text}");
+    assert!(text.contains("▎ Queued · 1"), "{text}");
+    assert!(text.contains("▎ 1. update the docs"), "{text}");
+    assert_eq!(app.input_queue.revision, 3);
+
+    // Removing the message being edited ends its edit, and the draft is back.
+    app.edit_steer(ids[1]).unwrap();
+    assert_eq!(app.composer.text(), "never mind");
+    app.open_steer_actions(ids[1], false).unwrap();
+    app.steer_action("remove", &client).await.unwrap();
+    assert!(app.queue_edit.is_none());
+    assert_eq!(app.composer.text(), "my draft");
+    assert!(matches!(app.overlay, crate::state::Overlay::None));
+    assert!(!frame_text(&app, (100, 30)).contains("Steering"));
+    assert!(app.items.is_empty());
+
+    let requests = server.await.unwrap();
+    assert!(
+        requests[0].starts_with(&format!(
+            "POST /v1/threads/{}/steers/{}/defer ",
+            app.thread.id, ids[0]
+        )),
+        "{}",
+        requests[0]
+    );
+    assert!(
+        requests[1].starts_with(&format!(
+            "DELETE /v1/threads/{}/steers/{} ",
+            app.thread.id, ids[1]
+        )),
+        "{}",
+        requests[1]
+    );
+}
+
+#[tokio::test]
+async fn steering_the_agent_read_meanwhile_keeps_the_edit_and_says_so() {
+    use crate::state::WaitingMessage;
+
+    let refused = || {
+        (
+            409,
+            r#"{"code":"conflict","message":"conflict: This message was already read by the agent"}"#
+                .to_owned(),
+        )
+    };
+    let (mut app, ids) = steer_fixture(&["use tabs"]);
+    let (client, server) = workspace_http_status_client(vec![refused(), refused()], false).await;
+    app.composer.set_text("my draft".into());
+    app.edit_steer(ids[0]).unwrap();
+    app.composer.set_text("use spaces".into());
+    press_enter(&mut app, &client).await;
+    assert!(app.is_editing(WaitingMessage::Steer(ids[0])));
+    assert_eq!(app.composer.text(), "use spaces");
+    let text = frame_text(&app, (100, 30));
+    assert!(
+        text.contains("▎ Already read by the agent · Esc or click restores your draft"),
+        "{text}"
+    );
+
+    // Taken back too late, it stays, and the refusal says why.
+    app.open_steer_actions(ids[0], false).unwrap();
+    let error = app.steer_action("remove", &client).await.unwrap_err();
+    assert!(
+        error.to_string().contains("already read by the agent"),
+        "{error}"
+    );
+    assert_eq!(app.items.len(), 1);
+    app.close_overlay();
+    assert_eq!(server.await.unwrap().len(), 2);
+
+    press_key(&mut app, KeyCode::Esc).await;
+    assert_eq!(app.composer.text(), "my draft");
+    assert!(app.phase.is_none(), "Esc reached the running turn");
+
+    // Read while its edit is open, it is said at once, and Enter sends
+    // nothing: this client would answer no request.
+    app.edit_steer(ids[0]).unwrap();
+    app.composer.set_text("use spaces".into());
+    let marker = message_item(2, &app.thread, ItemData::QueueConsumed { item_id: ids[0] });
+    app.reduce(
+        fixture_event(
+            "item.created",
+            app.thread.id,
+            app.thread.id,
+            serde_json::to_value(&marker).unwrap(),
+        ),
+        &offline_client(),
+    )
+    .await
+    .unwrap();
+    let text = frame_text(&app, (100, 30));
+    assert!(
+        text.contains("▎ Already read by the agent · Esc or click restores your draft"),
+        "{text}"
+    );
+    assert!(!text.contains("Enter saves your changes"), "{text}");
+    press_enter(&mut app, &offline_client()).await;
+    assert_eq!(app.composer.text(), "use spaces");
+    press_key(&mut app, KeyCode::Esc).await;
+    assert_eq!(app.composer.text(), "my draft");
+}
+
+#[tokio::test]
+async fn steering_changed_by_another_client_is_followed_and_never_overwritten() {
+    let (mut app, ids) = steer_fixture(&["use tabs", "never mind"]);
+    let root = app.thread.id;
+    app.composer.set_text("my draft".into());
+    app.edit_steer(ids[0]).unwrap();
+    app.composer.set_text("use spaces".into());
+    let elsewhere = reworded(&app.items[0], "use four spaces");
+    for (event, payload) in [
+        ("item.updated", serde_json::to_value(&elsewhere).unwrap()),
+        (
+            "item.deleted",
+            serde_json::json!({"itemId": ids[1], "threadId": root, "turnId": app.active_turn}),
+        ),
+        // Another chat's words are not this one's.
+        (
+            "item.deleted",
+            serde_json::json!({"itemId": ids[0], "threadId": ThreadId::new()}),
+        ),
+    ] {
+        let chat = if payload["threadId"] == serde_json::json!(root) {
+            root
+        } else {
+            ThreadId::new()
+        };
+        app.reduce(fixture_event(event, chat, root, payload), &offline_client())
+            .await
+            .unwrap();
+    }
+    assert_eq!(app.items.len(), 1);
+    let text = frame_text(&app, (100, 30));
+    assert!(text.contains("▎ 1. use four spaces"), "{text}");
+    assert!(!text.contains("never mind"), "{text}");
+    // No request is made: the offline client would fail the key press.
+    press_enter(&mut app, &offline_client()).await;
+    assert!(app.notice.contains("Changed elsewhere"), "{}", app.notice);
+    assert_eq!(app.composer.text(), "use spaces");
+    press_key(&mut app, KeyCode::Esc).await;
+    assert_eq!(app.composer.text(), "my draft");
+}
+
+#[tokio::test]
+async fn the_queue_list_opens_with_unread_steering() {
+    let (mut app, ids) = steer_fixture(&["use tabs"]);
+    let queue = haarness_protocol::InputQueue {
+        revision: 1,
+        items: vec![queued_input("release notes", &[])],
+    };
+    let (client, server) =
+        workspace_http_status_client(vec![(200, queue_json(1, &queue.items))], false).await;
+    app.execute_command("/queue", &client).await.unwrap();
+    server.await.unwrap();
+    let crate::state::Overlay::Options { entries, .. } = &app.overlay else {
+        panic!("the list is open");
+    };
+    let rows: Vec<_> = entries
+        .iter()
+        .map(|entry| (entry.label.clone(), entry.value.clone()))
+        .collect();
+    assert_eq!(rows[0].0, "Steering 1. use tabs");
+    assert_eq!(rows[1].0, "1. release notes");
+    app.input_queue_actions(&rows[0].1).unwrap();
+    assert_eq!(app.steer_menu, Some(ids[0]));
+    assert_eq!(option_labels(&app), ["Edit", "Move to the queue", "Remove"]);
+    app.input_queue_actions(&rows[1].1).unwrap();
+    assert_eq!(
+        option_labels(&app),
+        ["Steer now", "Edit", "Remove"],
+        "queued messages keep their own actions"
+    );
+}
+
+#[test]
+fn steering_out_of_reach_is_shown_and_offers_nothing() {
+    let offers = |app: &App| {
+        app.lines((100, 30));
+        app.hit_rows.borrow().iter().any(|hit| {
+            matches!(
+                hit.target,
+                crate::view::frame::HitTarget::SteerItem(_)
+                    | crate::view::frame::HitTarget::SteerList
+            )
+        })
+    };
+    let (mut app, ids) = steer_fixture(&["use tabs"]);
+    assert!(offers(&app));
+    // A server that keeps steering as it was sent.
+    app.server_info = Some(side_server_info(vec![]));
+    assert!(!offers(&app));
+    strip_row(&app, "▎ 1. use tabs");
+    assert!(app.open_steer_actions(ids[0], false).is_err());
+
+    // A subagent has no queue of its own, and its chat is not typed in.
+    let (mut app, ids) = steer_fixture(&["use tabs"]);
+    app.thread.is_subagent = true;
+    app.root_thread_id = ThreadId::new();
+    app.open_steer_actions(ids[0], false).unwrap();
+    let labels = option_labels(&app);
+    assert!(
+        !labels.contains(&"Move to the queue".to_owned()),
+        "{labels:?}"
+    );
+    assert!(labels.contains(&"Remove".to_owned()), "{labels:?}");
 }
 
 #[test]

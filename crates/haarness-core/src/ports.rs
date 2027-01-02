@@ -324,6 +324,60 @@ pub trait ThreadRepository: Send + Sync {
     ) -> CoreResult<Option<Item>> {
         self.append_item(id, Some(turn), data).await.map(Some)
     }
+    /// Marks every steered message of turn `turn` of chat `id` that no model
+    /// request has received as read (`QueueConsumed`) and returns the
+    /// markers, oldest message first. Finding and marking them is one step in
+    /// a store with transactions, so a message a person changes or takes back
+    /// meanwhile is either read as it stands now or not read at all.
+    async fn consume_steered_inputs(&self, id: ThreadId, turn: TurnId) -> CoreResult<Vec<Item>> {
+        let items = self.list_items(id, None).await?;
+        let markers = crate::runtime::unconsumed_queued(&items, turn)
+            .into_iter()
+            .map(|item_id| ItemData::QueueConsumed { item_id })
+            .collect();
+        self.append_items(id, Some(turn), markers).await
+    }
+    /// Gives the message `item` a person steered into running turn `turn` new
+    /// words (and new attachments, when given) where it stands. A conflict
+    /// once the agent has read it.
+    async fn edit_steered_input(
+        &self,
+        _id: ThreadId,
+        _turn: TurnId,
+        _item: ItemId,
+        _text: String,
+        _attachments: Option<Vec<String>>,
+    ) -> CoreResult<Item> {
+        Err(CoreError::Invalid(
+            "Changing a steered message is unavailable".into(),
+        ))
+    }
+    /// Takes a steered message back before the agent reads it, as
+    /// [`Self::edit_steered_input`] changes one. Its request stays recorded,
+    /// so a retry of it does not bring the message back.
+    async fn remove_steered_input(
+        &self,
+        _id: ThreadId,
+        _turn: TurnId,
+        _item: ItemId,
+    ) -> CoreResult<Item> {
+        Err(CoreError::Invalid(
+            "Changing a steered message is unavailable".into(),
+        ))
+    }
+    /// Moves a steered message the agent has not read to the end of the
+    /// chat's queue as `input`, whose text and attachments become the
+    /// message's. Returns the message taken out of the turn and the queue, both
+    /// changed at once.
+    async fn defer_steered_input(
+        &self,
+        _id: ThreadId,
+        _turn: TurnId,
+        _item: ItemId,
+        _input: haarness_protocol::PendingInput,
+    ) -> CoreResult<(Item, haarness_protocol::InputQueue)> {
+        Err(CoreError::Invalid("Deferred input is unavailable".into()))
+    }
     async fn change_input_queue(
         &self,
         _id: ThreadId,

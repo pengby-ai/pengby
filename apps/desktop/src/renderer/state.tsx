@@ -1039,20 +1039,17 @@ function createApp(saved?: Preferences) {
           });
         })
         .catch(() => {});
+    // What arrives while the history is read: all the chat holds until then.
+    const journal: T.EventEnvelope[] = [];
     try {
       if (!options.fresh) {
+        journals.add(journal);
         const items = await api<T.Item[]>("listItems", id);
         if (current !== selection) return;
-        set(
-          "items",
-          [
-            ...new Map(
-              [...items, ...state.items].map((item) => [item.id, item]),
-            ).values(),
-          ].sort((a, b) => a.sequence - b.sequence),
-        );
+        set("items", landItems(items, journal, id));
       }
     } finally {
+      journals.delete(journal);
       if (state.loadingChat === current) set("loadingChat", 0);
     }
   }
@@ -3387,6 +3384,11 @@ function createApp(saved?: Preferences) {
     create,
     send,
     refresh,
+    /** Shows an item of the open chat as the server just answered it is, or
+     * without it, rather than waiting for the event that says the same. */
+    replaceItem: (item: T.Item) =>
+      set("items", (items) => items.map((value) => (value.id === item.id ? item : value))),
+    dropItem: (id: string) => set("items", (items) => items.filter((value) => value.id !== id)),
     permissionError,
     recordPermissionError,
     hydrate,

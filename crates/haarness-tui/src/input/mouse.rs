@@ -372,7 +372,8 @@ async fn click(app: &mut App, row: usize, column: usize, client: &ApiClient) -> 
             crate::input::reply_to_question(app, client, &id, answer).await?;
             app.hovered_cell = None;
         }
-        HitTarget::QueueList => app.open_input_queue(client).await?,
+        HitTarget::QueueList | HitTarget::SteerList => app.open_input_queue(client).await?,
+        HitTarget::SteerItem(id) => app.open_steer_actions(id, false)?,
         HitTarget::QueueItem(id) => app.open_queue_item_actions(id, false)?,
         HitTarget::QueueEditCancel => {
             if app.cancel_queue_edit() {

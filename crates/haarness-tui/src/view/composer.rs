@@ -8,10 +8,9 @@
 
 use crate::width::DisplayWidth as _;
 use haarness_opentui::{Color, Line, Span, attr};
-use haarness_protocol::ItemData;
 use unicode_width::UnicodeWidthChar as _;
 
-use crate::state::{App, InterruptTarget, ServerRestart};
+use crate::state::{App, InterruptTarget, ServerRestart, WaitingMessage};
 use crate::theme::Theme;
 use crate::view::frame::{HitTarget, TaggedLines};
 use crate::view::span::{compact_count, single_line};
@@ -34,9 +33,10 @@ const RAIL: &str = "▎ ";
 /// content yet: steering takes its durable place in the transcript when a
 /// `QueueConsumed` snapshot lands, a queued message when it runs.
 ///
-/// Queued rows are the controls: the header and `+N more` open the full
-/// list, a numbered row opens that message's actions, and the editing line
-/// cancels an edit in progress.
+/// The rows are the controls: a header and `+N more` open the full list, a
+/// numbered row opens that message's actions, and the editing line cancels an
+/// edit in progress. Steering that can no longer be changed (an external
+/// engine was handed it, or the server keeps it as sent) only shows.
 pub fn queued_strip(app: &App, width: usize) -> TaggedLines {
     let theme = &app.theme;
     let language = app.language;
@@ -47,46 +47,7 @@ pub fn queued_strip(app: &App, width: usize) -> TaggedLines {
         }
     }
 
-    let steers: Vec<&str> = app
-        .pending_follow_ups()
-        .into_iter()
-        .filter_map(|item| match &item.data {
-            ItemData::UserMessage { text, .. } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    if !steers.is_empty() {
-        let rail = theme.primary;
-        strip.push(strip_row(
-            rail,
-            header(
-                language.text("Steering"),
-                format!(
-                    " · {} — {}",
-                    steers.len(),
-                    language.text("joins at the next step")
-                ),
-                theme.primary,
-                theme,
-            ),
-            theme.surface,
-            width,
-            theme,
-        ));
-        for (index, text) in steers.iter().take(MAX_QUEUED_ROWS).enumerate() {
-            strip.push(numbered_row(
-                index + 1,
-                &crate::input_queue::queued_label(text),
-                rail,
-                false,
-                width,
-                theme,
-            ));
-        }
-        if let Some(more) = more_row(steers.len(), rail, width, theme) {
-            strip.push(more);
-        }
-    }
+    steering_rows(app, width, &mut strip);
 
     // Messages waiting for the chat's compaction: they go out once it is
     // over, as queued work waits its turn. A click (or Esc) takes them back
@@ -128,7 +89,10 @@ pub fn queued_strip(app: &App, width: usize) -> TaggedLines {
     }
 
     let queued = &app.input_queue.items;
-    let editing = app.queue_edit.as_ref();
+    let editing = app.queue_edit.as_ref().and_then(|edit| match edit.message {
+        WaitingMessage::Queued(id) => Some((id, edit)),
+        WaitingMessage::Steer(_) => None,
+    });
     if queued.is_empty() && editing.is_none() {
         return strip;
     }
@@ -168,7 +132,7 @@ pub fn queued_strip(app: &App, width: usize) -> TaggedLines {
         HitTarget::QueueList,
     );
     for (index, item) in queued.iter().take(MAX_QUEUED_ROWS).enumerate() {
-        let edited = editing.is_some_and(|edit| edit.id == item.id);
+        let edited = editing.is_some_and(|(id, _)| id == item.id);
         strip.push_tagged(
             numbered_row(
                 index + 1,
@@ -184,28 +148,113 @@ pub fn queued_strip(app: &App, width: usize) -> TaggedLines {
     if let Some(more) = more_row(queued.len(), rail, width, theme) {
         strip.push_tagged(more, HitTarget::QueueList);
     }
-    if let Some(edit) = editing {
-        // A refused save replaces the hint: with a turn running, the band
-        // has no room for notices, so this line is where the reason lands.
-        let (text, color) = edit.conflict.as_deref().map_or(
-            (
-                language.text("Esc or click cancels and restores your draft"),
-                theme.accent,
-            ),
-            |reason| (language.text(reason), theme.danger),
-        );
+    if let Some((_, edit)) = editing {
         strip.push_tagged(
-            strip_row(
-                rail,
-                vec![Span::new(text.to_owned(), color)],
-                theme.surface,
-                width,
-                theme,
-            ),
+            editing_row(app, edit.conflict.as_deref(), width),
             HitTarget::QueueEditCancel,
         );
     }
     strip
+}
+
+/// Steering the running work has been handed and has not read yet.
+fn steering_rows(app: &App, width: usize, strip: &mut TaggedLines) {
+    let theme = &app.theme;
+    let language = app.language;
+    let steers = app.steers();
+    let editing = app.queue_edit.as_ref().and_then(|edit| match edit.message {
+        WaitingMessage::Steer(id) => Some((id, edit)),
+        WaitingMessage::Queued(_) => None,
+    });
+    if steers.is_empty() && editing.is_none() {
+        return;
+    }
+    // Said as soon as it is so, not only once a save is refused.
+    let refused = editing.and_then(|(id, _)| app.steer_refusal(id));
+    let (label, detail, tone) = if editing.is_some() {
+        let saves = format!(" · {}", language.text("Enter saves your changes"));
+        (
+            language.text("Editing"),
+            if refused.is_some() {
+                String::new()
+            } else {
+                saves
+            },
+            theme.accent,
+        )
+    } else {
+        (
+            language.text("Steering"),
+            format!(
+                " · {} — {}",
+                steers.len(),
+                language.text("joins at the next step")
+            ),
+            theme.primary,
+        )
+    };
+    let controls = app.steers_change_here();
+    let mut push = |line: Line, target: HitTarget| {
+        if controls {
+            strip.push_tagged(line, target);
+        } else {
+            strip.push(line);
+        }
+    };
+    push(
+        strip_row(
+            tone,
+            header(label, detail, tone, theme),
+            theme.surface,
+            width,
+            theme,
+        ),
+        HitTarget::SteerList,
+    );
+    for (index, steer) in steers.iter().take(MAX_QUEUED_ROWS).enumerate() {
+        push(
+            numbered_row(
+                index + 1,
+                &crate::input_queue::queued_label(steer.text),
+                tone,
+                editing.is_some_and(|(id, _)| id == steer.id),
+                width,
+                theme,
+            ),
+            HitTarget::SteerItem(steer.id),
+        );
+    }
+    if let Some(more) = more_row(steers.len(), tone, width, theme) {
+        push(more, HitTarget::SteerList);
+    }
+    if let Some((_, edit)) = editing {
+        push(
+            editing_row(app, refused.or(edit.conflict.as_deref()), width),
+            HitTarget::QueueEditCancel,
+        );
+    }
+}
+
+/// The line under a message being edited: how to back out. A refused save
+/// takes its place: with a turn running, the band has no room for notices, so
+/// this line is where the reason lands.
+fn editing_row(app: &App, refused: Option<&str>, width: usize) -> Line {
+    let theme = &app.theme;
+    let (text, color) = refused.map_or(
+        (
+            app.language
+                .text("Esc or click cancels and restores your draft"),
+            theme.accent,
+        ),
+        |reason| (app.language.text(reason), theme.danger),
+    );
+    strip_row(
+        theme.accent,
+        vec![Span::new(text.to_owned(), color)],
+        theme.surface,
+        width,
+        theme,
+    )
 }
 
 /// An engine out of allowance, said once and calmly: whose, what it told and

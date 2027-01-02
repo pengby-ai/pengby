@@ -1,9 +1,12 @@
 //! Durable follow-ups waiting for the current work to finish.
-use crate::{ClientSurface, RequestId};
+use crate::{ClientSurface, Item, ItemId, RequestId};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 pub const INPUT_QUEUE_CAPABILITY: &str = "input-queue.v1";
+/// The server lets a person change, take back or queue a message they steered
+/// into a running turn, until the agent has read it.
+pub const STEER_EDIT_CAPABILITY: &str = "steer-edit.v1";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -75,4 +78,33 @@ pub enum InputQueueAction {
         revision: u64,
         id: RequestId,
     },
+}
+
+/// New words for a message steered into a running turn that the agent has not
+/// read yet. One it has read, or whose turn is over, is refused with a
+/// conflict: nothing is ever changed behind the agent's back.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EditSteeredInputRequest {
+    pub text: String,
+    /// Replaces the message's attachments. Omitted keeps them unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<String>>,
+}
+
+/// A steered message taken back before the agent read it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveSteeredInputResponse {
+    pub removed: bool,
+    pub item_id: ItemId,
+}
+
+/// A steered message that now waits in the queue instead: the message as it
+/// stood in the running turn, and the queue it joined the end of.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeferSteeredInputResponse {
+    pub item: Item,
+    pub queue: InputQueue,
 }

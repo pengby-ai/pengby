@@ -1326,6 +1326,22 @@
         ],
         "type": "string"
       },
+      "DeferSteeredInputResponse": {
+        "description": "A steered message that now waits in the queue instead: the message as it\nstood in the running turn, and the queue it joined the end of.",
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/InputQueue"
+          }
+        },
+        "required": [
+          "item",
+          "queue"
+        ],
+        "type": "object"
+      },
       "DefinitionExecution": {
         "description": "Execution semantics shared by discovered commands and skills.",
         "properties": {
@@ -1497,6 +1513,28 @@
         "required": [
           "path",
           "directories"
+        ],
+        "type": "object"
+      },
+      "EditSteeredInputRequest": {
+        "description": "New words for a message steered into a running turn that the agent has not\nread yet. One it has read, or whose turn is over, is refused with a\nconflict: nothing is ever changed behind the agent's back.",
+        "properties": {
+          "attachments": {
+            "description": "Replaces the message's attachments. Omitted keeps them unchanged.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "type": "object"
       },
@@ -7471,6 +7509,22 @@
           "name",
           "version",
           "description"
+        ],
+        "type": "object"
+      },
+      "RemoveSteeredInputResponse": {
+        "description": "A steered message taken back before the agent read it.",
+        "properties": {
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed",
+          "itemId"
         ],
         "type": "object"
       },

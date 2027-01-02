@@ -852,6 +852,8 @@ pub enum OptionsKind {
     Billing,
     InputQueue,
     InputQueueActions,
+    /// What can be done to one message steered into the current work.
+    SteerActions,
     Management,
     ManagementField,
     ManagementValue,
@@ -991,10 +993,19 @@ pub enum ToastVariant {
     Error,
 }
 
-/// A queued follow-up loaded into the prompt for editing. Whatever the prompt
+/// A message waiting above the prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitingMessage {
+    /// Steering the agent has not read yet, by its item in the chat.
+    Steer(haarness_protocol::ItemId),
+    /// Queued until the current work is done.
+    Queued(haarness_protocol::RequestId),
+}
+
+/// A waiting message loaded into the prompt for editing. Whatever the prompt
 /// held before is set aside here, whole, and comes back on save or cancel.
 pub struct QueueEdit {
-    pub id: haarness_protocol::RequestId,
+    pub message: WaitingMessage,
     /// The message as it was when the edit began. A save never overwrites a
     /// version another client wrote meanwhile.
     pub original: (String, Vec<String>),
@@ -1085,10 +1096,12 @@ pub struct App {
     /// The queued message whose action menu is open, with the queue revision
     /// the menu was built from.
     pub input_queue_edit: Option<(haarness_protocol::RequestId, u64)>,
+    /// The steering whose action menu is open.
+    pub steer_menu: Option<haarness_protocol::ItemId>,
     /// The action menu was reached through the `/queue` list, so finishing an
     /// action returns there instead of closing.
     pub input_queue_listed: bool,
-    /// A queued message open for editing in the prompt.
+    /// A waiting message open for editing in the prompt.
     pub queue_edit: Option<QueueEdit>,
     pub(crate) pending_server: Option<Box<crate::servers::Connection>>,
     pub(crate) original_client: Option<crate::api::ApiClient>,
@@ -1620,6 +1633,7 @@ impl App {
             refresh_needed: false,
             input_queue: haarness_protocol::InputQueue::default(),
             input_queue_edit: None,
+            steer_menu: None,
             input_queue_listed: false,
             queue_edit: None,
             root_active_turn: None,

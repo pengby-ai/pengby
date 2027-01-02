@@ -72,6 +72,11 @@ pub enum HitTarget {
     /// One queued message in the strip: open its actions. Keyed by id so a
     /// queue that changed under the pointer cannot act on its neighbour.
     QueueItem(RequestId),
+    /// The strip's steering header or its `+N more` row: open every message
+    /// that waits.
+    SteerList,
+    /// One steering message the agent has not read: open its actions.
+    SteerItem(ItemId),
     /// The strip's editing line: cancel the edit and restore the draft.
     QueueEditCancel,
     /// Messages waiting for the chat's compaction: back to the prompt.

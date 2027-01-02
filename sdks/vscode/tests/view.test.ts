@@ -40,6 +40,17 @@ test("always is offered only where the server takes it, and says what it covers"
   assert.equal(approval(pending({ alwaysPatterns: ["bash:git *"] })).choices[1]!.covers, "bash:git *");
 });
 
+test("steering taken back before it was read leaves the chat", () => {
+  const rows = new Rows();
+  const add = (id: string, data: object) => rows.add({ id, sequence: 0, threadId: "t", createdAt: "", data } as unknown as Item);
+  assert.deepEqual(add("s", { type: "user_message", text: "use tabs", queued: true }), { id: "s", kind: "user", text: "use tabs", waiting: true });
+  assert.deepEqual(add("s", { type: "user_message", text: "use spaces", queued: true }), { id: "s", kind: "user", text: "use spaces", waiting: true });
+  assert.equal(rows.drop("s"), true);
+  assert.deepEqual(rows.all, []);
+  // One that never showed as a row changes nothing.
+  assert.equal(rows.drop("s"), false);
+});
+
 test("a long chat keeps its newest rows", () => {
   const rows = new Rows(3);
   for (let index = 0; index < 5; index += 1)

@@ -563,6 +563,7 @@ pub fn dialog_lines(app: &App, width: usize, max_height: usize) -> Option<Tagged
                         | crate::state::OptionsKind::Billing
                         | crate::state::OptionsKind::InputQueue
                         | crate::state::OptionsKind::InputQueueActions
+                        | crate::state::OptionsKind::SteerActions
                         | crate::state::OptionsKind::Management
                         | crate::state::OptionsKind::ManagementField
                         | crate::state::OptionsKind::ManagementValue

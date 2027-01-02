@@ -576,8 +576,6 @@ struct EngineRun {
     usage: Option<ExternalUsage>,
     problem: Option<String>,
     limit: Option<(String, Option<DateTime<Utc>>)>,
-    /// Queued messages offered to the engine while it works.
-    offered: HashSet<ItemId>,
 }
 
 impl RunnerTask {
@@ -881,7 +879,6 @@ impl EngineRun {
             usage: None,
             problem: None,
             limit: None,
-            offered: HashSet::new(),
         };
         let Some(record) = &run.session else {
             return Ok(run);
@@ -1103,11 +1100,13 @@ impl EngineRun {
     }
 
     /// The queued messages the engine has not read, as one to send now.
+    /// Callers hold the turn's `accepting` gate, so what a person does with
+    /// them is done before this reads them, or refused.
     async fn waiting(&self) -> CoreResult<Option<Message>> {
         let task = &self.task;
         let items = task.repository.list_items(task.thread.id, None).await?;
         let waiting = unconsumed_queued(&items, task.turn.id);
-        if waiting.is_empty() {
+        if !task.active_turn()?.claim_steers(waiting.clone()) {
             return Ok(None);
         }
         let mut message = Message::default();
@@ -1366,15 +1365,23 @@ impl EngineRun {
     /// does not take waits for its next turn.
     async fn offer_steers(&mut self, control: &dyn ExternalTurnControl) -> CoreResult<()> {
         let task = Arc::clone(&self.task);
-        let items = task.repository.list_items(task.thread.id, None).await?;
-        for id in unconsumed_queued(&items, task.turn.id) {
-            if !self.offered.insert(id) {
-                continue;
-            }
-            let Some(item) = items.iter().find(|item| item.id == id) else {
-                continue;
-            };
-            let Some(input) = queued_input(item).await else {
+        let active = task.active_turn()?;
+        // Noted as handed over before any is sent, and read under the same
+        // gate a person's change to one passes: the engine gets each as it
+        // was left, and nobody is told one was taken back that it got.
+        let handed: Vec<Item> = {
+            let _accepting = active.accepting.lock().await;
+            let items = task.repository.list_items(task.thread.id, None).await?;
+            let unread = unconsumed_queued(&items, task.turn.id);
+            let mut offered = active.offered_steers.lock();
+            items
+                .into_iter()
+                .filter(|item| unread.contains(&item.id) && offered.insert(item.id))
+                .collect()
+        };
+        for item in handed {
+            let id = item.id;
+            let Some(input) = queued_input(&item).await else {
                 continue;
             };
             if let Err(error) = control.steer(&id.to_string(), input).await {
@@ -1580,11 +1587,14 @@ impl EngineRun {
                 }
             }
             ExternalEvent::SteerTaken { message_id } => {
-                let taken = self
-                    .offered
-                    .iter()
-                    .copied()
-                    .find(|id| id.to_string() == message_id);
+                let taken = task.active_turn().ok().and_then(|active| {
+                    active
+                        .offered_steers
+                        .lock()
+                        .iter()
+                        .copied()
+                        .find(|id| id.to_string() == message_id)
+                });
                 if let Some(item_id) = taken {
                     self.flush().await?;
                     task.publish_item(ItemData::QueueConsumed { item_id })

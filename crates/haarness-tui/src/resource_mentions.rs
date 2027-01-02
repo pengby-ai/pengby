@@ -964,7 +964,7 @@ mod tests {
         app.mention_resources.turned_off.clear();
         // A queued message's edit saves text only, so it is offered none.
         app.queue_edit = Some(crate::state::QueueEdit {
-            id: haarness_protocol::RequestId::new(),
+            message: crate::state::WaitingMessage::Queued(haarness_protocol::RequestId::new()),
             original: (String::new(), Vec::new()),
             draft: app.composer.set_aside(),
             attachments: Vec::new(),

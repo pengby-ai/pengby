@@ -139,6 +139,16 @@ pub const UNDELIVERED_INPUT: &str =
 pub const UNREAD_WHILE_WORKING: &str =
     "before the agent read what you sent while it worked; send that again";
 
+/// Why a steered message can no longer be changed, taken back or queued.
+pub const STEER_ALREADY_READ: &str = "This message was already read by the agent";
+/// The same, once a person took it back: it is not in the turn any more.
+pub const STEER_GONE: &str = "This message was already removed or moved to the queue";
+/// The same, once the turn it was steered into is over.
+pub const STEER_TURN_OVER: &str = "This message was already processed";
+/// The same, once another engine was given the message: it may act on it
+/// before it says so.
+pub const STEER_HANDED_OVER: &str = "This message was already handed to the running engine";
+
 /// Why a chat refuses a new turn while one is running: read by people, from
 /// `pengby run --session` or an editor over ACP sending to a chat busy
 /// elsewhere.

@@ -71,6 +71,8 @@ export interface ViewState {
 export type ToView =
   | ({ type: "state" } & ViewState)
   | { type: "row"; row: Row }
+  /** A message taken back before the agent read it. */
+  | { type: "gone"; row: string }
   | { type: "delta"; text: string }
   | { type: "update"; change: Partial<Omit<ViewState, "rows" | "text">> }
   | { type: "notice"; text: string }

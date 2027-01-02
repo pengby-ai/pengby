@@ -433,6 +433,22 @@ impl Act {
                 _ => stop = ExternalStop::Cancelled,
             }
         }
+        // Takes the first message without a word of it until a second comes.
+        if told.contains("[quiet]") {
+            let mut heard = Vec::new();
+            while let Some(Some((id, text))) = self.steers.recv().await {
+                self.log.lock().unwrap().push(format!("heard {text}"));
+                heard.push((id, text));
+                if heard.len() == 2 {
+                    break;
+                }
+            }
+            let texts: Vec<_> = heard.iter().map(|(_, text)| text.as_str()).collect();
+            reply = format!("Noted: {}", texts.join(", "));
+            for (message_id, _) in heard {
+                self.tell(ExternalEvent::SteerTaken { message_id });
+            }
+        }
         if told.contains("[limit]") {
             self.tell(ExternalEvent::Limit {
                 message: "The five hours are used up.".into(),
@@ -1286,6 +1302,100 @@ async fn a_message_joins_the_turn_where_the_engine_can_and_waits_where_not() {
     }
     assert_eq!(stage.port.last().text, "Use tabs");
     assert_eq!(stage.port.sent().len(), 3);
+}
+
+/// An engine given a message may act on it before it says so: from then on
+/// nobody is told the message was changed, taken back or queued instead.
+#[tokio::test]
+async fn a_message_an_engine_was_handed_can_no_longer_be_taken_back() {
+    let stage = stage(ApprovalMode::Yolo);
+    let chat = stage.chat(Some("codex")).await;
+    let turn = stage
+        .runtime
+        .start_turn(chat.id, message("[quiet]"))
+        .await
+        .unwrap();
+    let item = stage
+        .runtime
+        .queue_input(chat.id, queued("Use tabs", InputDelivery::Steer))
+        .await
+        .unwrap()
+        .item
+        .unwrap()
+        .id;
+    let heard = |what: &str| {
+        stage
+            .port
+            .log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line == what)
+    };
+    for _ in 0..1000 {
+        if heard("heard Use tabs") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(heard("heard Use tabs"));
+    // Handed over, and the engine has not said it took it.
+    assert!(
+        !stage
+            .items(chat.id)
+            .await
+            .iter()
+            .any(|item| matches!(item.data, ItemData::QueueConsumed { .. }))
+    );
+    let words = haarness_protocol::EditSteeredInputRequest {
+        text: "Use spaces".into(),
+        attachments: None,
+    };
+    let refusals = [
+        stage
+            .runtime
+            .edit_steered_input(chat.id, item, words)
+            .await
+            .unwrap_err(),
+        stage
+            .runtime
+            .remove_steered_input(chat.id, item)
+            .await
+            .unwrap_err(),
+        stage
+            .runtime
+            .defer_steered_input(chat.id, item, None)
+            .await
+            .unwrap_err(),
+    ];
+    for refusal in refusals {
+        assert!(
+            matches!(&refusal, CoreError::Conflict(reason) if reason == haarness_core::STEER_HANDED_OVER),
+            "{refusal:?}"
+        );
+    }
+    assert!(
+        stage
+            .runtime
+            .input_queue(chat.id)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    stage
+        .runtime
+        .queue_input(chat.id, queued("and wrap at 80", InputDelivery::Steer))
+        .await
+        .unwrap();
+    assert_eq!(stage.ended(turn.id).await, TurnStatus::Completed);
+    let items = stage.items(chat.id).await;
+    assert_eq!(replies(&items), ["Noted: Use tabs, and wrap at 80"]);
+    let read = items
+        .iter()
+        .filter(|item| matches!(item.data, ItemData::QueueConsumed { .. }))
+        .count();
+    assert_eq!(read, 2);
 }
 
 #[tokio::test]

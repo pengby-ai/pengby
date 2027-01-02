@@ -93,6 +93,7 @@ Primary resources:
 - `POST /v1/threads/{id}/handoff` with `{targetEngine, targetModel?, targetProvider?, targetAgent?, mode?: "in_place"|"fork", title?, instructions?}` moves a chat to another engine and answers `{thread}`; `POST /v1/threads/{id}/promote` with `{title?}` makes work handed to an engine a chat of its own. Both answer `409` while a turn runs in the chat
 - [Local models](LOCAL-MODELS.md) on the server's computer, run by Pengby Model Runner (`runner.v1`): `GET /v1/runner/status`, `/catalog`, `/models`, `/downloads` and `/cluster`; `POST /v1/runner/start`, `/stop`, `/engine` with `{engine: "auto"|"mlx"|"ggml"|"rack"}`, `/models/pull` with `{model}` (starts a stopped runner and answers the download) and `/models/{id}/unload`; `DELETE /v1/runner/models/{id}` (with `?format=gguf|mlx`, only its files in that format) and `/downloads/{id}`. An `{id}` goes in whole, its slashes as `%2F`. While the runner is stopped the lists answer `running: false` with a `message`, and a change answers `503`. Changes are refused with `403` when the request comes from a program Pengby started
 - `POST /v1/threads/{id}/input` steers a message into the running turn, or with `delivery: "queue"` keeps it for after; revisioned `GET|POST /v1/threads/{id}/input/queue` lists and changes what is queued (`input-queue.v1`; see [Steer and Queue](INPUT-QUEUE.md#api-and-sdks) for delivery, retries, events and SDK usage)
+- `PATCH|DELETE /v1/threads/{id}/steers/{itemId}` and `POST /v1/threads/{id}/steers/{itemId}/defer` rewrite, take back or queue a message steered into the running turn that the agent has not read yet (`steer-edit.v1`; see [unread steering](INPUT-QUEUE.md#unread-steering))
 - `POST /v1/threads/{id}/btw` asks a side question about the chat without adding to it; `POST /v1/threads/{id}/btw/stream` streams its answer as SSE (`btw.stream.v1`); both take images in `attachments` (`btw.images.v1`; see [side questions](SIDE-QUESTIONS.md#api))
 - `POST /v1/dictation/polish` with `{text, provider?, model?}` corrects the punctuation, capitals and misheard words of dictated text and answers `{text, polished}` (`dictation.polish.v1`). It uses a light model of the provider named, or of the default one, and no chat. The answer comes within four seconds: when no model gave a usable one, `text` is what was sent and `polished` is `false`. Empty text, or more than 6,000 characters, is a `400`
 - `GET|PUT /v1/preferences/model` is the model last picked on the server's computer, in whichever client and project: `PUT` takes `{provider, model}` as `/v1/providers` lists them, and both answer `{preference}`, which is `null` until one was picked (`selected-model.v1`; see [the selected model](#the-selected-model)). An id that is empty, too long or holds control characters is a `400`
@@ -913,6 +914,11 @@ command expands to once it runs (`item.updated`), which is what the model
 receives. Clients show `command_line` when it is present; messages saved
 before it was kept, and ordinary messages, have none.
 
+An item can still change after `item.created`: `item.updated` carries it whole
+as it now is, and `item.deleted` carries `itemId`, `threadId` and `turnId` of
+one that is gone from the chat. Steering taken back before the agent read it
+is the only item deleted this way.
+
 A `reasoning` item carries `duration_ms`, how long the model took over that
 thought as the person waited for it, on a monotonic clock: from the moment
 its request was sent (or from the text or tool call before it in the same
@@ -1332,6 +1338,7 @@ treats a missing one as an older server.
 | `mcp.idle.v1` | Local MCP servers rest while unused: `process` (`idle` or `running`) and `keepAlive` on `GET /v1/mcp`, and `keepAlive`, `lazy` and `idleTimeoutSecs` on `POST /v1/mcp/{name}` |
 | `memory-scopes.v1` | The `memory` management resource takes `scope` (`project` or `user`) and names it on each entry |
 | `plan-reviews.v1` | `/v1/plan-reviews` and the `plan_review.requested` (the pending plan) and `plan_review.resolved` (`id`, `threadId`, `action`, where `cancel` means its turn stopped) events (left out for a published chat, whose guests only read plans) |
+| `steer-edit.v1` | `PATCH` and `DELETE` on `/steers/{itemId}` and its `/defer`, for steering the agent has not read yet, and the `item.deleted` event |
 | `teams.v1` | `/v1/teams`, `/swarm` and the `team.updated` (the team), `team.member_updated`, `team.task_updated` and `team.message_posted` (`teamId` and the member, task or message) events, each with the coordinator's chat as `rootThreadId` (left out for a published chat, whose guests only read teams) |
 | `mcp-resource-mentions.v1` | `resources` on `/turns`, `/input` and `/commands` (left out for a published chat) |
 | `projects.v1`, `workspaces.v1`, `workspace-cleanup.v1`, `workspace-branch.v1` | The project and worktree routes, the separate stale-registration `/cleanup`, and a worktree's `/branch` with `forceDeleteBranch` |

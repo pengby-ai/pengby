@@ -2228,6 +2228,68 @@ impl ApiClient {
             .json()
             .await?)
     }
+    /// Rewrites steering the agent has not read yet, where it stands. The
+    /// server refuses with 409 once it has (`refusal_status`).
+    pub async fn edit_steered_input(
+        &self,
+        id: haarness_protocol::ThreadId,
+        item: haarness_protocol::ItemId,
+        text: String,
+        attachments: Vec<String>,
+    ) -> Result<haarness_protocol::Item> {
+        let request = haarness_protocol::EditSteeredInputRequest {
+            text,
+            attachments: Some(self.attachments(attachments).await?),
+        };
+        Ok(self
+            .request(
+                reqwest::Method::PATCH,
+                &format!("/v1/threads/{id}/steers/{item}"),
+            )
+            .json(&request)
+            .sent()
+            .await?
+            .checked()
+            .await?
+            .json()
+            .await?)
+    }
+    /// Takes unread steering back for good.
+    pub async fn remove_steered_input(
+        &self,
+        id: haarness_protocol::ThreadId,
+        item: haarness_protocol::ItemId,
+    ) -> Result<haarness_protocol::RemoveSteeredInputResponse> {
+        Ok(self
+            .request(
+                reqwest::Method::DELETE,
+                &format!("/v1/threads/{id}/steers/{item}"),
+            )
+            .sent()
+            .await?
+            .checked()
+            .await?
+            .json()
+            .await?)
+    }
+    /// Moves unread steering to the end of the queue.
+    pub async fn defer_steered_input(
+        &self,
+        id: haarness_protocol::ThreadId,
+        item: haarness_protocol::ItemId,
+    ) -> Result<haarness_protocol::DeferSteeredInputResponse> {
+        Ok(self
+            .request(
+                reqwest::Method::POST,
+                &format!("/v1/threads/{id}/steers/{item}/defer"),
+            )
+            .sent()
+            .await?
+            .checked()
+            .await?
+            .json()
+            .await?)
+    }
     pub async fn queue_input(
         &self,
         id: haarness_protocol::ThreadId,

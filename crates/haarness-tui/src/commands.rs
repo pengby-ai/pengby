@@ -2260,6 +2260,10 @@ impl App {
                 self.input_queue_actions(&value)?;
                 Ok(AppAction::Continue)
             }
+            OverlayChoice::Option(OptionsKind::SteerActions, value) => {
+                self.steer_action(&value, client).await?;
+                Ok(AppAction::Continue)
+            }
             OverlayChoice::Option(OptionsKind::InputQueueActions, value) => {
                 self.input_queue_action(&value, client).await?;
                 Ok(AppAction::Continue)
@@ -3555,6 +3559,7 @@ impl App {
             | OptionsKind::Billing
             | OptionsKind::InputQueue
             | OptionsKind::InputQueueActions
+            | OptionsKind::SteerActions
             | OptionsKind::Management
             | OptionsKind::ManagementField
             | OptionsKind::ManagementValue
@@ -4502,6 +4507,7 @@ impl App {
         }
         self.input_queue = client.input_queue(self.thread.id).await.unwrap_or_default();
         self.input_queue_edit = None;
+        self.steer_menu = None;
         self.normalize_reasoning();
         if let Some(todos) = todos {
             self.todos = todos;

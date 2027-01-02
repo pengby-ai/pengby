@@ -86,6 +86,9 @@
 | `queue_input` | `queueInput` | `POST /v1/threads/{id}/input` |
 | `input_queue` | `inputQueue` | `GET /v1/threads/{id}/input/queue` |
 | `change_input_queue` | `changeInputQueue` | `POST /v1/threads/{id}/input/queue` |
+| `edit_steered_input` | `editSteeredInput` | `PATCH /v1/threads/{id}/steers/{item_id}` |
+| `remove_steered_input` | `removeSteeredInput` | `DELETE /v1/threads/{id}/steers/{item_id}` |
+| `defer_steered_input` | `deferSteeredInput` | `POST /v1/threads/{id}/steers/{item_id}/defer` |
 | `btw` | `btw` | `POST /v1/threads/{id}/btw` |
 | `btw_stream` | `btwStream` | `POST /v1/threads/{id}/btw/stream` |
 | `compact` | `compact` | `POST /v1/threads/{id}/compact` |

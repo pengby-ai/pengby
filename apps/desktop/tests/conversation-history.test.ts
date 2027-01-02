@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Item, ItemData, Thread, UnrestoredFile } from "@haarness/sdk";
-import { editableStop, retainedItems, lastUserMessage, findConversationMessages, ownChat, unrestoredFiles, unrestoredReason } from "../src/renderer/conversation-history";
+import { editableStop, retainedItems, lastSentMessage, lastUserMessage, pendingSteers, findConversationMessages, ownChat, unrestoredFiles, unrestoredReason } from "../src/renderer/conversation-history";
 const item = (sequence: number, data: ItemData): Item => ({ id: String(sequence), threadId: "thread", turnId: "turn", sequence, createdAt: "2026-09-11T00:00:00Z", data });
 test("undo boundaries hide future messages without destroying redo history", () => {
   const items = [item(1, { type: "user_message", text: "first" }), item(2, { type: "assistant_message", text: "reply" }), item(3, { type: "user_message", text: "second" }), item(4, { type: "user_message", text: "internal", synthetic: true })];
@@ -10,6 +10,36 @@ test("undo boundaries hide future messages without destroying redo history", () 
   assert.equal(lastUserMessage(items, 2)?.id, "1");
   assert.equal(lastUserMessage(items)?.id, "3");
   assert.equal(items.length, 4);
+});
+test("steering waits until the agent reads it, and only in the turn it was sent into", () => {
+  const steer = (sequence: number, text: string) => item(sequence, { type: "user_message", text, queued: true });
+  const items = [
+    item(1, { type: "user_message", text: "work" }),
+    steer(2, "read already"),
+    item(3, { type: "queue_consumed", item_id: "2" }),
+    steer(4, "first"),
+    item(5, { type: "assistant_message", text: "reply" }),
+    steer(6, "second"),
+    item(7, { type: "user_message", text: "internal", queued: true, synthetic: true }),
+    { ...steer(8, "another turn's"), turnId: "earlier" },
+  ];
+  assert.deepEqual(pendingSteers(items, "turn").map((value) => value.id), ["4", "6"]);
+  // Nothing waits for work that is over.
+  assert.deepEqual(pendingSteers(items, undefined), []);
+  assert.deepEqual(pendingSteers(items, "later"), []);
+  assert.deepEqual(pendingSteers([...items, item(9, { type: "queue_consumed", item_id: "4" })], "turn").map((value) => value.id), ["6"]);
+});
+test("the latest message sent is the one Undo takes back, steering that was read included", () => {
+  const items = [
+    item(1, { type: "user_message", text: "first" }),
+    item(2, { type: "user_message", text: "steered", queued: true }),
+    item(3, { type: "queue_consumed", item_id: "2" }),
+    item(4, { type: "user_message", text: "internal", synthetic: true }),
+  ];
+  assert.equal(lastSentMessage(items)?.id, "2");
+  assert.equal(lastSentMessage(items, 1)?.id, "1");
+  assert.equal(lastSentMessage(items, 0), undefined);
+  assert.equal(lastSentMessage([]), undefined);
 });
 test("find is literal, case insensitive and indexes unmounted messages and matching tool output", () => {
   const items = [item(1, { type: "assistant_message", text: "Needle [.*] repeated needle [.*]" }), item(2, { type: "tool_call", name: "read", call_id: "call", arguments: { path: "file.txt" } }), item(3, { type: "tool_result", name: "read", call_id: "call", output: "Needle [.*] in file", is_error: false })];

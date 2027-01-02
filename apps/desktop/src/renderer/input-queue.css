@@ -3,6 +3,8 @@
  *
  * A tray tucked under the composer's top edge, like the plan dock, so the two
  * read as one stacked surface. It exists only while something is waiting.
+ * Steering the agent has not read yet has a tray of the same kind above it,
+ * told apart by the accent dot of its header.
  */
 .input-queue {
   min-width: 0;
@@ -28,6 +30,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
+}
+/* The queue under it goes on from it, without corners of its own. */
+.input-queue.steering + .input-queue {
+  border-radius: 0;
+}
+.input-queue.steering header::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 .input-queue-count {
   flex: none;
@@ -107,4 +121,12 @@
 /* A move that cannot happen keeps its place but is not offered. */
 .input-queue-reorder:disabled {
   visibility: hidden;
+}
+/* Steering that can no longer be changed says so where its actions would be. */
+.input-queue-fixed {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--icon-button);
+  color: var(--faint);
 }

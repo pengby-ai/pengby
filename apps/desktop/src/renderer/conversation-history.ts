@@ -58,6 +58,32 @@ export function lastUserMessage(items: Item[], boundary = Infinity) {
       !item.data.queued,
   );
 }
+/** The latest message a person sent, steering that joined a turn included: the
+ * one Undo takes back, with everything after it. */
+export function lastSentMessage(items: Item[], boundary = Infinity) {
+  return items.findLast(
+    (item) => item.sequence <= boundary && item.data.type === "user_message" && !item.data.synthetic,
+  );
+}
+
+/** What was steered into the work under way (`turn`, the chat's running turn)
+ * and the agent has not read yet, oldest first: it waits above the message
+ * box until a `queue_consumed` says it was read, which puts it in the
+ * conversation. */
+export function pendingSteers(items: Item[], turn: string | undefined) {
+  if (!turn) return [];
+  const read = new Set(
+    items.flatMap((item) => (item.data.type === "queue_consumed" ? [item.data.item_id] : [])),
+  );
+  return items.filter(
+    (item) =>
+      item.turnId === turn &&
+      item.data.type === "user_message" &&
+      !!item.data.queued &&
+      !item.data.synthetic &&
+      !read.has(item.id),
+  );
+}
 
 /** Search readable content, not IDs, snapshots, or provider metadata. Results
  * are indexed from history so unmounted virtual rows remain searchable. */

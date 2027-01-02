@@ -1,6 +1,6 @@
 use super::{
     Connection, CoreError, CoreResult, Item, ItemData, ItemId, OptionalExtension, RequestId,
-    SqliteStore, ThreadId, TurnId, Utc, params, storage, time,
+    SqliteStore, ThreadId, TurnId, Utc, decode_item, params, raw_item, storage, time,
 };
 use haarness_protocol::{ClientSurface, InputQueue, InputQueueAction, PendingInput};
 use rusqlite::{Transaction, TransactionBehavior};
@@ -70,6 +70,29 @@ fn validate(input: &PendingInput) -> CoreResult<()> {
     Ok(())
 }
 
+/// Puts `input` at the end of the chat's queue.
+fn append(tx: &Transaction<'_>, thread: ThreadId, input: &PendingInput) -> CoreResult<()> {
+    let position: i64 = tx
+        .query_row(
+            "SELECT COALESCE(MAX(position),0)+1 FROM pending_inputs WHERE thread_id=?1",
+            [thread.to_string()],
+            |r| r.get(0),
+        )
+        .map_err(storage)?;
+    tx.execute(
+        "INSERT INTO pending_inputs(id,thread_id,payload,position,client_surface) VALUES(?1,?2,?3,?4,?5)",
+        params![
+            input.id.to_string(),
+            thread.to_string(),
+            serde_json::to_string(input).map_err(storage)?,
+            position,
+            input.surface.map(ClientSurface::as_str)
+        ],
+    )
+    .map_err(storage)?;
+    Ok(())
+}
+
 pub(super) fn enqueue(
     db: &mut Connection,
     thread: ThreadId,
@@ -107,24 +130,7 @@ pub(super) fn enqueue(
     if exists {
         return read(&tx, thread);
     }
-    let position: i64 = tx
-        .query_row(
-            "SELECT COALESCE(MAX(position),0)+1 FROM pending_inputs WHERE thread_id=?1",
-            [thread.to_string()],
-            |r| r.get(0),
-        )
-        .map_err(storage)?;
-    tx.execute(
-        "INSERT INTO pending_inputs(id,thread_id,payload,position,client_surface) VALUES(?1,?2,?3,?4,?5)",
-        params![
-            input.id.to_string(),
-            thread.to_string(),
-            serde_json::to_string(&input).map_err(storage)?,
-            position,
-            input.surface.map(ClientSurface::as_str)
-        ],
-    )
-    .map_err(storage)?;
+    append(&tx, thread, &input)?;
     bump(&tx, thread)?;
     let queue = read(&tx, thread)?;
     tx.commit().map_err(storage)?;
@@ -256,6 +262,191 @@ pub(super) fn steer(
         .map_err(storage)?;
     // An older server's record is `{}`: a steer that names no place.
     Ok(payload.map(|payload| serde_json::from_str(&payload).unwrap_or_default()))
+}
+
+/// Marks every steered message of turn `turn` no model request has received
+/// as read, and returns the markers, oldest message first. Finding them and
+/// marking them is one step, so a message is either read as it stands now or
+/// was changed or taken back before: never both.
+pub(super) fn consume_steers(
+    db: &mut Connection,
+    thread: ThreadId,
+    turn: TurnId,
+) -> CoreResult<Vec<Item>> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(storage)?;
+    let (unread, _) =
+        SqliteStore::unconsumed_turn_input(&tx, &thread.to_string(), &turn.to_string())?;
+    let markers = unread
+        .into_iter()
+        .map(|item_id| {
+            SqliteStore::insert_item(&tx, thread, Some(turn), ItemData::QueueConsumed { item_id })
+        })
+        .collect::<CoreResult<Vec<_>>>()?;
+    tx.commit().map_err(storage)?;
+    Ok(markers)
+}
+
+/// The message `item` a person steered into running turn `turn` of `thread`,
+/// while nothing has read it. Read inside the transaction that changes it.
+fn unread_steer(
+    tx: &Transaction<'_>,
+    thread: ThreadId,
+    turn: TurnId,
+    item: ItemId,
+) -> CoreResult<Item> {
+    let found = tx
+        .query_row(
+            "SELECT id,thread_id,turn_id,sequence,data_json,created_at,deleted FROM items
+             WHERE id=?1 AND thread_id=?2",
+            params![item.to_string(), thread.to_string()],
+            |row| Ok((raw_item(row)?, row.get::<_, bool>(6)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    let Some((raw, deleted)) = found else {
+        return Err(CoreError::NotFound(format!("message {item}")));
+    };
+    let message = decode_item(raw)?;
+    let steered = matches!(
+        message.data,
+        ItemData::UserMessage {
+            queued: true,
+            synthetic: false,
+            ..
+        }
+    );
+    if message.turn_id != Some(turn) {
+        return Err(CoreError::Conflict(haarness_core::STEER_TURN_OVER.into()));
+    }
+    if deleted {
+        return Err(CoreError::Conflict(haarness_core::STEER_GONE.into()));
+    }
+    if !steered {
+        return Err(CoreError::Conflict(
+            haarness_core::STEER_ALREADY_READ.into(),
+        ));
+    }
+    let (unread, _) =
+        SqliteStore::unconsumed_turn_input(tx, &thread.to_string(), &turn.to_string())?;
+    if !unread.contains(&item) {
+        return Err(CoreError::Conflict(
+            haarness_core::STEER_ALREADY_READ.into(),
+        ));
+    }
+    Ok(message)
+}
+
+fn touch(tx: &Transaction<'_>, thread: ThreadId) -> CoreResult<()> {
+    tx.execute(
+        "UPDATE threads SET updated_at=?2 WHERE id=?1",
+        params![thread.to_string(), time(Utc::now())],
+    )
+    .map_err(storage)?;
+    Ok(())
+}
+
+/// Takes `item` out of the chat. The request that steered it keeps its
+/// record, as a removed queued message does, so sending it again (a client
+/// that lost the first answer) does not bring the message back.
+fn withdraw(tx: &Transaction<'_>, thread: ThreadId, item: ItemId) -> CoreResult<()> {
+    tx.execute("UPDATE items SET deleted=1 WHERE id=?1", [item.to_string()])
+        .map_err(storage)?;
+    tx.execute(
+        "UPDATE pending_inputs SET state='cancelled'
+         WHERE thread_id=?1 AND state='steered' AND json_extract(payload,'$.item')=?2",
+        params![thread.to_string(), item.to_string()],
+    )
+    .map_err(storage)?;
+    touch(tx, thread)
+}
+
+/// Gives an unread steered message new words, and new attachments when there
+/// are any given, where it stands.
+pub(super) fn edit_steer(
+    db: &mut Connection,
+    thread: ThreadId,
+    turn: TurnId,
+    item: ItemId,
+    words: String,
+    files: Option<Vec<String>>,
+) -> CoreResult<Item> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(storage)?;
+    let mut message = unread_steer(&tx, thread, turn, item)?;
+    if let ItemData::UserMessage {
+        text, attachments, ..
+    } = &mut message.data
+    {
+        *text = words;
+        if let Some(files) = files {
+            *attachments = files;
+        }
+        if text.trim().is_empty() && attachments.is_empty() {
+            return Err(CoreError::Invalid(
+                "text or an attachment is required".into(),
+            ));
+        }
+    }
+    tx.execute(
+        "UPDATE items SET data_json=?2 WHERE id=?1",
+        params![
+            item.to_string(),
+            serde_json::to_string(&message.data).map_err(storage)?
+        ],
+    )
+    .map_err(storage)?;
+    touch(&tx, thread)?;
+    tx.commit().map_err(storage)?;
+    Ok(message)
+}
+
+/// Takes an unread steered message back: no model request will hold it.
+pub(super) fn remove_steer(
+    db: &mut Connection,
+    thread: ThreadId,
+    turn: TurnId,
+    item: ItemId,
+) -> CoreResult<Item> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(storage)?;
+    let message = unread_steer(&tx, thread, turn, item)?;
+    withdraw(&tx, thread, item)?;
+    tx.commit().map_err(storage)?;
+    Ok(message)
+}
+
+/// Moves an unread steered message to the end of the queue as `input`, which
+/// takes its text and attachments. Both sides change in one transaction: the
+/// message is never in neither place, nor in both.
+pub(super) fn defer_steer(
+    db: &mut Connection,
+    thread: ThreadId,
+    turn: TurnId,
+    item: ItemId,
+    mut input: PendingInput,
+) -> CoreResult<(Item, InputQueue)> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(storage)?;
+    let message = unread_steer(&tx, thread, turn, item)?;
+    if let ItemData::UserMessage {
+        text, attachments, ..
+    } = &message.data
+    {
+        input.text.clone_from(text);
+        input.attachments.clone_from(attachments);
+    }
+    validate(&input)?;
+    withdraw(&tx, thread, item)?;
+    append(&tx, thread, &input)?;
+    bump(&tx, thread)?;
+    let queue = read(&tx, thread)?;
+    tx.commit().map_err(storage)?;
+    Ok((message, queue))
 }
 
 /// Keep a tombstone so retransmission cannot resurrect delivered/removed work.
@@ -721,6 +912,364 @@ mod tests {
             .unwrap()
             .unwrap();
         (thread.id, turn, item)
+    }
+
+    /// What the store says when a person is too late to change a steer.
+    fn refused<T: std::fmt::Debug>(result: CoreResult<T>) -> String {
+        match result.unwrap_err() {
+            CoreError::Conflict(reason) => reason,
+            other => panic!("not a conflict: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unread_steer_is_edited_where_it_stands() {
+        let store = SqliteStore::in_memory().unwrap();
+        let steer = RequestId::new();
+        let (thread, turn, item) = steered_chat(&store, steer).await;
+        let edit = |text: &str, files: Option<Vec<String>>| {
+            store.edit_steered_input(thread, turn.id, item.id, text.into(), files)
+        };
+        let edited = edit("Update only the README", None).await.unwrap();
+        assert_eq!(
+            (edited.id, edited.sequence, edited.created_at),
+            (item.id, item.sequence, item.created_at)
+        );
+        // The attachments stay unless the edit names others.
+        let ItemData::UserMessage {
+            text,
+            attachments,
+            queued: true,
+            synthetic: false,
+            ..
+        } = &edited.data
+        else {
+            panic!("{edited:?}");
+        };
+        assert_eq!(text, "Update only the README");
+        assert_eq!(attachments, &["data:text/plain;base64,dGVzdA=="]);
+        let stored = store.list_items(thread, None).await.unwrap();
+        assert_eq!(
+            user_messages(&stored),
+            ["running", "Update only the README"]
+        );
+        // Nothing left of it is no message, and changes nothing.
+        assert!(matches!(
+            edit("  ", Some(Vec::new())).await,
+            Err(CoreError::Invalid(_))
+        ));
+        assert_eq!(
+            user_messages(&store.list_items(thread, None).await.unwrap()),
+            ["running", "Update only the README"]
+        );
+        // A file alone is one.
+        edit("", Some(vec!["data:text/plain;base64,YQ==".into()]))
+            .await
+            .unwrap();
+        // The request still finds the message it steered.
+        assert_eq!(
+            taken(store.steered_input(thread, steer).await.unwrap()),
+            Some(turn.id)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_removed_steer_is_read_by_nothing_and_no_retry_brings_it_back() {
+        let store = SqliteStore::in_memory().unwrap();
+        let steer = RequestId::new();
+        let (thread, turn, item) = steered_chat(&store, steer).await;
+        let removed = store
+            .remove_steered_input(thread, turn.id, item.id)
+            .await
+            .unwrap();
+        assert_eq!(removed.id, item.id);
+        assert!(
+            store
+                .consume_steered_inputs(thread, turn.id)
+                .await
+                .unwrap()
+                .is_empty(),
+            "nothing is left to read"
+        );
+        // The request is remembered as taken, and steers and starts nothing.
+        assert!(store.has_input_admission(thread, steer).await.unwrap());
+        assert!(store.steered_input(thread, steer).await.unwrap().is_none());
+        store
+            .set_turn_status(turn.id, TurnStatus::Completed, None)
+            .await
+            .unwrap();
+        assert!(matches!(
+            store
+                .start_turn(thread, turn_request(steer, "Also update the docs"))
+                .await,
+            Err(CoreError::Conflict(_))
+        ));
+        assert_eq!(
+            user_messages(&store.list_items(thread, None).await.unwrap()),
+            ["running"]
+        );
+        // Removing it twice says so.
+        assert_eq!(
+            refused(store.remove_steered_input(thread, turn.id, item.id).await),
+            haarness_core::STEER_GONE
+        );
+    }
+
+    #[tokio::test]
+    async fn a_deferred_steer_moves_to_the_end_of_the_queue_in_one_step() {
+        let store = SqliteStore::in_memory().unwrap();
+        let steer = RequestId::new();
+        let (thread, turn, item) = steered_chat(&store, steer).await;
+        let before = store.enqueue_input(thread, message("first")).await.unwrap();
+        let (moved, queue) = store
+            .defer_steered_input(
+                thread,
+                turn.id,
+                item.id,
+                PendingInput {
+                    id: RequestId::new(),
+                    attended: true,
+                    surface: Some(ClientSurface::Desktop),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(moved.id, item.id);
+        assert_eq!(queue.revision, before.revision + 1);
+        let waiting = queue
+            .items
+            .iter()
+            .map(|input| (input.text.as_str(), input.attachments.len(), input.attended))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            waiting,
+            [("first", 1, false), ("Also update the docs", 1, true)]
+        );
+        // It is a message of its own now, which the steer's request, sent
+        // again, neither repeats nor finds.
+        assert_ne!(queue.items[1].id, steer);
+        let again = PendingInput {
+            id: steer,
+            ..message("Also update the docs")
+        };
+        assert_eq!(
+            store
+                .enqueue_input(thread, again)
+                .await
+                .unwrap()
+                .items
+                .len(),
+            2
+        );
+        assert_eq!(
+            user_messages(&store.list_items(thread, None).await.unwrap()),
+            ["running"]
+        );
+        // Its turn comes as any queued message's does.
+        store
+            .set_turn_status(turn.id, TurnStatus::Completed, None)
+            .await
+            .unwrap();
+        let (_, prompt, created) = store
+            .start_queued_turn(
+                thread,
+                turn_request(queue.items[1].id, "ignored"),
+                queue.revision,
+            )
+            .await
+            .unwrap();
+        assert!(created);
+        assert!(matches!(
+            prompt.data,
+            ItemData::UserMessage { text, queued: false, .. } if text == "Also update the docs"
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_steer_the_agent_read_can_no_longer_be_changed() {
+        let store = SqliteStore::in_memory().unwrap();
+        let (thread, turn, item) = steered_chat(&store, RequestId::new()).await;
+        let markers = store.consume_steered_inputs(thread, turn.id).await.unwrap();
+        assert!(matches!(
+            markers.as_slice(),
+            [Item { data: ItemData::QueueConsumed { item_id }, turn_id: Some(of), .. }]
+                if *item_id == item.id && *of == turn.id
+        ));
+        // Read once: a second look finds nothing new.
+        assert!(
+            store
+                .consume_steered_inputs(thread, turn.id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let queue = || PendingInput {
+            id: RequestId::new(),
+            ..Default::default()
+        };
+        for reason in [
+            refused(
+                store
+                    .edit_steered_input(thread, turn.id, item.id, "late".into(), None)
+                    .await,
+            ),
+            refused(store.remove_steered_input(thread, turn.id, item.id).await),
+            refused(
+                store
+                    .defer_steered_input(thread, turn.id, item.id, queue())
+                    .await,
+            ),
+        ] {
+            assert_eq!(reason, haarness_core::STEER_ALREADY_READ);
+        }
+        assert_eq!(
+            user_messages(&store.list_items(thread, None).await.unwrap()),
+            ["running", "Also update the docs"]
+        );
+        assert!(store.input_queue(thread).await.unwrap().items.is_empty());
+    }
+
+    /// Nobody read a steer a person took back, so nobody is told it was read.
+    #[tokio::test]
+    async fn a_steer_taken_back_twice_is_said_to_be_gone() {
+        let store = SqliteStore::in_memory().unwrap();
+        let queue = || PendingInput {
+            id: RequestId::new(),
+            ..Default::default()
+        };
+        for later in [false, true] {
+            let (thread, turn, item) = steered_chat(&store, RequestId::new()).await;
+            if later {
+                store
+                    .defer_steered_input(thread, turn.id, item.id, queue())
+                    .await
+                    .unwrap();
+            } else {
+                store
+                    .remove_steered_input(thread, turn.id, item.id)
+                    .await
+                    .unwrap();
+            }
+            for reason in [
+                refused(
+                    store
+                        .edit_steered_input(thread, turn.id, item.id, "again".into(), None)
+                        .await,
+                ),
+                refused(store.remove_steered_input(thread, turn.id, item.id).await),
+                refused(
+                    store
+                        .defer_steered_input(thread, turn.id, item.id, queue())
+                        .await,
+                ),
+            ] {
+                assert_eq!(reason, haarness_core::STEER_GONE);
+            }
+            // Moved once, it waits once.
+            assert_eq!(
+                store.input_queue(thread).await.unwrap().items.len(),
+                usize::from(later)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_persons_steer_of_the_running_turn_in_this_chat_can_be_changed() {
+        let store = SqliteStore::in_memory().unwrap();
+        let (thread, turn, item) = steered_chat(&store, RequestId::new()).await;
+        let (other, other_turn, _) = steered_chat(&store, RequestId::new()).await;
+        // Another chat's message is as unknown there as one that never was.
+        for (chat, of, id) in [
+            (other, other_turn.id, item.id),
+            (thread, turn.id, ItemId::new()),
+        ] {
+            assert!(matches!(
+                store.remove_steered_input(chat, of, id).await,
+                Err(CoreError::NotFound(_))
+            ));
+        }
+        // Nor one of a turn that is not the running one.
+        assert_eq!(
+            refused(
+                store
+                    .remove_steered_input(thread, TurnId::new(), item.id)
+                    .await
+            ),
+            haarness_core::STEER_TURN_OVER
+        );
+        // The message that opened the turn, and what Pengby steers in itself,
+        // are no steers of the person's.
+        let opening = store.list_items(thread, None).await.unwrap()[0].id;
+        let report = store
+            .append_item(
+                thread,
+                Some(turn.id),
+                ItemData::UserMessage {
+                    text: "background result".into(),
+                    attachments: Vec::new(),
+                    queued: true,
+                    synthetic: true,
+                    command_line: None,
+                    hook: None,
+                },
+            )
+            .await
+            .unwrap();
+        for id in [opening, report.id] {
+            refused(store.remove_steered_input(thread, turn.id, id).await);
+        }
+        assert_eq!(
+            user_messages(&store.list_items(thread, None).await.unwrap()),
+            ["running", "Also update the docs", "background result"]
+        );
+    }
+
+    /// The agent reading a steer and a person taking it back race on two
+    /// connections to one file, as two servers' would: whoever is first wins,
+    /// and the other always hears so.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn reading_a_steer_and_taking_it_back_never_both_succeed() {
+        let scratch = Scratch::new("steer-race");
+        let store = std::sync::Arc::new(SqliteStore::open(scratch.database()).unwrap());
+        let other = std::sync::Arc::new(SqliteStore::open(scratch.database()).unwrap());
+        let (mut reads, mut removals) = (0, 0);
+        for round in 0..40 {
+            let (thread, turn, item) = steered_chat(&store, RequestId::new()).await;
+            let gate = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+            let reader = tokio::spawn({
+                let (store, gate, turn) = (store.clone(), gate.clone(), turn.id);
+                async move {
+                    gate.wait().await;
+                    store.consume_steered_inputs(thread, turn).await.unwrap()
+                }
+            });
+            let person = tokio::spawn({
+                let (store, turn) = (other.clone(), turn.id);
+                async move {
+                    gate.wait().await;
+                    store.remove_steered_input(thread, turn, item.id).await
+                }
+            });
+            let read = !reader.await.unwrap().is_empty();
+            let removed = match person.await.unwrap() {
+                Ok(_) => true,
+                Err(CoreError::Conflict(reason)) => {
+                    assert_eq!(reason, haarness_core::STEER_ALREADY_READ);
+                    false
+                }
+                Err(error) => panic!("{error:?}"),
+            };
+            assert_ne!(
+                read, removed,
+                "round {round}: read {read}, removed {removed}"
+            );
+            let shown = user_messages(&store.list_items(thread, None).await.unwrap());
+            assert_eq!(shown.len(), if read { 2 } else { 1 });
+            reads += usize::from(read);
+            removals += usize::from(removed);
+        }
+        assert_eq!(reads + removals, 40);
     }
 
     fn taken(found: Option<SteeredInput>) -> Option<TurnId> {

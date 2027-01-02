@@ -15683,6 +15683,275 @@ async fn steered_runtime_in(
     (runtime, provider, thread, turn, sent)
 }
 
+/// The message `text` as the running turn's steer, by the item clients see.
+async fn steer_named(
+    runtime: &AgentRuntime,
+    thread: haarness_protocol::ThreadId,
+    text: &str,
+) -> haarness_protocol::ItemId {
+    runtime
+        .items(thread, None)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|item| {
+            matches!(&item.data, haarness_protocol::ItemData::UserMessage { text: sent, .. } if sent == text)
+        })
+        .expect("the steer is in the chat")
+        .id
+}
+
+fn new_words(text: &str) -> haarness_protocol::EditSteeredInputRequest {
+    haarness_protocol::EditSteeredInputRequest {
+        text: text.into(),
+        attachments: None,
+    }
+}
+
+/// What clients heard of `item` under `event`, oldest first.
+fn heard(runtime: &AgentRuntime, event: &str, item: haarness_protocol::ItemId) -> Vec<Value> {
+    runtime
+        .events()
+        .subscribe(Some(0))
+        .replay
+        .into_iter()
+        .filter(|told| told.event_type == event && told.item_id == Some(item))
+        .map(|told| told.payload)
+        .collect()
+}
+
+/// Why each way of changing `item` is refused.
+async fn steer_refusals(
+    runtime: &AgentRuntime,
+    thread: haarness_protocol::ThreadId,
+    item: haarness_protocol::ItemId,
+) -> Vec<String> {
+    let reason = |error: CoreError| match error {
+        CoreError::Conflict(reason) => reason,
+        other => panic!("not a conflict: {other:?}"),
+    };
+    vec![
+        reason(
+            runtime
+                .edit_steered_input(thread, item, new_words("too late"))
+                .await
+                .unwrap_err(),
+        ),
+        reason(
+            runtime
+                .remove_steered_input(thread, item)
+                .await
+                .unwrap_err(),
+        ),
+        reason(
+            runtime
+                .defer_steered_input(thread, item, None)
+                .await
+                .unwrap_err(),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn an_unread_steer_reaches_the_model_as_it_was_last_edited() {
+    let (runtime, provider, thread, turn, _) = steered_runtime(&[("rename the flag", false)]).await;
+    let item = steer_named(&runtime, thread.id, "rename the flag").await;
+    // A file that is not there is refused, and the message stays as it was.
+    let missing = haarness_protocol::EditSteeredInputRequest {
+        text: "rename the option".into(),
+        attachments: Some(vec!["/nowhere/at/all.pdf".into()]),
+    };
+    assert!(
+        runtime
+            .edit_steered_input(thread.id, item, missing)
+            .await
+            .is_err()
+    );
+    assert!(
+        runtime
+            .edit_steered_input(thread.id, item, new_words(" "))
+            .await
+            .is_err()
+    );
+    assert!(heard(&runtime, "item.updated", item).is_empty());
+    let edited = runtime
+        .edit_steered_input(thread.id, item, new_words("keep the flag"))
+        .await
+        .unwrap();
+    assert_eq!(edited.id, item);
+    let told = heard(&runtime, "item.updated", item);
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0]["data"]["text"], "keep the flag");
+    assert_eq!(told[0]["threadId"], serde_json::json!(thread.id));
+    provider.next();
+    provider.wait().await;
+    let request = provider.requests.lock().unwrap()[1].clone();
+    assert!(request.contains("keep the flag"), "{request}");
+    assert!(!request.contains("rename the flag"), "{request}");
+    // Read now: it can no longer be changed in any way.
+    assert_eq!(
+        steer_refusals(&runtime, thread.id, item).await,
+        [haarness_core::STEER_ALREADY_READ; 3]
+    );
+    provider.next();
+    assert_eq!(
+        wait_done(&runtime, &turn).await.status,
+        TurnStatus::Completed
+    );
+    wait_idle(&runtime, thread.id).await;
+    assert_eq!(
+        steer_refusals(&runtime, thread.id, item).await,
+        [haarness_core::STEER_TURN_OVER; 3]
+    );
+    let items = runtime.items(thread.id, None).await.unwrap();
+    assert_eq!((copies(&items, "keep the flag"), markers(&items)), (1, 1));
+}
+
+#[tokio::test]
+async fn a_removed_steer_never_reaches_the_model() {
+    let (runtime, provider, thread, turn, sent) = steered_runtime(&[
+        ("delete the tests", false),
+        ("keep the public names", false),
+    ])
+    .await;
+    let item = steer_named(&runtime, thread.id, "delete the tests").await;
+    runtime.remove_steered_input(thread.id, item).await.unwrap();
+    assert_eq!(
+        heard(&runtime, "item.deleted", item),
+        [serde_json::json!({"itemId": item, "threadId": thread.id, "turnId": turn.id})]
+    );
+    // The client that lost its first answer sends it again: it stays removed.
+    let again = runtime
+        .queue_input(thread.id, sent[0].clone())
+        .await
+        .unwrap();
+    assert!(again.queued && again.item.is_none() && again.turn.is_none());
+    provider.next();
+    provider.wait().await;
+    // Removed while the model writes its last words, a steer no longer keeps
+    // the turn going.
+    let mut late = deferred_request("one more thing");
+    late.delivery = haarness_protocol::InputDelivery::Steer;
+    let late = runtime
+        .queue_input(thread.id, late)
+        .await
+        .unwrap()
+        .item
+        .unwrap();
+    runtime
+        .remove_steered_input(thread.id, late.id)
+        .await
+        .unwrap();
+    provider.next();
+    assert_eq!(
+        wait_done(&runtime, &turn).await.status,
+        TurnStatus::Completed
+    );
+    wait_idle(&runtime, thread.id).await;
+    let again = runtime
+        .queue_input(thread.id, sent[0].clone())
+        .await
+        .unwrap();
+    assert!(again.queued && again.turn.is_none());
+    assert!(runtime.active_turn(thread.id).await.unwrap().is_none());
+    let requests = provider.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2, "{requests:#?}");
+    assert!(requests[1].contains("keep the public names"));
+    for request in &requests {
+        assert!(!request.contains("delete the tests"), "{request}");
+        assert!(!request.contains("one more thing"), "{request}");
+    }
+    let items = runtime.items(thread.id, None).await.unwrap();
+    assert_eq!(copies(&items, "delete the tests"), 0);
+    assert_eq!(markers(&items), 1);
+}
+
+#[tokio::test]
+async fn a_deferred_steer_waits_for_the_work_and_runs_as_a_turn_of_its_own() {
+    let (runtime, provider, thread, turn, sent) =
+        steered_runtime(&[("update the docs", false)]).await;
+    let item = steer_named(&runtime, thread.id, "update the docs").await;
+    let (moved, queue) = runtime
+        .defer_steered_input(thread.id, item, None)
+        .await
+        .unwrap();
+    assert_eq!(moved.id, item);
+    assert_eq!(queue.items.len(), 1);
+    assert_eq!(queue.items[0].text, "update the docs");
+    assert_ne!(queue.items[0].id, sent[0].request_id);
+    assert_eq!(heard(&runtime, "item.deleted", item).len(), 1);
+    let queued = runtime
+        .events()
+        .subscribe(Some(0))
+        .replay
+        .into_iter()
+        .rfind(|event| event.event_type == "input.queue.updated")
+        .expect("clients hear of the queue");
+    assert_eq!(queued.payload["items"][0]["text"], "update the docs");
+    provider.next();
+    provider.wait().await;
+    assert!(!provider.requests.lock().unwrap()[1].contains("update the docs"));
+    provider.next();
+    // The work is over: the message opens the next turn.
+    provider.wait().await;
+    assert_eq!(
+        wait_done(&runtime, &turn).await.status,
+        TurnStatus::Completed
+    );
+    let next = runtime.active_turn(thread.id).await.unwrap().unwrap();
+    assert_ne!(next.id, turn.id);
+    let request = provider.requests.lock().unwrap()[2].clone();
+    assert!(request.ends_with("update the docs"), "{request}");
+    provider.next();
+    assert_eq!(
+        wait_done(&runtime, &next).await.status,
+        TurnStatus::Completed
+    );
+    wait_idle(&runtime, thread.id).await;
+    let items = runtime.items(thread.id, None).await.unwrap();
+    assert_eq!(copies(&items, "update the docs"), 1);
+    assert_eq!(provider.requests.lock().unwrap().len(), 3);
+}
+
+/// Taken back just as the model finishes, a steer is either answered by a
+/// further request that holds it, or gone and the turn is over. The model is
+/// never asked again with nothing new to answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn taking_a_steer_back_as_the_turn_ends_leaves_no_request_without_it() {
+    for round in 0..25_u64 {
+        let (runtime, provider, thread, turn, _) = steered_runtime(&[]).await;
+        provider.next();
+        provider.wait().await;
+        let mut steer = deferred_request("one more thing");
+        steer.delivery = haarness_protocol::InputDelivery::Steer;
+        let item = runtime
+            .queue_input(thread.id, steer)
+            .await
+            .unwrap()
+            .item
+            .unwrap()
+            .id;
+        // The last request may or may not come: either way it can go on.
+        provider.next();
+        provider.next();
+        tokio::time::sleep(Duration::from_micros(round * 150)).await;
+        let removed = runtime.remove_steered_input(thread.id, item).await;
+        assert_eq!(
+            wait_done(&runtime, &turn).await.status,
+            TurnStatus::Completed
+        );
+        let requests = provider.requests.lock().unwrap().clone();
+        match removed {
+            Ok(_) => assert_eq!(requests.len(), 2, "round {round}: {requests:#?}"),
+            Err(CoreError::Conflict(_)) => {
+                assert_eq!(requests.len(), 3, "round {round}: {requests:#?}");
+                assert!(requests[2].contains("one more thing"));
+            }
+            Err(error) => panic!("round {round}: {error:?}"),
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_plain_stop_settles_two_unread_steers_with_one_notice() {
     let (runtime, _, thread, turn, _) = steered_runtime(&[

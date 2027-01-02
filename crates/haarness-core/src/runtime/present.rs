@@ -9,7 +9,7 @@
 //! else, so the transcript stays whole while the model starts over.
 
 use haarness_protocol::{
-    CompactRequest, FRESH_CONTEXT_PREFIX, InputDelivery, ItemData, PRESENT_TOOL, PendingPlanReview,
+    CompactRequest, FRESH_CONTEXT_PREFIX, InputDelivery, PRESENT_TOOL, PendingPlanReview,
     PlanReviewReply, Presentation, PresentedPlan, QueueInputRequest, RequestId, TodoCheckpoint,
     UpdateThreadRequest,
 };
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::{
     AgentRuntime, ChatSize, CompactionTrigger, RunStance, RunnerTask, append_post_tool_hooks,
-    hook_block, tool_execution_gate, unconsumed_queued,
+    hook_block, tool_execution_gate,
 };
 use crate::{CoreError, CoreResult, PermissionDecision, ToolOutput};
 
@@ -276,12 +276,8 @@ impl RunnerTask {
             .map(|active| std::sync::Arc::clone(active.value()))
             .ok_or_else(|| CoreError::Conflict("turn lost its active queue state".into()))?;
         let accepting = active.accepting.lock().await;
+        let unread = self.read_steers().await?;
         let items = self.repository.list_items(self.thread.id, None).await?;
-        let unread = unconsumed_queued(&items, self.turn.id);
-        for item_id in &unread {
-            self.publish_item(ItemData::QueueConsumed { item_id: *item_id })
-                .await?;
-        }
         if let Some(plan) = &handover.fresh {
             let kept = items
                 .iter()

@@ -472,6 +472,21 @@ def scenario(mode):
             pending_inputs = c("change_input_queue", tid, {"action": "reorder", "revision": pending_inputs["revision"], "ids": [deferred_id]})
             pending_inputs = c("change_input_queue", tid, {"action": "remove", "revision": pending_inputs["revision"], "id": deferred_id})
             assert not pending_inputs["items"]
+            # Steering the agent has not read can still be reworded, taken back
+            # or moved to the queue.
+            def steered(text):
+                return c("queue_input", tid, {"requestId": str(uuid4()), "text": text, "delivery": "steer"})["item"]["id"]
+
+            steer_id = steered("Steer the question")
+            edited = c("edit_steered_input", tid, steer_id, {"text": "Steer the question, edited"})
+            assert edited["id"] == steer_id and edited["data"]["text"] == "Steer the question, edited", edited
+            taken = c("remove_steered_input", tid, steer_id)
+            assert taken["removed"] and taken["itemId"] == steer_id, taken
+            c("remove_steered_input", tid, steer_id, error=409)
+            moved = c("defer_steered_input", tid, steered("Steer this later"))
+            assert [item["text"] for item in moved["queue"]["items"]] == ["Steer this later"], moved
+            pending_inputs = c("change_input_queue", tid, {"action": "remove", "revision": moved["queue"]["revision"], "id": moved["queue"]["items"][0]["id"]})
+            assert not pending_inputs["items"]
             question = questions[0]
             pending = c("pending_question", tid)
             assert pending is not None

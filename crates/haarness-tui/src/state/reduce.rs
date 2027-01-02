@@ -916,6 +916,19 @@ impl App {
                     }
                 }
             }
+            // A slash command's message takes the text it expanded to, and
+            // steering the agent has not read the words it was edited to.
+            "item.updated" if on_current => {
+                if let Ok(item) = serde_json::from_value::<Item>(event.payload) {
+                    self.put_item(item);
+                }
+            }
+            // Steering taken back, or moved to the queue, before it was read.
+            "item.deleted" if on_current => {
+                if let Ok(id) = serde_json::from_value(event.payload["itemId"].clone()) {
+                    self.drop_item(id);
+                }
+            }
             "item.created" => {
                 if let Ok(item) = serde_json::from_value::<Item>(event.payload.clone()) {
                     // The prompt a turn starts with: a person's own, not a

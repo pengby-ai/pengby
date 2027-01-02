@@ -369,6 +369,9 @@ export class Chat {
         if (row) this.host.post({ type: "row", row });
         break;
       }
+      case "item.deleted":
+        if (own && this.rows.drop(String(payload.itemId))) this.host.post({ type: "gone", row: String(payload.itemId) });
+        break;
       case "turn.started":
         if (own) this.started(event.payload as unknown as Turn);
         break;
