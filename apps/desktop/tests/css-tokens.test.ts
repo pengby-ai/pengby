@@ -49,5 +49,5 @@ test("every CSS variable the renderer uses without a fallback is defined", async
       if (match[2] === ")" && !defined.has(match[1])) missing.push(`${name}: ${match[1]}`);
   assert.deepEqual([...new Set(missing)], []);
   // The scan sees the definitions it relies on.
-  for (const name of ["--hairline", "--sans", "--text", "--diff-add", "--toast-clearance"]) assert.ok(defined.has(name), name);
+  for (const name of ["--hairline", "--sans", "--text", "--diff-add", "--native-inline-end"]) assert.ok(defined.has(name), name);
 });

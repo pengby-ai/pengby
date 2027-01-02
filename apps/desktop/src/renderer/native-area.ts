@@ -7,19 +7,17 @@
 let area: { left: number; right: number } | undefined;
 const listeners = new Set<() => void>();
 
-/** How far the browser reaches in from the window's inline end, where toasts sit. */
-export function nativeEnd() {
-  if (!area) return 0;
-  const end = document.documentElement.dir === "rtl" ? area.right : window.innerWidth - area.left;
-  return Math.max(0, Math.round(end));
-}
+/** What notifications take beside the browser (overlay.css `.notifications`):
+    up to 400px, 16px in from either side. */
+const NOTIFICATIONS_ROOM = 432;
 
-/** Writes `--native-inline-end` for the current area and direction. */
-export function applyNativeEnd() {
-  const root = document.documentElement;
-  if (!area) root.style.removeProperty("--native-inline-end");
-  // Toasts anchor to the inline end, which is where the browser panel sits.
-  else root.style.setProperty("--native-inline-end", nativeEnd() + "px");
+/** How far in from the window's inline end notifications start, to sit beside
+    the browser. An expanded browser leaves too little room there: they keep
+    the window's corner, over a still of the page (BrowserPanel). */
+function nativeEnd() {
+  if (!area) return 0;
+  const room = document.documentElement.dir === "rtl" ? window.innerWidth - area.right : area.left;
+  return room < NOTIFICATIONS_ROOM ? 0 : Math.round(window.innerWidth - room);
 }
 
 /** BrowserPanel reports where its live page is drawn, or nothing when hidden. */
@@ -28,7 +26,10 @@ export function setNativeArea(rect?: DOMRect) {
   area = rect && rect.width > 0 && rect.height > 0
     ? { left: rect.left, right: rect.right }
     : undefined;
-  applyNativeEnd();
+  const end = nativeEnd();
+  const { style } = document.documentElement;
+  if (end) style.setProperty("--native-inline-end", end + "px");
+  else style.removeProperty("--native-inline-end");
   if (JSON.stringify(area) !== previous) listeners.forEach((listener) => listener());
 }
 
@@ -36,46 +37,6 @@ export function setNativeArea(rect?: DOMRect) {
 export function onNativeArea(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
-}
-
-/** The toast column as overlay.css draws `.notifications`: up to 400px wide,
-    16px (--s4) in from the inline end, beside the browser when it is drawn. */
-const TOAST_WIDTH = 400;
-const TOAST_GAP = 16;
-/** How far clear of the toast column the message box must move before raised
-    toasts drop back to their corner, so a divider dragged near it does not
-    make them bounce. Never the other way: a box reaching the column raises
-    them at once, so they never cover its Send button. */
-export const TOAST_SETTLE = 32;
-
-type Box = Pick<DOMRect, "left" | "right" | "top" | "width" | "height">;
-export type ToastPlace = { clearance?: number; composer: boolean; terminal: boolean };
-
-/**
- * How far above the window's bottom toasts sit, and whether the message box
- * raises them. Toasts clear what keeps controls under their corner: the
- * message box's content (Send, Stop, a waiting approval) while it runs under
- * the toast column, and the terminal, which spans the window's width. With
- * neither there (a side panel beside the chat, the chat hidden by an
- * expanded panel) they keep their corner. `raised` is whether the message
- * box raised them last time.
- */
-export function toastPlace(anchors: { composer?: Box; terminal?: Box }, raised = false): ToastPlace {
-  const width = window.innerWidth;
-  const offset = TOAST_GAP + nativeEnd();
-  const column = Math.max(0, Math.min(TOAST_WIDTH, width - TOAST_GAP * 2 - nativeEnd()));
-  const rtl = document.documentElement.dir === "rtl";
-  const [start, end] = rtl ? [offset, offset + column] : [width - offset - column, width - offset];
-  const shown = (box?: Box): box is Box => !!box && box.width > 0 && box.height > 0;
-  // How far a box reaches into the column from the chat's side (negative: clear of it).
-  const reach = (box: Box) =>
-    rtl ? (box.right <= start ? -Infinity : end - box.left) : box.left >= end ? -Infinity : box.right - start;
-  const above = (box: Box) => Math.max(0, Math.round(window.innerHeight - box.top));
-  const { composer, terminal } = anchors;
-  const lift = shown(composer) && (reach(composer) > 0 || (raised && reach(composer) > -TOAST_SETTLE));
-  const under = shown(terminal) && terminal.left < end && terminal.right > start;
-  const heights = [...(lift ? [above(composer!)] : []), ...(under ? [above(terminal!)] : [])];
-  return { clearance: heights.length ? Math.max(...heights) : undefined, composer: lift, terminal: under };
 }
 
 /** The horizontal span beside the browser on `anchor`'s side, or the window. */

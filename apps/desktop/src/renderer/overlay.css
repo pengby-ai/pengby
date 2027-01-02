@@ -724,14 +724,58 @@
 }
 
 /* ----------------------------------------------------------- notifications */
+/* Notifications sit in the window's top corner at its inline end, 16px under
+   whichever bars are on screen there. Each bar that can be is named here: the
+   chat's own, its search and its row to redo an undone turn or restore an
+   archived chat, the side chat's, the side panel's tabs and the first row of
+   controls of the panel shown. A hidden one has no box, so it counts for
+   nothing, and nothing lower down (the message box, the terminal) ever moves
+   them. */
+.session-bar {
+  anchor-name: --chat-bar;
+}
+.conversation-find {
+  anchor-name: --find-bar;
+}
+.conversation-history-notice {
+  anchor-name: --history-bar;
+}
+.side-chat-header {
+  anchor-name: --side-chat-bar;
+}
+.dock-tabs {
+  anchor-name: --panel-tabs;
+}
+/* The browser's row counts only where the browser leaves no room beside it. */
+.panel-toolbar,
+.pull-line,
+.swarm-stop-all,
+.follow-up-add,
+.conversation-context > header,
+.workbench:is(.dock-expanded, .dock-over) .browser-toolbar {
+  anchor-name: --panel-controls;
+}
+.settings-main > header > .icon-button {
+  anchor-name: --settings-close;
+}
+/* The column reaches down the window, so a tall notice shortens instead of
+   running off it; clicks pass through wherever nothing is shown. */
 .notifications {
   position: fixed;
-  /* The embedded browser is native and would hide toasts; sit beside it. */
+  top: calc(
+    max(
+        var(--titlebar),
+        anchor(--chat-bar bottom, 0px),
+        anchor(--find-bar bottom, 0px),
+        anchor(--history-bar bottom, 0px),
+        anchor(--side-chat-bar bottom, 0px),
+        anchor(--panel-tabs bottom, 0px),
+        anchor(--panel-controls bottom, 0px)
+      ) + var(--s4)
+  );
+  bottom: var(--s4);
+  /* The embedded browser is native and would hide them; sit beside it. */
   inset-inline-end: calc(var(--s4) + var(--native-inline-end, 0px));
-  /* Above the composer's Send and Stop buttons, a waiting approval and the
-     terminal (toast-anchors.ts), but always with room for a toast below the
-     window's top: a tall question would lift it off the window. */
-  bottom: min(calc(var(--s4) + var(--toast-clearance, 0px)), calc(100vh - 160px));
   z-index: 70;
   display: flex;
   flex-direction: column;
@@ -741,21 +785,26 @@
   pointer-events: none;
 }
 .notifications > * {
+  flex: none;
   pointer-events: auto;
+  animation: fade-down var(--fast) var(--ease);
 }
 /* A toast has nothing to press and does not pause on hover: a click on it
    reaches whatever it covers. The error banner keeps its Dismiss button. */
 .notifications > .toast {
   pointer-events: none;
 }
-/* What a toast clears changed (a panel, the terminal or the message box came
-   or went): it glides to its new place instead of jumping. */
-:root[data-toast-glide] .notifications {
-  transition: bottom var(--slow) var(--ease);
+.notifications > .config-notice {
+  flex-shrink: 1;
+  overflow: auto;
 }
-/* Settings covers the composer, so its toasts keep to the corner. */
+/* In Settings, the free end of the dialog's title row, beside its close
+   button: under it they would lie on the first controls of the pane. */
 dialog .notifications {
-  bottom: var(--s4);
+  position: absolute;
+  top: var(--s4);
+  inset-inline-end: calc(anchor(--settings-close start, 0px) + var(--s2));
+  max-width: min(400px, calc(100% - var(--s9) - var(--s4)));
 }
 .toast {
   display: flex;
@@ -768,7 +817,6 @@ dialog .notifications {
   padding: var(--s2) var(--s3);
   font-size: var(--ui);
   box-shadow: var(--shadow-1);
-  animation: fade-up var(--fast) var(--ease);
 }
 .toast svg {
   color: var(--green);
@@ -791,7 +839,6 @@ dialog .notifications {
   padding-inline-start: var(--s3);
   font-size: var(--ui);
   box-shadow: var(--shadow-1);
-  animation: fade-up var(--fast) var(--ease);
 }
 .error-banner > svg {
   color: var(--danger);
@@ -820,7 +867,6 @@ dialog .notifications {
   font-size: var(--ui);
   line-height: 1.5;
   box-shadow: var(--shadow-1);
-  animation: fade-up var(--fast) var(--ease);
 }
 .config-notice > svg {
   color: var(--accent);

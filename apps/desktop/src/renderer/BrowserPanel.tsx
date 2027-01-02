@@ -447,8 +447,12 @@ export function BrowserPanel(props: {
       attributes: true,
       attributeFilter: ["open", "style", "class"],
     });
+    // Another interface direction moves the panel to the window's other side.
+    mutation.observe(document.documentElement, { attributes: true, attributeFilter: ["dir"] });
     window.addEventListener("resize", updateLayout);
     document.addEventListener("scroll", updateLayout, true);
+    // A layer that fades in is still transparent when it is added.
+    document.addEventListener("animationend", updateLayout, true);
     onCleanup(() => {
       epoch++;
       stop();
@@ -457,6 +461,7 @@ export function BrowserPanel(props: {
       mutation.disconnect();
       window.removeEventListener("resize", updateLayout);
       document.removeEventListener("scroll", updateLayout, true);
+      document.removeEventListener("animationend", updateLayout, true);
       setNativeArea(undefined);
       const { connection, thread } = owner();
       void window.haarness.browserLayout(connection, thread, {

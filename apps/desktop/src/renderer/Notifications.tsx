@@ -11,13 +11,6 @@ export function Notifications() {
   return (
       <div class="notifications">
         <ConfigErrorNotice />
-        <Show when={state.notice}>
-          <div class="toast" role="status" data-tone={state.noticeTone}>
-            <Icon name={state.noticeTone === "blocked" ? "alert" : "check"} size="sm" />
-            {/* Callers pass an English key or an already translated sentence. */}
-            {t(state.notice)}
-          </div>
-        </Show>
         <Show when={errorText(state.error).message}>
           <div class="error-banner" role="alert">
             <Icon name="alert" size="sm" />
@@ -29,6 +22,14 @@ export function Notifications() {
               label={t("Dismiss error")}
               onClick={() => set("error", "")}
             />
+          </div>
+        </Show>
+        {/* Last, so that its going does not move a button above it. */}
+        <Show when={state.notice}>
+          <div class="toast" role="status" data-tone={state.noticeTone}>
+            <Icon name={state.noticeTone === "blocked" ? "alert" : "check"} size="sm" />
+            {/* Callers pass an English key or an already translated sentence. */}
+            {t(state.notice)}
           </div>
         </Show>
       </div>

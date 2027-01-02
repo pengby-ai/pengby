@@ -44,7 +44,6 @@ import { ChatLoading } from "./ChatLoading";
 import { ConversationContext } from "./ConversationContext";
 import { BackgroundPanel } from "./BackgroundPanel";
 import { backgroundWork } from "./background-work";
-import { toastAnchor } from "./toast-anchors";
 import { ComputerChats, ProjectRows, ProjectSection, SessionList } from "./ProjectGroup";
 import { SessionActions, renameSession } from "./SessionActions";
 import { ResizeHandle } from "./ResizeHandle";
@@ -2161,7 +2160,7 @@ export function App() {
               }
               onReset={() => setTerminalHeight(260)}
             />
-            <div class="terminal-dock" ref={toastAnchor("terminal")}>
+            <div class="terminal-dock">
               <Suspense fallback={<PanelLoading label={t("Opening terminal…")} />}>
                 <TerminalPanel />
               </Suspense>

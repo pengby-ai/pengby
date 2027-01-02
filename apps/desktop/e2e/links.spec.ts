@@ -4,6 +4,8 @@ import { mkdtemp, mkdir, writeFile, realpath, rm, symlink } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { stopChatHome } from "./fixtures/chat-home";
 
 // Links a model writes, in a reply or a Markdown file, and haarness:// links
@@ -511,47 +513,135 @@ test("a haarness:// link opens a saved folder directly and confirms any other, w
   expect(errors).toEqual([]);
 });
 
-test("a toast rises over the message box only while the box runs under it, clears the terminal, and keeps its corner beside a side panel or an expanded one", async ({}, info) => {
-  const thread = await client.createThread({ title: "Toast corner", provider: "echo", model: "echo-1" });
-  await page.locator(".sessions").getByRole("button", { name: "Toast corner", exact: true }).click();
-  const turn = await client.startTurn(thread.id, { requestId: crypto.randomUUID(), text: "[script url](javascript:alert(1))" });
-  await client.waitTurn(turn.id);
-  const link = page.locator(".message.assistant .markdown").last().getByRole("link", { name: "script url", exact: true });
-  await expect(link).toBeVisible();
-  // Start from the chat alone.
-  while (await page.locator(".dock-tab").count())
-    await page.locator(".dock-tab").first().getByRole("button", { name: /^Close .* panel$/ }).click();
-  if (await page.locator(".side-panel").isVisible())
-    await page.getByRole("button", { name: "Hide side panel", exact: true }).click();
-  await expect(page.locator(".side-panel")).toBeHidden();
-  // Where the toast is: its gaps to the window's bottom, to the message box's
-  // and the terminal's tops, and to the window's inline end (left right to left).
-  const place = () =>
-    page.evaluate(() => {
-      const toast = document.querySelector(".notifications .toast")?.getBoundingClientRect();
-      const dock = document.querySelector(".composer-area")?.getBoundingClientRect();
-      const terminal = document.querySelector(".terminal-dock")?.getBoundingClientRect();
-      if (!toast) return null;
-      return {
-        corner: Math.round(innerHeight - toast.bottom),
-        aboveBox: dock?.height ? Math.round(dock.top - toast.bottom) : null,
-        aboveTerminal: terminal?.height ? Math.round(terminal.top - toast.bottom) : null,
-        edge: Math.round(document.documentElement.dir === "rtl" ? toast.left : innerWidth - toast.right),
-      };
-    });
-  const notice = async () => {
-    await link.click();
-    await expect(toast()).toBeVisible();
-  };
-  const terminal = page.getByRole("button", { name: "Toggle terminal", exact: true });
+// Notifications: 16px in from the window's inline end and 16px under the bars
+// on screen there, so that no control of a bar is ever covered.
 
+/** The bars that can lie along the window's top, and in Settings the whole pane. */
+const BARS =
+  ".titlebar, .session-bar, .conversation-find, .conversation-history-notice, .side-chat-header, .dock-tabs, .panel-toolbar, .browser-toolbar, .settings-main";
+/** Where the first notification matching `selector` is, once it has come to
+ * rest: its top, its gap to the window's inline end (`edge`) and
+ * to the close button of Settings (`closeGap`), and each control of a bar it covers. */
+const placed = (selector = ".toast") =>
+  page.evaluate(
+    async ([selector, bars]) => {
+      const notice = document.querySelector(`.notifications > ${selector}`);
+      if (!notice) return null;
+      await Promise.all(notice.getAnimations().map((animation) => animation.finished.catch(() => {})));
+      const box = notice.getBoundingClientRect();
+      const rtl = document.documentElement.dir === "rtl";
+      const gap = (from: { left: number; right: number }) => Math.round(rtl ? box.left - from.left : from.right - box.right);
+      const dialog = document.querySelector("dialog.settings[open]");
+      const close = dialog?.querySelector(".settings-main > header > .icon-button")?.getBoundingClientRect();
+      const shown = (element: Element) => element.checkVisibility({ visibilityProperty: true });
+      const under = (rect: DOMRect) =>
+        rect.width > 0 && rect.left < box.right && rect.right > box.left && rect.top < box.bottom && rect.bottom > box.top;
+      return {
+        top: Math.round(box.top),
+        bottom: Math.round(box.bottom),
+        edge: gap({ left: 0, right: innerWidth }),
+        closeGap: close ? Math.round(rtl ? box.left - close.right : close.left - box.right) : null,
+        inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+        covers: [...(dialog ?? document).querySelectorAll(bars)]
+          .filter(shown)
+          .flatMap((bar) => [...bar.querySelectorAll("button, input")])
+          .filter((control) => shown(control) && under(control.getBoundingClientRect()))
+          .map((control) => control.getAttribute("aria-label") ?? control.textContent),
+      };
+    },
+    [selector, BARS] as const,
+  );
+/** The bottom edge of a bar on screen. */
+const bottom = async (selector: string) => {
+  const box = (await page.locator(selector).filter({ visible: true }).first().boundingBox())!;
+  return Math.round(box.y + box.height);
+};
+/** A toast on any screen: a link to a network folder is refused. */
+const notice = async () => {
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]!.webContents.send("haarness:event", {
+      kind: "menu",
+      data: { action: "deep-link", url: "haarness://open?workspace=" + encodeURIComponent("//server/share") },
+    }),
+  );
+  await expect(toast()).toHaveText("This Pengby link could not be opened.");
+};
+/** An error on any screen: the logs cannot be saved inside a file. */
+const failure = async () => {
+  await app.evaluate(({ BrowserWindow, Menu, dialog }, target) => {
+    dialog.showSaveDialog = (async () => ({ canceled: false, filePath: target })) as typeof dialog.showSaveDialog;
+    const help = Menu.getApplicationMenu()!.items.find((item) => item.label === "Help")!;
+    help.submenu!.items
+      .find((item) => item.label.startsWith("Export logs"))!
+      .click(undefined, BrowserWindow.getAllWindows()[0], undefined as never);
+  }, join(workspace, "README.md", "logs.zip"));
+  await expect(page.locator(".error-banner")).toBeVisible({ timeout: 30000 });
+};
+const dismiss = async () => {
+  await page.getByRole("button", { name: "Dismiss error", exact: true }).click();
+  await expect(page.locator(".error-banner")).toHaveCount(0);
+};
+const theme = async (value: "light" | "dark") => {
+  await page.evaluate((theme) => window.haarness.preferences({ theme }), value);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", value);
+};
+/** The chat alone: no side panel, no terminal. */
+const chatAlone = async () => {
+  while (await page.locator(".dock-tab").filter({ visible: true }).count())
+    await page.locator(".dock-tab").first().getByRole("button", { name: /^Close .* panel$/ }).click();
+  const hide = page.getByRole("button", { name: "Hide side panel", exact: true });
+  if (await hide.count()) await hide.click();
+  await expect(page.locator(".side-panel")).toBeHidden();
+  const terminal = page.getByRole("button", { name: "Hide terminal", exact: true });
+  if (await terminal.count()) await terminal.click();
+  await expect(page.locator(".terminal-dock")).toHaveCount(0);
+};
+const openPanel = async (name: string) => {
+  const show = page.getByRole("button", { name: "Show side panel", exact: true });
+  if (await show.count()) await show.click();
+  const launcher = page.getByRole("region", { name: "Open a project panel" });
+  if (!(await launcher.count())) await page.locator(".dock-tabs").getByRole("button", { name: "Open panel", exact: true }).click();
+  await launcher.getByRole("button", { name: "Open " + name, exact: true }).click();
+};
+
+test("a toast on an empty new chat sits right under the title bar, far from the message box in the middle", async ({}, info) => {
+  await chatAlone();
+  await page.locator(".primary-nav").getByRole("button", { name: "New chat", exact: true }).click();
+  await expect(page.locator(".conversation-empty")).toBeVisible();
+  await expect(page.locator(".session-bar")).toHaveCount(0);
+  for (const value of ["light", "dark"] as const) {
+    await theme(value);
+    await notice();
+    expect(await placed()).toMatchObject({ top: (await bottom(".titlebar")) + 16, edge: 16, covers: [], inside: true });
+    // The message box stands in the middle of the window, where the toast once followed it.
+    const composer = (await page.locator(".composer-area").boundingBox())!;
+    expect(composer.y).toBeGreaterThan(300);
+    expect((await placed())!.bottom).toBeLessThan(composer.y - 150);
+    await page.screenshot({ path: info.outputPath(`toast-empty-chat-${value}.png`) });
+  }
+  expect(errors).toEqual([]);
+});
+
+test("in a chat a toast sits under its tabs and its search, lets clicks through, and no message box or terminal moves it", async ({}, info) => {
+  for (const title of ["Toast neighbour", "Toast corner"]) {
+    await client.createThread({ title, provider: "echo", model: "echo-1" });
+    await page.locator(".sessions").getByRole("button", { name: title, exact: true }).dblclick();
+    await expect(page.locator(".session-bar")).toContainText(title);
+  }
+  await expect(page.locator(".workspace-tab").filter({ hasText: "Toast neighbour" })).toBeVisible();
   await notice();
-  await expect(toast()).toHaveText("This kind of link does not open in Pengby.");
-  // The message box runs under the toast column: the toast clears its Send button.
-  await expect.poll(async () => (await place())?.aboveBox).toBe(16);
-  expect((await place())?.edge).toBe(16);
+  const top = (await bottom(".session-bar")) + 16;
+  const resting = { top, edge: 16, covers: [], inside: true };
+  expect(await placed()).toMatchObject(resting);
+  await page.screenshot({ path: info.outputPath("toast-active-chat-tabs-dark.png") });
+
+  // The bar's own buttons answer while it shows.
+  await page.locator(".session-bar").getByRole("button", { name: "Chat actions", exact: true }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // A toast has nothing to press: a click on it reaches the control it covers.
+  await notice();
   const box = (await toast().boundingBox())!;
   await page.evaluate((rect) => {
     const under = document.createElement("button");
@@ -565,70 +655,256 @@ test("a toast rises over the message box only while the box runs under it, clear
   await expect(page.locator("#under-toast")).toHaveAttribute("data-clicked", "yes");
   await page.evaluate(() => document.getElementById("under-toast")?.remove());
 
-  // Review takes the right of the window: the toast stays in its corner over it.
-  await page.getByRole("button", { name: "Show side panel", exact: true }).click();
-  await page.getByRole("region", { name: "Open a project panel" }).getByRole("button", { name: "Open Review", exact: true }).click();
-  await expect(page.locator(".review")).toBeVisible();
+  // The same toast stays where it is while the message box grows and the terminal opens.
   await notice();
-  await expect.poll(async () => (await place())?.corner).toBe(16);
-  await page.screenshot({ path: info.outputPath("toast-beside-review-light.png") });
-  await page.evaluate(() => window.haarness.preferences({ theme: "dark" }));
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await notice();
-  await expect.poll(async () => (await place())?.corner).toBe(16);
-  await page.screenshot({ path: info.outputPath("toast-beside-review-dark.png") });
-
-  // The terminal spans the window under both: the toast sits above it, never on its newest lines.
-  await terminal.click();
+  const message = page.getByRole("textbox", { name: "Message", exact: true });
+  const before = (await page.locator(".composer-area").boundingBox())!.height;
+  // A long paste becomes a chip above the text, in a taller message box.
+  await message.evaluate((input, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, Array.from({ length: 200 }, (_, line) => "pasted line " + (line + 1)).join("\n"));
+  await expect.poll(async () => (await page.locator(".composer-area").boundingBox())!.height).toBeGreaterThan(before);
+  expect(await placed()).toMatchObject(resting);
+  await page.getByRole("button", { name: "Toggle terminal", exact: true }).click();
   await expect(page.locator(".terminal-dock .xterm-screen")).toBeVisible();
   await notice();
-  await expect.poll(async () => (await place())?.aboveTerminal).toBe(16);
-  await page.screenshot({ path: info.outputPath("toast-above-terminal-dark.png") });
-  await page.evaluate(() => window.haarness.preferences({ theme: "light" }));
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  expect(await placed()).toMatchObject(resting);
+  await page.screenshot({ path: info.outputPath("toast-terminal-tall-message-dark.png") });
+  await page.locator(".composer").getByRole("button", { name: /^Remove / }).click();
+  await expect.poll(async () => (await page.locator(".composer-area").boundingBox())!.height).toBe(before);
   await notice();
-  await expect.poll(async () => (await place())?.aboveTerminal).toBe(16);
-  await page.screenshot({ path: info.outputPath("toast-above-terminal-light.png") });
+  expect(await placed()).toMatchObject(resting);
+  await page.screenshot({ path: info.outputPath("toast-terminal-open-dark.png") });
+  await page.getByRole("button", { name: "Hide terminal", exact: true }).click();
 
-  // An expanded side panel hides the chat: above the terminal while it is open, else in the corner,
-  // never floating up to the middle.
-  // (The link is in the hidden chat, so the toast is the one shown just before.)
+  // The chat's search is one more bar, with its own close button at the end.
+  await message.press("ControlOrMeta+f");
+  await expect(page.locator(".conversation-find")).toBeVisible();
   await notice();
+  expect(await placed()).toMatchObject({ ...resting, top: (await bottom(".conversation-find")) + 16 });
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".conversation-find")).toHaveCount(0);
+  await notice();
+  expect(await placed()).toMatchObject(resting);
+  expect(errors).toEqual([]);
+});
+
+test("an error keeps the same corner with its Dismiss button in reach, and holds still when a toast under it goes", async ({}, info) => {
+  await failure();
+  const resting = { top: (await bottom(".session-bar")) + 16, edge: 16, covers: [], inside: true };
+  expect(await placed(".error-banner")).toMatchObject(resting);
+  await page.screenshot({ path: info.outputPath("toast-error-banner-dark.png") });
+  await dismiss();
+  // With a toast already up, the error takes the corner and the toast stands under it.
+  await notice();
+  await failure();
+  expect(await placed(".error-banner")).toMatchObject(resting);
+  expect((await placed())!.top).toBe((await placed(".error-banner"))!.bottom + 8);
+  await expect(toast()).toHaveCount(0, { timeout: 10000 });
+  expect(await placed(".error-banner")).toMatchObject(resting);
+  await dismiss();
+  expect(errors).toEqual([]);
+});
+
+test("beside a side panel, an expanded one and a side chat, notifications clear its tabs and its own controls, right to left too", async ({}, info) => {
+  await openPanel("Review");
+  await expect(page.locator(".review")).toBeVisible();
+  const controls = ".side-panel .panel-toolbar";
+  await expect(page.locator(".side-panel .review .panel-toolbar, .side-panel .review .empty").first()).toBeVisible();
+  const last = async () =>
+    (await page.locator(controls).filter({ visible: true }).count()) ? bottom(controls) : bottom(".dock-tabs");
+  const clear = async (selector?: string) =>
+    expect(await placed(selector)).toMatchObject({ top: (await last()) + 16, edge: 16, covers: [], inside: true });
+  await notice();
+  await clear();
+  await page.screenshot({ path: info.outputPath("toast-beside-review-dark.png") });
+  await openPanel("Files");
+  await expect(page.locator(".explorer .panel-toolbar")).toBeVisible();
+  await notice();
+  await clear();
+  await failure();
+  await clear(".error-banner");
+  // The panel's controls answer with an error up.
+  await page.locator(".explorer .panel-toolbar").getByRole("button", { name: "Refresh file tree", exact: true }).click();
+  await dismiss();
   await page.getByRole("button", { name: "Expand side panel", exact: true }).click();
   await expect(page.locator(".chat-pane")).toBeHidden();
-  await expect.poll(async () => (await place())?.aboveTerminal).toBe(16);
-  await page.getByRole("button", { name: "Hide terminal", exact: true }).click();
-  await expect(page.locator(".terminal-dock")).toHaveCount(0);
-  await expect.poll(async () => (await place())?.corner).toBe(16);
+  await notice();
+  await clear();
+  await page.screenshot({ path: info.outputPath("toast-expanded-panel-dark.png") });
   await page.getByRole("button", { name: "Restore side panel", exact: true }).click();
 
-  // Right to left, the side panel and the toasts both sit on the left, and the same rules hold.
+  // Right to left, the side panel and the notifications are both on the left.
   const { translate } = await import("../src/localization");
   const arabic = (key: string) => page.getByRole("button", { name: translate("ar", key), exact: true });
+  const arabicNotice = async () => {
+
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.webContents.send("haarness:event", {
+        kind: "menu",
+        data: { action: "deep-link", url: "haarness://open?workspace=" + encodeURIComponent("//server/share") },
+      }),
+    );
+    await expect(toast()).toHaveText(translate("ar", "This Pengby link could not be opened."));
+  };
   await page.evaluate(() => window.haarness.preferences({ language: "ar" }));
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  await notice();
-  await expect.poll(async () => (await place())?.corner).toBe(16);
-  expect((await place())?.edge).toBe(16);
-  await page.screenshot({ path: info.outputPath("toast-beside-review-rtl.png") });
-  await arabic("Toggle terminal").click();
-  await expect(page.locator(".terminal-dock .xterm-screen")).toBeVisible();
-  await notice();
-  await expect.poll(async () => (await place())?.aboveTerminal).toBe(16);
-  await page.screenshot({ path: info.outputPath("toast-above-terminal-rtl.png") });
-  await arabic("Hide terminal").click();
-  await expect(page.locator(".terminal-dock")).toHaveCount(0);
-  // Without the side panel the message box runs under the left column: the toast rises over it.
+  await arabicNotice();
+  await clear();
+  expect((await toast().boundingBox())!.x).toBe(16);
+  await page.screenshot({ path: info.outputPath("toast-beside-files-rtl.png") });
   await arabic("Hide side panel").click();
   await expect(page.locator(".side-panel")).toBeHidden();
-  await notice();
-  await expect.poll(async () => (await place())?.aboveBox).toBe(16);
-  expect((await place())?.edge).toBe(16);
+  await arabicNotice();
+  expect(await placed()).toMatchObject({ top: (await bottom(".session-bar")) + 16, edge: 16, covers: [], inside: true });
+  await page.screenshot({ path: info.outputPath("toast-arabic-rtl-dark.png") });
   await page.evaluate(() => window.haarness.preferences({ language: "en" }));
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  await chatAlone();
 
-  // Back to the chat alone left to right, the toast clears the message box again.
+  await page.getByRole("textbox", { name: "Message", exact: true }).press("ControlOrMeta+Shift+j");
+  await expect(page.locator(".side-chat-header")).toBeVisible();
   await notice();
-  await expect.poll(async () => (await place())?.aboveBox).toBe(16);
+  expect(await placed()).toMatchObject({ top: (await bottom(".side-chat-header")) + 16, edge: 16, covers: [], inside: true });
+  await page.locator(".side-chat-header .side-chat-hide").click();
+  await expect(page.locator(".side-chat-header")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("beside the browser notifications sit over the chat, and over an expanded browser they clear its address bar", async ({}, info) => {
+  const site = createServer((_, response) => {
+    response.setHeader("content-type", "text/html");
+    response.end("<!doctype html><title>Beside</title><body style='background:#edf2ff'><h1>A page</h1>");
+  });
+  await new Promise<void>((done) => site.listen(0, "127.0.0.1", done));
+  const address = site.address() as AddressInfo;
+  await openPanel("Browser");
+  await page.getByRole("textbox", { name: "Browser address" }).fill(`http://127.0.0.1:${address.port}/`);
+  await page.getByRole("button", { name: "Go", exact: true }).click();
+  const viewport = page.locator(".browser-viewport");
+  const end = () => page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue("--native-inline-end")) || 0);
+  /** Whether the native page, which draws over the whole window, is on screen. */
+  const pageShown = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.contentView.children.some((view) => view.getVisible() && view.getBounds().width > 0),
+    );
+  await expect.poll(end, { timeout: 30000 }).toBeGreaterThan(300);
+  await expect(page.locator(".browser-tab.active")).toContainText("Beside");
+  await expect.poll(pageShown).toBe(true);
+  await notice();
+  const beside = (await placed())!;
+  const left = (await viewport.boundingBox())!.x;
+  expect(beside).toMatchObject({ top: (await bottom(".session-bar")) + 16, covers: [], inside: true });
+  expect(Math.round(1500 - beside.edge)).toBe(Math.round(left) - 16);
+  // Nothing of it is under the native page, so the page stays live.
+  expect(await pageShown()).toBe(true);
+
+  await page.getByRole("button", { name: "Expand side panel", exact: true }).click();
+  await expect(page.locator(".chat-pane")).toBeHidden();
+  await expect.poll(end).toBe(0);
+  await notice();
+  expect(await placed()).toMatchObject({ top: (await bottom(".browser-toolbar")) + 16, edge: 16, covers: [], inside: true });
+  // There it lies over the page, which steps back for as long as it shows.
+  await expect.poll(pageShown).toBe(false);
+  await page.screenshot({ path: info.outputPath("toast-expanded-browser-dark.png") });
+  await expect(toast()).toHaveCount(0, { timeout: 10000 });
+  await expect.poll(pageShown).toBe(true);
+  await page.getByRole("button", { name: "Restore side panel", exact: true }).click();
+
+  // Turned right to left with the page open, they move to the browser's other side.
+  await page.evaluate(() => window.haarness.preferences({ language: "ar" }));
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect
+    .poll(async () => {
+      const box = (await viewport.boundingBox())!;
+      return box.x < 100 && Math.round(box.x + box.width) === (await end());
+    })
+    .toBe(true);
+  await page.evaluate(() => window.haarness.preferences({ language: "en" }));
+  await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  await chatAlone();
+  site.closeAllConnections();
+  await new Promise((done) => site.close(done));
+  expect(errors).toEqual([]);
+});
+
+test("in Settings notifications sit in the title row, beside the close button and off every control, at every window size", async ({}, info) => {
+  await page.locator(".sidebar-footer").getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  const close = settings.getByRole("button", { name: "Close settings", exact: true });
+  // Its pane starts with a button at the corner, right under the title row.
+  await settings.getByRole("button", { name: "Providers", exact: true }).click();
+  await expect(settings.getByRole("button", { name: "Connect a provider", exact: true })).toBeVisible();
+  for (const [width, height] of [[900, 700], [1200, 800], [1440, 900], [1500, 950]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(close).toBeVisible();
+    const resting = { closeGap: 8, covers: [], inside: true };
+    const header = (await settings.locator(".settings-main > header").boundingBox())!;
+    const inRow = async (selector?: string) => {
+      const place = (await placed(selector))!;
+      expect(place, `${width}x${height}`).toMatchObject(resting);
+      expect(place.top).toBeGreaterThan(header.y);
+      expect(place.bottom).toBeLessThanOrEqual(Math.round(header.y + header.height));
+    };
+    await notice();
+    await inRow();
+    await page.screenshot({ path: info.outputPath(`toast-settings-dialog-${width}.png`) });
+    await failure();
+    await inRow(".error-banner");
+    await dismiss();
+  }
+  // The close button answers with a toast and an error up.
+  await notice();
+  await failure();
+  await close.click();
+  await expect(settings).toHaveCount(0);
+  // The error comes back to the window, where its Dismiss is as near.
+  expect(await placed(".error-banner")).toMatchObject({ top: (await bottom(".session-bar")) + 16, edge: 16, covers: [] });
+  await dismiss();
+  expect(errors).toEqual([]);
+});
+
+test("in a narrow chat notifications clear the row that restores an archived chat, as they do the one that redoes a turn", async ({}, info) => {
+  await client.createThread({ title: "Toast shelf", provider: "echo", model: "echo-1" });
+  await page.locator(".sessions").getByRole("button", { name: "Toast shelf", exact: true }).dblclick();
+  await expect(page.locator(".session-bar")).toContainText("Toast shelf");
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.locator(".session-bar").getByRole("button", { name: "Chat actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
+  const row = page.locator(".conversation-history-notice");
+  await expect(row).toContainText("This chat is archived.");
+  await notice();
+  await failure();
+  for (const selector of [".toast", ".error-banner"])
+    expect(await placed(selector)).toMatchObject({ edge: 16, covers: [], inside: true });
+  expect((await placed(".error-banner"))!.top).toBe((await bottom(".conversation-history-notice")) + 16);
+  await page.screenshot({ path: info.outputPath("toast-archived-chat-dark.png") });
+  await row.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  // Another action puts the last error away by itself.
+  await expect(page.locator(".error-banner")).toHaveCount(0);
+  await page.setViewportSize({ width: 1500, height: 950 });
+  expect(errors).toEqual([]);
+});
+
+test("in a narrow window, where the side panel covers the chat, notifications keep inside it and clear the panel's bars", async ({}, info) => {
+  await page.setViewportSize({ width: 900, height: 640 });
+  await notice();
+  expect(await placed()).toMatchObject({ top: (await bottom(".session-bar")) + 16, edge: 16, covers: [], inside: true });
+  await page.setViewportSize({ width: 700, height: 640 });
+  await openPanel("Files");
+  await expect(page.locator(".workbench")).toHaveClass(/dock-over/);
+  await expect(page.locator(".explorer .panel-toolbar")).toBeVisible();
+  await notice();
+  await failure();
+  for (const selector of [".toast", ".error-banner"])
+    expect(await placed(selector)).toMatchObject({ edge: 16, covers: [], inside: true });
+  expect((await placed(".error-banner"))!.top).toBe((await bottom(".explorer .panel-toolbar")) + 16);
+  await page.screenshot({ path: info.outputPath("toast-narrow-window.png") });
+  await dismiss();
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await chatAlone();
   expect(errors).toEqual([]);
 });

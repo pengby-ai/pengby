@@ -616,6 +616,12 @@ hr {
     transform: translateY(4px);
   }
 }
+@keyframes fade-down {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
 @keyframes fade-in {
   from {
     opacity: 0;

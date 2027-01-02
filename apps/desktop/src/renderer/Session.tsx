@@ -1,5 +1,4 @@
 import { keepsRowsAbove, measureRow } from "./measure-row";
-import { toastAnchor } from "./toast-anchors";
 import { t, splitAround, parseLanguage, formatNumber, language } from "./i18n";
 import { isOpen, setOpen } from "./disclosure";
 import { InputQueue, createInputQueue } from "./InputQueue";
@@ -3458,7 +3457,7 @@ export function Session() {
         </Show>
       </div>
       <Show when={editable() || pending() || !follow() || heldBehind() || todos().length || app.swarm.of(state.selected)}>
-        <div class="composer-area" ref={toastAnchor("composer")}>
+        <div class="composer-area">
           <Show when={!follow() || heldBehind()}>
             <button
               class="jump-latest"
