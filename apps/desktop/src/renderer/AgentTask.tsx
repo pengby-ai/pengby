@@ -127,7 +127,7 @@ export function AgentTask(props: { task: Task }) {
     !!app.state.threads.find((thread) => thread.id === props.task.item.threadId)
       ?.isSubagent;
   const movable = () =>
-    !engine() && offered() && status() === "running" && !!active() && !!childId() && !inSubagent();
+    offered() && status() === "running" && !!active() && !!childId() && !inSubagent();
   const move = async () => {
     if (!movable() || moving()) return;
     setMoving(true);

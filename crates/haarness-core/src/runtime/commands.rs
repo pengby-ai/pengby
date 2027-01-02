@@ -12,11 +12,18 @@ use serde_json::json;
 
 use super::{
     AgentRuntime, BACKGROUND_STORAGE_BACKOFF, BACKGROUND_STORAGE_RETRIES, CoreError, RunStance,
-    RunnerTask, refusal_reason,
+    RunnerTask, open_calls, refusal_reason,
 };
 use crate::background_commands::{
-    CommandEntry, CommandHooks, ShellCall, ShellCallInner, StopSequence, notice_text,
+    CommandEntry, CommandHooks, MoveRefusal, ShellCall, ShellCallInner, StopSequence, notice_text,
 };
+
+/// How long a command runs in the foreground before a message a person sends
+/// moves it to the background: one about to end ends first.
+const MAKES_WAY_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How often a command that could not make way yet looks again.
+const MAKES_WAY_LOOK: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// A chat's end of its commands: events, checkpoints, notices and hooks.
 pub(super) struct CommandHost {
@@ -257,6 +264,52 @@ impl RunnerTask {
             follows: self.request.follows_background && !self.unattended,
             subagent: self.thread.is_subagent,
         })
+    }
+
+    /// Moves the command of `bash` call `call_id` to the background once a
+    /// person writes to this turn while it runs there in the foreground, so
+    /// that they are answered now and not when it ends. One that other calls
+    /// of its round wait behind stays: what comes after a build runs when the
+    /// build is done. So does a step of a batch or a code block, whose next
+    /// step may need it. Never resolves: the call answers for itself.
+    pub(super) async fn make_way_for_the_person(&self, call_id: &str) -> std::convert::Infallible {
+        self.person_writes().await;
+        let mut looks = tokio::time::interval(MAKES_WAY_LOOK);
+        let entry = loop {
+            looks.tick().await;
+            let waited_for = self.shell_commands.live(|entry| {
+                let info = entry.info();
+                info.turn_id == self.turn.id && info.call_id == call_id && !info.background
+            });
+            if let Some(entry) = waited_for.into_iter().next()
+                && (chrono::Utc::now() - entry.info().started_at)
+                    .to_std()
+                    .is_ok_and(|ran| ran >= MAKES_WAY_AFTER)
+            {
+                break entry;
+            }
+        };
+        if self.holds_up_nothing_else(call_id).await {
+            // At its chat's cap it waits for a place there.
+            while let Err(MoveRefusal::AtCap(_)) = entry.make_way().await {
+                looks.tick().await;
+            }
+        }
+        std::future::pending().await
+    }
+
+    /// Whether `call_id` is a call the model made itself and no later call
+    /// of its round waits for it to end.
+    async fn holds_up_nothing_else(&self, call_id: &str) -> bool {
+        let Ok(items) = self
+            .repository
+            .list_items(self.thread.id, Some(self.snapshot_boundary))
+            .await
+        else {
+            return false;
+        };
+        let open = open_calls(&items, self.turn.id);
+        open.iter().any(|(id, _)| id == call_id) && open.iter().all(|(id, _)| self.call_began(id))
     }
 
     /// The result of call `call_id` (a `bash` call, or a batch holding

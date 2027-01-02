@@ -8,10 +8,21 @@ Use **Steer** to correct the task the agent is doing now. Use **Queue** to give 
 
 For example, while the agent is fixing a bug:
 
-- Send “use the existing helper” normally to steer the next model step. It does not cancel a tool already running.
+- Send “use the existing helper” normally to steer the next model step. It does not cancel a tool already running (see [a message while the agent waits](#a-message-while-the-agent-waits)).
 - Queue “then update the documentation” to wait until the bug fix is finished, including its tool steps and automatic goal continuations.
 
 Queued prompts remain outside the conversation transcript until delivery. They run one at a time in the displayed order, and each runs as its own turn: the agent reads it as a new request, not as a mid-task interruption. A Queue submission while idle starts that prompt immediately.
+
+## A message while the agent waits
+
+An agent often waits: for the subagents it started, for another engine it gave work to, for a build. A message you steer in then ends the wait, not the work, so “how is it going?” is answered at once:
+
+- Every subagent and engine the chat waits for moves to the background together. The agent reads how far each one is, answers you, and gets each result by itself when it is ready.
+- A shell command moves once it has run for two seconds; one that is about to end ends first. It stays when another call of the same step waits for it, when it is part of a batch, when the chat already runs as many commands in the background as it may, and where commands never move by themselves: the app that started the turn does not follow background work (`followsBackground`), or `execution.shell_move_after_ms` is `0`.
+- While a subagent or engine waits for your approval or your answer to a question, it stays where it is until you gave that.
+- A subagent keeps waiting for what it started itself: its own answer is made of that.
+
+Only a message from a person does this. A queued prompt does not until you choose **Send now**, and neither does a background result that arrives.
 
 ## Stop, failures and resuming
 

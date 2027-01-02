@@ -676,9 +676,11 @@ button.engine-link:hover:not(:disabled) {
 /* ---------------------------------------------------------- task and cards */
 .agent-task-engine {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--s1);
   color: var(--text);
+  white-space: nowrap;
 }
 .agent-task-name + .agent-task-engine::before {
   content: "·";

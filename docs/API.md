@@ -507,7 +507,12 @@ offers no `background`, a `background` it sends anyway is ignored, `POST
 /threads/{id}/background` for a subagent's chat moves nothing, and new context
 for one of its running children joins it without moving it, since the
 subagent's answer is already its parent's tool result. A foreground child can be promoted through the
-`/background` endpoint without cancellation or restart. `GET /background`
+`/background` endpoint without cancellation or restart, and a message a person
+steers into the chat promotes every child the chat waits for (see
+[Steer and Queue](INPUT-QUEUE.md#a-message-while-the-agent-waits)). Work handed
+to another engine with `delegate_harness` takes `background` and is promoted
+the same way; the `metadata` of its result then has `state: "running"` and
+`background: true`. `GET /background`
 lists both promotable foreground children and already-background children.
 Terminal state is persisted as a `TaskState` transcript item and a background
 completion is queued back into the parent automatically after its launch tool
@@ -599,8 +604,9 @@ removed ten minutes after the command ended, or by the next Pengby that
 starts when Pengby stopped before then (while the command ran, or within
 those ten minutes). A
 foreground command moves to the background while it runs when a person sends
-it there, or by itself after `execution.shell_move_after_ms` in a turn whose
-client sent `followsBackground: true` with `/turns`, `/input` (kept with a
+it there, or by itself, after `execution.shell_move_after_ms` or when a person
+steers a message in after its first two seconds (its `movedBy` is then
+`person`), in a turn whose client sent `followsBackground: true` with `/turns`, `/input` (kept with a
 queued message until it runs) or `/commands`; the turns its background results
 start keep it. Desktop, the terminal UI and the phone and web apps send it.
 Without it (an SDK script, an editor over ACP, `pengby run`, a scheduled

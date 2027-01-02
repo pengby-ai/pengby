@@ -129,6 +129,9 @@ export function engineRun(task: Pick<AgentTask, "call" | "result">, progress?: T
     values.find((value): value is string => typeof value === "string" && !!value.trim())?.trim() ?? "";
   const number = (...values: unknown[]) =>
     values.find((value): value is number => typeof value === "number" && Number.isFinite(value));
+  // A call that left the work in the background says how far it was then,
+  // which is not how far it went.
+  const counted = settled?.state === "running" ? undefined : settled;
   const id = text(settled?.engineId, progress?.engineId, handed ? args?.engine : undefined, known);
   return {
     id,
@@ -137,9 +140,9 @@ export function engineRun(task: Pick<AgentTask, "call" | "result">, progress?: T
     agent: text(settled?.agent, handed ? undefined : args?.agent, handed ? undefined : args?.subagent_type),
     model: text(settled?.modelName, progress?.modelName, settled?.model, progress?.model),
     effort: text(settled?.effort, progress?.effort),
-    steps: number(settled?.steps, progress?.steps),
+    steps: number(counted?.steps, progress?.steps),
     step: text(progress?.currentStep),
-    durationMs: number(settled?.durationMs, progress?.durationMs),
+    durationMs: number(counted?.durationMs, progress?.durationMs),
     childThreadId: text(settled?.childThreadId, progress?.childThreadId),
   };
 }
@@ -166,7 +169,7 @@ export function agentTaskStatus(task: AgentTask, progress?: TaskProgress) {
   const engineEnded = result && typeof settled === "string" ? terminal(settled) : undefined;
   if (engineEnded) return engineEnded;
   if (progress?.state === "waiting_permission") return "approval";
-  if (checkpoint === "background" || envelope === "running")
+  if (checkpoint === "background" || envelope === "running" || settled === "running")
     return "background";
   if (result && !envelope) return "completed";
   return task.link ? "running" : "starting";

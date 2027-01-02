@@ -547,7 +547,8 @@ See [Side questions with `/btw`](SIDE-QUESTIONS.md) for isolated questions that 
 The `task` tool creates a durable child session. It inherits the parent model,
 reasoning mode, automatic-approval setting, and permission ceilings unless a
 configured child agent pins a model or narrows tools. Calls are foreground by
-default. Passing `background: true` returns a child ID immediately; pass that
+default, until you write to the chat: [your message](INPUT-QUEUE.md#a-message-while-the-agent-waits)
+moves them to the background and is answered at once. Passing `background: true` returns a child ID immediately; pass that
 ID back as `task_id` to continue the same child context. A continued child
 keeps its agent and the model of its last run (a `model` in the call moves it;
 a model whose provider is gone gives way to the parent's, with a notice);
@@ -643,7 +644,7 @@ In a chat open in Desktop, the terminal UI or the phone and web apps, an
 agent's foreground command that has no `timeout` of its own moves to the
 background by itself once it has run for `execution.shell_move_after_ms` (a
 minute), and the reply goes on while a slow build runs; you can also send one
-there sooner. A command in the background there is stopped after
+there sooner, and a message you write while one runs does. A command in the background there is stopped after
 `execution.shell_background_max_ms` (no limit by default) or the `timeout` the
 agent gave. Everywhere else (an editor over ACP, scripts and SDK calls,
 `pengby run`, schedules) a foreground command stays in the foreground until

@@ -233,13 +233,28 @@ pub(super) struct Delegation {
 impl Delegation {
     pub fn new(seat: Seat, fit: EngineFit) -> Self {
         Self {
-            seat,
+            // Named from the start: a call that does not wait for the work
+            // answers before the engine has said anything.
             report: Arc::new(Mutex::new(EngineProgress {
+                engine_id: Some(seat.engine.instance_id.clone()),
+                engine_name: Some(seat.engine.name.clone()),
                 fit: Some(fit),
                 ..EngineProgress::default()
             })),
+            seat,
             agent: None,
             note: None,
+        }
+    }
+
+    /// What the chat that hands this work out is told of it, now and when
+    /// work that went on in the background ends.
+    pub fn handed_out(&self) -> HandedOut {
+        HandedOut {
+            engine: self.seat.engine.name.clone(),
+            report: Arc::clone(&self.report),
+            agent: self.agent.as_ref().map(|agent| agent.id.clone()),
+            note: self.note.clone(),
         }
     }
 
@@ -254,6 +269,74 @@ impl Delegation {
         let report = self.report.lock();
         let fit = report.fit.as_ref().filter(|fit| !fit.effort_yields)?;
         fit.effort.clone()
+    }
+}
+
+/// Work another engine does for a chat, in the words that chat reads of it:
+/// the same whether its call waited or the result came later.
+#[derive(Clone)]
+pub(super) struct HandedOut {
+    engine: String,
+    /// Filled in while the engine works.
+    report: Arc<Mutex<EngineProgress>>,
+    /// The person's own agent that does the work, by its id.
+    agent: Option<String>,
+    note: Option<String>,
+}
+
+impl HandedOut {
+    /// How the work stands, one fact a line, and then `text`.
+    fn told(&self, state: &str, text: &str) -> String {
+        let report = self.report.lock().clone();
+        let mut facts = vec![
+            format!("engine: {}", self.engine),
+            format!(
+                "childThreadId: {}",
+                report.child.map(|id| id.to_string()).unwrap_or_default()
+            ),
+        ];
+        if let Some(agent) = &self.agent {
+            facts.insert(0, format!("agent: {agent}"));
+        }
+        facts.extend(report.facts());
+        facts.extend(self.note.clone());
+        if let Some(session) = &report.session_id {
+            facts.push(format!("externalSessionId: {session}"));
+        }
+        facts.push(format!("state: {state}"));
+        facts.push(format!("steps: {}", report.steps));
+        if report.refused > 0 {
+            facts.push(format!(
+                "refusedApprovals: {} (nobody could answer them, so what they were for was not done)",
+                report.refused
+            ));
+        }
+        format!("{}\n\n{text}", facts.join("\n"))
+    }
+
+    /// Why the work failed, and how a later call goes on with it.
+    fn failed(&self, words: &str) -> Option<String> {
+        let child = self.report.lock().child?;
+        // What a later call names to go on with this work.
+        let handle = if self.agent.is_some() {
+            "task_id"
+        } else {
+            "session_id"
+        };
+        Some(format!(
+            "{words}\n\n{} kept its work so far: a call with {handle} {child} goes on from there.",
+            self.engine
+        ))
+    }
+
+    /// The result of work that went on in the background and ended in
+    /// `state`, as a call that waited for it would have answered.
+    pub fn delivered(&self, state: &str, text: &str) -> String {
+        if state == "error" {
+            let text = self.failed(text);
+            return self.told("failed", text.as_deref().unwrap_or_default());
+        }
+        self.told(state, text)
     }
 }
 
@@ -675,75 +758,51 @@ impl RunnerTask {
         Ok(Delegation::new(seat, fit))
     }
 
-    /// Has another engine do the work `arguments` describe, and waits for it.
+    /// Has another engine do the work `arguments` describe, and waits for it
+    /// unless it goes on in the background.
     pub(super) async fn run_delegation(
         &self,
         call_id: &str,
         arguments: &Value,
         delegation: Delegation,
     ) -> CoreResult<ToolOutput> {
-        let name = delegation.seat.engine.name.clone();
-        // What a later call names to go on with this work.
-        let handle = if delegation.agent.is_some() {
-            "task_id"
-        } else {
-            "session_id"
-        };
         let started_at = Utc::now();
         let ended = self.run_child(call_id, arguments, Some(&delegation)).await;
-        let report = delegation.report.lock().clone();
-        let child = report.child;
-        let mut metadata = json!({
-            "childThreadId": child,
-            "refusedApprovals": report.refused,
-        });
-        if let Some(agent) = &delegation.agent {
-            metadata["agent"] = json!(agent.id);
-        }
-        report.tell(&mut metadata, started_at);
-        let (state, text) = match ended {
-            Ok(child) => (child.state, child.text),
+        let own = delegation.handed_out();
+        let (state, text, work, started_at) = match ended {
+            // Words for work already under way are told as that work stands.
+            Ok(child) => match &child.task.handed_out {
+                Some(work) if !Arc::ptr_eq(&work.report, &own.report) => {
+                    let since = child.info.started_at;
+                    (child.state, child.text, work.clone(), since)
+                }
+                _ => (child.state, child.text, own, started_at),
+            },
             Err(CoreError::Cancelled) => return Err(CoreError::Cancelled),
             Err(error) => {
                 let words = match &error {
                     CoreError::Tool(words) => words.clone(),
                     other => user_facing_error(other),
                 };
-                return Err(match child {
-                    Some(child) => CoreError::Tool(format!(
-                        "{words}\n\n{name} kept its work so far: a call with {handle} {child} goes on from there."
-                    )),
-                    None => error,
-                });
+                return Err(own.failed(&words).map_or(error, CoreError::Tool));
             }
         };
+        let report = work.report.lock().clone();
+        let mut metadata = json!({
+            "childThreadId": report.child,
+            "refusedApprovals": report.refused,
+        });
+        if let Some(agent) = &work.agent {
+            metadata["agent"] = json!(agent);
+        }
+        report.tell(&mut metadata, started_at);
         metadata["state"] = json!(state);
         metadata["stopped"] = json!(state == "cancelled");
-        let mut facts = vec![
-            format!("engine: {name}"),
-            format!(
-                "childThreadId: {}",
-                child.map(|id| id.to_string()).unwrap_or_default()
-            ),
-        ];
-        if let Some(agent) = &delegation.agent {
-            facts.insert(0, format!("agent: {}", agent.id));
-        }
-        facts.extend(report.facts());
-        facts.extend(delegation.note.clone());
-        if let Some(session) = &report.session_id {
-            facts.push(format!("externalSessionId: {session}"));
-        }
-        facts.push(format!("state: {state}"));
-        facts.push(format!("steps: {}", report.steps));
-        if report.refused > 0 {
-            facts.push(format!(
-                "refusedApprovals: {} (nobody could answer them, so what they were for was not done)",
-                report.refused
-            ));
+        if state == "running" {
+            metadata["background"] = json!(true);
         }
         Ok(ToolOutput {
-            text: format!("{}\n\n{text}", facts.join("\n")),
+            text: work.told(state, &text),
             metadata,
         })
     }

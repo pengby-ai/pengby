@@ -156,6 +156,9 @@ pub struct StrandedTask {
     pub reply: Option<String>,
     /// Why its run failed, when it did.
     pub error: Option<String>,
+    /// Another engine did the work, through a [`crate::DELEGATE_TOOL`] call,
+    /// which names it otherwise than `task` does to go on with it.
+    pub delegated: bool,
 }
 
 /// What recovery records in the chat that launched a [`StrandedTask`].

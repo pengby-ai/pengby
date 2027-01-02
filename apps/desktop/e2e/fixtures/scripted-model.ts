@@ -7,6 +7,8 @@ export interface Line {
   call?: { name: string; arguments: unknown };
   /** Or several tools, one after the other: each once, counted from the first message this answers. */
   calls?: { name: string; arguments: unknown }[];
+  /** Or several at once, in one reply. */
+  together?: { name: string; arguments: unknown }[];
   /** What it says, after the tool if it calls one. */
   say: string;
   title?: string;
@@ -40,13 +42,17 @@ export async function scriptedModel(lines: Line[], more: string[] = []): Promise
     const called = messages.slice(latest + 1).some((message) => message.role === "tool");
     const first = messages.findIndex((message) => message.role === "user" && line?.when.test(words(message)));
     const done = messages.slice(first + 1).filter((message) => message.role === "tool").length;
-    const call = line?.calls ? line.calls[done] : called ? undefined : line?.call;
+    const next = line?.calls ? line.calls[done] : called ? undefined : line?.call;
+    const calls = next ? [next] : called ? [] : (line?.together ?? []);
     const send = (delta: unknown, finish: string | null = null) =>
       response.write("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
     response.writeHead(200, { "Content-Type": "text/event-stream" });
-    if (call && !titling) {
+    if (calls.length && !titling) {
       send({
-        tool_calls: [{ index: 0, id: "call-" + messages.length, type: "function", function: { name: call.name, arguments: JSON.stringify(call.arguments) } }],
+        tool_calls: calls.map((call, index) => ({
+          index, id: "call-" + messages.length + (index ? "-" + index : ""), type: "function",
+          function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+        })),
       });
       send({}, "tool_calls");
     } else {

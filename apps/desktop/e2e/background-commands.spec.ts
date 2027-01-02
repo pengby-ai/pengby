@@ -282,7 +282,8 @@ test.describe("a server with commands in the background", () => {
     expect([info.background, info.movedBy, info.state]).toEqual([true, "person", "running"]);
     // The reply ended; nothing was told to the chat while the command runs.
     const items: any[] = await api("listItems", thread);
-    expect(items.some((item) => item.data.type === "user_message" && item.data.synthetic)).toBe(false);
+    const hidden = items.filter((item) => item.data.type === "user_message" && item.data.synthetic).map((item) => item.data.text);
+    expect(hidden.filter((text) => !text.startsWith("<system-reminder>\nMore tools wait"))).toEqual([]);
     await expect(page.locator(".transcript .message.user")).toHaveCount(1);
     // A late Stop of the reply (resume, with no reply running) leaves it running.
     await api("interruptThreadTree", thread, { resume: true });

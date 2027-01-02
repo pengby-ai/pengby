@@ -404,6 +404,11 @@ impl ChildTask {
         let work = self.engine.get_or_insert_default();
         name.clone_into(&mut work.name);
         [work.model, work.effort] = runs_of(told).map(|word| word.map(crate::escapes::spelled_out));
+        // A result that left the work in the background says how far it was
+        // then; its progress says how far it is.
+        if told["background"] == true {
+            return;
+        }
         if let Some(steps) = told["steps"].as_u64() {
             work.steps = steps;
         }
@@ -497,12 +502,12 @@ pub(super) fn task_runs_in_background(
             name,
             output,
             is_error,
-            ..
+            metadata,
         } => {
             candidate == call_id
                 && hands_off_work(name)
                 && !is_error
-                && output.contains("state=\"running\"")
+                && still_works(output, metadata)
         }
         ItemData::TaskState {
             call_id: candidate,
@@ -524,6 +529,12 @@ pub(crate) fn unfinished(metadata: &serde_json::Value) -> bool {
         == Some(true)
 }
 
+/// Whether a delegation's result left its work in the background: one of
+/// Pengby's agents says so in its envelope, another engine in its metadata.
+fn still_works(output: &str, metadata: &serde_json::Value) -> bool {
+    output.contains("state=\"running\"") || metadata["state"] == "running"
+}
+
 /// The state a `task` call's result gives its delegation. One Pengby
 /// stopped before it finished was interrupted, as a child turn a restart
 /// stops is, rather than failed.
@@ -532,7 +543,7 @@ pub(crate) fn task_result_state(
     is_error: bool,
     metadata: &serde_json::Value,
 ) -> &'static str {
-    if !is_error && output.contains("state=\"running\"") {
+    if !is_error && still_works(output, metadata) {
         "background"
     } else if !is_error {
         "done"

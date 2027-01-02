@@ -24,7 +24,7 @@ use haarness_protocol::{
 };
 use parking_lot::{Mutex, RwLock};
 use serde_json::json;
-use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock as AsyncRwLock, Semaphore, oneshot};
+use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock as AsyncRwLock, Semaphore, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, error, info, instrument, warn};
 
@@ -309,6 +309,10 @@ struct ActiveTurn {
     /// reads such messages between its rounds; an engine is handed them
     /// while it works.
     steered: Notify,
+    /// How many messages a person has sent into this turn. Every call the
+    /// turn waits for hears of each one, where `steered` wakes one reader
+    /// (see `RunnerTask::person_writes`).
+    person_wrote: watch::Sender<u64>,
     /// Whether the turn can read a message sent while it works. On an engine
     /// that cannot, the message waits in the queue instead.
     takes_steers: bool,
@@ -337,6 +341,16 @@ that is done.";
 /// How often in a row Stop hooks may keep one turn going: a hook that
 /// always blocks cannot hold a turn forever.
 const STOP_HOOK_CONTINUATIONS: u32 = 8;
+
+/// What a call that waited for another agent answers when a person's message
+/// ends the wait. The agent's progress follows.
+const MADE_WAY: &str = "The person sent a message while this agent was working, so this call no \
+longer waits for it: it works on in the background. Answer the person now, directly, from the \
+progress below; the agent's own chat shows them every step. Its final result will be delivered \
+automatically when it finishes: do not poll, wait for it, or duplicate its work.";
+
+/// How often work held back by a card looks whether the person answered it.
+const CARD_LOOK: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// How long a call's tool may go on once its turn is stopped before the
 /// call ends without it. A tool that never looks at the stop (an open of a
@@ -565,6 +579,9 @@ impl TurnSnapshotState {
 
 struct BackgroundTask {
     notice: Option<String>,
+    /// What the chat is told of work it handed to another engine; none for
+    /// one of Pengby's own agents.
+    handed_out: Option<external::HandedOut>,
     info: Mutex<BackgroundTaskInfo>,
     cancel: CancellationToken,
     promoted: AtomicBool,
@@ -1050,6 +1067,22 @@ fn unconsumed_queued(items: &[Item], turn_id: TurnId) -> Vec<ItemId> {
             .then_some(item.id)
         })
         .collect()
+}
+
+/// Whether a person's message to the running turn `turn_id` still waits to be
+/// read. What Pengby steers in itself (a background result) does not count.
+fn has_unconsumed_human_steer(items: &[Item], turn_id: TurnId) -> bool {
+    let waiting = unconsumed_queued(items, turn_id);
+    items.iter().any(|item| {
+        waiting.contains(&item.id)
+            && matches!(
+                item.data,
+                ItemData::UserMessage {
+                    synthetic: false,
+                    ..
+                }
+            )
+    })
 }
 
 /// Whether the user's latest steering in this turn still has no reply. Being
@@ -5475,6 +5508,7 @@ impl AgentRuntime {
                             json!(item),
                         );
                         active.steered.notify_one();
+                        active.person_wrote.send_modify(|count| *count += 1);
                     }
                     return self.publish_input_queue(id).await;
                 }
@@ -5672,6 +5706,9 @@ impl AgentRuntime {
             && active.id == turn_id
         {
             active.steered.notify_one();
+            if !request.synthetic {
+                active.person_wrote.send_modify(|count| *count += 1);
+            }
         }
         Ok(QueueInputResponse {
             queued: true,
@@ -10108,6 +10145,7 @@ impl AgentRuntime {
             agent: agent.clone(),
             started_calls: Mutex::new(HashSet::new()),
             steered: Notify::new(),
+            person_wrote: watch::Sender::new(0),
             takes_steers: self.takes_steers(&thread),
         });
         self.active.insert(thread_id, active.clone());
@@ -12989,16 +13027,7 @@ impl RunnerTask {
         // A message Pengby steered in (a background result, a stop's
         // continuation) takes its place too, but there is nothing a person
         // could send again: the notice is only for theirs.
-        let person = items.iter().any(|item| {
-            pending.contains(&item.id)
-                && matches!(
-                    item.data,
-                    ItemData::UserMessage {
-                        synthetic: false,
-                        ..
-                    }
-                )
-        });
+        let person = has_unconsumed_human_steer(&items, self.turn.id);
         for item_id in pending {
             let _ = self.publish_item(ItemData::QueueConsumed { item_id }).await;
         }
@@ -13581,8 +13610,17 @@ impl RunnerTask {
                 metadata: output.metadata,
             })
             .await?;
+            // Moved to the background for the person's message, the agent has
+            // not answered yet: the turn goes on and answers them.
+            let goes_on = self.background_tasks.iter().any(|entry| {
+                let info = entry.value().info();
+                info.background && info.parent_turn_id == self.turn.id && info.call_id == call_id
+            }) && self.has_unconsumed_queued().await;
             // A child moved to the background delivers after this.
             self.release_task_delivery(&call_id);
+            if goes_on {
+                return Ok(());
+            }
             self.publish_item(ItemData::AssistantMessage {
                 text: output.text,
                 note: false,
@@ -17394,7 +17432,20 @@ impl RunnerTask {
                     })),
                 },
             );
-            self.until_stopped_for_good(name, call_id, running).await
+            let running = self.until_stopped_for_good(name, call_id, running);
+            // Where it would move by itself after a minute too.
+            let moves = self.request.follows_background
+                && !self.unattended
+                && self.config.execution.shell_move_after_ms > 0;
+            if name == "bash" && definition_shell.is_none() && moves && self.lets_work_go_on() {
+                tokio::select! {
+                    biased;
+                    result = running => result,
+                    never = self.make_way_for_the_person(call_id) => match never {},
+                }
+            } else {
+                running.await
+            }
         };
         drop(execution_authority);
         tracing::debug!(
@@ -18475,7 +18526,6 @@ impl RunnerTask {
         // a background result for it, since the subagent's answer is its
         // parent's tool result once it ends.
         let background = self.depth == 0
-            && delegation.is_none()
             && arguments
                 .get("background")
                 .and_then(serde_json::Value::as_bool)
@@ -18855,6 +18905,7 @@ impl RunnerTask {
             agent: definition.clone(),
             started_calls: Mutex::new(HashSet::new()),
             steered: Notify::new(),
+            person_wrote: watch::Sender::new(0),
             // What the parent adds to its work has no queue to wait in: an
             // engine that cannot read it now is sent it when it is done.
             takes_steers: true,
@@ -18984,6 +19035,7 @@ impl RunnerTask {
         child_task.publish_task_update("running");
         let task = Arc::new(BackgroundTask {
             notice,
+            handed_out: delegation.map(external::Delegation::handed_out),
             info: Mutex::new(BackgroundTaskInfo {
                 parent_thread_id: self.thread.id,
                 parent_turn_id: self.turn.id,
@@ -19036,6 +19088,7 @@ impl RunnerTask {
         let events = self.events.clone();
         let root_thread_id = self.root_thread_id;
         let worker = Arc::clone(&task);
+        let working = Arc::clone(&child_task);
         // The child's turn is part of the parent's `task` tool call trace.
         tokio::spawn(async move {
             let _permit = permit;
@@ -19137,10 +19190,27 @@ impl RunnerTask {
                 &task,
                 task.info(),
                 "running",
-                "The subagent is working in the background. Its result will be delivered automatically; do not poll or duplicate its work.",
+                &format!(
+                    "{} is working in the background. Its result will be delivered automatically; do not poll or duplicate its work.",
+                    match delegation {
+                        Some(to) => to.seat.engine.name.as_str(),
+                        None => "The subagent",
+                    }
+                ),
             ));
         }
 
+        // A person who writes meanwhile is answered now, not when the agent
+        // is done. A card of the agent's own comes first: it is the person
+        // the agent waits for.
+        let person_asks = async {
+            self.person_writes().await;
+            while self.agent_waits_for_the_person(child.id) {
+                tokio::time::sleep(CARD_LOOK).await;
+            }
+        };
+        tokio::pin!(person_asks);
+        let mut made_way = false;
         loop {
             if task.promoted.load(Ordering::SeqCst) {
                 persist_task_state(
@@ -19152,15 +19222,19 @@ impl RunnerTask {
                 )
                 .await?;
                 self.launch_background_delivery(Arc::clone(&task));
-                return Ok(ChildResult::of(
-                    &task,
-                    task.info(),
-                    "running",
-                    "The foreground subagent was moved to the background. Its result will be delivered automatically; do not poll or duplicate its work.",
-                ));
+                let told = if made_way {
+                    format!(
+                        "{MADE_WAY}\n\nProgress so far:\n{}",
+                        self.progress_so_far(&task, &working).await
+                    )
+                } else {
+                    "The foreground subagent was moved to the background. Its result will be delivered automatically; do not poll or duplicate its work.".to_owned()
+                };
+                return Ok(ChildResult::of(&task, task.info(), "running", &told));
             }
             let promoted = task.promotion.notified();
             tokio::select! {
+                biased;
                 result = task.wait_result() => {
                     self.background_tasks.remove(&child.id);
                     task.delivered.store(true, Ordering::SeqCst);
@@ -19178,8 +19252,127 @@ impl RunnerTask {
                     };
                 }
                 () = promoted => {}
+                () = &mut person_asks, if !made_way => made_way = task.promote(),
             }
         }
+    }
+
+    /// Whether work a call of this turn waits for may go on without it: in a
+    /// chat of a person's own, where its result has somewhere to come back to.
+    fn lets_work_go_on(&self) -> bool {
+        self.depth == 0 && !self.thread.is_subagent && !self.workflow_agent
+    }
+
+    /// Resolves once a message a person sent into this turn waits for it,
+    /// whether it came before or after; never where no work may go on
+    /// without the turn. Without such a message it reads nothing.
+    async fn person_writes(&self) {
+        let active = self
+            .active_turn()
+            .ok()
+            .filter(|active| self.lets_work_go_on() && active.id == self.turn.id);
+        let Some(active) = active else {
+            return std::future::pending().await;
+        };
+        let mut wrote = active.person_wrote.subscribe();
+        let mut woken = false;
+        loop {
+            if *wrote.borrow_and_update() > 0 {
+                // An engine takes a message in at once, and still answers
+                // only when the call it waits for returns.
+                if woken && self.runs_on_engine() {
+                    return;
+                }
+                match self
+                    .repository
+                    .list_items(self.thread.id, Some(self.snapshot_boundary))
+                    .await
+                {
+                    Ok(items) if has_unconsumed_human_steer(&items, self.turn.id) => return,
+                    Err(_) if woken => return,
+                    _ => {}
+                }
+            }
+            if wrote.changed().await.is_err() {
+                return std::future::pending().await;
+            }
+            woken = true;
+        }
+    }
+
+    /// Whether `child`, or an agent at work below it, has a card open that
+    /// only a person can answer.
+    fn agent_waits_for_the_person(&self, child: ThreadId) -> bool {
+        let mut agents = HashSet::from([child]);
+        loop {
+            let below = self
+                .background_tasks
+                .iter()
+                .map(|entry| entry.value().info())
+                .filter(|info| agents.contains(&info.parent_thread_id))
+                .map(|info| info.child_thread_id)
+                .filter(|id| !agents.contains(id))
+                .collect::<Vec<_>>();
+            if below.is_empty() {
+                break;
+            }
+            agents.extend(below);
+        }
+        self.permissions
+            .iter()
+            .any(|entry| entry.value().announced && agents.contains(&entry.value().thread_id))
+            || self
+                .questions
+                .iter()
+                .any(|entry| agents.contains(&entry.value().thread_id))
+            || self
+                .elicitations
+                .list()
+                .iter()
+                .any(|asked| agents.contains(&asked.thread_id))
+            || self
+                .plan_reviews
+                .list()
+                .iter()
+                .any(|plan| agents.contains(&plan.thread_id))
+    }
+
+    /// How far the work of `child` is, as lines its parent can answer a
+    /// person from. A call for another engine already says which engine
+    /// works, on what model, and how many steps it took.
+    async fn progress_so_far(&self, task: &BackgroundTask, child: &Self) -> String {
+        let info = task.info();
+        let ran = (Utc::now() - info.started_at).to_std().unwrap_or_default();
+        let mut lines = vec![format!(
+            "working for: {}",
+            crate::background_commands::spoken_duration(ran)
+        )];
+        if task.handed_out.is_none() {
+            lines.insert(
+                0,
+                format!("model: {}/{}", child.turn.provider, child.turn.model),
+            );
+            lines.insert(0, format!("agent: {}", info.agent));
+            if let Some(effort) = &child.request.reasoning_effort {
+                lines.insert(2, format!("effort: {effort}"));
+            }
+            lines.push(format!("steps: {}", child.progress.lock().tool_calls));
+        }
+        let items = self
+            .repository
+            .list_items(child.thread.id, Some(child.snapshot_boundary))
+            .await
+            .unwrap_or_default();
+        lines.extend(latest_work(
+            &items,
+            child.turn.id,
+            child.engine_progress.lock().step.as_deref(),
+        ));
+        lines
+            .iter()
+            .map(|line| format!("- {line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn launch_background_delivery(&self, task: Arc<BackgroundTask>) {
@@ -19222,9 +19415,16 @@ impl RunnerTask {
                     "cancelled",
                     "The person stopped this subagent on purpose. Do not start it again or retry it.".into(),
                 ),
+                // An engine's failure is in its own words already.
+                Err(CoreError::Tool(words)) if task.handed_out.is_some() => ("error", words),
                 Err(error) => ("error", user_facing_error(&error)),
             };
             let info = task.info();
+            // What its call would have answered had it waited.
+            let text = match &task.handed_out {
+                Some(work) => work.delivered(state, &text),
+                None => text,
+            };
             // The parent stays owed this result until its input admits it.
             let handoff = ledger.hand_off(info.parent_thread_id, RequestId::new(), || {
                 task.handed_off.store(true, Ordering::SeqCst);
@@ -19384,6 +19584,12 @@ fn task_envelope(info: &BackgroundTaskInfo, state: &str, text: &str) -> String {
 fn stranded_report(task: &StrandedTask) -> Vec<ItemData> {
     let child = task.child_thread_id;
     let description = &task.description;
+    // What names this work to the tool that goes on with it.
+    let continued = if task.delegated {
+        format!("{} and session_id \"{child}\"", crate::DELEGATE_TOOL)
+    } else {
+        format!("task_id \"{child}\"")
+    };
     let (state, text) = match task.state.as_str() {
         "done" => (
             "completed",
@@ -19422,7 +19628,7 @@ fn stranded_report(task: &StrandedTask) -> Vec<ItemData> {
                 "Pengby restarted before this background task finished, and it was not \
                  resumed, so nothing it was doing was repeated. Its conversation is saved: \
                  if the work is still needed, check what it may already have changed, then \
-                 continue it with task_id \"{child}\"."
+                 continue it with {continued}."
             ),
         ),
     };
@@ -19604,6 +19810,77 @@ fn subagent_blocked(reason: &str, partial: Option<&str>, left_out: bool) -> Stri
         text.push_str(partial);
     }
     text
+}
+
+/// What an agent of turn `turn` was last seen doing in `items`: the call it is
+/// on (`step`, when its engine says so in words), the ones before it, and the
+/// last thing it wrote.
+fn latest_work(items: &[Item], turn: TurnId, step: Option<&str>) -> Vec<String> {
+    const CALLS: usize = 3;
+    let of_turn = || items.iter().rev().filter(|item| item.turn_id == Some(turn));
+    let mut calls = of_turn()
+        .filter_map(|item| match &item.data {
+            ItemData::ToolCall {
+                name, arguments, ..
+            } => Some(call_in_words(name, arguments)),
+            _ => None,
+        })
+        .take(CALLS)
+        .collect::<Vec<_>>();
+    if let Some(step) = step.map(str::trim).filter(|step| !step.is_empty()) {
+        // The engine's words for the newest call stand in for it.
+        if calls.is_empty() {
+            calls.push(String::new());
+        }
+        calls[0] = crate::redact::log_text(step, 200);
+    }
+    let mut lines = Vec::new();
+    let mut calls = calls.into_iter();
+    if let Some(latest) = calls.next() {
+        lines.push(format!("latest step: {latest}"));
+    }
+    let before = calls.collect::<Vec<_>>();
+    if !before.is_empty() {
+        lines.push(format!("before that: {}", before.join("; ")));
+    }
+    let wrote = of_turn().find_map(|item| match &item.data {
+        ItemData::AssistantMessage { text, .. } if !text.trim().is_empty() => Some(text),
+        _ => None,
+    });
+    if let Some(wrote) = wrote {
+        lines.push(format!(
+            "last wrote: {}",
+            crate::redact::log_text(wrote, 400)
+        ));
+    }
+    if lines.is_empty() {
+        lines.push("it has only just begun".into());
+    }
+    lines
+}
+
+/// A call as one short phrase: its tool and what it is about.
+fn call_in_words(name: &str, arguments: &serde_json::Value) -> String {
+    let about = [
+        "description",
+        "command",
+        "filePath",
+        "file_path",
+        "path",
+        "pattern",
+        "query",
+        "url",
+        "prompt",
+    ]
+    .into_iter()
+    .find_map(|key| arguments.get(key).and_then(serde_json::Value::as_str))
+    .map(|about| crate::redact::log_text(about, 160))
+    .filter(|about| !about.is_empty());
+    let tool = tool_activity_name(name, arguments);
+    match about {
+        Some(about) => format!("{tool} ({about})"),
+        None => tool,
+    }
 }
 
 /// What a parent reads of its subagent's task. Neither the description nor
@@ -26499,6 +26776,7 @@ mod tests {
             description: "Audit".into(),
             reply: reply.map(str::to_owned),
             error,
+            delegated: false,
         };
         let envelope = |task: &crate::StrandedTask| match &super::stranded_report(task)[0] {
             ItemData::UserMessage { text, .. } => text.clone(),
@@ -26552,6 +26830,140 @@ mod tests {
             answered.contains("<task_result>\nthe answer\n</task_result>"),
             "{answered}"
         );
+    }
+
+    /// Work cut off by a restart is gone on with by the tool that started it.
+    #[test]
+    fn work_a_restart_cut_off_names_the_call_that_goes_on_with_it() {
+        let child = ThreadId::new();
+        let told = |delegated: bool| {
+            let report = super::stranded_report(&crate::StrandedTask {
+                parent_thread_id: ThreadId::new(),
+                parent_turn_id: Some(TurnId::new()),
+                call_id: "call".into(),
+                child_thread_id: child,
+                child_turn_id: TurnId::new(),
+                state: "interrupted".into(),
+                description: "Audit".into(),
+                reply: None,
+                error: None,
+                delegated,
+            });
+            match &report[0] {
+                ItemData::UserMessage { text, .. } => text.clone(),
+                other => panic!("{other:?}"),
+            }
+        };
+        let own = told(false);
+        assert!(
+            own.contains(&format!("continue it with task_id \"{child}\".")),
+            "{own}"
+        );
+        let handed = told(true);
+        assert!(
+            handed.contains(&format!(
+                "continue it with delegate_harness and session_id \"{child}\"."
+            )),
+            "{handed}"
+        );
+    }
+
+    /// Only a person's own message that no request has held yet is waiting:
+    /// not one Pengby steered in, one of another turn, or one read already.
+    #[test]
+    fn only_a_persons_unread_message_waits_to_be_answered() {
+        let turn = TurnId::new();
+        let in_turn = |sequence, turn_id, data| Item {
+            turn_id: Some(turn_id),
+            ..item(sequence, data)
+        };
+        let message = |queued, synthetic| ItemData::UserMessage {
+            text: "how is it going?".into(),
+            attachments: Vec::new(),
+            queued,
+            synthetic,
+            command_line: None,
+            hook: None,
+        };
+        let waits = |items: &[Item]| super::has_unconsumed_human_steer(items, turn);
+        let first = in_turn(1, turn, message(false, false));
+        let result = in_turn(2, turn, message(true, true));
+        let elsewhere = in_turn(3, TurnId::new(), message(true, false));
+        assert!(!waits(&[]));
+        assert!(!waits(&[first.clone(), result.clone(), elsewhere.clone()]));
+
+        let steer = in_turn(4, turn, message(true, false));
+        let items = [first, result, elsewhere, steer.clone()];
+        assert!(waits(&items));
+        let read = in_turn(5, turn, ItemData::QueueConsumed { item_id: steer.id });
+        assert!(!waits(&[&items[..], std::slice::from_ref(&read)].concat()));
+        let another = in_turn(6, turn, message(true, false));
+        assert!(waits(&[&items[..], &[read, another]].concat()));
+    }
+
+    /// What a person is told of an agent at work: the newest call first, in
+    /// its engine's own words when it has some, and never a whole prompt or
+    /// another turn's work.
+    #[test]
+    fn an_agents_latest_work_is_told_in_a_few_lines() {
+        let turn = TurnId::new();
+        let call = |sequence, name: &str, arguments| Item {
+            turn_id: Some(turn),
+            ..item(
+                sequence,
+                ItemData::ToolCall {
+                    call_id: format!("call-{sequence}"),
+                    name: name.into(),
+                    arguments,
+                    provider_metadata: serde_json::Value::Null,
+                },
+            )
+        };
+        let wrote = |sequence, text: &str| Item {
+            turn_id: Some(turn),
+            ..item(
+                sequence,
+                ItemData::AssistantMessage {
+                    text: text.into(),
+                    note: false,
+                },
+            )
+        };
+        assert_eq!(
+            super::latest_work(&[], turn, None),
+            ["it has only just begun"]
+        );
+        let mut items = vec![
+            call(1, "glob", json!({"pattern": "**/*.rs"})),
+            call(2, "read", json!({"filePath": "src/lexer.rs", "limit": 20})),
+            wrote(3, "The lexer reads one token ahead."),
+            call(
+                4,
+                "bash",
+                json!({"command": "cargo test", "description": "Run the tests"}),
+            ),
+            wrote(5, "  "),
+            call(6, "todoread", json!({})),
+        ];
+        assert_eq!(
+            super::latest_work(&items, turn, None),
+            [
+                "latest step: todoread",
+                "before that: bash (Run the tests); read (src/lexer.rs)",
+                "last wrote: The lexer reads one token ahead.",
+            ]
+        );
+        assert_eq!(
+            super::latest_work(&items, turn, Some("Reading the grammar"))[0],
+            "latest step: Reading the grammar"
+        );
+        assert_eq!(
+            super::latest_work(&items, TurnId::new(), None),
+            ["it has only just begun"]
+        );
+        items.push(wrote(7, &"long ".repeat(400)));
+        let lines = super::latest_work(&items, turn, None);
+        assert!(lines[2].chars().count() < 450, "{}", lines[2]);
     }
 
     /// What a command a restart cut off printed, or its line, stays inside
@@ -26661,6 +27073,7 @@ mod tests {
                 description: "Audit".into(),
                 reply: None,
                 error: Some(CoreError::ProviderBlocked("RECITATION".into()).to_string()),
+                delegated: false,
             })
             .iter()
             .any(|data| matches!(data, ItemData::UserMessage { text, .. } if text.contains("Its history still holds the task")))

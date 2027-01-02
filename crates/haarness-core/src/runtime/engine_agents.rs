@@ -478,6 +478,9 @@ impl RunnerTask {
         if let Some(child) = &child {
             work["session_id"] = json!(child.id);
         }
+        if arguments["background"] == true {
+            work["background"] = json!(true);
+        }
         Ok((
             work,
             Delegation {

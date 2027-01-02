@@ -1391,6 +1391,68 @@ fn an_engines_child_chat_says_who_works_on_what_and_how_it_stands() {
     }
 }
 
+/// Sent to the background, by the person or for their message, an engine's
+/// work goes on: its row says so, and the count its call answered with does
+/// not stand in the way of the newer ones.
+#[tokio::test]
+async fn work_an_engine_goes_on_with_reads_as_in_the_background() {
+    let client = offline_client();
+    let mut app = native_app();
+    let child = delegated(&mut app, "running");
+    let told = json!({
+        "childThreadId":child,"state":"running","background":true,"stopped":false,
+        "engineId":"birch","engineName":"Birch Agent","steps":2,"durationMs":9000,
+        "modelName":"Large","effort":"high","refusedApprovals":0,
+    });
+    let result = message_item(
+        3,
+        &app.thread,
+        ItemData::ToolResult {
+            call_id: "work-1".into(),
+            name: "delegate_harness".into(),
+            output: "engine: Birch Agent\nstate: running\n\nIt works on.".into(),
+            is_error: false,
+            metadata: told.clone(),
+        },
+    );
+    let ItemData::ToolResult { output, .. } = &result.data else {
+        unreachable!()
+    };
+    assert_eq!(
+        crate::state::task_result_state(output, false, &told),
+        "background"
+    );
+    assert_eq!(
+        crate::state::task_result_state(output, false, &json!({"state": "completed"})),
+        "done"
+    );
+    app.reduce(
+        fixture_event("item.created", app.thread.id, app.thread.id, json!(result)),
+        &client,
+    )
+    .await
+    .unwrap();
+    let work = &app.children["work-1"];
+    assert_eq!(work.state, "background");
+    let engine = work.engine.as_ref().unwrap();
+    assert_eq!((engine.steps, engine.took_ms), (7, None));
+    assert_eq!(
+        [engine.model.as_deref(), engine.effort.as_deref()],
+        [Some("Large"), Some("high")]
+    );
+    let drawn = screen(&app, (100, 24));
+    assert!(
+        row_with(&drawn, "Birch Agent Mend the date reader").len() > 10,
+        "{drawn}"
+    );
+    let detail = row_with(&drawn, "↳");
+    assert!(
+        detail.contains("cargo test -p dates · 7 steps") && !detail.contains("2 steps"),
+        "{drawn}"
+    );
+    assert!(!drawn.contains("It works on."), "{drawn}");
+}
+
 #[tokio::test]
 async fn finished_work_becomes_a_chat_of_its_own() {
     let mut app = native_app();

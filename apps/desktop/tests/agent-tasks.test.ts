@@ -283,6 +283,28 @@ test("a finished hand-over keeps its steps, its time and how it ended", () => {
   assert.equal(agentTaskStatus(ended({ state: "failed" }, true)), "failed");
 });
 
+test("a hand-over left in the background works on, and its call's count is not its last word", () => {
+  const moved = { state: "running", background: true, steps: 3, durationMs: 9_000, childThreadId: "child", engineName: "Claude Code" };
+  const items = [
+    item(1, delegation),
+    item(2, { ...link, call_id: "hand" }),
+    item(3, { ...state("background"), call_id: "hand" }),
+    item(4, delegated(moved)),
+  ];
+  const [task] = agentTasks(items).values();
+  assert.equal(agentTaskStatus(task), "background");
+  // The result alone says so too: an older page may hold the checkpoint.
+  assert.equal(agentTaskStatus({ ...task, checkpoint: undefined }), "background");
+  const live = { state: "running", engineId: "claude-work", steps: 8, currentStep: "Running the tests" } as never;
+  assert.deepEqual([engineRun(task, live)?.steps, engineRun(task, live)?.step], [8, "Running the tests"]);
+  const ended = { state: "done", engineId: "claude-work", steps: 12, durationMs: 300_000 } as never;
+  const [done] = agentTasks([...items, item(5, { ...state("done"), call_id: "hand" })]).values();
+  assert.equal(agentTaskStatus(done, ended), "completed");
+  assert.deepEqual([engineRun(done, ended)?.steps, engineRun(done, ended)?.durationMs], [12, 300_000]);
+  // Read again later, without its progress: nothing stands in for the count.
+  assert.deepEqual([engineRun(done)?.name, engineRun(done)?.steps, engineRun(done)?.durationMs], ["Claude Code", undefined, undefined]);
+});
+
 test("a hand-over says the model by its name and the effort it was given, once there is a choice", () => {
   const [open] = agentTasks([item(1, delegation)]).values();
   const runs = (run: ReturnType<typeof engineRun>) => [run?.model, run?.effort];

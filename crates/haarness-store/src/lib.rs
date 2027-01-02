@@ -427,6 +427,7 @@ impl SqliteStore {
                     description: String::new(),
                     reply: None,
                     error: None,
+                    delegated: false,
                 };
                 Self::stranded_task(tx, task, checkpoint.since)?
             } else {
@@ -531,19 +532,25 @@ impl SqliteStore {
         if held {
             return Ok(None);
         }
-        let description = tx
+        let call = tx
             .query_row(
-                "SELECT json_extract(data_json,'$.arguments.description') FROM items
+                "SELECT json_extract(data_json,'$.arguments.description'),
+                        json_extract(data_json,'$.name') FROM items
                  WHERE thread_id=?1 AND deleted=0 AND json_extract(data_json,'$.type')='tool_call'
                    AND json_extract(data_json,'$.call_id')=?2
                  ORDER BY sequence DESC LIMIT 1",
                 params![task.parent_thread_id.to_string(), task.call_id],
-                |row| row.get::<_, Option<String>>(0),
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                    ))
+                },
             )
             .optional()
-            .map_err(storage)?
-            .flatten()
-            .filter(|description| !description.trim().is_empty());
+            .map_err(storage)?;
+        let (description, tool) = call.unwrap_or_default();
+        let description = description.filter(|description| !description.trim().is_empty());
         let description = match description {
             Some(description) => description.trim().to_owned(),
             None => tx
@@ -586,6 +593,7 @@ impl SqliteStore {
             description,
             reply,
             error,
+            delegated: tool.as_deref() == Some(haarness_core::DELEGATE_TOOL),
             ..task
         }))
     }
@@ -5508,6 +5516,7 @@ mod tests {
                 description: "Audit the parser".into(),
                 reply: Some("The parser drops BOMs.".into()),
                 error: Some("server restarted during active turn".into()),
+                delegated: false,
             }],
             "only a background task is owed a result; a foreground one's chat was stopped with it"
         );

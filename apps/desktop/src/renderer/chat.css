@@ -1170,12 +1170,19 @@ html[dir="rtl"] .tool-target {
   flex: none;
 }
 /* While it shows, the row keeps its height: what the agent is doing is cut
-   short rather than wrapping to a line of its own. */
+   short rather than wrapping to a line of its own, and only once none of that
+   is left does the model give way, before it would run under the button. */
 .agent-task:has(.agent-task-room) .agent-task-meta {
   flex-wrap: nowrap;
 }
-.agent-task:has(.agent-task-room) .agent-task-model {
-  flex: none;
+.agent-task:has(.agent-task-room) .agent-task-detail {
+  flex-shrink: 99999;
+}
+/* A narrow chat has no place for an engine's effort beside the button. */
+@container (max-width: 520px) {
+  .agent-task:has(.agent-task-room) .agent-task-model + .agent-task-model {
+    display: none;
+  }
 }
 .agent-task-stop:hover:not(:disabled) {
   border-color: var(--muted);

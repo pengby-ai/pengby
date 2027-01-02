@@ -92,6 +92,10 @@ fn describe(engines: Vec<ExternalEngine>) -> ToolDefinition {
              Call it when the person wants one of these agents for something, by name (\"let \
              codex check this\") or with @. Do the work yourself otherwise. For several agents \
              at once, make the calls together; give each its own files to change.\n\n\
+             A call waits for the agent's answer. With `background` true it returns at once: the \
+             agent works beside you and its answer is delivered to you when it is done, so do not \
+             poll or repeat its work. Calls made together already run at the same time, so set it \
+             only when you have other work to do meanwhile or the person wants you free to talk.\n\n\
              When the person also names a model or an effort (\"claude with opus xhigh\"), pass \
              them as `model` and `effort`, in their words or as listed here.\n\nAgents:",
     );
@@ -247,6 +251,11 @@ fn schema(engines: Option<Vec<String>>) -> Value {
             "session_id": {
                 "type": "string",
                 "description": "The childThreadId an earlier call returned, to go on with that agent where it stopped.",
+            },
+            "background": {
+                "type": "boolean",
+                "default": false,
+                "description": "Return at once and have the answer delivered when the agent is done. False waits for it.",
             },
         },
         "required": ["engine", "prompt"],

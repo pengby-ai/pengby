@@ -277,6 +277,12 @@ Ask in your own words ("have codex review this") or with `@codex`, with
   shows the engine, the model and effort chosen, what sandbox it runs in, the task and the folder.
 - The work runs in a child chat on the engine. Several run side by side. Its own requests appear
   under the parent chat with the task's name.
+- A call waits for its engine. With `background: true` it returns at once, and the engine's reply
+  comes back to the chat as a turn of its own, with what the result of a waiting call says: the
+  engine, child chat, session, model, effort, steps and how it ended, or how to go on after a failure.
+- A call that waits can stop waiting: with **Send to background** on its row in Desktop, **Ctrl+X** in
+  the terminal, or [a message you send meanwhile](INPUT-QUEUE.md#a-message-while-the-agent-waits).
+  The engine works on either way.
 - `POST /v1/threads/{id}/promote` makes that child a chat of your own, in the same session.
 
 A chat on an engine can hand work out too: with Pengby's tools shared, Claude Code can give a part

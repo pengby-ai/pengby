@@ -29,12 +29,16 @@ use haarness_protocol::{
 use haarness_server::{NativeToolRegistry, engines::DelegateTool};
 use haarness_store::{SqliteSnapshotStore, SqliteStore};
 use serde_json::{Value, json};
-use tokio::sync::{Barrier, mpsc};
+use tokio::sync::{Barrier, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
 
 /// Agents whose files name an engine.
 #[path = "cases/engine_agents.rs"]
 mod engine_agents;
+
+/// Work that goes on in the background, by choice or for a person's message.
+#[path = "cases/engine_background.rs"]
+mod engine_background;
 
 /// The model and effort an engine runs with.
 #[path = "cases/engine_choice.rs"]
@@ -66,6 +70,8 @@ struct Port {
     together: Arc<Barrier>,
     /// What engines do with Pengby's tools, for each `[use]` in turn.
     uses: Arc<Mutex<VecDeque<Vec<HostCall>>>>,
+    /// A place for each `[hold]` that may go on.
+    released: Arc<Semaphore>,
 }
 
 struct Control {
@@ -180,6 +186,7 @@ impl Port {
             stubborn: Mutex::default(),
             together: Arc::new(Barrier::new(2)),
             uses: Arc::default(),
+            released: Arc::new(Semaphore::new(0)),
         })
     }
 
@@ -264,6 +271,7 @@ impl ExternalEnginePort for Port {
             log: Arc::clone(&self.log),
             together: Arc::clone(&self.together),
             uses: Arc::clone(&self.uses),
+            released: Arc::clone(&self.released),
         };
         let told = input.text.lines().last().unwrap_or_default().to_owned();
         tokio::spawn(act.play(told));
@@ -353,6 +361,7 @@ struct Act {
     log: Arc<Mutex<Vec<String>>>,
     together: Arc<Barrier>,
     uses: Arc<Mutex<VecDeque<Vec<HostCall>>>>,
+    released: Arc<Semaphore>,
 }
 
 impl Act {
@@ -397,7 +406,17 @@ impl Act {
             tokio::select! {
                 replies = using => reply = replies,
                 // Told to stop, it takes its calls back.
-                _ = self.steers.recv() => stop = ExternalStop::Cancelled,
+                () = Self::told_to_stop(&mut self.steers, &self.events) => {
+                    stop = ExternalStop::Cancelled;
+                }
+            }
+        }
+        if told.contains("[hold]") {
+            tokio::select! {
+                place = self.released.acquire() => place.unwrap().forget(),
+                () = Self::told_to_stop(&mut self.steers, &self.events) => {
+                    stop = ExternalStop::Cancelled;
+                }
             }
         }
         if told.contains("[take back]") {
@@ -429,6 +448,16 @@ impl Act {
         }
         let turn = (stop == ExternalStop::Completed).then(|| format!("turn-{}", self.number));
         self.tell(done(&reply, Some(&self.session), turn, stop));
+    }
+
+    /// Takes in what it is told meanwhile, until it is told to stop.
+    async fn told_to_stop(
+        steers: &mut mpsc::UnboundedReceiver<Option<(String, String)>>,
+        events: &mpsc::UnboundedSender<ExternalEvent>,
+    ) {
+        while let Some(Some((message_id, _))) = steers.recv().await {
+            let _ = events.send(ExternalEvent::SteerTaken { message_id });
+        }
     }
 
     /// Uses Pengby's tools, all at the same time, and tells of each call as
@@ -587,11 +616,33 @@ fn asks_about(told: &str, folder: &std::path::Path) -> Option<ExternalApproval> 
 type Calls = Vec<(&'static str, Value)>;
 
 /// Makes the calls it is given, a batch for each request, then says it is
-/// done.
-#[derive(Default)]
+/// done. In a chat that opens with `[ponder]` it waits for a place first.
 struct Native {
     calls: Mutex<VecDeque<Calls>>,
     requests: Mutex<Vec<ProviderRequest>>,
+    released: Semaphore,
+}
+
+impl Default for Native {
+    fn default() -> Self {
+        Self {
+            calls: Mutex::default(),
+            requests: Mutex::default(),
+            released: Semaphore::new(0),
+        }
+    }
+}
+
+/// Whether the chat `request` is for opens with a task that says `[ponder]`.
+fn ponders(request: &ProviderRequest) -> bool {
+    request
+        .messages
+        .iter()
+        .find_map(|message| match message {
+            ProviderMessage::Text { role, content } if role == "user" => Some(content),
+            _ => None,
+        })
+        .is_some_and(|content| content.contains("[ponder]"))
 }
 
 #[async_trait]
@@ -624,11 +675,17 @@ impl ModelProvider for Native {
     async fn stream(
         &self,
         request: ProviderRequest,
-        _cancel: CancellationToken,
+        cancel: CancellationToken,
     ) -> CoreResult<ProviderStream> {
         let mut events = Vec::new();
         if request.system == haarness_core::system_prompt_for("title") {
             events.push(ProviderEvent::TextDelta("A chat".into()));
+        } else if ponders(&request) {
+            tokio::select! {
+                place = self.released.acquire() => place.unwrap().forget(),
+                () = cancel.cancelled() => return Err(CoreError::Cancelled),
+            }
+            events.push(ProviderEvent::TextDelta("The lexer is fine.".into()));
         } else {
             self.requests.lock().unwrap().push(request);
             match self.calls.lock().unwrap().pop_front() {

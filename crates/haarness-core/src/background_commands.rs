@@ -714,6 +714,8 @@ pub(crate) struct CommandEntry {
     /// It stayed in the foreground because its chat ran as many commands
     /// in the background as it may.
     held: AtomicBool,
+    /// It moved to the background for a message the person wrote.
+    made_way: AtomicBool,
     /// Its end checkpoint is written already (see [`Self::stop_for_shutdown`]).
     end_recorded: AtomicBool,
 }
@@ -846,6 +848,18 @@ impl CommandEntry {
         self.publish();
         self.hooks.backgrounded(self, Some(by)).await;
         Ok(())
+    }
+
+    /// Send it to the background because the person wrote to the chat that
+    /// waits for it. Clients read a move of the person's, which it is; only
+    /// the agent is told it owes them an answer.
+    pub(crate) async fn make_way(&self) -> Result<(), MoveRefusal> {
+        self.made_way.store(true, Ordering::SeqCst);
+        let moved = self.send_to_background(ShellCommandMovedBy::Person).await;
+        if moved.is_err() {
+            self.made_way.store(false, Ordering::SeqCst);
+        }
+        moved
     }
 
     /// Stop it, by `ended_by`. Answers whether a stop began (false when it
@@ -1555,6 +1569,7 @@ impl ShellCall {
             wake: Notify::new(),
             announced: AtomicBool::new(false),
             held: AtomicBool::new(false),
+            made_way: AtomicBool::new(false),
             end_recorded: AtomicBool::new(false),
         });
         call.commands.forget_ended();
@@ -1701,9 +1716,16 @@ fn moved_output(entry: &CommandEntry) -> ToolOutput {
         .and_then(|at| (at - info.started_at).to_std().ok())
         .map(spoken_duration)
         .unwrap_or_default();
+    let made_way = entry.made_way.load(Ordering::SeqCst);
     let why = match info.moved_by {
+        _ if made_way => "the person sent a message meanwhile, so it moved to the background",
         Some(ShellCommandMovedBy::Person) => "the person sent it to the background",
         _ => "it ran long, so it moved to the background",
+    };
+    let answer = if made_way {
+        " Answer the person now, then go on."
+    } else {
+        ""
     };
     let follow_up = if entry.policy.delivers_notice {
         "When it ends, a message gives its exit status and the last lines it printed."
@@ -1720,7 +1742,7 @@ fn moved_output(entry: &CommandEntry) -> ToolOutput {
     };
     ToolOutput {
         text: format!(
-            "Still running after {ran}: {why} as command {}. {follow_up}{} Read its output with bash_output and stop it with bash_stop, using this id.\nOutput so far:\n{output}",
+            "Still running after {ran}: {why} as command {}.{answer} {follow_up}{} Read its output with bash_output and stop it with bash_stop, using this id.\nOutput so far:\n{output}",
             info.id,
             limit_note(&info),
         ),
@@ -3059,6 +3081,7 @@ mod tests {
                 wake: Notify::new(),
                 announced: AtomicBool::new(false),
                 held: AtomicBool::new(false),
+                made_way: AtomicBool::new(false),
                 end_recorded: AtomicBool::new(false),
             })
         };
