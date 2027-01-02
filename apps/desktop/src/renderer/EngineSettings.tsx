@@ -386,7 +386,7 @@ function EngineOptions(props: { engine: EngineInfo; change: (value: UpdateEngine
       <Show when={engine().capabilities?.hostMcpBridge}>
         <Row
           title="Share Pengby's tools"
-          description="Lets this engine use Pengby's browser, computer use, previews, memory and chat history."
+          description="Lets this engine use Pengby's browser, computer use, previews, skills, MCP servers, memory, chat history and other engines."
           target={target("hostMcp")}
         >
           <Toggle label={t("Share Pengby's tools")} on={!!engine().hostMcp} set={(hostMcp) => ({ hostMcp })} />

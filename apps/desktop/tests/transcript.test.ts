@@ -36,6 +36,7 @@ import {
   resultText,
   exitStatus,
   unfinishedCall,
+  sharedCall,
 } from "../src/renderer/transcript";
 import { lines } from "../src/renderer/diff";
 import { applyLanguage } from "../src/renderer/i18n";
@@ -767,6 +768,52 @@ test("each of Pengby's own tools reads as what it does, never as its id or anoth
   // A tool of someone else's is still named, or guessed from its name.
   assert.equal(describeTool("acme_zap", {}).verb, "acme_zap");
   assert.equal(describeTool("github_search_code", {}).verb, "Searched");
+});
+
+test("what an engine does with Pengby's own tools reads as the skill or the MCP tool it was for", () => {
+  // A skill is the same row in every chat.
+  assert.deepEqual(describeTool("pengby_skill", { name: "release-notes" }), describeTool("skill", { name: "release-notes" }));
+  assert.equal(describeTool("pengby_skill", { name: "release-notes" }).verb, "Loaded skill");
+  assert.equal(describeTool("pengby_skill", { name: "release-notes" }).target, "release-notes");
+  assert.equal(toolActivity("pengby_skill", { name: "release-notes" }), "Using a skill");
+  // A tool goes by its server and its own name, with what it was given.
+  const call = (tool: unknown, args?: unknown) => describeTool("pengby_mcp_call", { tool, arguments: args });
+  assert.deepEqual(call("mcp__github__search_issues", { query: "crash" }), {
+    icon: "server",
+    verb: "github · search_issues",
+    doing: "github · search_issues",
+    attempt: "github · search_issues",
+    target: "crash",
+  });
+  assert.equal(call("mcp__my_notes__add__now").verb, "my_notes · add__now");
+  assert.equal(call("ext__lint__run", {}).verb, "lint · run");
+  assert.equal(call("mcp__github__get", '{"query":"as text"}').target, "as text");
+  assert.equal(toolActivity("pengby_mcp_call", { tool: "mcp__github__get" }), "Using github · get");
+  assert.deepEqual(
+    call("mcp_resource_read", { server: "docs", uri: "docs://setup" }),
+    describeTool("mcp_resource_read", { server: "docs", uri: "docs://setup" }),
+  );
+  // What the server refuses never reads as the tool it asked for.
+  assert.equal(call("bash", { command: "rm -rf /" }).attempt, "Tried to use an MCP tool");
+  assert.equal(call("bash", { command: "rm -rf /" }).target, "bash");
+  assert.equal(call(undefined).verb, "Used an MCP tool");
+  assert.equal(toolActivity("pengby_mcp_call"), "Using an MCP tool");
+  // A name cannot pass for another with characters that do not show.
+  assert.ok(!call("mcp__git\u202ehub__get").verb.includes("\u202e"));
+  const look = (args: unknown) => {
+    const shape = describeTool("pengby_mcp_tools", args);
+    return [shape.verb, shape.target];
+  };
+  assert.deepEqual(look({}), ["Listed MCP tools", ""]);
+  assert.deepEqual(look({ server: "github" }), ["Listed MCP tools", "github"]);
+  assert.deepEqual(look({ query: "issues" }), ["Searched MCP tools", "issues"]);
+  assert.deepEqual(look({ server: "github", query: "issues" }), ["Searched MCP tools", "issues in github"]);
+  assert.equal(toolActivity("pengby_mcp_tools", { query: "issues" }), "Searching MCP tools");
+  assert.equal(toolActivity("pengby_mcp_tools"), "Listing MCP tools");
+  // The open row shows what the tool was given, not the call around it.
+  const given = sharedCall("pengby_mcp_call", { tool: "mcp__github__get", arguments: { issue: 12 } });
+  assert.equal(toolInput(given.name, given.args).text, "Issue: 12");
+  assert.deepEqual(sharedCall("bash", { command: "ls" }), { name: "bash", args: { command: "ls" } });
 });
 
 test("the activity line says what a running tool of Pengby's own is doing", () => {

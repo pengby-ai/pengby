@@ -280,6 +280,7 @@ export function readToolImage(
   root: string | readonly string[],
 ): { data: string } | { path: string; size?: number } | undefined {
   if (name.startsWith("mac_")) return screenToolImage(result, root);
+  if (name.startsWith("mcp_")) return serverToolImage(result);
   if (name !== "read" || !result || result.is_error) return undefined;
   const metadata = result.metadata as { attachments?: unknown; mime?: unknown; size?: unknown } | undefined;
   const source = Array.isArray(metadata?.attachments) ? metadata.attachments[0] : undefined;
@@ -295,6 +296,20 @@ export function readToolImage(
   const found = projectImagePath(source, root);
   if (!found || !("path" in found)) return undefined;
   return typeof metadata.size === "number" ? { path: found.path, size: metadata.size } : found;
+}
+
+/** The first image an MCP tool's result carries that the window can draw. */
+function serverToolImage(result: { is_error: boolean; metadata?: unknown } | undefined): { data: string } | undefined {
+  const carried = (result?.metadata as { attachments?: unknown } | undefined)?.attachments;
+  if (!result || result.is_error || !Array.isArray(carried)) return undefined;
+  for (const source of carried) {
+    const head = typeof source === "string" ? CARRIED.exec(source) : undefined;
+    if (!head) continue;
+    const content = source.slice(head[0].length);
+    const data = fileImage({ content, encoding: "base64" });
+    if (data && !tooManyPixels(content)) return { data };
+  }
+  return undefined;
 }
 
 /**

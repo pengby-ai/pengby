@@ -259,6 +259,19 @@ test("a read's preview is the image its result carries, or the project file it r
   assert.equal(readToolImage("bash", done(carried), root), undefined);
 });
 
+test("an MCP tool's row opens on the first image its result carries", () => {
+  const url = (type: string, bytes: Uint8Array | number[]) => `data:${type};base64,${base64(bytes as never)}`;
+  const done = (...attachments: unknown[]) => ({ is_error: false, metadata: { attachments } });
+  const shown = { data: url("image/png", png) };
+  assert.deepEqual(readToolImage("mcp__lab__chart", done(url("image/png", png)), root), shown);
+  assert.deepEqual(readToolImage("mcp_resource_read", done(url("application/pdf", ascii("%PDF-")), url("image/png", png)), root), shown);
+  // A server names no file of the project, and only what is an image shows.
+  assert.equal(readToolImage("mcp__lab__chart", done(`${root}/a.png`, 7), root), undefined);
+  assert.equal(readToolImage("mcp__lab__chart", done(url("image/png", ascii("not a png"))), root), undefined);
+  assert.equal(readToolImage("mcp__lab__chart", { ...done(url("image/png", png)), is_error: true }, root), undefined);
+  assert.equal(readToolImage("mcp__lab__chart", { is_error: false, metadata: {} }, root), undefined);
+});
+
 test("a reply's own markup cannot dress as a project image or as one that opens larger", () => {
   assert.equal(replyAttribute("data-project-path", "../../etc/a.png", "IMG"), undefined);
   assert.equal(replyAttribute("DATA-PROJECT-ALT", "x", "SPAN"), undefined);

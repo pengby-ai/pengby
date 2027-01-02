@@ -74,7 +74,7 @@ const namedTools: Record<string, { icon: IconName } & Verbs> = {
   webfetch: { icon: "web", ...verbs("Fetched", "Fetching", "Tried to fetch") },
   task: { icon: "agents", ...verbs("Delegated", "Delegating", "Tried to delegate") },
   delegate_harness: { icon: "agents", ...verbs("Delegated", "Delegating", "Tried to delegate") },
-  skill: { icon: "book", ...verbs("Used", "Using", "Tried to use") },
+  skill: { icon: "book", ...verbs("Loaded skill", "Loading skill", "Tried to load skill") },
   question: { icon: "question", ...verbs("Asked", "Asking", "Tried to ask") },
   present: { icon: "book", ...verbs("Presented", "Presenting", "Tried to present") },
   todo: { icon: "todo", ...verbs("Updated the plan", "Updating the plan", "Tried to update the plan") },
@@ -105,6 +105,11 @@ const namedTools: Record<string, { icon: IconName } & Verbs> = {
   mcp_manage: { icon: "server", ...verbs("Managed MCP servers", "Managing MCP servers", "Tried to manage MCP servers") },
   mcp_resource_list: { icon: "server", ...verbs("Listed MCP resources", "Listing MCP resources", "Tried to list MCP resources") },
   mcp_resource_read: { icon: "file-text", ...verbs("Read an MCP resource", "Reading an MCP resource", "Tried to read an MCP resource") },
+  // What an external engine reaches the person's MCP servers with. A call is
+  // named by the tool it is for (sharedCall); these words are for one that
+  // names none.
+  pengby_mcp_tools: { icon: "server", ...verbs("Listed MCP tools", "Listing MCP tools", "Tried to list MCP tools") },
+  pengby_mcp_call: { icon: "server", ...verbs("Used an MCP tool", "Using an MCP tool", "Tried to use an MCP tool") },
   agent_manage: { icon: "agents", ...verbs("Managed agents", "Managing agents", "Tried to manage agents") },
   command_manage: { icon: "compose", ...verbs("Managed commands", "Managing commands", "Tried to manage commands") },
   cloud_agent_manage: { icon: "cloud", ...verbs("Used Pengby Cloud", "Using Pengby Cloud", "Tried to use Pengby Cloud") },
@@ -225,7 +230,43 @@ const kindShape: Record<ToolKind, { icon: IconName } & Verbs> = {
   agent: { icon: "agents", ...verbs("Delegated", "Delegating", "Tried to delegate") },
   other: { icon: "tools", ...verbs("Used", "Using", "Tried to use") },
 };
+/** The tools `pengby_mcp_call` reaches: an MCP server's, an extension's, and
+    the two that read MCP resources. */
+const sharedTool = /^(?:(?:mcp|ext)__(.+?)__(.+)|mcp_resource_(?:list|read))$/;
+/**
+ * The call an external engine makes with one of the tools Pengby gives it,
+ * as Pengby's own agent would have made it: its skill, or the MCP tool with
+ * the arguments that tool gets. Any other call is as it came.
+ */
+export function sharedCall(name: string, args: unknown): { name: string; args: unknown } {
+  const given = toolName(name);
+  if (given === "pengby_skill") return { name: "skill", args };
+  const call = given === "pengby_mcp_call" ? object(args) : undefined;
+  const tool = typeof call?.tool === "string" ? call.tool.trim() : "";
+  if (!sharedTool.test(tool)) return { name, args };
+  let inner = call?.arguments ?? {};
+  // Some models write the arguments as text, which the server reads too.
+  if (typeof inner === "string")
+    try {
+      inner = JSON.parse(inner);
+    } catch {
+      /* Shown as it was written. */
+    }
+  return { name: tool, args: inner };
+}
+/** An MCP tool as its server and its own name: "github · search_issues". */
+const serverTool = (name: string) => {
+  const [, server, tool] = sharedTool.exec(name) ?? [];
+  return server && tool ? spelledOutText(`${server} · ${tool}`) : "";
+};
 export function describeTool(name: string, args: unknown, metadata?: unknown): ToolShape {
+  const shared = sharedCall(name, args);
+  if (shared.name !== name) {
+    const label = serverTool(shared.name);
+    return label
+      ? { icon: "server", verb: label, doing: label, attempt: label, target: toolTarget(shared.args) }
+      : describeTool(shared.name, shared.args, metadata);
+  }
   name = toolName(name);
   if (name.startsWith("browser_")) return describeBrowser(name.slice(8), object(args));
   if (name.startsWith("mac_")) return describeMac(name.slice(4), object(args), object(metadata));
@@ -262,6 +303,15 @@ export function describeTool(name: string, args: unknown, metadata?: unknown): T
     const value = name === "mcp_resource_read" ? record?.uri : record?.server;
     return { ...known, target: typeof value === "string" ? spelledOutText(value.trim()) : "" };
   }
+  // What an engine looked for among the MCP tools, and on which server.
+  if (name === "pengby_mcp_tools") {
+    const said = (value: unknown) => (typeof value === "string" ? spelledOutText(value).replace(/\s+/g, " ").trim() : "");
+    const server = said(record?.server), query = said(record?.query);
+    if (!query) return { ...known, target: server };
+    return { ...known, ...lookVerbs, target: server ? t("{pattern} in {path}", { pattern: query, path: server }) : query };
+  }
+  if (name === "pengby_mcp_call")
+    return { ...known, target: typeof record?.tool === "string" ? spelledOutText(record.tool.trim()) : "" };
   if (name === "bash_output" && typeof record?.wait_seconds === "number" && record.wait_seconds > 0)
     return { ...known, ...waitVerbs, target: "" };
   if (name === "load_tool" && Array.isArray(record?.queries))
@@ -422,6 +472,8 @@ function describeMobile(name: string, record?: Record<string, unknown>): Partial
 const checkVerbs = verbs("Checked", "Checking", "Tried to check");
 /** `bash_output` waiting for its command to end, go quiet or print a line. */
 const waitVerbs = verbs("Waited for a command", "Waiting for a command", "Tried to wait for a command");
+/** `pengby_mcp_tools` given words to look for. */
+const lookVerbs = verbs("Searched MCP tools", "Searching MCP tools", "Tried to search MCP tools");
 const uncheckVerbs = verbs("Unchecked", "Unchecking", "Tried to uncheck");
 /** Catalog keys a tool row can show, for the catalog guard. */
 export const toolVerbKeys = [
@@ -435,6 +487,7 @@ export const toolVerbKeys = [
       checkVerbs,
       uncheckVerbs,
       waitVerbs,
+      lookVerbs,
     ].flatMap(({ verb, doing, attempt }) => [verb, doing, attempt]),
   ),
 ];
@@ -1134,6 +1187,11 @@ function batchTools(name: string, args?: unknown): string[] {
  * batch is described by what its steps do, never by the wrapper's name: three
  * delegations read as agents at work, a sweep of reads as reading. */
 export function toolActivity(name: string, args?: unknown): string {
+  const shared = sharedCall(name, args);
+  if (shared.name !== name) {
+    const label = serverTool(shared.name);
+    return label ? t("Using {tool}", { tool: label }) : toolActivity(shared.name, shared.args);
+  }
   const inner = batchTools(name, args);
   if (inner.length) {
     const phrases = [...new Set(inner.map((tool) => batchDoing[batchGroup(tool)]))];
@@ -1142,6 +1200,7 @@ export function toolActivity(name: string, args?: unknown): string {
   if (toolName(name) === "batch") return t("Working through several steps");
   if (toolName(name).startsWith("mac_")) return t(macActivity);
   const known = namedTools[toolName(name)];
+  if (toolName(name) === "pengby_mcp_tools") return t(describeTool(name, args).doing);
   if (Object.hasOwn(ownActivity, toolName(name))) return t(ownActivity[toolName(name)]);
   if (known && !familyTools.has(toolName(name))) return t(known.doing);
   const kind = toolKind(name);

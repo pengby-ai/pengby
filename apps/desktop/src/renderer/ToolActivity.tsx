@@ -73,6 +73,7 @@ import {
   ranInChrome,
   unfinishedCall,
   reviewBlock,
+  sharedCall,
   routineEditOutput,
   changeRows,
   changeStats,
@@ -112,6 +113,9 @@ export function ToolActivity(props: {
       ? batchSteps(props.args, props.result)
       : [],
   );
+  /** What the row opens to: an engine's call through Pengby's own tools
+   * shows the skill or the MCP tool it was for. */
+  const shared = createMemo(() => sharedCall(props.name, props.args));
   // A grouped row names what happened, not how many calls it took: a count
   // invites the reader to wonder about it, and the disclosure lists them.
   // Its target names what the steps acted on, since rows start collapsed.
@@ -249,15 +253,15 @@ export function ToolActivity(props: {
     return batch().length ? form : toolVerb(form);
   };
   const changes = createMemo(() =>
-    toolChanges(toolName(props.name), props.args, props.result),
+    toolChanges(toolName(shared().name), shared().args, props.result),
   );
   // An edit's size is the first thing a reader wants after its file name.
   const stats = createMemo(() => changeStats(changes()));
-  const input = createMemo(() => toolInput(props.name, props.args));
+  const input = createMemo(() => toolInput(shared().name, shared().args));
   const unfinished = () => unfinishedCall(props.result);
   const output = createMemo(() =>
     props.result && !unfinished()
-      ? blocked() || resultText(props.name, props.result)
+      ? blocked() || resultText(shared().name, props.result)
       : undefined,
   );
   const exit = () =>
@@ -387,7 +391,7 @@ export function ToolActivity(props: {
   // the plain tool, also for a result from before they were turned off.
   const connection = () => store.state.connection?.id ?? "";
   const payload = createMemo<McpAppPayload | undefined>(
-    () => (props.nested || props.result?.is_error ? undefined : mcpAppPayload(props.name, props.result?.metadata)),
+    () => (props.nested || props.result?.is_error ? undefined : mcpAppPayload(shared().name, props.result?.metadata)),
     undefined,
     {
       equals: (a, b) =>
@@ -401,11 +405,11 @@ export function ToolActivity(props: {
     return !mcpServersKnown(connection()) || appsOff(connection(), value.server);
   };
   const app = createMemo(() => (off() ? undefined : payload()));
-  // A read that returned an image shows it once its row is open.
+  // A step that returned an image shows it once its row is open.
   const image = createMemo(
     () =>
       readToolImage(
-        toolName(props.name),
+        toolName(shared().name),
         props.result,
         store.state.connection ? projectRoots(store.state.connection) : [],
       ),
@@ -420,6 +424,10 @@ export function ToolActivity(props: {
             : "path" in b && a.path === b.path && a.size === b.size)),
     },
   );
+  const imageAlt = () => {
+    const name = toolName(shared().name);
+    return name.startsWith("mac_") ? t("Screenshot") : name.startsWith("mcp_") ? t("Image") : imageName(shared().args);
+  };
   /** This row's own menu turned the apps off: it says so where the page was, with Undo. */
   const [turnedOff, setTurnedOff] = createSignal(false);
   const apps = (on: boolean) => {
@@ -490,7 +498,7 @@ export function ToolActivity(props: {
           <Show when={!waiting()}>
             <strong>{verb()}</strong>
           </Show>
-          <span class="tool-target" title={toolTitle(props.args, target())}>
+          <span class="tool-target" title={toolTitle(shared().args, target())}>
             <SpelledText text={target()} />
           </span>
           <Show when={answer()}>
@@ -633,7 +641,7 @@ export function ToolActivity(props: {
                         {(found) => (
                           <ReadImage
                             image={found}
-                            alt={toolName(props.name).startsWith("mac_") ? t("Screenshot") : imageName(props.args)}
+                            alt={imageAlt()}
                           />
                         )}
                       </Show>
@@ -711,7 +719,7 @@ export function ToolActivity(props: {
       {(value) => (
         <McpAppView
           payload={value}
-          arguments={props.args}
+          arguments={shared().args}
           callKey={props.id ?? value.uri}
           turnOff={
             // A remote host's servers are changed on that host, and a
