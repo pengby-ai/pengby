@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { keepsRowsAbove } from "../src/renderer/measure-row";
+import { keepsRowsAbove, rowsAtEnd } from "../src/renderer/measure-row";
 import { lineExtra } from "../src/renderer/picture-lines";
 
 const virtualizer = (scrollOffset: number | null, measured: string[] = []) => ({
@@ -36,4 +36,21 @@ test("pictures side by side count as one line in a message's length", () => {
   // A placeholder no taller than the line adds nothing.
   assert.equal(lineExtra([{ top: 0, bottom: 20 }], 22), 0);
   assert.equal(lineExtra([], 22), 0);
+});
+
+test("a chat just opened draws the rows its end needs, by what is known of them", () => {
+  const rows = (sizes: number[]) => {
+    let at = 0;
+    return sizes.map((size) => ({ start: at, end: (at += size) }));
+  };
+  const range = (count: number, overscan = 2) => ({ count, overscan });
+  // Three rows of 130 fill a view of 300, and two more wait above it.
+  assert.deepEqual(rowsAtEnd(range(10), rows(Array(10).fill(130)), 300), [5, 6, 7, 8, 9]);
+  // A tall last row fills it alone.
+  assert.deepEqual(rowsAtEnd(range(10), rows([...Array(9).fill(130), 900]), 300), [7, 8, 9]);
+  // A chat shorter than the view is drawn whole, and an empty one not at all.
+  assert.deepEqual(rowsAtEnd(range(2), rows([40, 40]), 300), [0, 1]);
+  assert.deepEqual(rowsAtEnd(range(0), [], 300), []);
+  // A view not measured yet still gets the last rows.
+  assert.deepEqual(rowsAtEnd(range(5), rows(Array(5).fill(130)), 0), [2, 3, 4]);
 });

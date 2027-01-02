@@ -61,3 +61,31 @@ export const loopbackMessage: Record<LoopbackProblem, string> = {
   blocked:
     "This computer can't connect to itself. Pengby needs local connections to 127.0.0.1. A VPN, proxy or firewall may be blocking them: turn it off or allow them, then try again.",
 };
+
+/**
+ * Looks at loopback before the first project opens, and again only once
+ * something gave reason to doubt it: a computer that reached itself goes on
+ * doing so, and a project that fails to open asks why it did.
+ */
+export function createLoopbackCheck(probe: () => Promise<LoopbackProblem | undefined> = probeLoopback) {
+  let works = false;
+  const look = async () => {
+    const problem = await probe();
+    works = !problem;
+    if (problem) throw new Error(loopbackMessage[problem]);
+  };
+  return {
+    /** Throws what to do about it when this computer cannot reach itself. */
+    ensure: () => (works ? Promise.resolve() : look()),
+    /** The network may have changed, or a server did not answer. */
+    doubt() {
+      works = false;
+    },
+    /** Why opening a project failed: loopback's problem if it has one, else
+     * the failure itself. */
+    async explain(failure: unknown): Promise<never> {
+      await look();
+      throw failure;
+    },
+  };
+}

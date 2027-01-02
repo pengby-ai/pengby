@@ -20,7 +20,7 @@ import { LanguageMemory } from "./LanguageMemory";
 import { openServerConnection } from "./ServerConnect";
 import { canRest, keepsRunning, noteResting, restingState, setKeepRunning } from "./mcp-rest";
 import { MemoryPanel } from "./MemoryDialog";
-import { sshLabel, sshProblem, sshStatus } from "./ssh-state";
+import { disconnectSsh, sshLabel, sshProblem, sshStatus } from "./ssh-state";
 import { ManagementPanel } from "./ManagementPanel";
 import { ProviderLabel } from "./ProviderIcon";
 import { modelName } from "../model-names";
@@ -997,12 +997,11 @@ function SshServerRow(props: { server: SavedServer }) {
             ? [{
                 label: t("Disconnect"),
                 run: () =>
-                  void app.run(async () => {
-                    // What is on screen goes first: a chat of that computer
-                    // would connect again at once.
-                    if (current() && !(await app.switchServer(localServer.id))) return;
-                    await window.haarness.sshDisconnect(target());
-                  }),
+                  // What is on screen goes first: a chat of that computer
+                  // would connect again at once.
+                  void app.run(() =>
+                    disconnectSsh(target(), async () => !current() || !!(await app.switchServer(localServer.id))),
+                  ),
               }]
             : []),
           { label: t("Rename"), icon: "edit" as const, run: () => void app.run(() => renameServer(app, props.server)) },

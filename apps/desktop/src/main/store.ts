@@ -5,6 +5,7 @@ import { app, safeStorage } from "electron";
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { createSaves } from "./saves";
 import {
   defaults,
   defaultShortcuts,
@@ -40,7 +41,6 @@ let state: Data = {
   values: {},
   credentials: {},
 };
-let chain = Promise.resolve();
 const path = () => join(app.getPath("userData"), "desktop.json");
 export async function load() {
   let saved: Record<string, string> | undefined;
@@ -88,20 +88,20 @@ export async function load() {
 export function data() {
   return state;
 }
+const saves = createSaves(async () => {
+  // Taken before anything is waited for: what changes later is the next save's.
+  const text = JSON.stringify(state);
+  await mkdir(app.getPath("userData"), { recursive: true });
+  const temporary = path() + "." + randomUUID();
+  await writeFile(temporary, text, { mode: 0o600 });
+  await rename(temporary, path());
+});
 /** Settles once every write asked for so far has finished. */
 export function written() {
-  return chain.catch(() => {});
+  return saves.settled();
 }
 export function persist() {
-  chain = chain
-    .catch(() => {})
-    .then(async () => {
-      await mkdir(app.getPath("userData"), { recursive: true });
-      const temporary = path() + "." + randomUUID();
-      await writeFile(temporary, JSON.stringify(state), { mode: 0o600 });
-      await rename(temporary, path());
-    });
-  return chain;
+  return saves.save();
 }
 function credential(id: string) {
   const encoded = state.credentials[id];

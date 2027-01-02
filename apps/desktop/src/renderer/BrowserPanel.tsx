@@ -228,7 +228,8 @@ export function BrowserPanel(props: {
   function updateLayout() {
     if (!viewport) return;
     const { connection, thread } = owner();
-    const bounds = viewport.getBoundingClientRect();
+    // Out of sight the panel is not laid out, and has no place to read.
+    const bounds = props.visible ? viewport.getBoundingClientRect() : new DOMRect();
     const live =
       props.visible && connected() && bounds.width > 0 && bounds.height > 0;
     setNativeArea(live && tab() ? bounds : undefined);

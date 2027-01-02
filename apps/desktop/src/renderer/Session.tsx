@@ -1,4 +1,4 @@
-import { keepsRowsAbove, measureRow } from "./measure-row";
+import { keepsRowsAbove, measureRow, rowsAtEnd } from "./measure-row";
 import { t, splitAround, parseLanguage, formatNumber, language } from "./i18n";
 import { isOpen, setOpen } from "./disclosure";
 import { InputQueue, SteeringTray, createInputQueue } from "./InputQueue";
@@ -140,7 +140,7 @@ import {
   onMount,
   untrack,
 } from "solid-js";
-import { createVirtualizer } from "@tanstack/solid-virtual";
+import { createVirtualizer, defaultRangeExtractor } from "@tanstack/solid-virtual";
 import type * as T from "@haarness/sdk";
 import { asksGoalCriteria, questionAnswer } from "./question-answer";
 import { useApp } from "./state";
@@ -1129,6 +1129,7 @@ export function Session() {
     lastTop = scrolling.scrollTop;
   }
   function onScroll() {
+    landed = state.selected;
     trackOutline();
     const top = scrolling.scrollTop;
     const remaining = scrolling.scrollHeight - top - scrolling.clientHeight;
@@ -1823,6 +1824,9 @@ export function Session() {
       : lastSentMessage(state.items, thread()?.revert?.sequence)?.id,
   );
   let listSize = 0;
+  /** The chat whose transcript the view has scrolled in. */
+  let landed: string | undefined;
+  let keeping = false;
   const virtual = createVirtualizer({
     get count() {
       return rows().length;
@@ -1831,6 +1835,13 @@ export function Session() {
     estimateSize: () => 130,
     overscan: 8,
     getItemKey: (index) => rows()[index]?.id ?? index,
+    // A chat opens at its end, where the view goes once its rows are in the
+    // page: until then they are the last ones, and not those of wherever the
+    // view was in the chat before, drawn only to be replaced a frame later.
+    rangeExtractor: (range): number[] =>
+      follow() && landed !== state.selected
+        ? rowsAtEnd(range, virtual.measurementsCache, virtual.scrollRect?.height ?? 0)
+        : defaultRangeExtractor(range),
     // A row measured anew (its Markdown drawn, an image in) changes the
     // list's height inside the virtualizer's own observer, after the
     // transcript's has run for this frame: following keeps the end there.
@@ -1838,7 +1849,13 @@ export function Session() {
       const size = instance.getTotalSize();
       if (size === listSize) return;
       listSize = size;
-      keepLatest();
+      // Once for all the rows measured together, still before they are painted.
+      if (keeping) return;
+      keeping = true;
+      queueMicrotask(() => {
+        keeping = false;
+        keepLatest();
+      });
     },
   });
   // A row wholly above the view that grows keeps what is read in place, also

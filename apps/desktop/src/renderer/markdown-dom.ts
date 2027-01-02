@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import { cssReferencesOutside, loadsNetworkPath, parsedAddress, sanitizedLink } from "./link-target";
 import type { MarkdownPatch } from "./markdown-project";
+import { createCleanedBlocks } from "./cleaned-blocks";
 import { holdRemoteImages, madeHere, markMade, replyAttribute, replyIds, type RemoteImageLabels } from "./remote-images";
 import { holdProjectImages, type ProjectImageLabels, type ShownImage } from "./project-images";
 import { openMark } from "./ImageViewer";
@@ -262,6 +263,29 @@ export function shownCode(code: Element) {
   return text.replace(/\n$/, "");
 }
 
+const cleaned = createCleanedBlocks<DocumentFragment>();
+/** A block's HTML as it may go in the page. `keep` it for the next drawing
+ * unless it is still being written. */
+function clean(html: string, keep: boolean) {
+  const known = cleaned.copy(html);
+  if (known) return known;
+  // The app finds its own parts by tag, attribute and role (an open
+  // dialog, its message box, a data attribute, a tab stop), so a reply
+  // writes none of them: such an element gives way to its text, and
+  // such an attribute goes. The app writes its own data attributes after
+  // this, and task boxes replace every input (`taskBoxes`).
+  const fragment = purifier.sanitize(html, {
+    RETURN_DOM_FRAGMENT: true,
+    FORBID_TAGS: ["style", "form", "button", "iframe", "dialog", "textarea", "select"],
+    FORBID_ATTR: [
+      "style", "role", "aria-modal", "popover", "popovertarget", "popovertargetaction", "inert", "autofocus", "tabindex",
+    ],
+    ALLOW_DATA_ATTR: false,
+  });
+  if (keep) cleaned.keep(html, fragment);
+  return fragment;
+}
+
 export function createMarkdownDOM(
   host: HTMLElement,
   images?: {
@@ -283,7 +307,8 @@ export function createMarkdownDOM(
     for (let node = block.start.nextSibling; node && node !== block.end; node = node.nextSibling) result.push(node);
     return result;
   };
-  return (patch: MarkdownPatch) => {
+  /** `live`: the reply is still being written, and so is its last block. */
+  return (patch: MarkdownPatch, live = false) => {
     patch.html.forEach((html, offset) => {
       const index = patch.start + offset;
       let block = blocks[index];
@@ -293,19 +318,7 @@ export function createMarkdownDOM(
         host.append(block.start, block.end);
       }
       if (block.html === html) return;
-      // The app finds its own parts by tag, attribute and role (an open
-      // dialog, its message box, a data attribute, a tab stop), so a reply
-      // writes none of them: such an element gives way to its text, and
-      // such an attribute goes. The app writes its own data attributes after
-      // this, and task boxes replace every input (`taskBoxes`).
-      const fragment = purifier.sanitize(html, {
-        RETURN_DOM_FRAGMENT: true,
-        FORBID_TAGS: ["style", "form", "button", "iframe", "dialog", "textarea", "select"],
-        FORBID_ATTR: [
-          "style", "role", "aria-modal", "popover", "popovertarget", "popovertargetaction", "inert", "autofocus", "tabindex",
-        ],
-        ALLOW_DATA_ATTR: false,
-      });
+      const fragment = clean(html, !live);
       taskBoxes(fragment);
       plainBlocks(fragment);
       spellCode(fragment);

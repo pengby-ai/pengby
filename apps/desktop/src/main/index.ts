@@ -97,6 +97,7 @@ import {
   waitBriefly,
 } from "../projects";
 import {
+  confirmLocal,
   connectLocal,
   establish,
   connection,
@@ -104,6 +105,7 @@ import {
   connectionClient,
   connections,
   invoke,
+  loopback,
   command,
   commands,
   environment,
@@ -145,6 +147,7 @@ import { contextMenuItems, systemSpellings, terminalMenuItems } from "./context-
 import { chatHomeFolder, chatHomePath, isChatHome } from "./chat-home";
 import { quietClosedSocketReads } from "./closed-socket-read";
 import { removalSurvivesFailedStart } from "./unlinked-worktree";
+import { createFollowUps } from "./live-connection";
 import { settleAppData } from "./app-data";
 import { cliCacheFolder, daemonRunning } from "./daemon-record";
 
@@ -262,6 +265,7 @@ function checkTerminals() {
 /** The machine woke or its network came back: what waits to reconnect tries
  * now, and terminals say whether they still reach their server. */
 function wakeConnections() {
+  loopback.doubt();
   retries.wake();
   checkTerminals();
 }
@@ -718,6 +722,25 @@ const serverUpgrades = upgradeWatcher({
   log: (message) => console.info(message),
 });
 onUpgradePending((id) => serverUpgrades.watch(id));
+/** What opening a project also does, for one whose connection was still good
+ * and was used as it was. In the project's queue, so it never starts the server
+ * of a checkout being reset or removed, nor with a setting since changed. */
+const confirmations = createFollowUps({
+  after: 1_500,
+  every: 60_000,
+  run: (id) =>
+    projectTransaction(id, async () => {
+      if (!quitting && data().recent.some((item) => item.id === id)) await confirmLocal(id);
+    }),
+});
+/** Worktrees and projects made elsewhere show after every opening. */
+const catalogReads = createFollowUps({
+  after: 1_500,
+  every: 0,
+  run: async () => {
+    if (!quitting) await refreshProjects();
+  },
+});
 /** Ends the event streams windows hold for a connection that closed. */
 function closeSubscriptions(connection: string) {
   for (const [key, item] of subscriptions)
@@ -1664,6 +1687,7 @@ function installHandlers() {
       // refresh must not undo an explicit setting while a daemon is restarting.
       const current = data().recent.find((item) => item.id === id);
       const server = data().servers.find((item) => item.id === serverId);
+      const before = connections.get(id);
       const view = url
         ? await establish(
             workspace ?? "",
@@ -1682,7 +1706,9 @@ function installHandlers() {
                 input.trust ??
                 (input.recent ? current?.trust : undefined) ??
                 true),
+            !!input.recent,
           );
+      const reused = !!before && connections.get(id) === before;
       if (home) view.chatHome = true;
       if (askedFolder) view.askedFolder = askedFolder;
       const saved: Recent = {
@@ -1720,12 +1746,25 @@ function installHandlers() {
             if (serverIndex >= 0) data().servers[serverIndex] = savedServer;
             else data().servers.push(savedServer);
           }
+          // Going back to a project changes nothing about it.
+          const changed = !!url || JSON.stringify(next) !== JSON.stringify(data().recent);
           data().recent = next;
-          await persist();
+          if (changed) await persist();
         },
         after: view.remote || home
           ? undefined
           : async () => {
+              // What the folder belongs to is known from before: it is looked
+              // up again behind the opening, and a change reaches the windows
+              // as a "projects" event.
+              if (saved.project) {
+                Object.assign(view, { project: saved.project, checkout: saved.checkout });
+                if (reused) {
+                  confirmations.later(view.id);
+                  catalogReads.later("");
+                } else void refreshProjects().catch(() => {});
+                return;
+              }
               // The catalog only names the folder's project and checkout for
               // the sidebar. The opening waits a moment for it, then goes on
               // without it rather than failing: a late catalog still reaches

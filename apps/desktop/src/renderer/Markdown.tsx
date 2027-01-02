@@ -443,7 +443,7 @@ export function Markdown(props: {
             labels: projectLabels,
           }
         : undefined,
-    }))(update);
+    }))(update, live);
     if (conversation) readProjectImages(host, imageProject(app.state), reading.signal, asked, projectLabels());
     written = !live;
     linkCode();

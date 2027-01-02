@@ -230,6 +230,15 @@ async function close(app: ElectronApplication) {
   await app.close().catch(() => {});
 }
 const listed = (seen: { path: string }[]) => seen.filter((item) => item.path === "/api/v1/remote-hosts").length;
+/** Waits for the lists the switcher asked for: each is read by a program of its
+ * own, which goes on after the window that asked has closed. */
+async function listsRead(seen: { path: string }[]) {
+  let before: number;
+  do {
+    before = listed(seen);
+    await new Promise((done) => setTimeout(done, 3_000));
+  } while (listed(seen) !== before);
+}
 
 test("your other computers open from the server switcher through Pengby Cloud, never at launch", async () => {
   test.setTimeout(300000);
@@ -355,6 +364,7 @@ test("your other computers open from the server switcher through Pengby Cloud, n
     await expect(page.locator(".titlebar .host-badge")).toHaveText("on Studio");
 
     // Relaunched, Desktop comes back to that computer without listing them.
+    await listsRead(cloud.seen);
     const before = listed(cloud.seen);
     await close(app);
     ({ app, page } = await launch(env, folders.local));
@@ -394,6 +404,7 @@ test("your other computers open from the server switcher through Pengby Cloud, n
     await page.getByRole("button", { name: "Switch server", exact: true }).click();
     await menu.getByRole("menuitem", { name: "This computer", exact: true }).click();
     await expect(page.locator(".application")).toHaveAttribute("data-project-ready", "true");
+    await listsRead(cloud.seen);
     await close(app);
     const quiet = cloud.seen.length;
     ({ app, page } = await launch(env, folders.local));

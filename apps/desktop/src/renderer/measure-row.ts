@@ -1,15 +1,45 @@
-import { onCleanup } from "solid-js";
+import { batch, onCleanup } from "solid-js";
 
-/** Solid disposes owners before detaching their DOM. Sweep measurements after
- * removal so virtualizers release both observers and cached row elements. */
-export function measureRow(
-  element: HTMLElement,
-  measure: (element: HTMLElement | null) => void,
-) {
-  queueMicrotask(() => {
-    if (element.isConnected) measure(element);
-  });
+type Measure = (element: HTMLElement | null) => void;
+/** Rows drawn but not measured yet, by the virtualizer that will. */
+const drawn = new WeakMap<Measure, Set<HTMLElement>>();
+
+/** Measures `element` once everything being drawn now is in the page. The rows
+ * of one drawing are measured together and placed in one go: measured one by
+ * one, each moved the others and had the whole list laid out again. */
+export function measureRow(element: HTMLElement, measure: Measure) {
+  let rows = drawn.get(measure);
+  if (!rows) {
+    drawn.set(measure, (rows = new Set()));
+    queueMicrotask(() => {
+      const rows = drawn.get(measure)!;
+      drawn.delete(measure);
+      batch(() => {
+        for (const row of rows) if (row.isConnected) measure(row);
+      });
+    });
+  }
+  rows.add(element);
+  // Solid disposes owners before detaching their DOM. Sweep measurements after
+  // removal so virtualizers release both observers and cached row elements.
   onCleanup(() => queueMicrotask(() => measure(null)));
+}
+
+/**
+ * The rows to draw for a view at the end of a list, before the view is there:
+ * those that fill `view` from the last one up, by what is known of their sizes,
+ * and `overscan` more.
+ */
+export function rowsAtEnd(
+  { count, overscan }: { count: number; overscan: number },
+  rows: ArrayLike<{ start: number; end: number }>,
+  view: number,
+) {
+  let first = Math.max(0, count - 1);
+  const top = (rows[first]?.end ?? 0) - view;
+  while (first > 0 && rows[first].start > top) first--;
+  first = Math.max(0, first - overscan);
+  return Array.from({ length: count - first }, (_, index) => first + index);
 }
 
 /**

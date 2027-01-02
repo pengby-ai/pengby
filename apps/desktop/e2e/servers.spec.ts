@@ -1191,7 +1191,13 @@ test("opening a chat shows the centered loading mark without home flashes and ig
     provider: "echo",
     model: "echo-1",
   });
-  for (const thread of [first, second]) {
+  // Not looked at before, so it has nothing to show until it is read.
+  const third = await client.createThread({
+    title: "Unread conversation",
+    provider: "echo",
+    model: "echo-1",
+  });
+  for (const thread of [first, second, third]) {
     const turn = await client.startTurn(thread.id, {
       requestId: crypto.randomUUID(),
       text: thread.id,
@@ -1204,7 +1210,7 @@ test("opening a chat shows the centered loading mark without home flashes and ig
   let arrived = 0;
   // Delay the actual history response; all data and mutations still use the real server.
   const proxy = createServer(async (req, res) => {
-    if (req.url?.split("?")[0] === `/v1/threads/${first.id}/items` && gate) {
+    if ([first, third].some(({ id }) => req.url?.split("?")[0] === `/v1/threads/${id}/items`) && gate) {
       arrived++;
       await gate;
     }
@@ -1241,6 +1247,9 @@ test("opening a chat shows the centered loading mark without home flashes and ig
     const secondRow = page
       .locator(".project-list")
       .getByRole("button", { name: second.title!, exact: true });
+    const thirdRow = page
+      .locator(".project-list")
+      .getByRole("button", { name: third.title!, exact: true });
     await expect(firstRow).toBeVisible();
     await expect(secondRow).toBeVisible();
     await page.evaluate(() => {
@@ -1302,7 +1311,7 @@ test("opening a chat shows the centered loading mark without home flashes and ig
     gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await firstRow.click();
+    await thirdRow.click();
     await expect.poll(() => arrived).toBe(2);
     await expect(loading).toBeVisible();
     // Another chat of the open project: the message box stays below the mark.
@@ -1329,13 +1338,13 @@ test("opening a chat shows the centered loading mark without home flashes and ig
         "listItems",
         [id],
       );
-    }, first.id);
+    }, third.id);
     await expect(secondRow).toHaveAttribute("aria-current", "true");
     await expect(page.locator(".transcript")).toContainText(
       "Echo: " + second.id,
     );
     await expect(page.locator(".transcript")).not.toContainText(
-      "Echo: " + first.id,
+      "Echo: " + third.id,
     );
     expect(await page.evaluate(() => (window as any).homeFlashes)).toBe(0);
   } finally {

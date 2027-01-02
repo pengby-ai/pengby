@@ -56,6 +56,7 @@ import {
   type ParentProps,
 } from "solid-js";
 import { computers } from "./computers";
+import { sshLeft } from "./ssh-state";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import type * as T from "@haarness/sdk";
 import {
@@ -75,7 +76,8 @@ import {
   serverKey,
   serverProjects,
 } from "../servers";
-import { createDeltaBatch, freshChat, landItems, reduceEvent, replacedUndo, withoutUndone, type Live } from "./sync";
+import { createDeltaBatch, freshChat, reduceEvent, replacedUndo, withoutUndone, type Live } from "./sync";
+import { createThreadItems, sameItems } from "./thread-items";
 import {
   archivedByReader,
   keptTabs,
@@ -103,6 +105,7 @@ import {
   projectLocations,
   readProjectMeta,
   sessionKey,
+  waitBriefly,
   type ProjectMeta,
   type ProjectMetaMap,
 } from "../projects";
@@ -395,9 +398,22 @@ function createApp(saved?: Preferences) {
   onCleanup(() => deltas.drop());
   /** Previews that came up by themselves, or were in the chat before: none does twice. */
   const openedPreviews = new Set<string>();
-  // The latest history read of the open chat after a revert or compaction;
-  // an older one landing later is dropped.
-  let historyReads = 0;
+  /** The chats looked at last, which show at once when they are opened again. */
+  const history = createThreadItems({
+    read: (connection, thread) => window.haarness.api<T.Item[]>(connection, "listItems", [thread]),
+  });
+  /** Shows what a read of the open chat brought. What did not change stays
+   * the same object, so a chat already on screen is not drawn again. */
+  function showItems(items: T.Item[]) {
+    const shown = unwrap(state.items);
+    const next = sameItems(shown, items);
+    if (next !== shown) set("items", next);
+  }
+  /** What the projects left last offered, for the way back to them. */
+  const offers = new Map<string, Pick<State, "providers" | "agents" | "commands">>();
+  /** Whose models, agents and commands the lists are: a project being opened
+   * has those of the one before until its own are in. */
+  let offersOf = "";
   let tabHistory: string[] = [];
   let lastCursor = 0,
     lastInstance = "",
@@ -771,6 +787,7 @@ function createApp(saved?: Preferences) {
     if (current !== generation || request !== catalogRequest) return;
     // One change: nothing sees new models with the old configured level.
     batch(() => {
+      offersOf = state.connection?.id ?? "";
       set("providers", values[0]);
       set("agents", values[1]);
       set("commands", values[2]);
@@ -948,6 +965,7 @@ function createApp(saved?: Preferences) {
         readPlanReviews(),
       ]);
       if (current !== generation) return;
+      history.retain(values[0]);
       batch(() => {
         set("threads", reconcile(values[0], { key: "id" }));
         set("turns", reconcile(values[1], { key: "id" }));
@@ -1008,6 +1026,7 @@ function createApp(saved?: Preferences) {
       : undefined;
     const kept = keptTabs(state.tabs, state.preview);
     tabHistory = [...tabHistory.filter((tab) => tab !== id && tab !== replaced), id];
+    const known = options.fresh ? undefined : history.peek(id);
     batch(() => {
       // A chat created just now (see `freshChat`) has no history to load, so
       // its composer stays in view while the first message goes out.
@@ -1019,6 +1038,14 @@ function createApp(saved?: Preferences) {
       set("preview", next.preview);
       if (slot) set("ordering", tabOrderScope(connection), slot);
     });
+    // A chat looked at before shows at once, in the same frame, and is read
+    // again behind it. Its rows follow an empty list: none is the other chat's
+    // row with new words in it, which would keep what was open or measured there.
+    if (known)
+      batch(() => {
+        set("loadingChat", 0);
+        set("items", known);
+      });
     if (!sameTabs(kept, keptTabs(state.tabs, state.preview))) rememberTabs(connection);
     if (slot) void saveOrdering();
     // Remembered as soon as it is chosen, not once its history has loaded: a
@@ -1039,21 +1066,32 @@ function createApp(saved?: Preferences) {
           });
         })
         .catch(() => {});
-    // What arrives while the history is read: all the chat holds until then.
-    const journal: T.EventEnvelope[] = [];
+    if (options.fresh) return;
+    const read = history.load(id).then((items) => {
+      if (items && current === selection) showItems(items);
+    });
+    // On screen already, it is there for whoever waits for it.
+    if (known) {
+      void read.catch((error) => {
+        if (current === selection) showError(error);
+      });
+      return;
+    }
     try {
-      if (!options.fresh) {
-        journals.add(journal);
-        const items = await api<T.Item[]>("listItems", id);
-        if (current !== selection) return;
-        set("items", landItems(items, journal, id));
-      }
+      await read;
     } finally {
-      journals.delete(journal);
       if (state.loadingChat === current) set("loadingChat", 0);
     }
   }
 
+  /** A chat of the open project is being pressed: its history is read while
+   * the button is still down, and the click that opens it finds it there. */
+  function prepareChat(connection: string, id: string) {
+    if (id === state.selected || !projectOpen(connection)) return;
+    void history.load(id).catch(() => {
+      /* Opening it asks again, and says what is wrong. */
+    });
+  }
   /** Open chat tabs outlast a reload or relaunch, as the selected chat does.
    * The preview is not among them: it comes back only as the selected chat. */
   function rememberTabs(connection: string) {
@@ -1282,16 +1320,19 @@ function createApp(saved?: Preferences) {
       });
     // Engines can change while no event could say so.
     void readEngines({ info });
-    await refresh();
-    if (!valid()) return;
+    const resumes = () => !forceSnapshot && lastInstance === info.serverInstanceId;
+    // Every read below is of a time after the event the stream goes on from.
+    // What was read before is too while the same run goes on from the last
+    // event seen here; a project being opened was judged by `enter`.
+    const followed = !!knownInfo || resumes();
+    if (!followed) history.clear();
     const selected = state.selected;
-    if (selected) {
-      const items = await api<T.Item[]>("listItems", selected);
-      if (!valid()) return;
-      if (selected === state.selected) set("items", items);
-    }
-    const resume = !forceSnapshot && lastInstance === info.serverInstanceId;
+    const [items] = await Promise.all([selected ? history.load(selected, true) : undefined, refresh()]);
+    if (!valid()) return;
+    if (items && selected === state.selected) showItems(items);
+    const resume = resumes();
     if (!resume) {
+      if (followed && !knownInfo) history.clear();
       deltas.drop();
       set("streams", {});
       set("tasks", {});
@@ -1660,6 +1701,22 @@ function createApp(saved?: Preferences) {
     return path.startsWith(folder + "/") ? path.slice(folder.length + 1) : undefined;
   };
 
+  /** The open project is left: what this window knows of it is kept for the
+   * way back, as of the last event followed. */
+  function leaveHistory() {
+    const connection = state.connection?.id;
+    if (connection) {
+      offers.delete(connection);
+      if (offersOf === connection)
+        offers.set(connection, {
+          providers: unwrap(state.providers),
+          agents: unwrap(state.agents),
+          commands: unwrap(state.commands),
+        });
+      if (offers.size > 8) offers.delete(offers.keys().next().value!);
+    }
+    history.leave(lastInstance, lastCursor);
+  }
   async function clearWorkspace(server: string) {
     ++connectAttempt;
     ++generation;
@@ -1669,6 +1726,7 @@ function createApp(saved?: Preferences) {
     clearTimeout(reconnectTimer);
     retryPending = false;
     recovering = false;
+    leaveHistory();
     const previous = subscription;
     subscription = "";
     tabHistory = [];
@@ -1698,6 +1756,7 @@ function createApp(saved?: Preferences) {
       set("commandOutput", {});
       set("commandsListed", {});
       set("commandsGone", {});
+      offersOf = "";
       set("providers", []);
       set("agents", []);
       set("commands", []);
@@ -1774,9 +1833,15 @@ function createApp(saved?: Preferences) {
     const active = currentProject()?.id === id;
     if (active && (!(await leaveSettings()) || !(await leaveWorkspace())))
       return false;
+    const attempt = connectAttempt;
+    const shown = state.connection?.id;
     await window.haarness.forget(id);
     applyRecent((await window.haarness.boot()).recent);
-    if (active) await switchServer(state.activeServer);
+    if (!active) return true;
+    // Forgetting takes a while, and what was opened meanwhile stays. A folder
+    // picker closed again opened nothing: the project is still the removed one.
+    while (activation) await activation.promise.catch(() => false);
+    if (attempt === connectAttempt || (shown && state.connection?.id === shown)) await switchServer(state.activeServer);
     return true;
   }
   /** Switches to another of your computers, as to any server: its last
@@ -1988,6 +2053,8 @@ function createApp(saved?: Preferences) {
               // Another computer is reached through Pengby Cloud: only
               // while it is the server shown, never in the background.
               (!current.remoteHost || serverKey(current) === state.activeServer) &&
+              // One the person disconnected stays so.
+              !(current.ssh && sshLeft(current.ssh)) &&
               // This computer's chats show from its cache until it is used:
               // its daemon starts only for people who chat there.
               (current.chatHome
@@ -2014,6 +2081,12 @@ function createApp(saved?: Preferences) {
                 }
               : undefined,
           bridge: window.haarness,
+          // Behind the project being opened, which is waited for: reading the
+          // one just left again took its turn from it. Not for long, should
+          // that project's server be slow to start.
+          async turn() {
+            if (activation && activation.id !== location.id) await waitBriefly(activation.promise, 1_000);
+          },
           connect: projectConnection,
         });
       });
@@ -2407,6 +2480,11 @@ function createApp(saved?: Preferences) {
       set("projectFailure", null);
       const current = ++generation;
       const valid = () => current === generation && attempt === connectAttempt;
+      leaveHistory();
+      // Nothing happened there since this window left it: its models, agents
+      // and commands are what they were, as its chats are.
+      const unchanged = history.enter(view.id, view.info.serverInstanceId, view.info.eventCursor);
+      const offered = unchanged ? offers.get(view.id) : undefined;
       forceSnapshot = true;
       lastCursor = 0;
       lastInstance = "";
@@ -2445,6 +2523,10 @@ function createApp(saved?: Preferences) {
         set("commandsGone", {});
         set("connection", reconcile(view));
         set("activeServer", serverKey(view));
+        if (offered) {
+          offersOf = view.id;
+          set(offered);
+        }
         set("permissions", []);
         set("questions", []);
         set("elicitations", []);
@@ -2455,29 +2537,37 @@ function createApp(saved?: Preferences) {
       const rememberedTabs = window.haarness
         .storage(tabsKey(view.id))
         .catch(() => null);
+      // The chat it will most likely show is read along with everything else.
+      if (!newChat && newChatAttempt !== attempt && !view.askedFolder)
+        void window.haarness
+          .storage("session:" + view.id)
+          .then((saved) => {
+            const thread = chatAsked(view.id)?.thread ?? saved;
+            if (valid() && !state.selected && typeof thread === "string" && thread) return history.load(thread);
+          })
+          .catch(() => {
+            /* Choosing the chat reads it again, if it is still there. */
+          });
+      const noted = Promise.all([
+        window.haarness.storage("active-project", view.id),
+        window.haarness.storage("active-server", serverKey(view)),
+        window.haarness.storage("server-project:" + serverKey(view), view.id),
+        window.haarness.storage("project-location:" + projectKey(view), view.id),
+      ]);
+      // Waited for below: until then a failed one is no one's yet.
+      noted.catch(() => {});
       const boot = await window.haarness.boot();
       if (!valid()) return false;
       set("servers", boot.servers);
       applyRecent(boot.recent);
-      await window.haarness.storage("active-project", view.id);
-      if (!valid()) return false;
-      await window.haarness.storage("active-server", serverKey(view));
-      if (!valid()) return false;
-      await window.haarness.storage(
-        "server-project:" + serverKey(view),
-        view.id,
-      );
-      await window.haarness.storage(
-        "project-location:" + projectKey(view),
-        view.id,
-      );
       if (!view.chatHome && state.expandedProjects[projectKey(view)] === undefined)
         await expandProject(projectKey(view), true);
       if (!valid()) return false;
       // establish() has just verified this connection. Reuse that snapshot.
       // The model choices come when they come: the project opens without
-      // them, and the composer says it is loading models meanwhile.
-      set("catalogLoading", true);
+      // them, and the composer says it is loading models meanwhile. Choices
+      // known from before are read again all the same, but not waited for.
+      set("catalogLoading", !offered);
       const loading: Promise<void> = (catalogLoad = catalogs(false, view.info)
         .then(catalogsIn)
         .catch((error) => {
@@ -2486,13 +2576,13 @@ function createApp(saved?: Preferences) {
         .finally(() => {
           if (catalogLoad === loading) set("catalogLoading", false);
         }));
-      await hydrate(view.info);
       // On a quick network the choices are in by now: the composer shows the
       // model at once, as before, instead of a "Loading models…" flash.
-      await Promise.race([
-        loading,
-        new Promise((resolve) => setTimeout(resolve, 300)),
-      ]);
+      const choices =
+        offered ?? Promise.race([loading, new Promise((resolve) => setTimeout(resolve, 300))]);
+      await hydrate(view.info);
+      await choices;
+      await noted;
       if (!valid()) return false;
       const remembered = await rememberedTabs;
       if (!valid()) return false;
@@ -2532,10 +2622,20 @@ function createApp(saved?: Preferences) {
         state.threads.some(
           (item) => item.id === saved && !archivedByReader(item),
         )
-      )
+      ) {
         // A chat the project does not keep a tab for was its preview.
-        await choose(saved, "chat", { tab: "preview" });
-      else if (!newChat && newChatAttempt !== attempt && saved == null) {
+        const asked = chatAsked(view.id);
+        if (asked && asked.thread !== saved && state.threads.some((item) => item.id === asked.thread)) {
+          // It gets its tab, and the chat the project was opened for shows.
+          const next = openTab(state.tabs, state.preview, saved, "preview");
+          batch(() => {
+            set("tabs", next.tabs);
+            set("preview", next.preview);
+          });
+          tabHistory = [...tabHistory.filter((tab) => tab !== saved), saved];
+          await choose(asked.thread, "chat", { tab: asked.tab });
+        } else await choose(saved, "chat", { tab: "preview" });
+      } else if (!newChat && newChatAttempt !== attempt && saved == null) {
         const waiting =
           state.permissions[0]?.rootThreadId ??
           state.permissions[0]?.threadId ??
@@ -2589,6 +2689,11 @@ function createApp(saved?: Preferences) {
     if (projectOpen(id)) return true;
     return connect({ recent: id });
   }
+  /** The chat another project is being opened for. */
+  let openedFor: { request: number; project: string; thread: string; tab?: TabOpen } | undefined;
+  /** The chat `project` is being opened for, unless another was chosen since. */
+  const chatAsked = (project: string) =>
+    openedFor?.project === project && openedFor.request === navigation ? openedFor : undefined;
   async function chooseProjectSession(project: string, thread: string, tab?: TabOpen) {
     const request = ++navigation;
     if (keepNext !== thread) keepNext = "";
@@ -2600,10 +2705,10 @@ function createApp(saved?: Preferences) {
       return;
     }
     set("openingChat", request);
+    openedFor = { request, project, thread, tab };
     try {
       if (!(await activateProject(project)) || navigation !== request) return;
-      await expandLocation(project, true);
-      if (navigation === request) await choose(thread, "chat", { tab });
+      await Promise.all([expandLocation(project, true), choose(thread, "chat", { tab })]);
     } finally {
       if (state.openingChat === request) set("openingChat", 0);
     }
@@ -3190,6 +3295,7 @@ function createApp(saved?: Preferences) {
     for (const journal of journals) journal.push(item as T.EventEnvelope);
     if (deltas.add(envelope)) return;
     deltas.flush();
+    history.event(envelope, state.threads);
     // Read before the event adds its item to the chat.
     const preview =
       envelope.threadId === state.selected && !state.loadingChat
@@ -3257,29 +3363,18 @@ function createApp(saved?: Preferences) {
       "threadId" in item &&
       item.threadId === state.selected
     ) {
-      const selected = state.selected;
-      const read = ++historyReads;
       // A compaction happens mid-turn, and the turn goes on: what it writes
-      // while this read is in flight arrives as events, not in the read.
-      const journal: T.EventEnvelope[] = [];
-      journals.add(journal);
-      void api<T.Item[]>("listItems", selected)
+      // while this read is in flight arrives as events, which the read takes.
+      const selected = state.selected;
+      const here = () => state.connection?.id === connection && state.selected === selected;
+      void history
+        .load(selected, true)
         .then((items) => {
-          if (
-            state.connection?.id === connection &&
-            state.selected === selected &&
-            read === historyReads
-          )
-            set("items", landItems(items, journal, selected));
+          if (items && here()) showItems(items);
         })
         .catch((error) => {
-          if (
-            state.connection?.id === connection &&
-            state.selected === selected
-          )
-            showError(error);
-        })
-        .finally(() => journals.delete(journal));
+          if (here()) showError(error);
+        });
     }
   });
   const systemTheme = matchMedia("(prefers-color-scheme: dark)");
@@ -3379,6 +3474,7 @@ function createApp(saved?: Preferences) {
     markUnread,
     markRead,
     choose,
+    prepareChat,
     keepTab,
     closeTab,
     create,

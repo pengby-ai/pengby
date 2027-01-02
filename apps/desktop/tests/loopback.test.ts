@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import { loopbackMessage, probeLoopback, type LoopbackNet } from "../src/main/loopback";
+import { createLoopbackCheck, loopbackMessage, probeLoopback, type LoopbackNet, type LoopbackProblem } from "../src/main/loopback";
 import { errorText } from "../src/renderer/error-text";
 
 /** The real thing with its connection replaced by one that ends as told. */
@@ -58,4 +58,27 @@ test("each problem reads as a title and what to do", () => {
     assert.ok(read.known && read.title, message);
     assert.equal(`${read.title}. ${read.message}`, message);
   }
+});
+
+test("a computer that reached itself is looked at again only when in doubt", async () => {
+  let looks = 0;
+  let problem: LoopbackProblem | undefined;
+  const check = createLoopbackCheck(async () => (looks++, problem));
+  await check.ensure();
+  await check.ensure();
+  assert.equal(looks, 1);
+  // A failure is looked into at once, and named after its cause if it has one.
+  const failure = new Error("no server");
+  await assert.rejects(check.explain(failure), failure);
+  assert.equal(looks, 2);
+  problem = "blocked";
+  await assert.rejects(check.explain(failure), { message: loopbackMessage.blocked });
+  // A problem is never remembered: turning the VPN off is enough.
+  await assert.rejects(check.ensure(), { message: loopbackMessage.blocked });
+  problem = undefined;
+  await check.ensure();
+  assert.equal(looks, 5);
+  check.doubt();
+  await check.ensure();
+  assert.equal(looks, 6);
 });

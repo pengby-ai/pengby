@@ -27,6 +27,9 @@ import {
 export function createOverviewLink(input: {
   id: string;
   bridge: Pick<Bridge, "api" | "subscribe" | "unsubscribe">;
+  /** Settles when it is this project's turn to be read: something more urgent
+   * may go first. A project no longer wanted by then is not connected. */
+  turn?: () => Promise<void>;
   connect: (id: string) => Promise<Connection | null>;
   /** Reads the project's snapshot; the answer shows it, called only while
    * this read is still the latest. */
@@ -106,6 +109,8 @@ export function createOverviewLink(input: {
     const valid = () => !disposed && operation === current;
     try {
       await stop();
+      if (!valid()) return;
+      if (input.turn) await input.turn();
       if (!valid()) return;
       const connection = await input.connect(input.id);
       if (!connection || !valid()) return;

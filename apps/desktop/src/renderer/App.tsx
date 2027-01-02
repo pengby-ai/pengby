@@ -1891,6 +1891,9 @@ export function App() {
                                     revealInStrip(element.parentElement);
                                 })
                               }
+                              onPointerDown={(event) => {
+                                if (event.button === 0) app.prepareChat(state.connection?.id ?? "", id);
+                              }}
                               onClick={(event) => {
                                 // Enter or Space on the preview's own tab keeps it.
                                 if (event.detail === 0 && id === state.selected) app.keepTab(id);

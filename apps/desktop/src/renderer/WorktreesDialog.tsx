@@ -48,11 +48,14 @@ function Worktrees(props: { project: DesktopProject; changed: () => void; close:
   const spare = () => locations().filter((location) => safety(location).kind === "safe" && !active().get(location.id));
 
   let reads = 0;
+  // Worktrees are also made in a terminal and by agents: which there are is
+  // looked up as the list opens. What is known shows should that fail.
+  const known = primaryLocation(props.project).remote ? undefined : app.refreshProjects().catch(() => {});
   async function read() {
     const mine = ++reads;
     setReading(true);
     try {
-      const root = await app.projectConnection(primaryLocation(props.project).id);
+      const [root] = await Promise.all([app.projectConnection(primaryLocation(props.project).id), known]);
       if (!root?.info.capabilities.includes(WORKTREE_BRANCH)) return;
       const waiting = locations().flatMap(({ checkout }) => (checkout?.managed && checkout.exists ? [checkout.id] : []));
       // A few at a time: each asks Git to look through a whole checkout.

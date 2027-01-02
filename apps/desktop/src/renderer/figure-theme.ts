@@ -50,10 +50,10 @@ export function blend(color: string, ground: string, amount = 1) {
   );
 }
 
+const NAMES = ["page", "surface", "raised", "text", "muted", "accent", "danger", "green", "line"];
+
 export function themeFrom(read: (name: string) => string, dark: boolean): FigureTheme {
-  const [page, surface, raised, text, muted, accent, danger, green, line] = [
-    "page", "surface", "raised", "text", "muted", "accent", "danger", "green", "line",
-  ].map((name) => read(name).trim());
+  const [page, surface, raised, text, muted, accent, danger, green, line] = NAMES.map((name) => read(name).trim());
   const colors = { page, surface, raised, text, muted, accent, danger, green, line: blend(line, surface) };
   return {
     ...colors,
@@ -69,6 +69,13 @@ const current = () => {
   const style = getComputedStyle(root);
   return themeFrom((name) => style.getPropertyValue("--" + name), root.dataset.theme !== "light");
 };
+/** What the colours follow from, as written on the page's root: unlike the
+ * colours themselves it is read without working out the page's styles, and the
+ * root's style also holds places that change as projects and panels do. */
+const written = () => {
+  const { dataset, style } = document.documentElement;
+  return [dataset.theme, dataset.palette, ...NAMES.map((name) => style.getPropertyValue("--" + name))].join("\n");
+};
 const [theme, setTheme] = createSignal<FigureTheme>();
 let watching = false;
 
@@ -76,7 +83,11 @@ let watching = false;
 export function figureTheme(): FigureTheme {
   if (!watching) {
     watching = true;
+    let read: string | undefined;
     const update = () => {
+      const now = written();
+      if (now === read) return;
+      read = now;
       const next = current();
       if (next.key !== theme()?.key) setTheme(next);
     };

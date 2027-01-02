@@ -16,6 +16,7 @@ import type { Recent } from "../shared";
 import { MenuButton, type MenuAction } from "./MenuButton";
 import { createWorktree, resetWorktree, removeWorktree } from "./worktrees";
 import { openWorktrees } from "./WorktreesDialog";
+import { sshLeft } from "./ssh-state";
 import { useApp } from "./state";
 import { createOrdering, createOrderDropTarget } from "./Sortable";
 import { KeyedRows } from "./keyed-rows";
@@ -760,7 +761,7 @@ export function SessionList(props: {
     );
   const loading = () =>
     availableLocations().some(
-      (location) => app.indexes()[location.id]?.loading,
+      (location) => app.indexes()[location.id]?.loading && !(location.ssh && sshLeft(location.ssh)),
     );
   const failures = () =>
     availableLocations().filter(
@@ -1090,6 +1091,9 @@ function openRow(
   picking: () => boolean,
 ) {
   return {
+    onPointerDown(event: PointerEvent) {
+      if (event.button === 0 && !picking()) app.prepareChat(row().location.id, row().thread.id);
+    },
     onMouseDown(event: MouseEvent) {
       // No autoscroll (or paste) from the middle button.
       if (event.button === 1) event.preventDefault();

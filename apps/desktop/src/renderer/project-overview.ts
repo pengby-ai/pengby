@@ -55,6 +55,8 @@ export function createProjectOverview(input: {
     | Pick<Overview, "threads" | "turns" | "permissions" | "questions" | "elicitations" | "planReviews" | "commands">
     | undefined;
   bridge: Bridge;
+  /** What is to happen before this project is read (see `createOverviewLink`). */
+  turn?: () => Promise<void>;
   connect: (id: string) => Promise<Connection | null>;
 }) {
   const [state, set] = createStore<Overview>({
@@ -205,6 +207,7 @@ export function createProjectOverview(input: {
         const link = createOverviewLink({
           id,
           bridge: input.bridge,
+          turn: input.turn,
           connect: input.connect,
           async snapshot(info) {
             const [threads, turns, permissions, questions, commands, elicitations, planReviews] = await Promise.all([

@@ -10,6 +10,7 @@ const location = "remote:http://host";
 /** One sidebar project against a fake main process, with time in hand. */
 function harness(
   connect?: (calls: number) => Promise<Connection | null>,
+  turn?: () => Promise<void>,
 ) {
   let now = 0;
   let instance = "first";
@@ -43,6 +44,7 @@ function harness(
         unsubscribed.push(key);
       },
     },
+    turn,
     connect: async () => {
       connects++;
       if (connect) return connect(connects);
@@ -282,4 +284,23 @@ test("a wake that finds another server instance loads the project again", async 
   assert.deepEqual(project.delays, [500]);
   await project.advance(500);
   assert.equal(project.snapshots, 2);
+});
+
+test("a project waits for its turn to be read, and is not connected when it is no longer wanted by then", async () => {
+  let go = () => {};
+  const project = harness(undefined, () => new Promise((resolve) => (go = resolve)));
+  project.link.start();
+  await project.settle();
+  assert.deepEqual([project.states, project.connects], [["loading"], 0]);
+  go();
+  await project.settle();
+  assert.deepEqual([project.states, project.connects], [["loading", "loaded"], 1]);
+
+  const left = harness(undefined, () => new Promise((resolve) => (go = resolve)));
+  left.link.start();
+  await left.settle();
+  left.link.dispose();
+  go();
+  await left.settle();
+  assert.deepEqual([left.connects, left.snapshots, left.subscribed.length], [0, 0, 0]);
 });
