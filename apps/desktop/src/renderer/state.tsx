@@ -136,6 +136,7 @@ import {
   delegateEngines,
   directEngines,
   engineCapabilities,
+  engineId,
   ENGINES,
   keepAnswers,
   threadCapabilities,
@@ -198,7 +199,7 @@ interface State extends Live {
   /** By engine: the model and mode set for every chat on it, "" for none, as
    * far as this window has seen the settings themselves (see
    * `configuredMode`). */
-  engineDefaults: Record<string, { model: string; mode: string }>;
+  engineDefaults: Record<string, { mode: string }>;
   /** The engines have been read once, or the server has none to read: until
    * then a chat with nothing to answer it may still get an engine. */
   enginesRead: boolean;
@@ -835,10 +836,10 @@ function createApp(saved?: Preferences) {
   function landEngines(listed: T.EngineInfo[]) {
     const before = new Map(unwrap(state.engines).map((engine) => [engine.id, engine]));
     batch(() => {
-      // Nothing asked the engine yet: a model or mode it has now is a setting.
+      // Nothing asked the engine yet: a mode it has now is a setting.
       for (const engine of listed)
         if (!wasAsked(engine))
-          set("engineDefaults", engine.id, { model: engine.defaultModel ?? "", mode: engine.defaultMode ?? "" });
+          set("engineDefaults", engine.id, { mode: engine.defaultMode ?? "" });
       set("engines", listed.map((engine) => keepAnswers(before.get(engine.id), engine)));
     });
   }
@@ -2941,7 +2942,9 @@ function createApp(saved?: Preferences) {
     // A slash command runs at the effort a message would.
     const reasoningEffort = requestedReasoning(
       effort,
-      state.connection?.info.defaultReasoningEffort,
+      engineId(thread)
+        ? threadEngine(thread, state.engines)?.effort
+        : state.connection?.info.defaultReasoningEffort,
     );
     const input = messageBody({
       delivery,

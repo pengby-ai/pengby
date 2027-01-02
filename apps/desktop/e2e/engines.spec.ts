@@ -225,6 +225,54 @@ test("Settings lists the engines, turns them on and reads what each has", async 
   await page.keyboard.press("Escape");
 });
 
+test("an engine's default model and effort are set in Settings, and a new chat starts with them", async () => {
+  const dialog = await openEngines();
+  const row = engineRow("Codex");
+  if (!(await row.locator(".engine-drawer").count())) await button(/Codex/, row).first().click();
+  const drawer = row.locator(".engine-drawer");
+  await button("Refresh models & status", drawer).click();
+  const setting = (name: string) => drawer.getByRole("combobox", { name, exact: true });
+  const choose = async (name: string, option: string) => {
+    await setting(name).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  };
+  const set = async () => {
+    const { model, effort } = await engineNamed("Codex");
+    return { model, effort };
+  };
+  await expect(setting("Default model")).toContainText("Engine default");
+  await expect(setting("Default effort")).toContainText("Engine default");
+
+  // A model without levels leaves nothing to choose, and the row goes away.
+  await choose("Default model", "GPT Small");
+  await expect.poll(set).toEqual({ model: "gpt-small", effort: undefined });
+  await expect(setting("Default effort")).toHaveCount(0);
+  await choose("Default model", "GPT Main");
+  await expect(setting("Default effort")).toBeVisible();
+  await choose("Default effort", "High");
+  await expect.poll(set).toEqual({ model: "gpt-main", effort: "high" });
+  await setting("Default effort").scrollIntoViewIfNeeded();
+  await shoot("settings-engine-defaults");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await newChat();
+  await picker().click();
+  // The engine's own row stands for what it is set to.
+  await page.getByRole("option", { name: /Codex default/ }).click();
+  await closePicker();
+  await expect(picker()).toContainText("GPT Main");
+  await expect(picker()).toContainText("High");
+  await shoot("chat-engine-defaults");
+
+  await openEngines();
+  if (!(await row.locator(".engine-drawer").count())) await button(/Codex/, row).first().click();
+  await choose("Default model", "Engine default");
+  await choose("Default effort", "Engine default");
+  await expect.poll(set).toEqual({ model: undefined, effort: undefined });
+  await page.keyboard.press("Escape");
+});
+
 test("a program of the person's own and another account are added, and removed again", async () => {
   const dialog = await openEngines();
   await button("Add engine", dialog).click();

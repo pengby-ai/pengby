@@ -5,12 +5,15 @@ import {
   configuredMode,
   delegateEngines,
   directEngines,
+  engineEffort,
+  engineEfforts,
   engineIdFor,
   engineModelValue,
   engineSwitch,
   installHint,
   keepAnswers,
   limitHolds,
+  modelRun,
   monogram,
   NATIVE,
   parseEngineModel,
@@ -155,6 +158,32 @@ test("a default mode the engine reported for itself is not taken for one the per
   // What this window set itself is known for sure.
   assert.equal(configuredMode(engine("one", { defaultMode: "ask", modes }), "ask"), "ask");
   assert.equal(configuredMode(engine("one", { defaultMode: "all", modes }), ""), "");
+});
+
+test("an engine's own default effort counts only where the chat's model takes it", () => {
+  const models = [
+    { id: "large", name: "Large", reasoningEfforts: ["low", "high", "xhigh"] },
+    { id: "small", name: "Small", reasoningEfforts: ["low", "high"] },
+    { id: "plain", name: "Plain" },
+  ];
+  const set = engine("one", { models, model: "large", defaultModel: "large", effort: "xhigh" });
+  assert.equal(engineEffort(set, "large"), "xhigh");
+  assert.equal(engineEffort(set, "small"), undefined);
+  assert.equal(engineEffort(set, "plain"), undefined);
+  // What the engine picks itself is not told once a model is set.
+  assert.equal(modelRun(set, "default"), "default");
+  assert.equal(engineEffort(set, "default"), undefined);
+  const free = engine("one", { models, defaultModel: "small", effort: "high" });
+  assert.equal(modelRun(free, "default"), "small");
+  assert.equal(engineEffort(free, "default"), "high");
+  // Before it has told its models, what is set is all there is to go by.
+  assert.equal(engineEffort(engine("one", { effort: "high" }), "default"), "high");
+  assert.equal(engineEffort(engine("one", { models }), "large"), undefined);
+  assert.equal(engineEffort(undefined, "large"), undefined);
+
+  assert.deepEqual(engineEfforts(free, "small"), ["low", "high"]);
+  assert.deepEqual(engineEfforts(free, "plain"), []);
+  assert.deepEqual(engineEfforts(free), ["low", "high", "xhigh"]);
 });
 
 test("an engine keeps its last answers until it is asked again, unless it is another program or account", () => {

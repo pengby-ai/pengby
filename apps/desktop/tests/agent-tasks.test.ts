@@ -257,6 +257,8 @@ test("work handed to an external engine is a task that says who does it and how 
     id: "claude-work",
     name: "Claude at work",
     agent: "",
+    model: "",
+    effort: "",
     steps: undefined,
     step: "",
     durationMs: undefined,
@@ -279,6 +281,18 @@ test("a finished hand-over keeps its steps, its time and how it ended", () => {
   );
   assert.equal(agentTaskStatus(ended({ state: "interrupted", stopped: true }, true)), "stopped");
   assert.equal(agentTaskStatus(ended({ state: "failed" }, true)), "failed");
+});
+
+test("a hand-over says the model by its name and the effort it was given, once there is a choice", () => {
+  const [open] = agentTasks([item(1, delegation)]).values();
+  const runs = (run: ReturnType<typeof engineRun>) => [run?.model, run?.effort];
+  const live = { state: "running", engineId: "claude-work", model: "large-4", modelName: "Large", effort: "xhigh" } as never;
+  assert.deepEqual(runs(engineRun(open, live)), ["Large", "xhigh"]);
+  // The result has the last word, by id where the engine gave no name.
+  const metadata = { state: "completed", engineId: "claude-work", model: "small-4", effort: "low" };
+  const [done] = agentTasks([item(1, delegation), item(2, delegated(metadata, false))]).values();
+  assert.deepEqual(runs(engineRun(done, { state: "running" } as never)), ["small-4", "low"]);
+  assert.deepEqual(runs(engineRun(open, { state: "running", engineId: "claude-work" } as never)), ["", ""]);
 });
 
 test("a task for an agent that runs on an engine names both, from its call to its result", () => {

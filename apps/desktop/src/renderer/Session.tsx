@@ -91,7 +91,9 @@ import {
   ENGINE_CHOICE,
   engineCapabilities,
   engineId,
+  engineEffort,
   engineModelValue,
+  modelRun,
   engineRef,
   engineSwitch,
   firstEngine,
@@ -606,7 +608,10 @@ export function Session() {
   const engineName = () => engine()?.name ?? engineHere();
   const caps = app.composerCapabilities;
   /** The model chosen for the new chat, on the engine it was chosen from. */
-  const draftEngineModel = () => (choice().engine === engineHere() ? choice().engineModel : undefined);
+  const draftEngineModel = () => {
+    const own = choice().engine === engineHere() ? choice().engineModel : undefined;
+    return own === ENGINE_CHOICE ? (engine()?.model ?? own) : own;
+  };
   /** The model its agent brings to an engine. */
   const draftAgentModel = () => {
     const agent = placeOf(selectedAgent()) && agentById(selectedAgent());
@@ -615,7 +620,7 @@ export function Session() {
   const selectedModel = createMemo(() => {
     if (!engineHere()) return nativeModel();
     const chat = thread();
-    return { provider: engineHere(), model: (chat ? chat.model : (draftEngineModel() ?? draftAgentModel())) || ENGINE_CHOICE };
+    return { provider: engineHere(), model: (chat ? chat.model : (draftEngineModel() ?? draftAgentModel() ?? engine()?.model)) || ENGINE_CHOICE };
   });
   /** The agents this chat can be given. An engine that is not told of
    * Pengby's still offers to plan first where it has a mode for that. */
@@ -2951,12 +2956,14 @@ export function Session() {
       set("handoff", { thread: chat.id, engine: picked.engine, model: picked.model });
       return;
     }
-    if (how === "model" && chat.model === picked.model) return;
+    // The engine's default is what a new chat there would start on.
+    const wanted = picked.model === ENGINE_CHOICE ? (target?.model ?? picked.model) : picked.model;
+    if (how === "model" && chat.model === wanted) return;
     const connection = state.connection?.id;
     if (!connection) return;
     await window.haarness.api(connection, "updateThread", [
       chat.id,
-      { model: picked.model, ...(how === "continue" && target ? { engine: engineRef(target) } : {}) },
+      { model: wanted, ...(how === "continue" && target ? { engine: engineRef(target) } : {}) },
     ]);
     if (state.connection?.id === connection) await app.refresh();
   }
@@ -2983,12 +2990,13 @@ export function Session() {
         .find((p) => p.id === chosen?.provider)
         ?.models.find((m) => m.id === chosen?.model);
     const here = engine();
-    const id = chosen?.model === ENGINE_CHOICE ? here?.defaultModel : chosen?.model;
+    const id = modelRun(here, chosen?.model);
     return here?.models?.find((item) => item.id === id);
   };
-  /** The level the server's settings give Pengby's own turns. */
+  /** The level the settings give a turn that names none: the server's for
+   * Pengby's own, and the engine's in a chat on one. */
   const configuredEffort = () =>
-    engineHere() ? undefined : state.connection?.info.defaultReasoningEffort;
+    engineHere() ? engineEffort(engine(), selectedModel()?.model) : state.connection?.info.defaultReasoningEffort;
   createEffect(() => {
     const model = chatModel();
     // A model missing from a list still loading keeps the choice.
@@ -4996,7 +5004,11 @@ function Permission(props: {
               <Show when={words(work().agent)}>
                 {(agent) => <><bdi class="approval-agent">{agent()}</bdi>{" · "}</>}
               </Show>
-              {t("Goes to {engine}.", { engine: words(work().engineName) || words(work().engine) })}{" "}
+              {t("Goes to {engine}.", {
+                engine: [words(work().engineName) || words(work().engine), words(work().modelName) || words(work().model), words(work().effort)]
+                  .filter(Boolean)
+                  .join(" · "),
+              })}{" "}
               <bdi>{words(work().sandbox)}</bdi>
             </p>
           )}

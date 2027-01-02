@@ -3,7 +3,7 @@ import { ModelPicker } from "./ModelPicker";
 import { conversationAgents } from "./agent-selection";
 import { providerModelOptions, type ModelOption } from "./provider-model-options";
 import { Mark } from "./brand";
-import { ENGINE_CHOICE } from "./engines";
+import { ENGINE_CHOICE, engineEfforts } from "./engines";
 import { ProviderIcon } from "./ProviderIcon";
 import { Show } from "solid-js";
 import { useApp } from "./state";
@@ -53,6 +53,7 @@ export function ExecutionFields(props: {
         value: model.id,
         label: model.name || model.id,
         triggerIcon: () => <EngineMark name={name} size="sm" />,
+        reasoningEfforts: engineEfforts(own.info, model.id),
       }));
   };
   const currentName = () => {
@@ -146,6 +147,7 @@ export function ExecutionFields(props: {
               triggerIcon: engine()
                 ? () => <EngineMark name={engineName()} size="sm" />
                 : undefined,
+              reasoningEfforts: engineEfforts(engine()?.info, engine()?.info?.model),
             },
             ...models(),
             ...(props.model &&
@@ -153,7 +155,7 @@ export function ExecutionFields(props: {
               ? [
                   engine()
                     ? // Its engine may know more models than it lists.
-                      { value: props.model, label: props.model }
+                      { value: props.model, label: props.model, reasoningEfforts: engineEfforts(engine()?.info) }
                     : {
                     value: props.model,
                     label: t("{name} (unavailable)", { name: currentName() }),

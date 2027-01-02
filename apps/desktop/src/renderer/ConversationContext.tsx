@@ -14,7 +14,7 @@ import { Button } from "./ui";
 import { cancelled } from "./error-text";
 import { ProviderLabel } from "./ProviderIcon";
 import { modelName } from "../model-names";
-import { ENGINE_CHOICE, engineId } from "./engines";
+import { ENGINE_CHOICE, engineId, modelRun } from "./engines";
 import { EngineMark } from "./EngineMark";
 import {
   billedUsage,
@@ -99,7 +99,7 @@ export function ConversationContext() {
         .find((provider) => provider.id === chat?.provider)
         ?.models.find((model) => model.id === chat?.model);
     const here = engine();
-    const id = chat?.model === ENGINE_CHOICE ? here?.defaultModel : chat?.model;
+    const id = modelRun(here, chat?.model);
     return here?.models?.find((model) => model.id === id);
   };
   /** An external engine and its model, by name, or the engine alone while it

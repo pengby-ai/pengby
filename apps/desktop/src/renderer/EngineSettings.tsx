@@ -3,8 +3,9 @@ import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show
 import { EngineForm } from "./EngineForm";
 import { EngineMark } from "./EngineMark";
 import { signInInTerminal, terminalSignIn } from "./engine-terminal";
-import { configuredMode, installHint, needsSignIn, quotaPercent, wasAsked } from "./engines";
+import { configuredMode, ENGINE_CHOICE, engineEfforts, installHint, needsSignIn, quotaPercent, wasAsked } from "./engines";
 import { cancelled } from "./error-text";
+import { reasoningLabel } from "./reasoning";
 import { errorLine, language, t } from "./i18n";
 import { SettingRow as Row } from "./SettingRow";
 import { Select } from "./Select";
@@ -318,16 +319,27 @@ function EngineOptions(props: { engine: EngineInfo; change: (value: UpdateEngine
   const engine = () => props.engine;
   const known = () => app.state.engineDefaults[engine().id];
   const mode = () => configuredMode(engine(), known()?.mode);
-  const model = () => known()?.model ?? engine().defaultModel ?? "";
-  const models = () => {
-    const listed = (engine().models ?? []).map((item) => ({ value: item.id, label: item.name || item.id }));
-    const kept = model();
-    return [
-      { value: "", label: t("The engine's choice") },
-      ...(kept && !listed.some((item) => item.value === kept) ? [{ value: kept, label: kept }] : []),
-      ...listed,
-    ];
-  };
+  const model = () => engine().model ?? "";
+  /** `listed` after the row that leaves it to the engine, with what is set
+   * kept in view when the engine does not list it. */
+  const choices = (listed: { value: string; label: string }[], kept: string) => [
+    { value: "", label: t("Engine default") },
+    ...(kept && !listed.some((item) => item.value === kept) ? [{ value: kept, label: kept }] : []),
+    ...listed,
+  ];
+  const models = () =>
+    choices(
+      (engine().models ?? [])
+        .filter((item) => item.id !== ENGINE_CHOICE)
+        .map((item) => ({ value: item.id, label: item.name || item.id })),
+      model(),
+    );
+  const effort = () => engine().effort ?? "";
+  const efforts = () =>
+    choices(
+      engineEfforts(engine(), model()).map((level) => ({ value: level, label: t(reasoningLabel(level)) })),
+      effort(),
+    );
   const modes = () => {
     const listed = (engine().modes ?? []).map((item) => ({ value: item.id, label: item.name || item.id }));
     const kept = mode();
@@ -388,6 +400,17 @@ function EngineOptions(props: { engine: EngineInfo; change: (value: UpdateEngine
           onChange={(value) => value !== model() && void props.change({ model: value })}
         />
       </Row>
+      {/* Nothing to choose where its models have no levels. */}
+      <Show when={efforts().length > 1}>
+        <Row title="Default effort" target={target("effort")}>
+          <Select
+            aria-label={t("Default effort")}
+            value={effort()}
+            options={efforts()}
+            onChange={(value) => value !== effort() && void props.change({ effort: value })}
+          />
+        </Row>
+      </Show>
       <Show when={engine().modes?.length}>
         <Row title="Default mode" description="A mode set here is used in every chat on this engine, whatever the chat's approvals." target={target("mode")}>
           <Select

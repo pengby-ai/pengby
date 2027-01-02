@@ -6,6 +6,7 @@
  */
 import type * as T from "@haarness/sdk";
 import { MODES, type Mode } from "./approval-mode";
+import { reasoningLevels } from "./reasoning";
 
 /** What a server must say before the window shows anything of engines. */
 export const ENGINES = "engines.v1";
@@ -164,6 +165,27 @@ export function configuredMode(engine: T.EngineInfo, known?: string): string {
   if (!mode || !engine.modes?.length) return mode;
   const option = engine.modes.find((item) => item.id === mode);
   return option?.approvalMode === "auto" || option?.approvalMode === "yolo" ? mode : "";
+}
+/** The model of `engine` a chat on `model` runs, as far as it is known: which
+ * one the engine picks itself is not told once the person set another for new
+ * chats. */
+export function modelRun(engine: Pick<T.EngineInfo, "model" | "defaultModel"> | undefined, model?: string | null) {
+  if (model && model !== ENGINE_CHOICE) return model;
+  return engine?.model ? ENGINE_CHOICE : (engine?.defaultModel ?? undefined);
+}
+/** The efforts `engine` takes with `model`; with none named, every one that
+ * any of its models takes, in the order they are listed. */
+export const engineEfforts = (engine: Pick<T.EngineInfo, "models"> | undefined, model?: string | null) =>
+  reasoningLevels(
+    (engine?.models ?? []).filter((item) => !model || item.id === model).flatMap((item) => item.reasoningEfforts ?? []),
+  );
+/** The effort `engine` is set to, where a chat's `model` takes it: what a
+ * message that names none runs at. */
+export function engineEffort(engine: T.EngineInfo | undefined, model?: string | null) {
+  const effort = engine?.effort;
+  if (!engine || !effort) return undefined;
+  const run = modelRun(engine, model);
+  return !wasAsked(engine) || (run && engineEfforts(engine, run).includes(effort)) ? effort : undefined;
 }
 /** Whether an engine's list has been read from the engine itself, rather
  * than from what Pengby knows of it. */

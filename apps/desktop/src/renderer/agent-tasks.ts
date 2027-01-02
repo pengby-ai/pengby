@@ -21,6 +21,10 @@ export interface TaskProgress {
   /** Work an external engine does also says which, and how far it is. */
   engineId?: string;
   engineName?: string;
+  /** The model and effort it was given, where someone chose them. */
+  model?: string;
+  modelName?: string;
+  effort?: string;
   steps?: number;
   /** What it is doing, in its own words. */
   currentStep?: string | null;
@@ -131,6 +135,8 @@ export function engineRun(task: AgentTask, progress?: TaskProgress, known = "") 
     name: text(settled?.engineName, progress?.engineName, handed ? args?.engineName : undefined, id),
     /** The agent it works as, when the engine was not asked for itself. */
     agent: text(settled?.agent, handed ? undefined : args?.agent, handed ? undefined : args?.subagent_type),
+    model: text(settled?.modelName, progress?.modelName, settled?.model, progress?.model),
+    effort: text(settled?.effort, progress?.effort),
     steps: number(settled?.steps, progress?.steps),
     step: text(progress?.currentStep),
     durationMs: number(settled?.durationMs, progress?.durationMs),

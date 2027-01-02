@@ -57,6 +57,7 @@ export function AssetForm(props: {
     mode: String(props.prior.mode ?? "all"),
     model: String(props.prior.model ?? ""),
     engine: String(props.prior.engine ?? ""),
+    effort: String(props.prior.effort ?? ""),
     agent: String(props.prior.agent ?? ""),
     argumentHint: String(props.prior.argumentHint ?? ""),
     notes: String(props.prior.notes ?? ""),
@@ -92,6 +93,7 @@ export function AssetForm(props: {
               mode: form.mode,
               ...(form.engine || props.prior.engine ? { engine: form.engine || null } : {}),
               model: form.model || null,
+              ...(form.effort || props.prior.effort ? { effort: form.effort || null } : {}),
               tools: Object.fromEntries(
                 form.tools.map((tool) => [tool.name, tool.enabled]),
               ),
@@ -245,13 +247,15 @@ export function AssetForm(props: {
                 props.kind === "agent" && !props.prior.native && (app.enginesOffered() || form.engine)
                   ? (value) => {
                       if (value === form.engine) return;
-                      // Another engine has models of its own.
-                      setForm({ engine: value, model: "" });
+                      // Another engine has models of its own, and efforts.
+                      setForm({ engine: value, model: "", effort: "" });
                     }
                   : undefined
               }
               disabled={busy()}
               setModel={(value) => setForm("model", value)}
+              variant={form.effort}
+              setVariant={props.kind === "agent" ? (value) => setForm("effort", value) : undefined}
               setAgent={
                 props.kind === "command"
                   ? (value) => setForm("agent", value)

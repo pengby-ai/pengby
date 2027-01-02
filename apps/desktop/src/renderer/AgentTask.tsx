@@ -71,6 +71,7 @@ export function AgentTask(props: { task: Task }) {
   const model = () => {
     const id = child()?.model || turn()?.model;
     const run = engine();
+    if (run?.model) return run.model;
     if (run)
       return id === ENGINE_CHOICE
         ? ""
@@ -257,6 +258,9 @@ export function AgentTask(props: { task: Task }) {
                   </ProviderLabel>
                 </Show>
               </span>
+            </Show>
+            <Show when={engine()?.effort}>
+              {(effort) => <bdi class="agent-task-model">{effort()}</bdi>}
             </Show>
             <Show when={detail()}>
               <span class="agent-task-detail" title={engine() && working() ? detail() : undefined}>
